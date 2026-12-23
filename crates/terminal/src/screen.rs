@@ -86,6 +86,20 @@ pub enum CursorShape {
 }
 
 impl Screen {
+    /// What a person reads on it, without the blanks at the end of each line and of the whole.
+    pub fn text(&self) -> String {
+        let mut lines = vec![(String::new(), 0); self.lines];
+        for cell in &self.cells {
+            let (line, end) = &mut lines[cell.line];
+            line.extend(std::iter::repeat_n(' ', cell.column - *end));
+            line.push(cell.character);
+            line.extend(&cell.combining);
+            *end = cell.column + cell.width;
+        }
+        let lines: Vec<_> = lines.iter().map(|(line, _)| line.trim_end()).collect();
+        lines.join("\n").trim_end().into()
+    }
+
     pub(crate) fn capture(term: &Term<Listener>, palette: &Palette, found: &[Match]) -> Self {
         let content = term.renderable_content();
         let grid = term.grid();

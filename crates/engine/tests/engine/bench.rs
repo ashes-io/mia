@@ -1,0 +1,300 @@
+//! An engine in a world of its own.
+
+use std::{
+    fs,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use jiff::{SignedDuration, Timestamp};
+use mia_domain::*;
+use mia_engine::{Engine, Follower, News, World};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+use crate::agent::{PATIENCE, SCRIPTED, Stage, agents};
+
+pub struct Bench {
+    // It goes first, because the engine waits until every agent has left.
+    pub stage: Stage,
+    pub engine: Engine,
+    workbench: Mutex<Watched>,
+    pub folder: Arc<TempDir>,
+    /// mia's own folder, in memory: so many small tests would keep a disk busy.
+    data: Arc<TempDir>,
+}
+
+/// What the window knows of the workbench.
+struct Watched {
+    news: Receiver<Arc<Workbench>>,
+    latest: Arc<Workbench>,
+}
+
+/// Follows on a thread of its own, so that a test does not wait forever for news.
+pub fn follow<T: Send + 'static>(mut follower: Follower<T>) -> Receiver<T> {
+    let (sender, news) = mpsc::channel();
+    thread::spawn(move || {
+        while let Some(news) = follower.next_blocking() {
+            if sender.send(news).is_err() {
+                break;
+            }
+        }
+    });
+    news
+}
+
+impl Bench {
+    pub fn new() -> Self {
+        let folder = Arc::new(tempfile::tempdir().unwrap());
+        Self::open(folder, in_memory())
+    }
+
+    fn open(folder: Arc<TempDir>, data: Arc<TempDir>) -> Self {
+        let (agents, stage) = agents();
+        let engine = Engine::start(World {
+            data: data.path().into(),
+            run: data.path().join("run"),
+            program: "/mia".into(),
+            agents,
+            clock: Box::new(Timestamp::now),
+        });
+        let engine = engine.expect("the engine starts");
+        let news = follow(engine.workbench());
+        let latest = news.recv().unwrap();
+        Self {
+            stage,
+            engine,
+            workbench: Mutex::new(Watched { news, latest }),
+            folder,
+            data,
+        }
+    }
+
+    /// Starts mia again after it was quit. The agents that were on the stage have to leave it.
+    pub fn restart(self) -> Self {
+        let Self {
+            engine,
+            folder,
+            data,
+            ..
+        } = self;
+        drop(engine);
+        Self::open(folder, data)
+    }
+
+    /// Starts another mia with what a power cut at this moment would have left on the disk.
+    pub fn after_power_cut(&self) -> Self {
+        let data = in_memory();
+        copy(self.data.path(), data.path());
+        Self::open(self.folder.clone(), data)
+    }
+
+    #[track_caller]
+    pub fn does(&self, command: impl Into<Command>) {
+        self.tries(command).expect("mia does it");
+    }
+
+    pub fn tries(&self, command: impl Into<Command>) -> Result<(), Refused> {
+        self.engine.send(command).wait()
+    }
+
+    /// The workbench as soon as it is as described.
+    #[track_caller]
+    pub fn sees(&self, description: impl Fn(&Workbench) -> bool) -> Arc<Workbench> {
+        let mut watched = self.workbench.lock().unwrap();
+        let end = Instant::now() + PATIENCE;
+        while !description(&watched.latest) {
+            match watched.news.recv_timeout(end - Instant::now()) {
+                Ok(news) => watched.latest = news,
+                Err(error) => panic!("{error}, and it is {:#?}", watched.latest),
+            }
+        }
+        watched.latest.clone()
+    }
+
+    #[track_caller]
+    pub fn sees_state(&self, session: SessionId, state: &SessionState) -> Session {
+        let is_there = |workbench: &Workbench| {
+            workbench
+                .session(session)
+                .is_some_and(|session| session.state == *state)
+        };
+        self.sees(is_there).session(session).unwrap().clone()
+    }
+
+    /// A folder that the user has added, trusted or not.
+    pub fn project(&self, name: &str, trusted: bool) -> ProjectId {
+        let path = self.folder.path().join(name);
+        fs::create_dir(&path).unwrap();
+        self.does(ProjectCommand::Add(path));
+        let workbench = self.sees(|it| it.projects.iter().any(|project| project.name == name));
+        let known = |project: &&Project| project.name == name;
+        let project = workbench.projects.iter().find(known).unwrap().id;
+        if trusted {
+            self.does(ProjectCommand::Trust { project, trusted });
+        }
+        project
+    }
+
+    /// A session of the user's own, which is not started yet.
+    pub fn new_session(&self, project: ProjectId) -> NewSession {
+        NewSession {
+            id: new_id(),
+            project,
+            agent: agent_of(SCRIPTED),
+            mode: None,
+            permission: PermissionMode::Ask,
+        }
+    }
+
+    /// A session of the user's own in a trusted project, with its agent ready.
+    pub fn session(&self) -> (SessionId, crate::agent::Actor) {
+        let new = self.new_session(self.project("work", true));
+        let session = new.id;
+        self.does(SessionCommand::Start(new));
+        let actor = self.stage.enter();
+        self.sees_state(session, &SessionState::Idle(None));
+        (session, actor)
+    }
+
+    pub fn bot(&self, name: &str) -> BotId {
+        let bot = new_bot(name);
+        let id = bot.id;
+        let identity = "Never push to main.".into();
+        self.does(BotCommand::Create { bot, identity });
+        id
+    }
+
+    pub fn tell(&self, bot: BotId, text: &str) {
+        let text = text.into();
+        self.does(BotCommand::Tell { bot, text });
+    }
+
+    #[track_caller]
+    pub fn home(&self, bot: BotId) -> SessionId {
+        let workbench = self.sees(|workbench| workbench.home(bot).is_some());
+        workbench.home(bot).unwrap().id
+    }
+
+    pub fn say(&self, session: SessionId, text: &str) {
+        self.does(SessionCommand::Say {
+            session,
+            text: text.into(),
+            steer: false,
+        });
+    }
+
+    /// Everything in the transcript so far.
+    pub fn transcript(&self, session: SessionId) -> Vec<Entry> {
+        let news = self.engine.session(session).next_blocking();
+        entries(&news.expect("the session exists"))
+    }
+
+    /// Waits until the transcript is as described.
+    #[track_caller]
+    pub fn reads(&self, session: SessionId, description: impl Fn(&[Entry]) -> bool) -> Vec<Entry> {
+        let follower = follow(self.engine.session(session));
+        let mut entries = Vec::new();
+        let end = Instant::now() + PATIENCE;
+        loop {
+            match follower.recv_timeout(end - Instant::now()) {
+                Ok(news) => entries.extend(news.events.into_iter().map(|event| event.entry)),
+                Err(error) => panic!("{error}, and it is {entries:#?}"),
+            }
+            if description(&entries) {
+                return entries;
+            }
+        }
+    }
+}
+
+pub fn entries(news: &News) -> Vec<Entry> {
+    news.events
+        .iter()
+        .map(|event| event.entry.clone())
+        .collect()
+}
+
+pub fn new_id<T: From<Uuid>>() -> T {
+    Uuid::new_v4().into()
+}
+
+pub fn agent_of(id: &str) -> AgentChoice {
+    AgentChoice {
+        agent: AgentId(id.into()),
+        selection: Selection::default(),
+    }
+}
+
+pub fn new_bot(name: &str) -> Bot {
+    Bot {
+        id: new_id(),
+        name: name.into(),
+        job: "Keeps the decoder fast.".into(),
+        face: Face::default(),
+        agent: agent_of(SCRIPTED),
+        mode: None,
+        permission: PermissionMode::Ask,
+        paused: false,
+    }
+}
+
+pub fn text(text: &str) -> Entry {
+    Entry::Passage(Passage::Text(text.into()))
+}
+
+pub fn ended(outcome: Outcome) -> Entry {
+    Entry::Ended {
+        outcome,
+        usage: None,
+    }
+}
+
+pub fn failed() -> Outcome {
+    Outcome::Failed {
+        reason: "500".into(),
+        retry_at: None,
+    }
+}
+
+/// The agent has reached a limit that ends after this time.
+pub fn limited(milliseconds: i64) -> Outcome {
+    Outcome::Failed {
+        reason: "429".into(),
+        retry_at: Some(Timestamp::now() + SignedDuration::from_millis(milliseconds)),
+    }
+}
+
+/// The states of what is in the queue of a session, with the texts.
+pub fn queue(session: &Session) -> Vec<(&str, PromptState)> {
+    let prompts = session.queue.prompts().iter();
+    prompts.map(|it| (&*it.text, it.state)).collect()
+}
+
+fn in_memory() -> Arc<TempDir> {
+    Arc::new(tempfile::tempdir_in("/dev/shm").unwrap())
+}
+
+fn copy(from: &Path, to: &Path) {
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let kind = entry.file_type().unwrap();
+        let to = to.join(entry.file_name());
+        if kind.is_dir() {
+            fs::create_dir(&to).unwrap();
+            copy(&entry.path(), &to);
+        } else if kind.is_file() {
+            fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
+/// Gives the engine time to do something that it must not do.
+pub fn a_while() {
+    thread::sleep(Duration::from_millis(200));
+}

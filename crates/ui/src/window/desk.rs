@@ -4,7 +4,9 @@ use std::{collections::HashSet, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{App, Context, Task, component::ThemeMode};
 use jiff::Timestamp;
-use mia_domain::{Bot, BotId, Command, ItemId, Mode, Session, SessionId, Workbench};
+use mia_domain::{
+    Bot, BotId, Command, ItemCommand, ItemId, Mode, Session, SessionCommand, SessionId, Workbench,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{Language, choose_appearance, choose_language, views};
@@ -201,8 +203,8 @@ impl Desk {
 
     /// Sends what the user wants done. It leaves once the current change is complete, so that
     /// what comes of it can be shown at once.
-    pub fn send(&self, command: Command, cx: &mut App) {
-        let send = self.send.clone();
+    pub fn send(&self, command: impl Into<Command>, cx: &mut App) {
+        let (send, command) = (self.send.clone(), command.into());
         cx.defer(move |cx| send(command, cx));
     }
 
@@ -216,7 +218,7 @@ impl Desk {
     /// Sends the user's decision, once: until mia has taken notice, the item counts as decided.
     pub fn answer(&mut self, item: ItemId, text: String, cx: &mut Context<Self>) {
         if self.answered.insert(item) {
-            self.send(Command::Answer { item, text }, cx);
+            self.send(ItemCommand::Answer { item, text }, cx);
             cx.notify();
         }
     }
@@ -346,7 +348,7 @@ impl Desk {
     pub fn switch_mode(&self, mode: Mode, cx: &mut App) {
         if let Some(session) = self.current().filter(|session| session.mode != mode) {
             let session = session.id;
-            self.send(Command::SwitchMode { session, mode }, cx);
+            self.send(SessionCommand::SwitchMode { session, mode }, cx);
         }
     }
 
@@ -512,20 +514,16 @@ mod tests {
 
     /// A bot with seven workers. The seventh works on an item that needs a decision.
     fn workbench() -> Workbench {
-        let session = |n| Session {
-            id: id(n),
-            role: Role::Worker {
+        let session = |n| {
+            let role = Role::Worker {
                 bot: id(1),
                 item: (n == 7).then_some(id(1)),
-            },
-            title: format!("Job {n}"),
-            project: None,
-            agent: agent(),
-            mode: Mode::Chat,
-            permission: PermissionMode::Ask,
-            native_id: None,
-            state: mia_domain::SessionState::Idle(None),
-            since: Timestamp::UNIX_EPOCH,
+            };
+            Session {
+                title: format!("Job {n}"),
+                state: mia_domain::SessionState::Idle(None),
+                ..Session::new(id(n), role, agent(), Timestamp::UNIX_EPOCH)
+            }
         };
         let now = Timestamp::UNIX_EPOCH;
         let mut item = Item::new(id(1), 1, "Merge".into(), String::new(), id(1), now);
@@ -689,11 +687,11 @@ mod tests {
             desk.show(Arc::new(workbench()), cx);
             assert!(!desk.is_answered(id(1)));
         });
-        let expected = Command::Answer {
+        let expected = ItemCommand::Answer {
             item: id(1),
             text: "Merge".into(),
         };
-        assert_eq!(*sent.borrow(), [expected]);
+        assert_eq!(*sent.borrow(), [expected.into()]);
     }
 
     #[gpui_kit::test]

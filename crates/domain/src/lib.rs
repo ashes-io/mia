@@ -15,8 +15,10 @@ mod live;
 mod mailbox;
 mod message;
 mod model;
+mod queue;
 mod schedule;
 mod session;
+mod settings;
 mod transcript;
 mod workbench;
 mod worktree;
@@ -27,7 +29,9 @@ pub use bot::{
 };
 pub use cancel::Cancel;
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
-pub use command::Command;
+pub use command::{
+    BotCommand, Command, ItemCommand, NewSession, ProjectCommand, Refused, SessionCommand,
+};
 pub use face::{Eyes, Face, Hue, Shape};
 pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
@@ -36,11 +40,13 @@ pub use live::{Context, Live, Retry, Running, Update};
 pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, Party};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
+pub use queue::{Prompt, PromptState, Queue};
 pub use schedule::{Cron, CronError, Due, Schedule};
-pub use session::{Dialog, Outcome, Role, Session, SessionState, Signal};
+pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal};
+pub use settings::{AgentPreferences, AgentSettings};
 pub use transcript::{
-    ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Passage, ToolCall, ToolEnd,
-    ToolKind, Usage,
+    ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,
+    ToolEnd, ToolKind, Usage,
 };
 pub use workbench::{Need, Overview, Work, Workbench};
 pub use worktree::{CommitId, Worktree};

@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_terminal::{Command, Palette, Screen, Size, Terminal};
+use mia_terminal::{Command, Palette, Size, Terminal};
 
 /// Runs a bash script in a terminal of 40 by 10 cells.
 pub fn run(script: &str) -> Terminal {
@@ -44,24 +44,6 @@ pub fn wait_for_line(terminal: &Terminal, line: &str) {
 
 /// What a person reads on the screen, without spaces and empty lines at the end.
 pub fn lines(terminal: &Terminal) -> Vec<String> {
-    lines_of(&terminal.screen())
-}
-
-pub fn lines_of(screen: &Screen) -> Vec<String> {
-    let mut lines = vec![String::new(); screen.lines];
-    let mut filled = vec![0; screen.lines];
-    for cell in &screen.cells {
-        let line = &mut lines[cell.line];
-        line.extend(std::iter::repeat_n(' ', cell.column - filled[cell.line]));
-        line.push(cell.character);
-        line.extend(&cell.combining);
-        filled[cell.line] = cell.column + cell.width;
-    }
-    for line in &mut lines {
-        line.truncate(line.trim_end().len());
-    }
-    while lines.last().is_some_and(String::is_empty) {
-        lines.pop();
-    }
-    lines
+    let text = terminal.screen().text();
+    text.lines().map(str::to_owned).collect()
 }

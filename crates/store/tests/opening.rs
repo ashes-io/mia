@@ -128,21 +128,12 @@ fn a_damaged_database_is_reported_and_left_alone() {
 fn write_until_killed() {
     let folder = std::env::var_os(CRASHING).unwrap();
     let (mut store, _) = Store::open(folder.as_ref()).unwrap();
-    let session = Session {
-        id: Uuid::from_u128(1).into(),
-        role: Role::Direct,
-        title: String::new(),
-        project: None,
-        agent: AgentChoice {
-            agent: AgentId("pi".into()),
-            selection: Selection::default(),
-        },
-        mode: Mode::Chat,
-        permission: PermissionMode::Ask,
-        native_id: None,
-        state: SessionState::Working,
-        since: jiff::Timestamp::UNIX_EPOCH,
+    let agent = AgentChoice {
+        agent: AgentId("pi".into()),
+        selection: Selection::default(),
     };
+    let id = Uuid::from_u128(1).into();
+    let session = Session::new(id, Role::Direct, agent, jiff::Timestamp::UNIX_EPOCH);
     store.save(&[Change::Session(&session)]).unwrap();
     loop {
         let id = store.next_message_id();

@@ -1,0 +1,148 @@
+//! Bots and the session in which each of them talks to the user.
+
+use mia_domain::{AgentChoice, Bot, BotCommand, BotId, Refused, Role, Session, SessionId};
+use mia_store::BotFile;
+
+use crate::core::{Core, new_id};
+
+impl Core {
+    pub fn bot_command(&mut self, command: BotCommand) -> Result<(), Refused> {
+        self.stirred = true;
+        match command {
+            BotCommand::Create { bot, identity } => self.create_bot(bot, &identity),
+            BotCommand::Edit(bot) => self.edit_bot(bot),
+            BotCommand::Pause { bot, paused } => {
+                let known: &mut Bot = self.ledger.edit(bot).ok_or(Refused::Gone)?;
+                known.paused = paused;
+                if paused {
+                    self.end_programs_of_bot(bot);
+                }
+                Ok(())
+            }
+            BotCommand::Delete(bot) => self.delete_bot(bot),
+            BotCommand::Tell { bot, text } => {
+                if text.trim().is_empty() {
+                    return Err(Refused::Empty);
+                }
+                let home = self.home(bot)?;
+                self.say(home, text, false)
+            }
+        }
+    }
+
+    fn create_bot(&mut self, bot: Bot, identity: &str) -> Result<(), Refused> {
+        self.check_bot(&bot)?;
+        let unwritable = |error: &dyn std::error::Error| Refused::NotSaved(error.to_string());
+        let folder = self.ledger.bot_folder(bot.id);
+        let folder = folder.map_err(|error| unwritable(&error))?;
+        let written = folder.write(BotFile::Identity, None, identity);
+        written.map_err(|error| unwritable(&error))?;
+        self.ledger.add(bot);
+        Ok(())
+    }
+
+    /// Makes sure that a bot can be told from all others, and run.
+    fn check_bot(&self, bot: &Bot) -> Result<(), Refused> {
+        if bot.name.trim().is_empty() {
+            return Err(Refused::Empty);
+        }
+        let mut others = self.ledger.workbench().bots.iter();
+        if others.any(|other| other.id != bot.id && is_same_name(&other.name, &bot.name)) {
+            return Err(Refused::NameTaken);
+        }
+        let mode = self.mode(&bot.agent.agent, bot.mode)?;
+        self.check_permission(&bot.agent.agent, mode, bot.permission)
+    }
+
+    /// The bot goes on as it is now once it is idle.
+    fn edit_bot(&mut self, bot: Bot) -> Result<(), Refused> {
+        self.check_bot(&bot)?;
+        let known: &mut Bot = self.ledger.edit(bot.id).ok_or(Refused::Gone)?;
+        let before = std::mem::replace(known, bot.clone());
+        if bot.paused && !before.paused {
+            self.end_programs_of_bot(bot.id);
+        }
+        let Some(home) = self.ledger.workbench().home(bot.id).map(|home| home.id) else {
+            return Ok(());
+        };
+        let mode = self.mode(&bot.agent.agent, bot.mode)?;
+        let session = self.existing(home)?;
+        session.title = bot.name.clone();
+        if before.agent.agent != bot.agent.agent {
+            // The new agent knows nothing of the conversation with the old one.
+            session.native_id = None;
+            session.agent = bot.agent.clone();
+            session.mode = mode;
+        }
+        if before.agent.selection != bot.agent.selection {
+            session.agent.selection = bot.agent.selection.clone();
+        }
+        if before.mode != bot.mode {
+            session.mode = mode;
+        }
+        if before.permission != bot.permission {
+            session.permission = bot.permission;
+        }
+        if let Some(program) = self.programs.get_mut(&home) {
+            program.outdated |= (&before.name, &before.job, &before.mode, &before.agent.agent)
+                != (&bot.name, &bot.job, &bot.mode, &bot.agent.agent);
+        }
+        self.apply_settings(home);
+        Ok(())
+    }
+
+    fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
+        self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
+        for session in self.sessions_of_bot(bot) {
+            self.delete_session(session);
+        }
+        let automations = self.ledger.workbench().automations.iter();
+        let automations: Vec<_> = automations
+            .filter(|automation| automation.bot == bot)
+            .map(|automation| automation.id)
+            .collect();
+        for automation in automations {
+            self.ledger.delete_automation(automation);
+        }
+        self.ledger.delete_bot(bot);
+        Ok(())
+    }
+
+    /// The session in which a bot and the user talk, which is created when it is first needed.
+    pub fn home(&mut self, id: BotId) -> Result<SessionId, Refused> {
+        let workbench = self.ledger.workbench();
+        if let Some(home) = workbench.home(id) {
+            return Ok(home.id);
+        }
+        let bot = workbench.bot(id).ok_or(Refused::Gone)?.clone();
+        let AgentChoice { agent, .. } = &bot.agent;
+        let session = Session {
+            title: bot.name.clone(),
+            mode: self.mode(agent, bot.mode)?,
+            permission: bot.permission,
+            ..Session::new(new_id(), Role::Home(id), bot.agent, self.now())
+        };
+        let home = session.id;
+        self.ledger.add(session);
+        Ok(home)
+    }
+
+    fn sessions_of_bot(&self, bot: BotId) -> Vec<SessionId> {
+        let sessions = self.ledger.workbench().sessions.iter();
+        sessions
+            .filter(|session| session.bot() == Some(bot))
+            .map(|session| session.id)
+            .collect()
+    }
+
+    fn end_programs_of_bot(&mut self, bot: BotId) {
+        for session in self.sessions_of_bot(bot) {
+            self.end_program(session, false);
+        }
+    }
+}
+
+/// Agents write names as they remember them.
+pub fn is_same_name(one: &str, other: &str) -> bool {
+    one.trim().to_lowercase() == other.trim().to_lowercase()
+}

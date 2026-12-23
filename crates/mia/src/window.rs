@@ -1,0 +1,138 @@
+//! mia with its window: the engine works, the window shows what it knows and tells it what the
+//! user wants.
+
+use std::{
+    cell::{OnceCell, RefCell},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
+
+use gpui_kit::{App, WeakEntity};
+use jiff::Timestamp;
+use mia_domain::{Command, Refused, Workbench};
+use mia_engine::{Engine, StartError, World};
+use mia_ui::{Assets, Cause, MainWindow, Trouble};
+
+struct Mia {
+    /// Where its data is.
+    folder: PathBuf,
+    /// `None` while the data cannot be used.
+    engine: RefCell<Option<Engine>>,
+    window: OnceCell<WeakEntity<MainWindow>>,
+}
+
+/// Runs mia until the user closes its window and every agent has ended.
+pub fn run(folder: PathBuf) {
+    let mia = Rc::new(Mia {
+        folder,
+        engine: RefCell::default(),
+        window: OnceCell::new(),
+    });
+    let running = mia.clone();
+    gpui_kit::application()
+        .with_assets(Assets)
+        .run(move |cx| running.open_window(cx));
+    // Ending the agents can take longer than an application has while it closes.
+    mia.engine.take();
+}
+
+impl Mia {
+    fn open_window(self: Rc<Self>, cx: &mut App) {
+        mia_ui::init(cx);
+        let state = self.start();
+        let mia = self.clone();
+        let send = move |command, cx: &mut App| mia.send(command, cx);
+        let opening = MainWindow::open(state, send, cx);
+        cx.spawn(async move |cx| match opening.await {
+            Ok(window) => cx.update(|cx| {
+                self.window.get_or_init(|| window.downgrade());
+                self.keep_window_up_to_date(cx);
+            }),
+            Err(error) => {
+                eprintln!("mia cannot open its window: {error:#}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+    }
+
+    /// Starts the engine and says what it knows.
+    fn start(&self) -> Result<Arc<Workbench>, Trouble> {
+        let engine = Engine::start(world(&self.folder)).map_err(cause);
+        let engine = engine.map_err(|cause| self.trouble(cause))?;
+        let known = engine.workbench().next_blocking().unwrap_or_default();
+        self.engine.replace(Some(engine));
+        Ok(known)
+    }
+
+    fn send(self: &Rc<Self>, command: Command, cx: &mut App) {
+        let is_retry = command == Command::Retry;
+        let engine = self.engine.borrow();
+        let answer = engine.as_ref().map(|engine| engine.send(command));
+        drop(engine);
+        let Some(answer) = answer else {
+            if is_retry {
+                match self.start() {
+                    Ok(_) => self.keep_window_up_to_date(cx),
+                    Err(trouble) => self.show(Err(trouble), cx),
+                }
+            }
+            return;
+        };
+        let mia = self.clone();
+        cx.spawn(async move |cx| match answer.get().await {
+            Ok(()) => {}
+            Err(Refused::NotSaved(reason)) => {
+                let trouble = mia.trouble(Cause::Unreachable(reason));
+                cx.update(|cx| mia.show(Err(trouble), cx));
+            }
+            Err(refused) => eprintln!("mia did not do what it was told: {refused}"),
+        })
+        .detach();
+    }
+
+    fn keep_window_up_to_date(self: &Rc<Self>, cx: &mut App) {
+        let Some(mut news) = self.engine.borrow().as_ref().map(Engine::workbench) else {
+            return;
+        };
+        let mia = self.clone();
+        cx.spawn(async move |cx| {
+            while let Some(workbench) = news.next().await {
+                cx.update(|cx| mia.show(Ok(workbench), cx));
+            }
+        })
+        .detach();
+    }
+
+    fn show(&self, state: Result<Arc<Workbench>, Trouble>, cx: &mut App) {
+        if let Some(window) = self.window.get() {
+            // What comes last arrives when the window is gone.
+            window.update(cx, |window, cx| window.show(state, cx)).ok();
+        }
+    }
+
+    fn trouble(&self, cause: Cause) -> Trouble {
+        let folder = self.folder.clone();
+        Trouble { cause, folder }
+    }
+}
+
+fn world(folder: &Path) -> World {
+    World {
+        data: folder.into(),
+        run: dirs::runtime_dir().map_or_else(|| folder.join("run"), |run| run.join("mia")),
+        program: std::env::current_exe().unwrap_or_else(|_| "mia".into()),
+        agents: mia_agents::agents(),
+        clock: Box::new(Timestamp::now),
+    }
+}
+
+fn cause(error: StartError) -> Cause {
+    match error {
+        StartError::AlreadyRunning => Cause::InUse,
+        StartError::Store(mia_store::Error::Newer { .. }) => Cause::Newer,
+        StartError::Store(mia_store::Error::Damaged(reason)) => Cause::Damaged(reason),
+        error => Cause::Unreachable(error.to_string()),
+    }
+}

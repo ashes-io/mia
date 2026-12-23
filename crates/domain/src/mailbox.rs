@@ -1,3 +1,5 @@
+use jiff::Timestamp;
+
 use crate::{Dialog, Outcome, SessionState};
 
 /// What is known about a session that has mail waiting.
@@ -32,18 +34,26 @@ pub enum Hold {
     StoppedByUser,
     /// The agent has not said what it is doing.
     UnknownState,
+    Starting,
+    /// The user has to see to it first.
+    CannotStart,
+    /// The agent has reached a limit whose end is known.
+    LimitReached,
 }
 
 impl Receiver<'_> {
     /// `wakes` says whether any waiting message is one that wakes its receiver.
-    pub fn next_step(&self, wakes: bool) -> Step {
+    pub fn next_step(&self, wakes: bool, now: Timestamp) -> Step {
         match self.state {
             SessionState::Unknown => Step::Hold(Hold::UnknownState),
+            SessionState::Starting => Step::Hold(Hold::Starting),
+            SessionState::CannotStart(_) => Step::Hold(Hold::CannotStart),
             SessionState::Working => Step::Hold(Hold::Working),
             SessionState::Asking(dialog) => Step::Hold(Hold::DialogOpen(*dialog)),
             _ if !wakes => Step::Hold(Hold::OnlyNotes),
             SessionState::Stopped { .. } => Step::Resume,
             SessionState::Idle(Some(Outcome::Interrupted)) => Step::Hold(Hold::StoppedByUser),
+            state if state.waits_until(now).is_some() => Step::Hold(Hold::LimitReached),
             SessionState::Idle(_) if self.has_draft && !self.keeps_drafts => {
                 Step::Hold(Hold::UserIsTyping)
             }
@@ -54,7 +64,12 @@ impl Receiver<'_> {
 
 #[cfg(test)]
 mod tests {
+    use jiff::SignedDuration;
+
     use super::*;
+    use crate::Obstacle;
+
+    const NOW: Timestamp = Timestamp::UNIX_EPOCH;
 
     fn step(state: SessionState) -> Step {
         Receiver {
@@ -62,20 +77,26 @@ mod tests {
             has_draft: false,
             keeps_drafts: false,
         }
-        .next_step(true)
+        .next_step(true, NOW)
     }
 
     #[test]
     fn mail_is_delivered_only_where_it_does_no_harm() {
         use SessionState::*;
-        let failed = Outcome::Failed {
+        let failed = |retry_at| Outcome::Failed {
             reason: "500".into(),
-            retry_at: None,
+            retry_at,
         };
+        let later = NOW + SignedDuration::from_mins(5);
         let cases = [
             (Idle(None), Step::Deliver),
             (Idle(Some(Outcome::Completed)), Step::Deliver),
-            (Idle(Some(failed)), Step::Deliver),
+            (Idle(Some(failed(None))), Step::Deliver),
+            (Idle(Some(failed(Some(NOW)))), Step::Deliver),
+            (
+                Idle(Some(failed(Some(later)))),
+                Step::Hold(Hold::LimitReached),
+            ),
             (
                 Idle(Some(Outcome::Interrupted)),
                 Step::Hold(Hold::StoppedByUser),
@@ -92,6 +113,11 @@ mod tests {
             (Stopped { interrupted: false }, Step::Resume),
             (Stopped { interrupted: true }, Step::Resume),
             (Unknown, Step::Hold(Hold::UnknownState)),
+            (Starting, Step::Hold(Hold::Starting)),
+            (
+                CannotStart(Obstacle::NotTrusted),
+                Step::Hold(Hold::CannotStart),
+            ),
         ];
         for (state, expected) in cases {
             assert_eq!(step(state.clone()), expected, "{state:?}");
@@ -109,7 +135,7 @@ mod tests {
                 has_draft: false,
                 keeps_drafts: true,
             };
-            assert_eq!(receiver.next_step(false), Step::Hold(Hold::OnlyNotes));
+            assert_eq!(receiver.next_step(false, NOW), Step::Hold(Hold::OnlyNotes));
         }
     }
 
@@ -121,8 +147,11 @@ mod tests {
             has_draft: true,
             keeps_drafts: false,
         };
-        assert_eq!(receiver.next_step(true), Step::Hold(Hold::UserIsTyping));
+        assert_eq!(
+            receiver.next_step(true, NOW),
+            Step::Hold(Hold::UserIsTyping)
+        );
         receiver.keeps_drafts = true;
-        assert_eq!(receiver.next_step(true), Step::Deliver);
+        assert_eq!(receiver.next_step(true, NOW), Step::Deliver);
     }
 }

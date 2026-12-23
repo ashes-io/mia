@@ -13,7 +13,10 @@ use gpui_kit::{
     point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
-use mia_domain::{Command, ItemState, Mode, Workbench};
+use mia_domain::{
+    BotCommand, Command, ItemCommand, ItemState, Mode, Obstacle, ProjectCommand, SessionCommand,
+    SessionState, Workbench,
+};
 use mia_ui::*;
 use sample::{CELIA, OTTO, id};
 use serde_json::{Value, json};
@@ -187,11 +190,11 @@ async fn a_decision_is_made_on_the_spot_and_makes_room_for_the_next(cx: &mut Tes
     assert!(user.sees("Inbox, Two things need you"));
     user.click("Merge");
     user.click("Merge");
-    let answer = Command::Answer {
+    let answer = ItemCommand::Answer {
         item: id(12),
         text: "Merge".into(),
     };
-    assert_eq!(user.asked(), [answer]);
+    assert_eq!(user.asked(), [answer.into()]);
 
     let mut later = english();
     let item = later.items.iter_mut().find(|item| item.id == id(12));
@@ -199,6 +202,18 @@ async fn a_decision_is_made_on_the_spot_and_makes_room_for_the_next(cx: &mut Tes
     user.show(Ok(later));
     assert!(!user.sees("All tests pass. Merge into main now?"));
     assert!(user.sees("Inbox, One thing needs you"));
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_cannot_start_says_why(cx: &mut TestAppContext) {
+    let mut workbench = english();
+    let docs = (workbench.sessions.iter_mut()).find(|session| session.id == id(17));
+    let obstacle = Obstacle::NotInstalled("pi".into());
+    docs.unwrap().state = SessionState::CannotStart(obstacle);
+    let mut user = User::of(workbench, cx).await;
+    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("The agent cannot start"));
+    assert!(user.sees("pi is not installed"));
 }
 
 #[gpui_kit::test]
@@ -238,18 +253,18 @@ async fn a_bot_shows_what_it_does_and_can_be_paused(cx: &mut TestAppContext) {
     assert!(user.sees("Merge"));
     assert!(!user.sees("Look at it"), "that is for another bot");
     user.click("Pause");
-    let pause = Command::PauseBot {
+    let pause = BotCommand::Pause {
         bot: id(CELIA),
         paused: true,
     };
 
     user.press("ctrl-6");
     user.click("Let it go on");
-    let go_on = Command::PauseBot {
+    let go_on = BotCommand::Pause {
         bot: id(OTTO),
         paused: false,
     };
-    assert_eq!(user.asked(), [pause, go_on]);
+    assert_eq!(user.asked(), [pause.into(), go_on.into()]);
 }
 
 #[gpui_kit::test]
@@ -283,11 +298,11 @@ async fn the_mode_changes_once_mia_has_changed_it(cx: &mut TestAppContext) {
     assert_eq!(chosen(&mut user, "mode").unwrap(), "Chat");
     user.click("Chat");
     user.click("Terminal");
-    let switch = Command::SwitchMode {
+    let switch = SessionCommand::SwitchMode {
         session: id(14),
         mode: Mode::Terminal,
     };
-    assert_eq!(user.asked(), [switch]);
+    assert_eq!(user.asked(), [switch.into()]);
     assert_eq!(chosen(&mut user, "mode").unwrap(), "Chat");
 
     let mut later = english();
@@ -481,11 +496,11 @@ async fn the_palette_passes_a_word_on_to_a_bot(cx: &mut TestAppContext) {
     user.press("ctrl-k");
     user.type_in("celia, look at the failing build");
     user.press("enter");
-    let tell = Command::Tell {
+    let tell = BotCommand::Tell {
         bot: id(CELIA),
         text: "look at the failing build".into(),
     };
-    assert_eq!(user.asked(), [tell]);
+    assert_eq!(user.asked(), [tell.into()]);
 }
 
 #[gpui_kit::test]
@@ -521,7 +536,7 @@ async fn projects_are_added_trusted_and_removed(cx: &mut TestAppContext) {
     user.type_in(folder.to_str().unwrap());
     assert!(!user.sees(problem));
     user.click("Add project");
-    assert_eq!(user.asked(), [Command::AddProject(folder)]);
+    assert_eq!(user.asked(), [ProjectCommand::Add(folder).into()]);
 
     user.click("Trust it");
     user.click("Remove stream-kit");
@@ -536,11 +551,14 @@ async fn projects_are_added_trusted_and_removed(cx: &mut TestAppContext) {
     });
     // The keyboard begins at the answer that changes nothing.
     user.press("tab enter");
-    let trust = Command::TrustProject {
+    let trust = ProjectCommand::Trust {
         project: id(2),
         trusted: true,
     };
-    assert_eq!(user.asked()[1..], [trust, Command::RemoveProject(id(2))]);
+    assert_eq!(
+        user.asked()[1..],
+        [trust.into(), ProjectCommand::Remove(id(2)).into()]
+    );
 }
 
 #[gpui_kit::test]

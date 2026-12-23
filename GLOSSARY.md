@@ -68,6 +68,14 @@ _Avoid_: Surface, view type
 One stretch of an **Agent**'s work, from being prompted to falling idle.
 _Avoid_: Run, response
 
+**Queue**:
+What the user has said in a **Session** and the **Agent** has not begun with. It goes out one by one, each as a **Turn** of its own.
+_Avoid_: Backlog, outbox
+
+**Steer**:
+To say something to an **Agent** in the middle of its **Turn**, instead of adding it to the **Queue**. Only the user can.
+_Avoid_: Interject, inject
+
 **Transcript**:
 What has happened in a **Session**, entry by entry. It only grows, and leaves out what is still going on.
 _Avoid_: History, log
@@ -135,6 +143,10 @@ _Avoid_: Delegation, transfer
 **Note**:
 A **Message** that informs its receiver and never wakes it.
 _Avoid_: Status, FYI
+
+**Nudge**:
+What mia itself says to an **Agent**, such as asking a **Worker** for the **Report** it owes.
+_Avoid_: Reminder, system message
 
 **Report**:
 The **Message** with which a **Worker** ends its job, saying whether it succeeded.

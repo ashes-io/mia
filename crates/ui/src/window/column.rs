@@ -10,7 +10,7 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{Bot, BotId, Command, ItemId, Need, SessionId, Work};
+use mia_domain::{Bot, BotCommand, BotId, ItemId, Need, SessionId, Work};
 
 use super::{desk::Desk, entries};
 use crate::{
@@ -237,7 +237,7 @@ impl Column {
                     ),
             )
             .child(icon_button("pause", icon, name).on_click(move |_, _, cx| {
-                let command = Command::PauseBot {
+                let command = BotCommand::Pause {
                     bot: id,
                     paused: !paused,
                 };

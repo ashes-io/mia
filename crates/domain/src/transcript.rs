@@ -125,6 +125,17 @@ pub enum Notice {
     /// Something the agent wants the user to know, in its own words.
     Remark(String),
     Crashed(Crash),
+    /// mia itself had something to say to the agent.
+    Nudged(Nudge),
+}
+
+/// What mia says to an agent by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Nudge {
+    /// Go on with the work that was cut off when the program ended.
+    GoOn,
+    /// The job is not over before there is a report.
+    ReportMissing,
 }
 
 /// How a program ended that was not asked to.

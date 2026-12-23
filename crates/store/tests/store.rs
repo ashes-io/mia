@@ -63,6 +63,8 @@ fn bot(n: u128, name: &str) -> Bot {
 }
 
 fn session(n: u128, state: SessionState) -> Session {
+    let mut queue = Queue::default();
+    queue.add(id(1), "Then commit it".into());
     Session {
         id: id(n),
         role: Role::Worker {
@@ -77,6 +79,7 @@ fn session(n: u128, state: SessionState) -> Session {
         native_id: Some("0199-abc".into()),
         state,
         since: at("2026-12-23T10:00:00Z"),
+        queue,
     }
 }
 
@@ -161,8 +164,8 @@ fn everything_saved_is_there_after_a_restart() {
         bots: vec![bot(2, "Reviewer"), bot(1, "Builder")],
         sessions: vec![session(1, failed), session(2, SessionState::Working)],
         items: vec![asking, item(2, 2)],
-        chains: vec![chain],
-        messages: vec![message(8), message(9)],
+        chains: vec![chain].into(),
+        messages: vec![message(8), message(9)].into(),
         automations: vec![automation()],
         settings: [
             ("limits".into(), json!({ "hops": 12 })),
@@ -360,7 +363,7 @@ fn a_save_happens_completely_or_not_at_all() {
 
     let expected = Workbench {
         items: vec![item(1, 12)],
-        messages: vec![message(2)],
+        messages: vec![message(2)].into(),
         ..Workbench::default()
     };
     assert_eq!(load(folder.path()), expected);

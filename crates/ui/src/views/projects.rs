@@ -10,7 +10,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Command, Project};
+use mia_domain::{Project, ProjectCommand};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, heading, icon_button,
@@ -76,7 +76,7 @@ impl Projects {
             None
         };
         if self.problem.is_none() {
-            let command = Command::AddProject(path.into());
+            let command = ProjectCommand::Add(path.into());
             self.desk.update(cx, |desk, cx| desk.send(command, cx));
             self.path
                 .update(cx, |path, cx| path.set_value("", window, cx));
@@ -115,7 +115,7 @@ impl Projects {
         let trust = {
             let desk = self.desk.clone();
             button("trust", l.pick("Trust it", "信任")).on_click(move |_, _, cx| {
-                let command = Command::TrustProject {
+                let command = ProjectCommand::Trust {
                     project: id,
                     trusted: true,
                 };
@@ -142,7 +142,7 @@ impl Projects {
                                     .cancel_text(l.pick("Keep it", "保留")),
                             )
                             .on_ok(move |_, _, cx| {
-                                let command = Command::RemoveProject(id);
+                                let command = ProjectCommand::Remove(id);
                                 desk.update(cx, |desk, cx| desk.send(command, cx));
                                 true
                             })
