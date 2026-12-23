@@ -49,6 +49,15 @@ RUN curl -fsSL -o /tmp/gh.tgz https://github.com/cli/cli/releases/download/v2.10
     && rm /tmp/gh.tgz \
     && gh --version
 
+# Some systems, such as those with ananicy, let whatever is started by the name `node` use the disk
+# only when nobody else wants it. While something is being built, an agent then needs a minute to
+# start instead of half a second. So Codex and Pi start here without that name.
+RUN cd /usr/local/bin \
+    && ln -sf ../lib/node_modules/@openai/codex/node_modules/@openai/codex-*/vendor/*/bin/codex codex \
+    && ln node javascript \
+    && sed -i '1s|.*|#!/usr/local/bin/javascript|' "$(readlink -f pi)" \
+    && codex --version && pi --version
+
 # Cache volumes mounted on these paths inherit the unprivileged owner.
 RUN useradd --create-home --uid 1000 mia \
     && mkdir -p /target /usr/local/cargo/registry \

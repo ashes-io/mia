@@ -15,10 +15,10 @@ use mia_agents::{
     Agent, Author, Cli, Connection, Input, Mia, OpenError, Settings, Setup, View, custom,
 };
 use mia_domain::{
-    AgentId, Answer, ChangeKind, Choice, Context, CustomAgent, Decision, Effect, Entry, FileChange,
-    Hunk, InputId, Inquiry, Line, Mode, Notice, OptionKind, OptionSpec, OptionValue, Outcome,
-    Passage, PermissionMode, Response, Selection, Signal, Subject, ToolCall, ToolEnd, ToolKind,
-    TrustedFolder, Update,
+    AgentId, Answer, Cancel, ChangeKind, Choice, Context, CustomAgent, Decision, Effect, Entry,
+    FileChange, Hunk, InputId, Inquiry, Line, Mode, Notice, OptionKind, OptionSpec, OptionValue,
+    Outcome, Passage, PermissionMode, Response, Selection, Signal, Subject, ToolCall, ToolEnd,
+    ToolKind, TrustedFolder, Update,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -157,6 +157,7 @@ impl Bench {
                 program: "/bin/mia".into(),
                 access: [("MIA_SOCKET", "/run/mia".into()), ("MIA_TOKEN", "t".into())],
             },
+            cancel: Cancel::new(),
         }
     }
 

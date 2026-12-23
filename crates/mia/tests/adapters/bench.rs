@@ -17,8 +17,8 @@ use mia_agents::{
 };
 use mia_bridge::{Ask, Bridge, Call, HookInput, HookOutput, Responder, ToolResult};
 use mia_domain::{
-    Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection, Signal,
-    TrustedFolder, Update,
+    Cancel, Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection,
+    Signal, TrustedFolder, Update,
 };
 use mia_terminal::{Command, Key, Palette, Size, State, Terminal};
 use mock_api::MockApi;
@@ -144,6 +144,7 @@ impl Bench {
                 program: env!("CARGO_BIN_EXE_mia").into(),
                 access: self.bridge.grant(Uuid::from_u128(2).into(), bot),
             },
+            cancel: Cancel::new(),
         }
     }
 

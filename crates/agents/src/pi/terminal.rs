@@ -10,13 +10,14 @@ use std::{
 };
 
 use mia_bridge::{HookInput, HookOutput, Responder};
-use mia_domain::{Entry, InquiryId, Outcome, Response, Update, Usage};
+use mia_domain::{Cancel, Entry, InquiryId, Outcome, Response, Update, Usage};
 use mia_terminal::Terminal;
 use serde_json::{Value, json};
 
 use super::{changes, lock, wire::Report};
 use crate::{
     Author, Connection, Input, Settings,
+    program::PATIENCE,
     reporter::Reporter,
     terminal::{Manners, Pane},
 };
@@ -24,14 +25,13 @@ use crate::{
 /// The hook that waits for orders.
 const ORDERS: &str = "Orders";
 
-/// How long Pi may take to start. After that it probably shows something to the user first.
-const PATIENCE: Duration = Duration::from_secs(30);
-
 /// Waits until Pi takes input. It declares that it is idle long before that, and refuses what is
-/// sent too early. mia's extension creates the file `ready` when it is time.
-pub fn wait_for_start(terminal: &Terminal, ready: &Path) {
+/// sent too early. mia's extension creates the file `ready` when it is time. Pi may ask the user
+/// something before that.
+pub fn wait_for_start(terminal: &Terminal, ready: &Path, cancel: &Cancel) {
     let end = Instant::now() + PATIENCE;
-    while !ready.exists() && terminal.exit().is_none() && Instant::now() < end {
+    let is_over = || ready.exists() || terminal.exit().is_some() || cancel.is_canceled();
+    while !is_over() && Instant::now() < end {
         thread::sleep(Duration::from_millis(20));
     }
 }
@@ -202,5 +202,23 @@ impl Connection for OnTerminal {
 impl Drop for OnTerminal {
     fn drop(&mut self) {
         self.pane.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mia_terminal::{Command, Palette, Size};
+
+    use super::*;
+
+    #[test]
+    fn nobody_waits_for_pi_once_it_is_canceled() {
+        let hangs = Command::new("sleep").args(["600"]);
+        let terminal = Terminal::spawn(&hangs, Size::default(), Palette::dark()).unwrap();
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let start = Instant::now();
+        wait_for_start(&terminal, Path::new("/no/such/file"), &cancel);
+        assert!(start.elapsed() < Duration::from_secs(20));
     }
 }

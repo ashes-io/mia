@@ -61,9 +61,17 @@ impl Conversation {
             let words = spoken(words).list().text_color(cx.palette().faint);
             words.py(px(6.)).into_any_element()
         };
+        let time = now.duration_since(session.since);
         match &session.state {
-            SessionState::Working => standing(l.works_for(now.duration_since(session.since))),
-            SessionState::Starting => standing(l.pick("Starting …", "正在启动…").into()),
+            SessionState::Working => standing(l.lasting(l.pick("Working", "进行中"), time)),
+            SessionState::Starting => {
+                let words = l.lasting(l.pick("Starting", "正在启动"), time);
+                if time.as_mins() < 1 {
+                    return standing(words);
+                }
+                let stop = SessionCommand::Stop(self.session);
+                self.offer(words, l.pick("Stop", "停止"), stop, cx)
+            }
             SessionState::Unknown => standing(
                 l.pick(
                     "The agent runs, but gives no signal of what it does",
@@ -114,28 +122,39 @@ impl Conversation {
                 self.way_out(question, Some(l.obstacle(obstacle)), ways)
             }
             SessionState::Stopped { interrupted: true } => {
-                let resume = SessionCommand::Resume(self.session);
-                let go_on = cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let resume = resume.clone();
-                    this.desk.update(cx, |desk, cx| desk.send(resume, cx));
-                });
                 let words = l.pick(
                     "The agent was cut off in the middle of its work.",
                     "agent 的工作做到一半被中断了。",
                 );
-                div()
-                    .h_flex()
-                    .flex_wrap()
-                    .gap(px(12.))
-                    .py(px(8.))
-                    .child(spoken(words).list().text_color(cx.palette().soft))
-                    .child(button("go on", l.pick("Let it go on", "让它继续")).on_click(go_on))
-                    .into_any_element()
+                let resume = SessionCommand::Resume(self.session);
+                self.offer(words, l.pick("Let it go on", "让它继续"), resume, cx)
             }
             SessionState::Asking(_) | SessionState::Idle(_) | SessionState::Stopped { .. } => {
                 div().into_any_element()
             }
         }
+    }
+
+    /// How things stand, and a button for what the user may want to do about it.
+    fn offer(
+        &self,
+        words: impl Into<SharedString>,
+        label: &'static str,
+        command: SessionCommand,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let send = cx.listener(move |this, _: &ClickEvent, _, cx| {
+            let command = command.clone();
+            this.desk.update(cx, |desk, cx| desk.send(command, cx));
+        });
+        div()
+            .h_flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .py(px(8.))
+            .child(spoken(words).list().text_color(cx.palette().soft))
+            .child(button("offer", label).on_click(send))
+            .into_any_element()
     }
 
     /// Something has gone wrong that the user can do something about, best the first thing.
@@ -165,11 +184,11 @@ impl Conversation {
 }
 
 impl Language {
-    fn works_for(self, time: jiff::SignedDuration) -> SharedString {
-        let working = self.pick("Working", "进行中");
+    /// A state, and how long it has lasted if that is more than a moment.
+    fn lasting(self, state: &str, time: jiff::SignedDuration) -> SharedString {
         match time.as_mins() {
-            ..1 => working.into(),
-            _ => format!("{working}  ·  {}", self.elapsed(time)).into(),
+            ..1 => state.to_owned().into(),
+            _ => format!("{state}  ·  {}", self.elapsed(time)).into(),
         }
     }
 

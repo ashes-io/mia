@@ -46,6 +46,10 @@ struct State {
     thread: String,
     /// The turn that is running.
     turn: Option<String>,
+    /// The last request of mia's that is to start a turn, until one has started.
+    starting: Option<Value>,
+    /// The last request to stop a turn, until Codex has answered it, and which turn that is.
+    stopping: Option<(Value, String)>,
     /// What is not the user's, and waits until no turn is running. Codex would take it at any
     /// time, but it cannot be told for which turn it is meant. If the user stopped that turn while
     /// it was on its way, it would begin another one.
@@ -182,10 +186,14 @@ impl Conversation {
 impl Shared {
     /// The request that gives the model something. Codex takes it up in the running turn, or else
     /// starts one.
-    fn start_turn(&self, thread: &str, mut params: Value) -> Value {
-        params["threadId"] = json!(thread);
+    fn start_turn(&self, state: &mut State, mut params: Value) -> Value {
+        params["threadId"] = json!(state.thread);
         params["additionalContext"] = self.context.clone();
-        request("turn/start", params)
+        let request = request("turn/start", params);
+        if state.turn.is_none() {
+            state.starting = Some(request["id"].clone());
+        }
+        request
     }
 
     /// Sends the next of what waits, if it is time.
@@ -203,7 +211,7 @@ impl Shared {
             "kind": "delegation",
             "output": text,
         });
-        let request = self.start_turn(&state.thread, json!({"input": [], "toolOutput": output}));
+        let request = self.start_turn(&mut state, json!({"input": [], "toolOutput": output}));
         client.send(&request);
         state.sent = Some(Sent {
             id,
@@ -219,7 +227,8 @@ impl Connection for Conversation {
             Author::User => {
                 let text = json!([{"type": "text", "text": text, "text_elements": []}]);
                 let input = json!({"clientUserMessageId": id, "input": text});
-                let request = self.shared.start_turn(&self.thread(), input);
+                let mut state = lock(&self.shared.state);
+                let request = self.shared.start_turn(&mut state, input);
                 self.client.send(&request);
             }
             Author::Other => {
@@ -229,10 +238,23 @@ impl Connection for Conversation {
         }
     }
 
+    /// Codex may get to this late, when that turn is over and another one runs. So it is told which
+    /// one is meant.
     fn interrupt(&self) {
-        // Without a turn's id it stops whichever is running, or about to.
-        let params = json!({"threadId": self.thread(), "turnId": ""});
-        self.client.send(&request("turn/interrupt", params));
+        let mut state = lock(&self.shared.state);
+        let turn = match &state.turn {
+            Some(turn) => turn.clone(),
+            // Codex takes this for the turn that is about to start.
+            None if state.starting.is_some() => String::new(),
+            None => return,
+        };
+        if state.stopping.as_ref().is_some_and(|(_, it)| *it == turn) {
+            return;
+        }
+        let params = json!({"threadId": state.thread, "turnId": turn});
+        let request = request("turn/interrupt", params);
+        self.client.send(&request);
+        state.stopping = Some((request["id"].clone(), turn));
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
@@ -293,21 +315,29 @@ impl Reader {
             },
             Message::Answer { id, result } => match result {
                 Ok(result) => self.accepted(&id, result),
-                Err(refusal) => {
-                    self.remark(refusal.message);
-                    let mut state = lock(&self.shared.state);
-                    state
-                        .sent
-                        .take_if(|sent| sent.request.as_ref() == Some(&id));
-                    drop(state);
-                    self.send_waiting();
-                }
+                Err(refusal) => self.refused(&id, refusal.message),
             },
         }
     }
 
+    fn refused(&self, request: &Value, reason: String) {
+        let mut state = lock(&self.shared.state);
+        // Then the turn was over already, as it should be.
+        let was_to_stop = state.stopping.take_if(|(it, _)| it == request).is_some();
+        state.starting.take_if(|it| it == request);
+        state
+            .sent
+            .take_if(|sent| sent.request.as_ref() == Some(request));
+        drop(state);
+        if !was_to_stop {
+            self.remark(reason);
+        }
+        self.send_waiting();
+    }
+
     fn accepted(&mut self, request: &Value, result: Value) {
         let mut state = lock(&self.shared.state);
+        state.stopping.take_if(|(it, _)| it == request);
         if let Some(sent) = &mut state.sent {
             sent.request.take_if(|it| *it == *request);
         }
@@ -322,7 +352,10 @@ impl Reader {
     fn hear(&mut self, news: News) {
         match news {
             News::TurnStarted { thread_id, turn } if self.is_shown(&thread_id) => {
-                lock(&self.shared.state).turn = Some(turn.id);
+                let mut state = lock(&self.shared.state);
+                state.turn = Some(turn.id);
+                state.starting = None;
+                drop(state);
                 self.attempts = 0;
                 self.tell(Update::NativeId(thread_id));
                 self.tell(Update::Signal(Signal::Working));

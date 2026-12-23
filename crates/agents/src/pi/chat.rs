@@ -10,20 +10,17 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
+    Answer, Approval, Cancel, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome,
+    Passage, Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
 };
 use serde_json::{Value, json};
 
 use super::{changes, lock, outbox, outbox::Outbox, tools, wire::*};
 use crate::{
     Author, Connection, Input, OpenError, Settings,
-    program::{Output, Program, Said},
+    program::{Output, PATIENCE, Program, Said},
     reporter::Reporter,
 };
-
-/// How long Pi may take to get ready.
-const PATIENCE: Duration = Duration::from_secs(60);
 
 // These are also the words of mia's extension.
 const ALLOW: &str = "allow";
@@ -52,7 +49,7 @@ fn wait_for<T>(output: &Output, wanted: impl Fn(Report) -> Option<T>) -> Result<
 
 /// Starts the command, and asks for the models.
 pub fn models(command: Command) -> Result<Vec<Model>, OpenError> {
-    let (program, output) = Program::start(command)?;
+    let (program, output) = Program::start(command, &Cancel::new())?;
     program.send(&outbox::order(&json!({"type": "models"})));
     wait_for(&output, |report| match report {
         Report::Models { models } => Some(models),
@@ -81,9 +78,10 @@ impl Chat {
         command: Command,
         is_resumed: bool,
         settings: Settings,
+        cancel: &Cancel,
         reporter: Reporter,
     ) -> Result<Self, OpenError> {
-        let (program, output) = Program::start(command)?;
+        let (program, output) = Program::start(command, cancel)?;
         let (session, is_new) = wait_for(&output, |report| match report {
             Report::Session { id, is_new } => Some((id, is_new)),
             _ => None,

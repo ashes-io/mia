@@ -98,7 +98,7 @@ impl Chat {
         quirks: Box<dyn Quirks>,
         reporter: Reporter,
     ) -> Result<Self, OpenError> {
-        let (mut greeting, agent) = Greeting::begin(command)?;
+        let (mut greeting, agent) = Greeting::begin(command, &setup.cancel)?;
         let mut params = json!({
             "cwd": setup.folder.path(),
             "mcpServers": [server(&setup.mia)],

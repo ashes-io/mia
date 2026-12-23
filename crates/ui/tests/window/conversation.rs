@@ -531,6 +531,15 @@ async fn a_usage_limit_says_when_it_ends_and_needs_nobody(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn an_agent_that_takes_long_to_start_can_be_stopped(cx: &mut TestAppContext) {
+    let talk = Script::since(9).after(0, user("Fix it"));
+    let mut user = looking_at(SessionState::Starting, talk.over(), cx).await;
+    assert!(user.sees("Starting  ·  3 min"));
+    user.click("Stop");
+    assert_eq!(user.asked(), [SessionCommand::Stop(id(SESSION)).into()]);
+}
+
+#[gpui_kit::test]
 async fn an_agent_that_cannot_start_has_a_way_out(cx: &mut TestAppContext) {
     let session = id(SESSION);
     let trust = ProjectCommand::Trust {
