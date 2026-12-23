@@ -12,7 +12,7 @@ import mia, { contextOf } from "./common.js";
 // In milliseconds: how long Pi waits for mia at most, and how long it takes until mia is asked
 // again for its orders if it did not listen.
 const LIMIT = 5000;
-const PAUSE = 5000;
+const PAUSE = 1000;
 
 const nothing = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
