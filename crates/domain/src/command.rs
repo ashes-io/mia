@@ -111,7 +111,14 @@ pub enum BotCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemCommand {
     /// The user's decision on an item that needs one: a suggested answer or their own words.
-    Answer { item: ItemId, text: String },
+    Answer {
+        item: ItemId,
+        text: String,
+    },
+    Finish(ItemId),
+    Cancel(ItemId),
+    /// Takes a closed item up again.
+    Reopen(ItemId),
 }
 
 #[derive(Clone, Debug, PartialEq)]

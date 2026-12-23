@@ -42,12 +42,7 @@ fn no_agent_starts_in_a_project_that_is_not_trusted() {
 fn a_project_that_loses_its_trust_stops_its_sessions_until_it_is_trusted_again() {
     let bench = Bench::new();
     let (session, agent) = bench.session();
-    let project = bench
-        .sees(|_| true)
-        .session(session)
-        .unwrap()
-        .project
-        .unwrap();
+    let project = bench.now().session(session).unwrap().project.unwrap();
     bench.does(ProjectCommand::Trust {
         project,
         trusted: false,
@@ -70,12 +65,7 @@ fn a_project_that_loses_its_trust_stops_its_sessions_until_it_is_trusted_again()
 fn a_project_that_is_removed_stops_its_sessions_and_leaves_the_folder() {
     let bench = Bench::new();
     let (session, agent) = bench.session();
-    let project = bench
-        .sees(|_| true)
-        .session(session)
-        .unwrap()
-        .project
-        .unwrap();
+    let project = bench.now().session(session).unwrap().project.unwrap();
     bench.does(ProjectCommand::Remove(project));
     agent.leaves();
     bench.sees_state(session, &SessionState::Stopped { interrupted: false });

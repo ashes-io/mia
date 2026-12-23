@@ -31,6 +31,8 @@ pub enum Party {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
+    /// Gives a new worker its job.
+    Job,
     /// Expects a reply, while the job stays with the sender.
     Question,
     Reply {
@@ -41,9 +43,36 @@ pub enum Kind {
     /// Moves an item to another bot.
     Handoff,
     /// Ends a worker's job.
-    Report { succeeded: bool },
+    Report(Verdict),
     /// Informs, and never wakes its receiver.
     Note,
+}
+
+/// What came of a worker's job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Verdict {
+    /// All that the job asked for is done, says the worker.
+    Succeeded,
+    Failed,
+    /// The worker has not reported, and mia says so in its place.
+    Missing(NoReport),
+}
+
+/// Why there is no report from a worker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoReport {
+    /// It was asked for the report and ended its turn without it once more.
+    Withheld,
+    /// Its agent could not be started.
+    NotStarted,
+    /// Its program ended by itself.
+    ProgramEnded,
+    StoppedByBot,
+    StoppedByUser,
+    /// The user no longer trusts the project.
+    NotTrusted,
+    /// mia ended before the worker began or while nothing went on.
+    MiaEnded,
 }
 
 impl Kind {
@@ -53,14 +82,11 @@ impl Kind {
 
     /// Whether `from` may send this kind of message to `to`.
     pub fn is_allowed(self, from: Party, to: Party) -> bool {
+        use Kind::*;
         match (from, to) {
-            (Party::Bot(from), Party::Bot(to)) => {
-                from != to && !matches!(self, Self::Report { .. })
-            }
-            (Party::Bot(_), Party::Worker(_)) => {
-                !matches!(self, Self::Handoff | Self::Report { .. })
-            }
-            (Party::Worker(_), Party::Bot(_)) => self != Self::Handoff,
+            (Party::Bot(from), Party::Bot(to)) => from != to && !matches!(self, Job | Report(_)),
+            (Party::Bot(_), Party::Worker(_)) => !matches!(self, Handoff | Report(_)),
+            (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff),
             (Party::Worker(_), Party::Worker(_)) => false,
         }
     }
@@ -109,6 +135,7 @@ impl Message {
     /// keeps the text from closing its own wrapper and speaking as someone else.
     pub fn envelope(&self, sender: &str, item: Option<u32>, nonce: &str) -> String {
         let kind = match self.kind {
+            Kind::Job => "kind=\"job\"".into(),
             Kind::Question => "kind=\"question\"".into(),
             Kind::Reply {
                 to,
@@ -121,7 +148,11 @@ impl Message {
                 format!("kind=\"reply\" to=\"{}\" automatic=\"true\"", to.0)
             }
             Kind::Handoff => "kind=\"handoff\"".into(),
-            Kind::Report { succeeded } => format!("kind=\"report\" succeeded=\"{succeeded}\""),
+            Kind::Report(Verdict::Succeeded) => "kind=\"report\" succeeded=\"true\"".into(),
+            Kind::Report(Verdict::Failed) => "kind=\"report\" succeeded=\"false\"".into(),
+            Kind::Report(Verdict::Missing(_)) => {
+                "kind=\"report\" succeeded=\"false\" automatic=\"true\"".into()
+            }
             Kind::Note => "kind=\"note\"".into(),
         };
         let item = item
@@ -154,7 +185,7 @@ mod tests {
         to: MessageId(1),
         automatic: false,
     };
-    const REPORT: Kind = Kind::Report { succeeded: true };
+    const REPORT: Kind = Kind::Report(Verdict::Succeeded);
 
     fn bot(n: u128) -> Party {
         Party::Bot(Uuid::from_u128(n).into())
@@ -181,7 +212,7 @@ mod tests {
 
     #[test]
     fn only_a_note_lets_its_receiver_sleep() {
-        for kind in [Kind::Question, REPLY, Kind::Handoff, REPORT] {
+        for kind in [Kind::Job, Kind::Question, REPLY, Kind::Handoff, REPORT] {
             assert!(kind.wakes(), "{kind:?}");
         }
         assert!(!Kind::Note.wakes());
@@ -189,13 +220,20 @@ mod tests {
 
     #[test]
     fn who_may_send_what() {
-        let kinds = [Kind::Question, REPLY, Kind::Handoff, REPORT, Kind::Note];
+        let kinds = [
+            Kind::Job,
+            Kind::Question,
+            REPLY,
+            Kind::Handoff,
+            REPORT,
+            Kind::Note,
+        ];
         let cases = [
-            (bot(1), bot(2), [true, true, true, false, true]),
-            (bot(1), worker(1), [true, true, false, false, true]),
-            (worker(1), bot(1), [true, true, false, true, true]),
-            (worker(1), worker(2), [false; 5]),
-            (bot(1), bot(1), [false; 5]),
+            (bot(1), bot(2), [false, true, true, true, false, true]),
+            (bot(1), worker(1), [true, true, true, false, false, true]),
+            (worker(1), bot(1), [false, true, true, false, true, true]),
+            (worker(1), worker(2), [false; 6]),
+            (bot(1), bot(1), [false; 6]),
         ];
         for (from, to, allowed) in cases {
             for (kind, allowed) in kinds.into_iter().zip(allowed) {
@@ -259,9 +297,15 @@ mod tests {
         let cases = [
             (reply, "kind=\"reply\" to=\"7\""),
             (automatic, "kind=\"reply\" to=\"7\" automatic=\"true\""),
+            (Kind::Job, "kind=\"job\""),
+            (REPORT, "kind=\"report\" succeeded=\"true\""),
             (
-                Kind::Report { succeeded: false },
+                Kind::Report(Verdict::Failed),
                 "kind=\"report\" succeeded=\"false\"",
+            ),
+            (
+                Kind::Report(Verdict::Missing(NoReport::Withheld)),
+                "kind=\"report\" succeeded=\"false\" automatic=\"true\"",
             ),
             (Kind::Handoff, "kind=\"handoff\""),
             (Kind::Note, "kind=\"note\""),

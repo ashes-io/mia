@@ -13,17 +13,23 @@ pub fn of(role: Role, bot: Option<(&Bot, &BotFolder)>) -> Result<String, BotFile
     let Some((bot, folder)) = bot else {
         return Ok(String::new());
     };
+    let text = match role {
+        Role::Home(_) => concat!(include_str!("bot.md"), include_str!("home.md")),
+        Role::Run { .. } => concat!(include_str!("bot.md"), include_str!("run.md")),
+        Role::Worker { .. } => include_str!("worker.md"),
+        Role::Direct => "",
+    };
+    let mut text = text
+        .replace("{name}", bot.name.trim())
+        .replace("{job}", bot.job.trim());
     let identity = folder.read(BotFile::Identity)?.unwrap_or_default();
-    let mut text = match role {
-        Role::Home(_) | Role::Run { .. } => include_str!("bot.md"),
-        Role::Worker { .. } | Role::Direct => "",
-    }
-    .replace("{name}", bot.name.trim())
-    .replace("{job}", bot.job.trim());
     if !identity.trim().is_empty() {
         text += &format!("\n<identity>\n{}\n</identity>\n", identity.trim());
     }
-    text += &memory(folder)?;
+    // A worker is told what its job needs. What the bot remembers would only distract it.
+    if !matches!(role, Role::Worker { .. }) {
+        text += &memory(folder)?;
+    }
     Ok(text)
 }
 

@@ -1,9 +1,14 @@
 //! Bots and the session in which each of them talks to the user.
 
-use mia_domain::{AgentChoice, Bot, BotCommand, BotId, Refused, Role, Session, SessionId};
+use mia_domain::{
+    AgentChoice, Bot, BotCommand, BotId, Item, Refused, Role, Session, SessionId, SessionState,
+};
 use mia_store::BotFile;
 
-use crate::core::{Core, new_id};
+use crate::{
+    core::{Core, new_id},
+    workers::workers_of,
+};
 
 impl Core {
     pub fn bot_command(&mut self, command: BotCommand) -> Result<(), Refused> {
@@ -16,6 +21,8 @@ impl Core {
                 known.paused = paused;
                 if paused {
                     self.end_programs_of_bot(bot);
+                } else {
+                    self.resume_workers(bot);
                 }
                 Ok(())
             }
@@ -96,6 +103,17 @@ impl Core {
         for session in self.sessions_of_bot(bot) {
             self.delete_session(session);
         }
+        let now = self.now();
+        let items = self.ledger.workbench().items.iter();
+        let items: Vec<_> = items
+            .filter(|item| item.owner == bot && !item.is_closed())
+            .map(|item| item.id)
+            .collect();
+        for item in items {
+            if let Some(item) = self.ledger.edit::<Item>(item) {
+                let _ = item.cancel(0, now);
+            }
+        }
         let automations = self.ledger.workbench().automations.iter();
         let automations: Vec<_> = automations
             .filter(|automation| automation.bot == bot)
@@ -133,6 +151,19 @@ impl Core {
             .filter(|session| session.bot() == Some(bot))
             .map(|session| session.id)
             .collect()
+    }
+
+    /// Lets those go on whose work was cut off when the bot was paused.
+    fn resume_workers(&mut self, bot: BotId) {
+        let interrupted = SessionState::Stopped { interrupted: true };
+        let workers = workers_of(self.ledger.workbench(), bot);
+        let workers: Vec<_> = workers
+            .filter(|worker| worker.has_open_job() && worker.state == interrupted)
+            .map(|worker| worker.id)
+            .collect();
+        for worker in workers {
+            let _ = self.resume(worker);
+        }
     }
 
     fn end_programs_of_bot(&mut self, bot: BotId) {

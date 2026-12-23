@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{BotId, ItemId};
+use crate::{BotId, ItemId, SessionId};
 
 /// A piece of work that is tracked until it is done or canceled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -16,6 +16,9 @@ pub struct Item {
     state: ItemState,
     #[serde(default)]
     since: Timestamp,
+    /// The session whose agent asked the user last, and hears the answer.
+    #[serde(default)]
+    pub asker: Option<SessionId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,6 +81,7 @@ impl Item {
             owner,
             state: ItemState::Planned,
             since: now,
+            asker: None,
         }
     }
 

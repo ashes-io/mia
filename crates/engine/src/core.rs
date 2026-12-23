@@ -11,7 +11,8 @@ use jiff::Timestamp;
 use mia_agents::{Agent, Profile};
 use mia_bridge::{Ask, Bridge, Request};
 use mia_domain::{
-    AgentId, AgentSettings, Command, Limits, Live, Refused, SessionId, SessionState, Workbench,
+    AgentId, AgentSettings, Command, Delivery, Limits, Live, NoReport, Refused, SessionId,
+    SessionState, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -41,6 +42,8 @@ pub struct Core {
     pub program: PathBuf,
     /// Where each session has a folder for its agent's files.
     pub private: PathBuf,
+    /// Where the workers have their worktrees.
+    pub worktrees: PathBuf,
     /// Every agent's program from its start until it is gone.
     pub programs: HashMap<SessionId, Program>,
     /// What goes on in the sessions that have had a program since the engine started.
@@ -358,18 +361,28 @@ impl Core {
 
     /// Puts in order what the last run of mia left behind when it ended, however it did.
     pub fn recover(&mut self) -> Result<(), mia_store::Error> {
-        let sessions = self.ledger.workbench().sessions.iter();
-        let open: Vec<_> = sessions
-            .filter(|session| {
-                !matches!(
-                    session.state,
-                    SessionState::Stopped { .. } | SessionState::CannotStart(_)
-                )
-            })
-            .map(|session| session.id)
+        let now = self.now();
+        let messages = self.ledger.workbench().messages.iter();
+        let in_doubt: Vec<_> = messages
+            .filter(|message| message.delivery == Delivery::HandedOver)
+            .map(|message| message.id)
             .collect();
-        for session in open {
-            self.program_is_gone(session);
+        self.advance(&in_doubt, Delivery::Unconfirmed);
+
+        let sessions = self.ledger.workbench().sessions.iter();
+        for id in sessions.map(|session| session.id).collect::<Vec<_>>() {
+            if self.known(id).is_ok_and(|it| it.state.has_program())
+                && let Ok(session) = self.existing(id)
+            {
+                session.program_ended(now);
+            }
+            // An interrupted worker can go on. Of any other, nobody would ever hear again.
+            if let Ok(worker) = self.known(id)
+                && worker.state == (SessionState::Stopped { interrupted: false })
+                && !self.is_awaiting_something(worker)
+            {
+                self.give_up(id, NoReport::MiaEnded, "mia ended while it did nothing.");
+            }
         }
         self.stirred = true;
         self.ledger.commit().map(drop)

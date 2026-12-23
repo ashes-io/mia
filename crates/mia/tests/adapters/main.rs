@@ -10,4 +10,6 @@ mod claude;
 mod codex;
 mod on_terminal;
 mod pi;
+#[path = "../processes/mod.rs"]
+mod processes;
 mod scenarios;

@@ -2,7 +2,9 @@
 
 use std::{fs, path::Path};
 
-use mia_domain::{Obstacle, Project, ProjectCommand, ProjectId, Refused, Session, SessionState};
+use mia_domain::{
+    NoReport, Obstacle, Project, ProjectCommand, ProjectId, Refused, Session, SessionState,
+};
 
 use crate::core::{Core, new_id};
 
@@ -64,6 +66,8 @@ impl Core {
 
     fn end_programs_of(&mut self, project: ProjectId) {
         for session in self.sessions_of(project) {
+            let why = "The user no longer trusts the project.";
+            self.give_up(session.id, NoReport::NotTrusted, why);
             self.end_program(session.id, false);
         }
     }

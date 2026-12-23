@@ -20,6 +20,8 @@ use serde_json::json;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+use crate::processes::kill_all_in;
+
 /// Far more than anything here takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(120);
 
@@ -107,10 +109,16 @@ impl Bench {
         workbench.session(id).unwrap().clone()
     }
 
-    /// A folder that the user trusts, in mia and in Claude Code's own interface.
+    /// A repository with one commit that the user trusts, in mia and in Claude Code's own
+    /// interface.
     pub fn project(&self, name: &str) -> (ProjectId, PathBuf) {
         let path = self.root.path().join(name);
         fs::create_dir(&path).unwrap();
+        let begin = "git init -q -b main && \
+            git -c user.name=Lin -c user.email=lin@example.com commit -q --allow-empty -m Begin";
+        let mut shell = std::process::Command::new("sh");
+        let begun = shell.current_dir(&path).args(["-c", begin]).status();
+        assert!(begun.unwrap().success());
         let config = json!({
             "hasCompletedOnboarding": true,
             "customApiKeyResponses": {"approved": ["dummy"]},
@@ -124,6 +132,45 @@ impl Bench {
         let trusted = true;
         self.does(ProjectCommand::Trust { project, trusted });
         (project, path)
+    }
+
+    /// A bot that runs Claude Code and need not ask before it does something.
+    pub fn bot(&self, name: &str) -> BotId {
+        let id = Uuid::new_v4().into();
+        self.does(BotCommand::Create {
+            bot: Bot {
+                id,
+                name: name.into(),
+                job: "Keeps the decoder fast.".into(),
+                face: Face::default(),
+                agent: claude(),
+                mode: Some(Mode::Chat),
+                permission: PermissionMode::FullAccess,
+                paused: false,
+            },
+            identity: "You are patient.".into(),
+        });
+        id
+    }
+
+    /// Kills the agent of a worker, without giving it time for anything.
+    pub fn kill_worker(&self, session: SessionId) {
+        let worker = self.sees_session(session, |session| session.worktree.is_some());
+        kill_all_in(&worker.worktree.unwrap().folder);
+    }
+
+    /// Waits until this is in the transcript.
+    #[track_caller]
+    pub fn sees_entry(&self, session: SessionId, entry: &Entry) {
+        let news = follow(self.engine.session(session));
+        let end = Instant::now() + PATIENCE;
+        loop {
+            match news.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(news) if news.events.iter().any(|event| event.entry == *entry) => return,
+                Ok(_) => {}
+                Err(error) => panic!("{error}, and it is {:#?}", self.transcript(session)),
+            }
+        }
     }
 
     /// Starts Claude Code for the user.
@@ -160,13 +207,8 @@ pub fn claude() -> AgentChoice {
     }
 }
 
-pub fn text(text: &str) -> Entry {
+pub fn text_entry(text: &str) -> Entry {
     Entry::Passage(Passage::Text(text.into()))
-}
-
-/// Whether the model was told this, by anyone.
-pub fn mentions(request: &mock_api::Request, words: &str) -> bool {
-    format!("{:?}", request.messages).contains(words)
 }
 
 /// Follows on a thread of its own, so that a test does not wait forever for news.

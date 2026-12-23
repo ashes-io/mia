@@ -4,9 +4,11 @@
 mod agent;
 mod bench;
 mod bots;
+mod items;
 mod modes;
 mod projects;
 mod quitting;
 mod recovery;
 mod sessions;
 mod watching;
+mod workers;

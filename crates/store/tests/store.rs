@@ -80,6 +80,19 @@ fn session(n: u128, state: SessionState) -> Session {
         state,
         since: at("2026-12-23T10:00:00Z"),
         queue,
+        cause: Some(Cause {
+            chain: id(1),
+            hop: 2,
+        }),
+        verdict: Some(Verdict::Missing(NoReport::Withheld)),
+        worktree: Some(Worktree {
+            repository: "/work/decoder/.git".into(),
+            path: "/data/worktrees/decoder/fix-1".into(),
+            folder: "/data/worktrees/decoder/fix-1".into(),
+            branch: "mia/fix-1".into(),
+            start: CommitId("0199abc".into()),
+            target: Some("main".into()),
+        }),
     }
 }
 
@@ -150,6 +163,7 @@ fn everything_saved_is_there_after_a_restart() {
         several: false,
     };
     asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
+    asking.asker = Some(id(1));
     let mut chain = Chain::new(id(1));
     let mut sent = message(8);
     sent.kind = Kind::Question;

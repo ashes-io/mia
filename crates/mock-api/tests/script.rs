@@ -53,6 +53,25 @@ fn replies_are_handed_out_in_order_and_a_missing_one_is_reported() {
 }
 
 #[test]
+fn a_reply_for_some_words_waits_for_a_request_that_mentions_them() {
+    let mock = MockApi::start();
+    mock.agent
+        .push_for("parser", Answer::new().text("about the parser"));
+    mock.agent.push(Answer::new().text("about anything"));
+    let ask = |words: &str| {
+        let messages = json!([{"role": "user", "content": words}]);
+        text(&post(
+            &mock,
+            ANTHROPIC,
+            &request_with(json!({"messages": messages})),
+        ))
+    };
+
+    assert_eq!(ask("Fix the manual"), "about anything");
+    assert_eq!(ask("Fix the parser"), "about the parser");
+}
+
+#[test]
 fn a_standing_reply_answers_whatever_the_queue_does_not() {
     let mock = MockApi::start();
     mock.agent.always(Failure::new(500, "Down"));

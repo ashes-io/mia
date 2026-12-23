@@ -1,0 +1,242 @@
+//! What an agent needs to start, and how it is started. All of that is slow, so it happens on
+//! threads of its own.
+
+use std::{env, io, path::PathBuf, sync::Arc};
+
+use mia_agents::{
+    Agent, Cli, CliError, Connection, Mia, OpenError, Settings, Setup, Updates, View,
+};
+use mia_bridge::Bridge;
+use mia_domain::{
+    AgentId, AgentPreferences, AgentSettings, Bot, Cancel, Mode, ModelSpec, Obstacle, Refused,
+    Role, Session, SessionId, TrustedFolder, Worktree,
+};
+use mia_git::{Git, Loss};
+use mia_store::BotFolder;
+use mia_terminal::{Palette, Size, Terminal};
+
+use crate::{core::Core, instructions};
+
+/// Everything an agent needs to start, so that it can do so on another thread.
+pub struct Launch {
+    pub cancel: Cancel,
+    agent: Arc<dyn Agent>,
+    installation: AgentPreferences,
+    folder: TrustedFolder,
+    /// A worker's own copy of `folder`, once it is planned.
+    worktree: Option<Worktree>,
+    /// Where all worktrees are.
+    worktrees: PathBuf,
+    /// The bot that works or talks here.
+    bot: Option<(Bot, BotFolder)>,
+    session: SessionId,
+    role: Role,
+    mode: Mode,
+    private: PathBuf,
+    resume: Option<String>,
+    pub settings: Settings,
+    bridge: Arc<Bridge>,
+    program: PathBuf,
+}
+
+impl Launch {
+    fn git(&self) -> Git {
+        Git::new(env::vars_os(), self.cancel.clone())
+    }
+
+    /// Chooses a worktree for a worker with this job.
+    pub fn plan(mut self, job: &str) -> Result<(Self, Worktree), Obstacle> {
+        let planned = (self.git()).plan(&self.folder, self.session, job, &self.worktrees);
+        let worktree = planned.map_err(no_worktree)?;
+        self.worktree = Some(worktree.clone());
+        Ok((self, worktree))
+    }
+
+    pub fn open(
+        self,
+        updates: Updates,
+        show: &dyn Fn(Arc<Terminal>),
+    ) -> Result<Box<dyn Connection>, Obstacle> {
+        let folder = match &self.worktree {
+            Some(worktree) => {
+                self.git().ensure(worktree).map_err(no_worktree)?;
+                TrustedFolder::made_by_mia(&worktree.folder)
+            }
+            None => self.folder,
+        };
+        let cli = find(&*self.agent, self.installation)?;
+        if self.cancel.is_canceled() {
+            return Err(Obstacle::Failed("nobody wants it any more".into()));
+        }
+        mia_store::create_folder(&self.private).map_err(failed)?;
+        let bot = self.bot.as_ref().map(|(bot, folder)| (bot, folder));
+        let setup = Setup {
+            instructions: instructions::of(self.role, bot)
+                .map_err(|error| Obstacle::Failed(error.to_string()))?,
+            folder,
+            private: self.private,
+            resume: self.resume,
+            settings: self.settings,
+            mia: Mia {
+                program: self.program,
+                access: self.bridge.grant(self.session, self.role),
+            },
+        };
+        let start = |command: mia_terminal::Command| {
+            // Whoever shows the terminal gives it their own size and colours.
+            let terminal = Terminal::spawn(&command, Size::default(), Palette::dark())?;
+            let terminal = Arc::new(terminal);
+            show(terminal.clone());
+            Ok(terminal)
+        };
+        let view = match self.mode {
+            Mode::Chat => View::Chat,
+            Mode::Terminal => View::Terminal(&start),
+        };
+        let opened = self.agent.open(&cli, setup, view, updates);
+        opened.map_err(obstacle)
+    }
+}
+
+impl Core {
+    /// Gathers what the agent of a session needs to start.
+    pub fn launch(&self, session: &Session) -> Result<Launch, Obstacle> {
+        let id = &session.agent.agent;
+        let (agent, profile) = self
+            .agent(id)
+            .ok_or_else(|| Obstacle::UnknownAgent(id.0.clone()))?;
+        if profile.capabilities(session.mode).is_none() {
+            return Err(Obstacle::NoSuchMode);
+        }
+        let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
+        let bot = session
+            .bot()
+            .and_then(|bot| self.ledger.workbench().bot(bot))
+            .map(|bot| Ok((bot.clone(), self.ledger.bot_folder(bot.id)?)))
+            .transpose()
+            .map_err(failed)?;
+        Ok(Launch {
+            cancel: Cancel::default(),
+            worktree: session.worktree.clone(),
+            worktrees: self.worktrees.clone(),
+            agent: agent.clone(),
+            installation: agents.agents.remove(id).unwrap_or_default(),
+            folder: self.folder(session)?,
+            bot,
+            session: session.id,
+            role: session.role,
+            mode: session.mode,
+            private: self.private.join(session.id.to_string()),
+            resume: session.native_id.clone(),
+            settings: settings(session),
+            bridge: self.bridge.clone(),
+            program: self.program.clone(),
+        })
+    }
+
+    /// Where the agent of a session works, unless it is a worker: that has a worktree of this
+    /// folder. Only a project that the user trusts has one.
+    fn folder(&self, session: &Session) -> Result<TrustedFolder, Obstacle> {
+        match session.role {
+            Role::Home(bot) | Role::Run { bot, .. } => {
+                let folder = self.ledger.bot_folder(bot).map_err(failed)?;
+                Ok(TrustedFolder::made_by_mia(folder.path()))
+            }
+            Role::Direct | Role::Worker { .. } => {
+                let project = session
+                    .project
+                    .and_then(|project| self.ledger.workbench().project(project))
+                    .ok_or(Obstacle::NoProject)?;
+                project.folder().ok_or(Obstacle::NotTrusted)
+            }
+        }
+    }
+
+    /// Asks an agent for its models.
+    pub fn ask_for_models(
+        &mut self,
+        id: &AgentId,
+        answer: async_channel::Sender<Result<Vec<ModelSpec>, Refused>>,
+    ) {
+        let Some((agent, _)) = self.agent(id) else {
+            let _ = answer.try_send(Err(Obstacle::UnknownAgent(id.0.clone()).into()));
+            return;
+        };
+        let agent = agent.clone();
+        let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
+        let installation = agents.agents.remove(id).unwrap_or_default();
+        let folder = self.private.join("nobody");
+        let ask = move || {
+            let cli = find(&*agent, installation)?;
+            mia_store::create_folder(&folder).map_err(failed)?;
+            agent.models(&cli, &folder).map_err(obstacle)
+        };
+        self.in_background(ask, move |_, models| {
+            let _ = answer.try_send(models.map_err(Refused::Agent));
+        });
+    }
+}
+
+/// Removes a worktree if nothing is lost with it. A session that needs it again gets it back.
+pub fn clear_away(worktree: &Worktree) {
+    let git = Git::new(env::vars_os(), Cancel::default());
+    // Whatever is still in it is for the user to look at.
+    let _ = git.remove(worktree, &Loss::default());
+}
+
+fn obstacle(error: OpenError) -> Obstacle {
+    match error {
+        OpenError::NoSuchMode => Obstacle::NoSuchMode,
+        OpenError::ConversationLost => Obstacle::ConversationLost,
+        OpenError::Refused(words) => Obstacle::Refused(words),
+        OpenError::Crashed(crash) => Obstacle::Crashed(crash),
+        OpenError::TimedOut => Obstacle::TimedOut,
+        OpenError::StillOpen | OpenError::Io(_) => Obstacle::Failed(error.to_string()),
+    }
+}
+
+/// Finds the user's installation of an agent. This runs its program.
+fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Obstacle> {
+    let AgentPreferences {
+        program,
+        environment,
+        ..
+    } = installation;
+    let cli = Cli::find(
+        &agent.profile(),
+        program.as_deref(),
+        environment.into_iter().collect(),
+    );
+    cli.map_err(|error| match error {
+        CliError::Missing(program) => Obstacle::NotInstalled(program),
+        CliError::Broken { program, reason } => Obstacle::Broken {
+            program: program.display().to_string(),
+            reason,
+        },
+        CliError::TooOld {
+            program,
+            found,
+            needed,
+        } => Obstacle::TooOld {
+            program: program.display().to_string(),
+            found: found.to_string(),
+            needed: needed.to_string(),
+        },
+    })
+}
+
+/// How the agent of a session is to be set.
+pub fn settings(session: &Session) -> Settings {
+    Settings {
+        selection: session.agent.selection.clone(),
+        permission: session.permission,
+    }
+}
+
+fn no_worktree(error: mia_git::Error) -> Obstacle {
+    Obstacle::NoWorktree(error.to_string())
+}
+
+fn failed(error: io::Error) -> Obstacle {
+    Obstacle::Failed(error.to_string())
+}
