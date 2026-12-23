@@ -40,7 +40,8 @@ pub struct Retry {
     pub attempt: u32,
     /// The attempt after which the agent gives up.
     pub last: Option<u32>,
-    pub delay: Duration,
+    /// How long it waits before that, if it says so.
+    pub delay: Option<Duration>,
 }
 
 /// How full the model's memory of the conversation is, in tokens.
@@ -159,7 +160,7 @@ mod tests {
             reason: "429".into(),
             attempt: 1,
             last: None,
-            delay: Duration::from_secs(1),
+            delay: Some(Duration::from_secs(1)),
         }
     }
 

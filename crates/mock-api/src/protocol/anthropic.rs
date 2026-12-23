@@ -79,6 +79,7 @@ impl Protocol for Messages {
             400..500 => "invalid_request_error",
             _ => "api_error",
         };
+        let kind = failure.kind.as_deref().unwrap_or(kind);
         json!({"type": "error", "error": {"type": kind, "message": failure.message}})
     }
 

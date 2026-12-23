@@ -2,6 +2,8 @@
 # Runs a command in the test image, cut off from every network. scripts/setup builds the image.
 # `--online` first gives it one; only setup needs that.
 # Each checkout has its own build cache, named after its folder.
+# Docker's own filter of system calls is off, because it forbids the namespaces of which the agents
+# build their sandboxes. The command still runs as an ordinary user without any capabilities.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,6 +16,7 @@ tty=()
 if [[ -t 0 && -t 1 ]]; then tty=(--interactive --tty); fi
 
 exec docker run --rm --init --pull never "${tty[@]}" --network "$network" \
+    --security-opt seccomp=unconfined \
     --volume "$PWD:/mia" \
     --volume mia-cargo:/usr/local/cargo/registry \
     --volume "$(basename "$PWD")-target:/target" \

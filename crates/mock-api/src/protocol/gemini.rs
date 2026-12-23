@@ -73,6 +73,7 @@ impl Protocol for Gemini {
             503 => "UNAVAILABLE",
             _ => "UNKNOWN",
         };
+        let status = failure.kind.as_deref().unwrap_or(status);
         json!({"error": {"code": failure.status, "message": failure.message, "status": status}})
     }
 

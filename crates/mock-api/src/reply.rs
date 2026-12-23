@@ -153,6 +153,7 @@ impl Default for Usage {
 #[serde(deny_unknown_fields)]
 pub struct Failure {
     pub(crate) status: u16,
+    pub(crate) kind: Option<String>,
     pub(crate) message: String,
     #[serde(default)]
     pub(crate) headers: BTreeMap<String, String>,
@@ -162,9 +163,17 @@ impl Failure {
     pub fn new(status: u16, message: impl Into<String>) -> Self {
         Self {
             status,
+            kind: None,
             message: message.into(),
             headers: BTreeMap::new(),
         }
+    }
+
+    /// Says what kind of error this is, such as `usage_limit_reached`, where the protocol's usual one
+    /// for the status does not do.
+    pub fn kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
     }
 
     /// Adds a response header, such as `retry-after`.

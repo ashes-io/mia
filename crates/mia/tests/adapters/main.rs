@@ -6,4 +6,5 @@
 
 mod bench;
 mod claude;
+mod codex;
 mod scenarios;

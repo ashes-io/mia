@@ -4451,12 +4451,14 @@ dependencies = [
 name = "mia-agents"
 version = "0.1.0"
 dependencies = [
+ "jiff 0.2.46",
  "mia-bridge",
  "mia-domain",
  "mia-terminal",
  "rustix",
  "serde",
  "serde_json",
+ "shlex",
  "similar",
  "tempfile",
  "thiserror 2.0.24",

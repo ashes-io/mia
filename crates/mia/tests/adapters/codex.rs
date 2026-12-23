@@ -1,0 +1,604 @@
+//! Codex.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use mia_agents::{Author, Settings};
+use mia_bridge::{Ask, ToolResult};
+use mia_domain::{
+    ChangeKind, Effect, Entry, Hunk, Inquiry, Line, Notice, OptionValue, Outcome, Passage,
+    PermissionMode, Selection, Subject as About, ToolEnd, ToolKind, Update,
+};
+use mock_api::{Answer, Failure, Message, Usage};
+use serde_json::{Value, json};
+
+use crate::{bench::*, scenarios::respond};
+
+/// Most of its models are offered one tool, which runs scripts that call the others.
+mod with_scripts {
+    use super::*;
+
+    const CODEX: Subject = codex(
+        |url, home| configure(url, home, "gpt-6.1-sol"),
+        |question, answers| ("message_user__request_user_input", ask(question, answers)),
+    );
+    crate::every_scenario!(CODEX);
+}
+
+/// Some call each tool directly.
+mod with_direct_tools {
+    use super::*;
+
+    const CODEX: Subject = codex(
+        |url, home| configure(url, home, "gpt-5.5"),
+        |question, answers| ("request_user_input", ask(question, answers)),
+    );
+    crate::every_scenario!(CODEX);
+}
+
+const fn codex(
+    prepare: fn(&str, &Path) -> Vec<(String, String)>,
+    question: fn(&str, &[&str]) -> (&'static str, Value),
+) -> Subject {
+    Subject {
+        agent: "codex",
+        prepare,
+        shell,
+        write: |file, content| {
+            let lines: String = content.lines().map(|line| format!("+{line}\n")).collect();
+            patch(&format!("Add File: {}\n{lines}", file.display()))
+        },
+        question: Some(question),
+        tool_of_mia: |name| format!("mcp__mia__{name}"),
+        selections: [
+            || selection("gpt-6.2-sol", "high"),
+            || selection("gpt-6-luna", "max"),
+        ],
+        options: |request| request.options["reasoning"]["effort"].clone(),
+    }
+}
+
+fn configure(url: &str, home: &Path, model: &str) -> Vec<(String, String)> {
+    let config = format!(
+        r#"
+        model = "{model}"
+        model_provider = "mock"
+        check_for_update_on_startup = false
+        [model_providers.mock]
+        name = "mock"
+        base_url = "{url}/v1"
+        env_key = "MOCK_API_KEY"
+        wire_api = "responses"
+        supports_websockets = false
+        request_max_retries = 0
+        stream_max_retries = 1
+        [analytics]
+        enabled = false
+        [feedback]
+        enabled = false
+        [features]
+        plugins = false
+        "#
+    );
+    fs::create_dir(home.join(".codex")).unwrap();
+    fs::write(home.join(".codex/config.toml"), config).unwrap();
+    vec![("MOCK_API_KEY".into(), "dummy".into())]
+}
+
+fn shell(command: &str, permission: PermissionMode) -> (&'static str, Value) {
+    let mut arguments = json!({"cmd": command});
+    if permission != PermissionMode::FullAccess {
+        // Without this the command runs in a sandbox, in which it can do no harm.
+        arguments["sandbox_permissions"] = json!("require_escalated");
+        arguments["justification"] = json!("It has to be done.");
+    }
+    ("exec_command", arguments)
+}
+
+fn ask(question: &str, answers: &[&str]) -> Value {
+    let options: Vec<_> = answers
+        .iter()
+        .map(|answer| json!({"label": answer, "description": format!("Take {answer}")}))
+        .collect();
+    json!({"questions": [
+        {"id": "pick", "header": "Pick", "question": question, "options": options},
+    ]})
+}
+
+fn patch(change: &str) -> (&'static str, Value) {
+    let patch = format!("*** Begin Patch\n*** {change}*** End Patch\n");
+    ("apply_patch", json!(patch))
+}
+
+fn selection(model: &str, effort: &str) -> Selection {
+    Selection {
+        model: Some(model.into()),
+        options: [("effort".into(), OptionValue::Text(effort.into()))].into(),
+    }
+}
+
+/// A model that works with scripts, unless the test says otherwise.
+const CODEX: Subject = codex(
+    |url, home| configure(url, home, "gpt-6.1-sol"),
+    |question, answers| ("message_user__request_user_input", ask(question, answers)),
+);
+
+/// Has the model make these calls one after the other, and then say that it is done.
+fn plan(bench: &Bench, calls: impl IntoIterator<Item = (&'static str, Value)>) {
+    for (tool, arguments) in calls {
+        bench.mock.agent.push(Answer::new().call(tool, arguments));
+    }
+    bench.mock.agent.push(Answer::new().text("Done."));
+}
+
+fn with(bench: &Bench, permission: PermissionMode) -> mia_agents::Setup {
+    let mut setup = bench.setup();
+    setup.settings.permission = permission;
+    setup
+}
+
+fn asked(updates: &[Update]) -> bool {
+    let asked = |update: &Update| matches!(update, Update::Asking(_));
+    updates.iter().any(asked)
+}
+
+/// Puts these lines at the start of the user's configuration.
+fn prefer(bench: &Bench, lines: &str) -> String {
+    let file = bench.home.join(".codex/config.toml");
+    let config = format!("{lines}\n{}", fs::read_to_string(&file).unwrap());
+    fs::write(file, &config).unwrap();
+    config
+}
+
+/// Has the folder bring its own configuration.
+fn prefer_here(bench: &Bench, config: &str) {
+    fs::create_dir(bench.folder.join(".codex")).unwrap();
+    fs::write(bench.folder.join(".codex/config.toml"), config).unwrap();
+}
+
+/// How the tools ended, and what they gave back.
+fn outputs(updates: &[Update]) -> Vec<(ToolEnd, String)> {
+    let output = |entry| match entry {
+        Entry::Tool { end, output, .. } => Some((end, output)),
+        _ => None,
+    };
+    entries(updates).into_iter().filter_map(output).collect()
+}
+
+#[test]
+fn edits_moves_and_deletions_are_shown_as_changes() {
+    let bench = Bench::new(&CODEX);
+    let numbers = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
+    fs::write(bench.folder.join("numbers.txt"), numbers).unwrap();
+    fs::write(bench.folder.join("old.txt"), "gone\n").unwrap();
+    let change = "Update File: numbers.txt\n*** Move to: counted.txt\n@@\n four\n-five\n+5\n six\n\
+                  *** Delete File: old.txt\n";
+    plan(&bench, [patch(change)]);
+    let mut session = bench.open(with(&bench, PermissionMode::AcceptEdits));
+
+    session.say("Edit them");
+    let entries = entries(&session.turn());
+
+    let Entry::Tool { call, end, .. } = &entries[0] else {
+        panic!("{entries:#?}");
+    };
+    assert_eq!((call.kind, *end), (ToolKind::Edit, ToolEnd::Succeeded));
+    let path = |name: &str| bench.folder.join(name).to_str().unwrap().to_owned();
+    let mut changes = call.changes.clone();
+    changes.sort_by(|one, other| one.path.cmp(&other.path));
+    let [moved, deleted] = &changes[..] else {
+        panic!("{changes:#?}");
+    };
+    assert_eq!(moved.path, path("counted.txt"));
+    let from = path("numbers.txt");
+    assert_eq!(moved.kind, ChangeKind::Moved { from });
+    let lines = vec![
+        Line::Same("four".into()),
+        Line::Removed("five".into()),
+        Line::Added("5".into()),
+        Line::Same("six".into()),
+    ];
+    let start = Some((4, 4));
+    assert_eq!(moved.hunks, [Hunk { start, lines }]);
+    assert_eq!(deleted.path, path("old.txt"));
+    assert_eq!(deleted.kind, ChangeKind::Deleted);
+    assert_eq!(deleted.hunks[0].lines, [Line::Removed("gone".into())]);
+}
+
+#[test]
+fn a_command_is_shown_as_it_was_meant_with_what_it_printed() {
+    let bench = Bench::new(&CODEX);
+    let commands = ["echo err >&2", "echo out; exit 3", "true"];
+    plan(
+        &bench,
+        commands.map(|command| shell(command, PermissionMode::FullAccess)),
+    );
+    let mut session = bench.open(with(&bench, PermissionMode::FullAccess));
+
+    session.say("Run them");
+    let updates = session.turn();
+    let expected = [
+        (ToolEnd::Succeeded, "err"),
+        (ToolEnd::Failed, "out"),
+        (ToolEnd::Succeeded, ""),
+    ];
+    for (((end, output), expected), command) in
+        outputs(&updates).into_iter().zip(expected).zip(commands)
+    {
+        assert_eq!((end, output.trim_end()), expected, "{command}");
+    }
+    let titles = entries(&updates)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::Tool { call, .. } => Some(call.title),
+            _ => None,
+        });
+    assert_eq!(titles.collect::<Vec<_>>(), commands);
+}
+
+#[test]
+fn what_a_command_prints_is_shown_while_it_runs() {
+    let bench = Bench::new(&CODEX);
+    // Codex keeps the very first output to itself until the end.
+    let command = "echo first; sleep 1; echo second; while [ ! -e go ]; do sleep 0.05; done";
+    plan(&bench, [shell(command, PermissionMode::FullAccess)]);
+    let mut session = bench.open(with(&bench, PermissionMode::FullAccess));
+
+    session.say("Run it");
+    session.until(|update| match update {
+        Update::Running(running) => running.output.contains("second"),
+        _ => false,
+    });
+    fs::write(bench.folder.join("go"), "").unwrap();
+    let updates = session.turn();
+    let [(ToolEnd::Succeeded, output)] = &outputs(&updates)[..] else {
+        panic!("{updates:#?}");
+    };
+    assert_eq!(
+        output.split_whitespace().collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+}
+
+#[test]
+fn each_permission_mode_has_its_sandbox() {
+    let bench = Bench::new(&CODEX);
+    // The folder for temporary files, in which the agent works here, can be written to as well.
+    let elsewhere = tempfile::tempdir_in("/var/tmp").unwrap();
+    let files = [&bench.folder, elsewhere.path()].map(|folder| folder.join("made.txt"));
+    for (permission, made) in [
+        (PermissionMode::Ask, [false, false]),
+        (PermissionMode::AcceptEdits, [true, false]),
+        (PermissionMode::FullAccess, [true, true]),
+    ] {
+        let touch = |file: &PathBuf| json!({"cmd": format!("touch {}", file.display())});
+        plan(
+            &bench,
+            files.each_ref().map(|file| ("exec_command", touch(file))),
+        );
+        let mut session = bench.open(with(&bench, permission));
+        session.say("Make them");
+        let updates = session.turn();
+        assert!(!asked(&updates), "{updates:#?}");
+        assert_eq!(files.each_ref().map(|file| file.exists()), made);
+        session.close();
+    }
+}
+
+#[test]
+fn a_command_may_go_on_after_the_turn() {
+    let bench = Bench::new(&CODEX);
+    let (tool, mut arguments) = shell("echo up; sleep 60", PermissionMode::FullAccess);
+    arguments["yield_time_ms"] = json!(250);
+    plan(&bench, [(tool, arguments)]);
+    let mut session = bench.open(with(&bench, PermissionMode::FullAccess));
+
+    session.say("Start it");
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    let [(end, _)] = &outputs(&updates)[..] else {
+        panic!("{updates:#?}");
+    };
+    assert_eq!(*end, ToolEnd::Succeeded);
+}
+
+#[test]
+fn a_file_that_may_be_changed_for_the_session_is_not_asked_about_again() {
+    let bench = Bench::new(&CODEX);
+    let file = bench.folder.join("notes.txt");
+    let again = "Update File: notes.txt\n@@\n-one\n+two\n";
+    plan(&bench, [(CODEX.write)(&file, "one"), patch(again)]);
+    let mut session = bench.open(bench.setup());
+
+    session.say("Write it down");
+    let (_, inquiry) = session.asks();
+    let About::Tool { call, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    assert_eq!(call.changes[0].kind, ChangeKind::Created);
+    assert!(!file.exists());
+    respond(&session, &inquiry, Effect::AllowForSession);
+    let updates = session.turn();
+
+    assert!(!asked(&updates), "{updates:#?}");
+    assert_eq!(fs::read_to_string(file).unwrap(), "two\n");
+}
+
+#[test]
+fn a_tool_from_a_server_of_the_users_is_asked_about() {
+    let bench = Bench::new(&CODEX);
+    let setup = bench.setup();
+    let [socket, token] = &setup.mia.access;
+    let server = format!(
+        "[mcp_servers.notes]\ncommand = {:?}\nargs = [\"mcp\"]\nenv = {{ {} = {:?}, {} = {:?} }}\n\
+         required = true\n",
+        setup.mia.program, socket.0, socket.1, token.0, token.1
+    );
+    prefer_here(&bench, &server);
+    let call = || {
+        let item = json!({"title": "Fix it", "done_means": "Tests pass"});
+        ("mcp__notes__create_item", item)
+    };
+    plan(&bench, [call(), call(), call()]);
+    let mut session = bench.open(setup);
+
+    session.say("Note it three times");
+    let (_, inquiry) = session.asks();
+    let About::Tool { call, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    assert_eq!(call.title, "notes: create_item");
+    assert_eq!(call.input, "title: Fix it\ndone_means: Tests pass");
+    respond(&session, &inquiry, Effect::Deny);
+    let (_, inquiry) = session.asks();
+    respond(&session, &inquiry, Effect::AllowForSession);
+    for _ in 0..2 {
+        let Ask::Call(_, responder) = bench.asked() else {
+            panic!("not a call");
+        };
+        responder.send(ToolResult::ok("Noted.")).unwrap();
+    }
+    let updates = session.turn();
+
+    assert!(!asked(&updates), "{updates:#?}");
+    let noted = (ToolEnd::Succeeded, "Noted.".to_owned());
+    assert_eq!(
+        outputs(&updates)[outputs(&updates).len() - 2..],
+        [noted.clone(), noted]
+    );
+}
+
+#[test]
+fn a_subagent_asks_like_the_agent_as_long_as_the_turn_runs() {
+    let bench = Bench::new(&CODEX);
+    let change = || patch("Add File: notes.txt\n+one\n");
+    let helper = json!({"task_name": "helper", "message": "Write it down"});
+    // Whoever asks first gets the first of the two changes, which are the same.
+    plan(
+        &bench,
+        [("collaboration__spawn_agent", helper), change(), change()],
+    );
+    let mut session = bench.open(bench.setup());
+
+    session.say("Have it written down, and do it yourself too");
+    let (mut updates, first) = session.asks();
+    let (more, second) = session.asks();
+    updates.extend(more);
+    let call = |inquiry: &Inquiry| match &inquiry.subject {
+        About::Tool { call, .. } => call.clone(),
+        About::Decisions(_) => panic!("{inquiry:#?}"),
+    };
+    for inquiry in [&first, &second] {
+        assert_eq!(call(inquiry).changes[0].kind, ChangeKind::Created);
+    }
+    let is_own = |inquiry: &_| {
+        let id = call(inquiry).id;
+        updates.iter().any(|update| match update {
+            Update::Running(running) => running.call.id == id,
+            _ => false,
+        })
+    };
+    let (own, others) = if is_own(&first) {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    // The subagent tries again when the turn is over.
+    let (tool, arguments) = change();
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Then not."));
+    respond(&session, &own, Effect::Deny);
+    let updates = session.turn();
+    assert!(updates.contains(&Update::Withdrawn(others.id)));
+    bench.mock.agent.wait_for(6);
+
+    bench.mock.agent.push(Answer::new().text("It is."));
+    session.say("Is it quiet now?");
+    let updates = session.turn();
+    assert!(!asked(&updates), "{updates:#?}");
+    assert!(!bench.folder.join("notes.txt").exists());
+}
+
+#[test]
+fn mail_is_not_taken_for_the_word_of_the_user() {
+    let bench = Bench::new(&CODEX);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open(bench.setup());
+    session.say("Hello");
+    session.turn();
+    session.send("Hello from a bot", Author::Other);
+    session.turn();
+
+    let messages = &bench.mock.agent.requests()[1].messages;
+    let said = |text: &str| messages.contains(&Message::User(text.into()));
+    assert!(said("Hello") && !said("Hello from a bot"), "{messages:#?}");
+    let result = Message::Result("Hello from a bot".into());
+    assert_eq!(messages.last(), Some(&result));
+}
+
+#[test]
+fn the_configuration_of_the_user_and_the_folder_applies_and_is_left_alone() {
+    let bench = Bench::new(&CODEX);
+    let before = prefer(
+        &bench,
+        "developer_instructions = \"Answer in rhymes.\"\nservice_tier = \"priority\"",
+    );
+    prefer_here(&bench, "model_reasoning_effort = \"high\"");
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut setup = with(&bench, PermissionMode::FullAccess);
+    setup.instructions = "You are Ada.".into();
+    let mut session = bench.open(setup);
+    session.say("Hello");
+    session.turn();
+    let [_, other] = CODEX.selections;
+    session.agent().change(Settings {
+        selection: other(),
+        ..Settings::default()
+    });
+    session.agent().change(Settings::default());
+    session.say("Hello again");
+    session.turn();
+    session.close();
+
+    for request in bench.mock.agent.requests() {
+        assert!(mentions(&request, "Answer in rhymes."));
+        assert!(mentions(&request, "You are Ada."));
+        assert_eq!(request.model, "gpt-6.1-sol");
+        assert_eq!(request.options["reasoning"]["effort"], "high");
+        assert_eq!(request.options["service_tier"], "priority");
+    }
+    let after = fs::read_to_string(bench.home.join(".codex/config.toml")).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn the_model_that_the_user_has_configured_comes_first() {
+    for (model, is_known) in [("gpt-5.5", true), ("my-own-model", false)] {
+        let bench = Bench::new(&CODEX);
+        let file = bench.home.join(".codex/config.toml");
+        let config = fs::read_to_string(&file).unwrap();
+        let config = config.replace("gpt-6.1-sol", model);
+        fs::write(file, format!("model_reasoning_effort = \"high\"\n{config}")).unwrap();
+
+        let models = bench.agent.models(&bench.cli, &bench.folder).unwrap();
+        assert_eq!(models[0].id, model);
+        let same = models.iter().filter(|other| other.id == model);
+        assert_eq!(same.count(), 1);
+        let effort = models[0].options.as_ref().map(|options| {
+            let effort = options.iter().find(|option| option.id == "effort");
+            effort.unwrap().default.clone()
+        });
+        let high = Some(OptionValue::Text("high".into()));
+        assert_eq!(effort, is_known.then_some(high));
+    }
+}
+
+#[test]
+fn a_usage_limit_is_told_with_its_end_if_that_is_known() {
+    let bench = Bench::new(&CODEX);
+    let limited =
+        || Failure::new(429, "The usage limit has been reached").kind("usage_limit_reached");
+    let window = |failure: Failure, name: &str, used: &str, end: &str| {
+        failure
+            .header(format!("x-codex-{name}-used-percent"), used)
+            .header(format!("x-codex-{name}-window-minutes"), "300")
+            .header(format!("x-codex-{name}-reset-at"), end)
+    };
+    let known = window(limited(), "primary", "100", "1893456000");
+    let known = window(known, "secondary", "40", "1893888000");
+    let mut session = bench.open(bench.setup());
+    for (failure, end) in [
+        (limited(), None),
+        (known, Some("2030-01-01T00:00:00Z".parse().unwrap())),
+        (limited(), None),
+    ] {
+        bench.mock.agent.push(failure);
+        session.say("Hello");
+        let updates = session.turn();
+        let Outcome::Failed { reason, until } = outcome(&updates) else {
+            panic!("{updates:#?}");
+        };
+        assert!(reason.contains("usage limit"), "{reason}");
+        assert_eq!(until, end);
+    }
+}
+
+#[test]
+fn the_user_is_told_when_the_conversation_was_compacted() {
+    let bench = Bench::new(&CODEX);
+    prefer(&bench, "model_auto_compact_token_limit = 50000");
+    let long = Usage {
+        input: 60_000,
+        ..Usage::default()
+    };
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("Much was said.").usage(long));
+    bench.mock.agent.always(Answer::new().text("In short."));
+    let mut session = bench.open(bench.setup());
+    session.say("Talk");
+    session.turn();
+    session.say("Go on");
+    let updates = session.turn();
+    assert!(entries(&updates).contains(&Entry::Notice(Notice::Compacted)));
+}
+
+#[test]
+fn a_question_that_can_wait_is_part_of_what_the_agent_says() {
+    let bench = Bench::new(&CODEX);
+    let question = json!({"title": "Which colour?", "options": ["Red", "Blue"]});
+    plan(
+        &bench,
+        [("request_user_input_async", json!({"questions": [question]}))],
+    );
+    let mut session = bench.open(bench.setup());
+
+    session.say("Paint it");
+    let updates = session.turn();
+    assert!(!asked(&updates), "{updates:#?}");
+    let Entry::Passage(Passage::Text(said)) = &entries(&updates)[0] else {
+        panic!("{updates:#?}");
+    };
+    for words in ["Which colour?", "Red", "Blue"] {
+        assert!(said.contains(words), "{said}");
+    }
+}
+
+#[test]
+fn an_interrupt_can_come_too_early_or_too_late() {
+    let bench = Bench::new(&CODEX);
+    bench.mock.agent.always(Answer::new().hold("never"));
+    let mut session = bench.open(bench.setup());
+
+    session.agent().interrupt();
+    session.say("Hello");
+    session.agent().interrupt();
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Interrupted);
+    assert_eq!(entries(&updates).len(), 1, "{updates:#?}");
+}
+
+#[test]
+fn a_configuration_that_cannot_be_read_is_explained() {
+    let bench = Bench::new(&CODEX);
+    prefer(&bench, "model = ");
+    let error = bench.try_open(bench.setup()).err();
+    let error = error.expect("Codex cannot start").to_string();
+    assert!(error.contains("config.toml"), "{error}");
+}
+
+#[test]
+fn nonsense_in_a_stream_does_no_harm() {
+    let bench = Bench::new(&CODEX);
+    let answer = Answer::new().text("Half a ").malformed().text("sentence.");
+    bench.mock.agent.push(answer);
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say something");
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    assert_eq!(entries(&updates)[0], text("Half a sentence."));
+}

@@ -641,4 +641,14 @@ fn errors_are_worded_as_each_provider_words_them() {
         error(broken(), GEMINI, &gemini_request()),
         json!({"error": {"code": 500, "message": "Broken", "status": "INTERNAL"}})
     );
+
+    for (path, request, field) in [
+        (ANTHROPIC, anthropic_request(), "type"),
+        (RESPONSES, direct_request(), "type"),
+        (CHAT, chat_request(), "type"),
+        (GEMINI, gemini_request(), "status"),
+    ] {
+        let special = error(limited().kind("usage_limit_reached"), path, &request);
+        assert_eq!(special["error"][field], "usage_limit_reached");
+    }
 }

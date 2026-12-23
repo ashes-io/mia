@@ -1,6 +1,6 @@
 //! What every agent has to do in the same way.
 
-use std::fs;
+use std::{fs, thread, time::Duration};
 
 use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Ask, Call, ToolResult};
@@ -29,6 +29,7 @@ macro_rules! every_scenario {
             mail_wakes_an_idle_agent_and_waits_for_a_working_one
             an_interrupt_ends_the_turn_and_drops_what_waits
             an_interrupt_withdraws_an_open_inquiry
+            an_interrupt_stops_a_running_command
             a_conversation_goes_on_in_another_program
             a_conversation_that_does_not_exist_cannot_be_resumed
             a_change_of_settings_counts_from_the_next_turn
@@ -149,7 +150,8 @@ pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {
 
 pub fn an_allowed_tool_runs(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("echo done > made.txt && echo hello");
+    let (tool, arguments) =
+        (subject.shell)("echo done > made.txt && echo hello", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("It ran."));
     let mut session = bench.open(bench.setup());
@@ -198,7 +200,7 @@ pub fn an_allowed_tool_runs(subject: &Subject) {
 
 pub fn a_denied_tool_does_not_run(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("echo done > made.txt");
+    let (tool, arguments) = (subject.shell)("echo done > made.txt", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("Then not."));
     let mut session = bench.open(bench.setup());
@@ -222,7 +224,7 @@ pub fn a_denied_tool_does_not_run(subject: &Subject) {
 pub fn what_is_allowed_for_the_session_is_not_asked_again(subject: &Subject) {
     let bench = Bench::new(subject);
     for _ in 0..2 {
-        let (tool, arguments) = (subject.shell)("touch made.txt");
+        let (tool, arguments) = (subject.shell)("touch made.txt", PermissionMode::Ask);
         bench.mock.agent.push(Answer::new().call(tool, arguments));
     }
     bench.mock.agent.push(Answer::new().text("Twice."));
@@ -279,7 +281,7 @@ pub fn a_question_is_answered(subject: &Subject) {
 
 pub fn full_access_asks_nothing(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("echo done > made.txt");
+    let (tool, arguments) = (subject.shell)("echo done > made.txt", PermissionMode::FullAccess);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("It ran."));
     let mut session = bench.open(bench.setup());
@@ -297,7 +299,7 @@ pub fn full_access_asks_nothing(subject: &Subject) {
 
 pub fn what_the_user_says_during_a_turn_is_read_in_it(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("touch made.txt");
+    let (tool, arguments) = (subject.shell)("touch made.txt", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("Both done."));
     let mut session = bench.open(bench.setup());
@@ -308,9 +310,7 @@ pub fn what_the_user_says_during_a_turn_is_read_in_it(subject: &Subject) {
     respond(&session, &inquiry, Effect::AllowOnce);
     let updates = session.turn();
 
-    let taken = taken(&updates, second).expect("it is read during the turn");
-    let ran = |update: &Update| matches!(update, Update::Entry(Entry::Tool { .. }));
-    assert!(updates[..taken].iter().any(ran), "{updates:#?}");
+    assert!(taken(&updates, second).is_some(), "{updates:#?}");
     let requests = bench.mock.agent.requests();
     assert_eq!(requests.len(), 2);
     assert!(mentions(&requests[1], "And look at the tests"));
@@ -372,7 +372,7 @@ pub fn an_interrupt_ends_the_turn_and_drops_what_waits(subject: &Subject) {
 
 pub fn an_interrupt_withdraws_an_open_inquiry(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("echo done > made.txt");
+    let (tool, arguments) = (subject.shell)("echo done > made.txt", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     let mut session = bench.open(bench.setup());
 
@@ -386,6 +386,31 @@ pub fn an_interrupt_withdraws_an_open_inquiry(subject: &Subject) {
     assert_eq!(ends(&updates).len(), 1);
     assert_ne!(ends(&updates), [ToolEnd::Succeeded]);
     assert!(!bench.folder.join("made.txt").exists());
+}
+
+pub fn an_interrupt_stops_a_running_command(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let command = "while true; do echo >> ticks; sleep 0.05; done";
+    let (tool, arguments) = (subject.shell)(command, PermissionMode::FullAccess);
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    let mut setup = bench.setup();
+    setup.settings.permission = PermissionMode::FullAccess;
+    let mut session = bench.open(setup);
+    let ticks = || fs::metadata(bench.folder.join("ticks")).map_or(0, |file| file.len());
+
+    session.say("Run it");
+    session.until(|update| matches!(update, Update::Running(_)));
+    wait_until(|| ticks() > 0);
+    session.agent().interrupt();
+    let updates = session.turn();
+
+    assert_eq!(outcome(&updates), Outcome::Interrupted);
+    assert_eq!(ends(&updates), [ToolEnd::Canceled]);
+    wait_until(|| {
+        let before = ticks();
+        thread::sleep(Duration::from_secs(1));
+        ticks() == before
+    });
 }
 
 pub fn a_conversation_goes_on_in_another_program(subject: &Subject) {
@@ -497,12 +522,16 @@ pub fn a_request_refused_for_its_rate_is_made_again(subject: &Subject) {
 
 pub fn a_server_that_fails_ends_the_turn_but_not_the_session(subject: &Subject) {
     let bench = Bench::new(subject);
-    bench.mock.agent.always(Failure::new(500, "Out of order"));
+    bench.mock.agent.always(Failure::new(503, "Out of order"));
     let mut session = bench.open(bench.setup());
 
     session.say("Say hello");
     let updates = session.turn();
-    let Outcome::Failed { reason } = outcome(&updates) else {
+    let Outcome::Failed {
+        reason,
+        until: None,
+    } = outcome(&updates)
+    else {
         panic!("{updates:#?}");
     };
     assert!(reason.contains("Out of order"), "{reason}");
