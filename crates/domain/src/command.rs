@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::{
-    AgentChoice, AutomationId, Bot, BotId, ChainId, InputId, InquiryId, ItemError, ItemId,
+    AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, InputId, InquiryId, ItemError, ItemId,
     MessageId, Mode, Obstacle, Party, PermissionMode, Plan, ProjectId, Response, Selection,
     SessionId,
 };
@@ -99,6 +99,14 @@ pub enum BotCommand {
     },
     /// Replaces what is known about a bot.
     Edit(Bot),
+    /// Replaces the text of a file, or creates it. `seen` is the text that this one was made from.
+    /// If the file no longer holds that, it stays as it is.
+    Write {
+        bot: BotId,
+        file: BotFile,
+        seen: Option<String>,
+        text: String,
+    },
     Pause {
         bot: BotId,
         paused: bool,
@@ -238,6 +246,10 @@ pub enum Refused {
     NameTaken,
     #[error("the bot is paused")]
     BotPaused,
+    #[error("someone else has changed it meanwhile")]
+    Changed,
+    #[error("the file cannot be written: {0}")]
+    NotWritten(String),
     /// The agent has to be idle for this.
     #[error("the agent is at work")]
     AtWork,

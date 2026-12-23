@@ -99,7 +99,7 @@ impl Stage {
         let desk = self.desk.clone();
         let mode = choice(
             "mode",
-            [l.pick("Chat", "聊天"), l.pick("Terminal", "终端")],
+            [l.mode(Mode::Chat), l.mode(Mode::Terminal)],
             match current.mode {
                 Mode::Chat => 0,
                 Mode::Terminal => 1,

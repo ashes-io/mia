@@ -14,13 +14,14 @@ use crate::{ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language
 /// `on_choose` is told which one the user wants.
 pub fn choice(
     id: impl Into<ElementId>,
-    options: impl IntoIterator<Item = &'static str>,
+    options: impl IntoIterator<Item = impl Into<SharedString>>,
     chosen: usize,
     on_choose: impl Fn(usize, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> base::Tabs {
     let p = cx.palette();
     let options = options.into_iter().map(|option| {
+        let option: SharedString = option.into();
         let look = move |tab: base::Tab, chosen| {
             let tab = tab.h(px(24.)).px(px(10.)).rounded(px(4.));
             match chosen {
@@ -28,7 +29,7 @@ pub fn choice(
                 false => tab,
             }
         };
-        (option.into(), look, div().child(option))
+        (option.clone(), look, div().child(option))
     });
     tabs(id, options, chosen, on_choose, cx)
         .flex_none()

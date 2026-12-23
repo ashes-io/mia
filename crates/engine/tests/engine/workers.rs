@@ -437,7 +437,7 @@ fn a_worker_knows_its_job_and_the_rules_of_its_bot_but_not_its_memory() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");
     let folder = bench.engine.bot_folder(bot).wait().unwrap();
-    let memory = mia_store::BotFile::Memory;
+    let memory = &BotFile::Memory;
     folder
         .write(memory, None, "The user is on holiday.")
         .unwrap();

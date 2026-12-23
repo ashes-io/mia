@@ -246,6 +246,10 @@ impl Language {
             Refused::Gone => self.pick("it no longer exists", "它已经不存在了"),
             Refused::Empty => self.pick("there is nothing in it", "里面什么也没有"),
             Refused::NameTaken => self.pick("the name is taken", "这个名字已经有了"),
+            Refused::Changed => self.pick(
+                "someone else has changed it meanwhile",
+                "这期间有人改过它了",
+            ),
             Refused::BotPaused => self.pick("the bot is paused", "这个 bot 暂停了"),
             Refused::NeverDue => self.pick("this time never comes", "这个时间不会到来"),
             Refused::AtWork => self.pick(
@@ -275,6 +279,7 @@ impl Language {
             Refused::Agent(obstacle) => return self.obstacle(obstacle),
             Refused::WrongSetting(reason)
             | Refused::NotSaved(reason)
+            | Refused::NotWritten(reason)
             | Refused::Unreadable(reason) => return reason.clone().into(),
         };
         word.into()
@@ -295,6 +300,7 @@ impl Language {
             Page::Automations => self.pick("Automations", "自动化"),
             Page::Projects => self.pick("Projects", "项目"),
             Page::Settings => self.pick("Settings", "设置"),
+            Page::Profile(_) => self.pick("Profile", "档案"),
         }
     }
 

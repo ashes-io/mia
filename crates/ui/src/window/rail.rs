@@ -90,13 +90,17 @@ fn stop(
     content: AnyElement,
     cx: &App,
 ) -> base::Tab {
+    let l = cx.language();
     let p = cx.palette();
-    let selected = desk.read(cx).place() == place;
+    let selected = match (desk.read(cx).place(), place) {
+        (Place::Page(Page::Profile(shown)), Place::Bot(bot)) => shown == bot,
+        (here, place) => here == place,
+    };
     let desk = desk.clone();
     let id = match place {
         Place::Inbox => "inbox".into(),
         Place::Bot(bot) => ElementId::Uuid(bot.into()),
-        Place::Page(page) => ElementId::named_usize("page", page as usize),
+        Place::Page(page) => ElementId::Name(l.page(page).into()),
     };
     base::Tab::new(id)
         .accessibility_label(name.clone())

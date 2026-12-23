@@ -15,7 +15,7 @@ use mia_domain::{
 };
 
 use super::{
-    desk::{Desk, Shown},
+    desk::{Desk, Page, Place, Shown},
     entries,
 };
 use crate::{
@@ -255,6 +255,15 @@ impl Column {
                             .line_clamp(2),
                     ),
             )
+            .child(
+                icon_button("profile", IconName::Contact, l.pick("Profile", "档案")).on_click({
+                    let desk = desk.clone();
+                    move |_, _, cx| {
+                        let profile = Place::Page(Page::Profile(id));
+                        desk.update(cx, |desk, cx| desk.go(profile, cx));
+                    }
+                }),
+            )
             .child(icon_button("pause", icon, name).on_click(move |_, _, cx| {
                 let command = BotCommand::Pause {
                     bot: id,
@@ -328,6 +337,11 @@ impl Column {
 
 impl Render for Column {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A frame can come before the news of the change. What it showed of the place the user has
+        // left would take the keyboard and be gone with it in the next one.
+        if self.desk.read(cx).bot().map(|bot| bot.id) != self.bot {
+            self.follow(cx);
+        }
         let column = cx.weak_entity();
         let lines = list(self.list.clone(), move |nth, window, cx| {
             let line = column.update(cx, |column, cx| {

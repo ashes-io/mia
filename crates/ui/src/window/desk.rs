@@ -13,15 +13,15 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, BotId, Command, Decision, InquiryId, ItemCommand, ItemId, ItemState, Mode, ProviderId,
-    Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
+    AgentSettings, Bot, BotId, Command, Decision, InquiryId, ItemCommand, ItemId, ItemState, Mode,
+    ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Closeup, Host, Language, Replied, Reply, choose_appearance, choose_language, closeup::Change,
-    views,
+    Closeup, Host, Language, Replied, Reply, agents::Agents, bot::Files, choose_appearance,
+    choose_language, closeup::Change, views,
 };
 
 /// Where what the window remembers is kept among the settings.
@@ -55,6 +55,8 @@ pub enum Page {
     Automations,
     Projects,
     Settings,
+    /// Who a bot is.
+    Profile(BotId),
 }
 
 /// Where in the settings the user is.
@@ -154,7 +156,7 @@ impl Memory {
     fn forget_the_gone(&mut self, workbench: &Workbench) {
         self.tabs.retain(|id| workbench.session(*id).is_some());
         self.recent.retain(|id| self.tabs.contains(id));
-        if let Place::Bot(id) = self.place
+        if let Place::Bot(id) | Place::Page(Page::Profile(id)) = self.place
             && workbench.bot(id).is_none()
         {
             self.place = Place::Inbox;
@@ -200,6 +202,9 @@ impl EventEmitter<Finds> for Desk {}
 pub struct Desk {
     workbench: Arc<Workbench>,
     host: Rc<dyn Host>,
+    agents: Entity<Agents>,
+    /// The files of the bots whose profiles were looked at.
+    files: HashMap<BotId, Entity<Files>>,
     memory: Memory,
     kept: Memory,
     keeping: Option<Task<()>>,
@@ -241,6 +246,8 @@ impl Desk {
         .detach();
         let mut desk = Self {
             workbench,
+            agents: cx.new(|_| Agents::new(host.clone())),
+            files: HashMap::new(),
             host,
             kept: memory.clone(),
             memory,
@@ -262,6 +269,10 @@ impl Desk {
 
     /// Takes in what mia knows now.
     pub fn show(&mut self, workbench: Arc<Workbench>, cx: &mut Context<Self>) {
+        let agents = |workbench: &Workbench| workbench.settings.get(AgentSettings::NAME).cloned();
+        if agents(&self.workbench) != agents(&workbench) {
+            self.agents.update(cx, Agents::look_again);
+        }
         self.workbench = workbench;
         // Whatever mia thinks of the answer, it knows it by now.
         self.answered
@@ -276,6 +287,34 @@ impl Desk {
 
     pub fn workbench(&self) -> &Arc<Workbench> {
         &self.workbench
+    }
+
+    pub fn host(&self) -> &Rc<dyn Host> {
+        &self.host
+    }
+
+    /// What is known about the agents that mia can run.
+    pub fn agents(&self) -> &Entity<Agents> {
+        &self.agents
+    }
+
+    /// The files of a bot, with what the user is writing into them. That is kept while the user
+    /// is elsewhere.
+    pub fn files(&mut self, bot: BotId, cx: &mut Context<Self>) -> Entity<Files> {
+        self.files
+            .retain(|other, files| *other == bot || !files.read(cx).is_settled(cx));
+        let host = self.host.clone();
+        let files = self.files.entry(bot);
+        files
+            .or_insert_with(|| cx.new(|cx| Files::new(host, bot, cx)))
+            .clone()
+    }
+
+    /// How the user runs their agents.
+    pub fn agent_settings(&self) -> AgentSettings {
+        let kept = self.workbench.settings.get(AgentSettings::NAME).cloned();
+        kept.and_then(|kept| serde_json::from_value(kept).ok())
+            .unwrap_or_default()
     }
 
     /// Has something done that the user wants. It leaves once the current change is complete, so
@@ -293,7 +332,8 @@ impl Desk {
         });
     }
 
-    fn refuse(&mut self, refused: Refused, cx: &mut Context<Self>) {
+    /// Tells the user why something was not done.
+    pub fn refuse(&mut self, refused: Refused, cx: &mut Context<Self>) {
         self.answered.clear();
         self.changed_settings.clear();
         self.refused = Some(refused);
@@ -722,12 +762,12 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::{cell::RefCell, collections::BTreeMap};
 
     use gpui_kit::{TestAppContext, WeakEntity};
     use mia_domain::{
-        AgentChoice, AgentId, Face, Installation, Item, ModelSpec, Obstacle, PermissionMode,
-        Profile, Role,
+        AgentChoice, AgentId, BotFile, Face, Installation, Item, ModelSpec, Obstacle,
+        PermissionMode, Profile, Role,
     };
     use uuid::Uuid;
 
@@ -806,6 +846,10 @@ mod tests {
 
         fn models(&self, _: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
             unreachable!("there are no agents")
+        }
+
+        fn files(&self, _: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
+            Task::ready(Ok(BTreeMap::new()))
         }
     }
 

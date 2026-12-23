@@ -32,7 +32,7 @@ pub use automation::{
     Automation, Failure, Plan, Planner, Precheck, Run, RunIn, RunResult, Setback, Wake, Watch,
 };
 pub use bot::{
-    AgentChoice, AgentId, Bot, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
+    AgentChoice, AgentId, Bot, BotFile, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
 };
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
