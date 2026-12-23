@@ -46,7 +46,7 @@ pub trait Connection: Send + Sync {
     /// Gives the agent something to read as soon as it can: at once if it is idle, otherwise
     /// during its turn or right after it. `Update::Taken` tells when it has begun with it.
     ///
-    /// On a terminal it always waits for the end of the turn, and the user's words also until
+    /// On a terminal it may have to wait for the end of the turn, and the user's words also until
     /// the user has sent what is half-typed there.
     fn send(&self, input: Input);
 

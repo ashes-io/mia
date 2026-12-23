@@ -12,7 +12,11 @@ use mia_terminal::{Key, KeyPress};
 use mock_api::{Answer, Failure};
 use serde_json::json;
 
-use crate::{bench::*, on_terminal::native_id, scenarios::respond};
+use crate::{
+    bench::*,
+    on_terminal::{begin, native_id},
+    scenarios::respond,
+};
 
 const CLAUDE: Subject = Subject {
     agent: "claude",
@@ -321,4 +325,24 @@ fn a_folder_that_claude_code_does_not_trust_yet_is_asked_about() {
 
     let (_, inquiry) = session.asks();
     assert_eq!(inquiry.subject.dialog(), Dialog::Approval);
+}
+
+#[test]
+fn mail_waits_on_a_terminal_until_the_turn_is_over() {
+    let bench = Bench::new(&CLAUDE);
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    begin(&mut session, &bench, "Talk", "go");
+    let mails = ["<mia-message> one", "<mia-message> two"].map(|text| {
+        bench.mock.agent.push(Answer::new().text("Read."));
+        session.send(text, Author::Other)
+    });
+    bench.mock.release("go");
+
+    let first = session.turn();
+    for mail in mails {
+        assert_eq!(taken(&first, mail), None);
+        let updates = session.turn();
+        assert!(taken(&updates, mail).is_some(), "{updates:#?}");
+    }
+    assert_eq!(bench.mock.agent.requests().len(), 3);
 }

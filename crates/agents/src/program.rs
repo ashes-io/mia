@@ -25,6 +25,9 @@ const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 /// How much of what a program writes to its standard error is kept.
 const LAST_WORDS: usize = 4 << 10;
 
+/// How many lines of a program wait to be read before it has to wait itself.
+const PENDING: usize = 256;
+
 /// The way to talk to a running program. Dropping it ends the program and all it has started.
 pub struct Program {
     shared: Arc<Shared>,
@@ -81,7 +84,7 @@ impl Program {
             let _ = kill_process_group(pid, Signal::KILL);
         });
         let words = thread::spawn(move || last_words(errors));
-        let (sender, lines) = mpsc::sync_channel(256);
+        let (sender, lines) = mpsc::sync_channel(PENDING);
         thread::spawn({
             let shared = shared.clone();
             move || {
@@ -110,11 +113,12 @@ impl Program {
         line.push(b'\n');
         let _ = self.input.send(line);
     }
-}
 
-impl Drop for Program {
-    fn drop(&mut self) {
-        self.shared.dismissed.store(true, Ordering::Release);
+    /// Asks the program to end, and kills it if that takes too long.
+    pub fn end(&self) {
+        if self.shared.dismissed.swap(true, Ordering::AcqRel) {
+            return;
+        }
         signal(&lock(&self.shared.child), Signal::TERM);
         let shared = self.shared.clone();
         thread::spawn(move || {
@@ -125,6 +129,12 @@ impl Drop for Program {
             let (child, _) = waited.unwrap_or_else(PoisonError::into_inner);
             signal(&child, Signal::KILL);
         });
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -144,6 +154,24 @@ impl Shared {
 }
 
 impl Output {
+    /// Has the program say these lines, instead of what it writes to its standard output.
+    pub fn instead(self, lines: impl Iterator<Item = String> + Send + 'static) -> Self {
+        let (sender, said) = mpsc::sync_channel(PENDING);
+        let last = sender.clone();
+        thread::spawn(move || {
+            let mut lines = lines.map(Said::Line);
+            lines.try_for_each(|line| sender.send(line))
+        });
+        thread::spawn(move || {
+            let mut said = self.next();
+            while let Said::Line(_) = said {
+                said = self.next();
+            }
+            let _ = last.send(said);
+        });
+        Self(said)
+    }
+
     pub fn next(&self) -> Said {
         self.0.recv().unwrap_or(Said::End(None))
     }

@@ -81,11 +81,10 @@ fn stopping_a_program_stops_everything_it_started() {
         "set -m; sleep 70001 & set +m; ",
         "(trap '' TERM HUP; exec sleep 70002) & ",
         "setsid sleep 70003 & ",
-        "sleep 0.1; echo up; read",
+        "read",
     ));
     let started = ["70001", "70002", "70003"];
-    wait_for_line(&terminal, "up");
-    assert!(started.into_iter().all(is_running));
+    wait(&terminal, |_| started.into_iter().all(is_running));
     terminal.stop(Duration::from_millis(300));
     terminal.wait();
     assert_eq!(started.map(is_running), [false; 3]);

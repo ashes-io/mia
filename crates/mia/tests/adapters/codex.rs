@@ -3,18 +3,20 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use mia_agents::{Author, Settings};
 use mia_bridge::ToolResult;
 use mia_domain::{
     ChangeKind, Effect, Entry, Hunk, Inquiry, Line, Mode, Notice, OptionValue, Outcome, Passage,
-    PermissionMode, Selection, Subject as About, ToolCall, ToolEnd, ToolKind, Update,
+    PermissionMode, Selection, Signal, Subject as About, ToolCall, ToolEnd, ToolKind, Update,
 };
+use mia_terminal::Key;
 use mock_api::{Answer, Failure, Message, Usage};
 use serde_json::{Value, json};
 
-use crate::{bench::*, scenarios::respond};
+use crate::{bench::*, on_terminal::native_id, scenarios::respond};
 
 /// Most of its models are offered one tool, which runs scripts that call the others.
 mod with_scripts {
@@ -25,6 +27,7 @@ mod with_scripts {
         |question, answers| ("message_user__request_user_input", ask(question, answers)),
     );
     crate::every_scenario!(CODEX);
+    crate::every_scenario_on_a_terminal!(CODEX);
 }
 
 /// Some call each tool directly.
@@ -57,7 +60,12 @@ const fn codex(
             || selection("gpt-6-luna", "max"),
         ],
         options: |request| request.options["reasoning"]["effort"].clone(),
-        terminal: None,
+        terminal: Some(OwnInterface {
+            set_up: |_, _| {},
+            accept: Key::Enter,
+            begin_again: "/clear",
+            leave: "/quit",
+        }),
     }
 }
 
@@ -597,4 +605,153 @@ fn nonsense_in_a_stream_does_no_harm() {
     let updates = session.turn();
     assert_eq!(outcome(&updates), Outcome::Completed);
     assert_eq!(entries(&updates)[0], text("Half a sentence."));
+}
+
+#[test]
+fn mail_that_was_dropped_is_not_mistaken_for_the_next() {
+    let bench = Bench::new(&CODEX);
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("Half a sen").hold("never"));
+    bench.mock.agent.always(Answer::new().text("Read."));
+    let mut session = bench.open(bench.setup());
+    session.say("Talk");
+    session.until(|update| matches!(update, Update::Writing(_)));
+    let dropped = session.send("<mia-message>", Author::Other);
+    session.agent().interrupt();
+    let mut updates = session.turn();
+
+    let same = session.send("<mia-message>", Author::Other);
+    updates.extend(session.turn());
+    assert_eq!(taken(&updates, dropped), None);
+    assert!(taken(&updates, same).is_some(), "{updates:#?}");
+}
+
+#[test]
+fn what_is_asked_on_the_terminal_can_be_answered_from_mia() {
+    let bench = Bench::new(&CODEX);
+    let ask = PermissionMode::Ask;
+    plan(&bench, [shell("touch one", ask), shell("touch two", ask)]);
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+
+    session.enter("Make them");
+    for name in ["one", "two"] {
+        let (_, inquiry) = session.asks();
+        assert_eq!(wanted(&inquiry).title, format!("touch {name}"));
+        respond(&session, &inquiry, Effect::AllowOnce);
+    }
+    let updates = session.turn();
+    assert_eq!(
+        signals(&updates).pop(),
+        Some(Signal::Ended(Outcome::Completed))
+    );
+    assert!(
+        ["one", "two"]
+            .iter()
+            .all(|name| bench.folder.join(name).exists())
+    );
+}
+
+#[test]
+fn a_turn_on_the_terminal_tells_what_it_has_used() {
+    let bench = Bench::new(&CODEX);
+    plan(&bench, []);
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+
+    session.enter("Say hello");
+    let updates = session.until(|update| matches!(update, Update::Entry(Entry::Ended { .. })));
+    let usage = mia_domain::Usage {
+        input: 100,
+        cached: 0,
+        output: 25,
+    };
+    let ended = Entry::Ended {
+        outcome: Outcome::Completed,
+        usage: Some(usage),
+    };
+    assert_eq!(entries(&updates), [ended]);
+    let context = |update: &Update| match update {
+        Update::Context(context) => Some(context.used),
+        _ => None,
+    };
+    assert_eq!(updates.iter().rev().find_map(context), Some(125));
+}
+
+#[test]
+fn another_conversation_goes_on_with_what_applied_to_the_last() {
+    let bench = Bench::new(&CODEX);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut setup = bench.setup();
+    let [chosen, _] = CODEX.selections;
+    setup.settings.selection = chosen();
+    setup.instructions = "You are Ada.".into();
+    let mut session = bench.open_in(Mode::Terminal, setup);
+    session.enter("Say hello");
+    session.turn();
+    session.enter("/permissions");
+    session.sees("(current)");
+    // From the last one to the first.
+    session.press(Key::Down);
+    let edits = Update::Permission(PermissionMode::AcceptEdits);
+    session.insist(Key::Enter, |update| *update == edits);
+
+    session.enter("/clear");
+    session.until(|update| *update == Update::Signal(Signal::Ready));
+    // Codex's interface hears of the settings as well.
+    wait_until(|| {
+        let screen = session.terminal().screen().text();
+        !screen.contains("Say hello") && screen.contains("6.2 Sol high")
+    });
+    bench
+        .mock
+        .agent
+        .push(Answer::new().call("exec_command", json!({"cmd": "touch made.txt"})));
+    session.enter("Make it");
+    let updates = session.turn();
+    assert!(!asked(&updates), "{updates:#?}");
+    assert!(bench.folder.join("made.txt").exists());
+    let requests = bench.mock.agent.requests();
+    let request = requests.last().unwrap();
+    assert!(!mentions(request, "Say hello"));
+    assert_eq!(request.model, "gpt-6.2-sol");
+    assert_eq!((CODEX.options)(request), "high");
+    assert!(mentions(request, "You are Ada."));
+}
+
+#[test]
+fn mia_follows_the_user_to_an_earlier_conversation() {
+    let bench = Bench::new(&CODEX);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open(bench.setup());
+    session.say("Remember the number seven");
+    let earlier = native_id(&session.turn()).unwrap();
+    session.close();
+
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    session.enter("Remember the number eight");
+    let later = native_id(&session.turn()).unwrap();
+    // Once from the disk, and once back to one that is still open.
+    for (id, number) in [(earlier, "seven"), (later, "eight")] {
+        session.enter(&format!("/resume {id}"));
+        session.until(|update| *update == Update::Signal(Signal::Ready));
+        let mail = session.send("<mia-message>", Author::Other);
+        let updates = session.turn();
+        assert!(taken(&updates, mail).is_some(), "{updates:#?}");
+        assert_eq!(native_id(&updates), Some(id));
+        let requests = bench.mock.agent.requests();
+        assert!(mentions(requests.last().unwrap(), number), "{number}");
+    }
+}
+
+#[test]
+fn the_interface_does_not_outlive_its_server() {
+    let bench = Bench::new(&CODEX);
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    let mut kill = Command::new("pkill");
+    let socket = bench.private().join("codex.sock");
+    kill.args(["-9", "-f", &format!("app-server.*{}", socket.display())]);
+    assert!(kill.status().unwrap().success());
+    session.until(|update| *update == Update::Signal(Signal::Exited));
+    assert!(session.terminal().exit().is_some());
 }
