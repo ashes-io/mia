@@ -11,8 +11,8 @@ use std::{
 use gpui_kit::{App, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, Command, Event, Installation, ModelSpec, Obstacle, Profile, Refused, SessionId,
-    Workbench,
+    AgentId, AgentSettings, Command, Event, Installation, ModelSpec, Obstacle, Profile, Refused,
+    SessionId, Workbench,
 };
 use mia_engine::{Answer, Engine, Position, StartError, World};
 use mia_ui::{Assets, Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
@@ -62,7 +62,7 @@ impl Host for Behind {
         let engine = self.0.engine.borrow();
         engine
             .as_ref()
-            .map(|engine| engine.agents().to_vec())
+            .map(|engine| engine.agents(&AgentSettings::default()))
             .unwrap_or_default()
     }
 

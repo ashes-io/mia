@@ -10,15 +10,15 @@ use std::{
 use mia_agents::Agent;
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentId, AutomationId, BotId, Command, Event, Installation, Live, ModelSpec, Profile, Refused,
-    Run, SessionId, Workbench,
+    AgentId, AgentSettings, AutomationId, BotId, Command, Event, Installation, Live, ModelSpec,
+    Profile, Refused, Run, SessionId, Workbench,
 };
 use mia_models::{Draft, Helper};
 use mia_store::{BotFolder, Error, Position, Store};
 use mia_terminal::Terminal;
 
 use crate::{
-    core::{Clock, Core, Inbox, LookersOn},
+    core::{Clock, Core, Inbox, LookersOn, all_agents},
     drafts::Drafts,
     follower::{Feed, Follower},
     ledger::Ledger,
@@ -33,7 +33,7 @@ pub struct World {
     pub run: PathBuf,
     /// The program that has the commands `mcp` and `hook`: mia itself.
     pub program: PathBuf,
-    /// All agents there are, usually [`mia_agents::agents`].
+    /// The agents that mia knows, usually [`mia_agents::agents`].
     pub agents: Vec<Box<dyn Agent>>,
     /// What the user's own programs get to see, usually all that mia itself does.
     pub environment: Vec<(OsString, OsString)>,
@@ -57,7 +57,7 @@ pub enum StartError {
 /// All methods return at once. Dropping the engine quits it.
 pub struct Engine {
     inbox: Inbox,
-    agents: Vec<Profile>,
+    agents: Vec<Arc<dyn Agent>>,
     /// Says nothing, but hangs up when the engine's thread has ended.
     ended: Mutex<mpsc::Receiver<()>>,
 }
@@ -149,7 +149,7 @@ impl Engine {
             quitting: false,
         };
         core.recover().map_err(StartError::Store)?;
-        let agents = core.agents.iter().map(|agent| agent.profile()).collect();
+        let agents = core.agents.clone();
         let (alive, ended) = mpsc::channel();
         thread::Builder::new()
             .name("engine".into())
@@ -213,9 +213,10 @@ impl Engine {
         })
     }
 
-    /// Every agent mia has an adapter for, whether it is installed or not.
-    pub fn agents(&self) -> &[Profile] {
-        &self.agents
+    /// Every agent there is with these settings, whether it is installed or not.
+    pub fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
+        let agents = all_agents(&self.agents, settings);
+        agents.iter().map(|agent| agent.profile()).collect()
     }
 
     /// Asks an agent for its models. It is started for that, which can take seconds.

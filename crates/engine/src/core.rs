@@ -39,6 +39,7 @@ use crate::{
 /// until the change is on the disk.
 pub struct Core {
     pub ledger: Ledger,
+    /// Those that mia knows.
     pub agents: Vec<Arc<dyn Agent>>,
     pub bridge: Arc<Bridge>,
     /// The program that has the commands `mcp` and `hook`.
@@ -407,16 +408,25 @@ impl Core {
         self.ledger.commit().map(drop)
     }
 
-    pub fn agent(&self, id: &AgentId) -> Option<(&Arc<dyn Agent>, Profile)> {
-        self.agents
-            .iter()
-            .map(|agent| (agent, agent.profile()))
-            .find(|(_, profile)| profile.id == *id)
+    pub fn agent(&self, id: &AgentId) -> Option<(Arc<dyn Agent>, Profile)> {
+        all_agents(&self.agents, &self.setting(AgentSettings::NAME))
+            .into_iter()
+            .find_map(|agent| {
+                let profile = agent.profile();
+                (profile.id == *id).then_some((agent, profile))
+            })
     }
 
     pub fn now(&self) -> Timestamp {
         (self.clock)()
     }
+}
+
+/// The agents that mia knows, and after them those that the user has added.
+pub fn all_agents(known: &[Arc<dyn Agent>], settings: &AgentSettings) -> Vec<Arc<dyn Agent>> {
+    let custom = settings.custom.iter().cloned();
+    let custom = custom.map(|agent| Arc::from(mia_agents::custom(agent)));
+    known.iter().cloned().chain(custom).collect()
 }
 
 /// An id that nothing else has.

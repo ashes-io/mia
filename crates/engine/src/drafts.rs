@@ -18,7 +18,7 @@ use mia_domain::{
 use mia_models::{Draft, Helper, Helpers, Job};
 
 use crate::{
-    core::{Core, new_id},
+    core::{Core, all_agents, new_id},
     launch::{find, obstacle},
 };
 
@@ -53,9 +53,10 @@ impl Core {
         }
         let settings: mia_models::Settings = self.setting(mia_models::Settings::NAME);
         let id: InputId = new_id();
+        let agents: AgentSettings = self.setting(AgentSettings::NAME);
         let writer = Writer {
-            agents: self.agents.clone(),
-            settings: self.setting(AgentSettings::NAME),
+            agents: all_agents(&self.agents, &agents),
+            settings: agents,
             folder: self.private.join(DRAFTS).join(id.to_string()),
             bridge: self.bridge.clone(),
             program: self.program.clone(),
@@ -107,8 +108,9 @@ impl Writer {
             (Some(choice), _) => vec![choice.clone()],
             (None, Some(agent)) => vec![as_usual(agent.clone())],
             (None, None) => {
-                let agents = self.agents.iter();
-                agents.map(|agent| as_usual(agent.profile().id)).collect()
+                let agents = self.agents.iter().map(|agent| agent.profile());
+                let writers = agents.filter(|profile| profile.chat.is_some());
+                writers.map(|profile| as_usual(profile.id)).collect()
             }
         };
         let mut problem = String::from("there is no agent that could write it");

@@ -120,6 +120,41 @@ fn settings_that_make_no_sense_are_refused() {
 }
 
 #[test]
+fn an_agent_that_the_user_has_added_is_there_until_they_remove_it() {
+    let bench = Bench::new();
+    let own = CustomAgent {
+        id: AgentId("own".into()),
+        name: "Own".into(),
+        program: "sh".into(),
+        arguments: Vec::new(),
+        mode: Mode::Terminal,
+    };
+    let none = AgentSettings::default();
+    let settings = AgentSettings {
+        custom: vec![own.clone()],
+        ..none.clone()
+    };
+    let known = bench.engine.agents(&none).len();
+    let added = bench.engine.agents(&settings).split_off(known);
+    assert_eq!(added.len(), 1);
+    assert_eq!((&added[0].id, &*added[0].name), (&own.id, "Own"));
+
+    let find = || bench.engine.find(own.id.clone()).wait();
+    let set = |settings: &AgentSettings| {
+        bench.does(Command::Set {
+            name: AgentSettings::NAME.into(),
+            value: json!(settings),
+        });
+    };
+    let unknown = Refused::Agent(Obstacle::UnknownAgent("own".into()));
+    assert_eq!(find(), Err(unknown.clone()));
+    set(&settings);
+    assert!(find().unwrap().program.ends_with("sh"));
+    set(&none);
+    assert_eq!(find(), Err(unknown));
+}
+
+#[test]
 fn a_session_takes_the_usual_model_of_its_agent_unless_it_has_its_own() {
     let bench = Bench::new();
     let project = bench.project("work", true);
