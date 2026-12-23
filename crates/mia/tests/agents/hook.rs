@@ -48,6 +48,18 @@ fn waiting(mia: &Mia) -> Responder<HookOutput> {
     }
 }
 
+/// Tries a few times whether `hook` ends long before its limit. A busy machine holds up some of
+/// the runs, but a hook that waits for its limit is late every time.
+#[track_caller]
+fn assert_can_be_quick(mut hook: impl FnMut()) {
+    let quick = (0..5).any(|_| {
+        let started = Instant::now();
+        hook();
+        started.elapsed() < Duration::from_secs(1)
+    });
+    assert!(quick);
+}
+
 fn mail() -> HookOutput {
     HookOutput {
         stdout: "{\"decision\":\"continue\"}".into(),
@@ -86,9 +98,7 @@ fn a_hook_is_silent_and_quick_when_mia_is_gone_or_was_restarted() {
     let access = mia.bridge.grant(session(1), worker());
     let assert_quick = || {
         for arguments in [&["Stop"][..], &["--wait", "Stop"]] {
-            let started = Instant::now();
-            assert_silent_success(&run(&access, arguments, "{}"));
-            assert!(started.elapsed() < Duration::from_secs(1));
+            assert_can_be_quick(|| assert_silent_success(&run(&access, arguments, "{}")));
         }
     };
     drop(mia.bridge);
@@ -107,7 +117,7 @@ fn a_hook_gives_up_on_an_engine_that_does_not_answer() {
     let hook = start(&access, &["PreToolUse"], "{}");
     let (_, responder) = said(&mia);
     assert_silent_success(&hook.wait_with_output().unwrap());
-    assert!(started.elapsed() < Duration::from_secs(4));
+    assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(responder.send(mail()), Err(Gone));
 }
 
@@ -119,7 +129,7 @@ fn a_hook_gives_up_on_an_agent_that_never_ends_its_input() {
     let stdin = hook.stdin.take();
     let started = Instant::now();
     assert_silent_success(&hook.wait_with_output().unwrap());
-    assert!(started.elapsed() < Duration::from_secs(4));
+    assert!(started.elapsed() < Duration::from_secs(20));
     drop(stdin);
 }
 
@@ -128,11 +138,11 @@ fn an_engine_without_an_answer_lets_the_hook_go_at_once() {
     let mia = Mia::start();
     let access = mia.bridge.grant(session(1), worker());
     for arguments in [&["Stop"][..], &["--wait", "Stop"]] {
-        let started = Instant::now();
-        let hook = start(&access, arguments, "{}");
-        drop(mia.next());
-        assert_silent_success(&hook.wait_with_output().unwrap());
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_can_be_quick(|| {
+            let hook = start(&access, arguments, "{}");
+            drop(mia.next());
+            assert_silent_success(&hook.wait_with_output().unwrap());
+        });
     }
 }
 

@@ -27,6 +27,7 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 - **Column**: shows whatever the rail selects. For the inbox: everything that needs the user, in progress, waiting. For a bot: the same for that bot, its Home session, and its closed items.
 - **Stage**: one session, or a grid of up to four to watch at once.
 - **Side panel**: about the session on the stage. It opens when something in it matters and stays closed otherwise.
+- **Browser**, in the side panel: the pages of the session, with back, reload and an address field, and one line that says who has control. "阿青 is using this page" while the agent does: a jade ring shows where it clicks, and pressing or typing in the page takes over. "You have control" while the user does, with the button "Hand back to 阿青". It can fill the stage, because 400 pixels are few for a page.
 - Below 1100 pixels the side panel covers the stage instead of squeezing it; below 860 the column folds into the rail. Widths can be dragged and are remembered.
 
 ## Colour

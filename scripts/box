@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a command in the test image, cut off from every network.
+# Runs a command in the test image, cut off from every network. scripts/setup builds the image.
 # `--online` first gives it one; only setup needs that.
 # Each checkout has its own build cache, named after its folder.
 set -euo pipefail
@@ -13,9 +13,9 @@ fi
 tty=()
 if [[ -t 0 && -t 1 ]]; then tty=(--interactive --tty); fi
 
-exec docker run --rm --init "${tty[@]}" --network "$network" \
+exec docker run --rm --init --pull never "${tty[@]}" --network "$network" \
     --volume "$PWD:/mia" \
     --volume mia-cargo:/usr/local/cargo/registry \
     --volume "$(basename "$PWD")-target:/target" \
     --env CARGO_TARGET_DIR --env CARGO_BUILD_JOBS \
-    mia-dev "$@"
+    "$(scripts/image)" "$@"
