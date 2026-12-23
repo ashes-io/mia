@@ -3,12 +3,12 @@
 use gpui_kit::SharedString;
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Dialog, Failure, ItemError, NoReport, Obstacle, Outcome, Party, PermissionMode,
-    Refused, Role, Session, SessionState, Verdict, Workbench,
+    Bot, ChainId, Dialog, Failure, ItemError, Mode, NoReport, Obstacle, Outcome, Party,
+    PermissionMode, Refused, Role, Session, SessionState, Verdict, Workbench,
 };
 
 use super::desk::{Page, Panel};
-use crate::Language;
+use crate::{Language, language::amid};
 
 impl Language {
     /// What a session is called where it is listed. A Home goes by the name of its bot.
@@ -96,8 +96,10 @@ impl Language {
         match (self, count) {
             (Self::English, 1) => format!("Did {receiver} get this message?"),
             (Self::English, _) => format!("Did {receiver} get these {count} messages?"),
-            (Self::Chinese, 1) => format!("{receiver}收到这条消息了吗？"),
-            (Self::Chinese, _) => format!("{receiver}收到这 {count} 条消息了吗？"),
+            (Self::Chinese, 1) => format!("{}收到这条消息了吗？", amid(receiver).trim_start()),
+            (Self::Chinese, _) => {
+                format!("{}收到这 {count} 条消息了吗？", amid(receiver).trim_start())
+            }
         }
         .into()
     }
@@ -315,6 +317,38 @@ impl Language {
             | Refused::Unreadable(reason) => return reason.clone().into(),
         };
         word.into()
+    }
+
+    pub fn mode(self, mode: Mode) -> &'static str {
+        match mode {
+            Mode::Chat => self.pick("Chat", "聊天"),
+            Mode::Terminal => self.pick("Terminal", "终端"),
+        }
+    }
+
+    pub fn what_it_allows(self, permission: PermissionMode) -> &'static str {
+        match permission {
+            PermissionMode::Ask => self.pick(
+                "Before it changes a file or runs a command",
+                "改文件、运行命令之前都先问你",
+            ),
+            PermissionMode::AcceptEdits => {
+                self.pick("Asks only before it runs a command", "运行命令之前才问你")
+            }
+            PermissionMode::FullAccess => self.pick(
+                "Never asks, and can do all that you can",
+                "什么都不问，你能做的它都能做",
+            ),
+        }
+    }
+
+    /// Why there is nothing to choose a model from.
+    pub fn no_models(self, refused: &Refused) -> String {
+        let reason = self.refused(refused);
+        match self {
+            Self::English => format!("The agent did not say which models it has: {reason}"),
+            Self::Chinese => format!("agent 没有说有哪些模型：{reason}"),
+        }
     }
 
     pub fn permission(self, permission: PermissionMode) -> &'static str {

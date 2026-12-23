@@ -4,28 +4,36 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     assets::IconName,
-    component::{Icon, Selectable as _, StyledExt as _},
+    component::{Selectable as _, StyledExt as _, tooltip::Tooltip},
     prelude::*,
     *,
 };
-use mia_domain::{Mode, OptionValue, Session, SessionId, SessionState};
+use mia_domain::{Mode, Profile, Session, SessionId, SessionState};
 
-use super::{desk::Desk, entries, words::joined};
+use super::{desk::Desk, entries, status::Status};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language, SessionTab, TextSize as _, choice,
-    empty_state, icon_button, session_tabs, spoken, views,
+    empty_state, icon_button, session_tabs,
+    views::{self, SessionView},
 };
 
 pub struct Stage {
     desk: Entity<Desk>,
     /// Kept while a session is open, so that it is found as it was left.
-    views: HashMap<SessionId, AnyView>,
+    views: HashMap<SessionId, Entity<SessionView>>,
     tabs: ScrollHandle,
-    current: Option<SessionId>,
+    /// The current session, as it is shown.
+    current: Option<(SessionId, Mode)>,
+    /// That has changed, and the keyboard has yet to follow the user there.
+    has_moved: bool,
+    status: Entity<Status>,
+    /// Where the keyboard goes in the tab row.
+    head: FocusHandle,
 }
 
 impl Stage {
-    pub fn new(desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+    /// `head` gets the keyboard for the tab row.
+    pub fn new(desk: &Entity<Desk>, head: FocusHandle, cx: &mut Context<Self>) -> Self {
         cx.observe(desk, |stage, desk, cx| {
             let open: Vec<_> = desk.read(cx).tabs().map(|session| session.id).collect();
             stage.views.retain(|session, _| open.contains(session));
@@ -38,6 +46,9 @@ impl Stage {
             views: HashMap::new(),
             tabs: ScrollHandle::new(),
             current: None,
+            has_moved: false,
+            head,
+            status: cx.new(|cx| Status::new(desk, cx)),
         };
         stage.reveal(cx);
         stage
@@ -46,16 +57,32 @@ impl Stage {
     /// Brings the tab of another current session into sight.
     fn reveal(&mut self, cx: &App) {
         let desk = self.desk.read(cx);
-        let current = desk.current().map(|session| session.id);
+        let current = desk.current().map(|session| (session.id, session.mode));
         if current != self.current {
             self.current = current;
-            if let Some(nth) = desk.tabs().position(|session| Some(session.id) == current) {
+            self.has_moved = true;
+            let shown = current.map(|(session, _)| session);
+            if let Some(nth) = desk.tabs().position(|session| Some(session.id) == shown) {
                 self.tabs.scroll_to_item(nth);
             }
         }
     }
 
-    fn view(&mut self, session: SessionId, window: &mut Window, cx: &mut App) -> AnyView {
+    /// Gives the keyboard to the current session. False if there is none.
+    pub fn take_focus(&self, cx: &mut App) -> bool {
+        let view = (self.current).and_then(|(session, _)| self.views.get(&session));
+        if let Some(view) = view {
+            view.update(cx, SessionView::take_focus);
+        }
+        view.is_some()
+    }
+
+    fn view(
+        &mut self,
+        session: SessionId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<SessionView> {
         let desk = &self.desk;
         let open = || views::session(session, desk, window, cx);
         self.views.entry(session).or_insert_with(open).clone()
@@ -96,6 +123,14 @@ impl Stage {
             let desk = self.desk.clone();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| desk.update(cx, act)
         };
+        let fades = self.fades(cx);
+        let tabs = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .child(tabs.flex_1().min_w_0())
+            .children(fades);
         let desk = self.desk.clone();
         let mode = choice(
             "mode",
@@ -110,7 +145,17 @@ impl Stage {
             },
             cx,
         );
+        let agents = state.agents().read(cx);
+        let obstacle = l.cannot_switch(current, agents.profile(&current.agent.agent));
+        let mode = div().id("switch").flex_none().child(mode);
+        let mode = match obstacle {
+            // It can be pressed all the same, and says then why nothing happens.
+            Some(why) => (mode.opacity(0.6))
+                .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
+            None => mode,
+        };
         div()
+            .track_focus(&self.head)
             .h_flex()
             .flex_none()
             .h(px(44.))
@@ -118,7 +163,7 @@ impl Stage {
             .px(px(10.))
             .border_b_1()
             .border_color(p.line)
-            .child(tabs.flex_1().min_w_0())
+            .child(tabs)
             .child(mode)
             .children((ids.len() > 1).then(|| {
                 icon_button(
@@ -134,6 +179,24 @@ impl Stage {
                     .selected(state.side().is_some())
                     .on_click(act(Desk::toggle_side)),
             )
+    }
+
+    /// Show that the tab row goes on where it is cut off.
+    fn fades(&self, cx: &App) -> impl Iterator<Item = Div> + use<> {
+        let panel = cx.palette().panel;
+        let hidden_before = -self.tabs.offset().x;
+        let hidden_after = self.tabs.max_offset().x - hidden_before;
+        let fade = |angle| {
+            let from = linear_color_stop(panel.alpha(0.), 0.);
+            let gradient = linear_gradient(angle, from, linear_color_stop(panel, 1.));
+            div().absolute().top_0().bottom_0().w(px(28.)).bg(gradient)
+        };
+        [
+            (hidden_before > px(1.)).then(|| fade(270.).left_0()),
+            (hidden_after > px(1.)).then(|| fade(90.).right_0()),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// One of several sessions in the grid. A press anywhere in it makes it the current one.
@@ -223,10 +286,15 @@ impl Render for Stage {
                 rows.into_any_element()
             }
         };
+        // Whoever walks along the tabs with the keyboard stays there.
+        let walks = window.last_input_was_keyboard() && self.head.contains_focused(window, cx);
+        if std::mem::take(&mut self.has_moved) && !walks {
+            self.take_focus(cx);
+        }
         let state = self.desk.read(cx);
         let current = state.current();
         let head = current.map(|session| self.head(session, cx));
-        let status = current.map(|session| status(session, state, cx));
+        let status = current.is_some().then(|| self.status.clone());
         div()
             .id("stage")
             .role(Role::Region)
@@ -240,93 +308,28 @@ impl Render for Stage {
     }
 }
 
-/// Where a session works, with which agent, and what waits for it.
-fn status(session: &Session, desk: &Desk, cx: &App) -> impl IntoElement + use<> {
-    let l = cx.language();
-    let p = cx.palette();
-    let workbench = desk.workbench();
-    let fact = |icon: IconName, text: SharedString| {
-        div()
-            .h_flex()
-            .flex_none()
-            .max_w_full()
-            .h(px(33.))
-            .gap(px(6.))
-            .child(
-                Icon::new(icon)
-                    .size(px(13.))
-                    .flex_none()
-                    .text_color(p.faint),
-            )
-            .child(spoken(text).truncate())
-    };
-    let project = session.project.and_then(|id| workbench.project(id));
-    let mail = workbench.waiting_mail(session);
-    div()
-        .id("status")
-        .h_flex()
-        .flex_none()
-        .h(px(34.))
-        .px(px(14.))
-        .gap(px(16.))
-        .border_t_1()
-        .border_color(p.line)
-        .label()
-        .text_color(p.soft)
-        .child(
-            // What has no room wraps out of sight, whole.
-            div()
-                .flex()
-                .flex_wrap()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_hidden()
-                .gap_x(px(16.))
-                .children(project.map(|it| fact(IconName::Folder, it.name.clone().into())))
-                .child(fact(IconName::Bot, agent(session)))
-                .child(fact(
-                    IconName::Hand,
-                    l.permission(session.permission).into(),
-                )),
-        )
-        .children((mail > 0).then(|| fact(IconName::Mail, l.waiting_mail(mail, &session.state))))
-}
-
-/// The agent and what the user has chosen for it, in the agent's own words.
-fn agent(session: &Session) -> SharedString {
-    let choice = &session.agent;
-    let options = choice.selection.options.values().filter_map(|value| {
-        // A switch or a number says nothing without its name.
-        match value {
-            OptionValue::Text(text) => Some(text),
-            _ => None,
-        }
-    });
-    joined(
-        std::iter::once(&choice.agent.0)
-            .chain(&choice.selection.model)
-            .chain(options),
-    )
-}
-
 impl Language {
-    fn waiting_mail(self, count: usize, state: &SessionState) -> SharedString {
-        let turn = *state == SessionState::Working;
-        match self {
-            Self::Chinese if turn => format!("{count} 条消息等这一回合结束"),
-            Self::Chinese => format!("{count} 条消息在等"),
-            Self::English => {
-                let messages = match count {
-                    1 => "1 message waits".into(),
-                    _ => format!("{count} messages wait"),
-                };
-                match turn {
-                    true => format!("{messages} for this turn to end"),
-                    false => messages,
-                }
-            }
+    /// Why the session cannot go on in its other mode now.
+    fn cannot_switch(self, session: &Session, agent: Option<&Profile>) -> Option<SharedString> {
+        let is_missing = |agent: &&Profile| agent.capabilities(session.mode.other()).is_none();
+        if let Some(agent) = agent.filter(is_missing) {
+            let name = &agent.name;
+            return Some(match self {
+                Self::English => format!("{name} has only this mode").into(),
+                Self::Chinese => format!("{name} 只有这一种模式").into(),
+            });
         }
-        .into()
+        let why = match session.state {
+            SessionState::Unknown => self.pick(
+                "The agent gives no signal, and may be at work. End it to switch",
+                "agent 没有报告状态，可能正在工作。结束它之后才能切换",
+            ),
+            _ if session.state.is_running() => self.pick(
+                "The agent is at work. You can switch when it is done",
+                "agent 正在工作，做完之后才能切换",
+            ),
+            _ => return None,
+        };
+        Some(why.into())
     }
 }

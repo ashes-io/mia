@@ -329,7 +329,7 @@ fn below_agent(
             .v_flex()
             .items_start()
             .gap(px(8.))
-            .child(problem_note(l.no_models(&l.refused(&refused)), cx))
+            .child(problem_note(l.no_models(&refused), cx))
             .child(look_again(l.pick("Try again", "再试一次")))
             .into_any_element(),
         None => spoken(l.asking_for_models(&profile.name))
@@ -340,35 +340,12 @@ fn below_agent(
 }
 
 impl Language {
-    pub fn mode(self, mode: Mode) -> &'static str {
-        match mode {
-            Mode::Chat => self.pick("Chat", "聊天"),
-            Mode::Terminal => self.pick("Terminal", "终端"),
-        }
-    }
-
     fn usual(self, mode: Mode) -> SharedString {
         match self {
             Self::English => format!("Default ({})", self.mode(mode)),
             Self::Chinese => format!("默认（{}）", self.mode(mode)),
         }
         .into()
-    }
-
-    fn what_it_allows(self, permission: PermissionMode) -> &'static str {
-        match permission {
-            PermissionMode::Ask => self.pick(
-                "Before it changes a file or runs a command",
-                "改文件、运行命令之前都先问你",
-            ),
-            PermissionMode::AcceptEdits => {
-                self.pick("Asks only before it runs a command", "运行命令之前才问你")
-            }
-            PermissionMode::FullAccess => self.pick(
-                "Never asks, and can do all that you can",
-                "什么都不问，你能做的它都能做",
-            ),
-        }
     }
 
     fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
@@ -397,12 +374,5 @@ impl Language {
             Self::Chinese => format!("正在问 {agent} 有哪些模型…"),
         }
         .into()
-    }
-
-    fn no_models(self, reason: &str) -> String {
-        match self {
-            Self::English => format!("It did not say which models it has: {reason}"),
-            Self::Chinese => format!("它没有说有哪些模型：{reason}"),
-        }
     }
 }

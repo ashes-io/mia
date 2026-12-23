@@ -13,6 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
+use jiff::SignedDuration;
 use mia_domain::{Entry, Inquiry, Passage, Response, Subject, ToolCall, ToolEnd, ToolKind};
 
 use super::{
@@ -25,6 +26,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, TextSize as _,
     closeup::Place,
     controls::{diff, line_counts},
+    spoken,
 };
 
 /// So many steps are told one by one. Of more, only a summary is shown and, while the agent
@@ -46,6 +48,8 @@ enum Told {
         output: String,
         /// `None` while it runs.
         end: Option<ToolEnd>,
+        /// How long it took, or has been running.
+        took: Option<SignedDuration>,
     },
     Thought {
         text: String,
@@ -104,10 +108,12 @@ impl Conversation {
     fn told(&self, steps: &[Step], cx: &App) -> Vec<(Step, Told)> {
         let closeup = self.closeup.read(cx);
         let live = closeup.live();
-        let entry = |step: &Step| match step {
-            Step::Entry(place) => closeup.event(*place).map(|event| &event.entry),
+        let event = |step: &Step| match step {
+            Step::Entry(place) => closeup.event(*place),
             _ => None,
         };
+        let entry = |step: &Step| event(step).map(|event| &event.entry);
+        let now = cx.background_executor().now();
         let known_calls: HashSet<&str> = steps
             .iter()
             .filter_map(|step| match (step, entry(step)) {
@@ -131,6 +137,8 @@ impl Conversation {
                         call: running.call.clone(),
                         output: running.output.clone(),
                         end: None,
+                        took: (closeup.runs_for(id, now))
+                            .and_then(|time| SignedDuration::try_from(time).ok()),
                     })
                 }
                 Step::Entry(_) => match entry(step)? {
@@ -138,6 +146,7 @@ impl Conversation {
                         call: call.clone(),
                         output: output.clone(),
                         end: Some(*end),
+                        took: event(step)?.took,
                     }),
                     Entry::Passage(Passage::Reasoning(text)) => Some(Told::Thought {
                         text: text.clone(),
@@ -192,6 +201,10 @@ impl Conversation {
         let icon = |icon: IconName, color: Rgba| {
             Icon::new(icon).size(px(14.)).flex_none().text_color(color)
         };
+        let took = match &told {
+            Told::Tool { took, .. } => took.and_then(|took| l.lasted(took)),
+            _ => None,
+        };
         let (name, picture, title, end) = match &told {
             Told::Tool { call, end, .. } => {
                 let title = first_line(&call.title);
@@ -201,8 +214,14 @@ impl Conversation {
                     None => p.jade,
                 };
                 let is_code = !matches!(call.kind, ToolKind::Search | ToolKind::Other);
+                let name = l.tool(call.kind, end.is_none(), &title, *end);
+                let name = match &took {
+                    Some(took) if end.is_some() => format!("{name}{}{took}", l.pick(", ", "，")),
+                    // Nobody wants to hear another name every second.
+                    _ => name,
+                };
                 (
-                    l.tool(call.kind, end.is_none(), &title, *end),
+                    name,
                     icon(sign(call.kind), color),
                     div()
                         .min_w_0()
@@ -266,7 +285,12 @@ impl Conversation {
             .child(picture)
             .child(title)
             .children((!changes.is_empty()).then(|| line_counts(changes, cx)))
-            .children(end.map(|end| div().flex_none().label().text_color(p.faint).child(end)))
+            .children(
+                [end.map(SharedString::from), took.map(SharedString::from)]
+                    .into_iter()
+                    .flatten()
+                    .map(|word| spoken(word).flex_none().label().text_color(p.faint)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -715,6 +739,7 @@ mod tests {
             },
             output: String::new(),
             end: Some(end),
+            took: None,
         };
         let thought = || Told::Thought {
             text: "Hm".into(),

@@ -11,6 +11,7 @@ mod refusal;
 pub(crate) mod search;
 mod side;
 mod stage;
+mod status;
 mod tell;
 mod title_bar;
 mod trouble;
@@ -134,8 +135,9 @@ struct Parts {
     side: Entity<Side>,
     page: Option<(Page, AnyView)>,
     pages: Pages,
-    /// Where the keyboard goes when it enters the rail, the column, the stage and the panel.
-    focus: [FocusHandle; 4],
+    /// Where the keyboard goes when it enters the rail, the column, the tab row, the stage and the
+    /// panel. The tab row is a part of the stage.
+    focus: [FocusHandle; 5],
     /// The part that covers the stage. It has the keyboard until it is put away, so that nobody
     /// works with controls they cannot see.
     covering: Option<usize>,
@@ -143,8 +145,9 @@ struct Parts {
 
 const RAIL: usize = 0;
 const COLUMN: usize = 1;
-const STAGE: usize = 2;
-const SIDE: usize = 3;
+const HEAD: usize = 2;
+const STAGE: usize = 3;
+const SIDE: usize = 4;
 
 impl MainWindow {
     /// Opens mia's window the way it was left. `state` is what mia knows, or why it knows nothing;
@@ -239,13 +242,15 @@ impl Parts {
     fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<MainWindow>) -> Self {
         let desk = cx.new(|cx| Desk::new(workbench, host, cx));
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
+        let focus = std::array::from_fn(|_| cx.focus_handle());
+        let head = FocusHandle::clone(&focus[HEAD]);
         Self {
             column: cx.new(|cx| Column::new(&desk, cx)),
-            stage: cx.new(|cx| Stage::new(&desk, cx)),
+            stage: cx.new(|cx| Stage::new(&desk, head, cx)),
             side: cx.new(|cx| Side::new(&desk, cx)),
             page: None,
             pages: Pages::default(),
-            focus: std::array::from_fn(|_| cx.focus_handle()),
+            focus,
             covering: None,
             desk,
         }
@@ -262,6 +267,9 @@ impl Parts {
             if nth == STAGE {
                 self.desk.update(cx, Desk::put_column_away);
                 self.desk.update(cx, Desk::uncover_sessions);
+                if self.stage.update(cx, |stage, cx| stage.take_focus(cx)) {
+                    return;
+                }
             }
             let part = &self.focus[nth];
             window.focus(part, cx);

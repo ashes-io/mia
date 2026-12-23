@@ -79,6 +79,7 @@ impl Agents {
 
     /// Finds out anew, because the user has changed something.
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
+        self.profiles = self.host.agents();
         self.installations.clear();
         self.models.clear();
         cx.notify();

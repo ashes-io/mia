@@ -158,6 +158,9 @@ impl TerminalPane {
     }
 
     pub fn set_theme(&mut self, theme: TerminalTheme, cx: &mut Context<Self>) {
+        if self.theme == theme {
+            return;
+        }
         self.terminal.set_palette(theme.palette);
         self.theme = theme;
         self.wide.clear();

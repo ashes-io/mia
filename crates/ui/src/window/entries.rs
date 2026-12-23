@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Language, Row, asking,
+    language::amid,
 };
 
 /// How large the picture before an entry is.
@@ -41,7 +42,7 @@ pub fn decision(
         .since(item.since())
         .disabled(is_answered);
     if shown == Shown::InPlace {
-        return Some(card);
+        return Some(card.wide());
     }
     let state = desk.read(cx);
     let workbench = state.workbench();
@@ -83,24 +84,21 @@ pub fn dialog(
         let card = card.since(session.since).asker(picture, about);
         return Some(card.on_open(move |_, cx| open(cx)));
     }
+    let who = desk.read(cx).who(session, cx);
     let (question, look, detail) = match &session.state {
-        SessionState::Asking(Dialog::Approval) => (
-            l.pick("May the agent use a tool?", "agent 想用一个工具，可以吗？"),
-            l.pick("Look at it", "去看看"),
-            None,
-        ),
-        SessionState::Asking(Dialog::Question) => (
-            l.pick("The agent has a question for you", "agent 有问题问你"),
-            l.pick("Answer it", "去回答"),
-            None,
-        ),
+        SessionState::Asking(Dialog::Approval) => {
+            (l.may_use_a_tool(&who), l.pick("Look at it", "去看看"), None)
+        }
+        SessionState::Asking(Dialog::Question) => {
+            (l.has_a_question(&who), l.pick("Answer it", "去回答"), None)
+        }
         SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
-            l.pick("The last turn failed", "上一回合失败了"),
+            l.pick("The last turn failed", "上一回合失败了").into(),
             l.pick("Look at it", "去看看"),
             Some(reason.clone().into()),
         ),
         SessionState::CannotStart(obstacle) => (
-            l.pick("The agent cannot start", "agent 启动不了"),
+            l.pick("The agent cannot start", "agent 启动不了").into(),
             l.pick("Look at it", "去看看"),
             Some(l.obstacle(obstacle)),
         ),
@@ -416,10 +414,26 @@ pub fn portrait(session: &Session, workbench: &Workbench, size: Pixels, cx: &App
 }
 
 impl Language {
+    fn may_use_a_tool(self, who: &str) -> SharedString {
+        match self {
+            Self::English => format!("May {who} use a tool?"),
+            Self::Chinese => format!("可以让{}用一个工具吗？", amid(who)),
+        }
+        .into()
+    }
+
+    fn has_a_question(self, who: &str) -> SharedString {
+        match self {
+            Self::English => format!("{who} has a question for you"),
+            Self::Chinese => format!("{}有问题问你", amid(who).trim_start()),
+        }
+        .into()
+    }
+
     fn talk_with(self, bot: &str) -> String {
         match self {
             Self::English => format!("Talk with {bot}"),
-            Self::Chinese => format!("和{bot}对话"),
+            Self::Chinese => format!("和{}对话", amid(bot)),
         }
     }
 

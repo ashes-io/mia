@@ -26,7 +26,7 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 - **Title bar**: the window's own where the desktop allows it. The bell tells what has finished since the user last looked, with a jade dot. What needs the user is not in it, because the rail and the inbox say that.
 - **Rail**: the inbox of all bots, then one face per bot, then Messages, Automations and Projects.
 - **Column**: shows whatever the rail selects. For the inbox: everything that needs the user, in progress, waiting, and, folded, what is planned, sessions that belong to nothing else, and closed items. For a bot: the same for that bot, and its Home session.
-- **Stage**: one session, or a grid of up to four to watch at once. Open sessions share the tab row, which scrolls once their titles could no longer be told apart.
+- **Stage**: one session, or a grid of up to four to watch at once. Open sessions share the tab row, which scrolls once their titles could no longer be told apart, and fades out where it is cut off.
 - **Side panel**: about the session on the stage. It opens by itself when something in it matters, closes when that is over, and otherwise does what the user last told it.
 - **Browser**, in the side panel: the pages of the session, with back, reload and an address field, and one line that says who has control. "阿青 is using this page" while the agent does: a jade ring shows where it clicks, and pressing or typing in the page takes over. "You have control" while the user does, with the button "Hand back to 阿青". It can fill the stage, because 400 pixels are few for a page.
 - **Pages**: Messages, Automations, Projects, a new bot and the settings take the place of column, stage and side panel. Opening a session leads back.
@@ -38,15 +38,40 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 A session in Chat mode, made for reading.
 
 - **Three voices.** What the agent says stands on the panel without a frame. The user's own words stand at the right, on canvas, letter by letter as they were typed. Messages from other bots have a hairline around them and the face and name of the sender, and say what the message is: a question, a job, a report. An automation has the same frame, with a clock in place of the face: what it wakes the bot for, and below it what has happened on GitHub. None of them ever looks like the user's words.
-- **Work is quiet.** A tool or a thought is one line: an icon for the kind, what it is about, and a word only if it did not succeed. It opens to its input, output and changes. More than three between two things said become one sentence, "Read 2 files, ran 1 command"; while the agent works, the last three stay in sight.
+- **Work is quiet.** A tool or a thought is one line: an icon for the kind, what it is about, how long it took if that was more than a second, and a word only if it did not succeed. It opens to its input, output and changes. More than three between two things said become one sentence, "Read 2 files, ran 1 command"; while the agent works, the last three stay in sight.
 - **Long things are cut** after 12 lines, with "Show all" below. Of a command's output the end is kept, because it tells how it went.
-- **What stops the work stands where it stopped**, as the same card that is in the column. Only the answers that the agent offers are there, each with what it applies to.
+- **What stops the work stands where it stopped**, as the same card that is in the column. Only the answers that the agent offers are there, each with what it applies to. In the conversation they stand side by side, no wider than their words, because a wide bar in seal shouts; in the column they stand below each other. The question names who asks: the bot, or the agent of a session without one.
 - **The last line says how things stand now**: at work, about to try again and when, until when a limit lasts, or what went wrong with a button that leads on.
 - **The end stays in sight** while the user is there. Once they scroll back or select something, nothing moves under them.
 - Text is Markdown, with code in colour and a button to copy it. Headings in it are 18, 16 and 15. An image is a link: showing it would tell its server that the text was read. Only web and mail addresses open.
 - `Ctrl F` finds text in everything that was said and done, also where it is folded, from the end backwards.
 
 What mia could not do is said in a small notice at the lower edge, which takes no focus and stays until it is closed.
+
+## Writing to an agent
+
+- **The field** stands below the conversation, on raised, as wide as the text above it. It grows to twelve lines and then scrolls. Opening a session puts the keyboard there.
+- `Enter` sends, `Shift Enter` breaks the line. While the agent works, `Enter` lets the words wait for the end of the turn and `Ctrl Enter` says them at once. What will happen is said beside the buttons as soon as something is written.
+- `Escape` stops the turn, from anywhere in the session.
+- **What waits stands above the field** in the order in which the agent will read it. Each line can be said now, changed or taken back. If a turn fails or is stopped, everything is held back; a line says why, with a button that goes on.
+- What was not sent is kept for each session. The arrow up brings back what was said before. What could not be sent comes back into the field.
+- A file is passed on by its path, dropped anywhere on the session or pasted.
+
+## Status line
+
+Below the session, in both modes, 34 pixels high: the agent with its model and options, what it may do without asking, project and branch, and at the right which messages wait and how full the agent's context is. In a narrow window the branch goes first, then the project; the permission always stays whole.
+
+- The model opens the one control for a model and its options. The choice is sent once, when the user closes it, because an agent in Terminal mode starts again for it.
+- Full access is ink on panel, inverted, so that it is seen at a glance. The other permissions are plain.
+- The context is a thin bar. From 80 percent on it says so in words.
+
+## Terminal mode
+
+The agent's own interface fills the session without a frame, on panel, in mia's type and colours. Tabs and status line stay the same. While no program runs, the place says why and offers the way on.
+
+What is said there is not in the conversation, so a line in it says that it went on elsewhere. An agent that can follow the background of its terminal is told to, because the user may have chosen its colours for another one.
+
+Chat and Terminal cannot be exchanged in the middle of a turn. The choice is dimmed then and says why.
 
 ## Bots
 
@@ -114,10 +139,12 @@ Everything can be reached without a mouse, and focus is always visible as a jade
 | `Ctrl K` | search and commands | `Ctrl Shift K` |
 | `Ctrl 1` | the inbox | |
 | `Ctrl 2` … `Ctrl 9` | the bots, in the order of the rail | |
-| `F6`, `Shift F6` | the next or previous part of the window | `Ctrl F6` |
+| `F6`, `Shift F6` | the next or previous part of the window: rail, column, tabs, session, side panel | `Ctrl F6` |
 | `Ctrl Tab`, `Ctrl Shift Tab` | the next or previous open session | the same |
 | `Ctrl Shift W` | take the session off the stage | the same |
 | `Ctrl Shift B` | open or close the side panel | the same |
 | `Ctrl F` | find in the session | `Ctrl Shift F` |
+| `Enter`, `Ctrl Enter` | send, or while the agent works, wait and say it at once | |
+| `Escape` | stop the agent's turn | |
 | `Ctrl ,` | settings | |
 | arrow keys | move within a list or a row of tabs, or move the edge that has focus | |

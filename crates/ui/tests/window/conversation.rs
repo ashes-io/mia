@@ -22,10 +22,19 @@ use crate::{
 };
 
 /// The session on the stage.
-const SESSION: u128 = 20;
+pub const SESSION: u128 = 20;
 
 /// Someone who looks at a session in this state, in which this has been said.
-async fn looking_at(state: SessionState, talk: Talk, cx: &mut TestAppContext) -> User<'_> {
+pub async fn looking_at(state: SessionState, talk: Talk, cx: &mut TestAppContext) -> User<'_> {
+    looking_into(Backstage::with([(id(SESSION), talk)]), state, cx).await
+}
+
+/// Someone who looks at a session of this mia.
+pub async fn looking_into(
+    backstage: Backstage,
+    state: SessionState,
+    cx: &mut TestAppContext,
+) -> User<'_> {
     let mut workbench = sample::workbench(Language::English);
     workbench.items.clear();
     workbench.sessions.retain(|it| it.id == id(SESSION));
@@ -37,23 +46,22 @@ async fn looking_at(state: SessionState, talk: Talk, cx: &mut TestAppContext) ->
     let open = [Uuid::from_u128(SESSION)];
     let memory = json!({ "language": "English", "tabs": open, "recent": open });
     workbench.settings.insert("window".into(), memory);
-    let backstage = Backstage::with([(id(SESSION), talk)]);
     User::with(Ok(Arc::new(workbench)), backstage, cx).await
 }
 
-fn idle() -> SessionState {
+pub fn idle() -> SessionState {
     SessionState::Idle(Some(Outcome::Completed))
 }
 
-fn over(events: Vec<Event>) -> Talk {
+pub fn over(events: Vec<Event>) -> Talk {
     Talk {
         events,
-        live: Live::default(),
+        ..Talk::default()
     }
 }
 
 impl User<'_> {
-    fn tell(&mut self, events: Vec<Event>, live: Live) {
+    pub fn tell(&mut self, events: Vec<Event>, live: Live) {
         let backstage = self.backstage.clone();
         (self.cx).update(|cx| backstage.tell(id(SESSION), events, live, cx));
         self.cx.run_until_parked();
@@ -173,6 +181,8 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
 async fn whatever_else_happens_is_told_in_a_line(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), sample::notices(Language::English), cx).await;
     for words in [
+        "The conversation went on in the agent's own interface. The agent remembers what was said \
+         there, but it is not shown here.",
         "The agent summed up what came before, to make room",
         "Where should this be released?",
         "0.8",
@@ -404,7 +414,7 @@ async fn text_is_written_a_hundred_times_a_second(cx: &mut TestAppContext) {
 async fn an_agent_gets_the_answer_from_either_place_once(cx: &mut TestAppContext) {
     let talk = sample::publish(Language::English);
     let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
-    let question = "May the agent run this command?";
+    let question = "May Claude Code run this command?";
     let cards = user.see(|window| {
         let found = window.find_all_by_label(question);
         found
@@ -656,4 +666,29 @@ async fn a_thought_shows_what_it_is_about_while_it_goes_on(cx: &mut TestAppConte
         Live::default(),
     );
     assert!(user.sees("Thought: Reading the decoder"));
+}
+
+#[gpui_kit::test]
+async fn a_tool_says_how_long_it_takes(cx: &mut TestAppContext) {
+    let build = || call("1", ToolKind::Run, "cargo build", "");
+    let mut user = looking_at(SessionState::Working, Talk::default(), cx).await;
+    let running = Running {
+        call: build(),
+        output: String::new(),
+    };
+    let live = Live {
+        running: vec![running],
+        ..Live::default()
+    };
+    user.tell(Vec::new(), live);
+    user.cx.executor().advance_clock(Duration::from_secs(12));
+    assert!(user.sees("12 s"));
+
+    let done = tool(build(), ToolEnd::Succeeded, "");
+    let done = Event {
+        took: Some(SignedDuration::from_secs(15)),
+        ..Event::new(Timestamp::now(), done)
+    };
+    user.tell(vec![done], Live::default());
+    assert!(user.sees("Ran cargo build, 15 s"));
 }

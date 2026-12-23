@@ -4,11 +4,13 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
     rc::Rc,
+    sync::Arc,
     time::Duration,
 };
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::*;
+use mia_terminal::Terminal;
 use mia_ui::{Closeup, Earlier, Excerpt, Host, News};
 
 use super::{Cast, cast};
@@ -24,6 +26,8 @@ pub const LOADING: Duration = Duration::from_millis(40);
 pub struct Talk {
     pub events: Vec<Event>,
     pub live: Live,
+    /// The agent's own interface, in Terminal mode.
+    pub terminal: Option<Arc<Terminal>>,
 }
 
 /// Tells the window what goes on in the sessions, and notes what the user wants done.
@@ -64,22 +68,36 @@ impl Backstage {
         let mut talks = self.talks.borrow_mut();
         let talk = talks.entry(session).or_default();
         talk.events.extend(events.iter().cloned());
-        talk.live = live.clone();
+        talk.live = live;
         drop(talks);
-        let watched = self.watched.borrow().get(&session).cloned();
-        if let Some(closeup) = watched {
-            let news = News {
-                excerpt: Excerpt {
-                    events,
-                    earlier: None,
-                },
-                live,
-                terminal: None,
-            };
-            closeup
-                .update(cx, |closeup, cx| closeup.hear(news, cx))
-                .ok();
-        }
+        self.bring_news(session, events, cx);
+    }
+
+    /// Another program shows the agent's own interface.
+    pub fn show_terminal(&self, session: SessionId, terminal: Option<Arc<Terminal>>, cx: &mut App) {
+        let mut talks = self.talks.borrow_mut();
+        talks.entry(session).or_default().terminal = terminal;
+        drop(talks);
+        self.bring_news(session, Vec::new(), cx);
+    }
+
+    fn bring_news(&self, session: SessionId, events: Vec<Event>, cx: &mut App) {
+        let Some(closeup) = self.watched.borrow().get(&session).cloned() else {
+            return;
+        };
+        let talks = self.talks.borrow();
+        let news = News {
+            excerpt: Excerpt {
+                events,
+                earlier: None,
+            },
+            live: talks[&session].live.clone(),
+            terminal: talks[&session].terminal.clone(),
+        };
+        drop(talks);
+        closeup
+            .update(cx, |closeup, cx| closeup.hear(news, cx))
+            .ok();
     }
 }
 
@@ -139,12 +157,16 @@ impl Host for Backstage {
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {
         let talk = self.talks.borrow().get(&session).cloned();
         self.watched.borrow_mut().insert(session, closeup.clone());
-        let Talk { events, live } = talk.unwrap_or_default();
+        let Talk {
+            events,
+            live,
+            terminal,
+        } = talk.unwrap_or_default();
         let count = events.len();
         let news = News {
             excerpt: page(events.into(), count, self.refuses.clone()),
             live,
-            terminal: None,
+            terminal,
         };
         cx.spawn(async move |cx| {
             closeup

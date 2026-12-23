@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 
 use super::copy_button;
-use crate::{ActivePalette as _, MONO};
+use crate::{ActivePalette as _, MONO, link::open_link};
 
 /// Text that is still being written fades in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,15 +79,6 @@ static EXTENSIONS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
         .raw_html(false)
         .plugin(ImagesAsLinks)
 });
-
-/// Opens an address in the user's browser. An agent may write any link, so nothing else is
-/// started by one.
-fn open_link(url: &str, cx: &App) {
-    let known = ["https://", "http://", "mailto:"];
-    if known.iter().any(|scheme| url.starts_with(scheme)) {
-        cx.open_url(url);
-    }
-}
 
 /// Showing an image of a message would fetch it, and so tell its server that the message has
 /// been read. The user decides on that with a click.

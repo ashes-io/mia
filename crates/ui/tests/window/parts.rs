@@ -580,11 +580,11 @@ async fn f6_goes_from_part_to_part(cx: &mut TestAppContext) {
         user.press(key);
         part(&mut user)
     };
-    // The click has left the keyboard in the column.
-    let parts = ["stage", "side", "rail", "column"].map(Some);
-    assert_eq!([(); 4].map(|_| walk("f6")), parts);
-    assert_eq!(walk("shift-f6"), Some("rail"));
-    assert_eq!(walk("shift-f6"), Some("side"));
+    // The keyboard has followed the click to the session. Its tabs are a stop of their own.
+    let parts = ["side", "rail", "column", "stage", "stage"].map(Some);
+    assert_eq!([(); 5].map(|_| walk("f6")), parts);
+    let back = ["stage", "column", "rail"].map(Some);
+    assert_eq!([(); 3].map(|_| walk("shift-f6")), back);
 }
 
 #[gpui_kit::test]

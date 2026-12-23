@@ -17,8 +17,10 @@ impl Conversation {
     }
 
     pub(super) fn ask_aloud(&mut self, cx: &App) {
-        if let Some(inquiry) = self.closeup.read(cx).live().inquiries.first() {
-            self.aloud = question(inquiry, cx.language());
+        let who = self.state(cx).map(|it| self.desk.read(cx).who(it, cx));
+        let inquiry = self.closeup.read(cx).live().inquiries.first();
+        if let (Some(who), Some(inquiry)) = (who, inquiry) {
+            self.aloud = question(inquiry, &who, cx.language());
         }
     }
 
@@ -58,10 +60,7 @@ mod tests {
 
     #[test]
     fn answers_and_failures_are_read_out_and_thoughts_are_not() {
-        let event = |entry| Event {
-            at: Timestamp::UNIX_EPOCH,
-            entry,
-        };
+        let event = |entry| Event::new(Timestamp::UNIX_EPOCH, entry);
         let failed = Outcome::Failed {
             reason: "Overloaded".into(),
             retry_at: None,

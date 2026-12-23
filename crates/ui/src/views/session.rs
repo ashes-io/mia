@@ -1,9 +1,174 @@
-use gpui_kit::{prelude::*, *};
-use mia_domain::SessionId;
+//! One session in the mode that it has: as a conversation, or in the agent's own interface.
 
-use crate::{conversation::Conversation, window::desk::Desk};
+use std::sync::Arc;
 
-pub fn open(session: SessionId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|cx| Conversation::new(session, desk, window, cx))
-        .into()
+use gpui_kit::{
+    component::{ActiveTheme as _, StyledExt as _},
+    prelude::*,
+    *,
+};
+use mia_domain::{Mode, SessionId};
+use mia_terminal::Terminal;
+
+use crate::{
+    ActivePalette as _, Closeup, TerminalPane, TerminalPaneEvent, TerminalTheme,
+    composer::queue,
+    conversation::Conversation,
+    link::open_link,
+    standing::standing,
+    terminal::FindText,
+    window::desk::{Desk, Finds},
+};
+
+pub struct SessionView {
+    desk: Entity<Desk>,
+    session: SessionId,
+    closeup: Entity<Closeup>,
+    /// Kept while the agent shows its own interface, so that it is found as it was left.
+    conversation: Option<Entity<Conversation>>,
+    /// For as long as the program runs whose interface it shows.
+    pane: Option<Entity<TerminalPane>>,
+    /// Which of the two is on screen.
+    shown: Option<EntityId>,
+    /// The keyboard is wanted here as soon as there is something that can take it.
+    wants_focus: bool,
+    focus: FocusHandle,
+}
+
+impl SessionView {
+    pub fn new(
+        session: SessionId,
+        desk: &Entity<Desk>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let closeup = desk.update(cx, |desk, cx| desk.closeup(session, cx));
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&closeup, |view, closeup, cx| {
+            // A conversation follows the closeup by itself.
+            let terminal = closeup.read(cx).terminal();
+            let shown = view.pane.as_ref().map(|pane| pane.read(cx).terminal());
+            let is_shown = match (terminal, shown) {
+                (Some(terminal), Some(shown)) => Arc::ptr_eq(terminal, shown),
+                (None, None) => true,
+                _ => false,
+            };
+            if !is_shown {
+                view.pane = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe_in(desk, window, |view, _, Finds(session), window, cx| {
+            if let Some(pane) = &view.pane
+                && *session == view.session
+            {
+                pane.update(cx, |pane, cx| pane.open_find(&FindText, window, cx));
+            }
+        })
+        .detach();
+        Self {
+            desk: desk.clone(),
+            session,
+            closeup,
+            conversation: None,
+            pane: None,
+            shown: None,
+            wants_focus: false,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// Gives the keyboard to whatever the user talks to the agent with.
+    pub fn take_focus(&mut self, cx: &mut Context<Self>) {
+        self.wants_focus = true;
+        cx.notify();
+    }
+
+    fn conversation(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Conversation> {
+        let (session, desk) = (self.session, &self.desk);
+        let new = || cx.new(|cx| Conversation::new(session, desk, window, cx));
+        self.conversation.get_or_insert_with(new).clone()
+    }
+
+    fn pane(
+        &mut self,
+        terminal: Arc<Terminal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalPane> {
+        let theme = TerminalTheme::of(cx.theme().mode);
+        let new = || {
+            let pane = cx.new(|cx| TerminalPane::new(terminal, theme.clone(), window, cx));
+            cx.subscribe(&pane, |_, _, TerminalPaneEvent::OpenLink(url), cx| {
+                open_link(url, cx);
+            })
+            .detach();
+            pane
+        };
+        let pane = self.pane.get_or_insert_with(new).clone();
+        pane.update(cx, |pane, cx| pane.set_theme(theme, cx));
+        pane
+    }
+}
+
+impl Render for SessionView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let session = self.desk.read(cx).workbench().session(self.session);
+        let Some(session) = session.cloned() else {
+            return div().into_any_element();
+        };
+        let terminal = self.closeup.read(cx).terminal().cloned();
+        let has_focus = self.focus.contains_focused(window, cx);
+        let (content, speaks) = match (session.mode, terminal) {
+            (Mode::Chat, _) => {
+                let conversation = self.conversation(window, cx);
+                let speaks = (conversation.entity_id(), conversation.focus_handle(cx));
+                (conversation.into_any_element(), Some(speaks))
+            }
+            (Mode::Terminal, Some(terminal)) => {
+                let pane = self.pane(terminal, window, cx);
+                let speaks = (pane.entity_id(), pane.focus_handle(cx));
+                (pane.into_any_element(), Some(speaks))
+            }
+            (Mode::Terminal, None) => {
+                let standing = standing(&self.desk, &session, self.closeup.read(cx), cx);
+                let standing = div()
+                    .v_flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.))
+                    .child(div().max_w(px(560.)).children(standing));
+                (standing.into_any_element(), None)
+            }
+        };
+        let shown = speaks.as_ref().map(|(content, _)| *content);
+        let is_new = std::mem::replace(&mut self.shown, shown) != shown;
+        if let Some((_, focus)) = speaks {
+            // Whatever the user has pressed here keeps the keyboard for as long as it is there.
+            let wants_focus = std::mem::take(&mut self.wants_focus);
+            if has_focus && is_new || !has_focus && wants_focus {
+                window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            }
+        }
+        // What was said in Chat mode may still wait. There the composer shows it.
+        let line = cx.palette().line;
+        let queue = match session.mode {
+            Mode::Chat => None,
+            Mode::Terminal => queue(&self.desk, &session, None, cx),
+        };
+        let queue = queue.map(|it| div().border_t_1().border_color(line).child(it));
+        div()
+            .v_flex()
+            .size_full()
+            .track_focus(&self.focus)
+            .child(div().flex_1().min_h_0().child(content))
+            .children(queue)
+            .into_any_element()
+    }
 }

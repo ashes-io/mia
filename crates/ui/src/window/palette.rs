@@ -13,7 +13,7 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{BotCommand, BotId, Eyes, ItemId, Need, SessionId, Workbench};
+use mia_domain::{BotCommand, BotId, Eyes, ItemId, Mode, Need, SessionId, Workbench};
 use mia_models::Settings;
 use serde::Deserialize as _;
 
@@ -25,6 +25,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language, TextSize as _,
+    language::amid,
     views::{new_item, new_session, settings::places},
 };
 
@@ -58,6 +59,7 @@ enum Deed {
     Panel(Panel),
     ToggleGrid,
     CloseTab,
+    SwitchMode(Mode),
     Appearance(Option<ThemeMode>),
     Speak(Option<Language>),
     Pause(BotId, bool),
@@ -164,6 +166,7 @@ fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
                     desk.close(session, cx);
                 }
             }
+            Deed::SwitchMode(mode) => desk.switch_mode(mode, cx),
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
@@ -397,12 +400,19 @@ impl Language {
                 (Self::English, false) => format!("Pause {name}"),
                 (Self::English, true) => format!("Let {name} go on"),
                 (Self::Chinese, false) => format!("暂停 {name}"),
-                (Self::Chinese, true) => format!("让 {name} 继续"),
+                (Self::Chinese, true) => format!("让{}继续", amid(&name)),
             };
             let also = "pause resume stop continue 暂停 继续";
             deeds.push(deed(Deed::Pause(bot.id, !bot.paused), name.into(), also));
         }
-        if desk.current().is_some() {
+        if let Some(session) = desk.current() {
+            let other = session.mode.other();
+            let name = match self {
+                Self::English => format!("Switch to {}", self.mode(other)),
+                Self::Chinese => format!("切换到{}", self.mode(other)),
+            };
+            let also = "mode chat terminal 模式 聊天 终端";
+            deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
             deeds.push(deed(
                 Deed::CloseTab,
                 self.pick("Close the tab", "关闭标签").into(),
@@ -461,7 +471,7 @@ impl Language {
             goal: Goal::Tell(bot.id, text.into()),
             name: match self {
                 Self::English => format!("Tell {name}: {text}"),
-                Self::Chinese => format!("告诉{name}：{text}"),
+                Self::Chinese => format!("告诉{}：{text}", amid(&name).trim_end()),
             }
             .into(),
             about: SharedString::default(),
@@ -530,6 +540,7 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
             Deed::ToggleSide | Deed::Panel(_) => IconName::PanelRight,
             Deed::ToggleGrid => IconName::LayoutGrid,
             Deed::CloseTab => IconName::X,
+            Deed::SwitchMode(_) => IconName::SquareTerminal,
             Deed::Appearance(_) => IconName::SunMoon,
             Deed::Speak(_) => IconName::Languages,
             Deed::Pause(_, true) => IconName::Pause,

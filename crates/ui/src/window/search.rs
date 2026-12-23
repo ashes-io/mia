@@ -1,5 +1,7 @@
 //! Finds what the user means by the few letters they type.
 
+use crate::language::is_cjk;
+
 /// How well `query` fits something called `name`, of which `about` is known besides. `None`
 /// means not at all: every word of the query has to be found somewhere.
 pub fn fit(query: &str, name: &str, about: &str) -> Option<u32> {
@@ -73,7 +75,6 @@ fn is_spread_over(word: &str, text: &str) -> bool {
 
 /// Chinese does not put spaces between words, so there every character may begin one.
 fn is_word_start(before: Option<char>, first: char) -> bool {
-    let is_cjk = |c| matches!(c, '\u{2E80}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{3FFFF}');
     before.is_none_or(|before| !before.is_alphanumeric() || is_cjk(before) || is_cjk(first))
 }
 

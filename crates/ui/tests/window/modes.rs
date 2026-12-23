@@ -1,0 +1,125 @@
+//! A session in the agent's own interface, and the change from one mode to the other.
+
+use std::sync::Arc;
+
+use gpui_kit::{MouseButton, Role, TestAppContext, test::TestQueryExt as _};
+use mia_domain::*;
+use mia_terminal::Terminal;
+
+use crate::{
+    conversation::{SESSION, idle, looking_at},
+    sample::{self, Talk, id},
+    user::User,
+};
+
+/// Someone who looks at an agent's own interface.
+async fn in_terminal<'a>(
+    state: SessionState,
+    terminal: Option<Arc<Terminal>>,
+    cx: &'a mut TestAppContext,
+) -> User<'a> {
+    // Programs answer from threads of their own.
+    cx.executor().allow_parking();
+    let talk = Talk {
+        terminal,
+        ..Talk::default()
+    };
+    let mut user = looking_at(state, talk, cx).await;
+    user.turn(|session| session.mode = Mode::Terminal);
+    user
+}
+
+impl User<'_> {
+    /// Presses into the agent's own interface.
+    fn click_terminal(&mut self) {
+        let place = self.see(|window| {
+            let terminals = window.find_all_by_role(Role::Terminal);
+            assert_eq!(terminals.len(), 1);
+            terminals[0].bounds().center()
+        });
+        self.click_at(MouseButton::Left, place);
+    }
+}
+
+/// Whether this stands on the screen of a terminal.
+fn shows(terminal: &Terminal, text: &str) -> bool {
+    let cells = terminal.screen().cells;
+    // Spaces are no cells.
+    let shown: String = cells.iter().map(|cell| cell.character).collect();
+    shown.contains(&text.replace(' ', ""))
+}
+
+#[gpui_kit::test]
+async fn what_is_typed_goes_to_the_agents_own_interface(cx: &mut TestAppContext) {
+    let terminal = sample::interface("printf 'Agent> '");
+    let mut user = in_terminal(idle(), Some(terminal.clone()), cx).await;
+    assert!(!user.sees("Message"));
+    user.click_terminal();
+    user.type_in("fix it");
+    user.wait(|_| shows(&terminal, "fix it"));
+}
+
+#[gpui_kit::test]
+async fn a_program_that_was_started_again_is_shown(cx: &mut TestAppContext) {
+    let first = sample::interface("printf First");
+    let mut user = in_terminal(idle(), Some(first), cx).await;
+    let second = sample::interface("printf Second");
+    let backstage = user.backstage.clone();
+    let shown = second.clone();
+    user.click_terminal();
+    (user.cx).update(|cx| backstage.show_terminal(id(SESSION), Some(shown), cx));
+    user.type_in("fix it");
+    user.wait(|_| shows(&second, "fix it"));
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_has_ended_can_be_started_from_its_place(cx: &mut TestAppContext) {
+    let ended = SessionState::Stopped { interrupted: false };
+    let mut user = in_terminal(ended, None, cx).await;
+    assert!(user.sees("The agent is not running."));
+    user.click("Start it");
+    assert_eq!(user.asked(), [SessionCommand::Resume(id(SESSION)).into()]);
+}
+
+#[gpui_kit::test]
+async fn the_user_goes_on_typing_after_a_change_of_mode(cx: &mut TestAppContext) {
+    let terminal = sample::interface("printf 'Agent> '");
+    let mut user = in_terminal(idle(), Some(terminal.clone()), cx).await;
+    user.type_in("fix it");
+    user.wait(|_| shows(&terminal, "fix it"));
+    user.turn(|session| session.mode = Mode::Chat);
+    user.type_in("And commit it");
+    user.press("enter");
+    let say = SessionCommand::Say {
+        session: id(SESSION),
+        text: "And commit it".into(),
+        steer: false,
+    };
+    assert_eq!(user.asked(), [say.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_mode_that_is_not_possible_now_says_why(cx: &mut TestAppContext) {
+    let mut user = looking_at(SessionState::Working, Talk::default(), cx).await;
+    user.backstage.refuses.replace(Some(Refused::AtWork));
+    user.click("Terminal");
+    assert!(user.sees("That was not done: the agent is at work, and has to end its turn first"));
+    let switch = SessionCommand::SwitchMode {
+        session: id(SESSION),
+        mode: Mode::Terminal,
+    };
+    assert_eq!(user.asked(), [switch.into()]);
+}
+
+#[gpui_kit::test]
+async fn the_palette_changes_the_mode(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), Talk::default(), cx).await;
+    user.press("ctrl-k");
+    user.type_in("terminal");
+    user.press("enter");
+    let switch = SessionCommand::SwitchMode {
+        session: id(SESSION),
+        mode: Mode::Terminal,
+    };
+    assert_eq!(user.asked(), [switch.into()]);
+}

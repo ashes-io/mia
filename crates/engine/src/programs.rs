@@ -14,6 +14,7 @@ use crate::{
     core::{Core, new_id},
     instructions,
     launch::Launch,
+    stopwatch::Stopwatch,
 };
 
 /// The program behind a session.
@@ -23,6 +24,8 @@ pub struct Program {
     state: ProgramState,
     /// The agent's own interface in Terminal mode.
     pub terminal: Option<Arc<Terminal>>,
+    /// The transcript says that the conversation went on there.
+    is_noted: bool,
     settings: Settings,
     /// What the agent was given and has not begun with.
     sent: HashMap<InputId, Sent>,
@@ -40,6 +43,7 @@ pub struct Program {
     pub word: Option<Word>,
     /// What the user had typed into the terminal when the agent last began a turn.
     typed: Typed,
+    stopwatch: Stopwatch,
     crash: Option<Crash>,
     /// Stops what is done for the program before it runs.
     cancel: Cancel,
@@ -128,6 +132,7 @@ impl Core {
             life,
             state: ProgramState::Starting(Vec::new()),
             terminal: None,
+            is_noted: false,
             settings: launch.settings.clone(),
             sent: HashMap::new(),
             nudge,
@@ -137,6 +142,7 @@ impl Core {
             is_reminded: false,
             word: None,
             typed: Typed::default(),
+            stopwatch: Stopwatch::default(),
             crash: None,
             cancel,
             orphan: None,
@@ -290,7 +296,18 @@ impl Core {
                         session.spent.add(today, usage);
                     }
                 }
-                self.ledger.record(id, Event { at: now, entry });
+                let watch = self.programs.get_mut(&id).map(|it| &mut it.stopwatch);
+                let took = watch.and_then(|watch| watch.read(&entry, now));
+                let event = Event {
+                    took,
+                    ..Event::new(now, entry)
+                };
+                self.ledger.record(id, event);
+            }
+            Update::Running(running) => {
+                if let Some(program) = self.programs.get_mut(&id) {
+                    program.stopwatch.runs(&running, now);
+                }
             }
             // The rest is only about this moment.
             _ => {}
@@ -312,6 +329,7 @@ impl Core {
         {
             self.after_saving(move || connection.interrupt());
         }
+        self.note_terminal(id);
         let Some(session) = self.ledger.edit::<Session>(id) else {
             return;
         };
@@ -337,7 +355,7 @@ impl Core {
             Sent::Mail(messages) => return self.delivered(id, messages),
             Sent::Nudge(nudge) => Entry::Notice(Notice::Nudged(nudge)),
         };
-        self.ledger.record(id, Event { at: now, entry });
+        self.ledger.record(id, Event::new(now, entry));
     }
 
     fn turn_goes_on(&mut self, id: SessionId) {
@@ -345,6 +363,19 @@ impl Core {
             && let Some(terminal) = &program.terminal
         {
             program.typed = terminal.typed();
+        }
+        self.note_terminal(id);
+    }
+
+    /// Says in the transcript, once, that the conversation went on in the agent's own interface.
+    fn note_terminal(&mut self, id: SessionId) {
+        let now = self.now();
+        if let Some(program) = self.programs.get_mut(&id)
+            && program.terminal.is_some()
+            && !mem::replace(&mut program.is_noted, true)
+        {
+            let entry = Entry::Notice(Notice::OnTerminal);
+            self.ledger.record(id, Event::new(now, entry));
         }
     }
 

@@ -52,6 +52,15 @@ pub fn icon_button(
         .size(px(28.))
 }
 
+/// The main button of a view that has no room for its label.
+pub fn main_icon_button(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    name: impl Into<SharedString>,
+) -> Button {
+    icon_button(id, icon, name).primary()
+}
+
 /// A small button that shows a current setting and lets the user change it.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
     Button::new(id)

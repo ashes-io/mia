@@ -3,7 +3,6 @@
 mod aloud;
 mod find;
 mod notes;
-mod now;
 mod prose;
 mod rows;
 mod said;
@@ -22,7 +21,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, Passage, Session, SessionId};
+use mia_domain::{Entry, InquiryId, Passage, Session, SessionId};
 
 pub use self::prose::{Flow, prose};
 
@@ -32,10 +31,12 @@ use self::{
     texts::{TextOf, Texts},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Language, TextSize as _, button,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Language, TextSize as _, asking, button,
     closeup::{Change, Place},
+    composer::Composer,
     spoken,
-    window::desk::{Desk, Finds},
+    standing::standing,
+    window::desk::{Desk, Finds, Shown},
 };
 
 /// How wide text gets at most.
@@ -51,6 +52,7 @@ pub struct Conversation {
     closeup: Entity<Closeup>,
     rows: Rows,
     scroller: Entity<MessageScrollerState>,
+    composer: Entity<Composer>,
     texts: Texts,
     /// Steps of which everything is shown.
     open_steps: HashSet<Step>,
@@ -64,8 +66,8 @@ pub struct Conversation {
     focus: FocusHandle,
     /// What a screen reader has said last by itself.
     aloud: SharedString,
-    /// Counts the seconds down to another attempt.
-    countdown: Option<Task<()>>,
+    /// Shows every second how much time has passed.
+    ticking: Option<Task<()>>,
 }
 
 impl Conversation {
@@ -88,11 +90,13 @@ impl Conversation {
         })
         .detach();
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let composer = cx.new(|cx| Composer::new(session, desk, &closeup, window, cx));
         let mut conversation = Self {
             desk: desk.clone(),
             session,
             rows: Rows::default(),
             scroller,
+            composer,
             texts: Texts::default(),
             open_steps: HashSet::new(),
             open_work: HashSet::new(),
@@ -101,7 +105,7 @@ impl Conversation {
             on_screen: Rc::default(),
             focus: cx.focus_handle(),
             aloud: SharedString::default(),
-            countdown: None,
+            ticking: None,
             closeup,
         };
         // Somebody else may have been looking already.
@@ -138,7 +142,7 @@ impl Conversation {
                     scroller.remeasure_items(changed.min(after)..after.min(before), cx);
                 });
                 self.find_in_later(added, cx);
-                self.count_down(cx);
+                self.mind_the_time(cx);
             }
             Change::Earlier(added) => {
                 let earlier = self.closeup.read(cx).events().take(added).map(entry);
@@ -180,11 +184,12 @@ impl Conversation {
         }
     }
 
-    /// While the agent waits to ask its model again, shows every second how long that takes.
-    fn count_down(&mut self, cx: &mut Context<Self>) {
-        let retries = self.closeup.read(cx).live().retrying.is_some();
-        if retries && self.countdown.is_none() {
-            self.countdown = Some(cx.spawn(async |this, cx| {
+    /// Counts the seconds while a tool runs, and down to another attempt to reach the model.
+    fn mind_the_time(&mut self, cx: &mut Context<Self>) {
+        let live = self.closeup.read(cx).live();
+        let counts = live.retrying.is_some() || !live.running.is_empty();
+        if counts && self.ticking.is_none() {
+            self.ticking = Some(cx.spawn(async |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
@@ -192,8 +197,8 @@ impl Conversation {
                     }
                 }
             }));
-        } else if !retries {
-            self.countdown = None;
+        } else if !counts {
+            self.ticking = None;
         }
     }
 
@@ -234,7 +239,7 @@ impl Conversation {
                 self.passage(TextOf::Writing, &text, cx)
             }
             Row::Inquiry(id) => self.inquiry(&id, window, cx),
-            Row::Now => self.now(window, cx),
+            Row::Now => self.now(cx),
         };
         let on_screen = self.on_screen.clone();
         div()
@@ -249,6 +254,35 @@ impl Conversation {
             .when(is_first, |row| row.pt(px(24.)))
             .child(div().w_full().max_w(MEASURE).min_w_0().child(content))
             .into_any_element()
+    }
+
+    /// What the agent asks, where its work has stopped.
+    fn inquiry(&self, id: &InquiryId, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(inquiry) = self.closeup.read(cx).inquiry(id).cloned() else {
+            return div().into_any_element();
+        };
+        let since = self.state(cx).map(|session| session.since);
+        let card = asking::card(
+            &self.desk,
+            self.session,
+            &inquiry,
+            Shown::InPlace,
+            window,
+            cx,
+        );
+        let card = match since {
+            Some(since) => card.since(since),
+            None => card,
+        };
+        div().py(px(10.)).child(card).into_any_element()
+    }
+
+    /// Below everything that was said.
+    fn now(&self, cx: &App) -> AnyElement {
+        let standing = self
+            .state(cx)
+            .and_then(|session| standing(&self.desk, session, self.closeup.read(cx), cx));
+        standing.unwrap_or_else(|| div().into_any_element())
     }
 
     /// What the agent says to the user.
@@ -306,6 +340,13 @@ impl Conversation {
     }
 }
 
+/// The keyboard belongs to the field in which the user writes.
+impl Focusable for Conversation {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.composer.focus_handle(cx)
+    }
+}
+
 impl Render for Conversation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
@@ -340,6 +381,16 @@ impl Render for Conversation {
             .v_flex()
             .size_full()
             .text_color(p.ink)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    this.composer.update(cx, |composer, cx| composer.stop(cx));
+                }
+            }))
+            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().jade_tint))
+            .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
+                this.composer
+                    .update(cx, |composer, cx| composer.name_files(files, window, cx));
+            }))
             .child(self.aloud())
             .children(find_bar)
             .child(
@@ -349,6 +400,22 @@ impl Render for Conversation {
                     .min_h_0()
                     .child(rows)
                     .children(self.failure(cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .px(px(14.))
+                    .pb(px(14.))
+                    .child(
+                        div()
+                            .w_full()
+                            // Its text stands under that of the conversation.
+                            .max_w(MEASURE + px(20.))
+                            .min_w_0()
+                            .child(self.composer.clone()),
+                    ),
             )
     }
 }

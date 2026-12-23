@@ -26,7 +26,12 @@ fn an_agent_is_looked_for_once_until_the_user_wants_it_again(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(installation(cx), Some(Ok(there)));
 
+    backstage.agents.borrow_mut()[0].profile.name = "Claude".into();
     agents.update(cx, Agents::look_again);
+    let name = agents.read_with(cx, |agents, _| {
+        agents.profile(&claude).unwrap().name.clone()
+    });
+    assert_eq!(name, "Claude");
     assert_eq!(installation(cx), None);
     cx.run_until_parked();
     assert_eq!(installation(cx), Some(Err(gone)));

@@ -22,6 +22,9 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, TextSize as _, theme::MOVE,
 };
 
+/// What an answer would mean is told in so many characters where answers stand side by side.
+const SHORT: usize = 40;
+
 type OnAnswer = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 type OnOpen = Box<dyn Fn(&mut Window, &mut App)>;
 
@@ -36,6 +39,7 @@ pub struct DecisionCard {
     command: Option<SharedString>,
     detail: Option<SharedString>,
     evidence: Option<AnyElement>,
+    wide: bool,
     disabled: bool,
     slides_in: bool,
 }
@@ -80,6 +84,7 @@ impl DecisionCard {
             command: None,
             detail: None,
             evidence: None,
+            wide: false,
             disabled: false,
             slides_in: false,
         }
@@ -113,6 +118,12 @@ impl DecisionCard {
     /// What helps to decide, to look at.
     pub fn evidence(mut self, evidence: impl IntoElement) -> Self {
         self.evidence = Some(evidence.into_any_element());
+        self
+    }
+
+    /// There is more room than in a column, so answers are only as wide as they have to be.
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
         self
     }
 
@@ -175,10 +186,18 @@ impl RenderOnce for DecisionCard {
             } => card
                 .child(asked(question))
                 .children(evidence)
-                .child(quick_answers(&answers, None, self.disabled, on_answer, cx)),
+                .child(quick_answers(
+                    &answers,
+                    None,
+                    self.wide,
+                    self.disabled,
+                    on_answer,
+                    cx,
+                )),
             Matter::Questions(reply) => {
                 let count = reply.read(cx).questions().len();
-                let questions = (0..count).map(|nth| question(&reply, nth, self.disabled, cx));
+                let questions =
+                    (0..count).map(|nth| question(&reply, nth, self.wide, self.disabled, cx));
                 let send = (!reply.read(cx).is_quick()).then(|| {
                     let ready = reply.read(cx).answer(cx).is_some();
                     let give = reply.clone();
@@ -243,7 +262,13 @@ fn asked(question: SharedString) -> impl IntoElement {
 }
 
 /// One of the questions, with its answers and room for the user's own.
-fn question(reply: &Entity<Reply>, nth: usize, disabled: bool, cx: &App) -> impl IntoElement {
+fn question(
+    reply: &Entity<Reply>,
+    nth: usize,
+    wide: bool,
+    disabled: bool,
+    cx: &App,
+) -> impl IntoElement {
     let state = reply.read(cx);
     let quick = state.is_quick();
     let Question {
@@ -277,6 +302,7 @@ fn question(reply: &Entity<Reply>, nth: usize, disabled: bool, cx: &App) -> impl
         (false, true) => Some(quick_answers(
             &decision.answers,
             write,
+            wide,
             disabled,
             on_answer,
             cx,
@@ -319,16 +345,19 @@ fn question(reply: &Entity<Reply>, nth: usize, disabled: bool, cx: &App) -> impl
         .children(field)
 }
 
-/// Answers of which one press picks one, side by side, or below each other as soon as one has to
-/// be explained.
+/// Answers of which one press picks one, side by side, or below each other where they have to be
+/// explained and there is no room for that beside each other.
 fn quick_answers(
     answers: &[Answer],
     more: Option<Button>,
+    wide: bool,
     disabled: bool,
     on_answer: OnAnswer,
     cx: &App,
 ) -> Div {
-    let explained = answers.iter().any(|answer| answer.detail.is_some());
+    let mut details = answers.iter().filter_map(|answer| answer.detail.as_ref());
+    let explained = details.clone().next().is_some();
+    let is_short = details.all(|detail| detail.chars().count() <= SHORT);
     let buttons = answers.iter().enumerate().map(|(nth, answer)| {
         let button = match (&answer.detail, explained) {
             (_, false) => tall_button(nth, answer.text.clone().into()),
@@ -343,14 +372,19 @@ fn quick_answers(
             .disabled(disabled)
             .on_click(move |_, window, cx| on_answer(nth, window, cx))
     });
-    match explained {
-        true => (div().v_flex().gap(px(6.)))
+    if !explained || wide && is_short {
+        return (div().flex().flex_wrap().gap(px(8.)))
             .children(buttons)
-            .children(more.map(|more| more.self_start())),
-        false => (div().h_flex().flex_wrap().gap(px(8.)))
-            .children(buttons)
-            .children(more),
+            .children(more);
     }
+    let below_each_other = div().v_flex().max_w_full().gap(px(6.));
+    match wide {
+        // As wide as the longest one.
+        true => below_each_other.self_start(),
+        false => below_each_other,
+    }
+    .children(buttons)
+    .children(more.map(|more| more.self_start()))
 }
 
 /// Answers that are picked now and given later.
@@ -399,7 +433,7 @@ fn marked_answers(
         .children(more.map(|more| more.self_start()))
 }
 
-/// A button as wide as the card, with what the answer would mean below it.
+/// A button that also says what the answer would mean.
 fn explained_button(
     nth: usize,
     answer: &Answer,
@@ -432,7 +466,7 @@ fn explained_button(
     button::shaped(Button::new(nth).accessibility_label(name))
         .child(content)
         .h_auto()
-        .w_full()
+        .max_w_full()
         .justify_start()
 }
 

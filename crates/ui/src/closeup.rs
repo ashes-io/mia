@@ -1,6 +1,7 @@
 //! What is known of one session while somebody looks at it closely.
 
 use std::{
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -43,6 +44,9 @@ pub struct Closeup {
     live: Live,
     /// When the agent will ask its model again.
     retries_at: Option<Instant>,
+    /// When each tool that runs was first seen, by the name of its call. Nobody knows how long
+    /// those have been running that are there already when somebody begins to look.
+    seen_running: HashMap<String, Option<Instant>>,
     terminal: Option<Arc<Terminal>>,
     begun: bool,
 }
@@ -83,6 +87,14 @@ impl Closeup {
             live,
             terminal,
         } = news;
+        let now = cx.background_executor().now();
+        let seen = self.begun.then_some(now);
+        self.seen_running
+            .retain(|call, _| live.running.iter().any(|it| it.call.id == *call));
+        for running in &live.running {
+            let call = running.call.id.clone();
+            self.seen_running.entry(call).or_insert(seen);
+        }
         if !self.begun {
             self.begun = true;
             self.before = excerpt.earlier.map_or(Before::Nothing, Before::More);
@@ -92,7 +104,7 @@ impl Closeup {
         let asks_the_same = self.live.inquiries == live.inquiries;
         if self.live.retrying != live.retrying {
             let delay = live.retrying.as_ref().and_then(|retry| retry.delay);
-            self.retries_at = delay.map(|delay| cx.background_executor().now() + delay);
+            self.retries_at = delay.map(|delay| now + delay);
         }
         self.live = live;
         self.terminal = terminal;
@@ -180,6 +192,12 @@ impl Closeup {
     /// How long it takes until the agent asks its model again, if it says so.
     pub fn retries_in(&self, now: Instant) -> Option<Duration> {
         Some(self.retries_at?.saturating_duration_since(now))
+    }
+
+    /// How long a tool has been running, where that is known.
+    pub fn runs_for(&self, call: &str, now: Instant) -> Option<Duration> {
+        let seen = (*self.seen_running.get(call)?)?;
+        Some(now.saturating_duration_since(seen))
     }
 
     /// What the agent asks, if it still does.
