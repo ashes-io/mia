@@ -6,6 +6,16 @@ Code comments, log and error messages, and test names describe behavior directly
 
 Commit messages and PR descriptions may reference issues (e.g. `Fixes #42`).
 
+## Code
+
+Elegant code is a product requirement, on par with a beautiful interface.
+
+- Types carry the domain: a state that makes no sense cannot be constructed.
+- Modules are deep: a small interface over substantial behaviour. What is peculiar to one agent CLI stays inside that agent's adapter.
+- Each concept has one name, taken from `GLOSSARY.md`, and one implementation.
+- `cargo fmt` and `clippy` are clean, with no blanket `allow`.
+- Before merging, reread the whole diff as a newcomer would, and simplify what makes you pause.
+
 ## Delivery
 
 Work lands through pull requests. Once a change passes its tests in the container, merge it and push without waiting for a review.
