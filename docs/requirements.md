@@ -5,6 +5,7 @@ What the user has asked mia to be. Changing any of these is the user's decision.
 - mia is a desktop workbench for coding agents, in the spirit of Orca and Mira. Their **bot** feature is the core of the product; everything else supports it.
 - It is written in Rust with a natively rendered GUI: GPUI or a comparable framework, never a web UI or webview.
 - It supports the mainstream agents: Codex, Claude Code, Pi and Antigravity CLI (`agy`), with room to add more.
+- Each session is the agent CLI's own terminal interface, embedded in mia. mia does not convert a session into a chat view or message format of its own; what it adds (bots, work items, messages, status) lives around the terminal.
 - Agents keep their own sign-in. mia drives each CLI as the user has already configured it, and has no login or credential screens for them.
 - If any feature of mia itself calls an AI API, that API is configurable in mia's settings. This is separate from the agents' own sign-in.
 - Those settings have two levels: **Provider** and **Model**. Both are highly customisable, because models differ in what they accept: reasoning effort, for one, has different names, values and forms from model to model. A model or option mia has never heard of can be set up without a new release.
