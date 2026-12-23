@@ -1,7 +1,7 @@
 # Testing
 
 - Every test runs in a Docker container. Nothing is tested on a host.
-- Test containers run with `--network none`. The mock API server runs in the same container and is reached over loopback. Downloads happen only while the image is built or dependencies are fetched.
+- Test containers run with `--network none`. The mock API server (`crates/mock-api`, whose documentation shows how to script it) runs in the same container and is reached over loopback. Downloads happen only while the image is built or dependencies are fetched.
 - The agent CLIs under test are the real ones, installed in the image. Whether they exist on any developer's machine is irrelevant.
 - Agents talk to a mock API server that speaks their providers' protocols, using dummy keys. Real keys, and host config directories that may hold them, stay out of images, containers, fixtures and logs.
 - Each agent is covered beyond the happy path: streaming, tool calls, approvals, multi-turn and resumed sessions, cancellation, API errors, rate limits, timeouts, truncated or malformed streams, and a crashed or missing CLI.
