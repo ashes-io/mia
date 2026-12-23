@@ -1,7 +1,10 @@
 //! Providers and models as somebody might have set them up.
 
 use mia_domain::OptionValue;
-use mia_models::{Capabilities, KeySource, Model, Provider, Proxy, Settings, presets};
+use mia_models::{
+    Capabilities, Helper, HelperSettings, KeySource, Model, Provider, Proxy, Runner, Settings,
+    presets,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -37,10 +40,15 @@ pub fn many() -> Settings {
         provider.proxy = Proxy::Address("socks5://localhost:1080".into());
         providers.push(provider);
     }
-    Settings {
-        providers,
-        ..Settings::default()
-    }
+    let mut helpers = HelperSettings::default();
+    let writer = Runner::Model {
+        provider: providers[0].id,
+        model: providers[0].models[1].id.clone(),
+        options: Default::default(),
+    };
+    helpers.set(Helper::Title, writer);
+    helpers.set(Helper::CommitMessage, Runner::Agent(None));
+    Settings { providers, helpers }
 }
 
 fn models(family: &str, options: &[mia_models::ModelOption]) -> Vec<Model> {

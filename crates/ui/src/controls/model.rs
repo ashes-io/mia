@@ -19,6 +19,40 @@ type Report = Rc<dyn Fn(Selection, &mut Window, &mut App)>;
 /// From so many models on, the list has a field to search it.
 const MANY: usize = 10;
 
+/// What stands in the place of a model while none is chosen.
+#[derive(Clone, Copy, PartialEq)]
+enum Unchosen {
+    /// The agent or provider takes one, so this can be chosen as well.
+    Default,
+    /// The user has to choose one.
+    Missing,
+}
+
+/// As [`model_control`], where there is no model unless the user chooses one.
+pub fn model_choice<Id, OnChange>(
+    id: Id,
+    models: &[ModelSpec],
+    selection: &Selection,
+    on_change: OnChange,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<Id, OnChange>
+where
+    Id: Into<ElementId>,
+    OnChange: Fn(Selection, &mut Window, &mut App) + 'static,
+{
+    let on_change = Rc::new(on_change);
+    control(
+        id.into(),
+        Unchosen::Missing,
+        models,
+        selection,
+        on_change,
+        window,
+        cx,
+    )
+}
+
 /// The control for a model and its options, one below the other. What is not chosen is left to
 /// the agent or provider.
 ///
@@ -37,18 +71,40 @@ where
     Id: Into<ElementId>,
     OnChange: Fn(Selection, &mut Window, &mut App) + 'static,
 {
-    let id = id.into();
+    let on_change = Rc::new(on_change);
+    control(
+        id.into(),
+        Unchosen::Default,
+        models,
+        selection,
+        on_change,
+        window,
+        cx,
+    )
+}
+
+fn control(
+    id: ElementId,
+    unchosen: Unchosen,
+    models: &[ModelSpec],
+    selection: &Selection,
+    on_change: Report,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
     let l = cx.language();
-    let on_change: Report = Rc::new(on_change);
     let picker = window.use_keyed_state((id.clone(), "picker"), cx, |window, cx| {
-        Picker::new(models, on_change.clone(), window, cx)
+        Picker::new(models, unchosen, on_change.clone(), window, cx)
     });
     picker.update(cx, |picker, cx| {
         picker.update(models, selection, on_change.clone(), window, cx);
     });
     let name = l.pick("Model", "模型");
-    let model = select(&picker.read(cx).state, name, cx);
-    let options: Vec<_> = (options(models, selection.model.as_deref()).into_iter())
+    let model =
+        select(&picker.read(cx).state, name, cx).placeholder(l.pick("Choose a model", "选择模型"));
+    let is_missing = unchosen == Unchosen::Missing && selection.model.is_none();
+    let taken = options(models, selection.model.as_deref());
+    let options: Vec<_> = (taken.into_iter().filter(|_| !is_missing))
         .map(|spec| {
             let on_change = {
                 let (selection, spec) = (selection.clone(), spec.id.clone());
@@ -149,6 +205,7 @@ struct Picker {
     offers: Vec<Offer>,
     models: Vec<ModelSpec>,
     selection: Selection,
+    unchosen: Unchosen,
     on_change: Report,
     _picks: Subscription,
 }
@@ -156,6 +213,7 @@ struct Picker {
 impl Picker {
     fn new(
         models: &[ModelSpec],
+        unchosen: Unchosen,
         on_change: Report,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -179,6 +237,7 @@ impl Picker {
             offers: Vec::new(),
             models: Vec::new(),
             selection: Selection::default(),
+            unchosen,
             on_change,
             _picks: picks,
         }
@@ -197,7 +256,8 @@ impl Picker {
         if self.models != models {
             self.models = models.to_vec();
         }
-        let offers = cx.language().offers(models, selection.model.as_deref());
+        let chosen = selection.model.as_deref();
+        let offers = cx.language().offers(models, self.unchosen, chosen);
         if self.offers == offers && self.selection == *selection {
             return;
         }
@@ -232,11 +292,11 @@ impl Picker {
 }
 
 impl Language {
-    fn offers(self, models: &[ModelSpec], chosen: Option<&str>) -> Vec<Offer> {
-        let default = Offer {
+    fn offers(self, models: &[ModelSpec], unchosen: Unchosen, chosen: Option<&str>) -> Vec<Offer> {
+        let default = (unchosen == Unchosen::Default).then(|| Offer {
             id: None,
             name: self.pick("Default", "默认").into(),
-        };
+        });
         let offer = |model: &ModelSpec| Offer {
             id: Some(model.id.clone()),
             name: model.name.clone().into(),
@@ -247,9 +307,6 @@ impl Language {
             name: id.to_owned().into(),
         });
         let listed = models.iter().map(offer);
-        std::iter::once(default)
-            .chain(unlisted)
-            .chain(listed)
-            .collect()
+        default.into_iter().chain(unlisted).chain(listed).collect()
     }
 }

@@ -29,7 +29,7 @@ pub enum CallError {
     #[error("the system keyring does not work: {0}")]
     Keyring(String),
 
-    #[error("{host} cannot be reached: {reason}")]
+    #[error("cannot reach {host}: {reason}")]
     Unreachable { host: String, reason: String },
     #[error("the proxy {proxy} makes no connection: {reason}")]
     ProxyFailed { proxy: String, reason: String },

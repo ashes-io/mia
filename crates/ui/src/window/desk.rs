@@ -71,6 +71,8 @@ pub enum Spot {
     AddModels(ProviderId),
     /// A model by its number among those of its provider.
     Model(ProviderId, usize),
+    Helpers,
+    Limits,
 }
 
 /// What the side panel can show about the current session.

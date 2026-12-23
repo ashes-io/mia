@@ -80,11 +80,9 @@ impl Render for Models {
                 "Models belong to a provider, so add one of those first.",
                 "模型属于服务商，所以要先添加服务商。",
             );
-            let add = main_button("add-provider", l.pick("Add a provider", "添加服务商")).on_click(
-                move |_, _, cx| {
-                    desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
-                },
-            );
+            let add = main_button("add-provider", l.add_a_provider()).on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
+            });
             return page.child(empty_state(title, hint, cx).child(add.mt(px(14.))));
         }
         let many = providers.iter().map(|it| it.models.len()).sum::<usize>() >= MANY;
