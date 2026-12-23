@@ -7,7 +7,9 @@ mod wire;
 
 use std::path::Path;
 
-use mia_domain::{AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue, PermissionMode};
+use mia_domain::{
+    AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue, PermissionMode,
+};
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
@@ -80,7 +82,12 @@ impl Agent for Codex {
         let View::Chat = view else {
             return Err(OpenError::NoSuchMode);
         };
-        let reporter = Reporter::new(&self.profile().id, Mode::Chat, setup.resume.as_deref(), updates)?;
+        let reporter = Reporter::new(
+            &self.profile().id,
+            Mode::Chat,
+            setup.resume.as_deref(),
+            updates,
+        )?;
         let folder = setup.folder.path();
         let mut command = cli.command(folder);
         // Otherwise Codex would write this into the user's configuration as soon as it may change

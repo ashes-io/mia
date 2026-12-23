@@ -9,7 +9,7 @@ use mia_agents::{Author, Settings};
 use mia_bridge::ToolResult;
 use mia_domain::{
     ChangeKind, Effect, Entry, Hunk, Inquiry, Line, Mode, Notice, OptionValue, Outcome, Passage,
-    PermissionMode, Selection, Subject as About, ToolEnd, ToolKind, Update,
+    PermissionMode, Selection, Subject as About, ToolCall, ToolEnd, ToolKind, Update,
 };
 use mock_api::{Answer, Failure, Message, Usage};
 use serde_json::{Value, json};
@@ -143,6 +143,15 @@ fn with(bench: &Bench, permission: PermissionMode) -> mia_agents::Setup {
 fn asked(updates: &[Update]) -> bool {
     let asked = |update: &Update| matches!(update, Update::Asking(_));
     updates.iter().any(asked)
+}
+
+/// What the agent asks the user to approve.
+#[track_caller]
+fn wanted(inquiry: &Inquiry) -> &ToolCall {
+    match &inquiry.subject {
+        About::Tool { call, .. } => call,
+        _ => panic!("{inquiry:#?}"),
+    }
 }
 
 /// Puts these lines at the start of the user's configuration.
@@ -315,9 +324,7 @@ fn a_file_that_may_be_changed_for_the_session_is_not_asked_about_again() {
 
     session.say("Write it down");
     let (_, inquiry) = session.asks();
-    let About::Tool { call, .. } = &inquiry.subject else {
-        panic!("{inquiry:#?}");
-    };
+    let call = wanted(&inquiry);
     assert_eq!(call.changes[0].kind, ChangeKind::Created);
     assert!(!file.exists());
     respond(&session, &inquiry, Effect::AllowForSession);
@@ -347,9 +354,7 @@ fn a_tool_from_a_server_of_the_users_is_asked_about() {
 
     session.say("Note it three times");
     let (_, inquiry) = session.asks();
-    let About::Tool { call, .. } = &inquiry.subject else {
-        panic!("{inquiry:#?}");
-    };
+    let call = wanted(&inquiry);
     assert_eq!(call.title, "notes: create_item");
     assert_eq!(call.input, "title: Fix it\ndone_means: Tests pass");
     respond(&session, &inquiry, Effect::Deny);
@@ -385,17 +390,13 @@ fn a_subagent_asks_like_the_agent_as_long_as_the_turn_runs() {
     let (mut updates, first) = session.asks();
     let (more, second) = session.asks();
     updates.extend(more);
-    let call = |inquiry: &Inquiry| match &inquiry.subject {
-        About::Tool { call, .. } => call.clone(),
-        About::Decisions(_) => panic!("{inquiry:#?}"),
-    };
     for inquiry in [&first, &second] {
-        assert_eq!(call(inquiry).changes[0].kind, ChangeKind::Created);
+        assert_eq!(wanted(inquiry).changes[0].kind, ChangeKind::Created);
     }
-    let is_own = |inquiry: &_| {
-        let id = call(inquiry).id;
+    let is_own = |inquiry: &Inquiry| {
+        let id = &wanted(inquiry).id;
         updates.iter().any(|update| match update {
-            Update::Running(running) => running.call.id == id,
+            Update::Running(running) => running.call.id == *id,
             _ => false,
         })
     };
