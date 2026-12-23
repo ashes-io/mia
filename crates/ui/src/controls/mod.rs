@@ -5,20 +5,28 @@
 
 mod button;
 mod decision;
+mod diff;
 mod empty;
 mod field;
+mod find;
 mod form;
+mod model;
 mod options;
+mod reply;
 mod row;
 mod tabs;
 mod text;
 
 pub use button::{button, chip, icon_button, main_button};
 pub use decision::DecisionCard;
+pub use diff::{count_lines, diff, line_counts};
 pub use empty::empty_state;
 pub use field::{select, text_field};
+pub use find::{Find, FindBar};
 pub use form::{FormLine, LiveText, form, form_name, problem_note, switch};
+pub use model::model_control;
 pub use options::option_control;
+pub use reply::{Replied, Reply};
 pub use row::{Row, section_label};
 pub use tabs::{SessionTab, choice, panel_tabs, session_tabs};
 pub use text::{heading, spoken};

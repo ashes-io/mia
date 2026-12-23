@@ -1,13 +1,9 @@
-use gpui_kit::*;
+use gpui_kit::{prelude::*, *};
 use mia_domain::SessionId;
 
-use super::Missing;
-use crate::window::desk::Desk;
+use crate::{conversation::Conversation, window::desk::Desk};
 
-/// One conversation with an agent, in Chat or Terminal mode.
-pub fn open(_: SessionId, _: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
-    Missing::open(
-        |l| l.pick("Conversations cannot be shown yet", "还看不到对话"),
-        cx,
-    )
+pub fn open(session: SessionId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|cx| Conversation::new(session, desk, window, cx))
+        .into()
 }

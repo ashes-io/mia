@@ -1,26 +1,25 @@
-//! What a user sees and does in mia's window, by the names that a screen reader reads out.
-
-extern crate gpui_kit as gpui;
-
-mod sample;
-mod user;
+//! The parts of the window, and how they play together.
 
 use std::time::Duration;
 
 use gpui_kit::{
-    MouseButton, Role, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    MouseButton, Role, TestAppContext,
     component::ThemeMode,
     point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
+use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    BotCommand, Command, ItemCommand, ItemState, Mode, Obstacle, ProjectCommand, SessionCommand,
-    SessionState, Workbench,
+    BotCommand, Command, ItemCommand, ItemState, Mode, Obstacle, Outcome, ProjectCommand, Refused,
+    SessionCommand, SessionState, Workbench,
 };
 use mia_ui::*;
-use sample::{CELIA, OTTO, id};
 use serde_json::json;
-use user::User;
+
+use crate::{
+    sample::{self, Backstage, CELIA, OTTO, id},
+    user::User,
+};
 
 fn english() -> Workbench {
     sample::workbench(Language::English)
@@ -126,6 +125,38 @@ async fn a_bot_shows_what_it_does_and_can_be_paused(cx: &mut TestAppContext) {
         paused: false,
     };
     assert_eq!(user.asked(), [pause.into(), go_on.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_session_at_its_limit_says_when_it_can_go_on_and_needs_the_user_then(
+    cx: &mut TestAppContext,
+) {
+    let limited = |left: SignedDuration| {
+        let mut workbench = english();
+        workbench.items.clear();
+        let failed = Outcome::Failed {
+            reason: "Usage limit reached".into(),
+            retry_at: Some(Timestamp::now() + left),
+        };
+        let state = SessionState::Idle(Some(failed));
+        workbench.sessions = vec![sample::session(
+            1,
+            mia_domain::Role::Direct,
+            "Parser",
+            state,
+            5,
+        )];
+        workbench
+    };
+    let mut user = User::of(limited(SignedDuration::from_mins(39)), cx).await;
+    assert!(user.sees("Nothing needs you"));
+    assert!(user.sees("Parser, shop-web  ·  Can go on in 39 min, 5 min"));
+
+    user.show(Ok(limited(SignedDuration::from_millis(50))));
+    std::thread::sleep(Duration::from_millis(60));
+    user.cx.executor().advance_clock(Duration::from_secs(20));
+    assert!(user.sees("One thing needs you"));
+    assert!(user.sees("The last turn failed"));
 }
 
 #[gpui_kit::test]
@@ -334,12 +365,7 @@ async fn only_a_mouse_that_moves_picks_an_entry_of_the_palette(cx: &mut TestAppC
     let (first, top) = picked(&mut user);
     assert_eq!(first, Some(0));
 
-    let mut window = VisualTestContext::from_window(user.handle, user.cx);
-    window.simulate_event(ScrollEvent {
-        position: place,
-        delta: ScrollDelta::Pixels(point(px(0.), px(-200.))),
-        ..Default::default()
-    });
+    user.turn_wheel(place, -200.);
     // Rows notice what is under the mouse only once the wheel has stood still in real time.
     std::thread::sleep(Duration::from_millis(120));
     user.act(|window, _| window.refresh());
@@ -445,7 +471,7 @@ async fn data_that_cannot_be_used_is_explained_until_it_can(cx: &mut TestAppCont
         cause,
         folder: "/data".into(),
     };
-    let mut user = User::with(Err(trouble(Cause::InUse)), cx).await;
+    let mut user = User::with(Err(trouble(Cause::InUse)), Backstage::default(), cx).await;
     assert_eq!(
         user.find("mia is already running").role(),
         Some(Role::Alert)
@@ -565,7 +591,7 @@ async fn the_window_opens_as_it_was_left(cx: &mut TestAppContext) {
     user.resize(1240., 780.);
     user.cx.executor().advance_clock(Duration::from_secs(1));
     user.cx.run_until_parked();
-    let sent = user.sent.borrow().clone();
+    let sent = user.backstage.sent.borrow().clone();
     let Some(Command::Set { name, value }) = sent.last() else {
         panic!("{sent:?}");
     };
@@ -610,4 +636,18 @@ async fn of_very_many_items_only_those_in_sight_are_drawn(cx: &mut TestAppContex
     let rows = user.see(|window| window.within("column").find_all_by_role(Role::Button).len());
     assert!((10..80).contains(&rows), "{rows} rows");
     assert!(user.names(Role::Button).len() < 100);
+}
+
+#[gpui_kit::test]
+async fn what_mia_does_not_do_is_said_with_the_reason(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.backstage.refuses.replace(Some(Refused::Gone));
+    user.click("Merge");
+    assert!(user.sees("That was not done: it no longer exists"));
+    // The decision is still to be made.
+    user.backstage.refuses.replace(None);
+    user.click("Not yet");
+    assert_eq!(user.asked().len(), 2);
+    user.click("Close");
+    assert!(!user.sees("That was not done: it no longer exists"));
 }

@@ -4,35 +4,42 @@
 use gpui_kit::{assets::IconName, component::Icon, prelude::*, *};
 use jiff::Timestamp;
 use mia_domain::{
-    Answer, Bot, BotId, Decision, Dialog, Eyes, Item, ItemId, ItemState, Mode, Outcome, Session,
-    SessionId, SessionState, Workbench,
+    Answer, Bot, BotId, Dialog, Eyes, Item, ItemId, ItemState, Mode, Outcome, Session, SessionId,
+    SessionState, Workbench,
 };
 
-use super::{desk::Desk, words::joined};
-use crate::{ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Language, Row};
+use super::{
+    desk::{Asked, Desk, Shown},
+    words::joined,
+};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Language, Row, asking,
+};
 
 /// How large the picture before an entry is.
 pub const PICTURE: Pixels = px(26.);
 
-/// The question an item has for the user, unless it has none. `asker` says whether the card has
-/// to tell where it comes from.
-pub fn decision(desk: &Entity<Desk>, item: &Item, asker: bool, cx: &App) -> Option<DecisionCard> {
+/// The question an item has for the user, unless it has none.
+pub fn decision(
+    desk: &Entity<Desk>,
+    item: &Item,
+    shown: Shown,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<DecisionCard> {
     let ItemState::NeedsYou(decision) = item.state() else {
         return None;
     };
     let id = item.id;
-    let answers = decision.answers.clone();
-    let on_answer = {
-        let desk = desk.clone();
-        move |nth: usize, _: &mut Window, cx: &mut App| {
-            let text = answers[nth].text.clone();
-            desk.update(cx, |desk, cx| desk.answer(id, text, cx));
-        }
-    };
-    let card = DecisionCard::new(ElementId::Uuid(id.into()), decision.clone(), on_answer)
+    let asked = Asked::ByItem(id);
+    let is_answered = desk.read(cx).is_answered(&asked);
+    let reply = desk.update(cx, |desk, cx| {
+        desk.reply(asked, shown, std::slice::from_ref(decision), window, cx)
+    });
+    let card = DecisionCard::questions(ElementId::Uuid(id.into()), &reply)
         .since(item.since())
-        .disabled(desk.read(cx).is_answered(id));
-    if !asker {
+        .disabled(is_answered);
+    if shown == Shown::InPlace {
         return Some(card);
     }
     let state = desk.read(cx);
@@ -48,12 +55,33 @@ pub fn decision(desk: &Entity<Desk>, item: &Item, asker: bool, cx: &App) -> Opti
     )
 }
 
-/// What a session needs the user for. It can only be settled in the session itself.
-pub fn dialog(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<DecisionCard> {
-    let state = desk.read(cx);
-    let workbench = state.workbench();
+/// What a session needs the user for.
+pub fn dialog(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<DecisionCard> {
+    let workbench = desk.read(cx).workbench().clone();
     let session = workbench.session(session)?;
+    let id = session.id;
     let l = cx.language();
+    let open = {
+        let desk = desk.clone();
+        move |cx: &mut App| desk.update(cx, |desk, cx| desk.open(id, cx))
+    };
+    let title = l.session(session, &workbench);
+    let bot = bot_beside(&title, session, desk.read(cx), l);
+    let about = joined(bot.into_iter().chain([title]));
+    let picture = portrait(session, &workbench, PICTURE, cx);
+
+    let closeup = desk.read(cx).close_look(id);
+    let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first().cloned());
+    if let Some(inquiry) = inquiry {
+        let card = asking::card(desk, id, &inquiry, Shown::InList, window, cx);
+        let card = card.since(session.since).asker(picture, about);
+        return Some(card.on_open(move |_, cx| open(cx)));
+    }
     let (question, look, detail) = match &session.state {
         SessionState::Asking(Dialog::Approval) => (
             l.pick("May the agent use a tool?", "agent 想用一个工具，可以吗？"),
@@ -77,29 +105,17 @@ pub fn dialog(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Decis
         ),
         _ => return None,
     };
-    let decision = Decision {
-        question: question.into(),
-        answers: vec![Answer {
-            text: look.into(),
-            recommended: true,
-            ..Answer::default()
-        }],
-        ..Decision::default()
+    let answer = Answer {
+        text: look.into(),
+        recommended: true,
+        ..Answer::default()
     };
-    let id = session.id;
-    let open = {
-        let desk = desk.clone();
-        move |cx: &mut App| desk.update(cx, |desk, cx| desk.open(id, cx))
-    };
-    let title = l.session(session, workbench);
-    let bot = bot_beside(&title, session, state, l);
-    let picture = portrait(session, workbench, PICTURE, cx);
-    let card = DecisionCard::new(ElementId::Uuid(id.into()), decision, {
+    let card = DecisionCard::choice(ElementId::Uuid(id.into()), question, vec![answer], {
         let open = open.clone();
         move |_, _, cx| open(cx)
     })
     .since(session.since)
-    .asker(picture, joined(bot.into_iter().chain([title])))
+    .asker(picture, about)
     .on_open(move |_, cx| open(cx));
     Some(match detail {
         Some(detail) => card.detail(detail),
@@ -118,7 +134,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     let news = match (item.state(), worker) {
         (ItemState::Waiting { on }, _) => Some(l.waiting_for(on)),
         (ItemState::InProgress, Some(worker)) if worker.state != SessionState::Working => {
-            Some(l.doing(&worker.state))
+            Some(l.doing(&worker.state, Timestamp::now()))
         }
         (ItemState::Canceled, _) => Some(l.pick("Canceled", "已取消").into()),
         _ => None,
@@ -161,7 +177,7 @@ pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row>
     let details = [
         bot,
         project.map(|project| project.name.clone().into()),
-        Some(l.doing(&session.state)),
+        Some(l.doing(&session.state, Timestamp::now())),
     ];
     let id = session.id;
     let desk = desk.clone();
@@ -187,7 +203,7 @@ pub fn home(desk: &Entity<Desk>, home: SessionId, cx: &App) -> Option<Row> {
 /// One of several workers on an item, below that item, which already says the rest.
 pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
     let doing = &desk.read(cx).workbench().session(worker)?.state;
-    Some(session(desk, worker, cx)?.detail(cx.language().doing(doing)))
+    Some(session(desk, worker, cx)?.detail(cx.language().doing(doing, Timestamp::now())))
 }
 
 /// The bot of a session, unless what is around says already which one it is.

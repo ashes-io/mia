@@ -5,7 +5,11 @@ use mia_domain::{Item, ItemState, Session, Workbench};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, empty_state, section_label,
     spoken,
-    window::{desk::Desk, entries, words::joined},
+    window::{
+        desk::{Desk, Shown},
+        entries,
+        words::joined,
+    },
 };
 
 /// The item that is worked on in the current session.
@@ -26,7 +30,7 @@ pub fn matters(workbench: &Workbench, session: &Session) -> bool {
 struct Items(Entity<Desk>);
 
 impl Render for Items {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let workbench = self.0.read(cx).workbench().clone();
         let current = self.0.read(cx).current();
@@ -73,7 +77,7 @@ impl Render for Items {
                     )
                     .child(spoken(item.done_means.clone()).list().text_color(p.soft))
             }))
-            .children(entries::decision(&self.0, item, false, cx))
+            .children(entries::decision(&self.0, item, Shown::InPlace, window, cx))
             .children((!sessions.is_empty()).then(|| {
                 div()
                     .v_flex()

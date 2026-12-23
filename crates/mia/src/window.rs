@@ -8,11 +8,14 @@ use std::{
     sync::Arc,
 };
 
-use gpui_kit::{App, WeakEntity};
+use gpui_kit::{App, Task, WeakEntity};
 use jiff::Timestamp;
-use mia_domain::{Command, Refused, Workbench};
-use mia_engine::{Engine, StartError, World};
-use mia_ui::{Assets, Cause, MainWindow, Trouble};
+use mia_domain::{Command, Event, Refused, SessionId, Workbench};
+use mia_engine::{Engine, Position, StartError, World};
+use mia_ui::{Assets, Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
+
+/// How many entries of a transcript are fetched with each step back.
+const PAGE: u32 = 100;
 
 struct Mia {
     /// Where its data is.
@@ -20,6 +23,37 @@ struct Mia {
     /// `None` while the data cannot be used.
     engine: RefCell<Option<Engine>>,
     window: OnceCell<WeakEntity<MainWindow>>,
+}
+
+/// The mia that the window sees.
+struct Behind(Rc<Mia>);
+
+impl Host for Behind {
+    fn send(&self, command: Command, cx: &mut App) -> Task<Result<(), Refused>> {
+        self.0.send(command, cx)
+    }
+
+    fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {
+        let mia = self.0.clone();
+        let engine = mia.engine.borrow();
+        let Some(mut news) = engine.as_ref().map(|engine| engine.session(session)) else {
+            return Task::ready(());
+        };
+        drop(engine);
+        cx.spawn(async move |cx| {
+            while let Some(it) = news.next().await {
+                let news = News {
+                    excerpt: mia.excerpt(session, it.events, it.earlier),
+                    live: it.live,
+                    terminal: it.terminal,
+                };
+                let heard = closeup.update(cx, |closeup, cx| closeup.hear(news, cx));
+                if heard.is_err() {
+                    break;
+                }
+            }
+        })
+    }
 }
 
 /// Runs mia until the user closes its window and every agent has ended.
@@ -41,9 +75,7 @@ impl Mia {
     fn open_window(self: Rc<Self>, cx: &mut App) {
         mia_ui::init(cx);
         let state = self.start();
-        let mia = self.clone();
-        let send = move |command, cx: &mut App| mia.send(command, cx);
-        let opening = MainWindow::open(state, send, cx);
+        let opening = MainWindow::open(state, Behind(self.clone()), cx);
         cx.spawn(async move |cx| match opening.await {
             Ok(window) => cx.update(|cx| {
                 self.window.get_or_init(|| window.downgrade());
@@ -66,7 +98,7 @@ impl Mia {
         Ok(known)
     }
 
-    fn send(self: &Rc<Self>, command: Command, cx: &mut App) {
+    fn send(self: &Rc<Self>, command: Command, cx: &mut App) -> Task<Result<(), Refused>> {
         let is_retry = command == Command::Retry;
         let engine = self.engine.borrow();
         let answer = engine.as_ref().map(|engine| engine.send(command));
@@ -78,18 +110,40 @@ impl Mia {
                     Err(trouble) => self.show(Err(trouble), cx),
                 }
             }
-            return;
+            return Task::ready(Ok(()));
         };
         let mia = self.clone();
         cx.spawn(async move |cx| match answer.get().await {
-            Ok(()) => {}
             Err(Refused::NotSaved(reason)) => {
                 let trouble = mia.trouble(Cause::Unreachable(reason));
                 cx.update(|cx| mia.show(Err(trouble), cx));
+                Ok(())
             }
-            Err(refused) => eprintln!("mia did not do what it was told: {refused}"),
+            answer => answer,
         })
-        .detach();
+    }
+
+    /// Part of a transcript, with the way to what is before it.
+    fn excerpt(
+        self: &Rc<Self>,
+        session: SessionId,
+        events: Vec<Event>,
+        before: Option<Position>,
+    ) -> Excerpt {
+        let earlier = before.map(|before| -> Earlier {
+            let mia = self.clone();
+            Box::new(move |cx| {
+                let engine = mia.engine.borrow();
+                let page = (engine.as_ref()).map(|engine| engine.earlier(session, before, PAGE));
+                drop(engine);
+                let mia = mia.clone();
+                cx.spawn(async move |_| {
+                    let page = page.ok_or(Refused::Quitting)?.get().await?;
+                    Ok(mia.excerpt(session, page.events, page.earlier))
+                })
+            })
+        });
+        Excerpt { events, earlier }
     }
 
     fn keep_window_up_to_date(self: &Rc<Self>, cx: &mut App) {

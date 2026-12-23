@@ -9,7 +9,7 @@ use gpui_kit::{
     div, platform, px, size,
     test::TestWindowExt as _,
 };
-use mia_domain::{Answer, Decision, Eyes, Face};
+use mia_domain::{Answer, Eyes, Face};
 use mia_ui::*;
 
 type Build = fn(&mut Window, &mut App) -> AnyElement;
@@ -44,16 +44,12 @@ const CONTROLS: [(&str, Build); 9] = [
         Row::new("it", "Review", |_, _, _| {}).into_any_element()
     }),
     ("decision", |_, _| {
-        let decision = Decision {
-            question: "Merge?".into(),
-            answers: vec![Answer {
-                text: "Merge".into(),
-                recommended: true,
-                ..Answer::default()
-            }],
-            ..Decision::default()
-        };
-        DecisionCard::new("it", decision, |_, _, _| {}).into_any_element()
+        let answers = vec![Answer {
+            text: "Merge".into(),
+            recommended: true,
+            ..Answer::default()
+        }];
+        DecisionCard::choice("it", "Merge?", answers, |_, _, _| {}).into_any_element()
     }),
 ];
 

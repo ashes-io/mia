@@ -2,9 +2,13 @@
 
 extern crate gpui_kit as gpui;
 
+mod asking;
 mod assets;
+mod closeup;
 mod controls;
+mod conversation;
 mod face;
+mod host;
 mod language;
 mod terminal;
 mod theme;
@@ -13,8 +17,10 @@ mod views;
 mod window;
 
 pub use assets::{Assets, MONO, SANS};
+pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use controls::*;
 pub use face::{BotFace, mark};
+pub use host::Host;
 pub use language::{ActiveLanguage, Language, choose_language};
 pub use terminal::{TerminalPane, TerminalPaneEvent, TerminalTheme};
 pub use theme::{ActivePalette, KeyboardRing, Palette, TextSize, choose_appearance};

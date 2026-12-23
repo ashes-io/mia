@@ -1,28 +1,31 @@
 //! What all parts of the window share: what mia knows, and where in it the user is.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
     sync::Arc,
     time::Duration,
 };
 
-use gpui_kit::{App, Context, Task, component::ThemeMode};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task, Window,
+    component::ThemeMode,
+};
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, BotId, Command, ItemCommand, ItemId, Mode, ProviderId, Session, SessionCommand, SessionId,
-    Workbench,
+    Bot, BotId, Command, Decision, InquiryId, ItemCommand, ItemId, ItemState, Mode, ProviderId,
+    Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Language, choose_appearance, choose_language, views};
+use crate::{
+    Closeup, Host, Language, Replied, Reply, choose_appearance, choose_language, closeup::Change,
+    views,
+};
 
 /// Where what the window remembers is kept among the settings.
 const SETTING: &str = "window";
-
-/// Gets whatever the user wants done.
-pub type OnCommand = Rc<dyn Fn(Command, &mut App)>;
 
 /// How long the user has to be done with a change before it is kept.
 const QUIET: Duration = Duration::from_millis(500);
@@ -159,14 +162,48 @@ pub struct Covers {
     pub side: bool,
 }
 
+/// Something that waits for an answer from the user.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Asked {
+    ByItem(ItemId),
+    BySession(SessionId, InquiryId),
+}
+
+/// Where a question is shown. The same one can be in both places at once, and is answered in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// Among everything else that needs the user.
+    InList,
+    /// With what it is about.
+    InPlace,
+}
+
+/// A session that is looked at closely.
+struct Watched {
+    closeup: Entity<Closeup>,
+    _watching: Task<()>,
+    _changes: Subscription,
+}
+
+/// The user wants to find something in this session.
+pub struct Finds(pub SessionId);
+
+impl EventEmitter<Finds> for Desk {}
+
 pub struct Desk {
     workbench: Arc<Workbench>,
-    send: OnCommand,
+    host: Rc<dyn Host>,
     memory: Memory,
     kept: Memory,
     keeping: Option<Task<()>>,
-    /// Items the user has decided on, of which mia has not taken notice yet.
-    answered: HashSet<ItemId>,
+    /// The sessions of which more is known than the workbench says.
+    closeups: HashMap<SessionId, Watched>,
+    /// What the user is about to answer.
+    replies: HashMap<(Asked, Shown), (Entity<Reply>, Subscription)>,
+    /// What the user has answered, but mia has not taken notice of yet.
+    answered: HashSet<Asked>,
+    /// Why the last thing the user wanted was not done.
+    refused: Option<Refused>,
     /// Settings the user has changed, of which mia has not taken notice yet.
     changed_settings: BTreeMap<&'static str, Value>,
     covers: Covers,
@@ -183,7 +220,7 @@ pub fn remembered_frame(workbench: &Workbench) -> Option<Frame> {
 }
 
 impl Desk {
-    pub fn new(workbench: Arc<Workbench>, send: OnCommand, cx: &mut Context<Self>) -> Self {
+    pub fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<Self>) -> Self {
         let mut memory = Memory::in_settings(&workbench);
         memory.forget_the_gone(&workbench);
         choose_appearance(memory.appearance, cx);
@@ -197,11 +234,14 @@ impl Desk {
         .detach();
         let mut desk = Self {
             workbench,
-            send,
+            host,
             kept: memory.clone(),
             memory,
             keeping: None,
+            closeups: HashMap::new(),
+            replies: HashMap::new(),
             answered: HashSet::new(),
+            refused: None,
             changed_settings: BTreeMap::new(),
             covers: Covers::default(),
             column_drawn: false,
@@ -209,17 +249,21 @@ impl Desk {
             side_opened_itself: false,
         };
         desk.mind_the_side();
+        desk.mind_the_closeups(cx);
         desk
     }
 
     /// Takes in what mia knows now.
     pub fn show(&mut self, workbench: Arc<Workbench>, cx: &mut Context<Self>) {
         self.workbench = workbench;
-        self.answered.clear();
+        // Whatever mia thinks of the answer, it knows it by now.
+        self.answered
+            .retain(|asked| matches!(asked, Asked::BySession(..)));
         let known = &self.workbench.settings;
         self.changed_settings
             .retain(|name, value| known.get(*name) != Some(value));
         self.memory.forget_the_gone(&self.workbench);
+        self.mind_the_replies(cx);
         self.changed(cx);
     }
 
@@ -227,11 +271,37 @@ impl Desk {
         &self.workbench
     }
 
-    /// Sends what the user wants done. It leaves once the current change is complete, so that
-    /// what comes of it can be shown at once.
-    pub fn send(&self, command: impl Into<Command>, cx: &mut App) {
-        let (send, command) = (self.send.clone(), command.into());
-        cx.defer(move |cx| send(command, cx));
+    /// Has something done that the user wants. It leaves once the current change is complete, so
+    /// that what comes of it can be shown at once.
+    pub fn send(&self, command: impl Into<Command>, cx: &mut Context<Self>) {
+        let (host, command, desk) = (self.host.clone(), command.into(), cx.weak_entity());
+        cx.defer(move |cx| {
+            let answer = host.send(command, cx);
+            cx.spawn(async move |cx| {
+                if let Err(refused) = answer.await {
+                    desk.update(cx, |desk, cx| desk.refuse(refused, cx)).ok();
+                }
+            })
+            .detach();
+        });
+    }
+
+    fn refuse(&mut self, refused: Refused, cx: &mut Context<Self>) {
+        self.answered.clear();
+        self.changed_settings.clear();
+        self.refused = Some(refused);
+        cx.notify();
+    }
+
+    /// Why the last thing the user wanted was not done, until they have taken notice.
+    pub fn refused(&self) -> Option<&Refused> {
+        self.refused.as_ref()
+    }
+
+    pub fn take_notice(&mut self, cx: &mut Context<Self>) {
+        if self.refused.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Whether there is nothing yet that the user could look at.
@@ -241,16 +311,113 @@ impl Desk {
 
     // Decisions
 
+    /// The questions with what the user is about to answer, which is kept until there is nothing
+    /// more to answer.
+    pub fn reply(
+        &mut self,
+        asked: Asked,
+        shown: Shown,
+        questions: &[Decision],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Reply> {
+        let key = (asked.clone(), shown);
+        if let Some((reply, _)) = self.replies.get(&key)
+            && reply.read(cx).is_to(questions)
+        {
+            return reply.clone();
+        }
+        let reply = cx.new(|cx| Reply::new(questions.to_vec(), window, cx));
+        let given = cx.subscribe(&reply, move |desk, _, Replied(answers), cx| match &asked {
+            Asked::ByItem(item) => desk.decide(*item, answers.concat().join("\n"), cx),
+            Asked::BySession(session, inquiry) => {
+                desk.respond(*session, inquiry, Response::Answers(answers.clone()), cx);
+            }
+        });
+        self.replies.insert(key, (reply.clone(), given));
+        reply
+    }
+
     /// Sends the user's decision, once: until mia has taken notice, the item counts as decided.
-    pub fn answer(&mut self, item: ItemId, text: String, cx: &mut Context<Self>) {
-        if self.answered.insert(item) {
+    fn decide(&mut self, item: ItemId, text: String, cx: &mut Context<Self>) {
+        if self.answered.insert(Asked::ByItem(item)) {
             self.send(ItemCommand::Answer { item, text }, cx);
             cx.notify();
         }
     }
 
-    pub fn is_answered(&self, item: ItemId) -> bool {
-        self.answered.contains(&item)
+    /// Answers an agent, once.
+    pub fn respond(
+        &mut self,
+        session: SessionId,
+        inquiry: &InquiryId,
+        response: Response,
+        cx: &mut Context<Self>,
+    ) {
+        let inquiry = inquiry.clone();
+        if (self.answered).insert(Asked::BySession(session, inquiry.clone())) {
+            let answer = SessionCommand::Answer {
+                session,
+                inquiry,
+                response,
+            };
+            self.send(answer, cx);
+            cx.notify();
+        }
+    }
+
+    pub fn is_answered(&self, asked: &Asked) -> bool {
+        self.answered.contains(asked)
+    }
+
+    /// Forgets answers to what is no longer asked.
+    fn mind_the_replies(&mut self, cx: &App) {
+        let is_open = |asked: &Asked| match asked {
+            Asked::ByItem(item) => (self.workbench.item(*item))
+                .is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_))),
+            Asked::BySession(session, inquiry) => (self.closeups.get(session))
+                .is_some_and(|it| it.closeup.read(cx).inquiry(inquiry).is_some()),
+        };
+        self.replies.retain(|(asked, _), _| is_open(asked));
+        self.answered.retain(|asked| is_open(asked));
+    }
+
+    // A closer look at some sessions
+
+    /// A closeup of a session. It goes on for as long as the session has a tab or asks something.
+    pub fn closeup(&mut self, session: SessionId, cx: &mut Context<Self>) -> Entity<Closeup> {
+        let watched = self.closeups.entry(session).or_insert_with(|| {
+            let closeup = cx.new(|_| Closeup::default());
+            let changes = cx.subscribe(&closeup, |desk, _, change, cx| {
+                if *change == Change::Inquiries {
+                    desk.mind_the_replies(cx);
+                    cx.notify();
+                }
+            });
+            Watched {
+                _watching: self.host.watch(session, closeup.downgrade(), cx),
+                _changes: changes,
+                closeup,
+            }
+        });
+        watched.closeup.clone()
+    }
+
+    /// The closeup of a session, if there is one.
+    pub fn close_look(&self, session: SessionId) -> Option<&Entity<Closeup>> {
+        Some(&self.closeups.get(&session)?.closeup)
+    }
+
+    /// Looks closely at the sessions that ask something, to know what it is.
+    fn mind_the_closeups(&mut self, cx: &mut Context<Self>) {
+        let asks = |session: &Session| matches!(session.state, SessionState::Asking(_));
+        let sessions = self.workbench.sessions.iter();
+        let asking: Vec<_> = sessions.filter(|it| asks(it)).map(|it| it.id).collect();
+        let tabs = &self.memory.tabs;
+        (self.closeups).retain(|session, _| tabs.contains(session) || asking.contains(session));
+        for session in asking {
+            self.closeup(session, cx);
+        }
     }
 
     // Settings
@@ -396,7 +563,14 @@ impl Desk {
         }
     }
 
-    pub fn switch_mode(&self, mode: Mode, cx: &mut App) {
+    /// Has the user find something in the current session.
+    pub fn find(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.current().map(|session| session.id) {
+            cx.emit(Finds(session));
+        }
+    }
+
+    pub fn switch_mode(&self, mode: Mode, cx: &mut Context<Self>) {
         if let Some(session) = self.current().filter(|session| session.mode != mode) {
             let session = session.id;
             self.send(SessionCommand::SwitchMode { session, mode }, cx);
@@ -515,6 +689,7 @@ impl Desk {
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.mind_the_side();
+        self.mind_the_closeups(cx);
         if self.memory != self.kept {
             self.keeping = Some(cx.spawn(async |desk, cx| {
                 cx.background_executor().timer(QUIET).await;
@@ -529,14 +704,12 @@ impl Desk {
             return;
         }
         self.kept = self.memory.clone();
-        let value = serde_json::to_value(&self.memory).expect("it consists of plain values");
-        self.send(
-            Command::Set {
-                name: SETTING.into(),
-                value,
-            },
-            cx,
-        );
+        let set = Command::Set {
+            name: SETTING.into(),
+            value: serde_json::to_value(&self.memory).expect("it consists of plain values"),
+        };
+        let host = self.host.clone();
+        cx.defer(move |cx| host.send(set, cx).detach());
     }
 }
 
@@ -544,8 +717,8 @@ impl Desk {
 mod tests {
     use std::cell::RefCell;
 
-    use gpui_kit::{AppContext as _, Entity, TestAppContext};
-    use mia_domain::{AgentChoice, AgentId, Decision, Face, Item, PermissionMode, Role};
+    use gpui_kit::{TestAppContext, WeakEntity};
+    use mia_domain::{AgentChoice, AgentId, Face, Item, PermissionMode, Role};
     use uuid::Uuid;
 
     use super::*;
@@ -600,15 +773,26 @@ mod tests {
         }
     }
 
+    /// Notes what the user wants, and knows nothing more about any session.
+    struct Clerk(Sent);
+
+    impl Host for Clerk {
+        fn send(&self, command: Command, _: &mut App) -> Task<Result<(), Refused>> {
+            self.0.borrow_mut().push(command);
+            Task::ready(Ok(()))
+        }
+
+        fn watch(&self, _: SessionId, _: WeakEntity<Closeup>, _: &mut App) -> Task<()> {
+            Task::ready(())
+        }
+    }
+
     fn desk(workbench: Workbench, cx: &mut TestAppContext) -> (Entity<Desk>, Sent) {
         let sent = Sent::default();
-        let send = {
-            let sent = sent.clone();
-            Rc::new(move |command, _: &mut App| sent.borrow_mut().push(command))
-        };
+        let host = Rc::new(Clerk(sent.clone()));
         let desk = cx.update(|cx| {
             crate::init(cx);
-            cx.new(|cx| Desk::new(Arc::new(workbench), send, cx))
+            cx.new(|cx| Desk::new(Arc::new(workbench), host, cx))
         });
         (desk, sent)
     }
@@ -732,11 +916,12 @@ mod tests {
     async fn a_decision_is_sent_once_until_there_is_news(cx: &mut TestAppContext) {
         let (desk, sent) = desk(workbench(), cx);
         desk.update(cx, |desk, cx| {
-            desk.answer(id(1), "Merge".into(), cx);
-            desk.answer(id(1), "Wait".into(), cx);
-            assert!(desk.is_answered(id(1)));
+            let asked = Asked::ByItem(id(1));
+            desk.decide(id(1), "Merge".into(), cx);
+            desk.decide(id(1), "Wait".into(), cx);
+            assert!(desk.is_answered(&asked));
             desk.show(Arc::new(workbench()), cx);
-            assert!(!desk.is_answered(id(1)));
+            assert!(!desk.is_answered(&asked));
         });
         let expected = ItemCommand::Answer {
             item: id(1),

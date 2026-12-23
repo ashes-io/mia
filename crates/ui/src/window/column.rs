@@ -12,7 +12,10 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{Bot, BotCommand, BotId, ItemId, Need, SessionId, Work};
 
-use super::{desk::Desk, entries};
+use super::{
+    desk::{Desk, Shown},
+    entries,
+};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language, TextSize as _,
     empty_state, heading, icon_button, section_label, spoken,
@@ -159,7 +162,7 @@ impl Column {
         lines
     }
 
-    fn line(&self, line: &Line, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn line(&self, line: &Line, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let desk = &self.desk;
         let l = cx.language();
         let line = match line {
@@ -179,12 +182,13 @@ impl Column {
                 .into_any_element(),
             Line::Decision(item) => {
                 let workbench = desk.read(cx).workbench().clone();
-                let card = entries::decision(desk, workbench.item(*item)?, true, cx)?;
+                let card =
+                    entries::decision(desk, workbench.item(*item)?, Shown::InList, window, cx)?;
                 div().pb(px(8.)).child(card).into_any_element()
             }
             Line::Dialog(session) => div()
                 .pb(px(8.))
-                .child(entries::dialog(desk, *session, cx)?)
+                .child(entries::dialog(desk, *session, window, cx)?)
                 .into_any_element(),
             Line::Group(group, count) if group.folds() => {
                 self.fold(*group, *count, cx).into_any_element()
@@ -310,10 +314,10 @@ impl Column {
 impl Render for Column {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let column = cx.weak_entity();
-        let lines = list(self.list.clone(), move |nth, _, cx| {
+        let lines = list(self.list.clone(), move |nth, window, cx| {
             let line = column.update(cx, |column, cx| {
                 let line = column.lines.get(nth)?.clone();
-                column.line(&line, cx)
+                column.line(&line, window, cx)
             });
             line.ok()
                 .flatten()

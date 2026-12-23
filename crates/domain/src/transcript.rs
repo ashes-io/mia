@@ -66,7 +66,7 @@ pub struct ToolCall {
     pub changes: Vec<FileChange>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ToolKind {
     Read,
     /// Creates, changes, moves or deletes files.

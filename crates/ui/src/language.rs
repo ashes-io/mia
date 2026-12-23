@@ -65,6 +65,15 @@ impl Language {
         };
         format!("{count} {unit}")
     }
+
+    /// How long it takes until something happens. Never less than it really takes.
+    pub fn left(self, time: SignedDuration) -> String {
+        let minutes = (time.as_secs() + 59) / 60;
+        match minutes {
+            ..120 => format!("{minutes} {}", self.pick("min", "分")),
+            _ => format!("{} {}", (minutes + 59) / 60, self.pick("h", "小时")),
+        }
+    }
 }
 
 /// Reads the language of the interface.
@@ -119,6 +128,22 @@ mod tests {
             let time = SignedDuration::from_secs(seconds);
             assert_eq!(English.elapsed(time), english);
             assert_eq!(Chinese.elapsed(time), chinese);
+        }
+    }
+
+    #[test]
+    fn nobody_comes_back_too_early() {
+        for (seconds, english, chinese) in [
+            (1, "1 min", "1 分"),
+            (60, "1 min", "1 分"),
+            (61, "2 min", "2 分"),
+            (119 * 60, "119 min", "119 分"),
+            (119 * 60 + 1, "2 h", "2 小时"),
+            (120 * 60 + 1, "3 h", "3 小时"),
+        ] {
+            let time = SignedDuration::from_secs(seconds);
+            assert_eq!(English.left(time), english);
+            assert_eq!(Chinese.left(time), chinese);
         }
     }
 
