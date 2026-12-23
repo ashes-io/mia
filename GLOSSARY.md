@@ -74,6 +74,10 @@ _Avoid_: Sandbox, trust level
 A rule that wakes a **Bot** at a time or on an event.
 _Avoid_: Schedule, trigger, cron job
 
+**Run**:
+One time an **Automation** was due or started by hand, and what came of it.
+_Avoid_: Execution, job
+
 ### Talking to each other
 
 **Message**:

@@ -13,7 +13,9 @@ mod model;
 mod schedule;
 mod session;
 
-pub use bot::{AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, RunIn};
+pub use bot::{
+    AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
+};
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
 pub use id::{AutomationId, BotId, ChainId, ItemId, ProjectId, SessionId};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};
