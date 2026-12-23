@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{AutomationId, BotId, ProjectId, Schedule, Selection, SessionId};
+use crate::{AutomationId, BotId, Face, ProjectId, Schedule, Selection, SessionId};
 
 /// A lasting teammate. Its identity and memory are files beside this record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -12,6 +12,9 @@ pub struct Bot {
     pub name: String,
     /// What it is for, in one sentence.
     pub job: String,
+    /// Bots from before there were faces all have the default one.
+    #[serde(default)]
+    pub face: Face,
     pub agent: AgentChoice,
     /// `None` follows the mode chosen for the agent.
     pub mode: Option<Mode>,

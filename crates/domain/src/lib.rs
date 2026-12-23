@@ -5,6 +5,7 @@
 
 mod bot;
 mod chain;
+mod face;
 mod id;
 mod item;
 mod mailbox;
@@ -17,6 +18,7 @@ pub use bot::{
     AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
 };
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
+pub use face::{Face, Hue, Shape};
 pub use id::{AutomationId, BotId, ChainId, ItemId, ProjectId, SessionId};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};
 pub use mailbox::{Hold, Receiver, Step};

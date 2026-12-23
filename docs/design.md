@@ -40,13 +40,13 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 | ink | `#17201B` | `#E3E9E5` | text; the main button of a view is ink on panel, inverted |
 | soft | `#55625A` | `#9BA8A0` | secondary text, icons |
 | faint | `#5F6C64` | `#7F8D85` | labels, times, hints |
-| jade | `#1F7A5C` | `#62C19C` | working, passed, focus ring, links |
+| jade | `#1D7558` | `#62C19C` | working, passed, focus ring, links |
 | jade tint | `#DCECE4` | `#1A2F27` | selection, highlights |
 | **seal** | `#C4371F` | `#F1694C` | **needs you, only** |
 | seal tint | `#FAEAE5` | `#33201B` | background of a decision |
 | added, removed | `#23794F`, `#9C4A5C` | `#74C79C`, `#D68A9B` | diffs, on `#E3F2E9`, `#F6E8EB` and `#18291F`, `#2E1E23` |
 
-Text keeps a contrast of at least 4.5 to 1 on every surface it appears on. State is never shown by colour alone: eyes, an icon or a word goes with it.
+Text keeps a contrast of at least 4.5 to 1 on every surface it appears on. Every text colour may stand on canvas, panel and raised; on a tint only ink, soft and the tint's own colour. State is never shown by colour alone: eyes, an icon or a word goes with it.
 
 A failure that needs the user is shown in seal like any other decision. A failure that will resolve itself, such as a usage limit with a known end, is *waiting*. Destructive actions are ordinary buttons that ask once, naming what will be lost.
 

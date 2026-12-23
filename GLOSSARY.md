@@ -14,6 +14,10 @@ _Avoid_: Harness, provider, model
 A lasting teammate with a name, a job, an identity, a memory and a chosen **Agent**. It belongs to no **Project**.
 _Avoid_: Assistant, persona, agent
 
+**Face**:
+The animal head by which the user knows a **Bot**: a shape and a hue it keeps for good. Its eyes tell the state.
+_Avoid_: Avatar, icon
+
 **Identity**:
 The text that says who a **Bot** is, how it works and what it must never do.
 _Avoid_: Soul, system prompt

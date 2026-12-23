@@ -12,6 +12,9 @@ Everything is built and tested in a container without a network. You need Docker
 scripts/setup                 # once: build the image, fetch dependencies
 scripts/check                 # formatting, lints and all tests
 scripts/box <command>         # any command in the image, e.g. cargo test -p mia-ui
+
+# pictures of every control in both themes and languages
+scripts/box cargo run -p mia-ui --example gallery -- out/gallery
 ```
 
 ## Licence

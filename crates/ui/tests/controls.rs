@@ -1,0 +1,225 @@
+//! The controls as a user of a mouse, a keyboard or a screen reader meets them.
+
+use std::{cell::RefCell, rc::Rc};
+
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Role,
+    Styled as _, TestAppContext, Window, WindowHandle,
+    component::{Root, input::InputState},
+    div,
+    test::{TestQueryExt as _, TestWindowExt as _},
+};
+use mia_domain::{Answer, Decision, Face};
+use mia_ui::*;
+
+/// What the controls reported, in order.
+type Reports = Rc<RefCell<Vec<String>>>;
+
+type Draw = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
+struct Page(Draw);
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child((self.0)(window, cx))
+    }
+}
+
+/// Opens a window with one control, which gets a function to report to.
+fn show<E: IntoElement>(
+    cx: &mut TestAppContext,
+    control: impl Fn(Rc<dyn Fn(String)>, &mut Window, &mut App) -> E + 'static,
+) -> (WindowHandle<Root>, Reports) {
+    cx.update(mia_ui::init);
+    cx.update(|cx| choose_language(Some(Language::English), cx));
+    let reports = Reports::default();
+    let report: Rc<dyn Fn(String)> = Rc::new({
+        let reports = reports.clone();
+        move |report| reports.borrow_mut().push(report)
+    });
+    let page = Page(Box::new(move |window, cx| {
+        control(report.clone(), window, cx).into_any_element()
+    }));
+    let window = cx.add_window(|window, cx| {
+        let page = cx.new(|_| page);
+        Root::new(page, window, cx)
+    });
+    (window, reports)
+}
+
+fn act(
+    window: WindowHandle<Root>,
+    cx: &mut TestAppContext,
+    actions: impl FnOnce(&mut Window, &mut App),
+) {
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        actions(window, cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+fn face() -> Face {
+    Face::for_new_bot(&[])
+}
+
+#[gpui_kit::test]
+async fn a_button_has_the_name_it_shows_and_works_with_mouse_and_keyboard(cx: &mut TestAppContext) {
+    let (window, reports) = show(cx, |report, _, _| {
+        button("merge", "Merge into main").on_click(move |_, _, _| report("merged".into()))
+    });
+    act(window, cx, |window, cx| {
+        let button = window.find_by_label("Merge into main");
+        assert_eq!(button.role(), Some(Role::Button));
+        window.click("merge", cx);
+        window.press("tab", cx);
+        assert_eq!(window.find("merge").focused(), Some(true));
+        window.press("enter", cx);
+        window.press("space", cx);
+    });
+    assert_eq!(*reports.borrow(), ["merged"; 3]);
+}
+
+#[gpui_kit::test]
+async fn an_icon_button_is_named_though_it_shows_no_text(cx: &mut TestAppContext) {
+    let (window, _) = show(cx, |_, _, _| {
+        icon_button("alerts", gpui_kit::assets::IconName::Bell, "Notifications")
+    });
+    act(window, cx, |window, _| {
+        let button = window.find_by_label("Notifications");
+        assert_eq!(button.role(), Some(Role::Button));
+    });
+}
+
+#[gpui_kit::test]
+async fn a_row_reads_out_all_it_shows_and_opens(cx: &mut TestAppContext) {
+    let (window, reports) = show(cx, |report, _, _| {
+        Row::new("review", "Review PR 214", move |_, _, _| {
+            report("opened".into())
+        })
+        .detail("Reading src/stream.rs")
+        .time("6 min")
+        .selected(true)
+    });
+    act(window, cx, |window, cx| {
+        let row = window.find("review");
+        assert_eq!(
+            row.label(),
+            Some("Review PR 214, Reading src/stream.rs, 6 min")
+        );
+        assert_eq!(row.selected(), Some(true));
+        assert_eq!(row.bounds().size.height, gpui_kit::px(52.));
+        window.click("review", cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(*reports.borrow(), ["opened"; 2]);
+}
+
+#[gpui_kit::test]
+async fn a_choice_reports_the_option_picked_by_mouse_or_arrow_keys(cx: &mut TestAppContext) {
+    let (window, reports) = show(cx, |report, _, cx| {
+        choice(
+            "mode",
+            ["Chat", "Terminal"],
+            0,
+            move |nth, _, _| report(nth.to_string()),
+            cx,
+        )
+    });
+    act(window, cx, |window, cx| {
+        let tabs = window.find_all_by_role(Role::Tab);
+        let names: Vec<_> = tabs.iter().map(|tab| tab.label().unwrap()).collect();
+        assert_eq!(names, ["Chat", "Terminal"]);
+        assert_eq!(tabs[0].selected(), Some(true));
+
+        window.within("mode").click(1usize, cx);
+        window.press("home", cx);
+        window.press("space", cx);
+        window.press("right", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(*reports.borrow(), ["1", "0", "1"]);
+}
+
+#[gpui_kit::test]
+async fn session_tabs_report_the_session_to_show(cx: &mut TestAppContext) {
+    let (window, reports) = show(cx, |report, _, cx| {
+        let tab = |title: &'static str| SessionTab {
+            face: face(),
+            eyes: Eyes::Working,
+            title: title.into(),
+        };
+        let tabs = [tab("Fix the decoder"), tab("Review PR 214")];
+        session_tabs(
+            "sessions",
+            tabs,
+            0,
+            move |nth, _, _| report(nth.to_string()),
+            cx,
+        )
+    });
+    act(window, cx, |window, cx| {
+        let tab = window.find_by_label("Review PR 214");
+        assert_eq!(tab.role(), Some(Role::Tab));
+        assert_eq!(tab.selected(), Some(false));
+        window.within("sessions").click(1usize, cx);
+        window.press("home", cx);
+        window.press("space", cx);
+    });
+    assert_eq!(*reports.borrow(), ["1", "0"]);
+}
+
+#[gpui_kit::test]
+async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
+    let answer = |text: &str, recommended| Answer {
+        text: text.into(),
+        recommended,
+    };
+    let decision = Decision {
+        question: "Merge into main now?".into(),
+        answers: vec![answer("Merge", true), answer("Not yet", false)],
+    };
+    let (window, reports) = show(cx, move |report, _, _| {
+        DecisionCard::new("decision", decision.clone(), move |nth, _, _| {
+            report(nth.to_string())
+        })
+        .asker(face(), Eyes::NeedsYou, "Celia")
+    });
+    act(window, cx, |window, cx| {
+        let card = window.find_by_label("Merge into main now?");
+        assert_eq!(card.role(), Some(Role::Group));
+        assert_eq!(window.find_by_label("Merge").role(), Some(Role::Button));
+
+        window.within("decision").click(1usize, cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(*reports.borrow(), ["1", "0", "1"]);
+}
+
+#[gpui_kit::test]
+async fn a_text_field_has_a_name_and_takes_text(cx: &mut TestAppContext) {
+    cx.update(mia_ui::init);
+    let state = Rc::new(RefCell::new(None));
+    let (window, _) = show(cx, {
+        let state = state.clone();
+        move |_, window, cx| {
+            let state = state
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|cx| InputState::new(window, cx)))
+                .clone();
+            text_field(&state, "Name of the bot", cx).id("name")
+        }
+    });
+    act(window, cx, |window, cx| {
+        assert_eq!(window.find("name").label(), Some("Name of the bot"));
+        window.press("tab", cx);
+        assert_eq!(window.find("name").focused(), Some(true));
+        window.input("阿青", cx);
+        assert_eq!(window.find("name").value(), Some("阿青"));
+    });
+}
