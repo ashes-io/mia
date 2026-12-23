@@ -80,20 +80,7 @@ impl<'a> User<'a> {
     /// The control that goes by this name.
     pub fn find(&mut self, name: &str) -> ElementSnapshot {
         self.see(|window| {
-            let is_text = |it: &ElementSnapshot| {
-                matches!(it.role(), Some(Role::Label | Role::Heading | Role::Group))
-            };
-            // The name of a group of controls may be that of one of them.
-            let (texts, controls): (Vec<_>, Vec<_>) = window
-                .find_all_by_label(name)
-                .into_iter()
-                .partition(is_text);
-            let group = texts.iter().find(|it| it.role() == Some(Role::Group));
-            match (&controls[..], group) {
-                ([control], _) => control.clone(),
-                ([], Some(group)) => group.clone(),
-                _ => window.find_by_label(name),
-            }
+            control(window.find_all_by_label(name)).unwrap_or_else(|| window.find_by_label(name))
         })
     }
 
@@ -145,7 +132,9 @@ impl<'a> User<'a> {
     /// Presses the control of this name in one part of the window.
     pub fn click_in(&mut self, part: &'static str, name: &str) {
         let place = self.see(|window| {
-            let target = window.within(part).find_by_label(name);
+            let part = window.within(part);
+            let target = control(part.find_all_by_label(name));
+            let target = target.unwrap_or_else(|| part.find_by_label(name));
             assert!(target.visible(), "{name} is out of sight");
             target.bounds().center()
         });
@@ -237,5 +226,18 @@ impl<'a> User<'a> {
         let sent = self.backstage.sent.borrow();
         let own = |command: &&Command| !matches!(command, Command::Set { .. });
         sent.iter().filter(own).cloned().collect()
+    }
+}
+
+/// The one control among the elements of a name. That of a group may be the name of one of its
+/// controls, too.
+fn control(named: Vec<ElementSnapshot>) -> Option<ElementSnapshot> {
+    let is_text =
+        |it: &ElementSnapshot| matches!(it.role(), Some(Role::Label | Role::Heading | Role::Group));
+    let (texts, controls): (Vec<_>, Vec<_>) = named.into_iter().partition(is_text);
+    let group = texts.into_iter().find(|it| it.role() == Some(Role::Group));
+    match <[_; 1]>::try_from(controls) {
+        Ok([control]) => Some(control),
+        Err(controls) => group.filter(|_| controls.is_empty()),
     }
 }
