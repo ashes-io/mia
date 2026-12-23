@@ -235,11 +235,13 @@ impl TryFrom<UserQuestionArguments> for UserQuestion {
         let answers = answers.into_iter().map(|text| Answer {
             recommended: recommended.as_ref() == Some(&text),
             text,
+            detail: None,
         });
         Ok(Self {
             decision: Decision {
                 question,
                 answers: answers.collect(),
+                several: false,
             },
             item,
         })

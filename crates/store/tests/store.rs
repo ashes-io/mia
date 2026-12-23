@@ -141,8 +141,10 @@ fn everything_saved_is_there_after_a_restart() {
         question: "Merge now?".into(),
         answers: vec![Answer {
             text: "Merge".into(),
+            detail: Some("Into main".into()),
             recommended: true,
         }],
+        several: false,
     };
     asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
     let mut chain = Chain::new(id(1));

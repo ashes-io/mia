@@ -48,7 +48,9 @@ const CONTROLS: [(&str, Build); 9] = [
             answers: vec![Answer {
                 text: "Merge".into(),
                 recommended: true,
+                ..Answer::default()
             }],
+            ..Decision::default()
         };
         DecisionCard::new("it", decision, |_, _, _| {}).into_any_element()
     }),

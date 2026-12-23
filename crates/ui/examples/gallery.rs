@@ -122,6 +122,7 @@ impl Gallery {
         let answer = |text: &str, recommended| Answer {
             text: text.into(),
             recommended,
+            ..Answer::default()
         };
         let merge = Decision {
             question: l
@@ -135,6 +136,7 @@ impl Gallery {
                 answer(l.pick("Show diff", "先看改动"), false),
                 answer(l.pick("Not yet", "再等等"), false),
             ],
+            ..Decision::default()
         };
         let publish = Decision {
             question: l
@@ -144,6 +146,7 @@ impl Gallery {
                 answer(l.pick("Allow", "允许"), true),
                 answer(l.pick("Deny", "拒绝"), false),
             ],
+            ..Decision::default()
         };
         let select = Self::set(cx, |gallery| &mut gallery.row);
         let faces = faces(4);

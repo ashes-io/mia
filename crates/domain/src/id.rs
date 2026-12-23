@@ -33,6 +33,8 @@ ids! {
     BotId,
     /// Everything that follows from one word of the user or one automation run.
     ChainId,
+    /// Something given to an agent to work on.
+    InputId,
     ItemId,
     ProjectId,
     SessionId,

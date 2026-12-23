@@ -8,25 +8,35 @@ mod chain;
 mod command;
 mod face;
 mod id;
+mod inquiry;
 mod item;
+mod live;
 mod mailbox;
 mod message;
 mod model;
 mod schedule;
 mod session;
+mod transcript;
 mod workbench;
 
 pub use bot::{
     AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
+    TrustedFolder,
 };
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
 pub use command::Command;
 pub use face::{Eyes, Face, Hue, Shape};
-pub use id::{AutomationId, BotId, ChainId, ItemId, ProjectId, SessionId};
+pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, SessionId};
+pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};
+pub use live::{Context, Live, Retry, Running, Update};
 pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, Party};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use schedule::{Cron, CronError, Due, Schedule};
 pub use session::{Dialog, Outcome, Role, Session, SessionState, Signal};
+pub use transcript::{
+    ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Passage, ToolCall, ToolEnd,
+    ToolKind, Usage,
+};
 pub use workbench::{Need, Overview, Work, Workbench};

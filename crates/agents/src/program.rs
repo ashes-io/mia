@@ -1,0 +1,244 @@
+//! Programs that mia talks to in lines over their standard input and output.
+
+use std::{
+    io::{self, BufRead as _, BufReader, Read, Write as _},
+    os::unix::process::CommandExt as _,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use mia_domain::Crash;
+use rustix::process::{
+    Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
+};
+use serde::Serialize;
+
+/// How long a program may take to end once it is asked to.
+const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+/// How much of what a program writes to its standard error is kept.
+const LAST_WORDS: usize = 4 << 10;
+
+/// The way to talk to a running program. Dropping it ends the program and all it has started.
+pub struct Program {
+    shared: Arc<Shared>,
+    /// Goes through a thread, so that nobody waits for a program that does not read.
+    input: mpsc::Sender<Vec<u8>>,
+}
+
+struct Shared {
+    /// Taken out when the program is buried. Until then its process id is its own.
+    child: Mutex<Option<Child>>,
+    buried: Condvar,
+    /// mia asked it to end.
+    dismissed: AtomicBool,
+}
+
+/// What a program says.
+pub struct Output(Receiver<Said>);
+
+pub enum Said {
+    Line(String),
+    /// The program is gone, and nothing follows. `None` if that was mia's wish.
+    End(Option<Crash>),
+}
+
+impl Program {
+    pub fn start(mut command: Command) -> io::Result<(Self, Output)> {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()?;
+        let pid = Pid::from_child(&child);
+        let mut stdin = child.stdin.take().expect("it is piped");
+        let output = child.stdout.take().expect("it is piped");
+        let errors = child.stderr.take().expect("it is piped");
+        let shared = Arc::new(Shared {
+            child: Mutex::new(Some(child)),
+            buried: Condvar::new(),
+            dismissed: AtomicBool::new(false),
+        });
+
+        let (input, messages) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            // A program that is gone does not hear it.
+            messages.iter().try_for_each(|line| stdin.write_all(&line))
+        });
+        let warden = thread::spawn(move || {
+            // The program stays a zombie after this, so its group cannot be anyone else's.
+            let _ = waitid(
+                WaitId::Pid(pid),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            );
+            let _ = kill_process_group(pid, Signal::KILL);
+        });
+        let words = thread::spawn(move || last_words(errors));
+        let (sender, lines) = mpsc::sync_channel(256);
+        thread::spawn({
+            let shared = shared.clone();
+            move || {
+                for line in BufReader::new(output).split(b'\n').map_while(Result::ok) {
+                    let line = String::from_utf8_lossy(&line).into_owned();
+                    if sender.send(Said::Line(line)).is_err() {
+                        break;
+                    }
+                }
+                let _ = warden.join();
+                let status = shared.bury();
+                let words = words.join().unwrap_or_default();
+                let crash = (!shared.dismissed.load(Ordering::Acquire)).then(|| Crash {
+                    code: status.and_then(|status| status.code()),
+                    words,
+                });
+                let _ = sender.send(Said::End(crash));
+            }
+        });
+        Ok((Self { shared, input }, Output(lines)))
+    }
+
+    /// Writes one line of JSON.
+    pub fn send(&self, message: &impl Serialize) {
+        let mut line = serde_json::to_vec(message).expect("only plain data is sent");
+        line.push(b'\n');
+        let _ = self.input.send(line);
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.shared.dismissed.store(true, Ordering::Release);
+        signal(&lock(&self.shared.child), Signal::TERM);
+        let shared = self.shared.clone();
+        thread::spawn(move || {
+            let child = lock(&shared.child);
+            let waited = shared
+                .buried
+                .wait_timeout_while(child, GRACE, |child| child.is_some());
+            let (child, _) = waited.unwrap_or_else(PoisonError::into_inner);
+            signal(&child, Signal::KILL);
+        });
+    }
+}
+
+fn signal(child: &Option<Child>, signal: Signal) {
+    if let Some(child) = child {
+        let _ = kill_process(Pid::from_child(child), signal);
+    }
+}
+
+impl Shared {
+    /// Takes note of how the program ended, after which its process id can be used again.
+    fn bury(&self) -> Option<ExitStatus> {
+        let status = lock(&self.child).take()?.wait().ok();
+        self.buried.notify_all();
+        status
+    }
+}
+
+impl Output {
+    pub fn next(&self) -> Said {
+        self.0.recv().unwrap_or(Said::End(None))
+    }
+
+    /// `None` if nothing was said until then.
+    pub fn next_until(&self, end: Instant) -> Option<Said> {
+        let limit = end.saturating_duration_since(Instant::now());
+        match self.0.recv_timeout(limit) {
+            Err(RecvTimeoutError::Timeout) => None,
+            said => Some(said.unwrap_or(Said::End(None))),
+        }
+    }
+}
+
+fn last_words(mut errors: impl Read) -> String {
+    let mut last = Vec::new();
+    let mut chunk = [0; LAST_WORDS];
+    while let Ok(length @ 1..) = errors.read(&mut chunk) {
+        last.extend_from_slice(&chunk[..length]);
+        last.drain(..last.len().saturating_sub(LAST_WORDS));
+    }
+    String::from_utf8_lossy(&last).trim().to_owned()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(script: &str) -> (Program, Output) {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        Program::start(command).unwrap()
+    }
+
+    fn line(output: &Output) -> String {
+        match output.next() {
+            Said::Line(line) => line,
+            Said::End(crash) => panic!("it ended: {crash:?}"),
+        }
+    }
+
+    fn end(output: &Output) -> Option<Crash> {
+        match output.next() {
+            Said::Line(line) => panic!("it said {line:?}"),
+            Said::End(crash) => crash,
+        }
+    }
+
+    #[test]
+    fn a_program_is_told_things_and_answers() {
+        let (program, output) = run("cat");
+        program.send(&["one", "two\nlines"]);
+        assert_eq!(line(&output), r#"["one","two\nlines"]"#);
+        drop(program);
+        assert_eq!(end(&output), None);
+    }
+
+    #[test]
+    fn a_program_that_ends_by_itself_has_crashed() {
+        let (_program, output) = run("echo bye; echo 'no more disk' >&2; exit 3");
+        assert_eq!(line(&output), "bye");
+        let crash = Crash {
+            code: Some(3),
+            words: "no more disk".into(),
+        };
+        assert_eq!(end(&output), Some(crash));
+        let (_program, output) = run("kill -9 $$");
+        assert_eq!(end(&output), Some(Crash::default()));
+    }
+
+    #[test]
+    fn nobody_waits_for_a_program_that_does_not_read() {
+        let (program, output) = run("echo up; exec sleep 60");
+        assert_eq!(line(&output), "up");
+        // More than fits into a pipe.
+        program.send(&"x".repeat(1 << 20));
+        program.send(&"y");
+        drop(program);
+        assert_eq!(end(&output), None);
+    }
+
+    #[test]
+    fn a_program_that_will_not_end_is_killed_with_all_it_has_started() {
+        let (program, output) = run("trap '' TERM; sleep 60 & echo $!; while :; do sleep 60; done");
+        let child = line(&output).parse().unwrap();
+        drop(program);
+        assert_eq!(end(&output), None);
+        let child = Pid::from_raw(child).unwrap();
+        // It is gone as soon as whoever adopted it has taken note.
+        while rustix::process::test_kill_process(child).is_ok() {
+            thread::yield_now();
+        }
+    }
+}

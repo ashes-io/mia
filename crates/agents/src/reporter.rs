@@ -1,0 +1,418 @@
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex, MutexGuard, PoisonError},
+};
+
+use mia_domain::{
+    AgentId, Entry, InquiryId, Live, Outcome, Passage, Response, Signal, ToolCall, ToolEnd, Update,
+    Usage,
+};
+
+use crate::{OpenError, Updates};
+
+/// Passes on what an adapter has to say, and puts it into the form that all agents share. An
+/// adapter tells what its agent said, as far as the agent said it; whatever follows from that is
+/// added here:
+///
+/// - The passage being written is finished before anything else goes into the transcript, and
+///   when the turn ends. Blank ones are left out.
+/// - An inquiry raises its signal. When it is closed, the next open one does, or else the agent
+///   is working again.
+/// - What is still open when a turn ends is closed: tools are canceled, inquiries withdrawn.
+/// - A turn that ends has an [`Entry::Ended`], also if the program was killed.
+/// - Nothing is said twice in a row, and nothing after [`Signal::Exited`].
+/// - A conversation is open only once at any time.
+pub struct Reporter(Mutex<State>);
+
+struct State {
+    agent: AgentId,
+    conversation: Option<Conversation>,
+    updates: Updates,
+    live: Live,
+    /// The last one passed on.
+    signal: Option<Signal>,
+    /// The transcript does not say yet how the agent's present work ended.
+    busy: bool,
+}
+
+impl Reporter {
+    /// `resume` is the conversation the agent is about to go on with.
+    pub fn new(agent: &AgentId, resume: Option<&str>, updates: Updates) -> Result<Self, OpenError> {
+        let conversation = resume
+            .map(|id| Conversation::claim(agent, id))
+            .transpose()?;
+        Ok(Self(Mutex::new(State {
+            agent: agent.clone(),
+            conversation,
+            updates,
+            live: Live::default(),
+            signal: None,
+            busy: false,
+        })))
+    }
+
+    pub fn tell(&self, update: Update) {
+        self.state().tell(update);
+    }
+
+    /// Closes an inquiry that the user has answered. False if it was not open.
+    pub fn answer(&self, id: &InquiryId, response: Response) -> bool {
+        let mut state = self.state();
+        let mut inquiries = state.live.inquiries.iter();
+        let Some(inquiry) = inquiries.find(|inquiry| inquiry.id == *id).cloned() else {
+            return false;
+        };
+        state.pass_on(Update::Entry(Entry::Answered { inquiry, response }));
+        state.go_on();
+        true
+    }
+
+    /// What is known about a tool call that is not over yet.
+    pub fn running(&self, id: &str) -> Option<ToolCall> {
+        let state = self.state();
+        let mut running = state.live.running.iter();
+        running
+            .find(|running| running.call.id == id)
+            .map(|running| running.call.clone())
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl State {
+    fn tell(&mut self, update: Update) {
+        if self.signal == Some(Signal::Exited) {
+            return;
+        }
+        match update {
+            Update::Signal(signal) => self.signal(signal),
+            Update::NativeId(id) => {
+                let known = self.conversation.as_ref();
+                if known.is_none_or(|known| known.id() != id) {
+                    // Nobody else can have a conversation that has only just begun.
+                    self.conversation = Conversation::claim(&self.agent, &id).ok();
+                    self.pass_on(Update::NativeId(id));
+                }
+            }
+            Update::Writing(more) => {
+                let written = self.live.writing.as_ref();
+                if written.is_some_and(|written| !is_same_kind(written, &more)) {
+                    self.finish_passage();
+                }
+                self.busy = true;
+                self.pass_on(Update::Writing(more));
+            }
+            Update::Running(running) => {
+                let mut known = self.live.running.iter();
+                if !known.any(|known| known.call.id == running.call.id) {
+                    self.finish_passage();
+                }
+                self.busy = true;
+                self.pass_on(Update::Running(running));
+            }
+            Update::Asking(inquiry) => {
+                self.finish_passage();
+                self.pass_on(Update::Asking(inquiry));
+                self.go_on();
+            }
+            Update::Withdrawn(id) => {
+                if self.live.inquiries.iter().any(|inquiry| inquiry.id == id) {
+                    self.pass_on(Update::Withdrawn(id));
+                    self.go_on();
+                }
+            }
+            Update::Taken(id) => {
+                self.finish_passage();
+                self.busy = true;
+                self.pass_on(Update::Taken(id));
+            }
+            Update::Entry(Entry::Passage(passage)) => {
+                if !is_blank(&passage) {
+                    self.pass_on(Update::Entry(Entry::Passage(passage)));
+                }
+            }
+            Update::Entry(Entry::Ended { outcome, usage }) => self.end(outcome, usage),
+            Update::Entry(entry) => {
+                self.finish_passage();
+                self.pass_on(Update::Entry(entry));
+            }
+            Update::Retrying(retry) => self.pass_on(Update::Retrying(retry)),
+            Update::Context(context) => {
+                if self.live.context.as_ref() != Some(&context) {
+                    self.pass_on(Update::Context(context));
+                }
+            }
+        }
+    }
+
+    fn signal(&mut self, signal: Signal) {
+        match &signal {
+            Signal::Working if !self.live.inquiries.is_empty() => return,
+            Signal::Working => self.busy = true,
+            Signal::Ended(outcome) if self.busy => self.end(outcome.clone(), None),
+            Signal::Exited => {
+                if self.busy {
+                    self.end(Outcome::Interrupted, None);
+                }
+                // Whoever hears that the agent has exited may open the conversation again.
+                self.conversation = None;
+            }
+            _ => {}
+        }
+        if self.signal.as_ref() != Some(&signal) {
+            self.signal = Some(signal.clone());
+            self.pass_on(Update::Signal(signal));
+        }
+    }
+
+    /// Says what the agent does after an inquiry was opened or closed.
+    fn go_on(&mut self) {
+        let open = self.live.inquiries.first();
+        self.signal(open.map_or(Signal::Working, |inquiry| {
+            Signal::Asking(inquiry.subject.dialog())
+        }));
+    }
+
+    fn finish_passage(&mut self) {
+        if let Some(passage) = self.live.writing.clone()
+            && !is_blank(&passage)
+        {
+            self.pass_on(Update::Entry(Entry::Passage(passage)));
+        }
+    }
+
+    fn end(&mut self, outcome: Outcome, usage: Option<Usage>) {
+        self.finish_passage();
+        for running in self.live.running.clone() {
+            self.pass_on(Update::Entry(Entry::Tool {
+                call: running.call,
+                end: ToolEnd::Canceled,
+                output: running.output,
+            }));
+        }
+        for inquiry in self.live.inquiries.clone() {
+            self.pass_on(Update::Withdrawn(inquiry.id));
+        }
+        self.busy = false;
+        self.pass_on(Update::Entry(Entry::Ended { outcome, usage }));
+    }
+
+    fn pass_on(&mut self, update: Update) {
+        self.live.apply(&update);
+        (self.updates)(update);
+    }
+}
+
+fn is_same_kind(one: &Passage, other: &Passage) -> bool {
+    std::mem::discriminant(one) == std::mem::discriminant(other)
+}
+
+fn is_blank(passage: &Passage) -> bool {
+    let (Passage::Text(text) | Passage::Reasoning(text)) = passage;
+    text.trim().is_empty()
+}
+
+/// The right to have a conversation open. Two programs in the same one would each write a history
+/// that lacks what the other did.
+struct Conversation((AgentId, String));
+
+static OPEN: LazyLock<Mutex<HashSet<(AgentId, String)>>> = LazyLock::new(Mutex::default);
+
+fn open_conversations() -> MutexGuard<'static, HashSet<(AgentId, String)>> {
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Conversation {
+    fn claim(agent: &AgentId, id: &str) -> Result<Self, OpenError> {
+        let name = (agent.clone(), id.to_owned());
+        if open_conversations().insert(name.clone()) {
+            Ok(Self(name))
+        } else {
+            Err(OpenError::StillOpen)
+        }
+    }
+
+    fn id(&self) -> &str {
+        &self.0.1
+    }
+}
+
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        open_conversations().remove(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use mia_domain::{Dialog, InputId, Inquiry, Running, Subject, ToolKind};
+    use uuid::Uuid;
+
+    use super::*;
+
+    struct Heard(Arc<Mutex<Vec<Update>>>);
+
+    impl Heard {
+        /// What was passed on since the last time.
+        fn take(&self) -> Vec<Update> {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    fn reporter(agent: &str, resume: Option<&str>) -> Result<(Reporter, Heard), OpenError> {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let hear = {
+            let heard = heard.clone();
+            move |update| heard.lock().unwrap().push(update)
+        };
+        let reporter = Reporter::new(&AgentId(agent.into()), resume, Box::new(hear))?;
+        Ok((reporter, Heard(heard)))
+    }
+
+    fn new() -> (Reporter, Heard) {
+        reporter("new", None).unwrap()
+    }
+
+    fn text(text: &str) -> Passage {
+        Passage::Text(text.into())
+    }
+
+    fn entry(passage: Passage) -> Update {
+        Update::Entry(Entry::Passage(passage))
+    }
+
+    fn running(id: &str) -> Running {
+        let call = ToolCall {
+            id: id.into(),
+            kind: ToolKind::Run,
+            title: "cargo test".into(),
+            input: String::new(),
+            changes: Vec::new(),
+        };
+        Running {
+            call,
+            output: "so far".into(),
+        }
+    }
+
+    fn inquiry(id: &str) -> Inquiry {
+        Inquiry {
+            id: InquiryId(id.into()),
+            subject: Subject::Decisions(Vec::new()),
+        }
+    }
+
+    fn ended(outcome: Outcome) -> Update {
+        Update::Entry(Entry::Ended {
+            outcome,
+            usage: None,
+        })
+    }
+
+    #[test]
+    fn a_passage_is_finished_by_whatever_comes_next() {
+        let taken: InputId = Uuid::from_u128(1).into();
+        for next in [
+            Update::Writing(text("Done.")),
+            Update::Running(running("a")),
+            Update::Taken(taken),
+            ended(Outcome::Completed),
+        ] {
+            let (reporter, heard) = new();
+            let thought = Passage::Reasoning("Hm.".into());
+            reporter.tell(Update::Writing(thought.clone()));
+            reporter.tell(next.clone());
+            let expected = [Update::Writing(thought.clone()), entry(thought), next];
+            assert_eq!(heard.take(), expected);
+        }
+    }
+
+    #[test]
+    fn blank_and_void_passages_stay_out_of_the_transcript() {
+        let (reporter, heard) = new();
+        reporter.tell(entry(text(" \n")));
+        reporter.tell(Update::Writing(text("\n")));
+        reporter.tell(ended(Outcome::Completed));
+        let expected = [Update::Writing(text("\n")), ended(Outcome::Completed)];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn the_signal_follows_the_inquiries_that_are_open() {
+        let (reporter, heard) = new();
+        reporter.tell(Update::Asking(inquiry("a")));
+        reporter.tell(Update::Asking(inquiry("b")));
+        // The agent goes on with something else meanwhile.
+        reporter.tell(Update::Signal(Signal::Working));
+        let asking = Update::Signal(Signal::Asking(Dialog::Question));
+        let expected = [
+            Update::Asking(inquiry("a")),
+            asking,
+            Update::Asking(inquiry("b")),
+        ];
+        assert_eq!(heard.take(), expected);
+
+        let response = Response::Answers(Vec::new());
+        assert!(reporter.answer(&InquiryId("a".into()), response.clone()));
+        assert!(!reporter.answer(&InquiryId("a".into()), response));
+        assert_eq!(heard.take().len(), 1);
+        reporter.tell(Update::Withdrawn(InquiryId("b".into())));
+        let expected = [
+            Update::Withdrawn(InquiryId("b".into())),
+            Update::Signal(Signal::Working),
+        ];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn a_program_that_is_gone_leaves_nothing_open() {
+        let (reporter, heard) = new();
+        reporter.tell(Update::Running(running("a")));
+        reporter.tell(Update::Asking(inquiry("b")));
+        heard.take();
+        reporter.tell(Update::Signal(Signal::Exited));
+        reporter.tell(Update::Writing(text("Late.")));
+        let expected = [
+            Update::Entry(Entry::Tool {
+                call: running("a").call,
+                end: ToolEnd::Canceled,
+                output: "so far".into(),
+            }),
+            Update::Withdrawn(InquiryId("b".into())),
+            ended(Outcome::Interrupted),
+            Update::Signal(Signal::Exited),
+        ];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn a_turn_ends_in_the_transcript_before_it_ends_as_a_signal() {
+        let (reporter, heard) = new();
+        let working = Update::Signal(Signal::Working);
+        let idle = Update::Signal(Signal::Ended(Outcome::Completed));
+        reporter.tell(working.clone());
+        reporter.tell(working.clone());
+        reporter.tell(idle.clone());
+        reporter.tell(idle.clone());
+        assert_eq!(heard.take(), [working, ended(Outcome::Completed), idle]);
+    }
+
+    #[test]
+    fn a_conversation_is_free_again_once_the_agent_has_exited() {
+        let name = Some("one conversation");
+        let (first, heard) = reporter("free", None).unwrap();
+        first.tell(Update::NativeId("one conversation".into()));
+        first.tell(Update::NativeId("one conversation".into()));
+        assert_eq!(heard.take().len(), 1);
+        let second = reporter("free", name).err();
+        assert!(matches!(second, Some(OpenError::StillOpen)));
+        assert!(reporter("another agent", name).is_ok());
+
+        first.tell(Update::Signal(Signal::Exited));
+        assert!(reporter("free", name).is_ok());
+    }
+}
