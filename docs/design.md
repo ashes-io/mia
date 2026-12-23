@@ -1,0 +1,81 @@
+# Design
+
+What mia looks like and why. Screens are built from these rules; a screen that needs something else changes the rule here first. The prototype behind it, with screenshots, is on the branch `prototype/look`.
+
+## Ideas
+
+1. **Attention first.** The first thing on screen is what needs the user, and it can be answered on the spot, without opening anything.
+2. **One colour means one thing.** Cinnabar, the red of a seal, marks what needs the user and nothing else: never decoration, never a brand accent, never an ordinary button. If nothing on screen is cinnabar, nobody is waiting.
+3. **Bots have faces.** Each bot is a small animal head with its own shape and hue. Its eyes tell its state, so a glance at the rail is enough.
+4. **Quiet everything else.** Celadon-tinted neutrals, hairlines instead of boxes, shadows only on what floats. The agents' own interfaces sit in the middle and must look at home.
+
+## Layout
+
+```text
+┌ title bar: mia · search or tell a bot what to do · theme, notifications, settings ┐
+│ rail │ column            │ stage                              │ side panel         │
+│ 66   │ 310               │ rest, at least 480                 │ 400, closable      │
+│      │                   │                                    │                    │
+│ inbox│ what needs you    │ tabs of open sessions, Chat|Terminal│ Changes · Browser │
+│ faces│ in progress       │ the session                        │ Items · Profile    │
+│ +    │ waiting           │                                    │                    │
+│ ⋯    │                   │ branch · model · waiting mail      │                    │
+└──────┴───────────────────┴────────────────────────────────────┴────────────────────┘
+```
+
+- **Rail**: the inbox of all bots, then one face per bot, then Messages, Automations and Projects.
+- **Column**: shows whatever the rail selects. For the inbox: everything that needs the user, in progress, waiting. For a bot: the same for that bot, its Home session, and its closed items.
+- **Stage**: one session, or a grid of up to four to watch at once.
+- **Side panel**: about the session on the stage. It opens when something in it matters and stays closed otherwise.
+- Below 1100 pixels the side panel covers the stage instead of squeezing it; below 860 the column folds into the rail. Widths can be dragged and are remembered.
+
+## Colour
+
+| Name | Light | Dark | Use |
+| --- | --- | --- | --- |
+| canvas | `#E9EEEB` | `#0E1311` | behind everything, selected rows on a panel |
+| panel | `#FAFBFA` | `#141A17` | column, stage, side panel |
+| raised | `#FFFFFF` | `#1B2320` | inputs, buttons, menus, dialogs |
+| line | `#D9E0DB` | `#26302B` | hairlines |
+| ink | `#17201B` | `#E3E9E5` | text; the main button of a view is ink on panel, inverted |
+| soft | `#55625A` | `#9BA8A0` | secondary text, icons |
+| faint | `#5F6C64` | `#7F8D85` | labels, times, hints |
+| jade | `#1F7A5C` | `#62C19C` | working, passed, focus ring, links |
+| jade tint | `#DCECE4` | `#1A2F27` | selection, highlights |
+| **seal** | `#C4371F` | `#F1694C` | **needs you, only** |
+| seal tint | `#FAEAE5` | `#33201B` | background of a decision |
+| added, removed | `#23794F`, `#9C4A5C` | `#74C79C`, `#D68A9B` | diffs, on `#E3F2E9`, `#F6E8EB` and `#18291F`, `#2E1E23` |
+
+Text keeps a contrast of at least 4.5 to 1 on every surface it appears on. State is never shown by colour alone: eyes, an icon or a word goes with it.
+
+A failure that needs the user is shown in seal like any other decision. A failure that will resolve itself, such as a usage limit with a known end, is *waiting*. Destructive actions are ordinary buttons that ask once, naming what will be lost.
+
+## Faces
+
+- Shapes: pointed, round, tall and folded ears. Hues: `#8FC1AC`, `#E0B04E`, `#92A6DC`, `#C79BC4`, `#A3BC7C`, `#7DB9CC`, `#C9A98B`, `#A8B0AB`. A new bot gets a combination nobody has yet. None of the hues comes near seal.
+- Eyes, always in `#17201B`: open pills when working, closed arcs when idle, large and round when it needs the user, crosses when it failed, flat lines when paused. Unknown state shows no pupils: two small rings.
+- A working bot blinks now and then; one that needs the user looks up once when the need arises. Nothing else moves, and nothing moves when reduced motion is set.
+- mia's own mark is the pointed head in seal: the one exception to the colour rule, because it is mia's signature.
+
+## Type
+
+- **Instrument Sans** for the interface and **JetBrains Mono** for code and terminals, both bundled. Chinese falls back to the system's Noto Sans CJK SC or its equivalent, also inside monospaced text.
+- Sizes: 20 for the one heading of a view, 15 for reading, 14 for names and controls, 13 for lists and code, 12 for labels and times. Nothing smaller. Weights 400, 500 and 600.
+- Reading text has a line height of 1.65 and stays within 740 pixels.
+
+## Shape and motion
+
+- Spacing in steps of 2, usually 8, 10 and 14. Radius 6 for controls, 8 for rows, 10 for cards, 12 for the main surface.
+- Controls are 28 high, rows 34, two-line rows 52.
+- Changes take 120 to 180 milliseconds and ease out. New needs slide in; nothing bounces.
+
+## Words
+
+- Plain and short, in Simplified Chinese and English of equal quality; neither is a translation of the other's grammar.
+- Headings say what is the case: "1 件事等你决定", "Two things need you", "没有等你处理的事".
+- Buttons say what happens: "合并到 main", not "确定". Errors say what went wrong and what to do now.
+- Times are relative and short: "6 分", "6 min".
+
+## Keyboard
+
+Everything can be reached without a mouse, and focus is always visible as a jade ring. `Ctrl K` opens search and commands. Inside a terminal, every key belongs to the program except the few that mia names in its settings.
