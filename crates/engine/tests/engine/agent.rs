@@ -9,6 +9,7 @@ use std::{
         Arc, Mutex, MutexGuard,
         mpsc::{self, Receiver, Sender},
     },
+    thread,
     time::Duration,
 };
 
@@ -28,7 +29,10 @@ use serde_json::{Value, json};
 pub const PATIENCE: Duration = Duration::from_secs(60);
 
 pub const SCRIPTED: &str = "scripted";
+/// Has only a Chat mode.
 pub const OTHER: &str = "other";
+/// Takes new settings on its terminal, too.
+pub const SUPPLE: &str = "supple";
 
 /// What the engine sees: an agent that can do everything and is installed.
 pub struct ScriptedAgent {
@@ -51,6 +55,8 @@ struct Next {
     failure: Option<OpenError>,
     /// Runs on the terminal in place of an agent, and ends without ever having been ready.
     script: Option<&'static str>,
+    /// How long it takes after it was ready until there is a way to talk to it.
+    delay: Duration,
 }
 
 /// One running program of a scripted agent. It follows the rules that every adapter does, but
@@ -80,7 +86,6 @@ struct Line {
     terminal: Option<Arc<Terminal>>,
 }
 
-/// Two agents, the second of which has only a Chat mode.
 pub fn agents() -> (Vec<Box<dyn Agent>>, Stage) {
     let (stage, actors) = mpsc::channel();
     let next = Arc::<Mutex<Next>>::default();
@@ -93,7 +98,7 @@ pub fn agents() -> (Vec<Box<dyn Agent>>, Stage) {
             door: door.clone(),
         })
     };
-    let agents = vec![agent(SCRIPTED), agent(OTHER)];
+    let agents = vec![agent(SCRIPTED), agent(OTHER), agent(SUPPLE)];
     let stage = Stage { actors, next, door };
     (agents, stage)
 }
@@ -107,6 +112,7 @@ impl Agent for ScriptedAgent {
                 PermissionMode::FullAccess,
             ],
             keeps_drafts: true,
+            takes_settings: true,
             reports_usage: true,
             tools_from_the_start: true,
         };
@@ -116,7 +122,10 @@ impl Agent for ScriptedAgent {
             // It is never run, but asked for its version.
             program: "git".into(),
             needs: Version(1, 0, 0),
-            terminal: (self.id == SCRIPTED).then(|| capabilities.clone()),
+            terminal: (self.id != OTHER).then(|| Capabilities {
+                takes_settings: self.id == SUPPLE,
+                ..capabilities.clone()
+            }),
             chat: Some(capabilities),
         }
     }
@@ -139,7 +148,11 @@ impl Agent for ScriptedAgent {
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
         drop(self.door.lock());
-        let Next { failure, script } = mem::take(&mut *self.next.lock().unwrap());
+        let Next {
+            failure,
+            script,
+            delay,
+        } = mem::take(&mut *self.next.lock().unwrap());
         if let Some(failure) = failure {
             return Err(failure);
         }
@@ -160,6 +173,7 @@ impl Agent for ScriptedAgent {
         } else {
             updates(Update::Signal(Signal::Ready));
         }
+        thread::sleep(delay);
         let (sender, asked) = mpsc::channel();
         let actor = Actor {
             agent: self.id,
@@ -239,6 +253,11 @@ impl Stage {
     /// Lets the next start of a program fail.
     pub fn fail_next(&self, error: OpenError) {
         self.next.lock().unwrap().failure = Some(error);
+    }
+
+    /// Lets some time go by before the next program that is ready can be talked to.
+    pub fn delay_next(&self, delay: Duration) {
+        self.next.lock().unwrap().delay = delay;
     }
 
     /// Lets the next program on a terminal run a script, and end before it is ready.

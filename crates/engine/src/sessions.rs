@@ -394,7 +394,9 @@ impl Core {
     fn sessions_at_work(&self) -> usize {
         let at_work = |(id, program): &(&SessionId, &Program)| {
             let session = self.ledger.workbench().session(**id);
-            program.is_sent_something() || session.is_some_and(|session| session.state.is_running())
+            program.is_starting()
+                || program.is_sent_something()
+                || session.is_some_and(|session| session.state.is_running())
         };
         self.programs.iter().filter(at_work).count()
     }

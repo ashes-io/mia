@@ -45,6 +45,7 @@ impl Agent for Pi {
                 PermissionMode::FullAccess,
             ],
             keeps_drafts: true,
+            takes_settings: true,
             reports_usage: true,
             tools_from_the_start: true,
         };

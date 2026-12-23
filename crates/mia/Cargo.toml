@@ -19,6 +19,7 @@ mia-store.workspace = true
 mia-ui.workspace = true
 
 [dev-dependencies]
+mia-models.workspace = true
 mia-terminal.workspace = true
 mock-api.workspace = true
 serde_json.workspace = true

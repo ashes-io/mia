@@ -170,6 +170,32 @@ fn an_agent_on_a_terminal_starts_again_to_change_its_settings() {
 }
 
 #[test]
+fn an_agent_that_takes_new_settings_on_its_terminal_goes_on_with_them() {
+    let bench = Bench::new();
+    let mut new = bench.new_session(bench.project("work", true));
+    let session = new.id;
+    new.agent = agent_of(SUPPLE);
+    new.mode = Some(Mode::Terminal);
+    bench.does(SessionCommand::Start(new));
+    let agent = bench.stage.enter();
+    bench.sees_state(session, &SessionState::Idle(None));
+    let settings = Settings {
+        permission: PermissionMode::AcceptEdits,
+        ..Settings::default()
+    };
+    bench.does(SessionCommand::Change {
+        session,
+        selection: settings.selection.clone(),
+        permission: settings.permission,
+    });
+    assert_eq!(agent.is_asked(), Asked::Change(settings));
+    bench.say(session, "Test it");
+    assert_eq!(agent.does(), "Test it");
+    a_while();
+    assert!(agent.is_left_alone());
+}
+
+#[test]
 fn what_the_user_has_half_typed_on_a_terminal_is_not_lost_for_new_settings() {
     let bench = Bench::new();
     let mut new = bench.new_session(bench.project("work", true));

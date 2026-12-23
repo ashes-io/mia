@@ -66,6 +66,12 @@ pub enum Sent {
 }
 
 impl Program {
+    /// Whether there is no way to talk to the agent yet, although it may say already that it is
+    /// ready.
+    pub fn is_starting(&self) -> bool {
+        matches!(self.state, ProgramState::Starting(_))
+    }
+
     /// Whether the agent has been given something that it has not begun with.
     pub fn is_sent_something(&self) -> bool {
         !self.sent.is_empty()
@@ -212,14 +218,18 @@ impl Core {
             return;
         };
         let wanted = settings(session);
+        let profile = self.agent(&session.agent.agent).map(|(_, profile)| profile);
+        let capabilities = profile
+            .as_ref()
+            .and_then(|it| it.capabilities(session.mode));
+        let takes_settings = capabilities.is_some_and(|it| it.takes_settings);
         if let Some(program) = self.programs.get_mut(&id)
             && let ProgramState::Open(connection) = &program.state
             && program.settings != wanted
         {
             let connection = connection.clone();
             program.settings = wanted.clone();
-            // An agent with its own interface takes no settings from mia while it runs.
-            program.outdated |= program.terminal.is_some();
+            program.outdated |= !takes_settings;
             self.after_saving(move || connection.change(wanted));
         }
     }

@@ -1,6 +1,6 @@
 //! What every agent has to do in the same way while the user works in its own interface.
 
-use mia_agents::{Author, OpenError};
+use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
     Dialog, Entry, Mode, Outcome, PermissionMode, Response, Signal, Subject as About, Update,
@@ -31,6 +31,7 @@ macro_rules! every_scenario_on_a_terminal {
             a_conversation_changes_its_mode_and_goes_on
             a_conversation_that_does_not_exist_does_not_open
             the_settings_count_from_the_start
+            new_settings_count_without_a_new_start
             a_server_that_fails_ends_only_the_turn
             the_user_leaves
             a_killed_program_has_exited
@@ -366,6 +367,39 @@ pub fn the_settings_count_from_the_start(subject: &Subject) {
     let requests = bench.mock.agent.requests();
     assert_eq!((subject.options)(&requests[0]), option);
     assert!(mentions(&requests[0], "You are the first."));
+}
+
+/// Only of agents that say so.
+pub fn new_settings_count_without_a_new_start(subject: &Subject) {
+    let bench = Bench::new(subject);
+    if !bench.agent.profile().terminal.unwrap().takes_settings {
+        return;
+    }
+    for answer in ["The first.", "The second.", "The third."] {
+        bench.mock.agent.push(Answer::new().text(answer));
+    }
+    let [first, second] = subject.selections.map(|selection| Settings {
+        selection: selection(),
+        ..Settings::default()
+    });
+    let mut setup = bench.setup();
+    setup.settings = first.clone();
+    let mut session = bench.open_in(Mode::Terminal, setup);
+    session.enter("One");
+    session.turn();
+    session.agent().change(second.clone());
+    session.send("Two", Author::User);
+    session.turn();
+    // The agent's own interface may take a moment to hear of it, but this comes later.
+    session.sees("The second.");
+    session.enter("Three");
+    session.turn();
+
+    let requests = bench.mock.agent.requests();
+    let asked: Vec<_> = requests.iter().map(subject.options).collect();
+    let chosen = [&first, &second, &second];
+    let chosen = chosen.map(|it| json!(it.selection.options.values().next().unwrap()));
+    assert_eq!(asked, chosen);
 }
 
 pub fn a_server_that_fails_ends_only_the_turn(subject: &Subject) {

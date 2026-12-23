@@ -43,6 +43,7 @@ impl Agent for Codex {
         let capabilities = Capabilities {
             permissions: PERMISSIONS.map(|(mode, ..)| mode).into(),
             keeps_drafts: true,
+            takes_settings: true,
             reports_usage: true,
             tools_from_the_start: true,
         };

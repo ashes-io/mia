@@ -44,6 +44,7 @@
 
 mod bots;
 mod core;
+mod drafts;
 mod engine;
 mod follower;
 mod instructions;

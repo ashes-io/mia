@@ -76,6 +76,27 @@ fn steering_reaches_the_agent_in_the_middle_of_its_turn() {
 }
 
 #[test]
+fn an_agent_that_takes_a_steering_word_only_after_its_turn_gets_nothing_else_meanwhile() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    bench.say(session, "Test it");
+    agent.begins();
+    bench.does(SessionCommand::Say {
+        session,
+        text: "Only the parser".into(),
+        steer: true,
+    });
+    bench.say(session, "Then commit it");
+    let steering = agent.is_sent();
+    agent.ends(Outcome::Completed);
+    a_while();
+    assert!(agent.is_left_alone());
+    agent.takes(&steering);
+    agent.ends(Outcome::Completed);
+    assert_eq!(agent.begins(), "Then commit it");
+}
+
+#[test]
 fn a_failed_turn_holds_the_queue_until_the_user_speaks_and_a_turn_succeeds() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

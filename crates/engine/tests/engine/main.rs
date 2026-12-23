@@ -4,6 +4,7 @@
 mod agent;
 mod bench;
 mod bots;
+mod drafts;
 mod items;
 mod modes;
 mod projects;

@@ -57,8 +57,8 @@ pub trait Connection: Send + Sync {
     /// Answers an inquiry. An answer to one that is no longer open changes nothing.
     fn answer(&self, inquiry: &InquiryId, response: Response);
 
-    /// Changes the settings, at the latest for the next turn. In a terminal the user does that in
-    /// the agent's own interface, and this may do nothing.
+    /// Changes the settings, at the latest for the next turn. Without
+    /// [`Capabilities::takes_settings`] this does nothing.
     fn change(&self, settings: Settings);
 
     /// Passes on what one of the agent's hooks told the bridge, whether it waits or not. The
@@ -95,6 +95,8 @@ pub struct Capabilities {
     pub permissions: Vec<PermissionMode>,
     /// Input reaches the agent without disturbing what the user has typed but not sent.
     pub keeps_drafts: bool,
+    /// New settings count without starting the agent again.
+    pub takes_settings: bool,
     /// The agent says how many tokens it used.
     pub reports_usage: bool,
     /// mia's tools are there from the first turn, and not only from the second.
