@@ -59,6 +59,7 @@ mod messages;
 mod programs;
 mod projects;
 mod sessions;
+mod stopwatch;
 mod tools;
 mod workers;
 

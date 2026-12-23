@@ -551,6 +551,116 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(&[SHOWN]),
         acts: &[],
     },
+    // What the user says, and how the agent works
+    Scene {
+        name: "say-steer",
+        state: |l| talking(l, SessionState::Working, sample::emoji(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[|window, cx| {
+            let words = cx.language().pick(
+                "Skin tones too, please: 👍🏽 is one person, not two.\nAnd flags.",
+                "肤色也要算上：👍🏽 是一个人，不是两个。\n还有国旗。",
+            );
+            window.input(words, cx);
+        }],
+    },
+    Scene {
+        name: "say-queue",
+        state: |l| {
+            changed(
+                talking(l, SessionState::Working, sample::emoji(l)),
+                |session| session.queue = queue(l),
+            )
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "say-held",
+        state: |l| {
+            let failed = Outcome::Failed {
+                reason: "API error: 500 Internal server error".into(),
+                retry_at: None,
+            };
+            let mut talk = sample::emoji(l);
+            talk.live = Live::default();
+            changed(
+                talking(l, SessionState::Idle(Some(failed.clone())), talk),
+                |session| {
+                    session.queue = queue(l);
+                    session.queue.turn_ended(&failed);
+                },
+            )
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "say-free",
+        state: |l| {
+            let mut talk = sample::emoji(l);
+            talk.live.context = Some(Context {
+                model: "claude-opus-5-6".into(),
+                used: 172_000,
+                window: Some(200_000),
+            });
+            changed(talking(l, SessionState::Working, talk), |session| {
+                session.permission = PermissionMode::FullAccess;
+            })
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "model",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[|window, cx| window.click("agent", cx)],
+    },
+    Scene {
+        name: "permission",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[|window, cx| window.click("permission", cx)],
+    },
+    // The agent's own interface
+    Scene {
+        name: "terminal",
+        state: |l| {
+            let talk = Talk {
+                terminal: Some(sample::interface(INTERFACE)),
+                ..Talk::default()
+            };
+            changed(talking(l, SessionState::Idle(None), talk), |session| {
+                session.mode = Mode::Terminal;
+            })
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "terminal-ended",
+        state: |l| {
+            let ended = SessionState::Stopped { interrupted: false };
+            changed(talking(l, ended, Talk::default()), |session| {
+                session.mode = Mode::Terminal;
+            })
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "terminal-crashed",
+        state: |l| {
+            let obstacle = Obstacle::Crashed(crash());
+            let state = SessionState::CannotStart(obstacle);
+            changed(talking(l, state, Talk::default()), |session| {
+                session.mode = Mode::Terminal;
+            })
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
     Scene {
         name: "talk-approval",
         state: usual,
@@ -594,13 +704,13 @@ pub const SCENES: &[Scene] = &[
             };
             let mut talk = sample::emoji(l);
             talk.live = Live::default();
-            talk.events.push(Event {
-                at: Timestamp::now(),
-                entry: Entry::Ended {
+            talk.events.push(Event::new(
+                Timestamp::now(),
+                Entry::Ended {
                     outcome: failed.clone(),
                     usage: None,
                 },
-            });
+            ));
             talking(l, SessionState::Idle(Some(failed)), talk)
         },
         memory: || opened(&[SHOWN]),
@@ -615,13 +725,13 @@ pub const SCENES: &[Scene] = &[
             };
             let mut talk = sample::emoji(l);
             talk.live = Live::default();
-            talk.events.push(Event {
-                at: Timestamp::now(),
-                entry: Entry::Ended {
+            talk.events.push(Event::new(
+                Timestamp::now(),
+                Entry::Ended {
                     outcome: failed.clone(),
                     usage: None,
                 },
-            });
+            ));
             talking(l, SessionState::Idle(Some(failed)), talk)
         },
         memory: || opened(&[SHOWN]),
@@ -632,10 +742,8 @@ pub const SCENES: &[Scene] = &[
         state: |l| {
             let mut talk = sample::emoji(l);
             talk.live = Live::default();
-            talk.events.push(Event {
-                at: Timestamp::now(),
-                entry: Entry::Notice(Notice::Crashed(crash())),
-            });
+            let crashed = Entry::Notice(Notice::Crashed(crash()));
+            talk.events.push(Event::new(Timestamp::now(), crashed));
             talking(l, SessionState::Stopped { interrupted: true }, talk)
         },
         memory: || opened(&[SHOWN]),
@@ -811,6 +919,42 @@ fn talking(l: Language, state: SessionState, talk: Talk) -> State {
         backstage: Backstage::with(talks),
     }
 }
+
+/// The same, with another session on the stage.
+fn changed(mut state: State, change: impl FnOnce(&mut Session)) -> State {
+    if let Ok(workbench) = &mut state.workbench {
+        let mut sessions = workbench.sessions.iter_mut();
+        change(sessions.find(|it| it.id == id(SHOWN)).expect("it is there"));
+    }
+    state
+}
+
+fn queue(l: Language) -> Queue {
+    let mut queue = Queue::default();
+    for (n, text) in (1..).zip([
+        l.pick(
+            "Then run the whole test suite, also the slow part",
+            "然后把整套测试跑一遍，慢的那部分也要跑",
+        ),
+        l.pick(
+            "Write down in CHANGELOG.md what is different for somebody who counts characters today",
+            "在 CHANGELOG.md 里写清楚：对现在就在数字符的人来说有什么不同",
+        ),
+        l.pick("Commit it", "提交"),
+    ]) {
+        queue.add(id(n), text.into(), None);
+    }
+    queue
+}
+
+/// Looks like the interface of an agent.
+const INTERFACE: &str = r#"printf '\033[1mAgent\033[0m 2.1 \033[2m· /work/emoji\033[0m\r\n\r\n'
+printf '\033[2m>\033[0m Count an emoji as one character\r\n\r\n'
+printf '\033[32m●\033[0m \033[1mRead\033[0m src/width.rs\r\n'
+printf '\033[32m●\033[0m \033[1mRun\033[0m cargo test width\r\n'
+printf '  \033[2m12 passed\033[0m\r\n\r\n'
+printf '\033[32m●\033[0m An emoji is one character now, 数字和标点也一样.\r\n\r\n'
+printf '\033[2m──────────────────────────────────────────────\033[0m\r\n> '"#;
 
 fn crash() -> Crash {
     Crash {

@@ -9,6 +9,7 @@ use mia_domain::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, DecisionCard, Language, TextSize as _,
     controls::diff,
+    language::amid,
     window::desk::{Asked, Desk, Shown},
 };
 
@@ -26,9 +27,12 @@ pub fn card(
     cx: &mut App,
 ) -> DecisionCard {
     let l = cx.language();
+    let state = desk.read(cx);
+    let who = state.workbench().session(session);
+    let who = who.map_or_else(SharedString::default, |it| state.who(it, cx));
     let id = ElementId::Name(inquiry.id.0.clone().into());
     let asked = Asked::BySession(session, inquiry.id.clone());
-    let is_answered = desk.read(cx).is_answered(&asked);
+    let is_answered = state.is_answered(&asked);
     let card = match &inquiry.subject {
         Subject::Tool {
             call,
@@ -44,7 +48,7 @@ pub fn card(
                     desk.respond(session, &inquiry_id, response, cx)
                 });
             };
-            let card = DecisionCard::choice(id, question(inquiry, l), answers, on_answer);
+            let card = DecisionCard::choice(id, question(inquiry, &who, l), answers, on_answer);
             let card = card.command(call.title.clone());
             let card = match reason {
                 Some(reason) => card.detail(reason.clone()),
@@ -68,7 +72,7 @@ pub fn card(
                 ..Answer::default()
             };
             let desk = desk.clone();
-            let question = question(inquiry, l);
+            let question = question(inquiry, &who, l);
             let card = DecisionCard::choice(id, question, vec![answer], move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.open(session, cx));
             });
@@ -78,23 +82,28 @@ pub fn card(
             }
         }
     };
-    card.disabled(is_answered)
+    let card = card.disabled(is_answered);
+    match shown {
+        Shown::InList => card,
+        Shown::InPlace => card.wide(),
+    }
 }
 
-/// What the agent wants to know.
-pub fn question(inquiry: &Inquiry, l: Language) -> SharedString {
+/// What somebody wants to know.
+pub fn question(inquiry: &Inquiry, who: &str, l: Language) -> SharedString {
     match &inquiry.subject {
-        Subject::Tool { call, .. } => l.may_it(call.kind).into(),
+        Subject::Tool { call, .. } => l.may(who, call.kind),
         Subject::Decisions(decisions) => {
             let first = decisions.first().map(|it| it.question.clone());
             first.unwrap_or_default().into()
         }
-        Subject::Elsewhere { .. } => l
-            .pick(
-                "The agent asks something in its own interface",
-                "agent 在它自己的界面里问了问题",
-            )
-            .into(),
+        Subject::Elsewhere { .. } => match l {
+            Language::English => format!("{who} asks something in the agent's own interface"),
+            Language::Chinese => {
+                format!("{}在 agent 自己的界面里问了问题", amid(who).trim_start())
+            }
+        }
+        .into(),
     }
 }
 
@@ -133,30 +142,20 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
 }
 
 impl Language {
-    fn may_it(self, kind: ToolKind) -> &'static str {
-        match kind {
-            ToolKind::Read => self.pick("May the agent read this?", "可以让 agent 读这个吗？"),
-            ToolKind::Edit => self.pick(
-                "May the agent change this file?",
-                "可以让 agent 改这个文件吗？",
-            ),
-            ToolKind::Search => self.pick(
-                "May the agent search for this?",
-                "可以让 agent 搜索这个吗？",
-            ),
-            ToolKind::Run => self.pick(
-                "May the agent run this command?",
-                "可以让 agent 运行这条命令吗？",
-            ),
-            ToolKind::Fetch => self.pick(
-                "May the agent open this address?",
-                "可以让 agent 打开这个地址吗？",
-            ),
-            ToolKind::Other => self.pick(
-                "May the agent use this tool?",
-                "可以让 agent 用这个工具吗？",
-            ),
+    fn may(self, who: &str, kind: ToolKind) -> SharedString {
+        let what = match kind {
+            ToolKind::Read => self.pick("read this", "读这个"),
+            ToolKind::Edit => self.pick("change this file", "改这个文件"),
+            ToolKind::Search => self.pick("search for this", "搜索这个"),
+            ToolKind::Run => self.pick("run this command", "运行这条命令"),
+            ToolKind::Fetch => self.pick("open this address", "打开这个地址"),
+            ToolKind::Other => self.pick("use this tool", "用这个工具"),
+        };
+        match self {
+            Self::English => format!("May {who} {what}?"),
+            Self::Chinese => format!("可以让{}{what}吗？", amid(who)),
         }
+        .into()
     }
 
     fn approval(self, approval: &Approval) -> Answer {

@@ -1,6 +1,6 @@
 use std::ops::AddAssign;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
@@ -10,7 +10,20 @@ use crate::{GitHubEvent, Inquiry, MessageId, Outcome, Response};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub at: Timestamp,
+    /// How long it took until then, where that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took: Option<SignedDuration>,
     pub entry: Entry,
+}
+
+impl Event {
+    pub fn new(at: Timestamp, entry: Entry) -> Self {
+        Self {
+            at,
+            took: None,
+            entry,
+        }
+    }
 }
 
 /// Every entry makes sense by itself. What is still going on is not an entry yet; see
@@ -172,6 +185,9 @@ pub enum Notice {
     Crashed(Crash),
     /// mia itself had something to say to the agent.
     Nudged(Nudge),
+    /// The conversation went on in the agent's own interface. Little of what is said there gets
+    /// into the transcript.
+    OnTerminal,
 }
 
 /// What mia says to an agent by itself.

@@ -14,7 +14,7 @@ pub(super) struct Finding {
 }
 
 impl TerminalPane {
-    pub(super) fn open_find(&mut self, _: &FindText, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_find(&mut self, _: &FindText, window: &mut Window, cx: &mut Context<Self>) {
         let finding = self.finding.get_or_insert_with(|| {
             let bar = cx.new(|cx| FindBar::new(window, cx));
             let wishes = cx.subscribe_in(

@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task, Window,
+    App, AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Task, Window,
     component::ThemeMode,
 };
 use jiff::Timestamp;
@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Closeup, Host, Language, Replied, Reply, agents::Agents, bot::Files, choose_appearance,
-    choose_language, closeup::Change, views,
+    ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, agents::Agents, bot::Files,
+    choose_appearance, choose_language, closeup::Change, views,
 };
 
 /// Where what the window remembers is kept among the settings.
@@ -123,6 +123,8 @@ struct Memory {
     side_width: f32,
     /// What finished before this moment is no news.
     news_seen: Timestamp,
+    /// What the user has written in a session, but not sent.
+    drafts: HashMap<SessionId, String>,
 }
 
 impl Default for Memory {
@@ -141,6 +143,7 @@ impl Default for Memory {
             column_width: 310.,
             side_width: 400.,
             news_seen: Timestamp::UNIX_EPOCH,
+            drafts: HashMap::new(),
         }
     }
 }
@@ -157,6 +160,7 @@ impl Memory {
     fn forget_the_gone(&mut self, workbench: &Workbench) {
         self.tabs.retain(|id| workbench.session(*id).is_some());
         self.recent.retain(|id| self.tabs.contains(id));
+        self.drafts.retain(|id, _| workbench.session(*id).is_some());
         if let Place::Bot(id) | Place::Page(Page::Profile(id)) = self.place
             && workbench.bot(id).is_none()
         {
@@ -309,6 +313,17 @@ impl Desk {
     /// What is known about the agents that mia can run.
     pub fn agents(&self) -> &Entity<Agents> {
         &self.agents
+    }
+
+    /// Who works or talks in a session: its bot, or the agent itself if it has none.
+    pub fn who(&self, session: &Session, cx: &App) -> SharedString {
+        let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
+        if let Some(bot) = bot {
+            return cx.language().bot(bot);
+        }
+        let agent = &session.agent.agent;
+        let profile = self.agents.read(cx).profile(agent);
+        profile.map_or(&agent.0, |profile| &profile.name).into()
     }
 
     /// The files of a bot, with what the user is writing into them. That is kept while the user
@@ -798,16 +813,35 @@ impl Desk {
         self.changed(cx);
     }
 
+    /// What the user has written in a session, but not sent.
+    pub fn draft(&self, session: SessionId) -> &str {
+        self.memory.drafts.get(&session).map_or("", String::as_str)
+    }
+
+    /// Nobody else shows it, so nothing is drawn again.
+    pub fn set_draft(&mut self, session: SessionId, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            self.memory.drafts.remove(&session);
+        } else {
+            self.memory.drafts.insert(session, text.to_owned());
+        }
+        self.keep_soon(cx);
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.mind_the_side();
         self.mind_the_closeups(cx);
+        self.keep_soon(cx);
+        cx.notify();
+    }
+
+    fn keep_soon(&mut self, cx: &mut Context<Self>) {
         if self.memory != self.kept {
             self.keeping = Some(cx.spawn(async |desk, cx| {
                 cx.background_executor().timer(QUIET).await;
                 desk.update(cx, |desk, cx| desk.keep(cx)).ok();
             }));
         }
-        cx.notify();
     }
 
     fn keep(&mut self, cx: &mut App) {
@@ -1058,6 +1092,7 @@ mod tests {
             item: id(1),
             text: "Merge".into(),
         };
+        cx.run_until_parked();
         assert_eq!(*sent.borrow(), [expected.into()]);
     }
 
@@ -1084,6 +1119,7 @@ mod tests {
             name: "size".into(),
             value: value.into(),
         };
+        cx.run_until_parked();
         assert_eq!(*sent.borrow(), [set("small"), set("large")]);
     }
 

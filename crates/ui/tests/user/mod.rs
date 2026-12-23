@@ -25,6 +25,8 @@ pub struct User<'a> {
     pub cx: &'a mut TestAppContext,
     pub window: Entity<MainWindow>,
     pub handle: AnyWindowHandle,
+    /// What mia has shown last.
+    shown: Workbench,
     pub backstage: Backstage,
 }
 
@@ -49,6 +51,7 @@ impl<'a> User<'a> {
         backstage: Backstage,
         cx: &'a mut TestAppContext,
     ) -> Self {
+        let shown = state.as_deref().cloned().unwrap_or_default();
         let opening = cx.update(|cx| {
             mia_ui::init(cx);
             choose_language(Some(Language::English), cx);
@@ -60,6 +63,7 @@ impl<'a> User<'a> {
             cx,
             window,
             handle,
+            shown,
             backstage,
         };
         user.cx.run_until_parked();
@@ -207,9 +211,17 @@ impl<'a> User<'a> {
 
     /// mia has news.
     pub fn show(&mut self, state: std::result::Result<Workbench, Trouble>) {
+        if let Ok(workbench) = &state {
+            self.shown.clone_from(workbench);
+        }
         self.window
             .update(self.cx, |window, cx| window.show(state.map(Arc::new), cx));
         self.cx.run_until_parked();
+    }
+
+    /// What mia knows, as far as it has told the window.
+    pub fn workbench(&self) -> Workbench {
+        self.shown.clone()
     }
 
     /// What was last kept under this name in the settings, if anything was.

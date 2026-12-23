@@ -1,18 +1,12 @@
 //! What happens around the conversation: how turns end, and what else is worth a line.
 
-use gpui_kit::{
-    assets::IconName,
-    base::SelectableText,
-    component::{Icon, StyledExt as _},
-    prelude::*,
-    *,
-};
+use gpui_kit::{assets::IconName, base::SelectableText, component::StyledExt as _, prelude::*, *};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{Crash, Entry, Notice, Nudge, Outcome, Passage, Usage};
 
 use super::{Conversation, copy_button};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, closeup::Place, spoken,
+    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, closeup::Place, note, spoken,
 };
 
 impl Conversation {
@@ -36,6 +30,14 @@ impl Conversation {
                     .child(spoken(words))
                     .child(rule())
                     .into_any_element()
+            }
+            Notice::OnTerminal => {
+                let words = l.pick(
+                    "The conversation went on in the agent's own interface. The agent remembers \
+                     what was said there, but it is not shown here.",
+                    "对话在 agent 自己的界面里继续过。那里说的话 agent 都记得，但这里看不到。",
+                );
+                note(IconName::SquareTerminal, words, cx).into_any_element()
             }
             Notice::Remark(words) => note(IconName::Info, words.clone(), cx).into_any_element(),
             Notice::Nudged(nudge) => {
@@ -79,13 +81,15 @@ impl Conversation {
                     // What was said in the middle of the turn belongs to it.
                     began = Some(event.at);
                 }
-                Entry::Ended { .. } | Entry::Notice(Notice::Crashed(_)) => break,
+                Entry::Ended { .. } | Entry::Notice(Notice::Crashed(_) | Notice::OnTerminal) => {
+                    break;
+                }
                 Entry::Passage(Passage::Text(text)) => said.push(&text[..]),
                 _ => {}
             }
         }
         said.reverse();
-        let time = began.map(|began| l.lasted(at.duration_since(began)));
+        let time = began.and_then(|began| l.lasted(at.duration_since(began)));
         let tokens = usage.map(|usage| l.tokens(usage.input + usage.output));
         let parts = [l.outcome(outcome), time, tokens];
         let line = parts.into_iter().flatten().collect::<Vec<_>>();
@@ -137,38 +141,6 @@ impl Conversation {
     }
 }
 
-/// A quiet line beside the conversation.
-pub(super) fn note<W: Into<SharedString>>(
-    icon: IconName,
-    words: W,
-    cx: &App,
-) -> impl IntoElement + use<W> {
-    let p = cx.palette();
-    let words = words.into();
-    div()
-        .id(ElementId::Name(words.clone()))
-        .role(Role::Label)
-        .aria_label(words.clone())
-        .test_support()
-        .flex()
-        .gap(px(8.))
-        .py(px(6.))
-        .list()
-        .text_color(p.soft)
-        .child(
-            Icon::new(icon)
-                .size(px(14.))
-                .mt(px(3.))
-                .flex_none()
-                .text_color(p.faint),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .child(SelectableText::new("words", words).in_paint_order()),
-        )
-}
-
 /// What a program said before it ended.
 pub(super) fn last_words(
     place: Place,
@@ -215,23 +187,26 @@ impl Language {
         Some(word.into())
     }
 
-    /// How long something took, to the second as long as that says something.
-    pub(super) fn lasted(self, time: SignedDuration) -> String {
+    /// How long something took, to the second as long as that says something. A moment is not
+    /// worth a word.
+    pub(super) fn lasted(self, time: SignedDuration) -> Option<String> {
         let seconds = time.as_secs().max(0);
         let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
         let [h, min, s] = match self {
             Self::English => [" h", " min", " s"],
             Self::Chinese => [" 小时", " 分", " 秒"],
         };
-        match (hours, minutes) {
+        let lasted = match (hours, minutes) {
+            (0, 0) if seconds == 0 => return None,
             (0, 0) => format!("{seconds}{s}"),
             (0, _) if seconds % 60 == 0 => format!("{minutes}{min}"),
             (0, _) => format!("{minutes}{min} {}{s}", seconds % 60),
             _ => format!("{hours}{h} {minutes}{min}"),
-        }
+        };
+        Some(lasted)
     }
 
-    pub(super) fn tokens(self, count: u64) -> String {
+    pub fn tokens(self, count: u64) -> String {
         let count = match count {
             ..1_000 => count.to_string(),
             1_000..10_000 => format!("{:.1}k", count as f64 / 1_000.),
@@ -254,16 +229,17 @@ mod tests {
     #[test]
     fn a_time_is_told_as_exactly_as_it_matters() {
         for (seconds, english, chinese) in [
-            (0, "0 s", "0 秒"),
+            (1, "1 s", "1 秒"),
             (59, "59 s", "59 秒"),
             (192, "3 min 12 s", "3 分 12 秒"),
             (300, "5 min", "5 分"),
             (3600 + 5 * 60 + 9, "1 h 5 min", "1 小时 5 分"),
         ] {
             let time = SignedDuration::from_secs(seconds);
-            assert_eq!(English.lasted(time), english);
-            assert_eq!(Chinese.lasted(time), chinese);
+            assert_eq!(English.lasted(time).unwrap(), english);
+            assert_eq!(Chinese.lasted(time).unwrap(), chinese);
         }
+        assert_eq!(English.lasted(SignedDuration::from_millis(999)), None);
     }
 
     #[test]

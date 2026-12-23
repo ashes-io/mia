@@ -68,6 +68,15 @@ pub enum Mode {
     Terminal,
 }
 
+impl Mode {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Chat => Self::Terminal,
+            Self::Terminal => Self::Chat,
+        }
+    }
+}
+
 /// What an agent may do without asking the user.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PermissionMode {

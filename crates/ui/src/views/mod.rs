@@ -17,6 +17,8 @@ mod projects;
 mod session;
 pub mod settings;
 
+pub use session::SessionView;
+
 use gpui_kit::{prelude::*, *};
 use mia_domain::{BotId, Session, SessionId, Workbench};
 use uuid::Uuid;
@@ -66,8 +68,8 @@ pub fn session(
     desk: &Entity<Desk>,
     window: &mut Window,
     cx: &mut App,
-) -> AnyView {
-    session::open(session, desk, window, cx)
+) -> Entity<SessionView> {
+    cx.new(|cx| SessionView::new(session, desk, window, cx))
 }
 
 /// A panel is about whichever session is the current one.

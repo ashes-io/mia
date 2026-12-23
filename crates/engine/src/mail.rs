@@ -220,7 +220,7 @@ impl Core {
         }
         let entry = Entry::Messages(messages);
         let at = self.now();
-        self.ledger.record(session, Event { at, entry });
+        self.ledger.record(session, Event::new(at, entry));
     }
 
     /// Notes how far messages have come. A step that is not possible changes nothing.

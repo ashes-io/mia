@@ -41,6 +41,34 @@ fn a_session_switches_its_mode_once_the_old_program_is_gone_and_keeps_its_whole_
 }
 
 #[test]
+fn the_transcript_says_once_that_the_conversation_went_on_on_the_terminal() {
+    let bench = Bench::new();
+    let mut new = bench.new_session(bench.project("work", true));
+    let session = new.id;
+    new.mode = Some(Mode::Terminal);
+    bench.does(SessionCommand::Start(new));
+    let terminal = bench.stage.enter();
+    let shown = follow(bench.engine.session(session));
+    while shown.recv_timeout(PATIENCE).unwrap().terminal.is_none() {}
+    assert_eq!(bench.transcript(session), []);
+    for text in ["Test it", "Commit it"] {
+        bench.say(session, text);
+        terminal.does();
+    }
+    let mut said = bench.reads(session, |entries| {
+        let is_end = |entry: &&Entry| matches!(entry, Entry::Ended { .. });
+        entries.iter().filter(is_end).count() == 2
+    });
+    said.retain(|entry| !matches!(entry, Entry::Ended { .. }));
+    let expected = [
+        Entry::Notice(Notice::OnTerminal),
+        Entry::User("Test it".into()),
+        Entry::User("Commit it".into()),
+    ];
+    assert_eq!(said, expected);
+}
+
+#[test]
 fn a_session_at_work_does_not_switch_its_mode() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

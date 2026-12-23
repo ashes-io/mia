@@ -10,6 +10,7 @@ extern crate gpui_kit as gpui;
 #[path = "../../tests/sample/models.rs"]
 mod models;
 #[path = "../../tests/sample/mod.rs"]
+#[allow(dead_code, reason = "tests use the rest of it")]
 mod sample;
 mod scenes;
 

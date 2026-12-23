@@ -134,6 +134,8 @@ fn arguments(setup: &Setup, hooks: Option<Value>) -> Vec<String> {
     let mut settings = json!(selection.options);
     if let Some(hooks) = hooks {
         settings["hooks"] = hooks;
+        // The user chose theirs for another terminal than mia's, whose background it has to suit.
+        settings["theme"] = "auto".into();
     }
     add("--settings", settings.to_string());
     if !setup.instructions.is_empty() {

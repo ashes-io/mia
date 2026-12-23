@@ -1,9 +1,10 @@
 //! What is said in the sessions of the sample.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
+use mia_terminal::{Palette, Size, Terminal};
 use mia_ui::Language;
 
 use super::{Talk, ago, id};
@@ -24,7 +25,7 @@ impl Script {
 
     pub fn after(mut self, seconds: i64, entry: Entry) -> Self {
         self.at += SignedDuration::from_secs(seconds);
-        self.events.push(Event { at: self.at, entry });
+        self.events.push(Event::new(self.at, entry));
         self
     }
 
@@ -32,6 +33,7 @@ impl Script {
         Talk {
             events: self.events,
             live,
+            terminal: None,
         }
     }
 
@@ -410,7 +412,8 @@ pub fn notices(l: Language) -> Talk {
                 usage: None,
             },
         )
-        .after(40, Entry::Notice(Notice::Nudged(Nudge::ReportMissing)))
+        .after(30, Entry::Notice(Notice::OnTerminal))
+        .after(10, Entry::Notice(Notice::Nudged(Nudge::ReportMissing)))
         .after(
             6,
             Entry::Notice(Notice::Remark(
@@ -567,4 +570,15 @@ pub fn retry() -> Retry {
         last: Some(10),
         delay: Some(Duration::from_millis(7_500)),
     }
+}
+
+/// The interface of an agent, played by a script. It shows what is typed.
+pub fn interface(script: &str) -> Arc<Terminal> {
+    let command = mia_terminal::Command::new("bash").args(["-c", &format!("{script}; exec cat")]);
+    let terminal = Terminal::spawn(&command, Size::default(), Palette::dark());
+    let terminal = terminal.expect("bash starts");
+    while terminal.screen().cells.is_empty() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Arc::new(terminal)
 }

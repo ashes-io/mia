@@ -18,7 +18,7 @@ mod tabs;
 mod text;
 mod tiles;
 
-pub use button::{button, chip, icon_button, main_button};
+pub use button::{button, chip, icon_button, main_button, main_icon_button};
 pub use decision::DecisionCard;
 pub use diff::{count_lines, diff, line_counts};
 pub use empty::empty_state;
@@ -30,5 +30,5 @@ pub use options::option_control;
 pub use reply::{Replied, Reply};
 pub use row::{Row, section_label};
 pub use tabs::{SessionTab, choice, panel_tabs, session_tabs};
-pub use text::{heading, spoken};
+pub use text::{heading, note, spoken};
 pub use tiles::{Tile, tiles};
