@@ -1,10 +1,9 @@
 use std::process::ExitCode;
 
 use gpui_kit::{
-    AppContext as _, TaskExt as _, WindowBounds, WindowOptions, assets::Assets,
-    component::TitleBar, px, size,
+    AppContext as _, TaskExt as _, WindowBounds, WindowOptions, component::TitleBar, px, size,
 };
-use mia_ui::Workbench;
+use mia_ui::{Assets, Workbench};
 
 const USAGE: &str = "\
 usage: mia                       open the window
@@ -31,7 +30,7 @@ fn main() -> ExitCode {
 
 fn window() -> ExitCode {
     gpui_kit::application().with_assets(Assets).run(|cx| {
-        gpui_kit::init(cx);
+        mia_ui::init(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1400.), px(860.)), cx)),
             app_id: Some("mia".into()),

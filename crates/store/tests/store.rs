@@ -51,6 +51,10 @@ fn bot(n: u128, name: &str) -> Bot {
         id: id(n),
         name: name.into(),
         job: "Keeps the decoder fast.".into(),
+        face: Face {
+            shape: Shape::Tall,
+            hue: Hue::Moss,
+        },
         agent: claude(),
         mode: Some(Mode::Terminal),
         permission: PermissionMode::AcceptEdits,

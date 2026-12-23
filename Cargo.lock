@@ -4388,6 +4388,10 @@ name = "mia-ui"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "jiff 0.2.46",
+ "mia-domain",
+ "serde_json",
+ "sys-locale",
 ]
 
 [[package]]

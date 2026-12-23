@@ -1,12 +1,15 @@
 use gpui_kit::{component::TitleBar, *};
 
+use crate::ActivePalette as _;
+
 /// The main window's content.
 pub struct Workbench;
 
 impl Render for Workbench {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(
-            TitleBar::new().child(
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = cx.palette();
+        div().size_full().bg(p.canvas).child(
+            TitleBar::new().bg(p.canvas).child(
                 div()
                     .id("product-name")
                     .role(Role::Label)
