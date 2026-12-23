@@ -1,6 +1,7 @@
 //! Sessions of the user's own.
 
 use mia_domain::*;
+use mia_models::Helper;
 use mock_api::Answer;
 use serde_json::json;
 
@@ -91,4 +92,18 @@ fn a_conversation_goes_on_in_the_other_mode_and_back_again() {
     for words in ["First", "In Chat.", "Second", "On the terminal.", "Third"] {
         assert!(last.mentions(words), "{words} is missing in {last:#?}");
     }
+}
+
+#[test]
+fn an_agent_writes_a_commit_message() {
+    let bench = Bench::new();
+    bench.mock.agent.push(Answer::new().text("Add a parser"));
+    let diff = "diff --git a/parser.rs b/parser.rs\n+fn parse() {}".into();
+    let draft = bench
+        .engine
+        .draft(Helper::CommitMessage, diff, "English".into());
+    let draft = draft.wait().unwrap();
+    assert_eq!((&*draft.text, draft.fallback), ("Add a parser", None));
+    let requests = bench.mock.agent.requests();
+    assert!(requests[0].mentions("+fn parse() {}"), "{requests:#?}");
 }

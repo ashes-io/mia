@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentId, Mode};
+use crate::{AgentChoice, AgentId, Mode};
 
 /// How the user runs their agents, in the form it is stored in: as JSON under
 /// [`AgentSettings::NAME`].
@@ -11,6 +11,9 @@ use crate::{AgentId, Mode};
 pub struct AgentSettings {
     /// The mode of every agent for which no other is chosen.
     pub mode: Mode,
+    /// What new bots and sessions begin with, and who does what no one else is named for.
+    /// `None` is the first agent that is installed.
+    pub default: Option<AgentChoice>,
     pub agents: BTreeMap<AgentId, AgentPreferences>,
 }
 

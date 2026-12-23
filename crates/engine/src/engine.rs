@@ -9,11 +9,13 @@ use std::{
 use mia_agents::{Agent, Profile};
 use mia_bridge::Bridge;
 use mia_domain::{AgentId, BotId, Command, Event, Live, ModelSpec, Refused, SessionId, Workbench};
+use mia_models::{Draft, Helper};
 use mia_store::{BotFolder, Error, Position, Store};
 use mia_terminal::Terminal;
 
 use crate::{
     core::{Clock, Core, Inbox, LookersOn},
+    drafts::Drafts,
     follower::{Feed, Follower},
     ledger::Ledger,
 };
@@ -128,6 +130,7 @@ impl Engine {
             programs: Default::default(),
             lives: Default::default(),
             leaving: Vec::new(),
+            drafts: Drafts::default(),
             inbox: inbox.clone(),
             clock: world.clock,
             lookers_on: LookersOn::default(),
@@ -202,6 +205,16 @@ impl Engine {
         let (sender, receiver) = async_channel::bounded(1);
         self.inbox
             .put(move |core| core.ask_for_models(&agent, sender));
+        Answer(receiver)
+    }
+
+    /// Has a helper write a short text for the user, such as a commit message for a diff. It is
+    /// written in `language`, called by its own name. There is always a draft; if whoever should
+    /// have written it could not, that is said in it.
+    pub fn draft(&self, helper: Helper, material: String, language: String) -> Answer<Draft> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.inbox
+            .put(move |core| core.draft(helper, material, language, sender));
         Answer(receiver)
     }
 

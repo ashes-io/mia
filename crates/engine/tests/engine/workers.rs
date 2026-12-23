@@ -1,6 +1,6 @@
 //! Jobs that bots hand out, and the reports with which they end.
 
-use std::fs;
+use std::{fs, time::Duration};
 
 use jiff::Timestamp;
 use mia_domain::*;
@@ -63,6 +63,7 @@ fn only_so_many_sessions_work_at_once_but_the_user_is_always_heard() {
     });
     bench.repository("decoder");
     let (_, home) = bench.busy_bot("Ada");
+    bench.stage.delay_next(Duration::from_millis(100));
     for task in ["One", "Two", "Three"] {
         let job = json!({"project": "decoder", "task": task});
         home.calls("start_worker", job).unwrap();

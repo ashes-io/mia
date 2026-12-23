@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    mem,
+    fs, mem,
     path::PathBuf,
     sync::{Arc, mpsc},
     thread,
@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use mia_agents::{Agent, Profile};
 use mia_bridge::{Ask, Bridge, Request};
 use mia_domain::{
-    AgentId, AgentSettings, Command, Delivery, Limits, Live, NoReport, Refused, SessionId,
+    AgentId, AgentSettings, Cancel, Command, Delivery, Limits, Live, NoReport, Refused, SessionId,
     SessionState, Workbench,
 };
 use mia_store::Position;
@@ -21,6 +21,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
+    drafts::{DRAFTS, Drafts},
     engine::{News, Page},
     follower::Feed,
     ledger::{Ledger, Saved},
@@ -50,6 +51,7 @@ pub struct Core {
     pub lives: HashMap<SessionId, Live>,
     /// Terminals whose agents have ended while mia was quitting.
     pub leaving: Vec<Arc<Terminal>>,
+    pub drafts: Drafts,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,
@@ -114,7 +116,7 @@ const FIRST_PAGE: u32 = 100;
 impl Core {
     pub fn run(mut self, tasks: &mpsc::Receiver<Task>) {
         self.settle();
-        while !(self.quitting && self.programs.is_empty() && !self.ledger.has_changes()) {
+        while !(self.quitting && self.is_alone() && !self.ledger.has_changes()) {
             let first = match self.patience() {
                 Some(patience) => tasks.recv_timeout(patience).ok(),
                 None => tasks.recv().ok(),
@@ -131,6 +133,11 @@ impl Core {
             terminal.stop(Duration::ZERO);
             terminal.wait();
         }
+    }
+
+    /// Whether nothing runs that mia has started.
+    fn is_alone(&self) -> bool {
+        self.programs.is_empty() && self.drafts.open.is_empty()
     }
 
     /// How long to wait for the next task at most. `None` is as long as it takes.
@@ -353,6 +360,7 @@ impl Core {
     /// Ends every program and refuses all that would start another.
     pub fn quit(&mut self) {
         self.quitting = true;
+        self.drafts.open.values().for_each(Cancel::cancel);
         let sessions: Vec<_> = self.programs.keys().copied().collect();
         for session in sessions {
             self.end_program(session, false);
@@ -361,6 +369,7 @@ impl Core {
 
     /// Puts in order what the last run of mia left behind when it ended, however it did.
     pub fn recover(&mut self) -> Result<(), mia_store::Error> {
+        let _ = fs::remove_dir_all(self.private.join(DRAFTS));
         let now = self.now();
         let messages = self.ledger.workbench().messages.iter();
         let in_doubt: Vec<_> = messages

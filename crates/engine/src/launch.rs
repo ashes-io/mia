@@ -184,7 +184,7 @@ pub fn clear_away(worktree: &Worktree) {
     let _ = git.remove(worktree, &Loss::default());
 }
 
-fn obstacle(error: OpenError) -> Obstacle {
+pub fn obstacle(error: OpenError) -> Obstacle {
     match error {
         OpenError::NoSuchMode => Obstacle::NoSuchMode,
         OpenError::ConversationLost => Obstacle::ConversationLost,
@@ -196,7 +196,7 @@ fn obstacle(error: OpenError) -> Obstacle {
 }
 
 /// Finds the user's installation of an agent. This runs its program.
-fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Obstacle> {
+pub fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Obstacle> {
     let AgentPreferences {
         program,
         environment,

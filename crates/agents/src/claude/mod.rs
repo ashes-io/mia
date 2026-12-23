@@ -41,6 +41,7 @@ impl Agent for Claude {
                 PermissionMode::FullAccess,
             ],
             keeps_drafts: true,
+            takes_settings: true,
             reports_usage: true,
             tools_from_the_start: true,
         };
@@ -50,6 +51,7 @@ impl Agent for Claude {
             program: "claude".into(),
             needs: Version(2, 1, 357),
             terminal: Some(Capabilities {
+                takes_settings: false,
                 reports_usage: false,
                 ..chat.clone()
             }),

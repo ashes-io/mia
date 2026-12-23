@@ -14,7 +14,7 @@ use mia_terminal::Terminal;
 use serde_json::{Value, json};
 
 use super::{changes, lock, wire::Report};
-use crate::{Connection, Input, Settings, reporter::Reporter, terminal::Pane};
+use crate::{Author, Connection, Input, Settings, reporter::Reporter, terminal::Pane};
 
 /// The hook that waits for orders.
 const ORDERS: &str = "Orders";
@@ -43,6 +43,10 @@ struct Orders {
     waiting: Vec<Value>,
     /// Open while the extension listens. It takes one answer.
     hook: Option<Responder<HookOutput>>,
+    /// New settings are among the orders that it has not carried out yet.
+    is_changing: bool,
+    /// What the user has said since then. It is typed, and so would overtake the new settings.
+    held: Vec<Input>,
 }
 
 impl Orders {
@@ -122,10 +126,16 @@ impl OnTerminal {
 
 impl Connection for OnTerminal {
     fn send(&self, input: Input) {
+        let mut orders = lock(&self.orders);
+        if orders.is_changing && input.author == Author::User {
+            return orders.held.push(input);
+        }
+        drop(orders);
         self.pane.send(input);
     }
 
     fn interrupt(&self) {
+        lock(&self.orders).held.clear();
         if self.pane.interrupt() {
             // Escape only closes a dialog, if one is open.
             lock(&self.orders).pass_on_now(json!({"type": "interrupt"}));
@@ -138,7 +148,9 @@ impl Connection for OnTerminal {
     fn change(&self, settings: Settings) {
         let mut current = lock(&self.settings);
         let mut orders = lock(&self.orders);
+        let before = orders.waiting.len();
         orders.waiting.extend(changes(&current, &settings));
+        orders.is_changing |= orders.waiting.len() > before;
         orders.pass_on();
         *current = settings;
     }
@@ -148,7 +160,14 @@ impl Connection for OnTerminal {
             let mut orders = lock(&self.orders);
             orders.hook = Some(responder);
             orders.pass_on();
+            let mut held = Vec::new();
+            // It listens again once it has carried out all that it was given.
+            if orders.hook.is_some() {
+                orders.is_changing = false;
+                held.append(&mut orders.held);
+            }
             drop(orders);
+            held.into_iter().for_each(|input| self.pane.send(input));
             self.pane.deliver();
         } else {
             if let Ok(report) = serde_json::from_str(&input.input) {
