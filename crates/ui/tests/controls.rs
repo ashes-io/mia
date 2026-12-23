@@ -3,14 +3,14 @@
 use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Role,
-    ScrollHandle, Styled as _, TestAppContext, Window, WindowHandle,
+    AnyElement, App, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, Render,
+    Role, ScrollHandle, Styled as _, TestAppContext, VisualTestContext, Window, WindowHandle,
     component::{Root, input::InputState},
     div, px,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Answer, Decision, Eyes, Face};
+use mia_domain::{Answer, Choice, Decision, Eyes, Face, OptionKind, OptionSpec, OptionValue};
 use mia_ui::*;
 
 /// What the controls reported, in order.
@@ -59,6 +59,16 @@ fn act(
     })
     .expect("the window is open");
     cx.run_until_parked();
+}
+
+/// Presses the control that goes by this name.
+fn click(window: WindowHandle<Root>, cx: &mut TestAppContext, name: &str) {
+    let mut place = None;
+    act(window, cx, |window, _| {
+        place = Some(window.find_by_label(name).bounds().center());
+    });
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_click(place.expect("it was found"), Modifiers::none());
 }
 
 fn face() -> Face {
@@ -267,4 +277,131 @@ async fn a_text_field_has_a_name_and_takes_text(cx: &mut TestAppContext) {
         window.input("阿青", cx);
         assert_eq!(window.find("name").value(), Some("阿青"));
     });
+}
+
+fn option(kind: OptionKind, default: Option<OptionValue>) -> OptionSpec {
+    OptionSpec {
+        id: "it".into(),
+        label: "Effort".into(),
+        kind,
+        default,
+    }
+}
+
+/// Opens a window with an option whose value the caller keeps, and reports each change of it.
+fn set(cx: &mut TestAppContext, spec: OptionSpec) -> (WindowHandle<Root>, Reports) {
+    let kept = Rc::new(RefCell::new(None));
+    show(cx, move |report, window, cx| {
+        let keep = kept.clone();
+        let on_change = move |value: Option<OptionValue>, window: &mut Window, _: &mut App| {
+            report(serde_json::to_string(&value).expect("it is a plain value"));
+            keep.replace(value);
+            window.refresh();
+        };
+        let value = kept.borrow().clone();
+        option_control("option", &spec, value.as_ref(), on_change, window, cx)
+    })
+}
+
+#[gpui_kit::test]
+async fn an_option_with_choices_can_also_be_left_open(cx: &mut TestAppContext) {
+    let choice = |value: &str, label: &str| Choice {
+        value: value.into(),
+        label: label.into(),
+    };
+    let kind = OptionKind::Choice(vec![choice("low", "Low"), choice("xhigh", "Very high")]);
+    let default = OptionValue::Text("low".into());
+    let (window, reports) = set(cx, option(kind, Some(default)));
+    act(window, cx, |window, _| {
+        let control = window.find_by_label("Effort");
+        assert_eq!(control.role(), Some(Role::Group));
+    });
+    click(window, cx, "Default (Low)");
+    click(window, cx, "Very high");
+    click(window, cx, "Very high");
+    click(window, cx, "Default (Low)");
+    act(window, cx, |window, _| {
+        window.find_by_label("Default (Low)");
+    });
+    assert_eq!(*reports.borrow(), [r#""xhigh""#, "null"]);
+}
+
+#[gpui_kit::test]
+async fn a_switch_can_also_be_left_open(cx: &mut TestAppContext) {
+    let (window, reports) = set(cx, option(OptionKind::Switch, None));
+    for name in ["On", "Off", "Default"] {
+        click(window, cx, name);
+    }
+    assert_eq!(*reports.borrow(), ["true", "false", "null"]);
+}
+
+#[gpui_kit::test]
+async fn a_number_is_only_taken_if_the_option_allows_it(cx: &mut TestAppContext) {
+    let kind = OptionKind::Number {
+        min: 0.,
+        max: 2.,
+        step: 0.1,
+    };
+    let (window, reports) = set(cx, option(kind, Some(OptionValue::Number(1.))));
+    let place = window;
+    act(window, cx, |window, cx| {
+        let field = window.find_all_by_role(Role::TextInput);
+        assert_eq!(field[0].label(), Some("Effort"));
+        window.press("tab", cx);
+        window.input("3", cx);
+    });
+    let sees = |cx: &mut TestAppContext, words: &str| {
+        let mut seen = false;
+        act(place, cx, |window, _| {
+            seen = !window.find_all_by_label(words).is_empty()
+        });
+        seen
+    };
+    assert!(sees(cx, "Has to be between 0 and 2"));
+    act(window, cx, |window, cx| {
+        window.press("backspace", cx);
+        window.input("0.75", cx);
+    });
+    assert!(sees(cx, "Goes up from 0 in steps of 0.1"));
+    act(window, cx, |window, cx| window.press("backspace", cx));
+    assert!(!sees(cx, "Goes up from 0 in steps of 0.1"));
+    act(window, cx, |window, cx| {
+        for _ in 0..3 {
+            window.press("backspace", cx);
+        }
+    });
+    act(window, cx, |window, cx| window.input("many", cx));
+    assert!(sees(cx, "Has to be a number"));
+    assert_eq!(reports.borrow().last().map(String::as_str), Some("null"));
+    assert!(reports.borrow().contains(&"0.7".to_owned()));
+    assert!(!reports.borrow().contains(&"0.75".to_owned()));
+    assert!(!reports.borrow().contains(&"3.0".to_owned()));
+}
+
+#[gpui_kit::test]
+async fn an_option_shows_what_its_owner_makes_of_it(cx: &mut TestAppContext) {
+    // The same option of two models.
+    let kept = Rc::new(RefCell::new(["de", "fr"]));
+    let owner = kept.clone();
+    let (window, _) = show(cx, move |_, window, cx| {
+        let spec = option(OptionKind::Text, None);
+        let controls = owner.borrow().into_iter().enumerate().map(|(nth, value)| {
+            let value = OptionValue::Text(value.into());
+            option_control(nth, &spec, Some(&value), |_, _, _| {}, window, cx)
+        });
+        div().children(controls.collect::<Vec<_>>())
+    });
+    let shown = |cx: &mut TestAppContext| {
+        let mut shown = Vec::new();
+        act(window, cx, |window, _| {
+            let fields = window.find_all_by_role(Role::TextInput);
+            let values = fields.iter().filter_map(|field| field.value());
+            shown = values.map(str::to_owned).collect();
+        });
+        shown
+    };
+    assert_eq!(shown(cx), ["de", "fr"]);
+    kept.replace(["en", "fr"]);
+    act(window, cx, |window, _| window.refresh());
+    assert_eq!(shown(cx), ["en", "fr"]);
 }

@@ -21,12 +21,14 @@ use gpui_kit::{
     *,
 };
 use jiff::SignedDuration;
-use mia_domain::{Answer, Decision, Eyes, Face};
+use mia_domain::{
+    Answer, Choice, Decision, Eyes, Face, OptionKind, OptionSpec, OptionValue, Selection,
+};
 use mia_ui::*;
 
 actions!(gallery, [Ask, AcceptEdits, FullAccess]);
 
-const PAGE: Size<Pixels> = size(px(1240.), px(1190.));
+const PAGE: Size<Pixels> = size(px(1240.), px(1210.));
 const OVERLAY: Size<Pixels> = size(px(1240.), px(560.));
 
 struct Gallery {
@@ -37,6 +39,7 @@ struct Gallery {
     session: usize,
     row: usize,
     notify: bool,
+    chosen: Selection,
     name: Entity<InputState>,
     agent: Entity<SelectState<Vec<&'static str>>>,
 }
@@ -51,6 +54,7 @@ impl Gallery {
             session: 0,
             row: 1,
             notify: true,
+            chosen: Selection::default(),
             name: cx.new(|cx| {
                 let hint = cx.language().pick("Name, such as Celia", "名字，比如阿青");
                 InputState::new(window, cx).placeholder(hint)
@@ -352,7 +356,75 @@ impl Gallery {
             }))
     }
 
-    fn controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// A control for an option of each kind, as a model may have them.
+    fn options(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = cx.language();
+        let effort = |value: &str, label: &str| Choice {
+            value: value.into(),
+            label: label.into(),
+        };
+        let effort = OptionKind::Choice(vec![
+            effort("low", l.pick("Low", "低")),
+            effort("high", l.pick("High", "高")),
+        ]);
+        let temperature = OptionKind::Number {
+            min: 0.,
+            max: 2.,
+            step: 0.1,
+        };
+        let specs = [
+            ("effort", l.pick("Effort", "思考强度"), effort, Some("high")),
+            (
+                "fast",
+                l.pick("Fast mode", "快速模式"),
+                OptionKind::Switch,
+                None,
+            ),
+            (
+                "temperature",
+                l.pick("Temperature", "温度"),
+                temperature,
+                None,
+            ),
+            (
+                "stop",
+                l.pick("Stop word", "停止词"),
+                OptionKind::Text,
+                None,
+            ),
+        ];
+        let controls = specs.map(|(id, label, kind, default)| {
+            let spec = OptionSpec {
+                id: id.into(),
+                label: label.into(),
+                kind,
+                default: default.map(|it| OptionValue::Text(it.into())),
+            };
+            let gallery = cx.entity().downgrade();
+            let on_change = move |value: Option<OptionValue>, _: &mut Window, cx: &mut App| {
+                let _ = gallery.update(cx, |gallery, cx| {
+                    let options = &mut gallery.chosen.options;
+                    match value {
+                        Some(value) => options.insert(id.into(), value),
+                        None => options.remove(id),
+                    };
+                    cx.notify();
+                });
+            };
+            let value = self.chosen.options.get(id);
+            let control = option_control(id, &spec, value, on_change, window, cx);
+            div()
+                .v_flex()
+                .flex_1()
+                .gap(px(4.))
+                .child(div().label().text_color(cx.palette().soft).child(label))
+                .child(control)
+        });
+        div().flex().gap(px(14.)).children(controls)
+    }
+
+    fn controls(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let options = self.options(window, cx).into_any_element();
         let l = cx.language();
         let p = cx.palette();
         let faces = faces(2);
@@ -438,6 +510,7 @@ impl Gallery {
                             .label(l.pick("Trust this project", "信任这个项目")),
                     ),
             )
+            .child(options)
             .child(session_tabs(
                 "sessions",
                 [
@@ -534,7 +607,7 @@ fn permission_chip(l: Language, cx: &App) -> impl IntoElement {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
         let panel = || {
@@ -575,7 +648,7 @@ impl Render for Gallery {
             .gap(px(16.))
             .child(section(
                 l.pick("Controls", "控件"),
-                self.controls(cx).into_any_element(),
+                self.controls(window, cx).into_any_element(),
             ))
             .child(section(
                 l.pick("Faces", "面孔"),
