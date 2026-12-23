@@ -2,9 +2,12 @@
 
 use serde_json::{Value, json};
 
-use super::{Encoder, OPAQUE, Protocol, append, halves, id, items, options, texts, typed_event};
+use super::{
+    Encoder, OPAQUE, Protocol, append, halves, id, items, options, page, parameter, texts,
+    typed_event,
+};
 use crate::{
-    HttpRequest, Message, Request,
+    HttpRequest, Message, Model, Request,
     reply::{Failure, Piece, Usage},
 };
 
@@ -78,6 +81,38 @@ impl Protocol for Messages {
         };
         json!({"type": "error", "error": {"type": kind, "message": failure.message}})
     }
+
+    fn list(&self, models: &[Model], query: &str) -> Value {
+        let after = parameter(query, "after_id");
+        let start = after.and_then(|id| models.iter().position(|model| model.id == id));
+        let start = start.map_or(0, |last| last + 1);
+        let (page, more) = page(models, start, parameter(query, "limit"), 20);
+        json!({
+            "data": page.iter().map(entry).collect::<Vec<_>>(), "has_more": more,
+            "first_id": page.first().map(|model| &model.id), "last_id": page.last().map(|model| &model.id),
+        })
+    }
+}
+
+fn entry(model: &Model) -> Value {
+    let support = |supported: bool| json!({"supported": supported});
+    let mut capabilities = json!({});
+    if let Some(images) = model.images {
+        capabilities["image_input"] = support(images);
+    }
+    if let (Some(reasons), Some(levels)) = (model.reasons(), &model.efforts) {
+        capabilities["thinking"] = support(reasons);
+        capabilities["effort"] = support(reasons);
+        for level in ["low", "medium", "high", "xhigh", "max"] {
+            capabilities["effort"][level] = support(levels.iter().any(|known| known == level));
+        }
+    }
+    let known = capabilities.as_object().is_some_and(|map| !map.is_empty());
+    json!({
+        "type": "model", "id": model.id, "display_name": model.name.as_ref().unwrap_or(&model.id),
+        "created_at": "1970-01-01T00:00:00Z", "max_input_tokens": model.context, "max_tokens": model.output,
+        "capabilities": known.then_some(capabilities),
+    })
 }
 
 struct Answer {

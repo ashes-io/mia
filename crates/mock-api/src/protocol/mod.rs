@@ -10,7 +10,7 @@ use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 use serde_json::{Map, Value, json};
 
 use crate::{
-    HttpRequest, Request,
+    HttpRequest, Model, Request,
     reply::{Failure, Piece, Usage},
 };
 
@@ -19,6 +19,8 @@ pub(crate) trait Protocol {
     fn read(&self, http: HttpRequest) -> Request;
     fn answer(&self, request: &Request, usage: Usage) -> Box<dyn Encoder>;
     fn error(&self, failure: &Failure) -> Value;
+    /// The page of the model list that the query asks for.
+    fn list(&self, models: &[Model], query: &str) -> Value;
 }
 
 /// Words one answer. The caller passes on every piece, and sends either the events or the whole.
@@ -48,6 +50,21 @@ pub(crate) fn at(http: &HttpRequest) -> Option<&'static dyn Protocol> {
         Some(&gemini::Gemini)
     } else {
         None
+    }
+}
+
+/// The protocol of a request for the list of models. Anthropic and OpenAI have the same path for it,
+/// and only Anthropic wants to know the version.
+pub(crate) fn of_list(http: &HttpRequest) -> Option<&'static dyn Protocol> {
+    let path = http.path.split('?').next()?;
+    if http.method != "GET" || !path.ends_with("/models") {
+        None
+    } else if path.ends_with("/v1beta/models") {
+        Some(&gemini::Gemini)
+    } else if http.headers.contains_key("anthropic-version") {
+        Some(&anthropic::Messages)
+    } else {
+        Some(&chat::ChatCompletions)
     }
 }
 
@@ -100,6 +117,55 @@ fn openai_error(failure: &Failure) -> Value {
         _ => ("server_error", "server_error"),
     };
     json!({"error": {"message": failure.message, "type": kind, "code": code, "param": null}})
+}
+
+/// The list of OpenAI, which only names the models, with the fields OpenRouter adds to it.
+fn openai_list(models: &[Model]) -> Value {
+    let describe = |model: &Model| {
+        let mut entry =
+            json!({"id": model.id, "object": "model", "created": 0, "owned_by": "mock"});
+        if let Some(name) = &model.name {
+            entry["name"] = json!(name);
+        }
+        if let Some(tokens) = model.context {
+            entry["context_length"] = json!(tokens);
+        }
+        if let Some(tokens) = model.output {
+            entry["top_provider"] = json!({"max_completion_tokens": tokens});
+        }
+        if let Some(images) = model.images {
+            let kinds: &[&str] = if images {
+                &["text", "image"]
+            } else {
+                &["text"]
+            };
+            entry["architecture"] = json!({"input_modalities": kinds});
+        }
+        if let Some(levels) = &model.efforts {
+            entry["reasoning"] = json!({"supported_efforts": levels});
+        }
+        entry
+    };
+    json!({"object": "list", "data": models.iter().map(describe).collect::<Vec<_>>()})
+}
+
+/// A parameter of a query, as it is written there.
+fn parameter<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    let mut pairs = query.split('&').filter_map(|pair| pair.split_once('='));
+    Some(pairs.find(|(key, _)| *key == name)?.1)
+}
+
+/// The models from `start` on that fit on a page, and whether more follow.
+fn page<'a>(
+    models: &'a [Model],
+    start: usize,
+    size: Option<&str>,
+    usual: usize,
+) -> (&'a [Model], bool) {
+    let size = size.and_then(|size| size.parse().ok()).unwrap_or(usual);
+    let rest = models.get(start..).unwrap_or_default();
+    let page = &rest[..rest.len().min(size).min(1000)];
+    (page, page.len() < rest.len())
 }
 
 fn items(value: &Value) -> &[Value] {

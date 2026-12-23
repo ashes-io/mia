@@ -15,6 +15,11 @@ alacritty_terminal = { version = "=0.26.0", default-features = false }
 async-channel = "2.5"
 base64 = "0.22"
 jiff = { version = "0.2", features = ["serde"] }
+# The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
+# included. This compiles that level out.
+log = { version = "0.4", features = ["max_level_debug"] }
+oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
+percent-encoding = "2"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = "1.1"
 schemars = "1"
@@ -24,11 +29,13 @@ similar = "2.7"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
 mia-agents = { path = "crates/agents" }
 mia-bridge = { path = "crates/bridge" }
 mia-domain = { path = "crates/domain" }
+mia-store = { path = "crates/store" }
 mia-terminal = { path = "crates/terminal" }
 mia-ui = { path = "crates/ui" }
 mock-api = { path = "crates/mock-api" }

@@ -3,10 +3,11 @@
 use serde_json::{Value, json};
 
 use super::{
-    Encoder, OPAQUE, Protocol, append, id, items, openai_error, options, parsed, texts, typed_event,
+    Encoder, OPAQUE, Protocol, append, id, items, openai_error, openai_list, options, parsed,
+    texts, typed_event,
 };
 use crate::{
-    HttpRequest, Message, Request,
+    HttpRequest, Message, Model, Request,
     reply::{Failure, Piece, Usage},
 };
 
@@ -69,6 +70,10 @@ impl Protocol for Responses {
 
     fn error(&self, failure: &Failure) -> Value {
         openai_error(failure)
+    }
+
+    fn list(&self, models: &[Model], _: &str) -> Value {
+        openai_list(models)
     }
 }
 

@@ -35,6 +35,13 @@ RUN curl -fsSL -o /tmp/agy.tgz https://github.com/google-antigravity/antigravity
     && rm -r /tmp/agy /tmp/agy.tgz
 RUN claude --version && codex --version && pi --version && agy --version
 
+# A real system keyring to store keys in. Only its daemon is wanted, so the packages are unpacked
+# without the desktop that installing them would bring along.
+RUN apt-get update && mkdir /tmp/keyring && cd /tmp/keyring \
+    && apt-get download gnome-keyring libgck-1-0 libgcr-base-3-1 libgcrypt20 libgpg-error0 \
+    && for package in *.deb; do dpkg-deb --extract "$package" /; done \
+    && rm -r /tmp/keyring /var/lib/apt/lists/* && gnome-keyring-daemon --version
+
 # Cache volumes mounted on these paths inherit the unprivileged owner.
 RUN useradd --create-home --uid 1000 mia \
     && mkdir -p /target /usr/local/cargo/registry \

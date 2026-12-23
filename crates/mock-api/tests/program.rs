@@ -114,6 +114,23 @@ fn it_listens_on_the_port_it_is_given_and_goes_on_when_its_input_ends() {
 }
 
 #[test]
+fn the_models_on_offer_go_in_as_a_line_too() {
+    let mut program = Program::start(&[]);
+    let url = program.hear()["url"].as_str().unwrap().to_owned();
+    program.say(json!({"models": [{"id": "m-1", "context": 1000}, {"id": "m-2"}]}));
+
+    let list = || {
+        let mut curl = Command::new("curl");
+        curl.arg("--silent").arg(format!("{url}/v1/models"));
+        serde_json::from_slice::<Value>(&curl.output().unwrap().stdout).unwrap()
+    };
+    // The line is read on another thread.
+    while list()["data"].is_null() {}
+    assert_eq!(list()["data"][0]["context_length"], 1000);
+    assert_eq!(list()["data"][1]["id"], "m-2");
+}
+
+#[test]
 fn a_line_it_does_not_understand_ends_it_with_an_error() {
     let mut program = Program::start(&[]);
     program.hear();

@@ -2,9 +2,11 @@
 
 use serde_json::{Value, json};
 
-use super::{Encoder, Protocol, event, halves, id, items, openai_error, options, parsed, texts};
+use super::{
+    Encoder, Protocol, event, halves, id, items, openai_error, openai_list, options, parsed, texts,
+};
 use crate::{
-    HttpRequest, Message, Request,
+    HttpRequest, Message, Model, Request,
     reply::{Failure, Piece, Usage},
 };
 
@@ -58,6 +60,10 @@ impl Protocol for ChatCompletions {
 
     fn error(&self, failure: &Failure) -> Value {
         openai_error(failure)
+    }
+
+    fn list(&self, models: &[Model], _: &str) -> Value {
+        openai_list(models)
     }
 }
 
