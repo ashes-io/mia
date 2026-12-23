@@ -12,10 +12,12 @@ gpui-kit.workspace = true
 jiff.workspace = true
 mia-domain.workspace = true
 mia-terminal.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true
 
 [dev-dependencies]
+uuid.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 
 [lints]

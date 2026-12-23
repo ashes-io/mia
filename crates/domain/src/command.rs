@@ -38,4 +38,6 @@ pub enum Command {
         name: String,
         value: Value,
     },
+    /// Tries once more to open mia's data, which could not be used before.
+    Retry,
 }

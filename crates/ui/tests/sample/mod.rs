@@ -1,0 +1,271 @@
+//! A workbench in full swing, for tests and pictures.
+
+use jiff::{SignedDuration, Timestamp};
+use mia_domain::*;
+use mia_ui::Language;
+use uuid::Uuid;
+
+pub fn id<T: From<Uuid>>(n: u128) -> T {
+    Uuid::from_u128(n).into()
+}
+
+pub fn ago(minutes: i64) -> Timestamp {
+    Timestamp::now() - SignedDuration::from_mins(minutes)
+}
+
+pub const CELIA: u128 = 1;
+pub const ROWAN: u128 = 2;
+pub const IRIS: u128 = 3;
+pub const DOCS: u128 = 4;
+pub const OTTO: u128 = 5;
+
+pub fn agent(agent: &str, model: &str, effort: &str) -> AgentChoice {
+    AgentChoice {
+        agent: AgentId(agent.into()),
+        selection: Selection {
+            model: Some(model.into()),
+            options: [("effort".into(), OptionValue::Text(effort.into()))].into(),
+        },
+    }
+}
+
+pub fn session(n: u128, role: Role, title: &str, state: SessionState, minutes: i64) -> Session {
+    Session {
+        id: id(n),
+        role,
+        title: title.into(),
+        project: Some(id(1)),
+        agent: agent("claude", "opus", "high"),
+        mode: Mode::Chat,
+        permission: PermissionMode::Ask,
+        native_id: None,
+        state,
+        since: ago(minutes),
+    }
+}
+
+pub fn worker(bot: u128, item: u128) -> Role {
+    Role::Worker {
+        bot: id(bot),
+        item: Some(id(item)),
+    }
+}
+
+pub fn item(n: u128, title: &str, owner: u128) -> Item {
+    Item::new(
+        id(n),
+        n as u32,
+        title.into(),
+        String::new(),
+        id(owner),
+        ago(3000),
+    )
+}
+
+pub fn decision(question: &str, answers: &[&str]) -> Decision {
+    let answer = |(nth, text): (usize, &&str)| Answer {
+        text: text.to_string(),
+        recommended: nth == 0,
+        ..Answer::default()
+    };
+    Decision {
+        question: question.into(),
+        answers: answers.iter().enumerate().map(answer).collect(),
+        ..Decision::default()
+    }
+}
+
+pub fn workbench(l: Language) -> Workbench {
+    let mut bots = Vec::<Bot>::new();
+    for (n, name, job) in [
+        (
+            CELIA,
+            l.pick("Celia", "阿青"),
+            l.pick("Builds features and fixes bugs", "写功能，修问题"),
+        ),
+        (
+            ROWAN,
+            l.pick("Rowan", "老白"),
+            l.pick("Reviews every pull request", "检查每一个 PR"),
+        ),
+        (
+            IRIS,
+            l.pick("Iris", "小雨"),
+            l.pick("Prepares releases", "准备发版"),
+        ),
+        (
+            DOCS,
+            l.pick("Docs", "文档员"),
+            l.pick("Keeps the documentation right", "让文档保持正确"),
+        ),
+        (
+            OTTO,
+            l.pick("Otto", "阿木"),
+            l.pick("Tidies up old code", "清理旧代码"),
+        ),
+    ] {
+        let faces: Vec<_> = bots.iter().map(|bot| bot.face).collect();
+        bots.push(Bot {
+            id: id(n),
+            name: name.into(),
+            job: job.into(),
+            face: Face::for_new_bot(&faces),
+            agent: agent("claude", "opus", "high"),
+            mode: None,
+            permission: PermissionMode::Ask,
+            paused: n == OTTO,
+        });
+    }
+
+    let mut merge = item(
+        12,
+        l.pick("Fix the stream decoder", "修复流式解码器"),
+        CELIA,
+    );
+    merge.done_means = l
+        .pick(
+            "Characters split between two chunks arrive whole, and a test shows it.",
+            "被切在两个分片里的字符能完整到达，并且有测试证明。",
+        )
+        .into();
+    let question = l.pick(
+        "All tests pass. Merge into main now?",
+        "测试都过了，现在合并到 main 吗？",
+    );
+    let answers = [
+        l.pick("Merge", "合并"),
+        l.pick("Show diff", "先看改动"),
+        l.pick("Not yet", "再等等"),
+    ];
+    merge.ask(decision(question, &answers), ago(12)).unwrap();
+    let working = |n, title, owner, minutes| {
+        let mut item = item(n, title, owner);
+        item.proceed(ago(minutes)).unwrap();
+        item
+    };
+    let waiting = |n, title, owner, on: &str, minutes| {
+        let mut item = item(n, title, owner);
+        item.wait(on.into(), ago(minutes)).unwrap();
+        item
+    };
+    let done = |n, title, owner, minutes| {
+        let mut item = item(n, title, owner);
+        item.finish(0, ago(minutes)).unwrap();
+        item
+    };
+    let emoji = l.pick("Test four-byte emoji", "补四字节表情的测试");
+    let review = l.pick("Review pull request 214", "检查 PR 214");
+    let errors = l.pick("Sort out the error types", "整理错误类型");
+    let items = vec![
+        done(9, l.pick("Speed up the start", "让启动更快"), CELIA, 95),
+        done(10, l.pick("Release 0.8", "发版 0.8"), IRIS, 60 * 26),
+        done(
+            11,
+            l.pick("Explain the new options", "说明新的选项"),
+            DOCS,
+            60 * 50,
+        ),
+        merge,
+        working(13, emoji, CELIA, 4),
+        working(14, review, ROWAN, 6),
+        working(15, errors, CELIA, 21),
+        waiting(
+            16,
+            l.pick("Release 0.9", "发版 0.9"),
+            IRIS,
+            l.pick("CI", "CI 跑完"),
+            60,
+        ),
+        waiting(
+            17,
+            l.pick("Update the API docs", "更新接口文档"),
+            DOCS,
+            l.pick("the usage limit, until 9:50", "用量恢复，9:50"),
+            20,
+        ),
+        item(
+            18,
+            l.pick("Split up the settings page", "拆分设置页面"),
+            CELIA,
+        ),
+    ];
+
+    use SessionState::*;
+    let turn_done = || Idle(Some(Outcome::Completed));
+    let mut sessions: Vec<_> = [CELIA, ROWAN, IRIS, DOCS, OTTO]
+        .into_iter()
+        .map(|bot| session(100 + bot, Role::Home(id(bot)), "", turn_done(), 30))
+        .collect();
+    sessions.extend([
+        session(12, worker(CELIA, 12), merge_title(l), turn_done(), 12),
+        session(13, worker(CELIA, 13), emoji, Working, 4),
+        session(14, worker(ROWAN, 14), review, Working, 6),
+        session(
+            15,
+            worker(CELIA, 15),
+            l.pick("Name the errors of the reader", "给读取端的错误命名"),
+            Working,
+            9,
+        ),
+        session(
+            151,
+            worker(CELIA, 15),
+            l.pick("Name the errors of the writer", "给写入端的错误命名"),
+            Unknown,
+            2,
+        ),
+        session(
+            17,
+            worker(DOCS, 17),
+            l.pick("Update the API docs", "更新接口文档"),
+            Asking(Dialog::Approval),
+            3,
+        ),
+        session(
+            20,
+            Role::Direct,
+            l.pick("Try out the new parser", "试试新的解析器"),
+            turn_done(),
+            200,
+        ),
+    ]);
+    sessions.last_mut().unwrap().mode = Mode::Terminal;
+
+    let mail = Message {
+        id: MessageId(1),
+        chain: id(1),
+        hop: 1,
+        from: Party::Bot(id(CELIA)),
+        to: Party::Worker(id(13)),
+        kind: Kind::Note,
+        text: "The decoder keeps the tail now.".into(),
+        item: Some(id(13)),
+        sent_at: ago(1),
+        delivery: Delivery::Waiting,
+    };
+    Workbench {
+        projects: vec![
+            Project {
+                id: id(1),
+                name: "shop-web".into(),
+                path: "/work/shop-web".into(),
+                trusted: true,
+            },
+            Project {
+                id: id(2),
+                name: "stream-kit".into(),
+                path: "/work/stream-kit".into(),
+                trusted: false,
+            },
+        ],
+        bots,
+        sessions,
+        items,
+        messages: vec![mail],
+        ..Default::default()
+    }
+}
+
+fn merge_title(l: Language) -> &'static str {
+    l.pick("Fix the stream decoder", "修复流式解码器")
+}

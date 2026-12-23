@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, HeadlessAppContext, IntoElement, ParentElement as _,
-    Render, Styled as _, Window,
+    Render, ScrollHandle, Styled as _, Window,
     component::{Root, ThemeMode},
     div, platform, px, size,
     test::TestWindowExt as _,
@@ -33,11 +33,12 @@ const CONTROLS: [(&str, Build); 9] = [
     }),
     ("session tabs", |_, cx| {
         let tab = SessionTab {
-            face: Face::for_new_bot(&[]),
-            eyes: Eyes::Idle,
+            picture: BotFace::new("face", Face::for_new_bot(&[]), Eyes::Idle, px(18.))
+                .into_any_element(),
             title: "Review".into(),
         };
-        session_tabs("it", [tab], 0, |_, _, _| {}, cx).into_any_element()
+        let scroll = ScrollHandle::new();
+        session_tabs("it", [tab], 0, |_, _, _| {}, |_, _, _| {}, &scroll, cx).into_any_element()
     }),
     ("row", |_, _| {
         Row::new("it", "Review", |_, _, _| {}).into_any_element()

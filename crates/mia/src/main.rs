@@ -1,9 +1,15 @@
-use std::process::ExitCode;
+mod data;
 
-use gpui_kit::{
-    AppContext as _, TaskExt as _, WindowBounds, WindowOptions, component::TitleBar, px, size,
+use std::{
+    cell::{OnceCell, RefCell},
+    process::ExitCode,
+    rc::Rc,
 };
-use mia_ui::{Assets, Workbench};
+
+use gpui_kit::{App, WeakEntity};
+use mia_ui::{Assets, MainWindow};
+
+use crate::data::Data;
 
 const USAGE: &str = "\
 usage: mia                       open the window
@@ -29,19 +35,35 @@ fn main() -> ExitCode {
 }
 
 fn window() -> ExitCode {
+    let Some(folder) = dirs::data_dir() else {
+        eprintln!("mia needs a home folder to keep its data in, and there is none");
+        return ExitCode::FAILURE;
+    };
+    let data = RefCell::new(Data::open(folder.join("mia")));
     gpui_kit::application().with_assets(Assets).run(|cx| {
         mia_ui::init(cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(1400.), px(860.)), cx)),
-            app_id: Some("mia".into()),
-            ..TitleBar::window_options()
+        let state = data.borrow().state();
+        let window = Rc::new(OnceCell::<WeakEntity<MainWindow>>::new());
+        let opened = window.clone();
+        let send = move |command, cx: &mut App| {
+            data.borrow_mut().obey(command);
+            let state = data.borrow().state();
+            if let Some(window) = window.get() {
+                // The last command arrives when the window is gone.
+                window.update(cx, |window, cx| window.show(state, cx)).ok();
+            }
         };
-        gpui_kit::open_window(options, cx, |window, cx| {
-            window.set_window_title("mia");
-            cx.new(|_| Workbench)
+        let opening = MainWindow::open(state, send, cx);
+        cx.spawn(async move |cx| match opening.await {
+            Ok(window) => {
+                opened.get_or_init(|| window.downgrade());
+            }
+            Err(error) => {
+                eprintln!("mia cannot open its window: {error:#}");
+                cx.update(|cx| cx.quit());
+            }
         })
-        .detach_and_log_err(cx);
-        cx.activate(true);
+        .detach();
     });
     ExitCode::SUCCESS
 }
