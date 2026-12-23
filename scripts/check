@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs every check side by side and shows the output of those that fail.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+logs=$(mktemp -d)
+trap 'rm -r "$logs"' EXIT
+
+declare -A checks=(
+    [isolation]='test "$(ls /sys/class/net)" = lo'
+    [format]='cargo fmt --all --check'
+    [lint]='CARGO_TARGET_DIR=/target/lint cargo clippy --offline --locked --workspace --all-targets -- --deny warnings'
+    [test]='CARGO_TARGET_DIR=/target/test cargo test --offline --locked --workspace'
+)
+declare -A running
+for name in "${!checks[@]}"; do
+    scripts/box bash -c "${checks[$name]}" > "$logs/$name" 2>&1 &
+    running[$name]=$!
+done
+
+failed=0
+for name in "${!checks[@]}"; do
+    if wait "${running[$name]}"; then
+        echo "ok      $name"
+    else
+        failed=1
+        echo "FAILED  $name"
+        cat "$logs/$name"
+    fi
+done
+exit "$failed"

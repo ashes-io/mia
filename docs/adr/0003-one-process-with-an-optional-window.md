@@ -1,0 +1,9 @@
+# One process with an optional window
+
+Bots have to keep working while mia's window is closed. The engine runs inside the one mia program, on its own threads, and the window is only a view of it: closing the window leaves everything running, and starting mia again shows the window.
+
+State is saved before it is acted on and agents can be resumed by their own session id, so a crash of the interface costs an interrupted turn and no data.
+
+## Considered options
+
+- **A background service with a separate interface**: would survive a crash of the interface, but needs a second protocol between the two, version checks and its own installation.

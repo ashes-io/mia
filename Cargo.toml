@@ -1,0 +1,31 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/ashes-io/mia"
+publish = false
+
+[workspace.dependencies]
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
+mia-ui = { path = "crates/ui" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
+
+# Chinese input dies on X11 when a text field has focus at startup; `scripts/setup` applies the fix.
+# Remove once a release reports the caret only after the input method's handshake.
+[patch.crates-io]
+gpui-fast-linux = { path = "vendor/gpui-fast-linux-0.1.24" }
+
+# Dependencies draw every frame, so they are optimised even while mia itself is being debugged.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

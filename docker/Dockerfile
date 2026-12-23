@@ -1,0 +1,44 @@
+# Everything mia needs to be built and tested without a network.
+# Downloads happen here only. No key and no agent configuration is baked in.
+FROM public.ecr.aws/docker/library/node:24-trixie-slim AS node
+
+FROM public.ecr.aws/docker/library/rust:1.100.1-slim-trixie
+
+# Build: a C toolchain, Fontconfig, and the X11 and Wayland client libraries GPUI links.
+# Run: Mesa's software Vulkan, a virtual display with a window manager, tools that type,
+# click and capture, CJK and emoji fonts, and fcitx5 to type Chinese.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential clang cmake pkg-config git ca-certificates curl patch rsync \
+      libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+      libxcb1-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev \
+      libvulkan1 mesa-vulkan-drivers \
+      xvfb xauth openbox xdotool xclip x11-utils x11-xkb-utils x11-xserver-utils imagemagick \
+      fonts-noto-core fonts-noto-mono fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu-core \
+      dbus dbus-x11 fcitx5 fcitx5-chinese-addons \
+      procps ripgrep jq vim htop less \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add rustfmt clippy
+
+# The real agent CLIs, at the versions their adapters are tested against.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && npm install --global --no-fund --no-audit \
+      @anthropic-ai/claude-code@2.1.357 \
+      @openai/codex@0.180.0 \
+    && npm install --global --no-fund --no-audit --ignore-scripts \
+      @earendil-works/pi-coding-agent@1.11.0
+RUN curl -fsSL -o /tmp/agy.tgz https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.3/agy_cli_linux_x64.tar.gz \
+    && echo "1896de6a1430d1d3d2441dacba76750fa1c525186acb7bdba4fd1a17d727417d  /tmp/agy.tgz" | sha256sum --check - \
+    && mkdir /tmp/agy && tar -xzf /tmp/agy.tgz -C /tmp/agy \
+    && install -m 755 "$(find /tmp/agy -type f -size +10M | head -1)" /usr/local/bin/agy \
+    && rm -r /tmp/agy /tmp/agy.tgz
+RUN claude --version && codex --version && pi --version && agy --version
+
+# Cache volumes mounted on these paths inherit the unprivileged owner.
+RUN useradd --create-home --uid 1000 mia \
+    && mkdir -p /target /usr/local/cargo/registry \
+    && chown mia /target /usr/local/cargo/registry
+ENV CARGO_TARGET_DIR=/target
+USER mia
+WORKDIR /mia
