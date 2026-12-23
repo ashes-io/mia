@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Media</title>
+<audio id="tone" src="/tone" loop controls></audio>
+<script>
+const probe = document.createElement('video')
+window.codecs = Object.fromEntries(['video/mp4; codecs="avc1.42E01E, mp4a.40.2"', 'video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/webm; codecs="vp9, opus"', 'video/mp4; codecs="av01.0.05M.08"', 'audio/mpeg'].map(t => [t, probe.canPlayType(t)]))
+document.title = JSON.stringify(codecs)
+</script></html>

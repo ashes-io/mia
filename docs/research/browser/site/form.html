@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Order form</title>
+<style>body{font:15px/1.6 "Noto Sans CJK SC",sans-serif;margin:32px;max-width:640px;color:#1c2430}label{display:block;margin:12px 0}input,select,textarea,button{font:inherit;padding:6px 10px}button{background:#2457d6;color:#fff;border:0;border-radius:6px}[aria-busy=true]{opacity:.6}</style>
+<h1>订单 Order form</h1>
+<form id="order" aria-busy="false">
+<label>Name <input name="name" required></label>
+<label>Password <input name="password" type="password"></label>
+<label>City <select name="city"><option value="">Choose</option><option value="bj">北京</option><option value="sh">上海</option><option value="gz">广州</option></select></label>
+<label><input type="checkbox" name="gift"> Gift wrap</label>
+<label>Note <textarea name="note" rows="3"></textarea></label>
+<label>Locked <input name="locked" value="fixed" readonly></label>
+<button>Send</button> <button type="button" disabled>Archive</button>
+</form>
+<p role="status" id="result"></p>
+<script>
+const form = document.querySelector('#order')
+form.addEventListener('submit', async event => {
+  event.preventDefault()
+  form.ariaBusy = 'true'
+  const answer = await fetch('/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) })
+  document.querySelector('#result').textContent = JSON.stringify((await answer.json()).saved)
+  form.ariaBusy = 'false'
+  form.dataset.saved = 'yes'
+})
+</script></html>

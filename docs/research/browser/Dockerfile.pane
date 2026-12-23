@@ -1,0 +1,8 @@
+# Adds what GPUI needs to build and to run on a virtual X11 desktop with a Chinese input method.
+FROM mia-spike-br-dev:chrome159
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git libfontconfig-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev \
+      libvulkan1 openbox xdotool imagemagick fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends dbus-x11 x11-utils fcitx5 fcitx5-chinese-addons \
+    && rm -rf /var/lib/apt/lists/*

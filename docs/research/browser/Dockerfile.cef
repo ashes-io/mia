@@ -1,0 +1,8 @@
+# Adds the CEF binaries that the matching cef crate links against.
+FROM mia-spike-br-dev:chrome159
+ARG CEF_CRATE=158.1.1
+RUN set -eux; cd /tmp; \
+    cargo install export-cef-dir --version "$CEF_CRATE" --locked --root /opt/cef-tools -j 4; \
+    /opt/cef-tools/bin/export-cef-dir --force /opt/cef; \
+    rm -rf /usr/local/cargo/registry; du -sh /opt/cef
+ENV CEF_PATH=/opt/cef LD_LIBRARY_PATH=/opt/cef

@@ -1,0 +1,13 @@
+[package]
+name = "pane"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+browser-spike = { path = ".." }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
+image = { version = "0.25", default-features = false }
+tokio = { version = "1", features = ["full"] }

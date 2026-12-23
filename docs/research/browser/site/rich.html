@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Rich picture</title>
+<style>body{margin:0;overflow:hidden;background:#000}#bits{position:fixed;left:0;top:0;display:flex;z-index:1}#bits i{width:16px;height:16px;background:#000}canvas{position:absolute;left:-200px;top:-200px;will-change:transform}</style>
+<div id="bits"></div><canvas id="photo" width="1800" height="1400"></canvas>
+<script>
+// A photograph-like picture that fills the page and moves every frame: the costly case for an image codec.
+const bits = Array.from({ length: 24 }, () => document.querySelector('#bits').appendChild(document.createElement('i')))
+const paint = photo.getContext('2d'), image = paint.createImageData(1800, 1400)
+let seed = 7
+const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
+for (let y = 0; y < 1400; y++) for (let x = 0; x < 1800; x++) {
+  const at = (y * 1800 + x) * 4, grain = random() * 14
+  image.data[at] = 128 + 90 * Math.sin(x / 97 + y / 151) + grain
+  image.data[at + 1] = 120 + 80 * Math.sin(x / 61 - y / 83) + grain
+  image.data[at + 2] = 110 + 100 * Math.cos(x / 43 + y / 67) + grain
+  image.data[at + 3] = 255
+}
+paint.putImageData(image, 0, 0)
+let frame = 0
+const draw = now => {
+  frame++
+  window.frames = frame
+  bits.forEach((bit, i) => { bit.style.background = frame >> i & 1 ? '#fff' : '#000' })
+  photo.style.transform = `translate(${150 * Math.sin(now / 700)}px, ${150 * Math.cos(now / 900)}px)`
+  requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script></html>

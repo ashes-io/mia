@@ -1,0 +1,4 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Files</title>
+<a href="/file">Download report</a>
+<form id="up"><label>Attachment <input type="file" name="file" multiple></label><button>Upload</button></form><p id="out" role="status"></p>
+<script>up.onsubmit = async e => { e.preventDefault(); out.textContent = await (await fetch('/upload', { method: 'POST', body: new FormData(up) })).text() }</script></html>

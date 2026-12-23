@@ -1,0 +1,12 @@
+[package]
+name = "cef-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+browser-spike = { path = ".." }
+cef = { version = "=158.1.1", default-features = false }
+png = "0.18"

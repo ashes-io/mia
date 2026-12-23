@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Long page</title>
+<style>body{font:16px/1.7 "Noto Sans CJK SC",sans-serif;margin:32px;max-width:900px}article{border-bottom:1px solid #ccd;padding:8px 0}</style>
+<h1>Long page</h1><main></main>
+<script>
+document.querySelector('main').innerHTML = Array.from({ length: 400 }, (_, i) => `<article><h2>Section ${i + 1}</h2><p>The quick brown fox jumps over the lazy dog. 敏捷的棕色狐狸跳过懒狗，第 ${i + 1} 段文字用于滚动测试。</p></article>`).join('') + '<button id="last">Last button</button>'
+document.querySelector('#last').onclick = () => { document.title = 'Reached the end' }
+</script></html>

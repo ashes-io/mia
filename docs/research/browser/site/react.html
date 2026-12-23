@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Reaction</title>
+<style>body{margin:0;font:18px/1.6 "Noto Sans CJK SC",sans-serif}#bits{position:fixed;left:0;top:0;display:flex}#bits i{width:16px;height:16px;background:#000}p{margin:40px;max-width:800px}</style>
+<div id="bits"></div><p id="text"></p>
+<script>
+// Each press or key raises the number drawn as 24 squares.
+const bits = Array.from({ length: 24 }, () => document.querySelector('#bits').appendChild(document.createElement('i')))
+text.textContent = '静止的正文 Still text around the changing squares. '.repeat(40)
+let count = 0
+const raise = () => { count++; bits.forEach((bit, i) => { bit.style.background = count >> i & 1 ? '#fff' : '#000' }) }
+addEventListener('mousedown', raise)
+addEventListener('keydown', raise)
+</script></html>
