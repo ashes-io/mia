@@ -1,7 +1,7 @@
 //! What an agent needs to start, and how it is started. All of that is slow, so it happens on
 //! threads of its own.
 
-use std::{env, io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc};
 
 use mia_agents::{
     Agent, Cli, CliError, Connection, Mia, OpenError, Settings, Setup, Updates, View,
@@ -23,6 +23,7 @@ type Sender<T> = async_channel::Sender<Result<T, Refused>>;
 /// Everything an agent needs to start, so that it can do so on another thread.
 pub struct Launch {
     pub cancel: Cancel,
+    git: Git,
     agent: Arc<dyn Agent>,
     installation: AgentPreferences,
     folder: TrustedFolder,
@@ -43,13 +44,9 @@ pub struct Launch {
 }
 
 impl Launch {
-    fn git(&self) -> Git {
-        Git::new(env::vars_os(), self.cancel.clone())
-    }
-
     /// Chooses a worktree for a worker with this job.
     pub fn plan(mut self, job: &str) -> Result<(Self, Worktree), Obstacle> {
-        let planned = (self.git()).plan(&self.folder, self.session, job, &self.worktrees);
+        let planned = (self.git).plan(&self.folder, self.session, job, &self.worktrees);
         let worktree = planned.map_err(no_worktree)?;
         self.worktree = Some(worktree.clone());
         Ok((self, worktree))
@@ -62,7 +59,7 @@ impl Launch {
     ) -> Result<Box<dyn Connection>, Obstacle> {
         let folder = match &self.worktree {
             Some(worktree) => {
-                self.git().ensure(worktree).map_err(no_worktree)?;
+                self.git.ensure(worktree).map_err(no_worktree)?;
                 TrustedFolder::made_by_mia(&worktree.folder)
             }
             None => self.folder,
@@ -118,8 +115,10 @@ impl Core {
             .map(|bot| Ok((bot.clone(), self.ledger.bot_folder(bot.id)?)))
             .transpose()
             .map_err(failed)?;
+        let cancel = Cancel::default();
         Ok(Launch {
-            cancel: Cancel::default(),
+            git: self.git(cancel.clone()),
+            cancel,
             worktree: session.worktree.clone(),
             worktrees: self.worktrees.clone(),
             agent: agent.clone(),
@@ -135,6 +134,26 @@ impl Core {
             bridge: self.bridge.clone(),
             program: self.program.clone(),
         })
+    }
+
+    /// The user's git, for work that ends when it is canceled.
+    pub fn git(&self, cancel: Cancel) -> Git {
+        Git::new(self.environment.clone(), cancel)
+    }
+
+    /// Removes a worktree in the background if nothing is lost with it, and then goes on. A
+    /// session that needs it again gets it back.
+    pub fn clear_away(
+        &mut self,
+        worktree: Worktree,
+        then: impl FnOnce(&mut Self) + Send + 'static,
+    ) {
+        let git = self.git(Cancel::default());
+        self.in_background(
+            // Whatever is still in it is for the user to look at.
+            move || drop(git.remove(&worktree, &Loss::default())),
+            |core, ()| then(core),
+        );
     }
 
     /// Where the agent of a session works, unless it is a worker: that has a worktree of this
@@ -192,13 +211,6 @@ impl Core {
             let _ = answer.try_send(outcome.map_err(Refused::Agent));
         });
     }
-}
-
-/// Removes a worktree if nothing is lost with it. A session that needs it again gets it back.
-pub fn clear_away(worktree: &Worktree) {
-    let git = Git::new(env::vars_os(), Cancel::default());
-    // Whatever is still in it is for the user to look at.
-    let _ = git.remove(worktree, &Loss::default());
 }
 
 pub fn obstacle(error: OpenError) -> Obstacle {

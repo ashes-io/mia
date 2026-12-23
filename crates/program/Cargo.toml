@@ -1,0 +1,15 @@
+[package]
+name = "mia-program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+mia-domain.workspace = true
+rustix = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

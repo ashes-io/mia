@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::{
-    AgentChoice, Bot, BotId, InputId, InquiryId, ItemError, ItemId, Mode, Obstacle, PermissionMode,
-    ProjectId, Response, Selection, SessionId,
+    AgentChoice, AutomationId, Bot, BotId, InputId, InquiryId, ItemError, ItemId, Mode, Obstacle,
+    PermissionMode, Plan, ProjectId, Response, Selection, SessionId,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -15,6 +15,7 @@ pub enum Command {
     Bot(BotCommand),
     Item(ItemCommand),
     Project(ProjectCommand),
+    Automation(AutomationCommand),
     /// Keeps a named part of the settings.
     Set {
         name: String,
@@ -133,6 +134,29 @@ pub enum ProjectCommand {
     Remove(ProjectId),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutomationCommand {
+    Create {
+        /// A new one, so that whoever opens the automation knows it at once.
+        id: AutomationId,
+        bot: BotId,
+        plan: Plan,
+    },
+    Edit {
+        automation: AutomationId,
+        plan: Plan,
+    },
+    /// A paused automation runs only by hand. What it has begun, it ends.
+    Pause {
+        automation: AutomationId,
+        paused: bool,
+    },
+    /// Begins a run now, without asking the precheck.
+    RunNow(AutomationId),
+    /// Forgets an automation with its history. The sessions it has opened stay.
+    Delete(AutomationId),
+}
+
 impl From<SessionCommand> for Command {
     fn from(command: SessionCommand) -> Self {
         Self::Session(command)
@@ -157,6 +181,12 @@ impl From<ProjectCommand> for Command {
     }
 }
 
+impl From<AutomationCommand> for Command {
+    fn from(command: AutomationCommand) -> Self {
+        Self::Automation(command)
+    }
+}
+
 /// Why a command was not carried out.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
@@ -177,6 +207,8 @@ pub enum Refused {
     Agent(#[from] Obstacle),
     #[error(transparent)]
     Item(#[from] ItemError),
+    #[error("this time never comes")]
+    NeverDue,
     #[error("this is no folder")]
     NotAFolder,
     /// It could not be saved.

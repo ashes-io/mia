@@ -40,6 +40,7 @@ mia-domain = { path = "crates/domain" }
 mia-engine = { path = "crates/engine" }
 mia-git = { path = "crates/git" }
 mia-models = { path = "crates/models" }
+mia-program = { path = "crates/program" }
 mia-store = { path = "crates/store" }
 mia-terminal = { path = "crates/terminal" }
 mia-ui = { path = "crates/ui" }

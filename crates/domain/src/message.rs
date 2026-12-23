@@ -167,7 +167,8 @@ impl Message {
     }
 }
 
-fn attribute(value: &str) -> String {
+/// Text as it can stand between quotes in a tag.
+pub fn attribute(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")

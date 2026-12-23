@@ -18,4 +18,4 @@ mod wire;
 pub use bridge::Bridge;
 pub use program::{hook, mcp};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
-pub use tools::{Call, ItemChange, ItemUpdate, NewAutomation, SendKind, UserQuestion};
+pub use tools::{Call, ItemChange, ItemUpdate, NewAutomation, NewWake, SendKind, UserQuestion};

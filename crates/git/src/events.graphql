@@ -1,0 +1,43 @@
+query Events($owner: String!, $name: String!, $since: DateTime!, $pulls: Boolean!, $issues: Boolean!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) @include(if: $pulls) {
+      nodes {
+        id number title url body createdAt author { login } authorAssociation
+        labels(first: 50) { nodes { name } }
+        isDraft state closedAt mergedBy { login }
+        headRefOid
+        statusCheckRollup {
+          contexts(first: 100) {
+            nodes {
+              __typename
+              ... on CheckRun { name status conclusion completedAt }
+              ... on StatusContext { context state createdAt }
+            }
+          }
+        }
+        timelineItems(last: 20, since: $since, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW]) {
+          nodes {
+            __typename
+            ... on IssueComment { id url body createdAt author { login } authorAssociation }
+            ... on PullRequestReview { id url body submittedAt author { login } authorAssociation state }
+          }
+        }
+      }
+    }
+    issues(first: 50, orderBy: { field: UPDATED_AT, direction: DESC }, filterBy: { since: $since }) @include(if: $issues) {
+      nodes {
+        id number title url body createdAt author { login } authorAssociation
+        labels(first: 50) { nodes { name } }
+        timelineItems(last: 20, since: $since, itemTypes: [ISSUE_COMMENT, LABELED_EVENT, ASSIGNED_EVENT]) {
+          nodes {
+            __typename
+            ... on IssueComment { id url body createdAt author { login } authorAssociation }
+            ... on LabeledEvent { id createdAt actor { login } label { name } }
+            ... on AssignedEvent { id createdAt actor { login } assignee { ... on User { login } } }
+          }
+        }
+      }
+    }
+  }
+}

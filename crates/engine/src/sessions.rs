@@ -2,15 +2,15 @@
 
 use std::collections::{HashMap, HashSet};
 
+use jiff::Timestamp;
 use mia_domain::{
     self as domain, AgentId, AgentSettings, BotId, InputId, Limits, MessageId, Mode, NewSession,
-    NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Session,
+    NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run, Session,
     SessionCommand, SessionId, SessionState, Signal,
 };
 
 use crate::{
     core::{Core, new_id},
-    launch::clear_away,
     mail::Waiting,
     programs::Program,
 };
@@ -19,14 +19,15 @@ use crate::{
 struct Next {
     session: SessionId,
     step: Step,
-    /// What begins by itself waits until fewer sessions are at work, in the order in which it was
-    /// sent. What the user has asked for does not wait.
-    since: Option<MessageId>,
+    /// What begins by itself waits until fewer sessions are at work, the oldest first. What the
+    /// user has asked for does not wait.
+    since: Option<Timestamp>,
 }
 
 enum Step {
     Start,
     Prompt(InputId),
+    Run(Run),
     Mail(Vec<MessageId>),
     Nudge(Nudge),
     /// The worker will not report any more.
@@ -62,6 +63,7 @@ impl Core {
             Interrupt(session) => self.interrupt(session),
             Stop(session) => {
                 self.known(session)?;
+                self.drop_runs(session);
                 self.give_up(session, NoReport::StoppedByUser, "The user stopped it.");
                 self.end_program(session, false);
                 Ok(())
@@ -163,7 +165,7 @@ impl Core {
     }
 
     /// What kept the agent from starting may be gone, now that the user wants something of it.
-    fn try_again(&mut self, id: SessionId) {
+    pub fn try_again(&mut self, id: SessionId) {
         let now = self.now();
         if let Ok(session) = self.existing(id)
             && matches!(session.state, SessionState::CannotStart(_))
@@ -183,6 +185,7 @@ impl Core {
         } else {
             // The turn has not come as far as the agent.
             self.existing(id)?.queue.turn_ended(&Outcome::Interrupted);
+            self.drop_runs(id);
         }
         Ok(())
     }
@@ -224,6 +227,7 @@ impl Core {
     }
 
     pub fn delete_session(&mut self, id: SessionId) {
+        self.drop_runs(id);
         self.give_up(id, NoReport::StoppedByUser, "The user deleted it.");
         let session = self.ledger.workbench().session(id);
         let worktree = session.and_then(|session| self.trusted_worktree(session));
@@ -234,7 +238,7 @@ impl Core {
         } else {
             self.forget(id);
             if let Some(worktree) = worktree {
-                self.in_background(move || clear_away(&worktree), |_, ()| {});
+                self.clear_away(worktree, |_| {});
             }
         }
     }
@@ -309,6 +313,7 @@ impl Core {
             match step {
                 Step::Start => self.start_program(session, None),
                 Step::Prompt(prompt) => self.send_prompt(session, prompt),
+                Step::Run(run) => self.send_run(session, run),
                 Step::Mail(messages) => self.deliver(session, messages),
                 Step::Nudge(nudge) => self.send_nudge(session, nudge),
                 Step::GiveUp => {
@@ -357,6 +362,18 @@ impl Core {
                 None => Step::Start,
             });
         }
+        if let Some(run) = self.waiting_run(id)
+            && !self.receiver(session).is_typed_to()
+        {
+            return Some(Next {
+                session: id,
+                step: match program {
+                    Some(_) => Step::Run(run.clone()),
+                    None => Step::Start,
+                },
+                since: Some(run.at),
+            });
+        }
         if let Some(mail) = session.receives_for().and_then(|party| mail.get(&party)) {
             let step = match self.next_mail_step(session, mail) {
                 domain::Step::Deliver => Some(Step::Mail(mail.messages.clone())),
@@ -367,7 +384,7 @@ impl Core {
                 return Some(Next {
                     session: id,
                     step,
-                    since: mail.messages.first().copied(),
+                    since: mail.since,
                 });
             }
         }

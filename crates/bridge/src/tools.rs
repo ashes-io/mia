@@ -1,8 +1,11 @@
-use std::sync::LazyLock;
+use std::{collections::BTreeSet, sync::LazyLock};
 
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
-use mia_domain::{Answer, Cron, Decision, MessageId, Role, Schedule};
-use schemars::{JsonSchema, Schema, generate::SchemaSettings, transform::RecursiveTransform};
+use mia_domain::{Answer, Cron, Decision, EventKind, MessageId, Role, Schedule};
+use schemars::{
+    JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
+    transform::RecursiveTransform,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -110,7 +113,8 @@ pub enum Call {
     /// later, so go on with other work or end your turn.
     AskUser(#[schemars(with = "UserQuestionArguments")] UserQuestion),
 
-    /// Wake yourself at set times. An automation of yours with the same name is replaced.
+    /// Wake yourself at set times, or when something happens on GitHub. An automation of yours
+    /// with the same name is replaced. Give exactly one of `cron`, `at` and `github`.
     SetAutomation(#[schemars(with = "NewAutomationArguments")] NewAutomation),
 
     /// Delete one of your automations.
@@ -254,7 +258,20 @@ impl TryFrom<UserQuestionArguments> for UserQuestion {
 pub struct NewAutomation {
     pub name: String,
     pub instructions: String,
-    pub schedule: Schedule,
+    pub wake: NewWake,
+}
+
+/// What an agent wants to be woken by.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NewWake {
+    At(Schedule),
+    /// As in [`Watch`](mia_domain::Watch).
+    On {
+        project: String,
+        events: BTreeSet<EventKind>,
+        label: Option<String>,
+        number: Option<u64>,
+    },
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -265,35 +282,71 @@ struct NewAutomationArguments {
     /// What you are to do each time, as you will read it then.
     instructions: String,
     /// For repeated runs: minute, hour, day of month, month and day of week in the user's local
-    /// time. `0 9 * * 1-5` means weekdays at 9:00. Give either this or `at`.
+    /// time. `0 9 * * 1-5` means weekdays at 9:00.
     #[serde(default)]
     #[schemars(with = "String")]
     cron: Option<String>,
     /// For a single run: a date and time in the user's local time, such as `2027-01-31T09:00`.
-    /// Give either this or `cron`.
     #[serde(default)]
     #[schemars(with = "String")]
     at: Option<String>,
+    /// For what happens on GitHub. You are woken within minutes.
+    #[serde(default)]
+    #[schemars(with = "GitHubArguments")]
+    github: Option<GitHubArguments>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GitHubArguments {
+    /// The name of the project, as in `overview`, whose repository is watched.
+    project: String,
+    /// What wakes you. Comments and reviews by the user do not, because on GitHub you speak as
+    /// the user yourself. `checks_finished` is all checks of a pull request, passed or not.
+    #[schemars(schema_with = "events")]
+    events: BTreeSet<EventKind>,
+    /// Only this issue or pull request.
+    #[serde(default)]
+    #[schemars(with = "u64")]
+    number: Option<u64>,
+    /// Only what has this label. For `issue_labeled`, only when it gets this one.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    label: Option<String>,
+}
+
+fn events(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "array",
+        "items": { "type": "string", "enum": EventKind::ALL },
+        "minItems": 1,
+    })
 }
 
 impl TryFrom<NewAutomationArguments> for NewAutomation {
     type Error = String;
 
     fn try_from(arguments: NewAutomationArguments) -> Result<Self, String> {
-        let schedule = match (arguments.cron, arguments.at) {
-            (Some(cron), None) => Schedule::Cron(
+        let wake = match (arguments.cron, arguments.at, arguments.github) {
+            (Some(cron), None, None) => NewWake::At(Schedule::Cron(
                 cron.parse::<Cron>()
                     .map_err(|error| format!("`cron` is wrong: {error}"))?,
-            ),
-            (None, Some(at)) => Schedule::Once(
+            )),
+            (None, Some(at), None) => NewWake::At(Schedule::Once(
                 moment(&at).ok_or("`at` has to be a date and time such as `2027-01-31T09:00`")?,
-            ),
-            _ => return Err("give either `cron` or `at`".into()),
+            )),
+            (None, None, Some(github)) => NewWake::On {
+                project: github.project,
+                events: github.events,
+                label: github.label,
+                number: github.number,
+            },
+            _ => return Err("give exactly one of `cron`, `at` and `github`".into()),
         };
         Ok(Self {
             name: arguments.name,
             instructions: arguments.instructions,
-            schedule,
+            wake,
         })
     }
 }

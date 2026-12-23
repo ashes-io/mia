@@ -1,3 +1,4 @@
+use jiff::Timestamp;
 use mia_domain::{CommitId, Worktree};
 use serde::{Deserialize, de::DeserializeOwned};
 
@@ -12,7 +13,7 @@ const FIELDS: &str = "number,url,state,isDraft,headRefOid,reviewDecision,reviewR
                       statusCheckRollup";
 
 /// The exit code with which `gh` asks for a sign-in.
-const SIGN_IN: i32 = 4;
+pub(crate) const SIGN_IN: i32 = 4;
 
 /// GitHub, through the user's own `gh` and as whoever is signed in there.
 #[derive(Clone)]
@@ -108,7 +109,7 @@ impl GitHub {
     }
 
     /// Prepares a command of `gh`. It never asks anything.
-    fn call(&self, place: Place, command: [&str; 2]) -> Call {
+    pub(crate) fn call(&self, place: Place, command: [&str; 2]) -> Call {
         self.git
             .program("gh", place)
             .env("GH_PROMPT_DISABLED", "1")
@@ -145,17 +146,35 @@ struct Answer {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "__typename")]
-enum Check {
+#[serde(tag = "__typename", rename_all_fields = "camelCase")]
+pub(crate) enum Check {
     CheckRun {
         name: String,
         status: String,
-        conclusion: String,
+        conclusion: Option<String>,
+        completed_at: Option<Timestamp>,
     },
     StatusContext {
         context: String,
         state: String,
+        created_at: Option<Timestamp>,
     },
+}
+
+impl Check {
+    pub fn is_over(&self) -> bool {
+        match self {
+            Self::CheckRun { status, .. } => status == "COMPLETED",
+            Self::StatusContext { state, .. } => !matches!(&**state, "EXPECTED" | "PENDING"),
+        }
+    }
+
+    pub fn ended_at(&self) -> Option<Timestamp> {
+        match self {
+            Self::CheckRun { completed_at, .. } => *completed_at,
+            Self::StatusContext { created_at, .. } => *created_at,
+        }
+    }
 }
 
 impl From<Answer> for PullRequest {
@@ -167,7 +186,7 @@ impl From<Answer> for PullRequest {
                 _ if answer.is_draft => PullRequestState::Draft,
                 _ => PullRequestState::Open,
             },
-            checks: Checks::sum(answer.status_check_rollup.unwrap_or_default()),
+            checks: Checks::sum(&answer.status_check_rollup.unwrap_or_default()),
             review: match &*answer.review_decision {
                 "APPROVED" => Review::Approved,
                 "CHANGES_REQUESTED" => Review::ChangesRequested,
@@ -182,27 +201,22 @@ impl From<Answer> for PullRequest {
 }
 
 impl Checks {
-    fn sum(checks: Vec<Check>) -> Self {
+    pub(crate) fn sum(checks: &[Check]) -> Self {
         if checks.is_empty() {
             return Self::None;
         }
         let mut running = false;
         let mut failing = Vec::new();
         for check in checks {
-            let (name, ended, result) = match &check {
+            let (name, result) = match check {
                 Check::CheckRun {
-                    name,
-                    status,
-                    conclusion,
-                } => (name, status == "COMPLETED", conclusion),
-                Check::StatusContext { context, state } => {
-                    let ended = !matches!(&**state, "EXPECTED" | "PENDING");
-                    (context, ended, state)
-                }
+                    name, conclusion, ..
+                } => (name, conclusion.as_deref()),
+                Check::StatusContext { context, state, .. } => (context, Some(&**state)),
             };
-            if !ended {
+            if !check.is_over() {
                 running = true;
-            } else if !matches!(&**result, "SUCCESS" | "NEUTRAL" | "SKIPPED") {
+            } else if !matches!(result, Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) {
                 failing.push(name.clone());
             }
         }

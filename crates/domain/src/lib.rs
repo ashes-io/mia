@@ -4,11 +4,13 @@
 //! identifiers, so every rule can be checked with plain values.
 
 mod agent;
+mod automation;
 mod bot;
 mod cancel;
 mod chain;
 mod command;
 mod face;
+mod github;
 mod id;
 mod inquiry;
 mod item;
@@ -25,16 +27,18 @@ mod workbench;
 mod worktree;
 
 pub use agent::{Capabilities, Installation, Profile, Version};
-pub use bot::{
-    AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
-    TrustedFolder,
+pub use automation::{
+    Automation, Failure, Plan, Planner, Precheck, Run, RunIn, RunResult, Setback, Wake, Watch,
 };
+pub use bot::{AgentChoice, AgentId, Bot, Mode, PermissionMode, Project, TrustedFolder};
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal};
 pub use command::{
-    BotCommand, Command, ItemCommand, NewSession, ProjectCommand, Refused, SessionCommand,
+    AutomationCommand, BotCommand, Command, ItemCommand, NewSession, ProjectCommand, Refused,
+    SessionCommand,
 };
 pub use face::{Eyes, Face, Hue, Shape};
+pub use github::{Detail, EventKind, GitHubEvent};
 pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};

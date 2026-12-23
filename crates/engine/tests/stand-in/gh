@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for `gh`. The part it plays is a script that the test has written.
+echo "$@" >> "$STAGE/asked"
+. "$STAGE/gh"

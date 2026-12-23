@@ -36,6 +36,15 @@ impl Schedule {
         }
     }
 
+    /// How long it usually still makes sense to make up for a run. A reminder comes only once, so
+    /// it is better late than never.
+    pub fn usual_grace(&self) -> SignedDuration {
+        SignedDuration::from_hours(match self {
+            Self::Every { .. } | Self::Cron(_) => 12,
+            Self::Once(_) => 7 * 24,
+        })
+    }
+
     /// Looks at everything planned after `handled`, the last time this was settled.
     /// However many runs were missed, at most one is made up for.
     pub fn due(
@@ -51,7 +60,7 @@ impl Schedule {
         if planned > now {
             return Due::NotBefore(Some(planned));
         }
-        let oldest_acceptable = now - grace.max(PUNCTUAL);
+        let oldest_acceptable = Self::acceptable(now, grace);
         let recent = if planned >= oldest_acceptable {
             Some(planned)
         } else {
@@ -61,6 +70,11 @@ impl Schedule {
             Some(run) if run <= now => Due::Run,
             _ => Due::Missed(planned),
         }
+    }
+
+    /// The longest ago that a run can have been planned and still begin now.
+    pub(crate) fn acceptable(now: Timestamp, grace: SignedDuration) -> Timestamp {
+        now - grace.max(PUNCTUAL)
     }
 }
 

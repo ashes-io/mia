@@ -212,6 +212,7 @@ fn world(folder: &Path) -> World {
         run: dirs::runtime_dir().map_or_else(|| folder.join("run"), |run| run.join("mia")),
         program: std::env::current_exe().unwrap_or_else(|_| "mia".into()),
         agents: mia_agents::agents(),
+        environment: std::env::vars_os().collect(),
         clock: Box::new(Timestamp::now),
     }
 }

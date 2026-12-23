@@ -8,8 +8,9 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::{
-    Automation, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState, Message,
-    MessageId, Project, ProjectId, Role, Session, SessionId,
+    Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState,
+    Message, MessageId, Outcome, Project, ProjectId, Role, Session, SessionId, SessionState,
+    Setback,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -51,6 +52,11 @@ pub enum Need<'a> {
     },
     /// The agent has a dialog open, or its last turn failed.
     Session(&'a Session),
+    /// It fails, maybe for the tenth time, and goes on trying.
+    Automation {
+        automation: &'a Automation,
+        setback: &'a Setback,
+    },
 }
 
 /// Something that goes on without the user.
@@ -70,6 +76,7 @@ impl Need<'_> {
         match self {
             Self::Decision { item, .. } => item.since(),
             Self::Session(session) => session.since,
+            Self::Automation { setback, .. } => setback.since,
         }
     }
 }
@@ -98,6 +105,12 @@ impl Workbench {
 
     pub fn item(&self, id: ItemId) -> Option<&Item> {
         self.items.iter().find(|item| item.id == id)
+    }
+
+    pub fn automation(&self, id: AutomationId) -> Option<&Automation> {
+        self.automations
+            .iter()
+            .find(|automation| automation.id == id)
     }
 
     /// Ids count up and messages are never moved, so this stays quick however many there are.
@@ -140,15 +153,31 @@ impl Workbench {
             .items
             .iter()
             .any(|item| item.owner == bot.id && matches!(item.state(), ItemState::NeedsYou(_)));
+        let mut automations = self.automations.iter().filter(|it| it.bot == bot.id);
+        let fails = automations.any(|automation| automation.complaint().is_some());
         let sessions = self
             .sessions
             .iter()
-            .filter(|session| session.bot() == Some(bot.id))
+            .filter(|session| session.bot() == Some(bot.id) && !self.is_failed_run(session))
             .map(|session| Eyes::of(&session.state, now));
         sessions
             .chain(asks.then_some(Eyes::NeedsYou))
+            .chain(fails.then_some(Eyes::Failed))
             .max()
             .unwrap_or(Eyes::Idle)
+    }
+
+    /// Whether a session is one of those in which an automation has failed. The automation speaks
+    /// for all of them, so that the user hears of it once and not after each run.
+    fn is_failed_run(&self, session: &Session) -> bool {
+        let Role::Run { automation, .. } = session.role else {
+            return false;
+        };
+        let has_failed = matches!(
+            session.state,
+            SessionState::CannotStart(_) | SessionState::Idle(Some(Outcome::Failed { .. }))
+        );
+        has_failed && self.automation(automation).is_some()
     }
 
     /// How many messages wait to be given to the agent of a session.
@@ -166,7 +195,8 @@ impl Workbench {
     /// that works, because the user finds it at the bot.
     pub fn overview(&self, bot: Option<BotId>, now: Timestamp) -> Overview<'_> {
         let concerns = |other: Option<BotId>| bot.is_none() || other == bot;
-        let needs_user = |session: &Session| session.state.needs_user(now);
+        let needs_user =
+            |session: &Session| session.state.needs_user(now) && !self.is_failed_run(session);
         let waits = |session: &Session| session.state.waits_until(now).is_some();
         let mut workers = HashMap::<ItemId, Vec<&Session>>::new();
         for session in &self.sessions {
@@ -236,6 +266,18 @@ impl Workbench {
             }
         }
 
+        let automations = self.automations.iter();
+        let failing = automations
+            .filter(|automation| concerns(Some(automation.bot)))
+            .filter_map(|automation| {
+                let setback = automation.complaint()?;
+                Some(Need::Automation {
+                    automation,
+                    setback,
+                })
+            });
+        overview.needs_you.extend(failing);
+
         overview.needs_you.sort_by_key(Need::since);
         for list in [
             &mut overview.in_progress,
@@ -256,8 +298,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Dialog, Face, Kind, MessageId, Outcome, Party, PermissionMode,
-        SessionState,
+        AgentChoice, AgentId, Dialog, Face, Failure, Kind, MessageId, Party, PermissionMode, Plan,
+        Planner, RunIn, Schedule, Wake,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -379,6 +421,9 @@ mod tests {
                 .map(|need| match need {
                     Need::Decision { item: i, .. } => item(i),
                     Need::Session(s) => session(s),
+                    Need::Automation { automation, .. } => {
+                        1000 + Uuid::from(automation.id).as_u128() as i128
+                    }
                 })
                 .collect(),
             in_progress: works(overview.in_progress),
@@ -590,6 +635,59 @@ mod tests {
 
         workbench.bots[0].paused = true;
         assert_eq!(eyes(&workbench), Eyes::Paused);
+    }
+
+    #[test]
+    fn an_automation_that_keeps_failing_is_told_of_once() {
+        let role = Role::Run {
+            bot: id(1),
+            automation: id(7),
+        };
+        let plan = Plan {
+            name: "Digest".into(),
+            wake: Wake::At {
+                schedule: Schedule::Every { minutes: 5 },
+                grace: Default::default(),
+            },
+            instructions: "Sum up the day.".into(),
+            run_in: RunIn::NewSession,
+            precheck: None,
+        };
+        let mut digest = Automation::new(id(7), id(1), plan, Planner::User, at(0));
+        for minute in [10, 20] {
+            digest.fail(Failure::Turn("500".into()), None, at(minute));
+        }
+        let mut workbench = Workbench {
+            bots: vec![bot(1)],
+            sessions: vec![session(10, role, failed()), session(20, role, failed())],
+            automations: vec![digest],
+            ..Default::default()
+        };
+        let mut expected = Listed {
+            needs_you: vec![1007],
+            quiet: vec![-20, -10],
+            ..Default::default()
+        };
+        assert_eq!(listed(&workbench, None), expected);
+        assert_eq!(listed(&workbench, Some(1)), expected);
+        assert_eq!(listed(&workbench, Some(2)), Listed::default());
+        assert_eq!(workbench.eyes(&workbench.bots[0], at(50)), Eyes::Failed);
+        let since = workbench.overview(None, at(50)).needs_you[0].since();
+        assert_eq!(since, at(10));
+
+        // What an agent asks in the middle of a run only the user can answer.
+        workbench.sessions[1].state = asking();
+        expected.needs_you = vec![1007, -20];
+        expected.quiet = vec![-10];
+        assert_eq!(listed(&workbench, None), expected);
+
+        // Once it succeeds, the failures of the past need nobody.
+        workbench.automations[0].setback = None;
+        workbench.sessions[1].state = SessionState::Idle(Some(Outcome::Completed));
+        expected.needs_you = vec![];
+        expected.quiet = vec![-20, -10];
+        assert_eq!(listed(&workbench, None), expected);
+        assert_eq!(workbench.eyes(&workbench.bots[0], at(50)), Eyes::Idle);
     }
 
     #[test]

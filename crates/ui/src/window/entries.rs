@@ -4,12 +4,12 @@
 use gpui_kit::{assets::IconName, component::Icon, prelude::*, *};
 use jiff::Timestamp;
 use mia_domain::{
-    Answer, Bot, BotId, Dialog, Eyes, Item, ItemId, ItemState, Mode, Outcome, Session, SessionId,
-    SessionState, Workbench,
+    Answer, AutomationId, Bot, BotId, Dialog, Eyes, Item, ItemId, ItemState, Mode, Outcome,
+    Session, SessionId, SessionState, Workbench,
 };
 
 use super::{
-    desk::{Asked, Desk, Shown},
+    desk::{Asked, Desk, Page, Place, Shown},
     words::joined,
 };
 use crate::{
@@ -121,6 +121,28 @@ pub fn dialog(
         Some(detail) => card.detail(detail),
         None => card,
     })
+}
+
+/// An automation that fails, and why.
+pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Option<Row> {
+    let workbench = desk.read(cx).workbench();
+    let automation = workbench.automation(automation)?;
+    let setback = automation.complaint()?;
+    let l = cx.language();
+    let picture = owner(automation.bot, Eyes::Failed, workbench);
+    let desk = desk.clone();
+    Some(
+        Row::new(
+            ElementId::Uuid(automation.id.into()),
+            automation.plan.name.clone(),
+            move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.go(Place::Page(Page::Automations), cx));
+            },
+        )
+        .icon(picture)
+        .detail(l.failure(&setback.failure))
+        .time(l.elapsed(Timestamp::now().duration_since(setback.since))),
+    )
 }
 
 /// An item that goes on without the user, together with the one worker that is on it.

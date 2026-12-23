@@ -126,17 +126,53 @@ fn message(n: u64) -> Message {
 }
 
 fn automation() -> Automation {
-    Automation {
-        id: id(1),
+    let plan = Plan {
         name: "Morning".into(),
-        bot: id(1),
-        schedule: Schedule::Cron("0 9 * * 1-5".parse().unwrap()),
+        wake: Wake::At {
+            schedule: Schedule::Cron("0 9 * * 1-5".parse().unwrap()),
+            grace: SignedDuration::from_hours(12),
+        },
         instructions: "Look at the open pull requests.".into(),
         run_in: RunIn::NewSession,
-        precheck: Some("test -e go".into()),
-        grace: SignedDuration::from_hours(12),
-        settled: at("2026-12-23T01:00:00Z"),
-        paused: false,
+        precheck: Some(Precheck {
+            command: "test -e go".into(),
+            project: id(1),
+        }),
+    };
+    let created = at("2026-12-23T01:00:00Z");
+    let mut automation = Automation::new(id(1), id(1), plan, Planner::Bot, created);
+    let failure = Failure::NotStarted(Obstacle::NotInstalled("claude".into()));
+    automation.run = Some(run(
+        "2026-12-24T09:00:00Z",
+        RunResult::Failed(failure.clone()),
+    ));
+    automation.fail(failure, None, at("2026-12-24T09:00:01Z"));
+    automation
+}
+
+/// Waits for events, and has seen one.
+fn watching() -> Automation {
+    let watch = Watch {
+        project: id(1),
+        events: EventKind::ALL.into(),
+        label: Some("mia".into()),
+        number: Some(12),
+    };
+    let mut automation = automation();
+    automation.id = id(2);
+    automation.plan.wake = Wake::On(watch);
+    automation.settled = at("2026-12-24T09:00:00Z");
+    automation.seen = [("PRR_1".into(), at("2026-12-24T09:30:00Z"))].into();
+    automation
+}
+
+fn run(at: &str, result: RunResult) -> Run {
+    Run {
+        automation: id(1),
+        at: at.parse().unwrap(),
+        by_hand: false,
+        events: Vec::new(),
+        result,
     }
 }
 
@@ -180,7 +216,7 @@ fn everything_saved_is_there_after_a_restart() {
         items: vec![asking, item(2, 2)],
         chains: vec![chain].into(),
         messages: vec![message(8), message(9)].into(),
-        automations: vec![automation()],
+        automations: vec![automation(), watching()],
         settings: [
             ("limits".into(), json!({ "hops": 12 })),
             ("theme".into(), json!("dark")),
@@ -236,14 +272,10 @@ fn what_is_deleted_takes_only_its_own_history_along() {
     let folder = tempfile::tempdir().unwrap();
     let (mut store, _) = Store::open(folder.path()).unwrap();
     let kept = session(2, SessionState::Unknown);
-    let other = Automation {
-        id: id(2),
-        ..automation()
-    };
+    let other = watching();
     let run = |automation| Run {
         automation,
-        at: at("2026-12-23T09:00:00Z"),
-        result: RunResult::Missed,
+        ..run("2026-12-23T09:00:00Z", RunResult::Missed)
     };
     store
         .save(&[
@@ -336,14 +368,8 @@ fn an_event_needs_a_session() {
 fn the_last_runs_of_an_automation_come_newest_first() {
     let folder = tempfile::tempdir().unwrap();
     let (mut store, _) = Store::open(folder.path()).unwrap();
-    let run = |second: &str, result| Run {
-        automation: id(1),
-        at: at(&format!("2026-12-23T09:00:{second}Z")),
-        result,
-    };
-    let failed = RunResult::Failed {
-        reason: "no such program".into(),
-    };
+    let run = |second, result| run(&format!("2026-12-23T09:00:{second}Z"), result);
+    let failed = RunResult::Failed(Failure::Precheck("no such program".into()));
     store.save(&[Change::Automation(&automation())]).unwrap();
     for run in [
         run("01", RunResult::Missed),

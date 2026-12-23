@@ -126,6 +126,18 @@ _Avoid_: Schedule, trigger, cron job
 One time an **Automation** was due or started by hand, and what came of it.
 _Avoid_: Execution, job
 
+**Plan**:
+What an **Automation** has its **Bot** do, and when. The user writes it, or the **Bot** for itself.
+_Avoid_: Task, configuration
+
+**Precheck**:
+A command of the user's that has to succeed before a **Run** begins by itself.
+_Avoid_: Condition, guard, hook
+
+**GitHub event**:
+Something that happened to an issue or pull request, which an **Automation** can wait for. What it says never counts as the user's word.
+_Avoid_: Notification, webhook
+
 ### Talking to each other
 
 **Message**:

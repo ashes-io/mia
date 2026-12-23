@@ -2,7 +2,7 @@ use std::{mem, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    Project, ProjectId, Session, SessionId, Workbench,
+    Project, ProjectId, Run, Session, SessionId, Workbench,
 };
 use mia_store::{BotFolder, Change, Error, Page, Position, Store};
 use serde_json::Value;
@@ -17,6 +17,7 @@ pub struct Ledger {
     changed: Vec<Key>,
     settings: Vec<String>,
     events: Vec<(SessionId, Event)>,
+    runs: Vec<Run>,
     deleted: Vec<Change<'static>>,
 }
 
@@ -109,6 +110,7 @@ impl Ledger {
             changed: Vec::new(),
             settings: Vec::new(),
             events: Vec::new(),
+            runs: Vec::new(),
             deleted: Vec::new(),
         }
     }
@@ -176,13 +178,22 @@ impl Ledger {
         self.events.push((session, event));
     }
 
+    /// Writes a run into the history of its automation, in place of what was there about it.
+    pub fn keep(&mut self, run: Run) {
+        self.runs.push(run);
+    }
+
     /// Whether anything has changed since the last commit.
     pub fn has_changes(&self) -> bool {
         self.workbench_changed() || !self.events.is_empty()
     }
 
     fn workbench_changed(&self) -> bool {
-        !(self.changed.is_empty() && self.settings.is_empty() && self.deleted.is_empty())
+        let is_same = self.changed.is_empty()
+            && self.settings.is_empty()
+            && self.runs.is_empty()
+            && self.deleted.is_empty();
+        !is_same
     }
 
     /// Saves everything that has changed. If that fails, it is all kept for the next time.
@@ -206,9 +217,12 @@ impl Ledger {
         let events = events
             .iter()
             .map(|(session, event)| Change::Event(*session, event));
+        let runs = self.runs.iter();
+        let runs = runs.filter(|run| workbench.automation(run.automation).is_some());
         let changes: Vec<_> = records
             .chain(settings)
             .chain(events)
+            .chain(runs.map(Change::Run))
             .chain(self.deleted.iter().copied())
             .collect();
         self.store.save(&changes)?;
@@ -219,6 +233,7 @@ impl Ledger {
         };
         self.changed.clear();
         self.settings.clear();
+        self.runs.clear();
         self.deleted.clear();
         Ok(saved)
     }
@@ -231,6 +246,11 @@ impl Ledger {
         limit: u32,
     ) -> Result<Page, Error> {
         self.store.transcript(session, before, limit)
+    }
+
+    /// The last runs of an automation, as far as they are saved. The newest comes first.
+    pub fn runs(&self, automation: AutomationId, limit: u32) -> Result<Vec<Run>, Error> {
+        self.store.runs(automation, limit)
     }
 
     pub fn bot_folder(&self, bot: BotId) -> std::io::Result<BotFolder> {

@@ -15,6 +15,7 @@ mia-bridge.workspace = true
 mia-domain.workspace = true
 mia-git.workspace = true
 mia-models.workspace = true
+mia-program.workspace = true
 mia-store.workspace = true
 mia-terminal.workspace = true
 serde.workspace = true

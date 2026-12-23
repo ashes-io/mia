@@ -3,7 +3,7 @@
 use gpui_kit::SharedString;
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, Dialog, ItemError, Obstacle, Outcome, PermissionMode, Refused, Role, Session,
+    Bot, Dialog, Failure, ItemError, Obstacle, Outcome, PermissionMode, Refused, Role, Session,
     SessionState, Workbench,
 };
 
@@ -142,6 +142,44 @@ impl Language {
         .into()
     }
 
+    /// Why an automation does not do what it is for.
+    pub fn failure(self, failure: &Failure) -> SharedString {
+        let (english, chinese): (String, String) = match failure {
+            Failure::NoProject => return self.obstacle(&Obstacle::NoProject),
+            Failure::NotTrusted => return self.obstacle(&Obstacle::NotTrusted),
+            Failure::NotStarted(obstacle) => return self.obstacle(obstacle),
+            Failure::NotInstalled(program) => {
+                return self.obstacle(&Obstacle::NotInstalled(program.clone()));
+            }
+            Failure::Turn(reason) => (format!("Failed: {reason}"), format!("失败：{reason}")),
+            Failure::Precheck(reason) => (
+                format!("The precheck cannot be run: {reason}"),
+                format!("前置检查运行不了：{reason}"),
+            ),
+            Failure::PrecheckTimedOut => (
+                "The precheck took too long".into(),
+                "前置检查花的时间太长".into(),
+            ),
+            Failure::SignedOut => (
+                "Nobody is signed in to gh. Run gh auth login".into(),
+                "gh 还没有登录，请运行 gh auth login".into(),
+            ),
+            Failure::GitHub(reason) => (
+                format!("GitHub cannot be asked: {reason}"),
+                format!("无法查询 GitHub：{reason}"),
+            ),
+            Failure::TooOften(times) => (
+                format!("Woke the bot {times} times within a day, so it takes a break"),
+                format!("一天内唤醒了 bot {times} 次，先停一停"),
+            ),
+        };
+        match self {
+            Self::English => english,
+            Self::Chinese => chinese,
+        }
+        .into()
+    }
+
     /// Why mia did not do what the user wanted.
     pub fn refused(self, refused: &Refused) -> SharedString {
         let word = match refused {
@@ -149,6 +187,7 @@ impl Language {
             Refused::Empty => self.pick("there is nothing in it", "里面什么也没有"),
             Refused::NameTaken => self.pick("the name is taken", "这个名字已经有了"),
             Refused::BotPaused => self.pick("the bot is paused", "这个 bot 暂停了"),
+            Refused::NeverDue => self.pick("this time never comes", "这个时间不会到来"),
             Refused::AtWork => self.pick(
                 "the agent is at work, and has to end its turn first",
                 "agent 正在工作，要等这一回合结束",

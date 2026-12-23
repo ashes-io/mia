@@ -108,7 +108,7 @@ impl Live {
                 }
                 Entry::Answered { inquiry, .. } => self.close(&inquiry.id),
                 Entry::Ended { .. } => self.end(),
-                Entry::User(_) | Entry::Messages(_) | Entry::Notice(_) => {}
+                Entry::User(_) | Entry::Messages(_) | Entry::Woken { .. } | Entry::Notice(_) => {}
             },
             Update::Signal(Signal::Exited) => self.end(),
             Update::Signal(_) | Update::NativeId(_) | Update::Taken(_) | Update::Permission(_) => {}

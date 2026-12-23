@@ -177,6 +177,12 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
             .map(|need| match need {
                 Need::Decision { item, .. } => l.item_entry(item, workbench),
                 Need::Session(session) => l.session_entry(session, workbench),
+                Need::Automation { automation, .. } => Entry {
+                    goal: Goal::Go(Place::Page(Page::Automations)),
+                    name: automation.plan.name.clone().into(),
+                    about: l.pick("Automation", "自动化").into(),
+                    also: "",
+                },
             })
             .collect();
         entries.extend(l.bot_entries(workbench));

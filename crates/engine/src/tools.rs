@@ -9,6 +9,7 @@ use mia_bridge::{Call, ToolResult};
 use mia_domain::{BotId, Item, ItemState, SessionId};
 
 use crate::{
+    automations,
     core::Core,
     workers::{describe, workers_of},
 };
@@ -49,9 +50,8 @@ impl Core {
             | Call::HandOver { .. } => {
                 Err("Nothing was sent: this version of mia cannot pass on messages yet.".into())
             }
-            Call::SetAutomation(_) | Call::DeleteAutomation { .. } => {
-                Err("Nothing was changed: this version of mia has no automations yet.".into())
-            }
+            Call::SetAutomation(new) => self.set_automation(bot, new),
+            Call::DeleteAutomation { name } => self.drop_automation(bot, &name),
         }
     }
 
@@ -88,7 +88,7 @@ impl Core {
         });
         let automations = workbench.automations.iter();
         let automations = automations.filter(|automation| automation.bot == bot);
-        let automations = automations.map(|automation| automation.name.clone());
+        let automations = automations.map(automations::describe);
 
         let mut text = String::new();
         section(&mut text, "Projects", projects);

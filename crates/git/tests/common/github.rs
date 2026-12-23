@@ -26,7 +26,19 @@ struct State {
     pull_requests: Vec<Value>,
     /// What was asked for in order to create them.
     created: Vec<Value>,
+    /// The next answer to whoever wants to know what has happened.
+    happened: Option<Answer>,
+    /// What they wanted to know, in the variables of their query.
+    wanted: Vec<Value>,
     broken: bool,
+}
+
+#[derive(Clone)]
+pub struct Answer {
+    pub status: &'static str,
+    /// Each ends its line.
+    pub headers: String,
+    pub body: Value,
 }
 
 impl Server {
@@ -75,6 +87,15 @@ impl Server {
         pull_request.extend(fields.as_object().unwrap().clone());
     }
 
+    /// What to answer from now on to whoever wants to know what has happened.
+    pub fn answer_with(&self, answer: Answer) {
+        self.state.lock().unwrap().happened = Some(answer);
+    }
+
+    pub fn wanted(&self) -> Vec<Value> {
+        self.state.lock().unwrap().wanted.clone()
+    }
+
     pub fn break_down(&self) {
         self.state.lock().unwrap().broken = true;
     }
@@ -118,23 +139,34 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
-    let (status, answer) = answer(&body, &mut state.lock().unwrap());
-    let answer = answer.to_string();
-    let length = answer.len();
+    let Answer {
+        status,
+        headers,
+        body,
+    } = answer(&body, &mut state.lock().unwrap());
+    let body = body.to_string();
+    let length = body.len();
     let _ = write!(
         &*stream,
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\
-         Connection: close\r\n\r\n{answer}"
+         {headers}Connection: close\r\n\r\n{body}"
     );
 }
 
-fn answer(request: &[u8], state: &mut State) -> (&'static str, Value) {
+fn answer(request: &[u8], state: &mut State) -> Answer {
     let request: Value = serde_json::from_slice(request).unwrap_or_default();
     let query = request["query"].as_str().unwrap_or_default();
     let has = |name: &str| query.contains(name);
     if state.broken {
-        let message = json!({ "message": "Something went wrong" });
-        return ("502 Bad Gateway", message);
+        return Answer {
+            status: "502 Bad Gateway",
+            headers: String::new(),
+            body: json!({ "message": "Something went wrong" }),
+        };
+    }
+    if has("query Events(") {
+        state.wanted.push(request["variables"].clone());
+        return state.happened.clone().expect("a test says what happened");
     }
     let data = if has("mutation PullRequestCreate(") {
         state.created.push(request["variables"]["input"].clone());
@@ -156,5 +188,9 @@ fn answer(request: &[u8], state: &mut State) -> (&'static str, Value) {
     } else {
         panic!("gh asks something new: {query}");
     };
-    ("200 OK", json!({ "data": data }))
+    Answer {
+        status: "200 OK",
+        headers: String::new(),
+        body: json!({ "data": data }),
+    }
 }

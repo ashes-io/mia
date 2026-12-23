@@ -65,16 +65,18 @@ pub enum Bound {
     PerPair,
     PairMinutes,
     RepeatSeconds,
+    RunsADay,
 }
 
 impl Bound {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Sessions,
         Self::Turns,
         Self::Hops,
         Self::PerPair,
         Self::PairMinutes,
         Self::RepeatSeconds,
+        Self::RunsADay,
     ];
 
     fn get(self, limits: &Limits) -> u32 {
@@ -85,6 +87,7 @@ impl Bound {
             Self::PerPair => limits.per_pair as i64,
             Self::PairMinutes => limits.pair_window.as_mins(),
             Self::RepeatSeconds => limits.repeat_window.as_secs(),
+            Self::RunsADay => limits.runs_a_day.into(),
         };
         number.try_into().unwrap_or(u32::MAX)
     }
@@ -97,6 +100,7 @@ impl Bound {
             Self::PerPair => limits.per_pair = number as usize,
             Self::PairMinutes => limits.pair_window = SignedDuration::from_mins(number.into()),
             Self::RepeatSeconds => limits.repeat_window = SignedDuration::from_secs(number.into()),
+            Self::RunsADay => limits.runs_a_day = number,
         }
     }
 
@@ -104,7 +108,7 @@ impl Bound {
         let (min, max) = match self {
             Self::Sessions => (1, 64),
             Self::Turns | Self::Hops => (1, 10_000),
-            Self::PerPair => (1, 1000),
+            Self::PerPair | Self::RunsADay => (1, 1000),
             Self::PairMinutes => (1, 24 * 60),
             Self::RepeatSeconds => (0, 60 * 60),
         };
@@ -162,6 +166,10 @@ fn words(words: &'static str, cx: &App) -> Div {
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
+        let by_themselves = [
+            self.line(Bound::Sessions, l, cx),
+            self.line(Bound::RunsADay, l, cx),
+        ];
         let among_bots = [
             self.line(Bound::Turns, l, cx),
             self.line(Bound::Hops, l, cx),
@@ -180,7 +188,7 @@ impl Render for Page {
                 ),
                 cx,
             ))
-            .child(form([self.line(Bound::Sessions, l, cx)], cx))
+            .child(form(by_themselves, cx))
             .child(form_name(
                 l.pick("Among bots", "bot 之间"),
                 Some(l.pick(
@@ -203,6 +211,14 @@ impl Language {
                 self.pick(
                     "An agent you speak to yourself always answers.",
                     "你亲自对话的 agent 不受此限。",
+                ),
+            ),
+            Bound::RunsADay => (
+                self.pick("Runs of an automation", "一个自动化的运行"),
+                self.pick("in a day", "次，每天"),
+                self.pick(
+                    "Only when GitHub or the bot itself sets it off. Times that you set always hold.",
+                    "只限由 GitHub 或 bot 自己引起的。你定的时间不受此限。",
                 ),
             ),
             Bound::Turns => (

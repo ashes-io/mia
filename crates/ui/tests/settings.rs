@@ -890,8 +890,10 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
     user.fill("Sessions at once", "9");
     user.fill("Minutes", "10");
     user.fill("The same words again", "0");
+    user.fill("Runs of an automation", "5");
     let mut expected = Limits {
         sessions: 9,
+        runs_a_day: 5,
         pair_window: SignedDuration::from_mins(10),
         repeat_window: SignedDuration::ZERO,
         ..Limits::default()

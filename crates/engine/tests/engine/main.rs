@@ -2,9 +2,11 @@
 //! seen in the workbench, in the sessions and at the agents. The agents are played by the tests.
 
 mod agent;
+mod automations;
 mod bench;
 mod bots;
 mod drafts;
+mod github;
 mod items;
 mod modes;
 mod projects;

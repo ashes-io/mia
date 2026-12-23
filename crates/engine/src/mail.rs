@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
     Cause, Chain, Delivery, Entry, Event, ItemId, Kind, Limits, Message, MessageId, Mode, Party,
@@ -19,6 +20,8 @@ use crate::{
 #[derive(Default)]
 pub struct Waiting {
     pub messages: Vec<MessageId>,
+    /// When the first of them was sent.
+    pub since: Option<Timestamp>,
     /// Whether any of it is worth waking the receiver for.
     wakes: bool,
 }
@@ -97,6 +100,7 @@ impl Core {
             if message.delivery == Delivery::Waiting && !paused.contains(&message.chain) {
                 let waiting = mail.entry(message.to).or_default();
                 waiting.messages.push(message.id);
+                waiting.since.get_or_insert(message.sent_at);
                 waiting.wakes |= message.kind.wakes();
             }
         }
@@ -105,6 +109,12 @@ impl Core {
 
     /// What to do now with the mail that waits for a session.
     pub fn next_mail_step(&self, session: &Session, mail: &Waiting) -> Step {
+        self.receiver(session).next_step(mail.wakes, self.now())
+    }
+
+    /// What there is to know before the agent of a session is given something that is not from
+    /// the user.
+    pub fn receiver<'a>(&self, session: &'a Session) -> Receiver<'a> {
         let program = self.programs.get(&session.id);
         let profile = self.agent(&session.agent.agent).map(|(_, profile)| profile);
         let capabilities = profile
@@ -116,7 +126,6 @@ impl Core {
             has_draft: session.mode == Mode::Terminal && program.is_some_and(Program::has_draft),
             keeps_drafts: capabilities.is_some_and(|it| it.keeps_drafts),
         }
-        .next_step(mail.wakes, self.now())
     }
 
     /// Gives an agent all these messages in one turn.

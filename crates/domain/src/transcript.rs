@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{Inquiry, MessageId, Outcome, Response};
+use crate::{GitHubEvent, Inquiry, MessageId, Outcome, Response};
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -18,6 +18,13 @@ pub enum Entry {
     User(String),
     /// Messages that were delivered together.
     Messages(Vec<MessageId>),
+    /// An automation has woken the bot.
+    Woken {
+        /// Its name.
+        automation: String,
+        instructions: String,
+        events: Vec<GitHubEvent>,
+    },
     /// What the agent wrote.
     Passage(Passage),
     /// A tool call that is over.

@@ -4,17 +4,12 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read as _, Seek as _, Write as _},
-    os::unix::process::CommandExt as _,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    process::Command,
+    sync::Arc,
 };
 
 use mia_domain::Cancel;
-use rustix::{
-    io::retry_on_intr,
-    process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid},
-};
 
 use crate::Error;
 
@@ -137,16 +132,17 @@ impl Call {
             .stdin(input)
             .stdout(output.try_clone()?)
             .stderr(errors.try_clone()?);
-        let status = run(&mut self.command, &self.cancel).map_err(|error| match error {
-            Error::Io(error) if error.kind() == io::ErrorKind::NotFound => {
-                if self.folder.is_dir() {
-                    Error::NotInstalled(self.program)
-                } else {
-                    Error::NoFolder(self.folder)
-                }
+        let status = mia_program::run(&mut self.command, &self.cancel);
+        let status = status.map_err(|error| {
+            if error.kind() != io::ErrorKind::NotFound {
+                Error::Io(error)
+            } else if self.folder.is_dir() {
+                Error::NotInstalled(self.program)
+            } else {
+                Error::NoFolder(self.folder)
             }
-            error => error,
         })?;
+        let status = status.ok_or(Error::Canceled)?;
         let name = self.command.get_args().take(2);
         let name = name.take_while(|arg| !arg.as_encoded_bytes().starts_with(b"-"));
         Ok(Done {
@@ -158,43 +154,6 @@ impl Call {
             errors: read(errors)?,
         })
     }
-}
-
-/// Runs a program to its end, or to that of the job.
-fn run(command: &mut Command, cancel: &Cancel) -> Result<ExitStatus, Error> {
-    if cancel.is_canceled() {
-        return Err(Error::Canceled);
-    }
-    let mut child = command.process_group(0).spawn()?;
-    let program = Pid::from_child(&child);
-    // Until the program is reaped below, its id cannot pass to another one.
-    let running = Arc::new(Mutex::new(true));
-    cancel.on_cancel({
-        let running = running.clone();
-        move || {
-            if *lock(&running) {
-                let _ = kill_process_group(program, Signal::TERM);
-            }
-        }
-    });
-    let ended = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
-    let waited = retry_on_intr(|| waitid(WaitId::Pid(program), ended));
-    *lock(&running) = false;
-    let canceled = cancel.is_canceled();
-    if canceled {
-        // Whatever the program has started and not taken along.
-        let _ = kill_process_group(program, Signal::KILL);
-    }
-    waited.map_err(io::Error::from)?;
-    let status = child.wait()?;
-    if canceled && !status.success() {
-        return Err(Error::Canceled);
-    }
-    Ok(status)
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn read(mut file: File) -> io::Result<Vec<u8>> {
