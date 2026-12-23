@@ -7,12 +7,18 @@
 
 extern crate gpui_kit as gpui;
 
+#[path = "../tests/sample/models.rs"]
+mod models;
 #[path = "../tests/sample/mod.rs"]
 mod sample;
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use gpui_kit::{component::ThemeMode, test::TestWindowExt as _, *};
+use gpui_kit::{
+    component::ThemeMode,
+    test::{TestQueryExt as _, TestWindowExt as _},
+    *,
+};
 use mia_domain::Workbench;
 use mia_ui::*;
 use sample::CELIA;
@@ -30,7 +36,7 @@ struct Scene {
 
 const NOTHING: fn(&mut Window, &mut App) = |_, _| {};
 
-const SCENES: [Scene; 16] = [
+const SCENES: [Scene; 21] = [
     Scene {
         name: "inbox",
         state: |l| Ok(sample::workbench(l)),
@@ -139,6 +145,40 @@ const SCENES: [Scene; 16] = [
         act: NOTHING,
     },
     Scene {
+        name: "general",
+        state: |l| Ok(sample::workbench(l)),
+        memory: || set_at(json!("General")),
+        act: NOTHING,
+    },
+    Scene {
+        name: "providers",
+        state: |l| Ok(with_models(l)),
+        memory: || set_at(json!("Providers")),
+        act: NOTHING,
+    },
+    Scene {
+        name: "no-providers",
+        state: |l| Ok(sample::workbench(l)),
+        memory: || set_at(json!("Providers")),
+        act: NOTHING,
+    },
+    Scene {
+        name: "provider",
+        state: |l| Ok(with_models(l)),
+        memory: || set_at(json!({ "Provider": Uuid::from_u128(6) })),
+        act: |window, cx| {
+            press_on(["Address", "地址"], window, cx);
+            window.input("?", cx);
+            window.press("enter", cx);
+        },
+    },
+    Scene {
+        name: "new-provider",
+        state: |l| Ok(sample::workbench(l)),
+        memory: || set_at(json!("NewProvider")),
+        act: |window, cx| window.click(("preset", 0usize), cx),
+    },
+    Scene {
         name: "missing",
         state: |l| Ok(sample::workbench(l)),
         memory: || json!({ "place": { "Page": "Messages" } }),
@@ -161,6 +201,26 @@ const SCENES: [Scene; 16] = [
 fn opened(sessions: &[u128]) -> Value {
     let sessions: Vec<_> = sessions.iter().map(|n| Uuid::from_u128(*n)).collect();
     json!({ "tabs": sessions, "recent": sessions })
+}
+
+/// Clicks on what goes by one of these names.
+fn press_on(names: [&str; 2], window: &mut Window, cx: &mut App) {
+    window.render_frame(cx);
+    let found = names.iter().find_map(|name| window.try_find_by_label(name));
+    let place = found.expect("it is on screen").bounds().center();
+    window.drag(place, place, cx);
+}
+
+/// A window with this page of the settings open.
+fn set_at(spot: Value) -> Value {
+    json!({ "place": { "Page": "Settings" }, "settings": spot })
+}
+
+fn with_models(l: Language) -> Workbench {
+    let mut workbench = sample::workbench(l);
+    let (name, value) = models::stored(&models::many());
+    workbench.settings.insert(name, value);
+    workbench
 }
 
 /// Long names and two hundred items.

@@ -1,7 +1,9 @@
 //! Providers that lead to the mock server.
 #![allow(dead_code, reason = "each test program uses a part of this")]
 
-use std::{collections::BTreeMap, env, process::Command};
+pub mod desktop;
+
+use std::collections::BTreeMap;
 
 use mia_domain::{Choice, OptionKind, OptionSpec, OptionValue, ProviderId};
 use mia_models::{
@@ -86,23 +88,4 @@ pub fn choices(values: &[&str]) -> OptionKind {
         label: value.to_string(),
     };
     OptionKind::Choice(values.iter().map(choice).collect())
-}
-
-/// Runs the ignored test with this name in a process of its own, where the environment can be
-/// whatever the test needs, and returns what it printed.
-pub fn run_in(command: &mut Command, test: &str) -> String {
-    let output = command
-        .args([test, "--exact", "--ignored", "--nocapture"])
-        .output()
-        .expect("the test program runs");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{test}: {text}{errors}");
-    assert!(text.contains("1 passed"), "there is no test {test}: {text}");
-    text + &errors
-}
-
-/// This very program, to run one of its tests with [`run_in`].
-pub fn this_program() -> Command {
-    Command::new(env::current_exe().unwrap())
 }

@@ -8,6 +8,7 @@ mod face;
 mod language;
 mod terminal;
 mod theme;
+mod thread;
 mod views;
 mod window;
 

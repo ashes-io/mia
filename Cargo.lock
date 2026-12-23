@@ -4571,13 +4571,18 @@ dependencies = [
 name = "mia-ui"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui-kit",
  "jiff 0.2.46",
  "mia-domain",
+ "mia-models",
+ "mia-store",
  "mia-terminal",
+ "mock-api",
  "serde",
  "serde_json",
  "sys-locale",
+ "tempfile",
  "uuid",
 ]
 

@@ -34,7 +34,7 @@ mod protocol;
 mod provider;
 mod settings;
 
-pub use call::{Completion, Prompt, Usage};
+pub use call::{Completion, Prompt, Request, Usage};
 pub use error::{CallError, Field};
 pub use helper::{
     AgentRunner, Draft, Fallback, Helper, HelperError, HelperSettings, Helpers, Job, Runner,

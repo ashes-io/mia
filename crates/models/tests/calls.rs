@@ -12,8 +12,9 @@ use std::{
 };
 
 use common::{
-    PROMPT, PROTOCOLS, ask, ask_with, choices, chosen, option, provider, provider_at, run_in, text,
-    this_program,
+    PROMPT, PROTOCOLS, ask, ask_with, choices, chosen,
+    desktop::{run_in, this_program},
+    option, provider, provider_at, text,
 };
 use mia_domain::{OptionError, OptionKind, OptionValue};
 use mia_models::{
@@ -83,6 +84,30 @@ fn each_protocol_has_its_own_address_and_its_own_place_for_the_key() {
         let http = mock.plain.requests().remove(0).http;
         assert_eq!(http.path, path);
         assert_eq!(http.headers[header], format!("{prefix}{}", some_key()));
+    }
+}
+
+#[test]
+fn what_a_call_sends_can_be_seen_before() {
+    let choice = option(
+        "speed",
+        choices(&["low", "high"]),
+        json!({"a": {"b": VALUE}}),
+    );
+    let mut model = Model::new("m/1");
+    model.options.push(choice);
+    let chosen = chosen(&[("speed", text("high"))]);
+    for protocol in PROTOCOLS {
+        let mock = MockApi::start();
+        let provider = provider(&mock, protocol);
+        let request = provider.request(&model, &chosen, &PROMPT).unwrap();
+        assert_eq!(mock.plain.requests().len(), 0, "{protocol:?}");
+
+        ask_with(&provider, &model, &chosen).unwrap();
+        let sent = mock.plain.requests().remove(0).http;
+        assert_eq!(request.url, format!("{}{}", mock.url(), sent.path));
+        assert_eq!(request.body, sent.body, "{protocol:?}");
+        assert_eq!(request.body["a"]["b"], "high", "{protocol:?}");
     }
 }
 
@@ -932,6 +957,7 @@ fn addresses_and_headers_that_cannot_work_are_reported_without_a_call() {
         "ftp://localhost",
         "http://",
         "http://a?b=c",
+        "http://localhost:80a",
         "a b",
     ] {
         let provider = Provider {
@@ -963,6 +989,13 @@ fn addresses_and_headers_that_cannot_work_are_reported_without_a_call() {
             CallError::InvalidProxy
         ]
     );
+    for address in ["", "localhost:port", "http://a:b:c"] {
+        let provider = Provider {
+            proxy: Proxy::Address(address.into()),
+            ..base()
+        };
+        assert_eq!(provider.problems(), [CallError::InvalidProxy], "{address}");
+    }
 }
 
 #[test]

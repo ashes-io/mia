@@ -66,7 +66,7 @@ const KEYS_OUTSIDE_TERMINALS: &str = "MainWindow && !Terminal";
 /// Below this width the side panel covers the stage.
 const WIDE: Pixels = px(1100.);
 /// Below this width the column covers it too, when it is asked for.
-const MEDIUM: Pixels = px(860.);
+pub(crate) const MEDIUM: Pixels = px(860.);
 
 const COLUMN_WIDTHS: divider::Widths = 240. ..=480.;
 const SIDE_WIDTHS: divider::Widths = 300. ..=720.;
