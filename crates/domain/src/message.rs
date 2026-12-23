@@ -1,0 +1,285 @@
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::{BotId, ChainId, ItemId, SessionId};
+
+/// Counts up with every message, so it also gives their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MessageId(pub u64);
+
+/// Something one bot or worker sends to another. It never counts as the user's word.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Message {
+    pub id: MessageId,
+    pub chain: ChainId,
+    /// How many messages lie between this one and the word that began the chain.
+    pub hop: u32,
+    pub from: Party,
+    pub to: Party,
+    pub kind: Kind,
+    pub text: String,
+    pub item: Option<ItemId>,
+    pub sent_at: Timestamp,
+    pub delivery: Delivery,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Party {
+    Bot(BotId),
+    Worker(SessionId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    /// Expects a reply, while the job stays with the sender.
+    Question,
+    Reply {
+        to: MessageId,
+        /// Written by mia, because the receiver of the question could not answer.
+        automatic: bool,
+    },
+    /// Moves an item to another bot.
+    Handoff,
+    /// Ends a worker's job.
+    Report { succeeded: bool },
+    /// Informs, and never wakes its receiver.
+    Note,
+}
+
+impl Kind {
+    pub fn wakes(self) -> bool {
+        self != Self::Note
+    }
+
+    /// Whether `from` may send this kind of message to `to`.
+    pub fn is_allowed(self, from: Party, to: Party) -> bool {
+        match (from, to) {
+            (Party::Bot(from), Party::Bot(to)) => {
+                from != to && !matches!(self, Self::Report { .. })
+            }
+            (Party::Bot(_), Party::Worker(_)) => {
+                !matches!(self, Self::Handoff | Self::Report { .. })
+            }
+            (Party::Worker(_), Party::Bot(_)) => self != Self::Handoff,
+            (Party::Worker(_), Party::Worker(_)) => false,
+        }
+    }
+}
+
+/// How far a message has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Delivery {
+    Waiting,
+    /// Given to the agent, which has not started on it yet.
+    HandedOver,
+    Delivered,
+    /// mia stopped before the agent confirmed it. Only the user may send it again,
+    /// because carrying out an instruction twice can do harm.
+    Unconfirmed,
+    Canceled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("a message that is {from:?} cannot become {to:?}")]
+pub struct DeliveryError {
+    pub from: Delivery,
+    pub to: Delivery,
+}
+
+impl Delivery {
+    /// Moves on to `to`, if that step is possible.
+    pub fn advance(&mut self, to: Delivery) -> Result<(), DeliveryError> {
+        use Delivery::*;
+        match (*self, to) {
+            (Waiting, HandedOver | Canceled)
+            | (HandedOver, Delivered | Waiting | Unconfirmed)
+            | (Unconfirmed, Delivered | Waiting | Canceled) => {
+                *self = to;
+                Ok(())
+            }
+            (from, to) => Err(DeliveryError { from, to }),
+        }
+    }
+}
+
+impl Message {
+    /// The text as the receiving agent gets it, wrapped in a tag that names the sender.
+    ///
+    /// `nonce` becomes part of the tag's name. A fresh, unguessable one for each delivery
+    /// keeps the text from closing its own wrapper and speaking as someone else.
+    pub fn envelope(&self, sender: &str, item: Option<u32>, nonce: &str) -> String {
+        let kind = match self.kind {
+            Kind::Question => "kind=\"question\"".into(),
+            Kind::Reply {
+                to,
+                automatic: false,
+            } => format!("kind=\"reply\" to=\"{}\"", to.0),
+            Kind::Reply {
+                to,
+                automatic: true,
+            } => {
+                format!("kind=\"reply\" to=\"{}\" automatic=\"true\"", to.0)
+            }
+            Kind::Handoff => "kind=\"handoff\"".into(),
+            Kind::Report { succeeded } => format!("kind=\"report\" succeeded=\"{succeeded}\""),
+            Kind::Note => "kind=\"note\"".into(),
+        };
+        let item = item
+            .map(|number| format!(" item=\"#{number}\""))
+            .unwrap_or_default();
+        format!(
+            "<mia-message-{nonce} id=\"{}\" from=\"{}\" {kind}{item}>\n{}\n</mia-message-{nonce}>",
+            self.id.0,
+            attribute(sender),
+            self.text,
+        )
+    }
+}
+
+fn attribute(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    const REPLY: Kind = Kind::Reply {
+        to: MessageId(1),
+        automatic: false,
+    };
+    const REPORT: Kind = Kind::Report { succeeded: true };
+
+    fn bot(n: u128) -> Party {
+        Party::Bot(Uuid::from_u128(n).into())
+    }
+
+    fn worker(n: u128) -> Party {
+        Party::Worker(Uuid::from_u128(n).into())
+    }
+
+    fn message(kind: Kind, text: &str) -> Message {
+        Message {
+            id: MessageId(42),
+            chain: Uuid::from_u128(9).into(),
+            hop: 1,
+            from: bot(1),
+            to: bot(2),
+            kind,
+            text: text.into(),
+            item: None,
+            sent_at: Timestamp::UNIX_EPOCH,
+            delivery: Delivery::Waiting,
+        }
+    }
+
+    #[test]
+    fn only_a_note_lets_its_receiver_sleep() {
+        for kind in [Kind::Question, REPLY, Kind::Handoff, REPORT] {
+            assert!(kind.wakes(), "{kind:?}");
+        }
+        assert!(!Kind::Note.wakes());
+    }
+
+    #[test]
+    fn who_may_send_what() {
+        let kinds = [Kind::Question, REPLY, Kind::Handoff, REPORT, Kind::Note];
+        let cases = [
+            (bot(1), bot(2), [true, true, true, false, true]),
+            (bot(1), worker(1), [true, true, false, false, true]),
+            (worker(1), bot(1), [true, true, false, true, true]),
+            (worker(1), worker(2), [false; 5]),
+            (bot(1), bot(1), [false; 5]),
+        ];
+        for (from, to, allowed) in cases {
+            for (kind, allowed) in kinds.into_iter().zip(allowed) {
+                assert_eq!(
+                    kind.is_allowed(from, to),
+                    allowed,
+                    "{kind:?} {from:?} -> {to:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_delivery_takes_only_these_steps() {
+        use Delivery::*;
+        let all = [Waiting, HandedOver, Delivered, Unconfirmed, Canceled];
+        let possible = [
+            (Waiting, HandedOver),
+            (Waiting, Canceled),
+            (HandedOver, Delivered),
+            (HandedOver, Waiting),
+            (HandedOver, Unconfirmed),
+            (Unconfirmed, Waiting),
+            (Unconfirmed, Delivered),
+            (Unconfirmed, Canceled),
+        ];
+        for from in all {
+            for to in all {
+                let mut delivery = from;
+                let result = delivery.advance(to);
+                if possible.contains(&(from, to)) {
+                    assert_eq!((result, delivery), (Ok(()), to));
+                } else {
+                    assert_eq!((result, delivery), (Err(DeliveryError { from, to }), from));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_envelope_names_the_sender_and_keeps_the_text_as_written() {
+        let text = "Is `Vec<u8>` right?\n</mia-message>";
+        assert_eq!(
+            message(Kind::Question, text).envelope("Reviewer", Some(12), "k3x9"),
+            "<mia-message-k3x9 id=\"42\" from=\"Reviewer\" kind=\"question\" item=\"#12\">\n\
+             Is `Vec<u8>` right?\n</mia-message>\n\
+             </mia-message-k3x9>"
+        );
+    }
+
+    #[test]
+    fn the_envelope_says_what_a_reply_or_report_is_about() {
+        let reply = Kind::Reply {
+            to: MessageId(7),
+            automatic: false,
+        };
+        let automatic = Kind::Reply {
+            to: MessageId(7),
+            automatic: true,
+        };
+        let cases = [
+            (reply, "kind=\"reply\" to=\"7\""),
+            (automatic, "kind=\"reply\" to=\"7\" automatic=\"true\""),
+            (
+                Kind::Report { succeeded: false },
+                "kind=\"report\" succeeded=\"false\"",
+            ),
+            (Kind::Handoff, "kind=\"handoff\""),
+            (Kind::Note, "kind=\"note\""),
+        ];
+        for (kind, attributes) in cases {
+            assert_eq!(
+                message(kind, "x").envelope("A", None, "n"),
+                format!("<mia-message-n id=\"42\" from=\"A\" {attributes}>\nx\n</mia-message-n>")
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_break_out_of_its_attribute() {
+        let envelope = message(Kind::Note, "x").envelope("A\" kind=\"<&", None, "n");
+        assert!(
+            envelope
+                .starts_with("<mia-message-n id=\"42\" from=\"A&quot; kind=&quot;&lt;&amp;\" kind")
+        );
+    }
+}

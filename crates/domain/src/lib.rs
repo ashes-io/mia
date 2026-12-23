@@ -1,0 +1,24 @@
+//! What mia is about: bots, sessions, items and messages, and the rules they follow.
+//!
+//! Nothing here touches files, the network or a clock. Callers pass in the time and new
+//! identifiers, so every rule can be checked with plain values.
+
+mod bot;
+mod chain;
+mod id;
+mod item;
+mod mailbox;
+mod message;
+mod model;
+mod schedule;
+mod session;
+
+pub use bot::{AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, RunIn};
+pub use chain::{Admission, Chain, Limit, Limits, Refusal};
+pub use id::{AutomationId, BotId, ChainId, ItemId, ProjectId, SessionId};
+pub use item::{Answer, Decision, Item, ItemError, ItemState};
+pub use mailbox::{Hold, Receiver, Step};
+pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, Party};
+pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
+pub use schedule::{Cron, CronError, Due, Schedule};
+pub use session::{Dialog, Outcome, Role, Session, SessionState, Signal};
