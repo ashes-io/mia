@@ -10,14 +10,15 @@ mod wire;
 use std::{path::Path, process::Command};
 
 use mia_domain::{
-    AgentId, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
+    AgentId, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
     PermissionMode, Profile, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View, reporter::Reporter,
+    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View, program::PATIENCE,
+    reporter::Reporter,
 };
 use conversation::Conversation;
 use interface::{Interface, told};
@@ -59,7 +60,7 @@ impl Agent for Codex {
     }
 
     fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
-        let mut server = Server::start(cli.command(folder))?;
+        let mut server = Server::start(cli.command(folder), &Cancel::new())?;
         let config = config(&mut server, folder)?;
         let models = models(&mut server)?;
         let default = default_model(&config, &models);
@@ -97,7 +98,7 @@ impl Agent for Codex {
         match view {
             View::Chat => {
                 let reporter = reporter(Mode::Chat)?;
-                let mut server = Server::start(command(cli, &setup))?;
+                let mut server = Server::start(command(cli, &setup), &setup.cancel)?;
                 let thread = Thread::open(&mut server, &setup)?;
                 let context = context(instructions);
                 let chat = Conversation::new(server, thread, context, None, reporter);
@@ -106,7 +107,7 @@ impl Agent for Codex {
             View::Terminal(start) => {
                 let reporter = reporter(Mode::Terminal)?;
                 let socket = setup.private.join("codex.sock");
-                let mut server = Server::listen(command(cli, &setup), &socket)?;
+                let mut server = Server::listen(command(cli, &setup), &socket, &setup.cancel)?;
                 let thread = Thread::open(&mut server, &setup)?;
                 if setup.resume.is_none() || !instructions.is_empty() {
                     server.ask("thread/inject_items", told(&thread.id, instructions))?;
@@ -147,6 +148,10 @@ fn command(cli: &Cli, setup: &Setup) -> Command {
         // The first turn waits for its tools, and the model gets each of them as it is, instead
         // of having to search for them or to write scripts that use them.
         ("mcp_servers.mia.required", json!(true)),
+        (
+            "mcp_servers.mia.startup_timeout_sec",
+            json!(PATIENCE.as_secs()),
+        ),
         (
             "mcp_servers.mia.omit_tools_from",
             json!(["deferred", "code_mode"]),

@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_domain::{Crash, Entry, Notice, Update};
+use mia_domain::{Cancel, Crash, Entry, Notice, Update};
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
 };
@@ -23,6 +23,11 @@ use crate::reporter::Reporter;
 
 /// How long a program may take to end once it is asked to.
 const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+/// How long a program may take to get ready. If it ends meanwhile, that is noticed at once, so this
+/// is only for one that hangs. One that is slow because the computer is busy is not helped by
+/// starting it again.
+pub const PATIENCE: Duration = Duration::from_mins(10);
 
 /// How much of what a program writes to its standard error is kept.
 const LAST_WORDS: usize = 4 << 10;
@@ -55,7 +60,8 @@ pub enum Said {
 }
 
 impl Program {
-    pub fn start(mut command: Command) -> io::Result<(Self, Output)> {
+    /// Runs the command until it ends by itself, is dropped or canceled.
+    pub fn start(mut command: Command, cancel: &Cancel) -> io::Result<(Self, Output)> {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -106,6 +112,12 @@ impl Program {
                 let _ = sender.send(Said::End(crash));
             }
         });
+        let program = Arc::downgrade(&shared);
+        cancel.on_cancel(move || {
+            if let Some(program) = program.upgrade() {
+                program.end();
+            }
+        });
         Ok((Self { shared, input }, Output(lines)))
     }
 
@@ -118,11 +130,17 @@ impl Program {
 
     /// Asks the program to end, and kills it if that takes too long.
     pub fn end(&self) {
-        if self.shared.dismissed.swap(true, Ordering::AcqRel) {
+        self.shared.end();
+    }
+}
+
+impl Shared {
+    fn end(self: &Arc<Self>) {
+        if self.dismissed.swap(true, Ordering::AcqRel) {
             return;
         }
-        signal(&lock(&self.shared.child), Signal::TERM);
-        let shared = self.shared.clone();
+        signal(&lock(&self.child), Signal::TERM);
+        let shared = self.clone();
         thread::spawn(move || {
             let child = lock(&shared.child);
             let waited = shared
@@ -131,6 +149,13 @@ impl Program {
             let (child, _) = waited.unwrap_or_else(PoisonError::into_inner);
             signal(&child, Signal::KILL);
         });
+    }
+
+    /// Takes note of how the program ended, after which its process id can be used again.
+    fn bury(&self) -> Option<ExitStatus> {
+        let status = lock(&self.child).take()?.wait().ok();
+        self.buried.notify_all();
+        status
     }
 }
 
@@ -143,15 +168,6 @@ impl Drop for Program {
 fn signal(child: &Option<Child>, signal: Signal) {
     if let Some(child) = child {
         let _ = kill_process(Pid::from_child(child), signal);
-    }
-}
-
-impl Shared {
-    /// Takes note of how the program ended, after which its process id can be used again.
-    fn bury(&self) -> Option<ExitStatus> {
-        let status = lock(&self.child).take()?.wait().ok();
-        self.buried.notify_all();
-        status
     }
 }
 
@@ -226,7 +242,7 @@ mod tests {
     fn run(script: &str) -> (Program, Output) {
         let mut command = Command::new("sh");
         command.args(["-c", script]);
-        Program::start(command).unwrap()
+        Program::start(command, &Cancel::new()).unwrap()
     }
 
     fn line(output: &Output) -> String {

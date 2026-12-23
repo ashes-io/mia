@@ -236,6 +236,23 @@ fn an_interrupt_also_reaches_a_turn_that_has_not_begun() {
 }
 
 #[test]
+fn a_session_can_be_stopped_while_its_agent_starts() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    bench.does(SessionCommand::Stop(session));
+    agent.leaves();
+    bench.sees_state(session, &SessionState::Stopped { interrupted: false });
+
+    let _door = bench.stage.close();
+    bench.does(SessionCommand::Resume(session));
+    bench.sees_state(session, &SessionState::Starting);
+    // The program is up by then, but not ready.
+    a_while();
+    bench.does(SessionCommand::Stop(session));
+    bench.sees_state(session, &SessionState::Stopped { interrupted: false });
+}
+
+#[test]
 fn a_stopped_session_goes_on_in_a_new_program_when_the_user_speaks() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

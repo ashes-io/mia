@@ -1,9 +1,13 @@
 //! The programs of agents on the user's machine, played by a small script.
 
-use std::path::Path;
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
-use mia_agents::{Cli, CliError, Mia, OpenError, Settings, Setup, View, agents};
-use mia_domain::{Crash, Profile, TrustedFolder, Version};
+use mia_agents::{Agent, Cli, CliError, Mia, OpenError, Settings, Setup, View, agents};
+use mia_domain::{Cancel, Crash, Profile, TrustedFolder, Version};
 
 const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/agent.sh");
 
@@ -76,8 +80,8 @@ fn an_agent_that_does_not_run_says_why() {
     }
 }
 
-#[test]
-fn an_agent_that_ends_while_it_starts_leaves_its_last_words() {
+/// Opens an agent whose program does this. Returns why that fails.
+fn why_not(agent: &dyn Agent, script: &str, cancel: &Cancel) -> OpenError {
     let folder = tempfile::tempdir().unwrap();
     let setup = Setup {
         folder: TrustedFolder::made_by_mia(folder.path()),
@@ -89,21 +93,45 @@ fn an_agent_that_ends_while_it_starts_leaves_its_last_words() {
             program: "mia".into(),
             access: [("A", String::new()), ("B", String::new())],
         },
+        cancel: cancel.clone(),
     };
+    let cli = Cli {
+        program: PROGRAM.into(),
+        version: agent.profile().needs,
+        environment: doing(script),
+    };
+    let opened = agent.open(&cli, setup, View::Chat, Box::new(|_| {}));
+    let Err(error) = opened.map(|_| ()) else {
+        panic!("{} started", agent.profile().name);
+    };
+    error
+}
+
+#[test]
+fn an_agent_that_ends_while_it_starts_leaves_its_last_words() {
     for agent in agents() {
-        let cli = Cli {
-            program: PROGRAM.into(),
-            version: agent.profile().needs,
-            environment: doing("echo 'out of memory' >&2; exit 9"),
-        };
-        let opened = agent.open(&cli, setup.clone(), View::Chat, Box::new(|_| {}));
-        let Err(OpenError::Crashed(crash)) = opened.map(|_| ()) else {
-            panic!("{} started", agent.profile().name);
+        let script = "echo 'out of memory' >&2; exit 9";
+        let OpenError::Crashed(crash) = why_not(&*agent, script, &Cancel::new()) else {
+            panic!("{} has not crashed", agent.profile().name);
         };
         let expected = Crash {
             code: Some(9),
             words: "out of memory".into(),
         };
         assert_eq!(crash, expected);
+    }
+}
+
+#[test]
+fn an_agent_that_hangs_can_be_canceled_while_it_starts() {
+    for agent in agents() {
+        let cancel = Cancel::new();
+        let start = Instant::now();
+        thread::scope(|scope| {
+            let opened = scope.spawn(|| why_not(&*agent, "exec sleep 60", &cancel));
+            cancel.cancel();
+            opened.join().unwrap();
+        });
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
 }

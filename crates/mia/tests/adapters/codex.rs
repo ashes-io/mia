@@ -669,6 +669,29 @@ fn mail_that_crosses_with_the_user_stopping_the_agent_is_dropped() {
 }
 
 #[test]
+fn an_interrupt_that_comes_too_late_leaves_the_next_turn_alone() {
+    let bench = Bench::new(&CODEX);
+    let held = |held| Answer::new().text("Half a sen").hold(held).text("tence.");
+    bench.mock.agent.push(held("first"));
+    bench.mock.agent.push(held("second"));
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    session.enter("Talk");
+    session.until(|update| *update == Update::Signal(Signal::Working));
+
+    // One turn ends and the user starts another, and mia has heard of neither.
+    let delay = session.delay_updates();
+    bench.mock.release("first");
+    session.sees("Half a sentence.");
+    session.enter("Go on");
+    bench.mock.agent.wait_for(2);
+    session.agent().interrupt();
+    drop(delay);
+    assert_eq!(outcome(&session.turn()), Outcome::Completed);
+    bench.mock.release("second");
+    assert_eq!(outcome(&session.turn()), Outcome::Completed);
+}
+
+#[test]
 fn what_is_asked_on_the_terminal_can_be_answered_from_mia() {
     let bench = Bench::new(&CODEX);
     let ask = PermissionMode::Ask;

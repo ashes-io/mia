@@ -1,26 +1,19 @@
 //! The talk with an agent before there is a conversation.
 
-use std::{
-    path::Path,
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::{path::Path, process::Command, time::Instant};
 
-use mia_domain::{ModelSpec, PermissionMode};
+use mia_domain::{Cancel, ModelSpec, PermissionMode};
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use super::{MODE, Quirks, options::Options, wire::*};
 use crate::{
     OpenError,
-    program::{Output, Program, Said},
+    program::{Output, PATIENCE, Program, Said},
 };
 
 /// The version of the protocol. A higher number stands for one that is not compatible.
 const VERSION: u32 = 1;
-
-/// How long an agent may take to get ready.
-const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Asks an agent for one thing after the other.
 pub struct Greeting {
@@ -33,8 +26,11 @@ pub struct Greeting {
 
 impl Greeting {
     /// Starts the command, and lets the agent introduce itself.
-    pub fn begin(command: Command) -> Result<(Self, AgentCapabilities), OpenError> {
-        let (program, output) = Program::start(command)?;
+    pub fn begin(
+        command: Command,
+        cancel: &Cancel,
+    ) -> Result<(Self, AgentCapabilities), OpenError> {
+        let (program, output) = Program::start(command, cancel)?;
         let mut greeting = Self {
             program,
             output,
@@ -117,7 +113,7 @@ pub fn models(
     folder: &Path,
     quirks: &dyn Quirks,
 ) -> Result<(Vec<ModelSpec>, Option<String>), OpenError> {
-    let (mut greeting, agent) = Greeting::begin(command)?;
+    let (mut greeting, agent) = Greeting::begin(command, &Cancel::new())?;
     let new = json!({"cwd": folder, "mcpServers": []});
     let session = greeting.request("session/new", new)??;
     let mut options = Options::new(&session["configOptions"]);

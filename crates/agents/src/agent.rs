@@ -2,7 +2,7 @@ use std::{io, path::Path, path::PathBuf, sync::Arc};
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Crash, InputId, InquiryId, ModelSpec, PermissionMode, Profile, Response, Selection,
+    Cancel, Crash, InputId, InquiryId, ModelSpec, PermissionMode, Profile, Response, Selection,
     TrustedFolder, Update,
 };
 use mia_terminal::{Command, Terminal};
@@ -67,7 +67,7 @@ pub trait Connection: Send + Sync {
 }
 
 /// What an agent starts with. An agent that resumes needs all of it again.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Setup {
     /// Where the agent works. It runs hooks and servers that it finds there.
     pub folder: TrustedFolder,
@@ -79,6 +79,8 @@ pub struct Setup {
     /// Added to what the agent is told by its maker. Empty if there is nothing to add.
     pub instructions: String,
     pub mia: Mia,
+    /// Ends the agent, also while it still starts. `open` fails then.
+    pub cancel: Cancel,
 }
 
 /// What can be changed while the agent runs.

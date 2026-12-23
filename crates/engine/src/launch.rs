@@ -82,6 +82,7 @@ impl Launch {
                 program: self.program,
                 access: self.bridge.grant(self.session, self.role),
             },
+            cancel: self.cancel,
         };
         let start = |command: mia_terminal::Command| {
             // Whoever shows the terminal gives it their own size and colours.

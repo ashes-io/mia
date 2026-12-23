@@ -148,7 +148,12 @@ impl Agent for ScriptedAgent {
         view: View,
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
-        drop(self.door.lock());
+        while self.door.try_lock().is_err() {
+            if setup.cancel.is_canceled() {
+                return Err(OpenError::Crashed(Crash::default()));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
         let Next {
             failure,
             script,

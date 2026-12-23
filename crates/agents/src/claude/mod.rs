@@ -8,7 +8,7 @@ mod wire;
 use std::path::Path;
 
 use mia_domain::{
-    AgentId, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, PermissionMode,
+    AgentId, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, PermissionMode,
     Profile, Version,
 };
 use serde::Deserialize as _;
@@ -63,7 +63,7 @@ impl Agent for Claude {
     fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
         let mut command = cli.command(folder);
         command.args(HEADLESS).arg("--no-session-persistence");
-        let (.., greeting) = chat::start(command)?;
+        let (.., greeting) = chat::start(command, &Cancel::new())?;
         let models = Vec::<wire::Model>::deserialize(&greeting["models"]).unwrap_or_default();
         Ok(models.into_iter().map(model).collect())
     }
@@ -88,7 +88,7 @@ impl Agent for Claude {
                     .args(arguments(&setup, None))
                     .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")
                     .envs(setup.mia.access);
-                let chat = chat::Chat::open(command, setup.settings, reporter)?;
+                let chat = chat::Chat::open(command, setup.settings, &setup.cancel, reporter)?;
                 Ok(Box::new(chat))
             }
             View::Terminal(start) => {

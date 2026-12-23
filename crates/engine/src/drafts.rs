@@ -160,6 +160,7 @@ impl Writer {
                 // Nothing that belongs to a bot is within its reach.
                 access: self.bridge.grant(session, Role::Direct),
             },
+            cancel: cancel.clone(),
         };
         let (sender, updates) = mpsc::channel();
         let hear = sender.clone();
