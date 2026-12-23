@@ -1,7 +1,7 @@
 //! A conversation with Codex through its server.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     mem, slice,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     thread,
@@ -29,27 +29,36 @@ pub struct Conversation {
     client: Arc<Client>,
     shared: Arc<Shared>,
     defaults: Defaults,
-    /// What goes along with everything that is sent to the model.
-    context: Value,
 }
 
 struct Shared {
     reporter: Reporter,
-    /// The id of the thread. In Codex's own interface the user can go to another one.
-    thread: Mutex<String>,
+    /// What goes along with everything that is sent to the model.
+    context: Value,
     asked: Mutex<HashMap<InquiryId, Asked>>,
-    mail: Mutex<Vec<Mail>>,
+    state: Mutex<State>,
 }
 
-/// Something that is not the user's, and that the model is not known to have got yet. Codex passes
-/// such a text on without the id it was sent with.
-struct Mail {
-    id: InputId,
-    text: String,
-    /// The id of the request that sent it.
-    request: Value,
-    /// The turn that takes it up, as soon as Codex has said so.
+/// What goes on in the conversation, as far as mia has heard.
+#[derive(Default)]
+struct State {
+    /// The id of the thread. In Codex's own interface the user can go to another one.
+    thread: String,
+    /// The turn that is running.
     turn: Option<String>,
+    /// What is not the user's, and waits until no turn is running. Codex would take it at any
+    /// time, but it cannot be told for which turn it is meant. If the user stopped that turn while
+    /// it was on its way, it would begin another one.
+    waiting: VecDeque<(InputId, String)>,
+    /// The one of these that is on its way to the model. Codex says that it has arrived, but not
+    /// under any id of mia's, so there is never a second one.
+    sent: Option<Sent>,
+}
+
+struct Sent {
+    id: InputId,
+    /// The id of the request that sent it, until Codex has accepted it.
+    request: Option<Value>,
 }
 
 /// Something that Codex waits for.
@@ -107,19 +116,20 @@ impl Conversation {
             client: Arc::new(client),
             shared: Arc::new(Shared {
                 reporter,
-                thread: Mutex::new(thread.id),
+                context,
                 asked: Mutex::default(),
-                mail: Mutex::default(),
+                state: Mutex::new(State {
+                    thread: thread.id,
+                    ..State::default()
+                }),
             }),
             defaults: thread.defaults,
-            context,
         };
         let mut reader = Reader {
             client: Arc::downgrade(&conversation.client),
             shared: conversation.shared.clone(),
             interface,
             model: thread.model,
-            turn: None,
             attempts: 0,
             totals: HashMap::new(),
             used: Usage::default(),
@@ -165,43 +175,58 @@ impl Conversation {
     }
 
     fn thread(&self) -> String {
-        lock(&self.shared.thread).clone()
+        lock(&self.shared.state).thread.clone()
+    }
+}
+
+impl Shared {
+    /// The request that gives the model something. Codex takes it up in the running turn, or else
+    /// starts one.
+    fn start_turn(&self, thread: &str, mut params: Value) -> Value {
+        params["threadId"] = json!(thread);
+        params["additionalContext"] = self.context.clone();
+        request("turn/start", params)
+    }
+
+    /// Sends the next of what waits, if it is time.
+    fn send_waiting(&self, client: &Client) {
+        let mut state = lock(&self.state);
+        if state.turn.is_some() || state.sent.is_some() {
+            return;
+        }
+        let Some((id, text)) = state.waiting.pop_front() else {
+            return;
+        };
+        let output = json!({
+            "namespace": MIA,
+            "name": "message",
+            "kind": "delegation",
+            "output": text,
+        });
+        let request = self.start_turn(&state.thread, json!({"input": [], "toolOutput": output}));
+        client.send(&request);
+        state.sent = Some(Sent {
+            id,
+            request: Some(request["id"].clone()),
+        });
     }
 }
 
 impl Connection for Conversation {
-    /// Codex takes this up in the running turn, or else starts one.
     fn send(&self, input: Input) {
         let Input { id, text, author } = input;
-        let mut params = json!({
-            "threadId": self.thread(),
-            "additionalContext": self.context,
-        });
         match author {
             Author::User => {
-                params["clientUserMessageId"] = json!(id);
-                params["input"] = json!([{"type": "text", "text": text, "text_elements": []}]);
+                let text = json!([{"type": "text", "text": text, "text_elements": []}]);
+                let input = json!({"clientUserMessageId": id, "input": text});
+                let request = self.shared.start_turn(&self.thread(), input);
+                self.client.send(&request);
             }
             Author::Other => {
-                params["input"] = json!([]);
-                params["toolOutput"] = json!({
-                    "namespace": MIA,
-                    "name": "message",
-                    "kind": "delegation",
-                    "output": text,
-                });
+                lock(&self.shared.state).waiting.push_back((id, text));
+                self.shared.send_waiting(&self.client);
             }
         }
-        let request = request("turn/start", params);
-        if author == Author::Other {
-            lock(&self.shared.mail).push(Mail {
-                id,
-                text,
-                request: request["id"].clone(),
-                turn: None,
-            });
-        }
-        self.client.send(&request);
     }
 
     fn interrupt(&self) {
@@ -243,8 +268,6 @@ struct Reader {
     /// Codex's own interface, if the user works in it.
     interface: Option<Interface>,
     model: String,
-    /// The one that is running.
-    turn: Option<String>,
     /// How often the present request to the model has failed.
     attempts: u32,
     /// What each thread has used in all its life. Codex gives threads of their own to subagents.
@@ -271,23 +294,27 @@ impl Reader {
             Message::Answer { id, result } => match result {
                 Ok(result) => self.accepted(&id, result),
                 Err(refusal) => {
-                    lock(&self.shared.mail).retain(|mail| mail.request != id);
                     self.remark(refusal.message);
+                    let mut state = lock(&self.shared.state);
+                    state
+                        .sent
+                        .take_if(|sent| sent.request.as_ref() == Some(&id));
+                    drop(state);
+                    self.send_waiting();
                 }
             },
         }
     }
 
     fn accepted(&mut self, request: &Value, result: Value) {
-        let mut mail = lock(&self.shared.mail);
-        if let Some(mail) = mail.iter_mut().find(|mail| mail.request == *request) {
-            mail.turn = result["turn"]["id"].as_str().map(Into::into);
+        let mut state = lock(&self.shared.state);
+        if let Some(sent) = &mut state.sent {
+            sent.request.take_if(|it| *it == *request);
         }
-        drop(mail);
+        let is_shown = result["thread"]["id"] == state.thread;
+        drop(state);
         // This is the thread that the user went to, with its own settings.
-        if result["thread"]["id"] == *lock(&self.shared.thread)
-            && let Ok(settings) = wire::Settings::deserialize(result)
-        {
+        if is_shown && let Ok(settings) = wire::Settings::deserialize(result) {
             self.set(settings);
         }
     }
@@ -295,7 +322,7 @@ impl Reader {
     fn hear(&mut self, news: News) {
         match news {
             News::TurnStarted { thread_id, turn } if self.is_shown(&thread_id) => {
-                self.turn = Some(turn.id);
+                lock(&self.shared.state).turn = Some(turn.id);
                 self.attempts = 0;
                 self.tell(Update::NativeId(thread_id));
                 self.tell(Update::Signal(Signal::Working));
@@ -415,19 +442,20 @@ impl Reader {
         // From now on mia hears what happens there.
         let params = json!({"threadId": thread, "excludeTurns": true});
         self.send(&request("thread/resume", params));
-        *lock(&self.shared.thread) = thread;
-        lock(&self.shared.mail).clear();
-        self.turn = None;
+        *lock(&self.shared.state) = State {
+            thread,
+            ..State::default()
+        };
         self.tell(Update::Signal(Signal::Ready));
     }
 
     /// Whether this is the thread that the user sees.
     fn is_shown(&self, thread: &str) -> bool {
-        *lock(&self.shared.thread) == thread
+        lock(&self.shared.state).thread == thread
     }
 
     fn is_now(&self, turn: &str) -> bool {
-        self.turn.as_deref() == Some(turn)
+        lock(&self.shared.state).turn.as_deref() == Some(turn)
     }
 
     fn done(&mut self, turn: &str, item: Item) {
@@ -439,13 +467,10 @@ impl Reader {
         }
         let update = match item {
             Item::Read(id) => Update::Taken(id),
-            Item::Delivered(text) => {
-                let mut mail = lock(&self.shared.mail);
-                let Some(index) = mail.iter().position(|mail| mail.text == text) else {
-                    return;
-                };
-                Update::Taken(mail.remove(index).id)
-            }
+            Item::Delivered => match lock(&self.shared.state).sent.take() {
+                Some(sent) => Update::Taken(sent.id),
+                None => return,
+            },
             Item::Said(passage) => Update::Entry(Entry::Passage(passage)),
             Item::Compacted => Update::Entry(Entry::Notice(Notice::Compacted)),
             Item::Tool(tool) => {
@@ -495,13 +520,17 @@ impl Reader {
             }
             TurnStatus::Completed | TurnStatus::InProgress => Outcome::Completed,
         };
-        self.turn = None;
         let was_stopped = outcome == Outcome::Interrupted;
+        let mut state = lock(&self.shared.state);
+        state.turn = None;
         if was_stopped {
-            // Codex has dropped what the turn had not read yet.
-            let id = Some(turn.id);
-            lock(&self.shared.mail).retain(|mail| mail.turn != id);
+            state.waiting.clear();
         }
+        // Whatever this turn had accepted and not passed on, it never will.
+        state
+            .sent
+            .take_if(|sent| was_stopped || sent.request.is_none());
+        drop(state);
         // Codex lets commands and subagents go on, and its own interface shows them. Elsewhere the
         // user wants an end to all of it.
         let stops_all = was_stopped && self.interface.is_none();
@@ -526,6 +555,7 @@ impl Reader {
                 self.open(asked);
             }
         }
+        self.send_waiting();
     }
 
     fn open(&self, asked: Asked) {
@@ -599,6 +629,12 @@ impl Reader {
     fn send(&self, message: &Value) {
         if let Some(client) = self.client.upgrade() {
             client.send(message);
+        }
+    }
+
+    fn send_waiting(&self) {
+        if let Some(client) = self.client.upgrade() {
+            self.shared.send_waiting(&client);
         }
     }
 

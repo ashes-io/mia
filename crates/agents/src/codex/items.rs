@@ -14,8 +14,8 @@ pub const MIA: &str = "mia";
 pub enum Item {
     /// The model has got the user's words.
     Read(InputId),
-    /// The model has got this text, which is not the user's.
-    Delivered(String),
+    /// The model has got something that mia sent and that is not the user's.
+    Delivered,
     Said(Passage),
     Compacted,
     Tool(Tool),
@@ -51,7 +51,6 @@ enum Wire {
     },
     FunctionCallOutput {
         namespace: Option<String>,
-        output: Value,
     },
     AgentMessage {
         text: String,
@@ -171,11 +170,8 @@ pub fn read(item: Value) -> Option<Item> {
     let mut process = None;
     let (call, status, output) = match Wire::deserialize(item).ok()? {
         Wire::UserMessage { client_id } => return client_id.map(Item::Read),
-        Wire::FunctionCallOutput { namespace, output } => {
-            let text = output
-                .as_str()
-                .filter(|_| namespace.as_deref() == Some(MIA));
-            return text.map(|text| Item::Delivered(text.into()));
+        Wire::FunctionCallOutput { namespace } => {
+            return (namespace.as_deref() == Some(MIA)).then_some(Item::Delivered);
         }
         Wire::AgentMessage { text } | Wire::Plan { text } => {
             return Some(Item::Said(Passage::Text(text)));

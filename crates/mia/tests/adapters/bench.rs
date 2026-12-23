@@ -5,7 +5,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex, MutexGuard, Weak,
         mpsc::{self, Receiver},
     },
     thread,
@@ -151,7 +151,10 @@ impl Bench {
     pub fn try_open(&self, mode: Mode, setup: Setup) -> Result<Session, OpenError> {
         *self.hooks.lock().unwrap() = Hooks::Early(Vec::new());
         let (sender, updates) = mpsc::channel();
+        let ears = Arc::new(Mutex::new(()));
+        let open = ears.clone();
         let hand_on = move |update| {
+            drop(open.lock());
             let _ = sender.send(update);
         };
         let terminal = OnceCell::new();
@@ -171,6 +174,7 @@ impl Bench {
         Ok(Session {
             connection: Some(connection),
             updates,
+            ears,
             terminal: terminal.into_inner(),
         })
     }
@@ -233,6 +237,7 @@ impl Hooks {
 pub struct Session {
     connection: Option<Arc<dyn Connection>>,
     updates: Receiver<Update>,
+    ears: Arc<Mutex<()>>,
     terminal: Option<Arc<Terminal>>,
 }
 
@@ -253,6 +258,12 @@ impl Session {
             author,
         });
         id
+    }
+
+    /// Until this is dropped, mia gets no further than the next update, as if all that the agent
+    /// says were still on its way.
+    pub fn delay_updates(&self) -> MutexGuard<'_, ()> {
+        self.ears.lock().unwrap()
     }
 
     /// The terminal on which the agent shows its own interface.
