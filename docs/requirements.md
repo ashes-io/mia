@@ -7,5 +7,6 @@ What the user has asked mia to be. Changing any of these is the user's decision.
 - It supports the mainstream agents: Codex, Claude Code, Pi and Antigravity CLI (`agy`), with room to add more.
 - Agents keep their own sign-in. mia drives each CLI as the user has already configured it, and has no login or credential screens for them.
 - If any feature of mia itself calls an AI API, that API is configurable in mia's settings. This is separate from the agents' own sign-in.
+- Those settings have two levels: **Provider** and **Model**. Both are highly customisable, because models differ in what they accept: reasoning effort, for one, has different names, values and forms from model to model. A model or option mia has never heard of can be set up without a new release.
 - Communication among bots, and between bots and the agents they run, is a designed part of the product with defined behaviour, not a side effect of shared files or terminals.
 - Visual quality counts as much as function: the workbench has to be beautiful as well as complete.
