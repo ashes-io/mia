@@ -11,4 +11,4 @@ What the user has asked mia to be. Changing any of these is the user's decision.
 - Those settings have two levels: **Provider** and **Model**. Both are highly customisable, because models differ in what they accept: reasoning effort, for one, has different names, values and forms from model to model. A model or option mia has never heard of can be set up without a new release.
 - Communication among bots, and between bots and the agents they run, is a designed part of the product with defined behaviour, not a side effect of shared files or terminals.
 - Visual quality counts as much as function: the workbench has to be beautiful as well as complete.
-- mia has a built-in browser, shown inside its window. Every agent can use it through tools that mia injects into the session. It is the one place where web content is rendered; mia's own interface stays native.
+- mia has a built-in browser, based on Chromium and shown inside its window. Every agent can use it through tools that mia injects into the session. It is the one place where web content is rendered; mia's own interface stays native.
