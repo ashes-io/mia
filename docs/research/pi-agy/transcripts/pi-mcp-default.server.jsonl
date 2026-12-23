@@ -1,0 +1,8 @@
+{"ms": 0, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {"roots": {}}, "clientInfo": {"name": "pi", "version": "1.11.0"}}}}
+{"ms": 0, "dir": "<", "msg": {"id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "spike", "version": "0"}}}}
+{"ms": 1, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/initialized"}}
+{"ms": 1, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}}
+{"ms": 1, "dir": "<", "msg": {"id": 2, "result": {"tools": [{"name": "echo", "description": "Echo text back", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"name": "wait", "description": "Ask another bot and wait for its answer", "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer"}, "progress": {"type": "boolean"}}, "required": ["seconds"]}}]}}}
+{"ms": 51, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "wait", "arguments": {"seconds": 65, "progress": false}, "_meta": {"progressToken": 3}}}}
+{"ms": 60131, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 3, "reason": "Request timed out"}}}
+{"ms": 60146, "dir": "#", "msg": "stdin closed"}

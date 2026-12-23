@@ -1,0 +1,12 @@
+{"ms": 0, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}, "url": {}}, "roots": {"listChanged": true}}, "io.modelcontextprotocol/clientInfo": {"name": "antigravity-client", "version": "v1.0.0"}, "io.modelcontextprotocol/protocolVersion": "2026-07-28"}}}}
+{"ms": 0, "dir": "<", "msg": {"id": 1, "error": {"code": -32601, "message": "no such method"}}}
+{"ms": 0, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"clientInfo": {"name": "antigravity-client", "version": "v1.0.0"}, "protocolVersion": "2025-11-25", "capabilities": {"elicitation": {"form": {}, "url": {}}, "roots": {"listChanged": true}}}}}
+{"ms": 0, "dir": "<", "msg": {"id": 2, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "spike", "version": "0"}}}}
+{"ms": 0, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}}
+{"ms": 0, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}}}
+{"ms": 0, "dir": "<", "msg": {"id": 3, "result": {"tools": [{"name": "echo", "description": "Echo text back", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"name": "wait", "description": "Ask another bot and wait for its answer", "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer"}, "progress": {"type": "boolean"}}, "required": ["seconds"]}}]}}}
+{"ms": 8, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/roots/list_changed", "params": {}}}
+{"ms": 897, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/roots/list_changed", "params": {}}}
+{"ms": 949, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"_meta": {"antigravity.google/artifacts_dir": "/home/agent/.gemini/antigravity-cli/brain/5ea9574b-9d4a-4dec-93f8-493a8c3b59f2", "antigravity.google/conversation_id": "5ea9574b-9d4a-4dec-93f8-493a8c3b59f2", "antigravity.google/root_conversation_id": "5ea9574b-9d4a-4dec-93f8-493a8c3b59f2", "progressToken": "a742c03e-c5c2-4f07-a758-6a13bba12cb2:2"}, "name": "wait", "arguments": {"progress": false, "seconds": 8}}}}
+{"ms": 3949, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"reason": "context deadline exceeded", "requestId": 4}}}
+{"ms": 4300, "dir": "#", "msg": "stdin closed"}

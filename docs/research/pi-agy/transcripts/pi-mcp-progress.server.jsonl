@@ -1,0 +1,12 @@
+{"ms": 0, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {"roots": {}}, "clientInfo": {"name": "pi", "version": "1.11.0"}}}}
+{"ms": 0, "dir": "<", "msg": {"id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "spike", "version": "0"}}}}
+{"ms": 1, "dir": ">", "msg": {"jsonrpc": "2.0", "method": "notifications/initialized"}}
+{"ms": 1, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}}
+{"ms": 1, "dir": "<", "msg": {"id": 2, "result": {"tools": [{"name": "echo", "description": "Echo text back", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"name": "wait", "description": "Ask another bot and wait for its answer", "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer"}, "progress": {"type": "boolean"}}, "required": ["seconds"]}}]}}}
+{"ms": 44, "dir": ">", "msg": {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "wait", "arguments": {"seconds": 8, "progress": true}, "_meta": {"progressToken": 3}}}}
+{"ms": 2044, "dir": "<", "msg": {"method": "notifications/progress", "params": {"progressToken": 3, "progress": 4}}}
+{"ms": 4045, "dir": "<", "msg": {"method": "notifications/progress", "params": {"progressToken": 3, "progress": 8}}}
+{"ms": 6046, "dir": "<", "msg": {"method": "notifications/progress", "params": {"progressToken": 3, "progress": 12}}}
+{"ms": 8046, "dir": "<", "msg": {"method": "notifications/progress", "params": {"progressToken": 3, "progress": 16}}}
+{"ms": 8046, "dir": "<", "msg": {"id": 3, "result": {"content": [{"type": "text", "text": "waited 8s; the other bot says: looks good"}]}}}
+{"ms": 8059, "dir": "#", "msg": "stdin closed"}

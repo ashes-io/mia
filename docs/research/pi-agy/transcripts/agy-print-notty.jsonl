@@ -1,0 +1,4 @@
+{"ms": 0, "dir": "#", "msg": {"spawn": ["agy", "-p", "Say hello. mock:plain"], "cwd": "/workspace", "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true"}}}
+{"ms": 772, "dir": "<", "msg": {"_non_json": "Hello from the mock server.\n"}}
+{"ms": 1020, "dir": "#", "msg": "stdout closed"}
+{"ms": 1220, "dir": "#", "msg": {"exit": 0}}
