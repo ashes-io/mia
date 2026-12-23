@@ -533,7 +533,7 @@ async fn keys_go_on_working_when_what_had_the_keyboard_is_gone(cx: &mut TestAppC
 /// The part of the window that has the keyboard.
 fn part(user: &mut User) -> Option<&'static str> {
     user.see(|window| {
-        let focused = [Role::Tab, Role::Button]
+        let focused = [Role::Tab, Role::Button, Role::MultilineTextInput]
             .into_iter()
             .flat_map(|role| window.find_all_by_role(role))
             .find(|it| it.focused() == Some(true))?;

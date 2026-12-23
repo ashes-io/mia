@@ -16,9 +16,20 @@ pub struct Item {
     state: ItemState,
     #[serde(default)]
     since: Timestamp,
+    #[serde(default)]
+    past: Vec<Past>,
     /// The session whose agent asked the user last, and hears the answer.
     #[serde(default)]
     pub asker: Option<SessionId>,
+}
+
+/// A state that an item was in before.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Past {
+    pub state: ItemState,
+    pub since: Timestamp,
+    /// What the user has decided, if that is how it ended.
+    pub answer: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -81,6 +92,7 @@ impl Item {
             owner,
             state: ItemState::Planned,
             since: now,
+            past: Vec::new(),
             asker: None,
         }
     }
@@ -92,6 +104,11 @@ impl Item {
     /// When the item came into its state.
     pub fn since(&self) -> Timestamp {
         self.since
+    }
+
+    /// The states it was in before, the first one first.
+    pub fn past(&self) -> &[Past] {
+        &self.past
     }
 
     pub fn is_closed(&self) -> bool {
@@ -112,17 +129,13 @@ impl Item {
     }
 
     /// The user has decided. Returns the question that was open.
-    pub fn decide(&mut self, now: Timestamp) -> Result<Decision, ItemError> {
-        match std::mem::replace(&mut self.state, ItemState::InProgress) {
-            ItemState::NeedsYou(decision) => {
-                self.since = now;
-                Ok(decision)
-            }
-            other => {
-                self.state = other;
-                Err(ItemError::NothingToDecide)
-            }
-        }
+    pub fn decide(&mut self, answer: &str, now: Timestamp) -> Result<Decision, ItemError> {
+        let ItemState::NeedsYou(decision) = &self.state else {
+            return Err(ItemError::NothingToDecide);
+        };
+        let decision = decision.clone();
+        self.enter(ItemState::InProgress, Some(answer.into()), now);
+        Ok(decision)
     }
 
     pub fn finish(&mut self, running_workers: usize, now: Timestamp) -> Result<(), ItemError> {
@@ -136,8 +149,7 @@ impl Item {
     /// Takes a closed item up again.
     pub fn reopen(&mut self, now: Timestamp) {
         if self.is_closed() {
-            self.state = ItemState::InProgress;
-            self.since = now;
+            self.enter(ItemState::InProgress, None, now);
         }
     }
 
@@ -164,10 +176,17 @@ impl Item {
         self.require_open()?;
         // Saying again that work goes on does not start the clock anew.
         if self.state != state {
-            self.state = state;
-            self.since = now;
+            self.enter(state, None, now);
         }
         Ok(())
+    }
+
+    fn enter(&mut self, state: ItemState, answer: Option<String>, now: Timestamp) {
+        self.past.push(Past {
+            state: std::mem::replace(&mut self.state, state),
+            since: std::mem::replace(&mut self.since, now),
+            answer,
+        });
     }
 
     fn require_open(&self) -> Result<(), ItemError> {
@@ -233,9 +252,10 @@ mod tests {
         item.ask(decision(), at(1)).unwrap();
         assert_eq!(item.state(), &ItemState::NeedsYou(decision()));
 
-        assert_eq!(item.decide(at(1)), Ok(decision()));
+        assert_eq!(item.decide("Merge", at(1)), Ok(decision()));
         assert_eq!(item.state(), &ItemState::InProgress);
-        assert_eq!(item.decide(at(1)), Err(ItemError::NothingToDecide));
+        let again = item.decide("Merge", at(1));
+        assert_eq!(again, Err(ItemError::NothingToDecide));
     }
 
     #[test]
@@ -250,6 +270,27 @@ mod tests {
     }
 
     #[test]
+    fn an_item_remembers_what_has_happened_to_it() {
+        let mut item = item();
+        item.ask(decision(), at(1)).unwrap();
+        item.decide("Merge", at(2)).unwrap();
+        item.finish(0, at(3)).unwrap();
+        item.reopen(at(4));
+        let past = |state, minute, answer: Option<&str>| Past {
+            state,
+            since: at(minute),
+            answer: answer.map(str::to_owned),
+        };
+        let expected = [
+            past(ItemState::Planned, 0, None),
+            past(ItemState::NeedsYou(decision()), 1, Some("Merge")),
+            past(ItemState::InProgress, 2, None),
+            past(ItemState::Done, 3, None),
+        ];
+        assert_eq!(item.past(), expected);
+    }
+
+    #[test]
     fn an_item_knows_since_when_it_is_in_its_state() {
         let mut item = item();
         assert_eq!(item.since(), at(0));
@@ -258,7 +299,7 @@ mod tests {
         assert_eq!(item.since(), at(1));
         item.ask(decision(), at(3)).unwrap();
         assert_eq!(item.since(), at(3));
-        item.decide(at(4)).unwrap();
+        item.decide("Merge", at(4)).unwrap();
         assert_eq!(item.since(), at(4));
         item.finish(0, at(5)).unwrap();
         assert_eq!(item.since(), at(5));

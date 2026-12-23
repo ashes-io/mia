@@ -145,3 +145,36 @@ fn an_item_of_another_bot_is_none_of_ones_business() {
     let refused = grace.calls("update_item", done).unwrap_err();
     assert!(refused.contains("You have no item #1"), "{refused}");
 }
+
+#[test]
+fn an_item_from_the_user_waits_until_its_bot_is_told_to_begin() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    let new = |title: &str| NewItem {
+        id: new_id(),
+        owner: bot,
+        title: title.into(),
+        done_means: "It parses.".into(),
+    };
+    let create = |item| bench.tries(ItemCommand::Create(item));
+    assert_eq!(create(new(" ")), Err(Refused::Empty));
+    let nobody = NewItem {
+        owner: new_id(),
+        ..new("Parser")
+    };
+    assert_eq!(create(nobody), Err(Refused::Gone));
+
+    let item = new("Parser");
+    let id = item.id;
+    assert_eq!(create(item), Ok(()));
+    assert_eq!(bench.now().items[0].state(), &ItemState::Planned);
+    assert!(bench.stage.is_empty());
+
+    bench.does(ItemCommand::Begin(id));
+    assert_eq!(bench.stage.enter().does(), "#1 Parser\n\n- [ ] It parses.");
+    assert_eq!(bench.now().items[0].state(), &ItemState::InProgress);
+
+    bench.does(ItemCommand::Cancel(id));
+    let begin = bench.tries(ItemCommand::Begin(id));
+    assert_eq!(begin, Err(Refused::Item(ItemError::Closed)));
+}

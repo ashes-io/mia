@@ -12,6 +12,19 @@ use crate::{
 impl Core {
     pub fn item_command(&mut self, command: ItemCommand) -> Result<(), Refused> {
         match command {
+            ItemCommand::Create(item) => {
+                self.ledger
+                    .workbench()
+                    .bot(item.owner)
+                    .ok_or(Refused::Gone)?;
+                let title = item.title.trim();
+                if title.is_empty() {
+                    return Err(Refused::Empty);
+                }
+                self.add_item(item.id, item.owner, title.into(), item.done_means);
+                Ok(())
+            }
+            ItemCommand::Begin(item) => self.begin_item(item),
             ItemCommand::Answer { item, text } => self.answer(item, &text),
             ItemCommand::Finish(item) => {
                 self.change_item(item, |item, jobs, now| item.finish(jobs, now))
@@ -38,6 +51,21 @@ impl Core {
         Ok(change(item, jobs, now)?)
     }
 
+    /// The owner hears of the item as the user's own words.
+    fn begin_item(&mut self, id: ItemId) -> Result<(), Refused> {
+        let item = self.ledger.workbench().item(id).ok_or(Refused::Gone)?;
+        if item.is_closed() {
+            return Err(ItemError::Closed.into());
+        }
+        let mut words = format!("#{} {}", item.number, item.title);
+        if !item.done_means.trim().is_empty() {
+            words += &format!("\n\n- [ ] {}", item.done_means.trim());
+        }
+        let home = self.home(item.owner)?;
+        self.say(home, words, false)?;
+        self.change_item(id, |item, _, now| item.proceed(now))
+    }
+
     /// The user has decided. Whoever asked hears it as the user's own words.
     fn answer(&mut self, id: ItemId, text: &str) -> Result<(), Refused> {
         if text.trim().is_empty() {
@@ -45,7 +73,7 @@ impl Core {
         }
         let now = self.now();
         let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
-        let decision = item.decide(now)?;
+        let decision = item.decide(text.trim(), now)?;
         let (owner, number, asker) = (item.owner, item.number, item.asker);
         let asker = asker.filter(|asker| {
             let session = self.ledger.workbench().session(*asker);
@@ -62,13 +90,13 @@ impl Core {
     }
 
     pub fn create_item(&mut self, bot: BotId, title: String, done_means: String) -> Told {
-        let item = self.add_item(bot, title, done_means);
+        let item = self.add_item(new_id(), bot, title, done_means);
         Ok(format!("This is item #{}.", item.number))
     }
 
-    fn add_item(&mut self, owner: BotId, title: String, done_means: String) -> Item {
+    fn add_item(&mut self, id: ItemId, owner: BotId, title: String, done_means: String) -> Item {
         let number = self.ledger.next_item_number();
-        let item = Item::new(new_id(), number, title, done_means, owner, self.now());
+        let item = Item::new(id, number, title, done_means, owner, self.now());
         self.ledger.add(item.clone());
         item
     }
@@ -106,7 +134,8 @@ impl Core {
             (_, Some(own)) => own,
             (None, None) => {
                 let done = "The question is answered and dealt with.".into();
-                self.add_item(bot, decision.question.clone(), done).id
+                self.add_item(new_id(), bot, decision.question.clone(), done)
+                    .id
             }
         };
         let now = self.now();

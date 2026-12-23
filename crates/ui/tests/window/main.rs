@@ -5,6 +5,7 @@ extern crate gpui_kit as gpui;
 mod agents;
 mod bots;
 mod conversation;
+mod items;
 mod parts;
 mod recorded;
 #[path = "../sample/mod.rs"]

@@ -408,6 +408,92 @@ pub const SCENES: &[Scene] = &[
         },
         acts: &[],
     },
+    // Items, and what bots and sessions are given to do
+    Scene {
+        name: "item",
+        state: with_a_past,
+        memory: || {
+            let mut memory = opened(&[12, 13]);
+            memory["side_open"] = json!(true);
+            memory["panel"] = json!("Items");
+            memory
+        },
+        acts: &[],
+    },
+    Scene {
+        name: "items",
+        state: with_a_past,
+        memory: || {
+            let mut memory = opened(&[101, 13]);
+            memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
+            memory["side_open"] = json!(true);
+            memory["panel"] = json!("Items");
+            memory
+        },
+        acts: &[],
+    },
+    Scene {
+        name: "item-planned",
+        state: usual,
+        memory: || {
+            let mut memory = opened(&[101, 13]);
+            memory["side_open"] = json!(true);
+            memory["panel"] = json!("Items");
+            memory
+        },
+        acts: &[|window, cx| {
+            let planned = cx.language().pick(
+                "Split up the settings page, #18  ·  Celia, 2 d",
+                "拆分设置页面, #18  ·  阿青, 2 天",
+            );
+            click("item", planned, window, cx)
+        }],
+    },
+    Scene {
+        name: "item-dropped",
+        state: usual,
+        memory: || {
+            let mut memory = opened(&[15, 13]);
+            memory["side_open"] = json!(true);
+            memory["panel"] = json!("Items");
+            memory
+        },
+        acts: &[|window, cx| {
+            let drop = cx.language().pick("Drop it", "不做了");
+            click("item", drop, window, cx)
+        }],
+    },
+    Scene {
+        name: "new-item",
+        state: usual,
+        memory: || {
+            let mut memory = opened(&[13]);
+            memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
+            memory
+        },
+        acts: &[
+            |window, cx| window.press("ctrl-k", cx),
+            |window, cx| {
+                let new = cx.language().pick("New item for Celia", "给阿青的新事项");
+                window.input(new, cx)
+            },
+            |window, cx| window.press("enter", cx),
+            |window, cx| {
+                let title = cx.language().pick("Speed up the tests", "让测试跑得更快");
+                window.input(title, cx)
+            },
+        ],
+    },
+    Scene {
+        name: "new-session",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[
+            |window, cx| window.press("ctrl-k", cx),
+            |window, cx| window.input(cx.language().pick("New session", "新会话"), cx),
+            |window, cx| window.press("enter", cx),
+        ],
+    },
     // One session
     Scene {
         name: "talk-steps",
@@ -642,6 +728,54 @@ fn papers(l: Language) -> BTreeMap<BotFile, String> {
     ]
     .map(|(file, text)| (file, text.to_owned()))
     .into()
+}
+
+/// An item that has seen some things, and workers that have reported.
+fn with_a_past(l: Language) -> State {
+    let mut state = usual(l);
+    let Ok(workbench) = &mut state.workbench else {
+        unreachable!("the usual workbench can be used");
+    };
+    let title = l.pick("Fix the stream decoder", "修复流式解码器");
+    let mut item = sample::item(12, title, CELIA);
+    let now = workbench.item(id(12)).expect("it is there").clone();
+    item.done_means.clone_from(&now.done_means);
+    item.asker = now.asker;
+    item.proceed(sample::ago(2700)).unwrap();
+    let question = l.pick(
+        "Keep the old reader for one more release?",
+        "旧的读取端要不要再留一个版本？",
+    );
+    let keep = l.pick("Yes, until 1.0", "留到 1.0");
+    let old = sample::decision(question, &[keep]);
+    item.ask(old, sample::ago(1500)).unwrap();
+    item.decide(keep, sample::ago(1440)).unwrap();
+    item.wait(l.pick("CI", "CI 跑完").into(), sample::ago(40))
+        .unwrap();
+    let ItemState::NeedsYou(open) = now.state() else {
+        unreachable!("it waits for the user");
+    };
+    item.ask(open.clone(), sample::ago(12)).unwrap();
+    for known in &mut workbench.items {
+        if known.id == item.id {
+            *known = item.clone();
+        }
+    }
+    for session in &mut workbench.sessions {
+        if session.id == id(12) {
+            session.verdict = Some(Verdict::Succeeded);
+        }
+    }
+    let mut first = sample::session(
+        121,
+        sample::worker(CELIA, 12),
+        l.pick("Find out where the bytes go", "查清楚字节丢在哪里"),
+        SessionState::Stopped { interrupted: false },
+        1600,
+    );
+    first.verdict = Some(Verdict::Failed);
+    workbench.sessions.push(first);
+    state
 }
 
 fn nothing_yet(_: Language) -> State {

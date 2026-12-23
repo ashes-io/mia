@@ -11,6 +11,7 @@ mod refusal;
 pub(crate) mod search;
 mod side;
 mod stage;
+mod tell;
 mod title_bar;
 mod trouble;
 mod welcome;

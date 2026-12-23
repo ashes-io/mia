@@ -37,15 +37,15 @@ pub use bot::{
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
-    AutomationCommand, BotCommand, ChainCommand, Command, ItemCommand, MessageCommand, NewSession,
-    ProjectCommand, Refused, SessionCommand,
+    AutomationCommand, BotCommand, ChainCommand, Command, ItemCommand, MessageCommand, NewItem,
+    NewSession, ProjectCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
 pub use face::{Eyes, Face, Hue, Shape};
 pub use github::{Detail, EventKind, GitHubEvent};
 pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
-pub use item::{Answer, Decision, Item, ItemError, ItemState};
+pub use item::{Answer, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Context, Live, Retry, Running, Update};
 pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
