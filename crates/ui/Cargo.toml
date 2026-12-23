@@ -11,6 +11,7 @@ publish.workspace = true
 gpui-kit.workspace = true
 
 [dev-dependencies]
+anyhow = "1"
 gpui-kit = { workspace = true, features = ["test-support"] }
 
 [lints]
