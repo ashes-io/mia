@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
-    Cause, Chain, Delivery, Entry, Event, ItemId, Kind, Limits, Message, MessageId, Mode, Party,
-    Receiver, Refusal, Role, Session, SessionId, Step, Verdict,
+    Admission, Cause, Chain, ChainId, Delivery, Entry, Event, ItemId, Kind, Limits, Message,
+    MessageId, Mode, Outcome, Party, Receiver, Refusal, Session, SessionId, SessionState, Step,
 };
 use uuid::Uuid;
 
@@ -26,6 +26,12 @@ pub struct Waiting {
     wakes: bool,
 }
 
+/// A message that is stored, and whether its chain lets it move.
+pub struct Posted {
+    pub id: MessageId,
+    pub admission: Admission,
+}
+
 impl Core {
     /// Sends a message out of a session, from the bot or worker that is at home there.
     pub fn post(
@@ -35,19 +41,45 @@ impl Core {
         kind: Kind,
         text: String,
         item: Option<ItemId>,
-    ) -> Result<MessageId, Refusal> {
+    ) -> Result<Posted, Refusal> {
         let session = self.ledger.workbench().session(sender);
         let session = session.ok_or(Refusal::NotAllowed)?;
-        let from = match session.role {
-            Role::Home(bot) | Role::Run { bot, .. } => Party::Bot(bot),
-            Role::Worker { .. } => Party::Worker(sender),
-            Role::Direct => return Err(Refusal::NotAllowed),
+        let from = session.speaks_for().ok_or(Refusal::NotAllowed)?;
+        let cause = match kind {
+            // An answer belongs to its question, whatever the session has heard of since.
+            Kind::Reply { to, .. } => self.ledger.workbench().message(to).map(follow),
+            _ => session.cause,
         };
-        // The first message after a word from the user begins a chain.
-        let cause = session.cause.unwrap_or_else(|| Cause {
+        let begins_chain = cause.is_none();
+        let cause = cause.unwrap_or_else(|| Cause {
             chain: new_id(),
             hop: 0,
         });
+        let posted = self.store(from, to, kind, text, item, cause)?;
+        if begins_chain {
+            // It follows from the last thing that the user has said here.
+            let program = self.programs.get_mut(&sender);
+            let word = program.and_then(|program| program.word.take());
+            if let Some(chain) = self.ledger.edit::<Chain>(cause.chain) {
+                chain.words.extend(word);
+            }
+            if let Some(session) = self.ledger.edit::<Session>(sender) {
+                session.cause = Some(cause);
+            }
+        }
+        Ok(posted)
+    }
+
+    /// Stores a message that follows from `cause`, if its chain admits it.
+    pub fn store(
+        &mut self,
+        from: Party,
+        to: Party,
+        kind: Kind,
+        text: String,
+        item: Option<ItemId>,
+        cause: Cause,
+    ) -> Result<Posted, Refusal> {
         let message = Message {
             id: self.ledger.next_message_id(),
             chain: cause.chain,
@@ -62,21 +94,18 @@ impl Core {
         };
         let id = message.id;
         let limits: Limits = self.setting(Limits::NAME);
-        let mut known = self.ledger.workbench().chains.iter();
-        let known = known.rfind(|chain| chain.id == cause.chain).cloned();
-        let mut chain = known.clone().unwrap_or_else(|| Chain::new(cause.chain));
-        match chain.admit(&message, &limits) {
-            // What mia has to say in place of a worker must arrive, whatever was sent before.
-            Err(_) if matches!(kind, Kind::Report(Verdict::Missing(_))) => {}
-            admission => drop(admission?),
-        }
-        if known.is_none() {
+        let known = self.chain(cause.chain).cloned();
+        let is_known = known.is_some();
+        let mut chain = known.unwrap_or_else(|| Chain::new(cause.chain));
+        let admission = match chain.admit(&message, &limits) {
+            // What mia says in place of someone must arrive, whatever was sent before.
+            Err(_) if kind.is_automatic() => Admission::Deliver,
+            admission => admission?,
+        };
+        if !is_known {
             self.ledger.add(chain);
         } else if let Some(known) = self.ledger.edit::<Chain>(chain.id) {
             *known = chain;
-        }
-        if let Some(session) = self.ledger.edit::<Session>(sender) {
-            session.cause = Some(cause);
         }
         self.ledger.add(message);
         if let Party::Bot(bot) = to {
@@ -84,7 +113,12 @@ impl Core {
             let _ = self.home(bot);
         }
         self.stirred = true;
-        Ok(id)
+        Ok(Posted { id, admission })
+    }
+
+    pub fn chain(&self, id: ChainId) -> Option<&Chain> {
+        let mut chains = self.ledger.workbench().chains.iter();
+        chains.rfind(|chain| chain.id == id)
     }
 
     /// Everything that can be delivered as far as the messages are concerned.
@@ -120,8 +154,17 @@ impl Core {
         let capabilities = profile
             .as_ref()
             .and_then(|it| it.capabilities(session.mode));
+        // That the user has stopped one chain is no reason to keep back the mail of another.
+        let was_stopped = session.cause.and_then(|cause| self.chain(cause.chain));
+        let is_free = session.state == SessionState::Idle(Some(Outcome::Interrupted))
+            && was_stopped.is_some_and(Chain::is_stopped);
+        let state = if is_free {
+            &SessionState::Idle(None)
+        } else {
+            &session.state
+        };
         Receiver {
-            state: &session.state,
+            state,
             // In Chat mode the user types into mia, where nothing disturbs them.
             has_draft: session.mode == Mode::Terminal && program.is_some_and(Program::has_draft),
             keeps_drafts: capabilities.is_some_and(|it| it.keeps_drafts),
@@ -150,9 +193,14 @@ impl Core {
             .collect();
 
         let limits: Limits = self.setting(Limits::NAME);
+        let bot = workbench.session(session).and_then(Session::bot);
+        let tokens = bot.map_or(0, |bot| self.tokens_today(bot));
+        let now = self.now();
         if let Some(chain) = self.ledger.edit::<Chain>(chain)
-            && !chain.begin_turn(&limits)
+            && !chain.begin_turn(tokens, &limits, now)
         {
+            // What else has come may still be delivered without the messages of this chain.
+            self.stirred = true;
             return;
         }
         self.advance(&messages, Delivery::HandedOver);
@@ -166,35 +214,13 @@ impl Core {
         self.advance(&messages, Delivery::Delivered);
         let read = self.ledger.workbench().messages.iter();
         let read: Vec<_> = read.filter(|it| messages.contains(&it.id)).collect();
-        let cause = what_wakes(&read).map(|message| Cause {
-            chain: message.chain,
-            hop: message.hop + 1,
-        });
+        let cause = what_wakes(&read).map(follow);
         if let Some(session) = self.ledger.edit::<Session>(session) {
             session.cause = cause.or(session.cause);
         }
         let entry = Entry::Messages(messages);
         let at = self.now();
         self.ledger.record(session, Event { at, entry });
-    }
-
-    /// The user's word begins a new chain, or lets one go on that has reached a limit.
-    pub fn user_spoke(&mut self, id: SessionId) {
-        let Some(session) = self.ledger.edit::<Session>(id) else {
-            return;
-        };
-        let Some(cause) = session.cause else {
-            return;
-        };
-        match self.ledger.edit::<Chain>(cause.chain) {
-            Some(chain) if chain.paused().is_some() => chain.user_spoke(),
-            _ => {
-                if let Some(session) = self.ledger.edit::<Session>(id) {
-                    session.cause = None;
-                }
-            }
-        }
-        self.stirred = true;
     }
 
     /// Notes how far messages have come. A step that is not possible changes nothing.
@@ -214,6 +240,14 @@ impl Core {
             Party::Worker(session) => workbench.session(session).map(|it| it.title.clone()),
         };
         name.unwrap_or_else(|| "someone who was deleted".into())
+    }
+}
+
+/// What the work of an agent follows from that has got this message.
+fn follow(message: &Message) -> Cause {
+    Cause {
+        chain: message.chain,
+        hop: message.hop + 1,
     }
 }
 

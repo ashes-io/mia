@@ -113,7 +113,7 @@ fn codex_lists_and_calls_the_tools() {
         json!({"cwd": home.path(), "config": {"mcp_servers.mia": server(&access)}}),
     );
     let thread = codex.result()["thread"]["id"].take();
-    let worker_tools = ["ask_user", "message_bot", "reply", "report"];
+    let worker_tools = ["ask_user", "message_bot", "read_sender", "reply", "report"];
     assert_eq!(codex.tools(&thread), worker_tools);
 
     codex.send(

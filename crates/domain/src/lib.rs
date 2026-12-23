@@ -9,6 +9,7 @@ mod bot;
 mod cancel;
 mod chain;
 mod command;
+mod conversation;
 mod face;
 mod github;
 mod id;
@@ -34,11 +35,12 @@ pub use bot::{
     AgentChoice, AgentId, Bot, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
 };
 pub use cancel::Cancel;
-pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal};
+pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
-    AutomationCommand, BotCommand, Command, ItemCommand, NewSession, ProjectCommand, Refused,
-    SessionCommand,
+    AutomationCommand, BotCommand, ChainCommand, Command, ItemCommand, MessageCommand, NewSession,
+    ProjectCommand, Refused, SessionCommand,
 };
+pub use conversation::{Conversation, Said};
 pub use face::{Eyes, Face, Hue, Shape};
 pub use github::{Detail, EventKind, GitHubEvent};
 pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
@@ -50,7 +52,7 @@ pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, P
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use queue::{Prompt, PromptState, Queue};
 pub use schedule::{Cron, CronError, Due, Schedule};
-pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal};
+pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
 pub use settings::{AgentPreferences, AgentSettings, Variable};
 pub use transcript::{
     ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,

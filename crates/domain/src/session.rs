@@ -1,9 +1,9 @@
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Mode, Party, PermissionMode, ProjectId,
-    Queue, SessionId, Verdict, Worktree,
+    Queue, SessionId, Usage, Verdict, Worktree,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -34,6 +34,27 @@ pub struct Session {
     /// from the disk, if there was nothing in it to lose.
     #[serde(default)]
     pub worktree: Option<Worktree>,
+    #[serde(default)]
+    pub spent: Spent,
+}
+
+/// The tokens an agent has used on the last day on which it used any, without what came from a
+/// cache.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spent {
+    day: Date,
+    tokens: u64,
+}
+
+impl Spent {
+    pub fn add(&mut self, day: Date, usage: &Usage) {
+        let tokens = self.on(day) + usage.input + usage.output;
+        *self = Self { day, tokens };
+    }
+
+    pub fn on(&self, day: Date) -> u64 {
+        if self.day == day { self.tokens } else { 0 }
+    }
 }
 
 impl Session {
@@ -54,6 +75,7 @@ impl Session {
             cause: None,
             verdict: None,
             worktree: None,
+            spent: Spent::default(),
         }
     }
 
@@ -113,6 +135,20 @@ impl Session {
     /// Whether a worker still owes its bot a report.
     pub fn has_open_job(&self) -> bool {
         self.is_worker() && self.verdict.is_none()
+    }
+
+    /// Whoever sends messages from here.
+    pub fn speaks_for(&self) -> Option<Party> {
+        match self.role {
+            Role::Home(bot) | Role::Run { bot, .. } => Some(Party::Bot(bot)),
+            Role::Worker { .. } => Some(Party::Worker(self.id)),
+            Role::Direct => None,
+        }
+    }
+
+    /// Whether the end of mia has cut off a worker's job. It goes on when it is resumed.
+    pub fn is_cut_off(&self) -> bool {
+        self.has_open_job() && self.state == SessionState::Stopped { interrupted: true }
     }
 
     /// Whose messages arrive here. A bot has its own delivered to its Home.
@@ -426,16 +462,32 @@ mod tests {
             session.enter(state.clone(), now);
             if sent {
                 let first = Uuid::from_u128(1).into();
-                session.queue.add(first, "Test it".into());
+                session.queue.add(first, "Test it".into(), None);
                 session.queue.send(first);
             }
             let next = Uuid::from_u128(2).into();
-            session.queue.add(next, "Commit it".into());
+            session.queue.add(next, "Commit it".into(), None);
             session.program_ended(now);
             let prompts = session.queue.prompts().iter();
             let states: Vec<_> = prompts.map(|prompt| prompt.state).collect();
             assert_eq!(states, expected, "{state:?}");
         }
+    }
+
+    #[test]
+    fn tokens_are_counted_day_by_day() {
+        let day = |day| Date::constant(2026, 12, day);
+        let usage = Usage {
+            input: 100,
+            cached: 9000,
+            output: 20,
+        };
+        let mut spent = Spent::default();
+        spent.add(day(1), &usage);
+        spent.add(day(1), &usage);
+        assert_eq!((spent.on(day(1)), spent.on(day(2))), (240, 0));
+        spent.add(day(2), &usage);
+        assert_eq!((spent.on(day(1)), spent.on(day(2))), (0, 120));
     }
 
     #[test]
@@ -461,6 +513,7 @@ mod tests {
             assert!(!state.needs_user(Timestamp::UNIX_EPOCH), "{state:?}");
         }
     }
+
     #[test]
     fn a_failure_that_will_pass_needs_the_user_only_once_its_time_is_over() {
         let at = |minute: i64| Timestamp::from_second(60 * minute).unwrap();

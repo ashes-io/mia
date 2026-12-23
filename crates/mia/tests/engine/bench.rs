@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeMap,
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver},
@@ -26,7 +26,7 @@ use crate::processes::kill_all_in;
 /// Far more than anything here takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-const CLAUDE: &str = "claude";
+pub const CLAUDE: &str = "claude";
 /// A program of the user's own, which waits for a line on its terminal.
 pub const OWN: &str = "own";
 
@@ -44,8 +44,31 @@ impl Bench {
         fs::create_dir(&home).unwrap();
         let mock = MockApi::start();
         let bench = Self::open(mock, root);
+        fs::create_dir(home.join(".codex")).unwrap();
+        let config = format!(
+            r#"
+            model = "gpt-6.1-sol"
+            model_provider = "mock"
+            check_for_update_on_startup = false
+            [model_providers.mock]
+            name = "mock"
+            base_url = "{}/v1"
+            env_key = "MOCK_API_KEY"
+            wire_api = "responses"
+            supports_websockets = false
+            [analytics]
+            enabled = false
+            [feedback]
+            enabled = false
+            [features]
+            plugins = false
+            "#,
+            bench.mock.url()
+        );
+        fs::write(home.join(".codex/config.toml"), config).unwrap();
         let environment = [
             ("HOME", home.display().to_string()),
+            ("MOCK_API_KEY", "dummy".into()),
             ("ANTHROPIC_BASE_URL", bench.mock.url()),
             ("ANTHROPIC_API_KEY", "dummy".into()),
             ("CLAUDE_CODE_MAX_RETRIES", "1".into()),
@@ -69,7 +92,10 @@ impl Bench {
         bench.does(Command::Set {
             name: AgentSettings::NAME.into(),
             value: json!({
-                "agents": {"claude": {"environment": environment}},
+                "agents": {
+                    "claude": {"environment": environment},
+                    "codex": {"environment": environment},
+                },
                 "custom": [own],
             }),
         });
@@ -132,6 +158,18 @@ impl Bench {
         workbench.session(id).unwrap().clone()
     }
 
+    /// Lets Claude Code's own interface begin in this folder without asking anything first.
+    pub fn trust(&self, folder: &Path) {
+        let config = json!({
+            "hasCompletedOnboarding": true,
+            "bypassPermissionsModeAccepted": true,
+            "customApiKeyResponses": {"approved": ["dummy"]},
+            "projects": {folder.to_str().unwrap(): {"hasTrustDialogAccepted": true}},
+        });
+        let file = self.root.path().join("home/.claude.json");
+        fs::write(file, config.to_string()).unwrap();
+    }
+
     /// A repository with one commit that the user trusts, in mia and in Claude Code's own
     /// interface.
     pub fn project(&self, name: &str) -> (ProjectId, PathBuf) {
@@ -142,13 +180,7 @@ impl Bench {
         let mut shell = std::process::Command::new("sh");
         let begun = shell.current_dir(&path).args(["-c", begin]).status();
         assert!(begun.unwrap().success());
-        let config = json!({
-            "hasCompletedOnboarding": true,
-            "customApiKeyResponses": {"approved": ["dummy"]},
-            "projects": {path.to_str().unwrap(): {"hasTrustDialogAccepted": true}},
-        });
-        let home = self.root.path().join("home");
-        fs::write(home.join(".claude.json"), config.to_string()).unwrap();
+        self.trust(&path);
         self.does(ProjectCommand::Add(path.clone()));
         let workbench = self.sees(|workbench| !workbench.projects.is_empty());
         let project = workbench.projects.last().unwrap().id;
@@ -159,6 +191,10 @@ impl Bench {
 
     /// A bot that runs Claude Code and need not ask before it does something.
     pub fn bot(&self, name: &str) -> BotId {
+        self.bot_with(name, agent(CLAUDE), Mode::Chat)
+    }
+
+    pub fn bot_with(&self, name: &str, agent: AgentChoice, mode: Mode) -> BotId {
         let id = Uuid::new_v4().into();
         self.does(BotCommand::Create {
             bot: Bot {
@@ -166,8 +202,8 @@ impl Bench {
                 name: name.into(),
                 job: "Keeps the decoder fast.".into(),
                 face: Face::default(),
-                agent: agent(CLAUDE),
-                mode: Some(Mode::Chat),
+                agent,
+                mode: Some(mode),
                 permission: PermissionMode::FullAccess,
                 paused: false,
             },

@@ -57,7 +57,7 @@ impl Core {
         };
         let question = decision.question.replace('\n', "\n> ");
         let words = format!("> {question}\n> (#{number})\n\n{text}");
-        self.add_prompt(session, words)?;
+        self.add_prompt(session, words, None)?;
         Ok(())
     }
 
@@ -129,7 +129,7 @@ impl Core {
     }
 
     /// An item of a bot's own by the number that everyone sees.
-    fn own_item(&self, bot: BotId, number: u32) -> Result<ItemId, String> {
+    pub fn own_item(&self, bot: BotId, number: u32) -> Result<ItemId, String> {
         let mut items = self.ledger.workbench().items.iter();
         let item = items.find(|item| item.number == number && item.owner == bot);
         item.map(|item| item.id)

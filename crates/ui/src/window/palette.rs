@@ -183,6 +183,24 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                     about: l.pick("Automation", "自动化").into(),
                     also: "",
                 },
+                Need::Chain { chain, .. } => Entry {
+                    goal: Goal::Go(Place::Page(Page::Messages)),
+                    name: l.at_limit().into(),
+                    about: l.bots_in(chain.id, workbench),
+                    also: "",
+                },
+                Need::Unconfirmed { to, messages } => Entry {
+                    goal: Goal::Go(Place::Page(Page::Messages)),
+                    name: l.unconfirmed(&l.party(*to, workbench), messages.len()),
+                    about: l.page(Page::Messages).into(),
+                    also: "",
+                },
+                Need::CutOff(workers) => Entry {
+                    goal: Goal::Session(workers[0].id),
+                    name: l.cut_off(&workers[0].title, workers.len()),
+                    about: l.pick("Session", "会话").into(),
+                    also: "",
+                },
             })
             .collect();
         entries.extend(l.bot_entries(workbench));

@@ -11,6 +11,7 @@ mod desktop;
 mod drafts;
 mod github;
 mod items;
+mod messages;
 mod modes;
 mod projects;
 mod quitting;

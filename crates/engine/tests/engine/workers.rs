@@ -458,7 +458,7 @@ fn a_worker_knows_its_job_and_the_rules_of_its_bot_but_not_its_memory() {
 
 impl Bench {
     /// A bot in the middle of a turn in its Home, with a worker in the middle of its job.
-    fn bot_with_worker(&self, task: &str) -> (Actor, Actor) {
+    pub fn bot_with_worker(&self, task: &str) -> (Actor, Actor) {
         self.repository("decoder");
         let (_, home) = self.busy_bot("Ada");
         let job = json!({"project": "decoder", "task": task});

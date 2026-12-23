@@ -44,6 +44,7 @@
 
 mod automations;
 mod bots;
+mod chains;
 mod core;
 mod drafts;
 mod engine;
@@ -54,6 +55,7 @@ mod items;
 mod launch;
 mod ledger;
 mod mail;
+mod messages;
 mod programs;
 mod projects;
 mod sessions;

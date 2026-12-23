@@ -144,9 +144,17 @@ _Avoid_: Notification, webhook
 Something one **Bot** or **Worker** sends to another through mia. It never counts as the user's word.
 _Avoid_: Mail, notification
 
+**Chain**:
+Everything that follows from one word of the user or one **Run**: the **Messages** and the **Turns** they lead to. mia shows it as one conversation.
+_Avoid_: Thread, conversation
+
 **Question**:
 A **Message** that expects a reply, while the job stays with the sender.
 _Avoid_: Request, ask
+
+**Reply**:
+The **Message** that answers a **Question**. mia writes it if whoever was asked cannot.
+_Avoid_: Response, answer
 
 **Handoff**:
 A **Message** that moves an **Item** to another **Bot**.

@@ -44,12 +44,16 @@ impl Core {
             Call::CreateItem { title, done_means } => self.create_item(bot, title, done_means),
             Call::UpdateItem(update) => self.update_item(bot, update),
             Call::AskUser(question) => self.ask_user(session, question),
-            Call::SendMessage { .. }
-            | Call::MessageBot { .. }
-            | Call::Reply { .. }
-            | Call::HandOver { .. } => {
-                Err("Nothing was sent: this version of mia cannot pass on messages yet.".into())
-            }
+            Call::SendMessage {
+                to,
+                kind,
+                text,
+                item,
+            } => self.send_message(session, &to, kind, text, item),
+            Call::MessageBot { kind, text } => self.message_bot(session, kind, text),
+            Call::Reply { message, text } => self.reply(session, message, text),
+            Call::ReadSender { message } => self.read_sender(session, message),
+            Call::HandOver { item, to, text } => self.hand_over(session, bot, item, &to, text),
             Call::SetAutomation(new) => self.set_automation(bot, new),
             Call::DeleteAutomation { name } => self.drop_automation(bot, &name),
         }

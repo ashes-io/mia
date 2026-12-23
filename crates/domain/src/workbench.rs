@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState,
-    Message, MessageId, Outcome, Project, ProjectId, Role, Session, SessionId, SessionState,
-    Setback,
+    Limit, Message, MessageId, Outcome, Party, Project, ProjectId, Role, Session, SessionId,
+    SessionState, Setback,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -44,7 +44,7 @@ pub struct Overview<'a> {
 }
 
 /// Something that cannot go on until the user acts.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Need<'a> {
     Decision {
         item: &'a Item,
@@ -57,6 +57,15 @@ pub enum Need<'a> {
         automation: &'a Automation,
         setback: &'a Setback,
     },
+    /// A chain has reached a limit. Nothing in it moves until the user lets it go on or stops it.
+    Chain { chain: &'a Chain, limit: Limit },
+    /// Nobody knows whether the agent has got these messages, so only the user sends them again.
+    Unconfirmed {
+        to: Party,
+        messages: Vec<&'a Message>,
+    },
+    /// Workers whose jobs were cut off when mia ended.
+    CutOff(Vec<&'a Session>),
 }
 
 /// Something that goes on without the user.
@@ -77,8 +86,27 @@ impl Need<'_> {
             Self::Decision { item, .. } => item.since(),
             Self::Session(session) => session.since,
             Self::Automation { setback, .. } => setback.since,
+            Self::Chain { chain, .. } => chain.since(),
+            Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
+            Self::CutOff(workers) => earliest(workers.iter().map(|worker| worker.since)),
         }
     }
+
+    /// Whether the user meets it at this bot, too.
+    pub fn concerns(&self, bot: BotId, workbench: &Workbench) -> bool {
+        match self {
+            Self::Decision { item, .. } => item.owner == bot,
+            Self::Session(session) => session.bot() == Some(bot),
+            Self::Automation { automation, .. } => automation.bot == bot,
+            Self::Chain { chain, .. } => workbench.bots_in(chain.id).contains(&bot),
+            Self::Unconfirmed { to, .. } => workbench.bot_of(*to) == Some(bot),
+            Self::CutOff(workers) => workers.iter().any(|worker| worker.bot() == Some(bot)),
+        }
+    }
+}
+
+fn earliest(times: impl Iterator<Item = Timestamp>) -> Timestamp {
+    times.min().unwrap_or_default()
 }
 
 impl Work<'_> {
@@ -160,8 +188,9 @@ impl Workbench {
             .iter()
             .filter(|session| session.bot() == Some(bot.id) && !self.is_failed_run(session))
             .map(|session| Eyes::of(&session.state, now));
+        let needs_user = asks || !self.other_needs(Some(bot.id)).is_empty();
         sessions
-            .chain(asks.then_some(Eyes::NeedsYou))
+            .chain(needs_user.then_some(Eyes::NeedsYou))
             .chain(fails.then_some(Eyes::Failed))
             .max()
             .unwrap_or(Eyes::Idle)
@@ -191,12 +220,55 @@ impl Workbench {
             .count()
     }
 
+    /// What everyone, or one bot, needs the user for beside what a single session or item says.
+    fn other_needs(&self, bot: Option<BotId>) -> Vec<Need<'_>> {
+        let mut held = HashSet::new();
+        let mut unconfirmed = Vec::<(Party, Vec<&Message>)>::new();
+        for message in &*self.messages {
+            match message.delivery {
+                Delivery::Waiting => drop(held.insert(message.chain)),
+                Delivery::Unconfirmed => {
+                    match unconfirmed.iter_mut().find(|(to, _)| *to == message.to) {
+                        Some((_, messages)) => messages.push(message),
+                        None => unconfirmed.push((message.to, vec![message])),
+                    }
+                }
+                _ => {}
+            }
+        }
+        let chains = self.chains.iter().filter(|chain| held.contains(&chain.id));
+        let chains = chains.filter_map(|chain| {
+            let limit = chain.paused()?;
+            Some(Need::Chain { chain, limit })
+        });
+        let unconfirmed = unconfirmed.into_iter();
+        let unconfirmed = unconfirmed.map(|(to, messages)| Need::Unconfirmed { to, messages });
+        let cut_off = self
+            .sessions
+            .iter()
+            .filter(|session| self.is_cut_off(session) && (bot.is_none() || session.bot() == bot));
+        let cut_off: Vec<_> = cut_off.collect();
+        let cut_off = (!cut_off.is_empty()).then_some(Need::CutOff(cut_off));
+        let needs = chains.chain(unconfirmed).chain(cut_off);
+        needs
+            .filter(|need| bot.is_none_or(|bot| need.concerns(bot, self)))
+            .collect()
+    }
+
+    /// Whether a worker waits for the user to let it go on. That of a paused bot goes on with it.
+    fn is_cut_off(&self, session: &Session) -> bool {
+        let bot = session.bot().and_then(|bot| self.bot(bot));
+        session.is_cut_off() && bot.is_some_and(|bot| !bot.paused)
+    }
+
     /// What goes on with everyone, or with one bot. A bot's overview leaves its Home out while
     /// that works, because the user finds it at the bot.
     pub fn overview(&self, bot: Option<BotId>, now: Timestamp) -> Overview<'_> {
         let concerns = |other: Option<BotId>| bot.is_none() || other == bot;
-        let needs_user =
-            |session: &Session| session.state.needs_user(now) && !self.is_failed_run(session);
+        let needs_user = |session: &Session| {
+            session.state.needs_user(now) && !self.is_failed_run(session)
+                || self.is_cut_off(session)
+        };
         let waits = |session: &Session| session.state.waits_until(now).is_some();
         let mut workers = HashMap::<ItemId, Vec<&Session>>::new();
         for session in &self.sessions {
@@ -247,7 +319,7 @@ impl Workbench {
         for session in self
             .sessions
             .iter()
-            .filter(|session| concerns(session.bot()))
+            .filter(|session| concerns(session.bot()) && !self.is_cut_off(session))
         {
             let is_home = matches!(session.role, Role::Home(_));
             let has_its_place = listed.contains(&session.id) || is_home && bot.is_some();
@@ -278,6 +350,7 @@ impl Workbench {
             });
         overview.needs_you.extend(failing);
 
+        overview.needs_you.extend(self.other_needs(bot));
         overview.needs_you.sort_by_key(Need::since);
         for list in [
             &mut overview.in_progress,
@@ -298,8 +371,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Dialog, Face, Failure, Kind, MessageId, Party, PermissionMode, Plan,
-        Planner, RunIn, Schedule, Wake,
+        AgentChoice, AgentId, Dialog, Face, Failure, Kind, Limits, MessageId, Party,
+        PermissionMode, Plan, Planner, RunIn, Schedule, Verdict, Wake,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -424,6 +497,7 @@ mod tests {
                     Need::Automation { automation, .. } => {
                         1000 + Uuid::from(automation.id).as_u128() as i128
                     }
+                    other => panic!("not expected here: {other:?}"),
                 })
                 .collect(),
             in_progress: works(overview.in_progress),
@@ -604,6 +678,127 @@ mod tests {
         assert_eq!(listed(&workbench, Some(2)), second);
     }
 
+    fn message(n: u64, chain: u128, from: u128, to: u128, delivery: Delivery) -> Message {
+        Message {
+            id: MessageId(n),
+            chain: id(chain),
+            hop: 0,
+            from: Party::Bot(id(from)),
+            to: Party::Bot(id(to)),
+            kind: Kind::Question,
+            text: String::new(),
+            item: None,
+            sent_at: at(n as i64),
+            delivery,
+        }
+    }
+
+    /// A chain that came to its limit of turns at this minute.
+    fn paused_chain(n: u128, minute: i64) -> Chain {
+        let mut chain = Chain::new(id(n));
+        let limits = Limits {
+            turns: 0,
+            ..Limits::default()
+        };
+        chain.begin_turn(0, &limits, at(minute));
+        chain
+    }
+
+    /// The needs of everyone and of the bots 1 to 3, and whether the eyes of those three say so.
+    fn needs(workbench: &Workbench) -> [Vec<Need<'_>>; 4] {
+        let overview = |bot: Option<u128>| workbench.overview(bot.map(id), at(50)).needs_you;
+        for bot in &workbench.bots {
+            let needs_you = !workbench
+                .overview(Some(bot.id), at(50))
+                .needs_you
+                .is_empty();
+            let eyes = workbench.eyes(bot, at(50));
+            assert_eq!(eyes == Eyes::NeedsYou, needs_you, "{}", bot.name);
+        }
+        [None, Some(1), Some(2), Some(3)].map(overview)
+    }
+
+    #[test]
+    fn a_chain_at_its_limit_needs_the_user_while_something_waits_in_it() {
+        let workbench = Workbench {
+            bots: vec![bot(1), bot(2), bot(3)],
+            chains: vec![paused_chain(1, 9), paused_chain(2, 8), Chain::new(id(3))].into(),
+            messages: vec![
+                message(1, 1, 1, 2, Delivery::Delivered),
+                message(2, 1, 2, 1, Delivery::Waiting),
+                message(3, 2, 3, 1, Delivery::Canceled),
+                message(4, 3, 3, 1, Delivery::Waiting),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        let need = || {
+            vec![Need::Chain {
+                chain: &workbench.chains[0],
+                limit: Limit::Turns,
+            }]
+        };
+        assert_eq!(needs(&workbench), [need(), need(), need(), vec![]]);
+        assert_eq!(need()[0].since(), at(9));
+    }
+
+    #[test]
+    fn unconfirmed_messages_are_one_need_for_each_receiver() {
+        let workbench = Workbench {
+            bots: vec![bot(1), bot(2), bot(3)],
+            messages: vec![
+                message(4, 1, 1, 2, Delivery::Unconfirmed),
+                message(5, 1, 2, 3, Delivery::Unconfirmed),
+                message(6, 2, 3, 2, Delivery::Unconfirmed),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        let all = &workbench.messages;
+        let need = |to: u128, which: &[usize]| Need::Unconfirmed {
+            to: Party::Bot(id(to)),
+            messages: which.iter().map(|nth| &all[*nth]).collect(),
+        };
+        let (second, third) = (need(2, &[0, 2]), need(3, &[1]));
+        let expected = [
+            vec![second.clone(), third.clone()],
+            vec![],
+            vec![second],
+            vec![third],
+        ];
+        assert_eq!(needs(&workbench), expected);
+    }
+
+    #[test]
+    fn workers_that_were_cut_off_are_one_need_and_their_items_are_not_repeated() {
+        let cut_off = || SessionState::Stopped { interrupted: true };
+        let mut done = worker(14, 1, None, cut_off());
+        done.verdict = Some(Verdict::Failed);
+        let mut paused = bot(3);
+        paused.paused = true;
+        let workbench = Workbench {
+            bots: vec![bot(1), bot(2), paused],
+            items: vec![item(1, 1)],
+            sessions: vec![
+                worker(11, 1, Some(1), cut_off()),
+                worker(12, 2, None, cut_off()),
+                // It goes on together with its bot.
+                worker(13, 3, None, cut_off()),
+                done,
+                session(15, Role::Home(id(1)), cut_off()),
+            ],
+            ..Default::default()
+        };
+        let need = |which: &[usize]| {
+            let workers = which.iter().map(|nth| &workbench.sessions[*nth]);
+            vec![Need::CutOff(workers.collect())]
+        };
+        let expected = [need(&[0, 1]), need(&[0]), need(&[1]), vec![]];
+        assert_eq!(needs(&workbench), expected);
+        assert_eq!(need(&[1, 0])[0].since(), at(11));
+        assert!(workbench.overview(None, at(50)).in_progress.is_empty());
+    }
+
     #[test]
     fn the_eyes_of_a_bot_show_the_most_urgent_of_its_sessions_and_items() {
         let mut workbench = Workbench {
@@ -714,23 +909,9 @@ mod tests {
         }
     }
 
-    fn message(n: u64) -> Message {
-        Message {
-            id: MessageId(n),
-            chain: id(1),
-            hop: 0,
-            from: Party::Bot(id(9)),
-            to: Party::Bot(id(1)),
-            kind: Kind::Note,
-            text: String::new(),
-            item: None,
-            sent_at: at(0),
-            delivery: Delivery::Delivered,
-        }
-    }
-
     #[test]
     fn a_message_is_found_by_its_id() {
+        let message = |n| message(n, 1, 1, 2, Delivery::Delivered);
         let workbench = Workbench {
             messages: Vec::from([2, 5, 9].map(message)).into(),
             ..Default::default()
@@ -744,7 +925,7 @@ mod tests {
         let message = |to, delivery| Message {
             to,
             delivery,
-            ..message(1)
+            ..message(1, 1, 9, 1, delivery)
         };
         let to_bot = Party::Bot(id(1));
         let workbench = Workbench {

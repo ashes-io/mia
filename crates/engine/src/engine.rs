@@ -146,6 +146,7 @@ impl Engine {
             receipts: Vec::new(),
             stirred: false,
             due: None,
+            answers_due: None,
             quitting: false,
         };
         core.recover().map_err(StartError::Store)?;

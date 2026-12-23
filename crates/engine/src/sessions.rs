@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use mia_domain::{
-    self as domain, AgentId, AgentSettings, BotId, InputId, Limits, MessageId, Mode, NewSession,
-    NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run, Session,
-    SessionCommand, SessionId, SessionState, Signal,
+    self as domain, AgentId, AgentSettings, BotId, ChainId, InputId, Limits, MessageId, Mode,
+    NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
+    Session, SessionCommand, SessionId, SessionState, Signal,
 };
 
 use crate::{
@@ -134,19 +134,24 @@ impl Core {
             return Err(Refused::Empty);
         }
         self.require_active_bot(id)?;
-        let prompt = self.add_prompt(id, text)?;
+        let prompt = self.add_prompt(id, text, None)?;
         if steer {
             self.steer(id, prompt);
         }
         Ok(())
     }
 
-    /// Puts the user's words into the queue of a session.
-    pub fn add_prompt(&mut self, id: SessionId, text: String) -> Result<InputId, Refused> {
+    /// Puts the user's words into the queue of a session. They may be said in a chain.
+    pub fn add_prompt(
+        &mut self,
+        id: SessionId,
+        text: String,
+        chain: Option<ChainId>,
+    ) -> Result<InputId, Refused> {
         let prompt = new_id();
         let session = self.existing(id)?;
         session.name_after(&text);
-        session.queue.add(prompt, text);
+        session.queue.add(prompt, text, chain);
         self.try_again(id);
         self.stirred = true;
         Ok(prompt)
@@ -174,7 +179,7 @@ impl Core {
         }
     }
 
-    fn interrupt(&mut self, id: SessionId) -> Result<(), Refused> {
+    pub fn interrupt(&mut self, id: SessionId) -> Result<(), Refused> {
         let is_in_turn = is_in_turn(&self.known(id)?.state);
         if is_in_turn && let Some(connection) = self.connection(id) {
             self.after_saving(move || connection.interrupt());
@@ -252,7 +257,7 @@ impl Core {
         self.ledger.edit(id).ok_or(Refused::Gone)
     }
 
-    fn require_active_bot(&self, id: SessionId) -> Result<(), Refused> {
+    pub fn require_active_bot(&self, id: SessionId) -> Result<(), Refused> {
         let workbench = self.ledger.workbench();
         let bot = workbench.session(id).and_then(Session::bot);
         match bot.and_then(|bot| workbench.bot(bot)) {
@@ -290,6 +295,7 @@ impl Core {
         if self.quitting {
             return;
         }
+        self.mind_the_mail();
         let workbench = self.ledger.workbench();
         let bots = workbench.bots.iter();
         let paused: HashSet<BotId> = bots.filter(|bot| bot.paused).map(|bot| bot.id).collect();
@@ -312,7 +318,17 @@ impl Core {
                 break;
             }
             match step {
-                Step::Start => self.start_program(session, None),
+                Step::Start => {
+                    self.start_program(session, None);
+                    // One that comes back only for a question leaves again after the answer.
+                    let is_over = |it: &Session| it.is_worker() && !it.has_open_job();
+                    if since.is_some()
+                        && self.known(session).is_ok_and(is_over)
+                        && let Some(program) = self.programs.get_mut(&session)
+                    {
+                        program.is_done = true;
+                    }
+                }
                 Step::Prompt(prompt) => self.send_prompt(session, prompt),
                 Step::Run(run) => self.send_run(session, run),
                 Step::Mail(messages) => self.deliver(session, messages),
@@ -404,6 +420,15 @@ impl Core {
         }
     }
 
+    /// Whether a session is in a turn, or was given something to begin one with.
+    pub fn is_in_turn_soon(&self, id: SessionId) -> bool {
+        let program = self.programs.get(&id);
+        program.is_some_and(Program::is_sent_something)
+            || self
+                .known(id)
+                .is_ok_and(|session| is_in_turn(&session.state))
+    }
+
     /// How many sessions are in a turn, or about to begin one.
     fn sessions_at_work(&self) -> usize {
         let at_work = |(id, program): &(&SessionId, &Program)| {
@@ -417,7 +442,7 @@ impl Core {
 }
 
 /// Whether the agent is in the middle of a turn, as far as mia knows.
-fn is_in_turn(state: &SessionState) -> bool {
+pub fn is_in_turn(state: &SessionState) -> bool {
     state.is_running() && *state != SessionState::Starting
 }
 

@@ -139,7 +139,7 @@ fn the_recorded_openings_of_all_clients_are_answered() {
         server.write(r#"{"jsonrpc":"2.0","id":"list","method":"tools/list"}"#);
         let answer = server.next();
         assert_eq!(answer["id"], "list");
-        assert_eq!(answer["result"]["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(answer["result"]["tools"].as_array().unwrap().len(), 5);
         server.request(2, "ping", json!({}));
         assert_eq!(
             server.next(),
@@ -158,6 +158,7 @@ fn every_role_sees_its_own_tools() {
                 "overview",
                 "send_message",
                 "reply",
+                "read_sender",
                 "hand_over",
                 "start_worker",
                 "read_worker",
@@ -169,7 +170,10 @@ fn every_role_sees_its_own_tools() {
                 "delete_automation",
             ],
         ),
-        (worker(), &["report", "message_bot", "reply", "ask_user"]),
+        (
+            worker(),
+            &["report", "message_bot", "reply", "read_sender", "ask_user"],
+        ),
         (Role::Direct, &[]),
     ];
     for (role, expected) in roles {
@@ -184,7 +188,7 @@ fn tools_are_described_in_plain_schemas() {
     let mut server = Server::ready(&mia.bridge.grant(session(1), bot()));
     let tools = server.tools();
     assert_eq!(
-        tools[4],
+        tools[5],
         json!({
             "name": "start_worker",
             "description": "Give a job to a new worker, which does it in a git worktree of its own. This returns at once; the worker's report arrives later as a new message.",
@@ -248,6 +252,13 @@ fn a_call_reaches_the_engine_as_what_it_means() {
             Call::Reply {
                 message: MessageId(42),
                 text: text(),
+            },
+        ),
+        (
+            "read_sender",
+            json!({"message": 42}),
+            Call::ReadSender {
+                message: MessageId(42),
             },
         ),
         (
@@ -553,7 +564,7 @@ fn a_role_cannot_call_a_tool_it_does_not_have() {
         server.next()["error"],
         json!({
             "code": -32602,
-            "message": "unknown tool: start_worker. This session has these tools: report, message_bot, reply, ask_user",
+            "message": "unknown tool: start_worker. This session has these tools: report, message_bot, reply, read_sender, ask_user",
         })
     );
     assert!(mia.requests.try_recv().is_err());
@@ -569,7 +580,7 @@ fn an_agent_hears_when_its_role_changes() {
         server.next(),
         json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
     );
-    assert_eq!(server.tools().len(), 4);
+    assert_eq!(server.tools().len(), 5);
     let arguments = json!({"succeeded": true, "text": "x"});
     server.call(1, "report", arguments);
     called(&mia);

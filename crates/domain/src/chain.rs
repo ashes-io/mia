@@ -17,12 +17,17 @@ pub struct Limits {
     pub repeat_window: SignedDuration,
     /// Agent turns in one chain without a word from the user.
     pub turns: u32,
+    /// Tokens that the agents of one bot use in a day, without what came from a cache. Only what
+    /// agents report can be counted. `None` is no limit.
+    pub tokens_per_day: Option<u64>,
     /// Sessions that work at the same time. Nothing that begins by itself goes beyond this, but
     /// an agent that the user speaks to always answers.
     pub sessions: usize,
     /// Runs that an automation begins within a day unless the user has set the times. Anyone can
     /// comment on a public repository, and each run costs.
     pub runs_a_day: u32,
+    /// How long a question may stay open before mia answers in place of whoever was asked.
+    pub reply_within: SignedDuration,
 }
 
 impl Limits {
@@ -39,8 +44,10 @@ impl Default for Limits {
             pair_window: SignedDuration::from_mins(5),
             repeat_window: SignedDuration::from_secs(30),
             turns: 50,
+            tokens_per_day: None,
             sessions: 4,
             runs_a_day: 50,
+            reply_within: SignedDuration::from_hours(24),
         }
     }
 }
@@ -51,6 +58,7 @@ pub enum Limit {
     Hops,
     Pair,
     Turns,
+    Tokens,
 }
 
 /// What happens to a message that was accepted.
@@ -70,6 +78,8 @@ pub enum Refusal {
     NotAllowed,
     #[error("the same text was sent to this receiver a moment ago")]
     Repeated,
+    #[error("the user has stopped this exchange")]
+    Stopped,
 }
 
 /// What the work in a session follows from.
@@ -80,16 +90,33 @@ pub struct Cause {
     pub hop: u32,
 }
 
-/// Counts what has happened since the user last spoke.
+/// All that follows from one word of the user or one run of an automation. It counts what has
+/// happened since the user last spoke in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chain {
     pub id: ChainId,
+    /// What the user has said in it, beginning with the word that it follows from.
+    #[serde(default)]
+    pub words: Vec<Word>,
     turns: u32,
     /// The hop from which the limit is counted.
     first_hop: u32,
     last_hop: u32,
     recent: Vec<Sent>,
     paused: Option<Limit>,
+    /// When it came to its limit.
+    #[serde(default)]
+    since: Timestamp,
+    #[serde(default)]
+    stopped: bool,
+}
+
+/// Something the user has said to a bot or worker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Word {
+    pub to: Party,
+    pub text: String,
+    pub at: Timestamp,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,20 +131,44 @@ impl Chain {
     pub fn new(id: ChainId) -> Self {
         Self {
             id,
+            words: Vec::new(),
             turns: 0,
             first_hop: 0,
             last_hop: 0,
             recent: Vec::new(),
             paused: None,
+            since: Timestamp::UNIX_EPOCH,
+            stopped: false,
         }
     }
 
+    /// The limit it has reached, until the user speaks.
     pub fn paused(&self) -> Option<Limit> {
         self.paused
     }
 
+    /// When it reached its limit.
+    pub fn since(&self) -> Timestamp {
+        self.since
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// What the work of an agent follows from when the user speaks to it in this chain.
+    pub fn cause(&self) -> Cause {
+        Cause {
+            chain: self.id,
+            hop: self.last_hop,
+        }
+    }
+
     /// Takes a new message into account.
     pub fn admit(&mut self, message: &Message, limits: &Limits) -> Result<Admission, Refusal> {
+        if self.stopped {
+            return Err(Refusal::Stopped);
+        }
         if message.text.len() > limits.text_bytes {
             return Err(Refusal::TooLong(limits.text_bytes));
         }
@@ -151,32 +202,55 @@ impl Chain {
         self.last_hop = self.last_hop.max(message.hop);
 
         if message.hop.saturating_sub(self.first_hop) > limits.hops {
-            self.paused.get_or_insert(Limit::Hops);
+            self.pause(Limit::Hops, now);
         } else if sent_to_receiver >= limits.per_pair {
-            self.paused.get_or_insert(Limit::Pair);
+            self.pause(Limit::Pair, now);
         }
         Ok(self.paused.map_or(Admission::Deliver, Admission::Paused))
     }
 
-    /// An agent is about to start a turn in this chain. `false` means it must not.
-    pub fn begin_turn(&mut self, limits: &Limits) -> bool {
+    /// An agent is about to start a turn in this chain, whose bot has used `tokens` today.
+    /// `false` means it must not.
+    pub fn begin_turn(&mut self, tokens: u64, limits: &Limits, now: Timestamp) -> bool {
         if self.turns >= limits.turns {
-            self.paused.get_or_insert(Limit::Turns);
+            self.pause(Limit::Turns, now);
+        } else if limits.tokens_per_day.is_some_and(|limit| tokens >= limit) {
+            self.pause(Limit::Tokens, now);
         }
-        if self.paused.is_some() {
+        if self.paused.is_some() || self.stopped {
             return false;
         }
         self.turns += 1;
         true
     }
 
-    /// Any word from the user lets the chain go on with fresh counts.
-    pub fn user_spoke(&mut self) {
+    fn pause(&mut self, limit: Limit, now: Timestamp) {
+        if self.paused.is_none() {
+            self.paused = Some(limit);
+            self.since = now;
+        }
+    }
+
+    /// The user lets it go on with fresh counts, whatever kept it from that.
+    pub fn go_on(&mut self) {
         *self = Self {
+            words: std::mem::take(&mut self.words),
             first_hop: self.last_hop,
             last_hop: self.last_hop,
             ..Self::new(self.id)
         };
+    }
+
+    /// Any word from the user lets it go on.
+    pub fn user_spoke(&mut self, word: Word) {
+        self.go_on();
+        self.words.push(word);
+    }
+
+    /// Nothing is said in it any more until the user speaks.
+    pub fn stop(&mut self) {
+        self.paused = None;
+        self.stopped = true;
     }
 }
 
@@ -212,6 +286,19 @@ mod tests {
         }
     }
 
+    fn word(text: &str) -> Word {
+        Word {
+            to: bot(1),
+            text: text.into(),
+            at: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    /// Begins a turn of a bot that has used no tokens yet.
+    fn begin_turn(chain: &mut Chain, limits: &Limits) -> bool {
+        chain.begin_turn(0, limits, Timestamp::UNIX_EPOCH + 5.seconds())
+    }
+
     #[test]
     fn the_defaults_are_the_documented_ones() {
         let limits = Limits::default();
@@ -220,6 +307,8 @@ mod tests {
         assert_eq!(limits.pair_window, SignedDuration::from_secs(300));
         assert_eq!(limits.repeat_window, SignedDuration::from_secs(30));
         assert_eq!(limits.text_bytes, 8192);
+        assert_eq!(limits.tokens_per_day, None);
+        assert_eq!(limits.reply_within, SignedDuration::from_secs(86400));
     }
 
     #[test]
@@ -315,8 +404,12 @@ mod tests {
     #[test]
     fn a_chain_runs_fifty_turns_without_the_user() {
         let (mut chain, limits) = (chain(), Limits::default());
-        assert_eq!((0..100).filter(|_| chain.begin_turn(&limits)).count(), 50);
+        assert_eq!(
+            (0..100).filter(|_| begin_turn(&mut chain, &limits)).count(),
+            50
+        );
         assert_eq!(chain.paused(), Some(Limit::Turns));
+        assert_eq!(chain.since(), Timestamp::UNIX_EPOCH + 5.seconds());
     }
 
     #[test]
@@ -328,7 +421,7 @@ mod tests {
                 ..Limits::default()
             },
         );
-        assert!(!chain.begin_turn(&limits));
+        assert!(!begin_turn(&mut chain, &limits));
         assert_eq!(
             chain.admit(&question(0, 1, "x"), &limits),
             Ok(Admission::Paused(Limit::Turns))
@@ -345,13 +438,17 @@ mod tests {
                 ..Limits::default()
             },
         );
-        assert!(chain.begin_turn(&limits));
-        assert!(!chain.begin_turn(&limits));
+        assert!(begin_turn(&mut chain, &limits));
+        assert!(!begin_turn(&mut chain, &limits));
         chain.admit(&question(0, 3, "a"), &limits).unwrap();
-        chain.user_spoke();
+        chain.user_spoke(word("Go on"));
 
         assert_eq!(chain.paused(), None);
-        assert!(chain.begin_turn(&limits));
+        assert_eq!(
+            (chain.cause().hop, &chain.words[..]),
+            (3, &[word("Go on")][..])
+        );
+        assert!(begin_turn(&mut chain, &limits));
         assert_eq!(
             chain.admit(&question(60, 4, "b"), &limits),
             Ok(Admission::Deliver)
@@ -364,5 +461,33 @@ mod tests {
             chain.admit(&question(180, 6, "d"), &limits),
             Ok(Admission::Paused(Limit::Hops))
         );
+    }
+
+    #[test]
+    fn a_bot_that_has_used_its_tokens_begins_no_turn_until_the_user_lets_it() {
+        let mut limits = Limits::default();
+        let mut chain = chain();
+        assert!(chain.begin_turn(u64::MAX, &limits, Timestamp::UNIX_EPOCH));
+        limits.tokens_per_day = Some(1000);
+        assert!(chain.begin_turn(999, &limits, Timestamp::UNIX_EPOCH));
+        assert!(!chain.begin_turn(1000, &limits, Timestamp::UNIX_EPOCH));
+        assert_eq!(chain.paused(), Some(Limit::Tokens));
+        chain.go_on();
+        assert!(chain.begin_turn(0, &limits, Timestamp::UNIX_EPOCH));
+    }
+
+    #[test]
+    fn nothing_is_said_in_a_stopped_chain_before_the_user_speaks() {
+        let (mut chain, limits) = (chain(), Limits::default());
+        chain.stop();
+        assert!(!begin_turn(&mut chain, &limits));
+        let refused = chain.admit(&question(0, 1, "a"), &limits);
+        assert_eq!(refused, Err(Refusal::Stopped));
+        // It is over, so there is nothing for the user to decide about it.
+        assert_eq!(chain.paused(), None);
+        chain.user_spoke(word("Once more"));
+        assert!(begin_turn(&mut chain, &limits));
+        let sent = chain.admit(&question(0, 1, "a"), &limits);
+        assert_eq!(sent, Ok(Admission::Deliver));
     }
 }

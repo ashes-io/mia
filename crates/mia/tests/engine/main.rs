@@ -3,6 +3,7 @@
 
 mod automations;
 mod bench;
+mod messages;
 #[path = "../processes/mod.rs"]
 mod processes;
 mod sessions;

@@ -7,8 +7,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    BotId, Detail, Entry, EventKind, Eyes, GitHubEvent, Kind, Message, MessageId, Party, Passage,
-    Response, Subject, Verdict,
+    Detail, Entry, EventKind, Eyes, GitHubEvent, Kind, Message, MessageId, Passage, Response,
+    Subject, Verdict,
 };
 
 use super::{
@@ -126,16 +126,9 @@ impl Conversation {
             let gone = spoken(gone).list().text_color(p.faint).py(px(8.));
             return gone.into_any_element();
         };
-        let bot = |bot: BotId| workbench.bot(bot);
-        let (sender, name) = match message.from {
-            Party::Bot(id) => (bot(id), bot(id).map(|bot| l.bot(bot))),
-            Party::Worker(id) => {
-                let session = workbench.session(id);
-                let owner = session.and_then(|it| it.bot()).and_then(bot);
-                (owner, session.map(|it| l.session(it, &workbench)))
-            }
-        };
-        let name = name.unwrap_or_else(|| l.pick("Someone who is gone", "已经不在的发送者").into());
+        let sender = workbench.bot_of(message.from);
+        let sender = sender.and_then(|bot| workbench.bot(bot));
+        let name = l.party(message.from, &workbench);
         let face = sender.map(|bot| BotFace::new("sender", bot.face, Eyes::Idle, px(22.)));
         let how = l.message(message);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
