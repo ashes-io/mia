@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Prepares a checkout: builds the image, vendors the patched crate and fetches dependencies.
+# The only script that uses the network.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+docker build --tag mia-dev docker
+scripts/box --online bash -euo pipefail -c '
+    crate=gpui-fast-linux-0.1.24
+    rm -rf vendor && mkdir vendor
+    curl -fsSL "https://static.crates.io/crates/gpui-fast-linux/$crate.crate" | tar xz -C vendor
+    patch -d "vendor/$crate" -p1 < "patches/$crate.patch"
+    cargo fetch
+'

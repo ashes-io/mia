@@ -1,0 +1,14 @@
+--- a/src/linux/x11/client.rs
++++ b/src/linux/x11/client.rs
+@@ -286,6 +286,11 @@
+         if state.composing || state.ximc.is_none() {
+             return;
+         }
++        // An input context only exists once the handshake is over. Naming context 0 before
++        // then makes the server answer with an error that ends input-method support.
++        if !crate::fast::xim::is_handshake_complete(state.xim_handler.as_ref()) {
++            return;
++        }
+ 
+         let Some(mut ximc) = state.ximc.take() else {
+             log::error!("bug: xim connection not set");

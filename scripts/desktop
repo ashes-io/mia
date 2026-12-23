@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Runs a command on a virtual desktop with a window manager and a Chinese input method.
+# Meant for use inside the test image: scripts/box scripts/desktop <command...>
+set -euo pipefail
+
+export DISPLAY=:99 LANG=C.UTF-8 XMODIFIERS=@im=fcitx XDG_RUNTIME_DIR
+XDG_RUNTIME_DIR=$(mktemp -d)
+trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
+
+until_ready() { for _ in {1..100}; do "$@" > /dev/null 2>&1 && return; sleep 0.1; done; echo "gave up waiting for: $*" >&2; exit 1; }
+
+Xvfb "$DISPLAY" -screen 0 "${SCREEN:-1440x900}x24" -nolisten tcp -noreset 2> /dev/null &
+until_ready xdpyinfo
+openbox --sm-disable 2> /dev/null &
+
+mkdir -p ~/.config/fcitx5
+printf '%s\n' '[Groups/0]' Name=Default 'Default Layout=us' DefaultIM=pinyin \
+    '[Groups/0/Items/0]' Name=keyboard-us '[Groups/0/Items/1]' Name=pinyin \
+    '[GroupOrder]' 0=Default > ~/.config/fcitx5/profile
+eval "$(dbus-launch --sh-syntax)"
+trap 'kill $(jobs -p) "$DBUS_SESSION_BUS_PID" 2> /dev/null || true' EXIT
+fcitx5 --disable=wayland,waylandim > /dev/null 2>&1 &
+until_ready fcitx5-remote
+
+"$@"
