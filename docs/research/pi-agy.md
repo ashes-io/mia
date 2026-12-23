@@ -10,7 +10,7 @@ Research for "How are Pi and Antigravity CLI driven by another program?" (issue 
 - **Both run fully offline against a mock.** Pi takes a base URL in `models.json`; agy takes `GOOGLE_GEMINI_BASE_URL` with a dummy `GEMINI_API_KEY`. No DNS tricks or test certificates are needed.
 - **The mock needs one protocol for both:** Gemini's `streamGenerateContent`. Pi can also speak Anthropic Messages, OpenAI Responses and OpenAI Chat Completions, so it can share whatever mock Claude Code and Codex use.
 - **Google's current terms allow this use of agy.** They name "wrapping it with a third-party user interface (e.g., via agent client protocol)" as permitted. That wording is about three weeks old, and older forum answers say the opposite.
-- **Biggest trap: agy reports API failures as a normal reply.** After an HTTP 500 the turn ends with `stopReason: "end_turn"` and the error is ordinary message text.
+- **Biggest trap: over ACP, agy reports API failures as a normal reply.** After an HTTP 500 the turn ends with `stopReason: "end_turn"` and the error is ordinary message text. A `Stop` hook does say it: `terminationReason: "ERROR"`.
 - **Messages between bots work on both.** A labelled message can wake an idle session or join a running turn, where the model sees it at its next call.
 - **An agent can wait a long time on a mia tool, with limits.** Pi's MCP limit is 60 seconds by default and a Pi extension tool has none. agy's is 3 minutes, and a server passed over ACP can't raise it.
 
@@ -161,9 +161,13 @@ At startup it contacted only `play.googleapis.com/log` (telemetry). `agy acp --d
 | 500 | the same as 429 | **no retry**, ends at once |
 | 503 | not run | retried |
 | Stream cut off | the same as 429; the partial text arrives again with each try | 8 retries; the partial text is **sent again each time**, as more of the same reply |
-| Final failure | `stopReason: "error"` with a message | `stopReason: "end_turn"`, no `usage`, and message text starting with `⚠ agent executor error:` |
+| Final failure | `stopReason: "error"` with a message | `stopReason: "end_turn"` and the error as message text; the `Stop` hook gets `terminationReason: "ERROR"` and `error` |
 
-(T:`pi-error-*`, T:`agy-acp-error-*`.) For agy, that prefix together with the missing `usage` is the only sign I found. Missing `usage` alone proves nothing: a prompt that was steered over also ends without it. `AGY_CLI_MODEL_API_MAX_RETRIES=1` cut the retries to one and keeps tests short; I found it in the binary, not the docs. Pi's retries are set by `retry.maxRetries` or `set_auto_retry`.
+(T:`pi-error-*`, T:`agy-acp-error-*`, T:`agy-acp-stop-hook`, the last one recorded later with the kit for issue 19.)
+
+**For agy, take the failure from the `Stop` hook, not from the text.** `agy acp` runs hooks too, and `terminationReason` and `error` are documented (A:`hooks`). mia can load the hook for one session with `agy acp --add-dir <folder>`, where the folder is mia's own and holds `.agents/hooks.json`. In every failed turn the hook had finished before `session/prompt` was answered, and its `conversationId` is the ACP `sessionId`. ACP itself showed no field that tells a failure apart. Missing `usage` doesn't: a turn that fails after some text has it, and a prompt that was steered over ends without it. `Stop` doesn't run for a cancelled turn or after a denied tool, but mia caused those itself.
+
+`AGY_CLI_MODEL_API_MAX_RETRIES=1` cut the retries to one and keeps tests short; I found it in the binary, not the docs. Pi's retries are set by `retry.maxRetries` or `set_auto_retry`.
 
 ## Messages between bots
 
