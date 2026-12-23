@@ -42,6 +42,13 @@ RUN apt-get update && mkdir /tmp/keyring && cd /tmp/keyring \
     && for package in *.deb; do dpkg-deb --extract "$package" /; done \
     && rm -r /tmp/keyring /var/lib/apt/lists/* && gnome-keyring-daemon --version
 
+# The real GitHub CLI. It talks to a server of the tests' own.
+RUN curl -fsSL -o /tmp/gh.tgz https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz \
+    && echo "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  /tmp/gh.tgz" | sha256sum --check - \
+    && tar -xzf /tmp/gh.tgz -C /usr/local/bin --strip-components=2 gh_2.108.0_linux_amd64/bin/gh \
+    && rm /tmp/gh.tgz \
+    && gh --version
+
 # Cache volumes mounted on these paths inherit the unprivileged owner.
 RUN useradd --create-home --uid 1000 mia \
     && mkdir -p /target /usr/local/cargo/registry \

@@ -162,7 +162,7 @@ impl Helpers {
                     fallback: None,
                 }
             }
-            Err(error) if cancel.is_cancelled() => by_rule(Some(Fallback {
+            Err(error) if cancel.is_canceled() => by_rule(Some(Fallback {
                 error,
                 paused_until: None,
             })),

@@ -48,6 +48,18 @@ _Avoid_: Main chat
 A **Session** a **Bot** starts for one job, in a git worktree of its own.
 _Avoid_: Subagent, child
 
+**Worktree**:
+The folder and branch a **Worker** has to itself, apart from the user's own checkout.
+_Avoid_: Checkout, sandbox
+
+**Target**:
+The branch a **Worktree** was started from, and into which its work is merged.
+_Avoid_: Base, parent
+
+**Changes**:
+What a **Worker** did in its **Worktree**, committed or not.
+_Avoid_: Diff, patch
+
 **Mode**:
 How a **Session** is shown: Chat, mia's own view of the conversation, or Terminal, the **Agent**'s own interface.
 _Avoid_: Surface, view type
