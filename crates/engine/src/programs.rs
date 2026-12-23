@@ -6,7 +6,7 @@ use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Cancel, Crash, Delivery, Entry, Event, InputId, MessageId, NoReport, Notice, Nudge, Obstacle,
-    Outcome, Session, SessionId, SessionState, Signal, Update, Worktree,
+    Outcome, Session, SessionId, SessionState, Signal, Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
 
@@ -36,6 +36,8 @@ pub struct Program {
     pub is_done: bool,
     /// A worker was asked for its report, and has heard nothing else since.
     pub is_reminded: bool,
+    /// What the user has said last, until a chain follows from it.
+    pub word: Option<Word>,
     /// What the user had typed into the terminal when the agent last began a turn.
     typed: Typed,
     crash: Option<Crash>,
@@ -133,6 +135,7 @@ impl Core {
             outdated: false,
             is_done: false,
             is_reminded: false,
+            word: None,
             typed: Typed::default(),
             crash: None,
             cancel,
@@ -278,6 +281,15 @@ impl Core {
                 {
                     program.crash = Some(crash.clone());
                 }
+                if let Entry::Ended {
+                    usage: Some(usage), ..
+                } = &entry
+                {
+                    let today = self.today();
+                    if let Some(session) = self.ledger.edit::<Session>(id) {
+                        session.spent.add(today, usage);
+                    }
+                }
                 self.ledger.record(id, Event { at: now, entry });
             }
             // The rest is only about this moment.
@@ -308,15 +320,18 @@ impl Core {
         }
         let entry = match sent {
             Sent::Prompt => {
-                let Some(text) = session.queue.take(input) else {
+                let Some(prompt) = session.queue.take(input) else {
                     return;
                 };
-                self.user_spoke(id);
-                Entry::User(text)
+                self.user_spoke(id, &prompt);
+                Entry::User(prompt.text)
             }
             Sent::Run(entry) => {
                 // Whatever the bot sends from now on follows from this, and not from the user.
                 session.cause = None;
+                if let Some(program) = self.programs.get_mut(&id) {
+                    program.word = None;
+                }
                 entry
             }
             Sent::Mail(messages) => return self.delivered(id, messages),

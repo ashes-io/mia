@@ -8,6 +8,8 @@ use mia_domain::{
 use crate::{
     bots::is_same_name,
     core::{Core, new_id},
+    mail::Posted,
+    messages::held,
     tools::Told,
 };
 
@@ -43,8 +45,8 @@ impl Core {
         worker.name_after(&task);
         worker.title = self.unused_name(bot, &worker.title);
         let (id, name) = (worker.id, worker.title.clone());
-        self.post(sender, Party::Worker(id), Kind::Job, task, item)
-            .map_err(|refusal| format!("Nothing was started: {refusal}."))?;
+        let posted = self.post(sender, Party::Worker(id), Kind::Job, task, item);
+        let posted = posted.map_err(|refusal| format!("Nothing was started: {refusal}."))?;
         self.ledger.add(worker);
         if let Some(item) = item
             && let Some(item) = self.ledger.edit::<Item>(item)
@@ -54,7 +56,7 @@ impl Core {
         Ok(format!(
             "The worker `{name}` has the job. Its report will come to you as a message, so end \
              your turn unless you have something else to do."
-        ))
+        ) + held(posted.admission))
     }
 
     /// Agents name workers by their titles, so no two of a bot's workers share one.
@@ -113,7 +115,7 @@ impl Core {
         );
         let sent = self.post(worker, Party::Bot(bot), Kind::Report(verdict), text, item);
         self.set_verdict(worker, verdict);
-        if let Ok(message) = sent
+        if let Ok(Posted { id: message, .. }) = sent
             && reason == NoReport::StoppedByBot
         {
             // The bot knows. It is told all the same, so that every job ends with a report.
@@ -144,9 +146,14 @@ impl Core {
     /// What a worker has said and done lately, for its bot to read.
     pub fn read_worker(&self, bot: BotId, name: &str) -> Told {
         let worker = worker_named(self.ledger.workbench(), bot, name)?;
-        let page = self.page(worker.id, None, LATEST);
+        Ok(format!("`{}`: {}\n", worker.title, describe(worker)) + &self.latest(worker.id)?)
+    }
+
+    /// The end of a transcript, for a model to read.
+    pub fn latest(&self, session: SessionId) -> Told {
+        let page = self.page(session, None, LATEST);
         let page = page.map_err(|error| error.to_string())?;
-        let mut text = format!("`{}`: {}\n", worker.title, describe(worker));
+        let mut text = String::new();
         for event in page.events {
             if let Some(line) = self.retell(&event.entry) {
                 text += &format!("\n[{}] {line}\n", event.at.strftime("%H:%M"));
@@ -185,22 +192,16 @@ impl Core {
     pub fn is_awaiting_something(&self, worker: &Session) -> bool {
         let workbench = self.ledger.workbench();
         let own = Party::Worker(worker.id);
-        let is_replied = |question| {
-            let mut messages = workbench.messages.iter();
-            messages.any(|it| matches!(it.kind, Kind::Reply { to, .. } if to == question))
-        };
         let asks_the_user = |item: &Item| {
             item.asker == Some(worker.id) && matches!(item.state(), ItemState::NeedsYou(_))
         };
         !worker.queue.is_empty()
             || workbench.items.iter().any(asks_the_user)
+            || workbench.open_questions().iter().any(|it| it.from == own)
             || workbench.messages.iter().any(|message| {
-                let is_open = matches!(message.delivery, Delivery::Waiting | Delivery::HandedOver);
-                message.to == own && message.kind.wakes() && is_open
-                    || message.from == own
-                        && message.kind == Kind::Question
-                        && message.delivery != Delivery::Canceled
-                        && !is_replied(message.id)
+                let is_coming =
+                    message.delivery.is_open() || message.delivery == Delivery::HandedOver;
+                message.to == own && message.kind.wakes() && is_coming
             })
     }
 }
@@ -230,7 +231,7 @@ pub fn workers_of(workbench: &Workbench, bot: BotId) -> impl Iterator<Item = &Se
     workbench.sessions.iter().filter(is_worker)
 }
 
-fn worker_named<'a>(
+pub fn worker_named<'a>(
     workbench: &'a Workbench,
     bot: BotId,
     name: &str,

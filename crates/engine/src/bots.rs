@@ -99,6 +99,7 @@ impl Core {
 
     fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
         self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
+        self.withdraw_mail_to(bot);
         for session in self.sessions_of_bot(bot) {
             self.delete_session(session);
         }
@@ -155,7 +156,7 @@ impl Core {
         Ok(id)
     }
 
-    fn sessions_of_bot(&self, bot: BotId) -> Vec<SessionId> {
+    pub fn sessions_of_bot(&self, bot: BotId) -> Vec<SessionId> {
         let sessions = self.ledger.workbench().sessions.iter();
         sessions
             .filter(|session| session.bot() == Some(bot))

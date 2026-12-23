@@ -68,6 +68,8 @@ pub struct Core {
     pub stirred: bool,
     /// When the next session has waited long enough.
     pub due: Option<Timestamp>,
+    /// When the next question has been open for too long.
+    pub answers_due: Option<Timestamp>,
     pub quitting: bool,
 }
 
@@ -151,7 +153,8 @@ impl Core {
         if self.ledger.has_changes() {
             return Some(SAVE_AGAIN);
         }
-        let due = self.due.into_iter().chain(self.next_due()).min()?;
+        let due = [self.due, self.answers_due, self.next_due()];
+        let due = due.into_iter().flatten().min()?;
         let left = due.duration_since(self.now());
         Some(Duration::try_from(left).map_or(Duration::ZERO, |left| left.min(LOOK_AT_CLOCK)))
     }
@@ -159,7 +162,11 @@ impl Core {
     /// Lets go on what only had to wait for its time.
     fn look_at_the_clock(&mut self) {
         let now = self.now();
-        if self.due.is_some_and(|due| due <= now) {
+        if [self.due, self.answers_due]
+            .iter()
+            .flatten()
+            .any(|due| *due <= now)
+        {
             self.stirred = true;
             // Nothing that mia knows has changed, but it means something else now.
             self.lookers_on.unseen = true;
@@ -227,6 +234,8 @@ impl Core {
                 Command::Session(command) => self.session_command(command),
                 Command::Bot(command) => self.bot_command(command),
                 Command::Item(command) => self.item_command(command),
+                Command::Chain(command) => self.chain_command(command),
+                Command::Message(command) => self.message_command(command),
                 Command::Project(command) => self.project_command(command),
                 Command::Automation(command) => self.automation_command(command),
                 Command::Set { name, value } => self.set(name, value),

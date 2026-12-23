@@ -267,6 +267,48 @@ pub fn workbench(l: Language) -> Workbench {
     }
 }
 
+/// The same, but two bots have come to a limit, one of their messages may not have arrived, and
+/// mia has ended while two workers were at work.
+pub fn stuck(l: Language) -> Workbench {
+    let mut workbench = workbench(l);
+    let message = |n: u64, chain, from, to, text: &str, delivery| Message {
+        id: MessageId(n),
+        chain: id(chain),
+        hop: n as u32,
+        from: Party::Bot(id(from)),
+        to: Party::Bot(id(to)),
+        kind: Kind::Question,
+        text: text.into(),
+        item: None,
+        sent_at: ago(30 - n as i64),
+        delivery,
+    };
+    let release = l.pick(
+        "Which of the three open branches goes into the release?",
+        "三个还没合并的分支，哪一个进这次发布？",
+    );
+    let again = l.pick("Are you sure?", "你确定吗？");
+    let mut messages = workbench.messages.to_vec();
+    messages.extend([
+        message(11, 3, CELIA, ROWAN, release, Delivery::Unconfirmed),
+        message(12, 2, IRIS, CELIA, again, Delivery::Waiting),
+    ]);
+    workbench.messages = messages.into();
+    let mut chain = Chain::new(id(2));
+    let limits = Limits {
+        turns: 0,
+        ..Limits::default()
+    };
+    chain.begin_turn(0, &limits, ago(9));
+    workbench.chains = vec![chain].into();
+    for session in &mut workbench.sessions {
+        if [id(13), id(14)].contains(&session.id) {
+            session.state = SessionState::Stopped { interrupted: true };
+        }
+    }
+    workbench
+}
+
 fn merge_title(l: Language) -> &'static str {
     l.pick("Fix the stream decoder", "修复流式解码器")
 }

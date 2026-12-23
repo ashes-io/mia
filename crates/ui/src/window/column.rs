@@ -10,15 +10,17 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{AutomationId, Bot, BotCommand, BotId, ItemId, Need, SessionId, Work};
+use mia_domain::{
+    AutomationId, Bot, BotCommand, BotId, ChainId, ItemId, MessageId, Need, Party, SessionId, Work,
+};
 
 use super::{
     desk::{Desk, Shown},
     entries,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language, TextSize as _,
-    empty_state, heading, icon_button, section_label, spoken,
+    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, KeyboardRing as _, Language,
+    TextSize as _, empty_state, heading, icon_button, section_label, spoken,
 };
 
 pub struct Column {
@@ -40,6 +42,9 @@ enum Line {
     Decision(ItemId),
     Dialog(SessionId),
     Automation(AutomationId),
+    Chain(ChainId),
+    Unconfirmed(Party, Vec<MessageId>),
+    CutOff(Vec<SessionId>),
     Group(Group, usize),
     Item(ItemId, Option<SessionId>),
     /// One of several workers on the item above it.
@@ -117,6 +122,11 @@ impl Column {
             Need::Decision { item, .. } => Line::Decision(item.id),
             Need::Session(session) => Line::Dialog(session.id),
             Need::Automation { automation, .. } => Line::Automation(automation.id),
+            Need::Chain { chain, .. } => Line::Chain(chain.id),
+            Need::Unconfirmed { to, messages } => {
+                Line::Unconfirmed(*to, messages.iter().map(|message| message.id).collect())
+            }
+            Need::CutOff(workers) => Line::CutOff(workers.iter().map(|worker| worker.id).collect()),
         }));
         let home = bot.and_then(|bot| workbench.home(bot));
         lines.extend(home.map(|home| Line::Home(home.id)));
@@ -167,6 +177,7 @@ impl Column {
     fn line(&self, line: &Line, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let desk = &self.desk;
         let l = cx.language();
+        let card = |card: DecisionCard| div().pb(px(8.)).child(card).into_any_element();
         let line = match line {
             Line::Inbox { needs } => heading(l.needs_you(*needs))
                 .px(px(10.))
@@ -184,17 +195,16 @@ impl Column {
                 .into_any_element(),
             Line::Decision(item) => {
                 let workbench = desk.read(cx).workbench().clone();
-                let card =
-                    entries::decision(desk, workbench.item(*item)?, Shown::InList, window, cx)?;
-                div().pb(px(8.)).child(card).into_any_element()
+                let item = workbench.item(*item)?;
+                card(entries::decision(desk, item, Shown::InList, window, cx)?)
             }
-            Line::Dialog(session) => div()
-                .pb(px(8.))
-                .child(entries::dialog(desk, *session, window, cx)?)
-                .into_any_element(),
+            Line::Dialog(session) => card(entries::dialog(desk, *session, window, cx)?),
             Line::Automation(automation) => {
                 entries::automation(desk, *automation, cx)?.into_any_element()
             }
+            Line::Chain(chain) => card(entries::chain(desk, *chain, cx)?),
+            Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
+            Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),
             Line::Group(group, count) if group.folds() => {
                 self.fold(*group, *count, cx).into_any_element()
             }

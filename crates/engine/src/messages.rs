@@ -1,0 +1,206 @@
+//! The tools with which bots and workers talk to each other.
+
+use mia_bridge::SendKind;
+use mia_domain::{
+    Admission, BotId, Item, ItemId, ItemState, Kind, MessageId, Party, Session, SessionId,
+};
+
+use crate::{
+    bots::is_same_name,
+    core::Core,
+    tools::Told,
+    workers::{open_jobs, worker_named},
+};
+
+impl Core {
+    /// Sends a message to another bot or to one of a bot's own workers.
+    pub fn send_message(
+        &mut self,
+        sender: SessionId,
+        to: &str,
+        kind: SendKind,
+        text: String,
+        item: Option<u32>,
+    ) -> Told {
+        let bot = self.known(sender).ok().and_then(Session::bot);
+        let bot = bot.ok_or("This session has no bot.")?;
+        let item = item.map(|number| self.own_item(bot, number)).transpose()?;
+        let workbench = self.ledger.workbench();
+        let to = match self.other_bot(bot, to) {
+            Some(other) => Party::Bot(other),
+            None => {
+                let worker = worker_named(workbench, bot, to);
+                let worker = worker.map_err(|_| nobody(to))?;
+                if kind == SendKind::Note && !worker.has_open_job() {
+                    return Err(format!(
+                        "Nothing was sent: the job of `{}` is over, so it reads no more notes. \
+                         Only a question would wake it.",
+                        worker.title
+                    ));
+                }
+                Party::Worker(worker.id)
+            }
+        };
+        self.send_out(sender, to, kind, text, item)
+    }
+
+    /// Sends a message to the bot that a worker works for.
+    pub fn message_bot(&mut self, worker: SessionId, kind: SendKind, text: String) -> Told {
+        let session = self.known(worker).map_err(|error| error.to_string())?;
+        let item = session.item();
+        let bot = session.bot().ok_or("This session has no bot.")?;
+        self.send_out(worker, Party::Bot(bot), kind, text, item)
+    }
+
+    fn send_out(
+        &mut self,
+        sender: SessionId,
+        to: Party,
+        kind: SendKind,
+        text: String,
+        item: Option<ItemId>,
+    ) -> Told {
+        let name = self.name_of(to);
+        let kind = match kind {
+            SendKind::Question => {
+                self.require_awake(to)?;
+                Kind::Question
+            }
+            SendKind::Note => Kind::Note,
+        };
+        let posted = self.post(sender, to, kind, text, item);
+        let posted = posted.map_err(|refusal| format!("Nothing was sent: {refusal}."))?;
+        let id = posted.id.0;
+        let told = match kind {
+            Kind::Note => format!("`{name}` reads the note with its next turn."),
+            _ => format!(
+                "The question to `{name}` has the id {id}. The answer arrives by itself as a \
+                 message to you, so end your turn unless you have something else to do."
+            ),
+        };
+        Ok(told + held(posted.admission))
+    }
+
+    pub fn reply(&mut self, sender: SessionId, question: MessageId, text: String) -> Told {
+        let own = self.known(sender).ok().and_then(Session::speaks_for);
+        let id = question.0;
+        let asked = self.ledger.workbench().message(question);
+        let asked = asked.filter(|it| it.kind == Kind::Question && Some(it.to) == own);
+        let asked = asked.ok_or_else(|| {
+            format!(
+                "Nothing was sent: nobody has asked you a question with the id {id}. The id \
+                 stands in the tag around the question."
+            )
+        })?;
+        let (to, item) = (asked.from, asked.item);
+        let workbench = self.ledger.workbench();
+        let answer = Kind::Reply {
+            to: question,
+            automatic: false,
+        };
+        if workbench.messages.iter().any(|it| it.kind == answer) {
+            return Err(format!(
+                "Nothing was sent: you have answered the question {id} already."
+            ));
+        }
+        if !workbench.listens(to) {
+            return Err(format!(
+                "Nothing was sent: whoever asked the question {id} does not wait for the answer \
+                 any more."
+            ));
+        }
+        let posted = self.post(sender, to, answer, text, item);
+        let posted = posted.map_err(|refusal| format!("Nothing was sent: {refusal}."))?;
+        let name = self.name_of(to);
+        Ok(format!("`{name}` gets the answer.") + held(posted.admission))
+    }
+
+    /// What whoever sent a message has said and done lately, for the one who got it.
+    pub fn read_sender(&self, reader: SessionId, message: MessageId) -> Told {
+        let own = self.known(reader).ok().and_then(Session::speaks_for);
+        let sent = self.ledger.workbench().message(message);
+        let sent = sent.filter(|it| Some(it.to) == own);
+        let sent = sent.ok_or_else(|| {
+            let id = message.0;
+            format!(
+                "You have got no message with the id {id}. The id stands in the tag around the \
+                 message."
+            )
+        })?;
+        let sender = self
+            .reader(sent.from)
+            .ok_or("Whoever sent it was deleted.")?;
+        Ok(format!("`{}`:\n", self.name_of(sent.from)) + &self.latest(sender)?)
+    }
+
+    /// Gives an item to another bot, which is woken for it.
+    pub fn hand_over(
+        &mut self,
+        sender: SessionId,
+        bot: BotId,
+        number: u32,
+        to: &str,
+        text: String,
+    ) -> Told {
+        let id = self.open_item(bot, number)?;
+        let to = self.other_bot(bot, to).ok_or_else(|| nobody(to))?;
+        self.require_awake(Party::Bot(to))?;
+        let workbench = self.ledger.workbench();
+        if open_jobs(workbench, id) > 0 {
+            return Err(format!(
+                "Nothing was handed over: a worker on #{number} has not reported yet. Wait for \
+                 its report, or stop it."
+            ));
+        }
+        let item = workbench.item(id);
+        if item.is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_))) {
+            return Err(format!(
+                "Nothing was handed over: #{number} waits for an answer of the user, which comes \
+                 to you."
+            ));
+        }
+        let posted = self.post(sender, Party::Bot(to), Kind::Handoff, text, Some(id));
+        let posted = posted.map_err(|refusal| format!("Nothing was handed over: {refusal}."))?;
+        if let Some(item) = self.ledger.edit::<Item>(id) {
+            let _ = item.hand_to(to);
+        }
+        let name = self.name_of(Party::Bot(to));
+        Ok(format!("#{number} belongs to `{name}` now.") + held(posted.admission))
+    }
+
+    fn other_bot(&self, bot: BotId, name: &str) -> Option<BotId> {
+        let mut bots = self.ledger.workbench().bots.iter();
+        let other = bots.find(|other| other.id != bot && is_same_name(&other.name, name));
+        other.map(|other| other.id)
+    }
+
+    /// Whether someone who gets a message can do anything about it.
+    fn require_awake(&self, to: Party) -> Result<(), String> {
+        let Party::Bot(bot) = to else {
+            return Ok(());
+        };
+        match self.ledger.workbench().bot(bot) {
+            Some(bot) if bot.paused => Err(format!(
+                "Nothing was sent: the user has paused `{}`, so it does nothing before they let \
+                 it go on.",
+                bot.name
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn nobody(name: &str) -> String {
+    format!("Nothing was sent: you know nobody called `{name}`. `overview` lists everyone.")
+}
+
+/// What the sender has to know if a message does not move.
+pub fn held(admission: Admission) -> &'static str {
+    match admission {
+        Admission::Deliver => "",
+        Admission::Paused(_) => {
+            " For now it waits: this exchange has gone on for long, and mia has asked the user \
+             whether it may go on. End your turn."
+        }
+    }
+}

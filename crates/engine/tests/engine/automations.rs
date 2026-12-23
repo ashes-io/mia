@@ -877,6 +877,40 @@ fn a_bot_cannot_keep_itself_busy_all_day() {
 }
 
 #[test]
+fn a_bot_that_has_used_up_its_tokens_is_not_woken_before_tomorrow() {
+    let bench = Bench::new();
+    bench.at("2026-12-23T09:00:00Z");
+    bench.does(Command::Set {
+        name: Limits::NAME.into(),
+        value: json!({ "tokens_per_day": 100 }),
+    });
+    let (bot, agent) = bench.busy_bot("Ada");
+    let schedule = Schedule::Every { minutes: 60 };
+    let wake = Wake::At {
+        grace: schedule.usual_grace(),
+        schedule,
+    };
+    let id = bench.plan(bot, Plan { wake, ..hourly() });
+    let outcome = Outcome::Completed;
+    agent.tell(Update::Entry(Entry::Ended {
+        outcome: outcome.clone(),
+        usage: Some(Usage {
+            output: 100,
+            ..Usage::default()
+        }),
+    }));
+    agent.tell(Update::Signal(Signal::Ended(outcome.clone())));
+    bench.sees_state(bench.home(bot), &SessionState::Idle(Some(outcome)));
+    bench.at("2026-12-23T10:00:00Z");
+    let automation = bench.sees_setback(id, &Failure::NoTokensLeft);
+    assert!(automation.complaint().is_some());
+    a_while();
+    assert!(agent.is_left_alone());
+    bench.at("2026-12-24T10:00:00Z");
+    agent.does();
+}
+
+#[test]
 fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     let bench = Bench::new();
     bench.at("2026-12-23T09:00:00Z");
@@ -887,6 +921,8 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     agent.calls("start_worker", job("Fix it")).unwrap();
     agent.calls("start_worker", job("Test it")).unwrap();
     agent.ends(Outcome::Completed);
+    bench.tell(bot, "Thanks");
+    agent.does();
     bench.at("2026-12-23T10:00:00Z");
     bench.sees_run(id, |it| matches!(it, RunResult::Started(_)));
     agent.begins();
@@ -896,4 +932,6 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     assert_eq!(chains.len(), 3);
     assert_eq!(chains[0], chains[1]);
     assert_ne!(chains[1], chains[2]);
+    let words = workbench.chains.iter().map(|chain| chain.words.len());
+    assert_eq!(words.collect::<Vec<_>>(), [1, 0]);
 }

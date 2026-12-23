@@ -152,6 +152,8 @@ pub enum Failure {
     /// The number is how often that may be.
     #[error("it has run {0} times within a day")]
     TooOften(u32),
+    #[error("the bot has used up its tokens for today")]
+    NoTokensLeft,
 }
 
 /// What keeps an automation from doing what it is for, until it succeeds again.
@@ -353,7 +355,8 @@ impl Failure {
             | Self::NotInstalled(_)
             | Self::SignedOut
             | Self::GitHub(_)
-            | Self::TooOften(_) => true,
+            | Self::TooOften(_)
+            | Self::NoTokensLeft => true,
             Self::Precheck(_) | Self::PrecheckTimedOut | Self::NotStarted(_) | Self::Turn(_) => {
                 false
             }

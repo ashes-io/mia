@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::{
-    AgentChoice, AutomationId, Bot, BotId, InputId, InquiryId, ItemError, ItemId, Mode, Obstacle,
-    PermissionMode, Plan, ProjectId, Response, Selection, SessionId,
+    AgentChoice, AutomationId, Bot, BotId, ChainId, InputId, InquiryId, ItemError, ItemId,
+    MessageId, Mode, Obstacle, Party, PermissionMode, Plan, ProjectId, Response, Selection,
+    SessionId,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -14,6 +15,8 @@ pub enum Command {
     Session(SessionCommand),
     Bot(BotCommand),
     Item(ItemCommand),
+    Chain(ChainCommand),
+    Message(MessageCommand),
     Project(ProjectCommand),
     Automation(AutomationCommand),
     /// Keeps a named part of the settings.
@@ -122,6 +125,31 @@ pub enum ItemCommand {
     Reopen(ItemId),
 }
 
+/// What the user does about a conversation among bots and workers.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChainCommand {
+    /// Lets a chain go on that has reached a limit, with fresh counts.
+    Continue(ChainId),
+    /// Interrupts all who work in a chain, ends the jobs that were given in it, and takes back
+    /// what is not delivered.
+    Stop(ChainId),
+    /// The user says something to one of those who take part. The chain goes on with it, whatever
+    /// has kept it from that.
+    Say {
+        chain: ChainId,
+        to: Party,
+        text: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MessageCommand {
+    /// Gives an agent once more what it may or may not have got.
+    SendAgain(Vec<MessageId>),
+    /// Takes back what is not delivered.
+    TakeBack(Vec<MessageId>),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProjectCommand {
     Add(PathBuf),
@@ -175,6 +203,18 @@ impl From<ItemCommand> for Command {
     }
 }
 
+impl From<ChainCommand> for Command {
+    fn from(command: ChainCommand) -> Self {
+        Self::Chain(command)
+    }
+}
+
+impl From<MessageCommand> for Command {
+    fn from(command: MessageCommand) -> Self {
+        Self::Message(command)
+    }
+}
+
 impl From<ProjectCommand> for Command {
     fn from(command: ProjectCommand) -> Self {
         Self::Project(command)
@@ -209,6 +249,8 @@ pub enum Refused {
     Item(#[from] ItemError),
     #[error("this time never comes")]
     NeverDue,
+    #[error("the message is delivered already")]
+    Delivered,
     #[error("this is no folder")]
     NotAFolder,
     /// It could not be saved.

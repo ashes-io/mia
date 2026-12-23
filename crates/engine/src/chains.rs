@@ -1,0 +1,299 @@
+//! What the user does about the conversations among bots and workers, and what mia says in them
+//! for those who cannot answer.
+
+use std::collections::HashSet;
+
+use jiff::{civil::Date, tz::TimeZone};
+use mia_domain::{
+    BotId, Cause, Chain, ChainCommand, ChainId, Delivery, Item, Kind, Limit, Limits, Message,
+    MessageCommand, NoReport, Outcome, Party, Prompt, Refused, SessionId, SessionState, Spent,
+    Word,
+};
+
+use crate::{core::Core, sessions::is_in_turn};
+
+impl Core {
+    pub fn chain_command(&mut self, command: ChainCommand) -> Result<(), Refused> {
+        self.stirred = true;
+        match command {
+            ChainCommand::Continue(chain) => self.let_go_on(chain, None),
+            ChainCommand::Stop(chain) => self.stop_chain(chain),
+            ChainCommand::Say { chain, to, text } => {
+                if text.trim().is_empty() {
+                    return Err(Refused::Empty);
+                }
+                self.chain(chain).ok_or(Refused::Gone)?;
+                let session = match to {
+                    Party::Bot(bot) => self.home(bot)?,
+                    Party::Worker(worker) => self.known(worker)?.id,
+                };
+                self.require_active_bot(session)?;
+                self.add_prompt(session, text.clone(), Some(chain))?;
+                let at = self.now();
+                self.let_go_on(chain, Some(Word { to, text, at }))
+            }
+        }
+    }
+
+    pub fn message_command(&mut self, command: MessageCommand) -> Result<(), Refused> {
+        let (MessageCommand::SendAgain(ids) | MessageCommand::TakeBack(ids)) = &command;
+        let workbench = self.ledger.workbench();
+        let messages: Vec<_> = ids.iter().filter_map(|id| workbench.message(*id)).collect();
+        if messages.is_empty() {
+            return Err(Refused::Gone);
+        }
+        let open = messages.into_iter().filter(|it| it.delivery.is_open());
+        let open: Vec<_> = open.cloned().collect();
+        if open.is_empty() {
+            return Err(Refused::Delivered);
+        }
+        self.stirred = true;
+        for message in open {
+            match command {
+                MessageCommand::SendAgain(_) => {
+                    self.advance(&[message.id], Delivery::Waiting);
+                    if let Some(receiver) = self.reader(message.to) {
+                        self.try_again(receiver);
+                    }
+                }
+                MessageCommand::TakeBack(_) => self.take_back(&message),
+            }
+        }
+        Ok(())
+    }
+
+    /// The user does not want a message to be read. Nobody waits in vain because of that.
+    fn take_back(&mut self, message: &Message) {
+        match (message.kind, message.to) {
+            (Kind::Question, _) => {
+                self.answer_for(
+                    message,
+                    "the user took the question back before it was read",
+                );
+            }
+            (Kind::Job, Party::Worker(worker)) => {
+                let why = "The user took the job back before it began.";
+                self.give_up(worker, NoReport::StoppedByUser, why);
+                self.end_program(worker, false);
+            }
+            _ => self.withdraw(message),
+        }
+    }
+
+    /// Makes sure that nobody gets a message any more. An item that it was to hand over stays
+    /// where it was.
+    fn withdraw(&mut self, message: &Message) {
+        self.advance(&[message.id], Delivery::Canceled);
+        if message.kind == Kind::Handoff
+            && let (Party::Bot(from), Some(item)) = (message.from, message.item)
+            && self.ledger.workbench().bot(from).is_some()
+            && let Some(item) = self.ledger.edit::<Item>(item)
+            && Party::Bot(item.owner) == message.to
+        {
+            let _ = item.hand_to(from);
+        }
+    }
+
+    /// Everything that a bot has not read goes back to where it came from.
+    pub fn withdraw_mail_to(&mut self, bot: BotId) {
+        for message in self.open_mail(|message| message.to == Party::Bot(bot)) {
+            self.withdraw(&message);
+        }
+    }
+
+    fn open_mail(&self, which: impl Fn(&Message) -> bool) -> Vec<Message> {
+        let messages = self.ledger.workbench().messages.iter();
+        let open = messages.filter(|message| message.delivery.is_open() && which(message));
+        open.cloned().collect()
+    }
+
+    /// Lets a chain go on, whatever has kept it from that.
+    fn let_go_on(&mut self, id: ChainId, word: Option<Word>) -> Result<(), Refused> {
+        let chain = self.chain(id).ok_or(Refused::Gone)?;
+        if chain.paused() == Some(Limit::Tokens) {
+            let bots = self.ledger.workbench().bots_in(id).into_iter();
+            let sessions: Vec<_> = bots.flat_map(|bot| self.sessions_of_bot(bot)).collect();
+            for session in sessions {
+                self.existing(session)?.spent = Spent::default();
+            }
+        }
+        let chain = self.ledger.edit::<Chain>(id).ok_or(Refused::Gone)?;
+        match word {
+            Some(word) => chain.user_spoke(word),
+            None => chain.go_on(),
+        }
+        self.stirred = true;
+        Ok(())
+    }
+
+    fn stop_chain(&mut self, id: ChainId) -> Result<(), Refused> {
+        self.chain(id).ok_or(Refused::Gone)?;
+        let workbench = self.ledger.workbench();
+        // Whoever has a job from this chain, or is about to read something in it.
+        let involved = workbench.messages.iter().filter(|message| {
+            message.chain == id
+                && (message.kind == Kind::Job || message.delivery == Delivery::HandedOver)
+        });
+        let involved: HashSet<_> = involved.map(|message| message.to).collect();
+        let sessions = workbench.sessions.iter().filter(|session| {
+            session.cause.is_some_and(|cause| cause.chain == id) && is_in_turn(&session.state)
+                || session
+                    .receives_for()
+                    .is_some_and(|it| involved.contains(&it))
+        });
+        let sessions: Vec<_> = sessions.map(|it| (it.id, it.has_open_job())).collect();
+        for (session, has_open_job) in sessions {
+            if has_open_job {
+                self.give_up(session, NoReport::StoppedByUser, "The user stopped it.");
+                self.end_program(session, false);
+            } else if self.is_in_turn_soon(session) {
+                self.interrupt(session)?;
+            }
+        }
+        for message in self.open_mail(|message| message.chain == id) {
+            self.withdraw(&message);
+        }
+        if let Some(chain) = self.ledger.edit::<Chain>(id) {
+            chain.stop();
+        }
+        Ok(())
+    }
+
+    /// The agent has begun with something the user has said. That begins a new chain, unless it
+    /// was said in one, or the one that the session is in waits for a word from the user.
+    pub fn user_spoke(&mut self, id: SessionId, prompt: &Prompt) {
+        let Ok(session) = self.known(id) else {
+            return;
+        };
+        let Some(to) = session.speaks_for() else {
+            return;
+        };
+        let own = session.cause.and_then(|cause| self.chain(cause.chain));
+        let paused = own.filter(|chain| chain.paused().is_some());
+        let word = Word {
+            to,
+            text: prompt.text.clone(),
+            at: self.now(),
+        };
+        let (chain, word) = match (prompt.chain, paused.map(|chain| chain.id)) {
+            // It is noted there already.
+            (Some(chain), _) => (Some(chain), None),
+            (None, Some(chain)) => {
+                let _ = self.let_go_on(chain, Some(word));
+                (Some(chain), None)
+            }
+            (None, None) => (None, Some(word)),
+        };
+        let cause = chain.and_then(|id| self.chain(id)).map(Chain::cause);
+        if let Ok(session) = self.existing(id) {
+            session.cause = cause;
+        }
+        if let Some(program) = self.programs.get_mut(&id) {
+            program.word = word;
+        }
+    }
+
+    /// Answers in place of everyone who cannot, and withdraws what nobody waits for any more.
+    pub fn mind_the_mail(&mut self) {
+        let open = self.ledger.workbench().open_questions();
+        let unanswered = open.into_iter();
+        let unanswered = unanswered.filter_map(|it| Some((it.clone(), self.why_no_answer(it)?)));
+        for (question, why) in unanswered.collect::<Vec<_>>() {
+            self.answer_for(&question, &why);
+        }
+
+        let workbench = self.ledger.workbench();
+        let open = workbench.open_questions();
+        let limits: Limits = self.setting(Limits::NAME);
+        let ends = open.iter();
+        let ends = ends.filter_map(|it| it.sent_at.checked_add(limits.reply_within).ok());
+        let answers_due = ends.min();
+        let open: HashSet<_> = open.iter().map(|question| question.id).collect();
+        let pointless = self.open_mail(|message| match message.kind {
+            Kind::Question => !open.contains(&message.id),
+            _ => !workbench.listens(message.to),
+        });
+        for message in pointless {
+            self.withdraw(&message);
+        }
+        self.answers_due = answers_due;
+    }
+
+    fn answer_for(&mut self, question: &Message, why: &str) {
+        let kind = Kind::Reply {
+            to: question.id,
+            automatic: true,
+        };
+        let text = format!(
+            "There is no answer: {why}.\n\nmia says this in place of whoever you asked. If an \
+             answer comes after all, it will be another message."
+        );
+        let cause = Cause {
+            chain: question.chain,
+            hop: question.hop + 1,
+        };
+        let (from, to) = (question.to, question.from);
+        let _ = self.store(from, to, kind, text, question.item, cause);
+    }
+
+    /// Why a question will not be answered, for the one who asked. `None` if it still can be.
+    fn why_no_answer(&self, question: &Message) -> Option<String> {
+        let now = self.now();
+        let workbench = self.ledger.workbench();
+        let Some(bot) = workbench
+            .bot_of(question.to)
+            .and_then(|id| workbench.bot(id))
+        else {
+            return Some("the user has deleted whoever you asked".into());
+        };
+        // Within one bot, everything goes on together when it does.
+        if bot.paused && workbench.bot_of(question.from) != Some(bot.id) {
+            return Some(format!("the user has paused {}", bot.name));
+        }
+        let limits: Limits = self.setting(Limits::NAME);
+        if now.duration_since(question.sent_at) >= limits.reply_within {
+            let limit = limits.reply_within;
+            return Some(format!("none has come within {limit:#}"));
+        }
+        let session = self.reader(question.to)?;
+        let session = workbench.session(session)?;
+        let has_read = question.delivery == Delivery::Delivered;
+        match &session.state {
+            SessionState::CannotStart(obstacle) => {
+                Some(format!("the agent cannot start: {obstacle}"))
+            }
+            SessionState::Idle(Some(Outcome::Failed { reason, .. }))
+                if has_read && session.state.needs_user(now) =>
+            {
+                Some(format!("the agent's turn has failed: {reason}"))
+            }
+            // A worker goes on with its job, and then with the question.
+            SessionState::Idle(Some(Outcome::Interrupted))
+            | SessionState::Stopped { interrupted: true }
+                if has_read && !session.has_open_job() =>
+            {
+                Some("the agent was stopped in the middle of its turn".into())
+            }
+            _ => None,
+        }
+    }
+
+    /// The session in which messages to a bot or worker arrive.
+    pub fn reader(&self, party: Party) -> Option<SessionId> {
+        let mut sessions = self.ledger.workbench().sessions.iter();
+        let session = sessions.find(|session| session.receives_for() == Some(party));
+        session.map(|session| session.id)
+    }
+
+    /// What all agents of a bot have used today.
+    pub fn tokens_today(&self, bot: BotId) -> u64 {
+        let today = self.today();
+        let sessions = self.ledger.workbench().sessions.iter();
+        let sessions = sessions.filter(|session| session.bot() == Some(bot));
+        sessions.map(|session| session.spent.on(today)).sum()
+    }
+
+    pub fn today(&self) -> Date {
+        self.now().to_zoned(TimeZone::system()).date()
+    }
+}

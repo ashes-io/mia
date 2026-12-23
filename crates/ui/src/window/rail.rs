@@ -1,5 +1,9 @@
 //! The way from place to place: the inbox, every bot, and what bots have in common.
 
+use super::desk::{Desk, Page, Place};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language, TextSize as _,
+};
 use gpui_kit::{
     assets::IconName,
     base,
@@ -8,12 +12,6 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{Bot, Need};
-
-use super::desk::{Desk, Page, Place};
-use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language, TextSize as _,
-};
 
 pub const WIDTH: Pixels = px(66.);
 
@@ -41,7 +39,7 @@ pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     .size(px(44.))
     .children((!needs.is_empty()).then(|| count(needs.len(), cx)));
     let bots = workbench.bots.iter().map(|bot| {
-        let waits = needs.iter().any(|need| concerns(need, bot));
+        let waits = needs.iter().any(|need| need.concerns(bot.id, workbench));
         let eyes = workbench.eyes(bot, now);
         let name = format!("{}, {}", l.bot(bot), l.eyes(eyes));
         let face = BotFace::new("face", bot.face, eyes, px(38.)).into_any_element();
@@ -127,14 +125,6 @@ fn new_bot(stop: base::Tab, cx: &App) -> base::Tab {
         .border_1()
         .border_dashed()
         .border_color(p.faint)
-}
-
-fn concerns(need: &Need, bot: &Bot) -> bool {
-    match need {
-        Need::Decision { item, .. } => item.owner == bot.id,
-        Need::Session(session) => session.bot() == Some(bot.id),
-        Need::Automation { automation, .. } => automation.bot == bot.id,
-    }
 }
 
 /// Says without a number that a bot needs the user.

@@ -111,7 +111,7 @@ impl Core {
             return;
         };
         let events = automation.take(&news.events, news.at);
-        if !events.is_empty() && self.runs_too_often(id) {
+        if !events.is_empty() && (self.has_no_tokens_left(id) || self.runs_too_often(id)) {
             return;
         }
         if self.automation(id) != Ok(&automation)

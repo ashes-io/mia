@@ -80,6 +80,17 @@ impl Kind {
         self != Self::Note
     }
 
+    /// Whether mia has written it in place of someone who could not.
+    pub fn is_automatic(self) -> bool {
+        matches!(
+            self,
+            Self::Reply {
+                automatic: true,
+                ..
+            } | Self::Report(Verdict::Missing(_))
+        )
+    }
+
     /// Whether `from` may send this kind of message to `to`.
     pub fn is_allowed(self, from: Party, to: Party) -> bool {
         use Kind::*;
@@ -113,6 +124,11 @@ pub struct DeliveryError {
 }
 
 impl Delivery {
+    /// Whether the message can still be taken back: no agent has it, as far as mia knows.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Waiting | Self::Unconfirmed)
+    }
+
     /// Moves on to `to`, if that step is possible.
     pub fn advance(&mut self, to: Delivery) -> Result<(), DeliveryError> {
         use Delivery::*;

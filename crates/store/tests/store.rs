@@ -64,7 +64,13 @@ fn bot(n: u128, name: &str) -> Bot {
 
 fn session(n: u128, state: SessionState) -> Session {
     let mut queue = Queue::default();
-    queue.add(id(1), "Then commit it".into());
+    queue.add(id(1), "Then commit it".into(), Some(id(1)));
+    let usage = Usage {
+        output: 700,
+        ..Usage::default()
+    };
+    let mut spent = Spent::default();
+    spent.add("2026-12-23".parse().unwrap(), &usage);
     Session {
         id: id(n),
         role: Role::Worker {
@@ -93,6 +99,7 @@ fn session(n: u128, state: SessionState) -> Session {
             start: CommitId("0199abc".into()),
             target: Some("main".into()),
         }),
+        spent,
     }
 }
 
@@ -204,7 +211,7 @@ fn everything_saved_is_there_after_a_restart() {
     let mut sent = message(8);
     sent.kind = Kind::Question;
     chain.admit(&sent, &Limits::default()).unwrap();
-    chain.begin_turn(&Limits::default());
+    chain.begin_turn(0, &Limits::default(), sent.sent_at);
     let failed = SessionState::Idle(Some(Outcome::Failed {
         reason: "429".into(),
         retry_at: Some(at("2026-12-23T18:00:00Z")),

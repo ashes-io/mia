@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    BotCommand, Command, ItemCommand, ItemState, Mode, Obstacle, Outcome, ProjectCommand, Refused,
-    SessionCommand, SessionState, Workbench,
+    BotCommand, ChainCommand, Command, ItemCommand, ItemState, MessageCommand, MessageId, Mode,
+    Obstacle, Outcome, ProjectCommand, Refused, SessionCommand, SessionState, Workbench,
 };
 use mia_ui::*;
 use serde_json::json;
@@ -74,6 +74,31 @@ async fn an_agent_that_cannot_start_says_why(cx: &mut TestAppContext) {
     assert!(user.sees("Inbox, Two things need you"));
     assert!(user.sees("The agent cannot start"));
     assert!(user.sees("pi is not installed"));
+}
+
+#[gpui_kit::test]
+async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppContext) {
+    let mut user = User::of(sample::stuck(Language::English), cx).await;
+    assert!(user.sees("Inbox, Five things need you"));
+    assert!(user.sees("This has gone on for long without you. Go on?"));
+    assert!(user.sees("Did Rowan get this message?"));
+    assert!(user.sees("mia ended while 2 workers were at work"));
+    for answer in ["Continue", "Stop", "Send again", "Do not send"] {
+        user.click(answer);
+    }
+    let list = user.find("Send again").bounds().center();
+    user.turn_wheel(list, -600.);
+    user.click("Let them go on");
+    let mail = || vec![MessageId(11)];
+    let commands: [Command; 6] = [
+        ChainCommand::Continue(id(2)).into(),
+        ChainCommand::Stop(id(2)).into(),
+        MessageCommand::SendAgain(mail()).into(),
+        MessageCommand::TakeBack(mail()).into(),
+        SessionCommand::Resume(id(13)).into(),
+        SessionCommand::Resume(id(14)).into(),
+    ];
+    assert_eq!(user.asked(), commands);
 }
 
 #[gpui_kit::test]

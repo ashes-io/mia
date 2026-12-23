@@ -3,8 +3,8 @@
 use gpui_kit::SharedString;
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, Dialog, Failure, ItemError, Obstacle, Outcome, PermissionMode, Refused, Role, Session,
-    SessionState, Workbench,
+    Bot, ChainId, Dialog, Failure, ItemError, Obstacle, Outcome, Party, PermissionMode, Refused,
+    Role, Session, SessionState, Workbench,
 };
 
 use super::desk::{Page, Panel};
@@ -31,6 +31,54 @@ impl Language {
         } else {
             bot.name.clone().into()
         }
+    }
+
+    /// Whoever sends or gets a message.
+    pub fn party(self, party: Party, workbench: &Workbench) -> SharedString {
+        let name = match party {
+            Party::Bot(bot) => workbench.bot(bot).map(|bot| self.bot(bot)),
+            Party::Worker(worker) => {
+                let worker = workbench.session(worker);
+                worker.map(|worker| self.session(worker, workbench))
+            }
+        };
+        name.unwrap_or_else(|| self.pick("Someone who is gone", "已经不在的成员").into())
+    }
+
+    /// The bots that take part in a chain.
+    pub fn bots_in(self, chain: ChainId, workbench: &Workbench) -> SharedString {
+        let bots = workbench.bots_in(chain).into_iter();
+        joined(bots.map(|bot| self.party(Party::Bot(bot), workbench)))
+    }
+
+    /// What there is to decide about a chain that has reached a limit.
+    pub fn at_limit(self) -> &'static str {
+        self.pick(
+            "This has gone on for long without you. Go on?",
+            "它们已经自己来回很久了，要继续吗？",
+        )
+    }
+
+    /// What there is to decide about messages that may or may not have reached someone.
+    pub fn unconfirmed(self, receiver: &str, count: usize) -> SharedString {
+        match (self, count) {
+            (Self::English, 1) => format!("Did {receiver} get this message?"),
+            (Self::English, _) => format!("Did {receiver} get these {count} messages?"),
+            (Self::Chinese, 1) => format!("{receiver}收到这条消息了吗？"),
+            (Self::Chinese, _) => format!("{receiver}收到这 {count} 条消息了吗？"),
+        }
+        .into()
+    }
+
+    /// What has happened to workers, the first of which has this title.
+    pub fn cut_off(self, title: &str, count: usize) -> SharedString {
+        match (self, count) {
+            (Self::English, 1) => format!("mia ended while a worker was on “{title}”"),
+            (Self::English, _) => format!("mia ended while {count} workers were at work"),
+            (Self::Chinese, 1) => format!("mia 退出时，“{title}”被打断了"),
+            (Self::Chinese, _) => format!("mia 退出时，{count} 个 worker 被打断了"),
+        }
+        .into()
     }
 
     /// What an agent is doing, as far as it has said so.
@@ -180,6 +228,10 @@ impl Language {
                 format!("Woke the bot {times} times within a day, so it takes a break"),
                 format!("一天内唤醒了 bot {times} 次，先停一停"),
             ),
+            Failure::NoTokensLeft => (
+                "The bot has used up its tokens for today".into(),
+                "bot 用完了今天的 token".into(),
+            ),
         };
         match self {
             Self::English => english,
@@ -209,6 +261,7 @@ impl Language {
                 "the folder has a name that is not valid text",
                 "文件夹的名字不是有效的文字",
             ),
+            Refused::Delivered => self.pick("the agent has already read it", "agent 已经读过了"),
             Refused::Item(ItemError::Closed) => {
                 self.pick("the item is already closed", "这个事项已经结束了")
             }

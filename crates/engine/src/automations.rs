@@ -270,7 +270,10 @@ impl Core {
             };
             automation.settled = now;
             // How often is up to the user, but not up to a bot.
-            if automation.planned_by == Planner::Bot && self.runs_too_often(run.automation) {
+            let is_free = automation.planned_by == Planner::User;
+            if self.has_no_tokens_left(run.automation)
+                || !is_free && self.runs_too_often(run.automation)
+            {
                 continue;
             }
             match run.result {
@@ -295,6 +298,27 @@ impl Core {
                 Wake::On(watch) => self.next_look(automation, watch.project),
             });
         ends.chain(runs).min()
+    }
+
+    /// Whether the bot of an automation has used up its tokens for today. If so, the automation
+    /// is left alone until tomorrow.
+    pub fn has_no_tokens_left(&mut self, id: AutomationId) -> bool {
+        let limit = self.setting::<Limits>(Limits::NAME).tokens_per_day;
+        let bot = self.automation(id).map(|automation| automation.bot);
+        let (Some(limit), Ok(bot)) = (limit, bot) else {
+            return false;
+        };
+        if self.tokens_today(bot) < limit {
+            return false;
+        }
+        let now = self.now();
+        let tomorrow = now.to_zoned(TimeZone::system()).tomorrow();
+        let tomorrow = tomorrow.and_then(|day| day.start_of_day()).ok();
+        if let Ok(automation) = self.edit(id) {
+            let retry_at = tomorrow.map(|day| day.timestamp());
+            automation.fail(Failure::NoTokensLeft, retry_at, now);
+        }
+        true
     }
 
     /// Whether an automation has begun as many runs within a day as it may without the user having

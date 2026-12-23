@@ -85,7 +85,7 @@ impl Bench {
 
     /// The automation as soon as it has this setback.
     #[track_caller]
-    fn sees_setback(&self, id: AutomationId, failure: &Failure) -> Automation {
+    pub fn sees_setback(&self, id: AutomationId, failure: &Failure) -> Automation {
         let is_there = |workbench: &Workbench| {
             let setback = workbench.automation(id).and_then(|it| it.setback.as_ref());
             setback.is_some_and(|setback| setback.failure == *failure)

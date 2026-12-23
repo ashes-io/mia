@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, Outcome};
+use crate::{ChainId, InputId, Outcome};
 
 /// What the user has said in a session and the agent has not begun with, in the order in which
 /// it will get it: one prompt for each turn.
@@ -13,6 +13,9 @@ pub struct Prompt {
     pub id: InputId,
     pub text: String,
     pub state: PromptState,
+    /// The chain into which the user has written it, if it was one.
+    #[serde(default)]
+    pub chain: Option<ChainId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,11 +41,12 @@ impl Queue {
         self.0.is_empty()
     }
 
-    pub fn add(&mut self, id: InputId, text: String) {
+    pub fn add(&mut self, id: InputId, text: String, chain: Option<ChainId>) {
         self.0.push(Prompt {
             id,
             text,
             state: PromptState::Waiting,
+            chain,
         });
     }
 
@@ -60,11 +64,11 @@ impl Queue {
         Some(prompt.text.clone())
     }
 
-    /// The agent has begun with the prompt, which leaves the queue. Returns its text.
-    pub fn take(&mut self, id: InputId) -> Option<String> {
+    /// The agent has begun with the prompt, which leaves the queue.
+    pub fn take(&mut self, id: InputId) -> Option<Prompt> {
         let sent = |prompt: &Prompt| prompt.id == id && prompt.state == PromptState::Sent;
         let place = self.0.iter().position(sent)?;
-        Some(self.0.remove(place).text)
+        Some(self.0.remove(place))
     }
 
     /// Lets the prompt go before all others. False if there is none that could.
@@ -144,6 +148,7 @@ mod tests {
             id: id(n),
             text: n.to_string(),
             state,
+            chain: None,
         });
         Queue(prompts.collect())
     }
@@ -155,13 +160,13 @@ mod tests {
     #[test]
     fn prompts_go_one_at_a_time_in_the_order_they_were_said() {
         let mut queue = Queue::default();
-        queue.add(id(1), "Test it".into());
-        queue.add(id(2), "Commit it".into());
+        queue.add(id(1), "Test it".into(), None);
+        queue.add(id(2), "Commit it".into(), None);
         assert_eq!(queue.next(), Some(id(1)));
 
         assert_eq!(queue.send(id(1)), Some("Test it".into()));
         assert_eq!(queue.next(), None);
-        assert_eq!(queue.take(id(1)), Some("Test it".into()));
+        assert_eq!(queue.take(id(1)).unwrap().text, "Test it");
         assert_eq!(queue.next(), Some(id(2)));
     }
 
@@ -177,7 +182,7 @@ mod tests {
             assert_eq!(states(&queue), [Held, Held]);
             assert_eq!(queue.next(), None);
 
-            queue.add(id(3), "Try again".into());
+            queue.add(id(3), "Try again".into(), None);
             assert_eq!(queue.next(), Some(id(3)));
             queue.send(id(3));
             queue.take(id(3));

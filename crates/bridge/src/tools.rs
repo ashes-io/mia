@@ -60,6 +60,14 @@ pub enum Call {
         text: String,
     },
 
+    /// Read what the one who sent you a message has said and done lately. Only for when the
+    /// message leaves something open that you need.
+    ReadSender {
+        /// The `id` in the tag around the message.
+        #[schemars(with = "u64")]
+        message: MessageId,
+    },
+
     /// Give one of your items to another bot. The bot is woken, and the item is its job from
     /// then on.
     HandOver {
@@ -366,6 +374,7 @@ pub fn names(role: Role) -> &'static [&'static str] {
             "overview",
             "send_message",
             "reply",
+            "read_sender",
             "hand_over",
             "start_worker",
             "read_worker",
@@ -376,7 +385,7 @@ pub fn names(role: Role) -> &'static [&'static str] {
             "set_automation",
             "delete_automation",
         ],
-        Role::Worker { .. } => &["report", "message_bot", "reply", "ask_user"],
+        Role::Worker { .. } => &["report", "message_bot", "reply", "read_sender", "ask_user"],
         Role::Direct => &[],
     }
 }

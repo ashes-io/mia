@@ -4,8 +4,9 @@
 use gpui_kit::{assets::IconName, component::Icon, prelude::*, *};
 use jiff::Timestamp;
 use mia_domain::{
-    Answer, AutomationId, Bot, BotId, Dialog, Eyes, Item, ItemId, ItemState, Mode, Outcome,
-    Session, SessionId, SessionState, Workbench,
+    Answer, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Eyes, Item, ItemId, ItemState,
+    Limit, MessageCommand, MessageId, Mode, Outcome, Party, Session, SessionCommand, SessionId,
+    SessionState, Workbench,
 };
 
 use super::{
@@ -105,12 +106,7 @@ pub fn dialog(
         ),
         _ => return None,
     };
-    let answer = Answer {
-        text: look.into(),
-        recommended: true,
-        ..Answer::default()
-    };
-    let card = DecisionCard::choice(ElementId::Uuid(id.into()), question, vec![answer], {
+    let card = DecisionCard::choice(ElementId::Uuid(id.into()), question, answers(&[look]), {
         let open = open.clone();
         move |_, _, cx| open(cx)
     })
@@ -143,6 +139,157 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
         .detail(l.failure(&setback.failure))
         .time(l.elapsed(Timestamp::now().duration_since(setback.since))),
     )
+}
+
+/// Whether a chain that has reached a limit may go on.
+pub fn chain(desk: &Entity<Desk>, chain: ChainId, cx: &App) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let chain = workbench.chains.iter().find(|it| it.id == chain)?;
+    let l = cx.language();
+    let detail = match chain.paused()? {
+        Limit::Hops => l.pick(
+            "One message has led to the next, again and again.",
+            "一条消息引出下一条，已经接连很多次。",
+        ),
+        Limit::Pair => l.pick(
+            "One of them has sent many messages to another within minutes.",
+            "短时间内，其中一个给另一个发了很多消息。",
+        ),
+        Limit::Turns => l.pick(
+            "The agents have worked many turns since you last said something.",
+            "从你上次说话到现在，agent 已经工作了很多回合。",
+        ),
+        Limit::Tokens => l.pick(
+            "A bot has used up its tokens for today.",
+            "有 bot 用完了今天的 token。",
+        ),
+    };
+    let id = chain.id;
+    let picture = workbench.bots_in(id).first().copied();
+    let picture = picture.map(|bot| owner(bot, Eyes::NeedsYou, workbench));
+    let on_answer = {
+        let desk = desk.clone();
+        move |nth, _: &mut Window, cx: &mut App| {
+            let command = match nth {
+                0 => ChainCommand::Continue(id),
+                _ => ChainCommand::Stop(id),
+            };
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        }
+    };
+    Some(
+        DecisionCard::choice(
+            ElementId::Uuid(id.into()),
+            l.at_limit(),
+            answers(&[l.pick("Continue", "继续"), l.pick("Stop", "停止")]),
+            on_answer,
+        )
+        .since(chain.since())
+        .asker(div().children(picture), l.bots_in(id, workbench))
+        .detail(detail)
+        .on_open(to_messages(desk)),
+    )
+}
+
+/// Whether to send messages again that may or may not have reached someone.
+pub fn unconfirmed(
+    desk: &Entity<Desk>,
+    to: Party,
+    messages: &[MessageId],
+    cx: &App,
+) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let first = workbench.message(messages[0])?;
+    let l = cx.language();
+    let receiver = l.party(to, workbench);
+    let detail = format!(
+        "{}{}{}\n{}",
+        l.party(first.from, workbench),
+        l.pick(": ", "："),
+        first.text.lines().next().unwrap_or_default(),
+        l.pick(
+            "The agent ended before it confirmed. If it is sent again, something may be done twice.",
+            "agent 还没确认就退出了。再发一次，同一件事可能会做两遍。",
+        ),
+    );
+    let answers = answers(&[
+        l.pick("Send again", "再发一次"),
+        l.pick("Do not send", "不发了"),
+    ]);
+    let on_answer = {
+        let (desk, messages) = (desk.clone(), messages.to_vec());
+        move |nth, _: &mut Window, cx: &mut App| {
+            let command = match nth {
+                0 => MessageCommand::SendAgain(messages.clone()),
+                _ => MessageCommand::TakeBack(messages.clone()),
+            };
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        }
+    };
+    let bot = workbench.bot_of(to)?;
+    Some(
+        DecisionCard::choice(
+            ElementId::NamedInteger("unconfirmed".into(), first.id.0),
+            l.unconfirmed(&receiver, messages.len()),
+            answers,
+            on_answer,
+        )
+        .asker(owner(bot, Eyes::NeedsYou, workbench), receiver)
+        .detail(detail)
+        .on_open(to_messages(desk)),
+    )
+}
+
+fn to_messages(desk: &Entity<Desk>) -> impl Fn(&mut Window, &mut App) + use<> {
+    let desk = desk.clone();
+    move |_, cx| desk.update(cx, |desk, cx| desk.go(Place::Page(Page::Messages), cx))
+}
+
+/// Whether workers may go on that were cut off when mia ended.
+pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let first = workbench.session(workers[0])?;
+    let l = cx.language();
+    let titles = workers
+        .iter()
+        .filter_map(|worker| workbench.session(*worker));
+    let titles = titles.map(|worker| l.session(worker, workbench));
+    let answer = match workers {
+        [_] => l.pick("Let it go on", "让它继续"),
+        _ => l.pick("Let them go on", "让它们继续"),
+    };
+    let on_answer = {
+        let (desk, workers) = (desk.clone(), workers.to_vec());
+        move |_, _: &mut Window, cx: &mut App| {
+            desk.update(cx, |desk, cx| {
+                for worker in &workers {
+                    desk.send(SessionCommand::Resume(*worker), cx);
+                }
+            });
+        }
+    };
+    let question = l.cut_off(&l.session(first, workbench), workers.len());
+    let id = first.id;
+    let picture = owner(first.bot()?, Eyes::NeedsYou, workbench);
+    let desk = desk.clone();
+    Some(
+        DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer)
+            .asker(picture, joined(titles))
+            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
+    )
+}
+
+/// Answers to choose from. mia itself would take the first.
+fn answers(texts: &[&str]) -> Vec<Answer> {
+    let answers = texts.iter().enumerate().map(|(nth, text)| Answer {
+        text: (*text).into(),
+        recommended: nth == 0,
+        ..Answer::default()
+    });
+    answers.collect()
 }
 
 /// An item that goes on without the user, together with the one worker that is on it.
