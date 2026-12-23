@@ -21,7 +21,7 @@ use gpui_kit::{
     *,
 };
 use jiff::SignedDuration;
-use mia_domain::{Answer, Decision, Face};
+use mia_domain::{Answer, Decision, Eyes, Face};
 use mia_ui::*;
 
 actions!(gallery, [Ask, AcceptEdits, FullAccess]);

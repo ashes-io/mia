@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use mia_domain::Face;
+use mia_domain::{Eyes, Face};
 
-use crate::{ActivePalette as _, BotFace, Eyes, KeyboardRing as _, TextSize as _};
+use crate::{ActivePalette as _, BotFace, KeyboardRing as _, TextSize as _};
 
 /// Two or three choices side by side, one of which is always chosen, for use on a panel.
 /// `on_choose` is told which one the user wants.

@@ -10,59 +10,12 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Face, Hue, Outcome, SessionState, Shape};
+use mia_domain::{Eyes, Face, Hue, Shape};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language,
     theme::{MOVE, hex},
 };
-
-/// The state a face shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Eyes {
-    Working,
-    Idle,
-    NeedsYou,
-    Failed,
-    /// The user has paused the bot, so nothing runs for it.
-    Paused,
-    /// The agent has not said what it is doing.
-    Unknown,
-}
-
-impl Eyes {
-    pub const ALL: [Self; 6] = [
-        Self::Working,
-        Self::Idle,
-        Self::NeedsYou,
-        Self::Failed,
-        Self::Paused,
-        Self::Unknown,
-    ];
-
-    fn art(self) -> &'static str {
-        match self {
-            Self::Working => "faces/eyes-working.svg",
-            Self::Idle => "faces/eyes-idle.svg",
-            Self::NeedsYou => "faces/eyes-needs-you.svg",
-            Self::Failed => "faces/eyes-failed.svg",
-            Self::Paused => "faces/eyes-paused.svg",
-            Self::Unknown => "faces/eyes-unknown.svg",
-        }
-    }
-}
-
-impl From<&SessionState> for Eyes {
-    fn from(state: &SessionState) -> Self {
-        match state {
-            SessionState::Unknown => Self::Unknown,
-            SessionState::Working => Self::Working,
-            SessionState::Asking(_) => Self::NeedsYou,
-            SessionState::Idle(Some(Outcome::Failed { .. })) => Self::Failed,
-            SessionState::Idle(_) | SessionState::Stopped { .. } => Self::Idle,
-        }
-    }
-}
 
 impl Language {
     /// The state in a word, for where a face alone would not be heard or understood.
@@ -86,6 +39,17 @@ fn head(shape: Shape) -> &'static str {
         Shape::Round => "faces/round.svg",
         Shape::Tall => "faces/tall.svg",
         Shape::Folded => "faces/folded.svg",
+    }
+}
+
+fn eyes(eyes: Eyes) -> &'static str {
+    match eyes {
+        Eyes::Working => "faces/eyes-working.svg",
+        Eyes::Idle => "faces/eyes-idle.svg",
+        Eyes::NeedsYou => "faces/eyes-needs-you.svg",
+        Eyes::Failed => "faces/eyes-failed.svg",
+        Eyes::Paused => "faces/eyes-paused.svg",
+        Eyes::Unknown => "faces/eyes-unknown.svg",
     }
 }
 
@@ -162,7 +126,7 @@ impl RenderOnce for BotFace {
                 self.size,
                 color(self.face.hue),
             ))
-            .child(layer(self.eyes.art(), self.size, EYE).with_transformation(
+            .child(layer(eyes(self.eyes), self.size, EYE).with_transformation(
                 Transformation::scale(size(1., openness)).with_translation(point(px(0.), shift)),
             ))
     }
@@ -257,7 +221,7 @@ pub(crate) fn sleeper(size: Pixels, cx: &App) -> Div {
         .relative()
         .size(size)
         .child(layer(head(Shape::Pointed), size, p.line))
-        .child(layer(Eyes::Idle.art(), size, p.faint))
+        .child(layer(eyes(Eyes::Idle), size, p.faint))
 }
 
 /// mia's own mark: the pointed head, carved into a seal.

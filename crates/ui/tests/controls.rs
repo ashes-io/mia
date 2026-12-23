@@ -9,7 +9,7 @@ use gpui_kit::{
     div,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
-use mia_domain::{Answer, Decision, Face};
+use mia_domain::{Answer, Decision, Eyes, Face};
 use mia_ui::*;
 
 /// What the controls reported, in order.

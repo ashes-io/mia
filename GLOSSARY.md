@@ -4,6 +4,10 @@ A desktop workbench in which lasting bots put coding agents to work and show the
 
 ## Language
 
+**Workbench**:
+Everything mia knows at one moment: **Projects**, **Bots**, **Sessions**, **Items**, **Messages** and **Automations**. The window is a view of it.
+_Avoid_: Workspace, store, model
+
 ### Who does the work
 
 **Agent**:

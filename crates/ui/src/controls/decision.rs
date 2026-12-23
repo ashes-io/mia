@@ -9,10 +9,10 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Decision, Face};
+use mia_domain::{Decision, Eyes, Face};
 
 use super::button;
-use crate::{ActivePalette as _, BotFace, Eyes, TextSize as _, theme::MOVE};
+use crate::{ActivePalette as _, BotFace, TextSize as _, theme::MOVE};
 
 type OnAnswer = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 

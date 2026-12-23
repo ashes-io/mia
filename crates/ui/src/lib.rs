@@ -11,7 +11,7 @@ mod workbench;
 
 pub use assets::{Assets, MONO, SANS};
 pub use controls::*;
-pub use face::{BotFace, Eyes, mark};
+pub use face::{BotFace, mark};
 pub use language::{ActiveLanguage, Language, choose_language};
 pub use theme::{ActivePalette, KeyboardRing, Palette, TextSize, choose_appearance};
 pub use workbench::Workbench;

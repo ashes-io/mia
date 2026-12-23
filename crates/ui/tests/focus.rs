@@ -9,7 +9,7 @@ use gpui_kit::{
     div, platform, px, size,
     test::TestWindowExt as _,
 };
-use mia_domain::{Answer, Decision, Face};
+use mia_domain::{Answer, Decision, Eyes, Face};
 use mia_ui::*;
 
 type Build = fn(&mut Window, &mut App) -> AnyElement;
