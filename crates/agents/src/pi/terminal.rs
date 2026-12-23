@@ -2,6 +2,7 @@
 //! says the rest, and does what mia wants, through hooks of mia's.
 
 use std::{
+    mem,
     path::Path,
     sync::{Arc, Mutex},
     thread,
@@ -45,6 +46,9 @@ pub struct OnTerminal {
 #[derive(Default)]
 struct Orders {
     waiting: Vec<Value>,
+    /// The turn is to end. Escape does not do that while something else takes the key, such as a
+    /// dialog.
+    interrupts: bool,
     /// Open while the extension listens. It takes one answer.
     hook: Option<Responder<HookOutput>>,
     /// New settings are among the orders that it has not carried out yet.
@@ -56,16 +60,19 @@ struct Orders {
 impl Orders {
     /// Gives the extension all that waits, if it listens.
     fn pass_on(&mut self) -> bool {
-        if self.waiting.is_empty() {
+        let interrupt = self.interrupts.then(|| json!({"type": "interrupt"}));
+        let orders: Vec<_> = interrupt.iter().chain(&self.waiting).collect();
+        if orders.is_empty() {
             return true;
         }
         let output = HookOutput {
-            stdout: json!(self.waiting).to_string(),
+            stdout: json!(orders).to_string(),
             ..HookOutput::default()
         };
         let is_given = self.hook.take().is_some_and(|it| it.send(output).is_ok());
         if is_given {
             self.waiting.clear();
+            self.interrupts = false;
         }
         is_given
     }
@@ -145,8 +152,9 @@ impl Connection for OnTerminal {
     fn interrupt(&self) {
         lock(&self.orders).held.clear();
         if self.pane.interrupt() {
-            // Escape only closes a dialog, if one is open.
-            lock(&self.orders).pass_on_now(json!({"type": "interrupt"}));
+            let mut orders = lock(&self.orders);
+            orders.interrupts = true;
+            orders.pass_on();
         }
     }
 
@@ -165,7 +173,11 @@ impl Connection for OnTerminal {
 
     fn hook(&self, input: HookInput, responder: Responder<HookOutput>) {
         if input.event == ORDERS {
+            // The turn may be over by now, and the next one is not to be stopped.
+            let interrupts = mem::take(&mut lock(&self.orders).interrupts);
+            let interrupts = interrupts && self.pane.is_stopping();
             let mut orders = lock(&self.orders);
+            orders.interrupts |= interrupts;
             orders.hook = Some(responder);
             orders.pass_on();
             let mut held = Vec::new();

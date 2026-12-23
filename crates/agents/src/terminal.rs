@@ -73,6 +73,8 @@ struct State {
     /// A dialog is in front of the box, which was empty when it came up. What the user types goes
     /// there.
     covered: bool,
+    /// mia has stopped the turn, and the agent has not come to rest yet.
+    stopping: bool,
 }
 
 /// Whether the agent has nothing to do until it is given something.
@@ -171,7 +173,13 @@ impl Pane {
         if is_busy && let Some(hold) = self.terminal.hold_input() {
             hold.press(Key::Escape);
         }
+        state.stopping = is_busy;
         is_busy
+    }
+
+    /// Whether the turn still goes on that mia has stopped.
+    pub fn is_stopping(&self) -> bool {
+        self.state().stopping
     }
 
     /// The agent has begun to work, if it was not known yet because of [`listen`](Self::listen) or
@@ -196,6 +204,7 @@ impl Pane {
     pub fn rest_silently(&self) {
         let mut state = self.state();
         state.reading.works = false;
+        state.stopping = false;
         self.tell(Update::Signal(Signal::Ended(Outcome::Completed)));
         self.begin_listening(&mut state);
     }
@@ -223,6 +232,7 @@ impl Pane {
             return;
         }
         let updates = state.reading.read(status.as_ref());
+        state.stopping &= matches!(declared, Some(Declared::Working | Declared::Blocked(_)));
         if let Some(typed) = status.as_ref().map(|status| status.typed) {
             if std::mem::take(&mut state.covered) {
                 state.empty = Some(typed);

@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use mia_agents::Author;
+use mia_agents::{Author, Setup};
 use mia_bridge::Bridge;
 use mia_domain::{
     Dialog, Entry, Inquiry, Mode, Outcome, PermissionMode, Role, Signal, Subject as About, Update,
@@ -21,7 +21,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{MESSAGES, install, question, selection, shell};
-use crate::{bench::*, on_terminal::native_id};
+use crate::{
+    bench::*,
+    on_terminal::{begin, native_id},
+};
 
 /// What the user has to decide on the terminal, as mia is told it.
 #[track_caller]
@@ -192,6 +195,33 @@ fn a_dialog_outside_of_a_turn_is_no_turn_and_holds_mail_up_only_while_it_is_open
     assert_eq!(signals(&updates), expected);
 }
 
+/// Stands between mia and its extension, which does not listen until this is opened.
+struct Gate(PathBuf);
+
+impl Gate {
+    fn new(bench: &Bench, setup: &mut Setup) -> Self {
+        let mia = setup.mia.program.display();
+        let script = format!(
+            r#"if [ "$2" = --wait ]; then
+                echo >> "$0.asked"
+                until [ -e "$0.open" ]; do sleep 0.02; done
+            fi
+            exec {mia} "$@""#
+        );
+        setup.mia.program = stand_in(bench, &script);
+        Self(setup.mia.program.clone())
+    }
+
+    /// Lets the orders through, and waits until the extension has carried them out.
+    #[track_caller]
+    fn open(&self) {
+        let asked = || fs::read_to_string(self.0.with_extension("asked")).unwrap();
+        assert_eq!(asked().lines().count(), 1);
+        fs::write(self.0.with_extension("open"), "").unwrap();
+        wait_until(|| asked().lines().count() > 1);
+    }
+}
+
 #[test]
 fn mia_can_stop_a_turn_that_waits_for_the_user() {
     let bench = Bench::new(&MESSAGES);
@@ -206,14 +236,40 @@ fn mia_can_stop_a_turn_that_waits_for_the_user() {
     bench.mock.agent.always(Answer::new().hold("never"));
     let mut setup = bench.setup();
     setup.settings.permission = PermissionMode::FullAccess;
+    let gate = Gate::new(&bench, &mut setup);
     let mut session = bench.open_in(Mode::Terminal, setup);
     session.enter("Run it");
     session.asks();
     session.agent().interrupt();
+    // The dialog is closed, and the turn goes on.
+    bench.mock.agent.wait_for(2);
+    gate.open();
     let updates = session.turn();
     let stopped = Signal::Ended(Outcome::Interrupted);
     assert_eq!(signals(&updates).last(), Some(&stopped));
     assert!(!bench.folder.join("made.txt").exists());
+}
+
+#[test]
+fn stopping_a_turn_does_not_stop_the_next_one() {
+    let bench = Bench::new(&MESSAGES);
+    let mut setup = bench.setup();
+    let gate = Gate::new(&bench, &mut setup);
+    let mut session = bench.open_in(Mode::Terminal, setup);
+    begin(&mut session, &bench, "Talk", "never");
+    session.agent().interrupt();
+    let stopped = Signal::Ended(Outcome::Interrupted);
+    assert_eq!(signals(&session.turn()).last(), Some(&stopped));
+
+    begin(&mut session, &bench, "Talk again", "go");
+    session.agent().change(mia_agents::Settings {
+        permission: PermissionMode::FullAccess,
+        ..Default::default()
+    });
+    gate.open();
+    bench.mock.release("go");
+    let done = Signal::Ended(Outcome::Completed);
+    assert_eq!(signals(&session.turn()).last(), Some(&done));
 }
 
 #[test]
