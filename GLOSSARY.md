@@ -1,0 +1,115 @@
+# mia
+
+A desktop workbench in which lasting bots put coding agents to work and show the user what needs them.
+
+## Language
+
+### Who does the work
+
+**Agent**:
+A coding CLI that mia runs, such as Claude Code, Codex, Pi or Antigravity CLI.
+_Avoid_: Harness, provider, model
+
+**Bot**:
+A lasting teammate with a name, a job, an identity, a memory and a chosen **Agent**. It belongs to no **Project**.
+_Avoid_: Assistant, persona, agent
+
+**Identity**:
+The text that says who a **Bot** is, how it works and what it must never do.
+_Avoid_: Soul, system prompt
+
+**Memory**:
+The notes a **Bot** keeps between **Sessions**. They inform it and never instruct it.
+_Avoid_: Context, history
+
+### Where it happens
+
+**Project**:
+A folder the user has added to mia and decided whether to trust.
+_Avoid_: Repo, workspace
+
+**Session**:
+One conversation with an **Agent**, which can be resumed after the program behind it has ended.
+_Avoid_: Chat, thread, tab
+
+**Home**:
+The one ongoing **Session** in which a **Bot** and the user talk.
+_Avoid_: Main chat
+
+**Worker**:
+A **Session** a **Bot** starts for one job, in a git worktree of its own.
+_Avoid_: Subagent, child
+
+**Mode**:
+How a **Session** is shown: Chat, mia's own view of the conversation, or Terminal, the **Agent**'s own interface.
+_Avoid_: Surface, view type
+
+**Turn**:
+One stretch of an **Agent**'s work, from being prompted to falling idle.
+_Avoid_: Run, response
+
+### Keeping track
+
+**Item**:
+A piece of work that is tracked until it is done or canceled.
+_Avoid_: Task, ticket, issue
+
+**Needs you**:
+The state of an **Item** or **Session** that cannot go on until the user decides something.
+_Avoid_: Blocked, pending
+
+**Waiting**:
+The state of an **Item** that depends on something outside mia, and so interrupts nobody.
+_Avoid_: Blocked, paused
+
+**Approval**:
+The user's answer to an **Agent** that asks to use a tool. Only the user can give one.
+_Avoid_: Permission, confirmation
+
+**Permission mode**:
+What an **Agent** may do in a **Session** without an **Approval**: Ask, Accept edits or Full access.
+_Avoid_: Sandbox, trust level
+
+**Automation**:
+A rule that wakes a **Bot** at a time or on an event.
+_Avoid_: Schedule, trigger, cron job
+
+### Talking to each other
+
+**Message**:
+Something one **Bot** or **Worker** sends to another through mia. It never counts as the user's word.
+_Avoid_: Mail, notification
+
+**Question**:
+A **Message** that expects a reply, while the job stays with the sender.
+_Avoid_: Request, ask
+
+**Handoff**:
+A **Message** that moves an **Item** to another **Bot**.
+_Avoid_: Delegation, transfer
+
+**Note**:
+A **Message** that informs its receiver and never wakes it.
+_Avoid_: Status, FYI
+
+**Report**:
+The **Message** with which a **Worker** ends its job, saying whether it succeeded.
+_Avoid_: Result, summary
+
+### Models
+
+**Provider**:
+An AI API that mia itself can call: its protocol, address and key source.
+_Avoid_: Vendor, account
+
+**Model**:
+One model offered by a **Provider** or an **Agent**, with the **Options** it accepts.
+_Avoid_: Engine
+
+**Option**:
+A setting that a **Model** accepts, such as reasoning effort, with its own kind and allowed values.
+_Avoid_: Parameter, knob
+
+**Helper**:
+A small text job mia does for the user, such as drafting a commit message.
+_Avoid_: AI feature, assistant
