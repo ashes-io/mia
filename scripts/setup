@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-docker build --tag mia-dev docker
+docker build --tag "$(scripts/image)" docker
 scripts/box --online bash -euo pipefail -c '
     crate=gpui-fast-linux-0.1.24
     rm -rf vendor && mkdir vendor

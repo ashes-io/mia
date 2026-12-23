@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Prints the name of the test image that docker/ describes. The name follows the content, so
+# checkouts with different images can work side by side.
+set -euo pipefail
+cd "$(dirname "$0")/../docker"
+
+echo "mia-dev:$(sha256sum -- * | sha256sum | cut -c1-12)"

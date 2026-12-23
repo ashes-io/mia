@@ -56,6 +56,18 @@ _Avoid_: Surface, view type
 One stretch of an **Agent**'s work, from being prompted to falling idle.
 _Avoid_: Run, response
 
+**Browser**:
+The Chrome or Chromium that mia shows in its window and that the **Agents** use through tools.
+_Avoid_: Webview, preview
+
+**Page**:
+One web page open in the **Browser**. It belongs to a **Session**, and only that session's **Agent** can see it.
+_Avoid_: Tab, target
+
+**Control**:
+Who may act on a **Page** right now: the **Agent** or the user. The other one can only look.
+_Avoid_: Lock, focus
+
 ### Keeping track
 
 **Item**:
