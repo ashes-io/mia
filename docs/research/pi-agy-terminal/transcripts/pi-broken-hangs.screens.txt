@@ -1,0 +1,99 @@
+===== 1214 ms: start
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  hangs.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+0.0%/128k (auto)                                                                 mock-model • medium
+
+===== 9366 ms: after a prompt
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  hangs.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+0.0%/128k (auto)                                                                 mock-model • medium
+
+===== 10367 ms: after Esc
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  hangs.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+0.0%/128k (auto)                                                                 mock-model • medium
+

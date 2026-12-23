@@ -1,0 +1,33 @@
+===== 2112 ms: resumed
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [pi-stop-busy-sigint] The secret word is sigintbusy. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-stop-busy-sigint] mock:slow
+
+
+
+ [pi-stop-busy-sigint-resumed] What was it? mock:recall
+
+
+ Earlier you said: ['secret word is sigintbusy']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑200 ↓50 0.1%/128k (auto)                                                        mock-model • medium
+

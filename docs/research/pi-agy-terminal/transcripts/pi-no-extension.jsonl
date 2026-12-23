@@ -1,0 +1,33 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 265, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 265, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 265, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 265, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 268, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 281, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1121, "dir": ">", "msg": "<paste>[pi-no-extension] mock:plain</paste>"}
+{"ms": 1271, "dir": ">", "msg": "<enter>"}
+{"ms": 1276, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1326, "dir": "<", "msg": "OSC 7577;pid=9:time=1798041070:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-6759-74e8-8199-353730070201:cwd=/workspace:mac=…"}
+{"ms": 1627, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 2130, "dir": ">", "msg": "<paste>[pi-no-extension] mock:500</paste>"}
+{"ms": 2280, "dir": ">", "msg": "<enter>"}
+{"ms": 2282, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 16315, "dir": "<", "msg": "OSC 7501;state=error:app=pi:msg=500: {\"message\":\"Internal error (mock).\",\"type\":\"server_error\",\"code\":null}"}
+{"ms": 16866, "dir": ">", "msg": "<paste>[pi-no-extension] mock:command</paste>"}
+{"ms": 17016, "dir": ">", "msg": "<enter>"}
+{"ms": 17019, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 17088, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 17639, "dir": ">", "msg": "<paste>[pi-no-extension] mock:slow</paste>"}
+{"ms": 17790, "dir": ">", "msg": "<enter>"}
+{"ms": 17791, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 18792, "dir": ">", "msg": "<esc>"}
+{"ms": 18796, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 18796, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 18847, "dir": "<", "msg": "OSC 7577;pid=9:time=1798041088:clear=1:mac=…"}
+{"ms": 18847, "dir": "<", "msg": "OSC 7501;state=clear"}
+{"ms": 18847, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 18847, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 18857, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 18857, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 18870, "dir": "#", "msg": {"exit": 0}}

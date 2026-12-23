@@ -1,0 +1,24 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1", "--dangerously-skip-permissions"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 170, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 170, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 170, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 170, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 170, "dir": "<", "msg": "OSC 9;4;4;100"}
+{"ms": 188, "dir": "<", "msg": "OSC 7501;state=blocked:kind=auth:app=antigravity:msg=Sign in required"}
+{"ms": 204, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 204, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 204, "dir": "<", "msg": "OSC 9;4;0"}
+{"ms": 204, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 1005, "dir": ">", "msg": "<paste>[agy-hooks-missing] mock:command</paste>"}
+{"ms": 1155, "dir": ">", "msg": "<enter>"}
+{"ms": 1657, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 1791, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 2140, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 2543, "dir": ">", "msg": "<paste>[agy-hooks-missing] mock:command</paste>"}
+{"ms": 2694, "dir": ">", "msg": "<enter>"}
+{"ms": 2707, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 2808, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 3211, "dir": "#", "msg": "screen: last"}
+{"ms": 3211, "dir": "#", "msg": {"working to done, ms, one tool call per turn": [134, 101]}}
+{"ms": 3211, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 3225, "dir": "#", "msg": {"exit": -9}}

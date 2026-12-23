@@ -1,0 +1,19 @@
+===== 7077 ms: failed
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-error-429] Fail. mock:429
+
+⚠ agent executor error: generating and executing: Error 429, Message: Resource has been exhausted
+(mock)., Status: RESOURCE_EXHAUSTED, Details: []
+Error ID: be5b0d9d-40c2-4e17-ad79-eea8bdbd7322-2
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+

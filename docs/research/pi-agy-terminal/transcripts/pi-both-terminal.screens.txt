@@ -1,0 +1,66 @@
+===== 2813 ms: after a prompt in the chat view
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [pi-both-terminal] [pi-both] The secret word is mango. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑100 ↓25 0.1%/128k (auto)                                                        mock-model • medium
+
+===== 3525 ms: after a prompt in the terminal
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [pi-both-terminal] [pi-both] The secret word is mango. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-both] From the terminal: The secret word is lemon. mock:recall
+
+
+ Earlier you said: ['secret word is mango', 'secret word is lemon']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑200 ↓50 0.1%/128k (auto)                                                        mock-model • medium
+

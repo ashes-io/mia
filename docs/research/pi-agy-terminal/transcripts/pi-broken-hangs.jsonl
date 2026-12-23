@@ -1,0 +1,17 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/tmp/x/hangs.ts"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/nobody.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 345, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 346, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 346, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 346, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 362, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 378, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1215, "dir": "#", "msg": "screen: start"}
+{"ms": 1216, "dir": ">", "msg": "<paste>[pi-broken-hangs] mock:plain</paste>"}
+{"ms": 1366, "dir": ">", "msg": "<enter>"}
+{"ms": 1372, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 9366, "dir": "#", "msg": "TIMEOUT after 8s waiting for event /state=(done|error)/"}
+{"ms": 9367, "dir": "#", "msg": "screen: after a prompt"}
+{"ms": 9367, "dir": ">", "msg": "<esc>"}
+{"ms": 10368, "dir": "#", "msg": "screen: after Esc"}
+{"ms": 10368, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 10375, "dir": "#", "msg": {"exit": -9}}

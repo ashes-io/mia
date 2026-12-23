@@ -1,0 +1,166 @@
+===== 2459 ms: woken while a draft is in the box
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [mia-bot]
+
+ <bot_message from="reviewer">
+ [pi-mail] BOT-IDLE mock:plain
+ </bot_message>
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+half typed draft
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑100 ↓25 0.1%/128k (auto)                                                        mock-model • medium
+
+===== 4124 ms: steered while a tool runs
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [mia-bot]
+
+ <bot_message from="reviewer">
+ [pi-mail] BOT-IDLE mock:plain
+ </bot_message>
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-mail] mock:sleep4
+
+
+ I should use a tool.
+
+
+ $ sleep 4; echo slept
+
+ Elapsed 1.0s
+
+
+── ⠇ Working ───────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑200 ↓50 0.1%/128k (auto)                                                        mock-model • medium
+
+===== 11207 ms: heard at the next model call
+ slept
+
+ Took 4.0s
+
+
+
+ [mia-bot]
+
+ <bot_message from="reviewer">
+ [pi-mail] BOT-STEER
+ </bot_message>
+
+
+ I should use a tool.
+
+
+ $ sleep 4; echo slept
+
+ slept
+
+ Took 4.0s
+
+
+ Tool result was: slept
+  Heard: BOT-IDLE, BOT-STEER
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑400 ↓100 0.1%/128k (auto)                                                       mock-model • medium
+
+===== 16231 ms: sent while text streams
+ slept
+
+ Took 4.0s
+
+
+ Tool result was: slept
+  Heard: BOT-IDLE, BOT-STEER
+
+
+ [pi-mail] mock:medium
+
+
+ chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 chunk 6 chunk 7 chunk 8 chunk 9 chunk 10 chunk 11
+ chunk 12 chunk 13 chunk 14 chunk 15
+
+
+ [mia-bot]
+
+ <bot_message from="reviewer">
+ [pi-mail] BOT-STREAM mock:plain
+ </bot_message>
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑600 ↓150 0.1%/128k (auto)                                                       mock-model • medium
+
+===== 19571 ms: as a user message
+ Took 2.0s
+
+
+ Tool result was: slept
+  Heard: BOT-IDLE, BOT-STEER, BOT-STREAM
+
+
+ [mia-bot]
+
+ <bot_message from="reviewer">
+ [pi-mail] BOT-FOLLOW mock:plain
+ </bot_message>
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-mail] BOT-USER mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑1.0k ↓250 0.1%/128k (auto)                                                      mock-model • medium
+

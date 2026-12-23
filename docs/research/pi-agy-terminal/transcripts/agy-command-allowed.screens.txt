@@ -1,0 +1,89 @@
+===== 3157 ms: mia's command
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed] mock:run [[mia send reviewer hello]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nmia got: send
+  reviewer hello\r\n"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+
+===== 5192 ms: a compound command
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed] mock:run [[mia send reviewer hello]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nmia got: send
+  reviewer hello\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed] mock:run [[mia send x; touch /tmp/y]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send x; touch /tmp/y) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   mia send x; touch /tmp/y
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'touch'
+  3. Yes, and always allow for commands that start with 'touch' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                    Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents
+
+===== 8165 ms: a command the user allowed in settings.json
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nmia got: send
+  reviewer hello\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed] mock:run [[mia send x; touch /tmp/y]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send x; touch /tmp/y) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed] mock:run [[printf hi]]
+
+○ Thought (I should use a tool.)
+● Ran (printf hi) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   printf hi
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'printf'
+  3. Yes, and always allow for commands that start with 'printf' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                    Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents
+

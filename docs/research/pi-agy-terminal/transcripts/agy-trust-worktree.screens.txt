@@ -1,0 +1,15 @@
+===== 1768 ms: worktree
+Accessing workspace:
+
+/tmp/wt
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+                                                                                Gemini 4 Neon · high
+

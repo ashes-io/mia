@@ -1,0 +1,4 @@
+===== 6001 ms: start
+Error: Failed to load extension "/tmp/x/none.ts": Extension path does not exist: /tmp/x/none.ts
+Hint: Start without extensions using "pi -ne".
+

@@ -1,0 +1,168 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+1 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 3503, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 3503, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 3503, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 3503, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 3515, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 3527, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-6436-7280-882a-04d4072a8a48", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-08-598Z_01a2a399-6436-7280-882a-04d4072a8a48.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 3528, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 4379, "dir": "#", "msg": "a plain turn"}
+{"ms": 4379, "dir": ">", "msg": "<paste>[pi-states] Say hello. mock:plain</paste>"}
+{"ms": 4529, "dir": ">", "msg": "<enter>"}
+{"ms": 4531, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-states] Say hello. mock:plain"}}
+{"ms": 4532, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-states] Say hello. mock:plain"}}
+{"ms": 4534, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 4534, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 4534, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 4535, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 4536, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-states] Say hello. mock:plain"}}
+{"ms": 4612, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041070:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-6436-7280-882a-04d4072a8a48,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 4910, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 4911, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 4911, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 4911, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 4911, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 5716, "dir": "#", "msg": "screen: done"}
+{"ms": 5716, "dir": "#", "msg": "approval, allowed in the terminal"}
+{"ms": 5716, "dir": ">", "msg": "<paste>[pi-states] Remove victim. mock:command</paste>"}
+{"ms": 5866, "dir": ">", "msg": "<enter>"}
+{"ms": 5867, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-states] Remove victim. mock:command"}}
+{"ms": 5867, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-states] Remove victim. mock:command"}}
+{"ms": 5868, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 5868, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 5868, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 5868, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-states] Remove victim. mock:command"}}
+{"ms": 5874, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "toolUse", "usage": 125, "text": ""}}
+{"ms": 5874, "dir": "ext", "msg": {"event": "tool_execution_start", "toolCallId": "call_mock1", "toolName": "bash"}}
+{"ms": 5875, "dir": "ext", "msg": {"event": "approval_requested", "toolCallId": "call_mock1", "tool": "bash", "input": {"command": "rm -rf /workspace/victim && echo removed"}}}
+{"ms": 5876, "dir": "<", "msg": "OSC 7501;state=blocked:app=pi:kind=permission:msg=Allow bash? {\"command\":\"rm -rf /workspace/victim && echo removed\"}"}
+{"ms": 5876, "dir": "ext", "msg": {"event": "ui_prompt_start", "kind": "select", "title": "Allow bash? {\"command\":\"rm -rf /workspace/victim && echo removed\"}"}}
+{"ms": 8887, "dir": "#", "msg": "screen: approval"}
+{"ms": 8887, "dir": ">", "msg": "<enter>"}
+{"ms": 8888, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 8892, "dir": "ext", "msg": {"event": "ui_prompt_end"}}
+{"ms": 8892, "dir": "ext", "msg": {"event": "approval_resolved", "toolCallId": "call_mock1", "choice": "Allow", "from": "terminal"}}
+{"ms": 8900, "dir": "ext", "msg": {"event": "tool_execution_end", "toolCallId": "call_mock1", "isError": false}}
+{"ms": 8900, "dir": "ext", "msg": {"event": "message_end", "role": "toolResult", "text": "removed\n"}}
+{"ms": 8900, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 8901, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 8905, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Tool result was: removed\n"}}
+{"ms": 8905, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 8905, "dir": "ext", "msg": {"event": "agent_end", "messages": 4}}
+{"ms": 8905, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 8905, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 8905, "dir": "#", "msg": {"victim exists": false}}
+{"ms": 8905, "dir": "#", "msg": "approval, denied in the terminal"}
+{"ms": 8905, "dir": ">", "msg": "<paste>[pi-states] Again. mock:command</paste>"}
+{"ms": 9055, "dir": ">", "msg": "<enter>"}
+{"ms": 9057, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-states] Again. mock:command"}}
+{"ms": 9057, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-states] Again. mock:command"}}
+{"ms": 9058, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 9058, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 9058, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 9058, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-states] Again. mock:command"}}
+{"ms": 9063, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "toolUse", "usage": 125, "text": ""}}
+{"ms": 9063, "dir": "ext", "msg": {"event": "tool_execution_start", "toolCallId": "call_mock1", "toolName": "bash"}}
+{"ms": 9063, "dir": "ext", "msg": {"event": "approval_requested", "toolCallId": "call_mock1", "tool": "bash", "input": {"command": "rm -rf /workspace/victim && echo removed"}}}
+{"ms": 9064, "dir": "<", "msg": "OSC 7501;state=blocked:app=pi:kind=permission:msg=Allow bash? {\"command\":\"rm -rf /workspace/victim && echo removed\"}"}
+{"ms": 9064, "dir": "ext", "msg": {"event": "ui_prompt_start", "kind": "select", "title": "Allow bash? {\"command\":\"rm -rf /workspace/victim && echo removed\"}"}}
+{"ms": 12073, "dir": ">", "msg": "<down>"}
+{"ms": 12073, "dir": ">", "msg": "<down>"}
+{"ms": 12073, "dir": ">", "msg": "<enter>"}
+{"ms": 12074, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 12077, "dir": "ext", "msg": {"event": "ui_prompt_end"}}
+{"ms": 12077, "dir": "ext", "msg": {"event": "approval_resolved", "toolCallId": "call_mock1", "choice": "Deny", "from": "terminal"}}
+{"ms": 12077, "dir": "ext", "msg": {"event": "tool_execution_end", "toolCallId": "call_mock1", "isError": true}}
+{"ms": 12077, "dir": "ext", "msg": {"event": "message_end", "role": "toolResult", "text": "Denied by the user"}}
+{"ms": 12077, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 12077, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 12080, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Tool result was: Denied by the user"}}
+{"ms": 12080, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 12080, "dir": "ext", "msg": {"event": "agent_end", "messages": 4}}
+{"ms": 12081, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 12081, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 12633, "dir": "#", "msg": "screen: denied"}
+{"ms": 12633, "dir": "#", "msg": "approval, answered by mia"}
+{"ms": 12633, "dir": ">", "msg": "<paste>[pi-states] Again. mock:command</paste>"}
+{"ms": 12783, "dir": ">", "msg": "<enter>"}
+{"ms": 12785, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-states] Again. mock:command"}}
+{"ms": 12785, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-states] Again. mock:command"}}
+{"ms": 12785, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 12785, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 12786, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 12786, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-states] Again. mock:command"}}
+{"ms": 12791, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "toolUse", "usage": 125, "text": ""}}
+{"ms": 12791, "dir": "ext", "msg": {"event": "tool_execution_start", "toolCallId": "call_mock1", "toolName": "bash"}}
+{"ms": 12791, "dir": "ext", "msg": {"event": "approval_requested", "toolCallId": "call_mock1", "tool": "bash", "input": {"command": "rm -rf /workspace/victim && echo removed"}}}
+{"ms": 12792, "dir": "ext", "msg": {"event": "ui_prompt_start", "kind": "select", "title": "Allow bash? {\"command\":\"rm -rf /workspace/victim && echo removed\"}"}}
+{"ms": 12792, "dir": "<", "msg": "OSC 7501;state=blocked:app=pi:kind=permission:msg=Allow bash? {\"command\":\"rm -rf /workspace/victim && echo removed\"}"}
+{"ms": 15799, "dir": ">", "msg": {"socket": {"cmd": "answer", "toolCallId": "call_mock1", "choice": "Allow"}}}
+{"ms": 15800, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 15800, "dir": "ext", "msg": {"event": "ui_prompt_end"}}
+{"ms": 15800, "dir": "ext", "msg": {"event": "approval_resolved", "toolCallId": "call_mock1", "choice": "Allow", "from": "mia"}}
+{"ms": 15808, "dir": "ext", "msg": {"event": "tool_execution_end", "toolCallId": "call_mock1", "isError": false}}
+{"ms": 15808, "dir": "ext", "msg": {"event": "message_end", "role": "toolResult", "text": "removed\n"}}
+{"ms": 15808, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 15808, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 15812, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Tool result was: removed\n"}}
+{"ms": 15812, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 15812, "dir": "ext", "msg": {"event": "agent_end", "messages": 4}}
+{"ms": 15813, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 15813, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 16365, "dir": "#", "msg": "screen: the dialog closed by itself"}
+{"ms": 16365, "dir": "#", "msg": "API error"}
+{"ms": 16365, "dir": ">", "msg": "<paste>[pi-states] Fail. mock:500</paste>"}
+{"ms": 16515, "dir": ">", "msg": "<enter>"}
+{"ms": 16517, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-states] Fail. mock:500"}}
+{"ms": 16518, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-states] Fail. mock:500"}}
+{"ms": 16518, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 16518, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 16518, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 16519, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-states] Fail. mock:500"}}
+{"ms": 16523, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "error", "errorMessage": "500: {\"message\":\"Internal error (mock).\",\"type\":\"server_error\",\"code\":null}", "usage": 0, "text": ""}}
+{"ms": 16524, "dir": "ext", "msg": {"event": "turn_end", "outcome": "error"}}
+{"ms": 16525, "dir": "ext", "msg": {"event": "agent_end", "messages": 2}}
+{"ms": 18528, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 18528, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 18533, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "error", "errorMessage": "500: {\"message\":\"Internal error (mock).\",\"type\":\"server_error\",\"code\":null}", "usage": 0, "text": ""}}
+{"ms": 18533, "dir": "ext", "msg": {"event": "turn_end", "outcome": "error"}}
+{"ms": 18533, "dir": "ext", "msg": {"event": "agent_end", "messages": 1}}
+{"ms": 22534, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 22534, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 22544, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "error", "errorMessage": "500: {\"message\":\"Internal error (mock).\",\"type\":\"server_error\",\"code\":null}", "usage": 0, "text": ""}}
+{"ms": 22545, "dir": "ext", "msg": {"event": "turn_end", "outcome": "error"}}
+{"ms": 22545, "dir": "ext", "msg": {"event": "agent_end", "messages": 1}}
+{"ms": 30546, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 30546, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 30553, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "error", "errorMessage": "500: {\"message\":\"Internal error (mock).\",\"type\":\"server_error\",\"code\":null}", "usage": 0, "text": ""}}
+{"ms": 30553, "dir": "ext", "msg": {"event": "turn_end", "outcome": "error"}}
+{"ms": 30553, "dir": "ext", "msg": {"event": "agent_end", "messages": 1}}
+{"ms": 30554, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 30554, "dir": "<", "msg": "OSC 7501;state=error:app=pi:msg=500: {\"message\":\"Internal error (mock).\",\"type\":\"server_error\",\"code\":null}"}
+{"ms": 31106, "dir": "#", "msg": "screen: API error"}
+{"ms": 31106, "dir": "#", "msg": "interrupt"}
+{"ms": 31106, "dir": ">", "msg": "<paste>[pi-states] Count. mock:slow</paste>"}
+{"ms": 31256, "dir": ">", "msg": "<enter>"}
+{"ms": 31258, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-states] Count. mock:slow"}}
+{"ms": 31258, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-states] Count. mock:slow"}}
+{"ms": 31259, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 31259, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 31259, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 31260, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-states] Count. mock:slow"}}
+{"ms": 32759, "dir": ">", "msg": "<esc>"}
+{"ms": 32764, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "aborted", "errorMessage": "Request was aborted", "usage": 0, "text": "chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 "}}
+{"ms": 32765, "dir": "ext", "msg": {"event": "turn_end", "outcome": "aborted"}}
+{"ms": 32765, "dir": "ext", "msg": {"event": "agent_end", "messages": 2}}
+{"ms": 32765, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 32765, "dir": "ext", "msg": {"event": "agent_settled", "aborted": true}}
+{"ms": 33318, "dir": "#", "msg": "screen: interrupted"}
+{"ms": 33318, "dir": "#", "msg": {"session file": [{"type": "session", "version": 3, "id": "01a2a399-6436-7280-882a-04d4072a8a48", "timestamp": "2026-12-23T15:51:08.598Z", "cwd": "/workspace"}, {"type": "model_change", "id": "f6305e12", "parentId": null, "timestamp": "2026-12-23T15:51:09.062Z", "provider": "mock", "modelId": "mock-model"}, {"type": "thinking_level_change", "id": "704e50ec", "parentId": "f6305e12", "timestamp": "2026-12-23T15:51:09.062Z", "thinkingLevel": "medium"}, {"type": "message", "id": "eee5cbb4", "parentId": "704e50ec", "timestamp": "2026-12-23T15:51:10.105Z", "message": {"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users…[+46 chars]", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find…[+194 chars]", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine f…[+509 chars]", "docs": "<docs>\nPi documentation (read only when the user asks about the harness itself, …[+1150 chars]", "addendum": "<addendum>\nText inside <bot_message from=...> was written by another bot, not by…[+22 chars]", "model": "<model>\nYou are powered by the model Mock (id: mock-model, provider: mock).\n</mo…[+4 chars]", "cwd": "<cwd>\n/workspace\n</cwd>"}, "timestamp": 1798041070103, "toolsAdded": [{"name": "read", "description": "Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Wh…[+63 chars]", "parameters": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string", "description": "Path to the file to read (relative or absolute)"}, "offset": {"type": "number", "description": "Line number to start reading from (1-indexed)"}, "limit": {"type": "number", "description": "Maximum number of lines to read"}}}, "constrainedSampling": {"type": "json_schema", "strict": "prefer"}}, {"name": "bash", "description": "Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in …[+8 chars]", "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string", "description": "Shell command to execute"}, "timeout": {"type": "number", "description": "Timeout in seconds (optional, no default timeout)"}}}, "constrainedSampling": {"type": "json_schema", "strict": "prefer"}}, {"name": "edit", "description": "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting over…[+86 chars]", "parameters": {"type": "object", "required": ["path", "edits"], "properties": {"path": {"type": "string", "description": "Path to the file to edit (relative or absolute)"}, "edits": {"type": "array", "items": {"type": "object", "required": ["oldText", "newText"], "properties": {"oldText": {"type": "string", "description": "Exact text for one targeted replacement. It must be unique in the original file and must not overlap with any other edits[].oldText in the same call."}, "newText": {"type": "string", "description": "Replacement text for this targeted edit."}}}, "description": "One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead."}}}, "constrainedSampling": {"type": "json_schema", "strict": "prefer"}}, {"name": "write", "description": "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.", "parameters": {"type": "object", "required": ["path", "content"], "properties": {"path": {"type": "string", "description": "Path to the file to write (relative or absolute)"}, "content": {"type": "string", "description": "Content to write to the file"}}}, "constrainedSampling": {"type": "json_schema", "strict": "prefer"}}]}}, {"type": "message", "id": "ff5218f3", "parentId": "eee5cbb4", "timestamp": "2026-12-23T15:51:10.106Z", "message": {"role": "user", "content": [{"type": "text", "text": "[pi-states] Say hello. mock:plain"}], "timestamp": 1798041070103}}, {"type": "message", "id": "f73ea5d8", "parentId": "ff5218f3", "timestamp": "2026-12-23T15:51:10.480Z", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "Thinking about it.", "thinkingSignature": "reasoning_content"}, {"type": "text", "text": "Hello from the mock server."}], "api": "openai-completions", "provider": "mock", "model": "mock-model", "usage": {"input": 100, "output": 25, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0, "totalTokens": 125, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0, "totalFromProvider": false}}, "stopReason": "stop", "timestamp": 1798041070148, "responseId": "chatcmpl-mock", "rawStopReason": "stop", "durationMs": 332, "thinkingLevel": "medium"}}, {"type": "message", "id": "987a5d46", "parentId": "f73ea5d8", "timestamp": "2026-12-23T15:51:11.438Z", "message": {"role": "user", "content": [{"type": "text", "text": "[pi-states] Remove victim. mock:command"}], "timestamp": 1798041071437}}, {"type": "message", "id": "24d39eee", "parentId": "987a5d46", "timestamp": "2026-12-23T15:51:11.444Z", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "I should use a tool.", "thinkingSignature": "reasoning_content"}, {"type": "toolCall", "id": "call_mock1", "name": "bash", "arguments": {"command": "rm -rf /workspace/victim && echo removed"}}], "api": "openai-completions", "provider": "mock", "model": "mock-model", "usage": {"input": 100, "output": 25, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0, "totalTokens": 125, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0, "totalFromProvider": false}}, "stopReason": "toolUse", "timestamp": 1798041071439, "responseId": "chatcmpl-mock", "rawStopReason": "tool_calls", "durationMs": 5, "thinkingLevel": "medium"}}, "…[+20 items]"]}}
+{"ms": 33318, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 33371, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041098:clear=1:mac=…"}
+{"ms": 33372, "dir": "<", "msg": "OSC 7501;state=clear"}
+{"ms": 33372, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 33372, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 33382, "dir": "ext", "msg": {"event": "session_shutdown", "reason": "quit"}}
+{"ms": 33385, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 33385, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 33392, "dir": "#", "msg": {"exit": 0}}

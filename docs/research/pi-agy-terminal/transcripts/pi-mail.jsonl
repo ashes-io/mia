@@ -1,0 +1,144 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+1 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token", "MIA_GATE": "off"}}}
+{"ms": 391, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 392, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 392, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 392, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 394, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 404, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-68e4-76f5-8fe0-614fb4ca7c4c", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-09-797Z_01a2a399-68e4-76f5-8fe0-614fb4ca7c4c.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 406, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1257, "dir": "#", "msg": "idle, with a half-typed draft in the box"}
+{"ms": 1257, "dir": ">", "msg": "half typed draft"}
+{"ms": 1558, "dir": ">", "msg": {"socket": {"cmd": "message", "from": "reviewer", "text": "[pi-mail] BOT-IDLE mock:plain"}}}
+{"ms": 1560, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "custom"}}
+{"ms": 1562, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1562, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1562, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1563, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1563, "dir": "ext", "msg": {"event": "message_end", "role": "custom", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-IDLE mock:plain\n</bot_message>"}}
+{"ms": 1905, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 1906, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1906, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1907, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1907, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 1908, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041071:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-68e4-76f5-8fe0-614fb4ca7c4c,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 2460, "dir": "#", "msg": "screen: woken while a draft is in the box"}
+{"ms": 2460, "dir": ">", "msg": {"socket": {"cmd": "state"}}}
+{"ms": 2461, "dir": "ext", "msg": {"event": "state", "idle": true, "pending": false, "editor": "half typed draft"}}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": ">", "msg": "<backspace>"}
+{"ms": 2461, "dir": "#", "msg": "while a tool runs"}
+{"ms": 2461, "dir": ">", "msg": "<paste>[pi-mail] mock:sleep4</paste>"}
+{"ms": 2612, "dir": ">", "msg": "<enter>"}
+{"ms": 2613, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-mail] mock:sleep4"}}
+{"ms": 2614, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-mail] mock:sleep4"}}
+{"ms": 2615, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 2615, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 2615, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 2616, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-mail] mock:sleep4"}}
+{"ms": 2623, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "toolUse", "usage": 125, "text": ""}}
+{"ms": 2624, "dir": "ext", "msg": {"event": "tool_execution_start", "toolCallId": "call_mock1", "toolName": "bash"}}
+{"ms": 3124, "dir": ">", "msg": {"socket": {"cmd": "message", "from": "reviewer", "text": "[pi-mail] BOT-STEER"}}}
+{"ms": 4125, "dir": "#", "msg": "screen: steered while a tool runs"}
+{"ms": 6635, "dir": "ext", "msg": {"event": "tool_execution_end", "toolCallId": "call_mock1", "isError": false}}
+{"ms": 6636, "dir": "ext", "msg": {"event": "message_end", "role": "toolResult", "text": "slept\n"}}
+{"ms": 6636, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 6636, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 6637, "dir": "ext", "msg": {"event": "message_end", "role": "custom", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-STEER\n</bot_message>"}}
+{"ms": 6642, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "toolUse", "usage": 125, "text": ""}}
+{"ms": 6642, "dir": "ext", "msg": {"event": "tool_execution_start", "toolCallId": "call_mock1", "toolName": "bash"}}
+{"ms": 10648, "dir": "ext", "msg": {"event": "tool_execution_end", "toolCallId": "call_mock1", "isError": false}}
+{"ms": 10648, "dir": "ext", "msg": {"event": "message_end", "role": "toolResult", "text": "slept\n"}}
+{"ms": 10649, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 10649, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 10655, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Tool result was: slept\n Heard: BOT-IDLE, BOT-STEER"}}
+{"ms": 10655, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 10655, "dir": "ext", "msg": {"event": "agent_end", "messages": 7}}
+{"ms": 10655, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 10655, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 11208, "dir": "#", "msg": "screen: heard at the next model call"}
+{"ms": 11208, "dir": "#", "msg": "while text streams"}
+{"ms": 11208, "dir": ">", "msg": "<paste>[pi-mail] mock:medium</paste>"}
+{"ms": 11358, "dir": ">", "msg": "<enter>"}
+{"ms": 11360, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-mail] mock:medium"}}
+{"ms": 11360, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-mail] mock:medium"}}
+{"ms": 11361, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 11361, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 11361, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 11361, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-mail] mock:medium"}}
+{"ms": 12361, "dir": ">", "msg": {"socket": {"cmd": "message", "from": "reviewer", "text": "[pi-mail] BOT-STREAM mock:plain"}}}
+{"ms": 15370, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 chunk 6 chunk 7 chunk 8 chunk 9 chunk 10 chunk 11 chunk 12 chunk 13 chunk 14 chunk 15 "}}
+{"ms": 15370, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 15370, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 15371, "dir": "ext", "msg": {"event": "message_end", "role": "custom", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-STREAM mock:plain\n</bot_message>"}}
+{"ms": 15678, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 15679, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 15679, "dir": "ext", "msg": {"event": "agent_end", "messages": 4}}
+{"ms": 15679, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 15680, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 16232, "dir": "#", "msg": "screen: sent while text streams"}
+{"ms": 16232, "dir": "#", "msg": "follow-up"}
+{"ms": 16232, "dir": ">", "msg": "<paste>[pi-mail] mock:sleep2</paste>"}
+{"ms": 16382, "dir": ">", "msg": "<enter>"}
+{"ms": 16383, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-mail] mock:sleep2"}}
+{"ms": 16383, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-mail] mock:sleep2"}}
+{"ms": 16384, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 16384, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 16384, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 16385, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-mail] mock:sleep2"}}
+{"ms": 16389, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "toolUse", "usage": 125, "text": ""}}
+{"ms": 16389, "dir": "ext", "msg": {"event": "tool_execution_start", "toolCallId": "call_mock1", "toolName": "bash"}}
+{"ms": 16389, "dir": ">", "msg": {"socket": {"cmd": "message", "from": "reviewer", "text": "[pi-mail] BOT-FOLLOW mock:plain", "deliverAs": "followUp"}}}
+{"ms": 18396, "dir": "ext", "msg": {"event": "tool_execution_end", "toolCallId": "call_mock1", "isError": false}}
+{"ms": 18396, "dir": "ext", "msg": {"event": "message_end", "role": "toolResult", "text": "slept\n"}}
+{"ms": 18396, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 18397, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 18402, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Tool result was: slept\n Heard: BOT-IDLE, BOT-STEER, BOT-STREAM"}}
+{"ms": 18402, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 18403, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 18403, "dir": "ext", "msg": {"event": "message_end", "role": "custom", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-FOLLOW mock:plain\n</bot_message>"}}
+{"ms": 18710, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 18710, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 18710, "dir": "ext", "msg": {"event": "agent_end", "messages": 6}}
+{"ms": 18710, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 18710, "dir": "#", "msg": "as a user message"}
+{"ms": 18710, "dir": ">", "msg": {"socket": {"cmd": "user", "text": "[pi-mail] BOT-USER mock:plain"}}}
+{"ms": 18710, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 18711, "dir": "ext", "msg": {"event": "input", "source": "extension", "text": "[pi-mail] BOT-USER mock:plain"}}
+{"ms": 18711, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-mail] BOT-USER mock:plain"}}
+{"ms": 18711, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 18711, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 18712, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 18712, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-mail] BOT-USER mock:plain"}}
+{"ms": 19019, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 19020, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 19020, "dir": "ext", "msg": {"event": "agent_end", "messages": 2}}
+{"ms": 19020, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 19020, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 19572, "dir": "#", "msg": "screen: as a user message"}
+{"ms": 19576, "dir": "#", "msg": {"request": "plain", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-IDLE mock:plain\n</bot_message>"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "sleep4", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-mail] mock:sleep4"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "sleep4", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-STEER\n</bot_message>"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "sleep4", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "tool", "content": "slept\n", "tool_call_id": "call_mock1"}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "medium", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-mail] mock:medium"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "plain", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-STREAM mock:plain\n</bot_message>"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "sleep2", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-mail] mock:sleep2"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "sleep2", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "tool", "content": "slept\n", "tool_call_id": "call_mock1"}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "plain", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-FOLLOW mock:plain\n</bot_message>"}]}}}
+{"ms": 19576, "dir": "#", "msg": {"request": "plain", "path": "/v1/chat/completions", "thinking": "medium", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-mail] BOT-USER mock:plain"}]}}}
+{"ms": 19577, "dir": "#", "msg": {"custom messages in the session file": [{"type": "custom_message", "customType": "mia-bot", "content": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-IDLE mock:plain\n</bot_message>", "display": true, "details": {"from": "reviewer"}, "id": "49c58be6", "parentId": "64884979", "timestamp": "2026-12-23T15:51:11.143Z"}, {"type": "custom_message", "customType": "mia-bot", "content": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-STEER\n</bot_message>", "display": true, "details": {"from": "reviewer"}, "id": "a3d5c181", "parentId": "6ccfadfb", "timestamp": "2026-12-23T15:51:16.217Z"}, {"type": "custom_message", "customType": "mia-bot", "content": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-STREAM mock:plain\n</bot_message>", "display": true, "details": {"from": "reviewer"}, "id": "e77e5c3a", "parentId": "b1584823", "timestamp": "2026-12-23T15:51:24.950Z"}, {"type": "custom_message", "customType": "mia-bot", "content": "<bot_message from=\"reviewer\">\n[pi-mail] BOT-FOLLOW mock:plain\n</bot_message>", "display": true, "details": {"from": "reviewer"}, "id": "ddd1838c", "parentId": "e5267c60", "timestamp": "2026-12-23T15:51:27.983Z"}]}}
+{"ms": 19577, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 19589, "dir": "#", "msg": {"exit": -9}}

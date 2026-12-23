@@ -1,0 +1,34 @@
+===== 1956 ms: resumed
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [pi-stop-busy-sigterm] The secret word is sigtermbusy. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-stop-busy-sigterm] mock:slow
+
+
+ chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5
+
+ Operation aborted
+
+
+ [pi-stop-busy-sigterm-resumed] What was it? mock:recall
+
+
+ Earlier you said: ['secret word is sigtermbusy']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑200 ↓50 0.1%/128k (auto)                                                        mock-model • medium
+

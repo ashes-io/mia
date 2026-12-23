@@ -1,0 +1,56 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+1 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 516, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 516, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 517, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 517, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 519, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 538, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-a36f-7638-bf64-6a259f9e7e3c", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-24-784Z_01a2a399-a36f-7638-bf64-6a259f9e7e3c.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 542, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1391, "dir": ">", "msg": "<paste>[pi-new-session] mock:plain</paste>"}
+{"ms": 1541, "dir": ">", "msg": "<enter>"}
+{"ms": 1544, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-new-session] mock:plain"}}
+{"ms": 1545, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-new-session] mock:plain"}}
+{"ms": 1546, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1547, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1547, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1548, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1549, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-new-session] mock:plain"}}
+{"ms": 1606, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041086:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-a36f-7638-bf64-6a259f9e7e3c,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 1905, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 1906, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1906, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1907, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1907, "dir": ">", "msg": "/new"}
+{"ms": 1907, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 2307, "dir": ">", "msg": "<enter>"}
+{"ms": 2310, "dir": "ext", "msg": {"event": "session_shutdown", "reason": "new"}}
+{"ms": 2311, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 2334, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 2334, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041086:clear=1:mac=…"}
+{"ms": 2334, "dir": "ext", "msg": {"event": "session_start", "reason": "new", "mode": "tui", "sessionId": "01a2a399-ab62-7638-bf64-6a268b2b7f15", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-26-818Z_01a2a399-ab62-7638-bf64-6a268b2b7f15.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 2334, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 3360, "dir": ">", "msg": "<paste>[pi-new-session] mock:plain</paste>"}
+{"ms": 3510, "dir": ">", "msg": "<enter>"}
+{"ms": 3512, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-new-session] mock:plain"}}
+{"ms": 3512, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-new-session] mock:plain"}}
+{"ms": 3513, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 3513, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 3513, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 3513, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 3513, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-new-session] mock:plain"}}
+{"ms": 3522, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041088:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-ab62-7638-bf64-6a268b2b7f15,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 3822, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 3822, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 3822, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 3822, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 3822, "dir": "#", "msg": {"sessions": [["startup", "01a2a399-a36f-7638-bf64-6a259f9e7e3c"], ["new", "01a2a399-ab62-7638-bf64-6a268b2b7f15"]]}}
+{"ms": 3823, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 3823, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 3874, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041088:clear=1:mac=…"}
+{"ms": 3874, "dir": "<", "msg": "OSC 7501;state=clear"}
+{"ms": 3874, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 3874, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 3878, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 3878, "dir": "ext", "msg": {"event": "session_shutdown", "reason": "quit"}}
+{"ms": 3878, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 3897, "dir": "#", "msg": {"exit": 0}}

@@ -1,0 +1,43 @@
+===== 1978 ms: opened while the chat view has it
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-both-again] The secret word is mango. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+
+===== 3234 ms: after a prompt
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-both-again] The secret word is mango. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-both-again] From the terminal: The secret word is papaya. mock:recall
+
+  Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

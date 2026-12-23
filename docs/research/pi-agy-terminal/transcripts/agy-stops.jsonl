@@ -1,0 +1,16 @@
+{"way": "ctrl-c-twice", "during": "idle", "exited": true, "code": 0, "seconds": 0.55, "declared": ["OSC 7501;state=idle:app=antigravity", "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server", "OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "ctrl-d-once", "during": "idle", "exited": false, "code": null, "seconds": 6.0, "declared": ["OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"], "history kept": true}
+{"way": "ctrl-d-twice", "during": "idle", "exited": true, "code": 0, "seconds": 0.89, "declared": ["OSC 7501;state=idle:app=antigravity", "OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "exit-command", "during": "idle", "exited": true, "code": 0, "seconds": 0.66, "declared": ["OSC 7501;state=idle:app=antigravity:title=Hello from the mock server", "OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sigint", "during": "idle", "exited": true, "code": 0, "seconds": 0.86, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sigterm", "during": "idle", "exited": true, "code": 0, "seconds": 0.67, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sighup", "during": "idle", "exited": true, "code": 0, "seconds": 0.49, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sigkill", "during": "idle", "exited": true, "code": -9, "seconds": 0.01, "declared": [], "history kept": true}
+{"way": "ctrl-c-twice", "during": "turn", "exited": false, "code": null, "seconds": 6.3, "declared": ["OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"], "history kept": true}
+{"way": "ctrl-d-once", "during": "turn", "exited": false, "code": null, "seconds": 6.0, "declared": [], "history kept": true}
+{"way": "ctrl-d-twice", "during": "turn", "exited": true, "code": 0, "seconds": 0.59, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "exit-command", "during": "turn", "exited": true, "code": 0, "seconds": 0.67, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sigint", "during": "turn", "exited": true, "code": 0, "seconds": 0.22, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sigterm", "during": "turn", "exited": true, "code": 0, "seconds": 0.24, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sighup", "during": "turn", "exited": true, "code": 0, "seconds": 0.34, "declared": ["OSC 7501;state=idle:app=antigravity"], "history kept": true}
+{"way": "sigkill", "during": "turn", "exited": true, "code": -9, "seconds": 0.02, "declared": [], "history kept": true}

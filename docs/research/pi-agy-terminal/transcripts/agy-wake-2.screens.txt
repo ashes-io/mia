@@ -1,0 +1,24 @@
+===== 1388 ms: woken by the launch command
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-wake-1] The secret word is mango. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-wake-2] <bot_message from="reviewer">BOT-WAKE</bot_message> mock:recall
+
+  Earlier you said: ['secret word is mango']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

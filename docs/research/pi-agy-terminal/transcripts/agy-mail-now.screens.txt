@@ -1,0 +1,45 @@
+===== 5059 ms: sent while a tool runs
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mail-now] mock:sleep5
+
+○ Thought (I should use a tool.)
+○ Running (sleep 5; echo slept) (ctrl+o to expand)
+⣾ Running command... 2s
+▸ [agy-mail-now] BOT-NOW mock:plain
+  ⎿  Sending to agent...
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                              Gemini 4 Neon · high
+
+===== 9814 ms: after
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mail-now] mock:sleep5
+
+○ Thought (I should use a tool.)
+● Ran (sleep 5; echo slept) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-mail-now] BOT-NOW mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

@@ -1,0 +1,19 @@
+===== 4856 ms: failed
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-error-500] Fail. mock:500
+
+⚠ agent executor error: generating and executing: Error 500, Message: Internal error (mock).,
+Status: INTERNAL, Details: []
+Error ID: fe41814a-1faf-401c-922a-130da95df4a2-1
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+

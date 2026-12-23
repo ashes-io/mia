@@ -1,0 +1,195 @@
+===== 5714 ms: done
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [pi-states] Say hello. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑100 ↓25 0.1%/128k (auto)                                                        mock-model • medium
+
+===== 8886 ms: approval
+ [pi-states] Say hello. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-states] Remove victim. mock:command
+
+
+ I should use a tool.
+
+
+ $ rm -rf /workspace/victim && echo removed
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Allow bash? {"command":"rm -rf /workspace/victim && echo removed"}
+
+ → Allow
+   Always allow
+   Deny
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑200 ↓50 0.1%/128k (auto)                                                        mock-model • medium
+
+===== 12632 ms: denied
+ $ rm -rf /workspace/victim && echo removed
+
+ removed
+
+ Took 0.0s
+
+
+ Tool result was: removed
+
+
+ [pi-states] Again. mock:command
+
+
+ I should use a tool.
+
+
+ $ rm -rf /workspace/victim && echo removed
+
+ Denied by the user
+
+ Took 3.0s
+
+
+ Tool result was: Denied by the user
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑500 ↓125 0.1%/128k (auto)                                                       mock-model • medium
+
+===== 16364 ms: the dialog closed by itself
+ $ rm -rf /workspace/victim && echo removed
+
+ Denied by the user
+
+ Took 3.0s
+
+
+ Tool result was: Denied by the user
+
+
+ [pi-states] Again. mock:command
+
+
+ I should use a tool.
+
+
+ $ rm -rf /workspace/victim && echo removed
+
+ removed
+
+ Took 0.0s
+
+
+ Tool result was: removed
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑700 ↓175 0.1%/128k (auto)                                                       mock-model • medium
+
+===== 31105 ms: API error
+ I should use a tool.
+
+
+ $ rm -rf /workspace/victim && echo removed
+
+ removed
+
+ Took 0.0s
+
+
+ Tool result was: removed
+
+
+ [pi-states] Fail. mock:500
+
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: Retry failed after 3 attempts: 500: {"message":"Internal error
+ (mock).","type":"server_error","code":null}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑700 ↓175 1.2%/128k (auto)                                                       mock-model • medium
+
+===== 33317 ms: interrupted
+ Tool result was: removed
+
+
+ [pi-states] Fail. mock:500
+
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: 500: {"message":"Internal error (mock).","type":"server_error","code":null}
+
+ Error: Retry failed after 3 attempts: 500: {"message":"Internal error
+ (mock).","type":"server_error","code":null}
+
+
+ [pi-states] Count. mock:slow
+
+
+ chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5
+
+ Operation aborted
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑700 ↓175 1.2%/128k (auto)                                                       mock-model • medium
+

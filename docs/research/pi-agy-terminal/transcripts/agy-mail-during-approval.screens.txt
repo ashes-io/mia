@@ -1,0 +1,53 @@
+===== 4684 ms: mail waits, the prompt is untouched
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mail-during-approval] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   rm -rf /workspace/victim && echo removed
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'rm -rf
+/workspace/victim'
+  3. Yes, and always allow for commands that start with 'rm -rf /workspace/victim' (Persist to
+settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                    Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents
+
+===== 6708 ms: approved by the user, then heard
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mail-during-approval] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n\n\nThe
+  following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as
+  important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message
+  was injected by a PreInvocation h
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

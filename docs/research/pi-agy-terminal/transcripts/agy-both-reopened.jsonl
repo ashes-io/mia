@@ -1,0 +1,13 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--conversation", "d9a8f378-eafb-4364-96c4-acb558f06134"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 150, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 151, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 151, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 167, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"}
+{"ms": 1171, "dir": "#", "msg": "screen: reopened afterwards"}
+{"ms": 1171, "dir": ">", "msg": "<paste>[agy-both] mock:recall</paste>"}
+{"ms": 1321, "dir": ">", "msg": "<enter>"}
+{"ms": 1335, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 1402, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Earlier you said: ['secret word is mango']"}
+{"ms": 2406, "dir": "#", "msg": "screen: what is left"}
+{"ms": 2406, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 2426, "dir": "#", "msg": {"exit": -9}}

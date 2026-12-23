@@ -1,0 +1,18 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/nobody.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 408, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 409, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 409, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 409, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 411, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 425, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1264, "dir": "#", "msg": "screen: start"}
+{"ms": 1264, "dir": ">", "msg": "<paste>[pi-broken-no-socket] mock:plain</paste>"}
+{"ms": 1414, "dir": ">", "msg": "<enter>"}
+{"ms": 1419, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1507, "dir": "<", "msg": "OSC 7577;pid=83:time=1798041134:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a39a-5f11-7136-86d4-e46644690bcf,-e,/drive/mia_term.ts:cwd=/workspace:mac=…"}
+{"ms": 1810, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 2363, "dir": "#", "msg": "screen: after a prompt"}
+{"ms": 2363, "dir": ">", "msg": "<esc>"}
+{"ms": 3364, "dir": "#", "msg": "screen: after Esc"}
+{"ms": 3364, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 3376, "dir": "#", "msg": {"exit": -9}}

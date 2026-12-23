@@ -1,0 +1,33 @@
+===== 1194 ms: woken by the launch command
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  mia_term.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+ [pi-wake-1] The secret word is mango. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-wake-2] <bot_message from="reviewer">BOT-WAKE</bot_message> mock:recall
+
+
+ Earlier you said: ['secret word is mango']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑200 ↓50 0.1%/128k (auto)                                                        mock-model • medium
+

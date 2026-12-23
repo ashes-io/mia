@@ -1,0 +1,25 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 508, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 508, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 508, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 525, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 1327, "dir": ">", "msg": "<paste>[agy-both] The secret word is mango. mock:plain</paste>"}
+{"ms": 1477, "dir": ">", "msg": "<enter>"}
+{"ms": 2554, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 2987, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:msg=Hello from the mock server."}
+{"ms": 3471, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Hello from the mock server."}
+{"ms": 4490, "dir": "#", "msg": {"conversation": "d9a8f378-eafb-4364-96c4-acb558f06134", "files": ["d9a8f378-eafb-4364-96c4-acb558f06134.db", "d9a8f378-eafb-4364-96c4-acb558f06134.db-shm", "d9a8f378-eafb-4364-96c4-acb558f06134.db-wal"], "presence": ["d9a8f378-eafb-4364-96c4-acb558f06134.lock"]}}
+{"ms": 4620, "dir": "#", "msg": {"agy conversations list": "Saved conversations: 1 (total 1.1 MB)\n\nID                                    SIZE    MODIFIED          STATUS  TITLE\nd9a8f378-eafb-4364-96c4-acb558f06134  1.1 MB  2026-12-23 15:53  active  Hello from the mock server\n"}}
+{"ms": 4965, "dir": "#", "msg": "screen: after the chat view opened it"}
+{"ms": 5057, "dir": "#", "msg": "screen: after a prompt in the chat view"}
+{"ms": 5057, "dir": ">", "msg": "<paste>[agy-both] From the terminal. mock:recall</paste>"}
+{"ms": 5207, "dir": ">", "msg": "<enter>"}
+{"ms": 5226, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 5243, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Earlier you said: ['secret word is mango']"}
+{"ms": 6748, "dir": "#", "msg": "screen: after a prompt in the terminal"}
+{"ms": 7196, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 7197, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"}
+{"ms": 7496, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 7497, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 7548, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 8385, "dir": "#", "msg": {"exit": 0}}

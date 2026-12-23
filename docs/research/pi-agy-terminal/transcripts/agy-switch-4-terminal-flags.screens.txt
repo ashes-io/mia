@@ -1,0 +1,29 @@
+===== 984 ms: with other flags
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (XHigh)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-switch] The secret word is mango. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-switch] What was it? The other word is papaya: The secret word is papaya. mock:recall
+
+  Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+────────────────────────────────────────────────────────────
+> [agy-switch] And now? mock:recall
+
+  Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> Plan mode: research & plan only (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                         plan · Gemini 4 Neon · xhigh
+

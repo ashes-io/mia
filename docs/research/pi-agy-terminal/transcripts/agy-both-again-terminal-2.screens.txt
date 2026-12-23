@@ -1,0 +1,28 @@
+===== 1967 ms: a second terminal
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-both-again] The secret word is mango. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-both-again] From the terminal: The secret word is papaya. mock:recall
+
+  Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+⚠ Conversation already open
+  ⎿  When you opened this conversation it was already open in another CLI instance on this machine.
+     Sending messages from both may cause conflicts. Use /fork to continue here separately.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

@@ -1,0 +1,34 @@
+===== 4799 ms: a 13 kB paste
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  0123456789 lorem ipsum
+  END mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

@@ -1,0 +1,48 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+1 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 418, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 419, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 419, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 419, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 421, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 434, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-ddd1-7409-9436-66454c037728", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-39-730Z_01a2a399-ddd1-7409-9436-66454c037728.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 436, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1286, "dir": ">", "msg": "<paste>[pi-both-terminal] [pi-both] The secret word is mango. mock:plain</paste>"}
+{"ms": 1436, "dir": ">", "msg": "<enter>"}
+{"ms": 1440, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-both-terminal] [pi-both] The secret word is mango. mock:plain"}}
+{"ms": 1441, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-both-terminal] [pi-both] The secret word is mango. mock:plain"}}
+{"ms": 1443, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1444, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1444, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1445, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1446, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-both-terminal] [pi-both] The secret word is mango. mock:plain"}}
+{"ms": 1490, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041100:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-ddd1-7409-9436-66454c037728,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 1791, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 1793, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1794, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1794, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1794, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 2814, "dir": "#", "msg": "screen: after a prompt in the chat view"}
+{"ms": 2814, "dir": ">", "msg": "<paste>[pi-both] From the terminal: The secret word is lemon. mock:recall</paste>"}
+{"ms": 2964, "dir": ">", "msg": "<enter>"}
+{"ms": 2966, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-both] From the terminal: The secret word is lemon. mock:recall"}}
+{"ms": 2966, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-both] From the terminal: The secret word is lemon. mock:recall"}}
+{"ms": 2967, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 2967, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 2967, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 2967, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-both] From the terminal: The secret word is lemon. mock:recall"}}
+{"ms": 2972, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Earlier you said: ['secret word is mango', 'secret word is lemon']"}}
+{"ms": 2973, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 2973, "dir": "ext", "msg": {"event": "agent_end", "messages": 2}}
+{"ms": 2973, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 2974, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 3526, "dir": "#", "msg": "screen: after a prompt in the terminal"}
+{"ms": 3798, "dir": "#", "msg": {"session file": [{"type": "session", "id": "01a2a399-ddd1-7409-9436-66454c037728", "parentId": null, "text": "null"}, {"type": "model_change", "id": "01d7772a", "parentId": null, "text": "null"}, {"type": "thinking_level_change", "id": "6be5267e", "parentId": "01d7772a", "text": "null"}, {"type": "message", "id": "71b212e2", "parentId": "6be5267e", "text": "\"\""}, {"type": "message", "id": "c97b473c", "parentId": "71b212e2", "text": "[{\"type\": \"text\", \"text\": \"[pi-both-terminal] [pi-both] The secret word is mango. mock:pla"}, {"type": "message", "id": "20bef068", "parentId": "c97b473c", "text": "[{\"type\": \"thinking\", \"thinking\": \"Thinking about it.\", \"thinkingSignature\": \"reasoning_co"}, {"type": "message", "id": "30397204", "parentId": "20bef068", "text": "\"\""}, {"type": "message", "id": "4ee28ab9", "parentId": "30397204", "text": "[{\"type\": \"text\", \"text\": \"[pi-both] From chat: The secret word is papaya. mock:recall\"}]"}, "…[+5 items]"]}}
+{"ms": 3798, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 3851, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041103:clear=1:mac=…"}
+{"ms": 3852, "dir": "<", "msg": "OSC 7501;state=clear"}
+{"ms": 3852, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 3852, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 3855, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 3855, "dir": "ext", "msg": {"event": "session_shutdown", "reason": "quit"}}
+{"ms": 3855, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 3871, "dir": "#", "msg": {"exit": 0}}

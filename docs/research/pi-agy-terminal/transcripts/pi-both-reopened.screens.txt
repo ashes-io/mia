@@ -1,0 +1,32 @@
+===== 1926 ms: what is left
+ [pi-both-terminal] [pi-both] The secret word is mango. mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+
+ [pi-both] From chat: The secret word is papaya. mock:recall
+
+
+ Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+
+ [pi-both] From chat again. mock:recall
+
+
+ Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+
+ [pi-both] mock:recall
+
+
+ Earlier you said: ['secret word is mango', 'secret word is papaya']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑500 ↓125 0.1%/128k (auto)                                                       mock-model • medium
+

@@ -1,0 +1,32 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+1 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 391, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 392, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 392, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 392, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 393, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 407, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-8506-76b1-a367-2d26bc7c9b87", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-16-999Z_01a2a399-8506-76b1-a367-2d26bc7c9b87.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 409, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1260, "dir": ">", "msg": "<paste>[pi-wake-1] The secret word is mango. mock:plain</paste>"}
+{"ms": 1410, "dir": ">", "msg": "<enter>"}
+{"ms": 1413, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-wake-1] The secret word is mango. mock:plain"}}
+{"ms": 1414, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-wake-1] The secret word is mango. mock:plain"}}
+{"ms": 1417, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1418, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1418, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1419, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1420, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-wake-1] The secret word is mango. mock:plain"}}
+{"ms": 1463, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041078:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-8506-76b1-a367-2d26bc7c9b87,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 1763, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 1764, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1764, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1765, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1765, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 1765, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 1818, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041078:clear=1:mac=…"}
+{"ms": 1819, "dir": "<", "msg": "OSC 7501;state=clear"}
+{"ms": 1819, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 1819, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 1822, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 1822, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1823, "dir": "ext", "msg": {"event": "session_shutdown", "reason": "quit"}}
+{"ms": 1834, "dir": "#", "msg": {"exit": 0}}

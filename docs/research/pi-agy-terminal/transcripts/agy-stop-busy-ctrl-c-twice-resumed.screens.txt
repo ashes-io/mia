@@ -1,0 +1,27 @@
+===== 5166 ms: resumed
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-stop-busy-ctrl-c-twice] The secret word is ctrlctwicebusy. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-stop-busy-ctrl-c-twice] mock:slow
+
+────────────────────────────────────────────────────────────
+> [agy-stop-busy-ctrl-c-twice-resumed] What was it? mock:recall
+
+  Earlier you said: ['secret word is ctrlctwicebusy']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

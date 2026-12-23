@@ -1,0 +1,16 @@
+{"way": "ctrl-c-twice", "during": "idle", "exited": true, "code": 0, "seconds": 0.37, "declared": ["OSC 7501;state=done:app=pi", "OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "ctrl-d", "during": "idle", "exited": true, "code": 0, "seconds": 0.17, "declared": ["OSC 7501;state=done:app=pi", "OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "quit-command", "during": "idle", "exited": true, "code": 0, "seconds": 0.57, "declared": ["OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "ext-shutdown", "during": "idle", "exited": true, "code": 0, "seconds": 0.17, "declared": ["OSC 7501;state=done:app=pi", "OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "sigint", "during": "idle", "exited": true, "code": -2, "seconds": 0.11, "declared": ["OSC 7501;state=done:app=pi"], "history kept": true}
+{"way": "sigterm", "during": "idle", "exited": true, "code": 0, "seconds": 0.17, "declared": ["session_shutdown", "OSC 7501;state=clear"], "history kept": true}
+{"way": "sighup", "during": "idle", "exited": true, "code": 0, "seconds": 0.17, "declared": ["OSC 7501;state=done:app=pi", "session_shutdown", "OSC 7501;state=clear"], "history kept": true}
+{"way": "sigkill", "during": "idle", "exited": true, "code": -9, "seconds": 0.11, "declared": ["OSC 7501;state=done:app=pi"], "history kept": true}
+{"way": "ctrl-c-twice", "during": "turn", "exited": true, "code": 0, "seconds": 0.38, "declared": ["OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "ctrl-d", "during": "turn", "exited": true, "code": 0, "seconds": 0.18, "declared": ["OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "quit-command", "during": "turn", "exited": true, "code": 0, "seconds": 0.58, "declared": ["OSC 7501;state=clear", "session_shutdown"], "history kept": true}
+{"way": "ext-shutdown", "during": "turn", "exited": false, "code": null, "seconds": 5.1, "declared": [], "history kept": true}
+{"way": "sigint", "during": "turn", "exited": true, "code": -2, "seconds": 0.12, "declared": [], "history kept": true}
+{"way": "sigterm", "during": "turn", "exited": true, "code": 0, "seconds": 0.17, "declared": ["OSC 7501;state=idle:app=pi", "session_shutdown", "OSC 7501;state=clear"], "history kept": true}
+{"way": "sighup", "during": "turn", "exited": true, "code": 0, "seconds": 0.17, "declared": ["OSC 7501;state=idle:app=pi", "session_shutdown", "OSC 7501;state=clear"], "history kept": true}
+{"way": "sigkill", "during": "turn", "exited": true, "code": -9, "seconds": 0.11, "declared": [], "history kept": true}

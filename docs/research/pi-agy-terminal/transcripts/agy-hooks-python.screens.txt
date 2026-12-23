@@ -1,0 +1,34 @@
+===== 11035 ms: last
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-hooks-python] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-hooks-python] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-hooks-python] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

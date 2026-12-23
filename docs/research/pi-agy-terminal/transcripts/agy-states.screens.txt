@@ -1,0 +1,214 @@
+===== 3457 ms: done
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-states] Say hello. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+
+===== 5482 ms: approval
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-states] Say hello. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   rm -rf /workspace/victim && echo removed
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'rm -rf
+/workspace/victim'
+  3. Yes, and always allow for commands that start with 'rm -rf /workspace/victim' (Persist to
+settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+mia
+
+===== 7439 ms: approved
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-states] Say hello. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+
+===== 11442 ms: denied
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-states] Say hello. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim again. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) failed (ctrl+o to expand)
+
+Command
+  ⎿  User declined the tool call
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+
+===== 13467 ms: question
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim again. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) failed (ctrl+o to expand)
+
+Command
+  ⎿  User declined the tool call
+
+────────────────────────────────────────────────────────────
+> [agy-states] Ask me. mock:question
+
+▸ Thought Process
+  I should use a tool.
+
+? Which colour?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which colour?
+
+> 1. red
+  2. blue
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+mia
+
+===== 15974 ms: question answered
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim again. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) failed (ctrl+o to expand)
+
+Command
+  ⎿  User declined the tool call
+
+────────────────────────────────────────────────────────────
+> [agy-states] Ask me. mock:question
+
+▸ Thought Process
+  I should use a tool.
+
+? Which colour?
+> red
+
+  Tool result was: {"output": "A1: red"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+
+===== 19197 ms: interrupted
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-states] Remove victim again. mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) failed (ctrl+o to expand)
+
+Command
+  ⎿  User declined the tool call
+
+────────────────────────────────────────────────────────────
+> [agy-states] Ask me. mock:question
+
+▸ Thought Process
+  I should use a tool.
+
+? Which colour?
+> red
+
+  Tool result was: {"output": "A1: red"}
+
+────────────────────────────────────────────────────────────
+> [agy-states] Count. mock:slow
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+

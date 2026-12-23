@@ -1,0 +1,8 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+1 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 404, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 405, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 405, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 419, "dir": "<", "msg": "OSC 7501;state=blocked:app=pi:kind=permission:msg=Trust project folder?"}
+{"ms": 1475, "dir": "#", "msg": "screen: project trust"}
+{"ms": 1476, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 1483, "dir": "#", "msg": {"exit": -9}}

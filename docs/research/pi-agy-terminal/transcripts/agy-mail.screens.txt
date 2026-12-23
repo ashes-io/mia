@@ -1,0 +1,159 @@
+===== 6319 ms: queued while a tool runs
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mail] <bot_message from="reviewer">BOT-IDLE</bot_message> mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────
+> [agy-mail] mock:sleep5
+
+○ Thought (I should use a tool.)
+● Running (sleep 5; echo slept) (ctrl+o to expand)
+⣽ Running command... 2s
+▸ [agy-mail] <bot_message from="reviewer">BOT-QUEUED</bot_message> mo... (alt+m to send immediately)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                              Gemini 4 Neon · high
+
+===== 11221 ms: queue delivered
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mail] <bot_message from="reviewer">BOT-IDLE</bot_message> mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:sleep5
+
+○ Thought (I should use a tool.)
+● Ran (sleep 5; echo slept) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nslept\r\n"} Heard:
+  BOT-IDLE
+
+────────────────────────────────────────────────────────────
+> [agy-mail] <bot_message from="reviewer">BOT-QUEUED</bot_message> mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+
+===== 15661 ms: hook, mid-turn
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:sleep5
+
+○ Thought (I should use a tool.)
+● Ran (sleep 5; echo slept) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nslept\r\n"} Heard:
+  BOT-IDLE
+
+────────────────────────────────────────────────────────────
+> [agy-mail] <bot_message from="reviewer">BOT-QUEUED</bot_message> mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:sleep3
+
+○ Thought (I should use a tool.)
+● Ran (sleep 3; echo slept) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nslept\r\n\n\nThe
+  following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as
+  important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message
+  was injected by a PreInvocation hoo Heard: BOT-IDLE, BOT-QUEUED
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+
+===== 25465 ms: hook, end of turn; the draft is still there
+────────────────────────────────────────────────────────────
+> [agy-mail] <bot_message from="reviewer">BOT-QUEUED</bot_message> mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:sleep3
+
+○ Thought (I should use a tool.)
+● Ran (sleep 3; echo slept) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nslept\r\n\n\nThe
+  following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as
+  important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message
+  was injected by a PreInvocation hoo Heard: BOT-IDLE, BOT-QUEUED
+
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:medium
+
+  chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 chunk 6 chunk 7 chunk 8 chunk 9 chunk 10 chunk
+  11 chunk 12 chunk 13 chunk 14 chunk 15
+
+  chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 chunk 6 chunk 7 chunk 8 chunk 9 chunk 10 chunk
+  11 chunk 12 chunk 13 chunk 14 chunk 15
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> half typed draft
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                Gemini 4 Neon · high
+
+===== 27019 ms: draft and message were sent as one
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:sleep3
+
+○ Thought (I should use a tool.)
+● Ran (sleep 3; echo slept) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nslept\r\n\n\nThe
+  following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as
+  important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message
+  was injected by a PreInvocation hoo Heard: BOT-IDLE, BOT-QUEUED
+
+────────────────────────────────────────────────────────────
+> [agy-mail] mock:medium
+
+  chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 chunk 6 chunk 7 chunk 8 chunk 9 chunk 10 chunk
+  11 chunk 12 chunk 13 chunk 14 chunk 15
+
+  chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5 chunk 6 chunk 7 chunk 8 chunk 9 chunk 10 chunk
+  11 chunk 12 chunk 13 chunk 14 chunk 15
+
+────────────────────────────────────────────────────────────
+> half typed draft[agy-mail] <bot_message from="reviewer">BOT-DRAFT</bot_message> mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

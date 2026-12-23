@@ -1,0 +1,26 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+3 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 303, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 303, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 303, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 303, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 304, "dir": "<", "msg": "OSC 7577;pid=42:time=1798041103:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-ddd1-7409-9436-66454c037728,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cw…[+18 chars]"}
+{"ms": 306, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 323, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-ddd1-7409-9436-66454c037728", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-39-730Z_01a2a399-ddd1-7409-9436-66454c037728.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 325, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1175, "dir": ">", "msg": "<paste>[pi-both] mock:recall</paste>"}
+{"ms": 1325, "dir": ">", "msg": "<enter>"}
+{"ms": 1327, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-both] mock:recall"}}
+{"ms": 1328, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-both] mock:recall"}}
+{"ms": 1331, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1332, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1332, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1332, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1333, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-both] mock:recall"}}
+{"ms": 1374, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Earlier you said: ['secret word is mango', 'secret word is papaya']"}}
+{"ms": 1375, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1375, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1375, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1375, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 1928, "dir": "#", "msg": "screen: what is left"}
+{"ms": 1928, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 1938, "dir": "#", "msg": {"exit": -9}}

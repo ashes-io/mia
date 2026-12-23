@@ -1,0 +1,23 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1", "--settings", "{\"modelProvider\": \"gemini\"}"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 842, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 843, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 843, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 843, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 843, "dir": "<", "msg": "OSC 9;4;4;100"}
+{"ms": 910, "dir": "<", "msg": "OSC 7501;state=blocked:kind=question:app=antigravity:msg=Finish setup"}
+{"ms": 1917, "dir": "#", "msg": "screen: theme"}
+{"ms": 1918, "dir": ">", "msg": "<enter>"}
+{"ms": 1919, "dir": "#", "msg": "screen: terms, the box is left unticked"}
+{"ms": 1919, "dir": ">", "msg": "<down>"}
+{"ms": 2419, "dir": ">", "msg": "<right>"}
+{"ms": 2919, "dir": ">", "msg": "<enter>"}
+{"ms": 2928, "dir": "<", "msg": "OSC 7501;state=blocked:kind=permission:app=antigravity:msg=Trust this folder?"}
+{"ms": 3932, "dir": "#", "msg": "screen: folder trust"}
+{"ms": 3932, "dir": ">", "msg": "<enter>"}
+{"ms": 3951, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 3951, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 3951, "dir": "<", "msg": "OSC 9;4;0"}
+{"ms": 3951, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 4955, "dir": "#", "msg": "screen: ready"}
+{"ms": 4955, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 4969, "dir": "#", "msg": {"exit": -9}}

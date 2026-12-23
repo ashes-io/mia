@@ -1,0 +1,29 @@
+===== 2488 ms: resumed
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-stop-busy-sigkill] The secret word is sigkillbusy. mock:plain
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-stop-busy-sigkill] mock:slow
+
+  chunk 0 chunk 1 chunk 2 chunk 3 chunk 4 chunk 5
+
+────────────────────────────────────────────────────────────
+> [agy-stop-busy-sigkill-resumed] What was it? mock:recall
+
+  Earlier you said: ['secret word is sigkillbusy']
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

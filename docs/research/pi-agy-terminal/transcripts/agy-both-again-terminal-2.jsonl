@@ -1,0 +1,8 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--conversation", "8bf6c7f9-0f11-43ab-9db7-456db60cf601"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 448, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 449, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 449, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 465, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"}
+{"ms": 1969, "dir": "#", "msg": "screen: a second terminal"}
+{"ms": 1969, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 1977, "dir": "#", "msg": {"exit": -9}}

@@ -1,0 +1,28 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+3 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 286, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 286, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 286, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 286, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 287, "dir": "<", "msg": "OSC 7577;pid=29:time=1798041073:argv=pi,--agent-dir,/tmp/pi-agent,--session,mia-7f3a,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cwd=/workspace:mac=…"}
+{"ms": 289, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 301, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "mia-7f3a", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-10-460Z_mia-7f3a.jsonl", "model": "mock/mock-model", "thinking": "low"}}
+{"ms": 303, "dir": "<", "msg": "OSC 0;π - Fix the parser - workspace"}
+{"ms": 1154, "dir": "#", "msg": {"session": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "mia-7f3a", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-10-460Z_mia-7f3a.jsonl", "model": "mock/mock-model", "thinking": "low"}}}
+{"ms": 1154, "dir": ">", "msg": "<paste>[pi-launch-resumed] mock:recall</paste>"}
+{"ms": 1305, "dir": ">", "msg": "<enter>"}
+{"ms": 1308, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-launch-resumed] mock:recall"}}
+{"ms": 1309, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-launch-resumed] mock:recall"}}
+{"ms": 1311, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1312, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1312, "dir": "<", "msg": "OSC 7501;state=working:app=pi:msg=Fix the parser"}
+{"ms": 1313, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1314, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-launch-resumed] mock:recall"}}
+{"ms": 1356, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Earlier you said: []"}}
+{"ms": 1357, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1357, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1357, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1358, "dir": "<", "msg": "OSC 7501;state=done:app=pi:msg=Fix the parser"}
+{"ms": 1358, "dir": "#", "msg": "screen: resumed by the same command"}
+{"ms": 1359, "dir": "#", "msg": {"request": "recall", "path": "/v1/chat/completions", "thinking": "low", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-launch-resumed] mock:recall"}]}}}
+{"ms": 1359, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 1368, "dir": "#", "msg": {"exit": -9}}

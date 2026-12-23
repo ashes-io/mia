@@ -1,0 +1,9 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1", "--settings", "{\"trustedWorkspaces\": [\"/tmp/other\"]}"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 144, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 145, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 145, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 162, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 1165, "dir": "#", "msg": "screen: trusted for this session only"}
+{"ms": 1165, "dir": "#", "msg": {"settings.json": {"modelProvider": "gemini", "trustedWorkspaces": ["/workspace"]}}}
+{"ms": 1165, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 1177, "dir": "#", "msg": {"exit": -9}}

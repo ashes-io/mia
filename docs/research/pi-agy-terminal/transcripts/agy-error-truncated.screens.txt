@@ -1,0 +1,18 @@
+===== 7421 ms: failed
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-error-truncated] Fail. mock:truncated
+
+⚠ There was a network issue connecting to the server, please try again.
+Error ID: dae6c2c7-e5ec-43b3-81a6-bf10f4bd11a0-4
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+mia
+

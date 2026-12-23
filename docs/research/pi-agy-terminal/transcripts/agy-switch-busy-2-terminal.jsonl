@@ -1,0 +1,15 @@
+{"ms": 186, "dir": "#", "msg": {"argv": ["agy", "--conversation", "05c61f48-c69a-4205-8236-2d4572f0bb32"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 472, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 473, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 473, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 490, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 2545, "dir": "#", "msg": "screen: reopened"}
+{"ms": 2546, "dir": ">", "msg": "<paste>[agy-switch-busy] mock:plain</paste>"}
+{"ms": 2696, "dir": ">", "msg": "<enter>"}
+{"ms": 2714, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 3048, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:msg=Hello from the mock server."}
+{"ms": 4051, "dir": "#", "msg": "screen: next prompt"}
+{"ms": 4103, "dir": "#", "msg": {"request": "command", "path": "/v1beta/models/gemini-4-neon:streamGenerateContent", "thinking": {"includeThoughts": true, "thinkingLevel": "HIGH"}, "our rule in": null, "tools of ours": [], "last message": {"parts": [{"text": "<USER_REQUEST>\n[agy-switch-busy] mock:command\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-23T15:53:29Z.\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemin…[+203 chars]"}], "role": "user"}}}
+{"ms": 4103, "dir": "#", "msg": {"request": "plain", "path": "/v1beta/models/gemini-4-neon:streamGenerateContent", "thinking": {"includeThoughts": true, "thinkingLevel": "HIGH"}, "our rule in": null, "tools of ours": [], "last message": {"parts": [{"text": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-23T15:53:33Z sender=system priority=MESSAGE_PRIORITY…[+280 chars]"}], "role": "user"}}}
+{"ms": 4103, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 4118, "dir": "#", "msg": {"exit": -9}}

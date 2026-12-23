@@ -1,0 +1,58 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1", "--dangerously-skip-permissions"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 154, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 154, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 154, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 172, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 974, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 1124, "dir": ">", "msg": "<enter>"}
+{"ms": 1886, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 2004, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 2405, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 2556, "dir": ">", "msg": "<enter>"}
+{"ms": 2569, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 2671, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 3072, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 3120, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 3222, "dir": ">", "msg": "<enter>"}
+{"ms": 3237, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 3337, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 3739, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 3889, "dir": ">", "msg": "<enter>"}
+{"ms": 3904, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 4003, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 4406, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 4557, "dir": ">", "msg": "<enter>"}
+{"ms": 4571, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 4670, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 5073, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 5223, "dir": ">", "msg": "<enter>"}
+{"ms": 5236, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 5470, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 5873, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 6024, "dir": ">", "msg": "<enter>"}
+{"ms": 6037, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 6153, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 6554, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 6705, "dir": ">", "msg": "<enter>"}
+{"ms": 6720, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 6837, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 7240, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 7390, "dir": ">", "msg": "<enter>"}
+{"ms": 7403, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 7520, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 7923, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 8073, "dir": ">", "msg": "<enter>"}
+{"ms": 8086, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 8204, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 8606, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 8756, "dir": ">", "msg": "<enter>"}
+{"ms": 8770, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 8886, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 9290, "dir": ">", "msg": "<paste>[agy-hooks-true] mock:command</paste>"}
+{"ms": 9440, "dir": ">", "msg": "<enter>"}
+{"ms": 9453, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 9703, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 10107, "dir": "#", "msg": "screen: last"}
+{"ms": 10107, "dir": "#", "msg": {"working to done, ms, one tool call per turn": [118, 102, 100, 99, 99, 234, 116, 117, "…[+4 items]"]}}
+{"ms": 10107, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 10129, "dir": "#", "msg": {"exit": -9}}

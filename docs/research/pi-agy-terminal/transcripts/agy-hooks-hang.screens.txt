@@ -1,0 +1,28 @@
+===== 32860 ms: last
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-hooks-hang] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────
+> [agy-hooks-hang] mock:command
+
+○ Thought (I should use a tool.)
+● Ran (rm -rf /workspace/victim && echo removed) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nremoved\r\n"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

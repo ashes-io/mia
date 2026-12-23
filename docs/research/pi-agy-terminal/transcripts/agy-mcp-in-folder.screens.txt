@@ -1,0 +1,48 @@
+===== 6427 ms: turn 1
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mcp-in-folder] mock:mcp
+
+○ Thought (I should use a tool.)
+● Called 1 MCP tool (spike/echo) (ctrl+o to expand)
+
+  Tool result was: {"error": "Encountered error in tool validation: unknown tool:
+  \"call_mcp_tool\" — check spelling"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+
+===== 8149 ms: turn 2
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-mcp-in-folder] mock:mcp
+
+○ Thought (I should use a tool.)
+● Called 1 MCP tool (spike/echo) (ctrl+o to expand)
+
+  Tool result was: {"error": "Encountered error in tool validation: unknown tool:
+  \"call_mcp_tool\" — check spelling"}
+
+────────────────────────────────────────────────────────────
+> [agy-mcp-in-folder] mock:mcp
+
+○ Thought (I should use a tool.)
+○ Calling 1 MCP tool (spike/echo) (ctrl+o to expand)
+⣻ Calling MCP tool...
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                                   Gemini 4 Neon · high
+

@@ -1,0 +1,15 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 146, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 146, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 147, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 147, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 147, "dir": "<", "msg": "OSC 9;4;4;100"}
+{"ms": 162, "dir": "<", "msg": "OSC 7501;state=blocked:kind=permission:app=antigravity:msg=Trust this folder?"}
+{"ms": 1165, "dir": "#", "msg": "screen: other"}
+{"ms": 1165, "dir": ">", "msg": "<down>"}
+{"ms": 1165, "dir": ">", "msg": "<enter>"}
+{"ms": 1181, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 1214, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 1215, "dir": "<", "msg": "OSC 9;4;0"}
+{"ms": 1215, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 1226, "dir": "#", "msg": {"exit": 0}}

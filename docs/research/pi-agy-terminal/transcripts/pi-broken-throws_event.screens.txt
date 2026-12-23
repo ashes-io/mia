@@ -1,0 +1,101 @@
+===== 1288 ms: start
+ ▀▀█  v1.11.0
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+ Press ctrl+o to show full startup help and loaded resources.
+
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+
+[Extensions]
+  throws_event.ts
+
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+0.0%/128k (auto)                                                                 mock-model • medium
+
+===== 2351 ms: after a prompt
+   at async Agent.runPromptMessages
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:535:26971)
+   at async Agent.prompt
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:535:25901)
+   at async AgentSession._startRun
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:862:3584)
+   at async AgentSession.prompt
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:865:4028)
+   at async _InteractiveMode.run
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:995:3533)
+   at async main
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:1246:20170)
+
+
+ [pi-broken-throws_event] mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑100 ↓25 0.1%/128k (auto)                                                        mock-model • medium
+
+===== 3353 ms: after Esc
+   at async Agent.runPromptMessages
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:535:26971)
+   at async Agent.prompt
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:535:25901)
+   at async AgentSession._startRun
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:862:3584)
+   at async AgentSession.prompt
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:865:4028)
+   at async _InteractiveMode.run
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:995:3533)
+   at async main
+ (file:///usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-MQWEN
+ WES.js:1246:20170)
+
+
+ [pi-broken-throws_event] mock:plain
+
+
+ Thinking about it.
+
+ Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/workspace
+↑100 ↓25 0.1%/128k (auto)                                                        mock-model • medium
+

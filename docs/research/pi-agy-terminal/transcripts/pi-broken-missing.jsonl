@@ -1,0 +1,4 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/tmp/x/none.ts"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/nobody.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 272, "dir": "#", "msg": {"exit": 1}}
+{"ms": 6001, "dir": "#", "msg": "TIMEOUT after 6s waiting for event /state=idle/"}
+{"ms": 6003, "dir": "#", "msg": "screen: start"}

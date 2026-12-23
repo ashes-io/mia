@@ -1,0 +1,58 @@
+===== 5318 ms: sent while idle, with a draft in the box
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-agentapi] mock:run [[echo $ANTIGRAVITY_CSRF_TOKEN > /tmp/tok; echo $ANTIGRAVITY_LS_ADDRESS >
+  /tmp/addr]]
+
+○ Thought (I should use a tool.)
+● Ran (echo $ANTIGRAVITY_CSRF_TOKEN > /tmp/tok; echo $ANTIGRAVITY_LS_ADDRE...) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nNo output from the command."}
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> half typed draft
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                Gemini 4 Neon · high
+
+===== 11638 ms: sent while a tool ran
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-agentapi] mock:run [[echo $ANTIGRAVITY_CSRF_TOKEN > /tmp/tok; echo $ANTIGRAVITY_LS_ADDRESS >
+  /tmp/addr]]
+
+○ Thought (I should use a tool.)
+● Ran (echo $ANTIGRAVITY_CSRF_TOKEN > /tmp/tok; echo $ANTIGRAVITY_LS_ADDRE...) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nNo output from the command."}
+
+▸ Thought Process
+
+  Hello from the mock server.
+
+────────────────────────────────────────────────────────────
+> [agy-agentapi] mock:sleep4
+
+○ Thought (I should use a tool.)
+● Ran (sleep 4; echo slept) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nslept\r\n\n\nThe
+  following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as
+  important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-
+  23T15:53:02Z sender=system priority= Heard: BOT-IDLE
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

@@ -1,0 +1,20 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 481, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 482, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 482, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 499, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 1300, "dir": ">", "msg": "<paste>[agy-hooks-hang-default] mock:plain</paste>"}
+{"ms": 1451, "dir": ">", "msg": "<enter>"}
+{"ms": 2054, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 2437, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 6452, "dir": "#", "msg": "screen: a hook hangs"}
+{"ms": 32405, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Hello from the mock server."}
+{"ms": 32405, "dir": "#", "msg": {"turn took ms, default timeout": 31105}}
+{"ms": 32405, "dir": ">", "msg": "<paste>[agy-hooks-hang-default] mock:plain</paste>"}
+{"ms": 32555, "dir": ">", "msg": "<enter>"}
+{"ms": 32570, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 35555, "dir": ">", "msg": "<esc>"}
+{"ms": 35571, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"}
+{"ms": 35573, "dir": "#", "msg": "screen: Esc while a hook hangs"}
+{"ms": 35574, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 35588, "dir": "#", "msg": {"exit": -9}}

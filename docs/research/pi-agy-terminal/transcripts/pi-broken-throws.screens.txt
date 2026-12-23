@@ -1,0 +1,5 @@
+===== 6001 ms: start
+Error: Failed to load extension "/tmp/x/throws.ts": Failed to load extension: mia extension failed t
+o load
+Hint: Start without extensions using "pi -ne".
+

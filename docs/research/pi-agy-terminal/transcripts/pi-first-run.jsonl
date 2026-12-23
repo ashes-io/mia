@@ -1,0 +1,13 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi"], "env": {"PI_CODING_AGENT_DIR": "/tmp/empty", "PI_OFFLINE": "1", "MOCK_KEY": "", "MIA_SOCK": "", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 342, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 343, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 343, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 343, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 346, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 492, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 2111, "dir": "#", "msg": "screen: no model, no credentials"}
+{"ms": 2111, "dir": ">", "msg": "<paste>hello</paste>"}
+{"ms": 2261, "dir": ">", "msg": "<enter>"}
+{"ms": 3817, "dir": "#", "msg": "screen: after a prompt"}
+{"ms": 3817, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 3825, "dir": "#", "msg": {"exit": -9}}

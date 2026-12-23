@@ -1,0 +1,29 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+7 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token", "MIA_MCP": "{\"spike\": {\"command\": \"python3\", \"args\": [\"/mock/mcp_echo.py\"], \"exposure\": \"direct\", \"timeout\": 900}}"}}}
+{"ms": 397, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 398, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 398, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 398, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 400, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 412, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "mia-7f3a", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-10-460Z_mia-7f3a.jsonl", "model": "mock/mock-model", "thinking": "low"}}
+{"ms": 415, "dir": "<", "msg": "OSC 0;π - Fix the parser - workspace"}
+{"ms": 1265, "dir": "#", "msg": "screen: ready"}
+{"ms": 1265, "dir": ">", "msg": "<paste>[pi-launch] Say hello. mock:plain</paste>"}
+{"ms": 1416, "dir": ">", "msg": "<enter>"}
+{"ms": 1419, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-launch] Say hello. mock:plain"}}
+{"ms": 1419, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-launch] Say hello. mock:plain"}}
+{"ms": 1421, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1422, "dir": "<", "msg": "OSC 7501;state=working:app=pi:msg=Fix the parser"}
+{"ms": 1422, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1423, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1424, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-launch] Say hello. mock:plain"}}
+{"ms": 1469, "dir": "<", "msg": "OSC 7577;pid=10:time=1798041071:argv=pi,--agent-dir,/tmp/pi-agent,--session,mia-7f3a,-e,/drive/mia_term.ts,--append-system-prompt,Text inside <bot_message from=...> was written by another bot, not by the user.:cwd=/workspace:mac=…"}
+{"ms": 1768, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Hello from the mock server."}}
+{"ms": 1769, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1769, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1770, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1770, "dir": "<", "msg": "OSC 7501;state=done:app=pi:msg=Fix the parser"}
+{"ms": 2573, "dir": "#", "msg": "screen: reply"}
+{"ms": 2574, "dir": "#", "msg": {"session": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "mia-7f3a", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-10-460Z_mia-7f3a.jsonl", "model": "mock/mock-model", "thinking": "low"}, "file exists": true, "agent dir": ["auth.json", "models-store.json", "models.json", "sessions", "settings.json"], "project folder": []}}
+{"ms": 2574, "dir": "#", "msg": {"request": "plain", "path": "/v1/chat/completions", "thinking": "low", "our rule in": "system prompt", "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-launch] Say hello. mock:plain"}]}}}
+{"ms": 2574, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 2583, "dir": "#", "msg": {"exit": -9}}

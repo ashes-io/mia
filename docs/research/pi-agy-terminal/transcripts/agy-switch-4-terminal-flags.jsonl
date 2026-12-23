@@ -1,0 +1,17 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--conversation", "9da405a8-b7f1-4214-a2a6-b6bd62f46a52", "--model", "gemini-4-neon-xhigh", "--mode", "plan"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 165, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 165, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 165, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 182, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"}
+{"ms": 985, "dir": "#", "msg": "screen: with other flags"}
+{"ms": 985, "dir": ">", "msg": "<paste>[agy-switch] mock:plain</paste>"}
+{"ms": 1135, "dir": ">", "msg": "<enter>"}
+{"ms": 1139, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 1656, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Hello from the mock server."}
+{"ms": 1705, "dir": "#", "msg": {"request": "plain", "path": "/v1beta/models/gemini-4-neon:streamGenerateContent", "thinking": {"includeThoughts": true, "thinkingLevel": "XHIGH"}, "our rule in": "system prompt", "tools of ours": [], "last message": {"parts": [{"text": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-23T15:53:31Z sender=system priority=MESSAGE_PRIORITY…[+280 chars]"}], "role": "user"}}}
+{"ms": 1705, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 1722, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity:title=Hello from the mock server"}
+{"ms": 2005, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 2023, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 2057, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 2301, "dir": "#", "msg": {"exit": 0}}

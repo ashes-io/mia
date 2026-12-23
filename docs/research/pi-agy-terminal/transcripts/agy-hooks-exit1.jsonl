@@ -1,0 +1,18 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["agy", "--add-dir", "/tmp/mia/s1", "--dangerously-skip-permissions"], "env": {"GEMINI_API_KEY": "dummy-key", "GOOGLE_GEMINI_BASE_URL": "http://mock:8080", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "MIA_HOOK_DIR": "/tmp/hooks", "MIA_SESSION": "mia-1", "AGY_CLI_OSC94": "on"}}}
+{"ms": 148, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 148, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 149, "dir": "<", "msg": "kitty keyboard flags 5"}
+{"ms": 165, "dir": "<", "msg": "OSC 7501;state=idle:app=antigravity"}
+{"ms": 967, "dir": ">", "msg": "<paste>[agy-hooks-exit1] mock:command</paste>"}
+{"ms": 1117, "dir": ">", "msg": "<enter>"}
+{"ms": 1752, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity"}
+{"ms": 1885, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 2118, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 2536, "dir": ">", "msg": "<paste>[agy-hooks-exit1] mock:command</paste>"}
+{"ms": 2686, "dir": ">", "msg": "<enter>"}
+{"ms": 2701, "dir": "<", "msg": "OSC 7501;state=working:app=antigravity:title=Hello from the mock server"}
+{"ms": 2801, "dir": "<", "msg": "OSC 7501;state=done:app=antigravity:title=Hello from the mock server:msg=Tool result was: {\"output\": \"Command exited with code 0.\\n\\nCommand output:\\nremoved\\r\\n\"}"}
+{"ms": 3204, "dir": "#", "msg": "screen: last"}
+{"ms": 3204, "dir": "#", "msg": {"working to done, ms, one tool call per turn": [133, 100]}}
+{"ms": 3204, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 3230, "dir": "#", "msg": {"exit": -9}}

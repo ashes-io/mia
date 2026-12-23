@@ -1,0 +1,163 @@
+===== 3578 ms: mia's command
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send reviewer hello]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   mia send reviewer hello
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'mia'
+  3. Yes, and always allow for commands that start with 'mia' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                    Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents
+
+===== 6554 ms: a compound command
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini API key
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     /workspace
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send reviewer hello]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send x; touch /tmp/y]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send x; touch /tmp/y) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   mia send x; touch /tmp/y
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'mia'
+  3. Yes, and always allow for commands that start with 'mia' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                    Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents
+
+===== 9588 ms: another command
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send reviewer hello]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send x; touch /tmp/y]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send x; touch /tmp/y) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[touch /tmp/z]]
+
+○ Thought (I should use a tool.)
+● Ran (touch /tmp/z) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   touch /tmp/z
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'touch'
+  3. Yes, and always allow for commands that start with 'touch' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                    Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents
+
+===== 11904 ms: a command the user allowed in settings.json
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send reviewer hello]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send reviewer hello) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia send x; touch /tmp/y]]
+
+○ Thought (I should use a tool.)
+● Ran (mia send x; touch /tmp/y) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[touch /tmp/z]]
+
+○ Thought (I should use a tool.)
+● Ran (touch /tmp/z) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[printf hi]]
+
+○ Thought (I should use a tool.)
+● Ran (printf hi) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nhi"}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+
+===== 13197 ms: a command the user denied
+○ Thought (I should use a tool.)
+● Ran (mia send x; touch /tmp/y) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[touch /tmp/z]]
+
+○ Thought (I should use a tool.)
+● Ran (touch /tmp/z) (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[printf hi]]
+
+○ Thought (I should use a tool.)
+● Ran (printf hi) (ctrl+o to expand)
+
+  Tool result was: {"output": "Command exited with code 0.\n\nCommand output:\nhi"}
+
+────────────────────────────────────────────────────────────
+> [agy-command-allowed-by-hook] mock:run [[mia forbidden]]
+
+○ Thought (I should use a tool.)
+● Ran (mia forbidden) failed (ctrl+o to expand)
+
+  Tool result was: {"error": "Encountered error in tool execution: permission check failed for
+  command \"mia forbidden\": Permission denied for command(mia forbidden). Matches user-
+  configured deny rule."}
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                 Gemini 4 Neon · high
+

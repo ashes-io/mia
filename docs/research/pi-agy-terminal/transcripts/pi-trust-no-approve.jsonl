@@ -1,0 +1,11 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "--provider", "mock", "--model", "mock-model", "-e", "/drive/mia_term.ts", "--append-system-prompt", "…[+2 items]"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 283, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 284, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 284, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 284, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 287, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 302, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-706e-7221-86f7-375e1d413266", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-11-727Z_01a2a399-706e-7221-86f7-375e1d413266.jsonl", "model": "mock/mock-model", "thinking": "medium"}}
+{"ms": 305, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1156, "dir": "#", "msg": "screen: started with --no-approve"}
+{"ms": 1156, "dir": "#", "msg": "kill SIGKILL"}
+{"ms": 1163, "dir": "#", "msg": {"exit": -9}}

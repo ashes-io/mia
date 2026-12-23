@@ -1,0 +1,38 @@
+{"ms": 0, "dir": "#", "msg": {"argv": ["pi", "-e", "/drive/mia_term.ts", "--session", "01a2a399-d63c-77a6-8ff8-8bd020c8e567"], "env": {"PI_CODING_AGENT_DIR": "/tmp/pi-agent", "PI_OFFLINE": "1", "MOCK_KEY": "dummy-key", "MIA_SOCK": "/tmp/mia.sock", "OSC7577_TOKEN": "mia-test-token"}}}
+{"ms": 409, "dir": "<", "msg": "CSI ?1049h (alternate screen on)"}
+{"ms": 410, "dir": "<", "msg": "CSI ?2004h (bracketed paste on)"}
+{"ms": 410, "dir": "<", "msg": "kitty keyboard flags 7"}
+{"ms": 410, "dir": "<", "msg": "OSC 7501;? (status query)"}
+{"ms": 410, "dir": "<", "msg": "OSC 7577;pid=24:time=1798041098:argv=pi,--agent-dir,/tmp/pi-agent,--session,01a2a399-d63c-77a6-8ff8-8bd020c8e567,-e,/drive/mia_term.ts:cwd=/workspace:mac=…"}
+{"ms": 412, "dir": "<", "msg": "OSC 7501;state=idle:app=pi"}
+{"ms": 424, "dir": "ext", "msg": {"event": "session_start", "reason": "startup", "mode": "tui", "sessionId": "01a2a399-d63c-77a6-8ff8-8bd020c8e567", "sessionFile": "/tmp/pi-agent/sessions/--workspace--/2026-12-23T15-51-37-788Z_01a2a399-d63c-77a6-8ff8-8bd020c8e567.jsonl", "model": "mock/other-model", "thinking": "high"}}
+{"ms": 428, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 1278, "dir": "#", "msg": "screen: the chat session in the terminal"}
+{"ms": 1278, "dir": ">", "msg": "<paste>[pi-switch] The secret word is papaya. mock:recall</paste>"}
+{"ms": 1428, "dir": ">", "msg": "<enter>"}
+{"ms": 1431, "dir": "ext", "msg": {"event": "input", "source": "interactive", "text": "[pi-switch] The secret word is papaya. mock:recall"}}
+{"ms": 1432, "dir": "ext", "msg": {"event": "before_agent_start", "messageType": "user", "prompt": "[pi-switch] The secret word is papaya. mock:recall"}}
+{"ms": 1434, "dir": "ext", "msg": {"event": "agent_start"}}
+{"ms": 1435, "dir": "ext", "msg": {"event": "turn_start"}}
+{"ms": 1435, "dir": "<", "msg": "OSC 7501;state=working:app=pi"}
+{"ms": 1435, "dir": "ext", "msg": {"event": "message_end", "role": "system", "text": ""}}
+{"ms": 1436, "dir": "ext", "msg": {"event": "message_end", "role": "user", "text": "[pi-switch] The secret word is papaya. mock:recall"}}
+{"ms": 1477, "dir": "ext", "msg": {"event": "message_end", "role": "assistant", "stopReason": "stop", "usage": 125, "text": "Earlier you said: ['secret word is mango', 'secret word is papaya']"}}
+{"ms": 1478, "dir": "ext", "msg": {"event": "turn_end", "outcome": "completed"}}
+{"ms": 1478, "dir": "ext", "msg": {"event": "agent_end", "messages": 3}}
+{"ms": 1479, "dir": "ext", "msg": {"event": "agent_settled", "aborted": false}}
+{"ms": 1479, "dir": "<", "msg": "OSC 7501;state=done:app=pi"}
+{"ms": 2031, "dir": "#", "msg": "screen: recalled"}
+{"ms": 2034, "dir": "#", "msg": {"request": "recall", "path": "/v1/chat/completions", "thinking": "high", "our rule in": null, "tools of ours": [], "last message": {"role": "user", "content": [{"type": "text", "text": "[pi-switch] The secret word is papaya. mock:recall"}]}}}
+{"ms": 2034, "dir": ">", "msg": {"socket": {"cmd": "model", "provider": "mock", "id": "mock-model", "thinking": "low"}}}
+{"ms": 2036, "dir": "ext", "msg": {"event": "model_select", "model": "mock/mock-model"}}
+{"ms": 2036, "dir": "ext", "msg": {"event": "thinking_level_select", "level": "low"}}
+{"ms": 3034, "dir": ">", "msg": "<ctrl-d>"}
+{"ms": 3085, "dir": "<", "msg": "OSC 7577;pid=24:time=1798041101:clear=1:mac=…"}
+{"ms": 3086, "dir": "<", "msg": "OSC 7501;state=clear"}
+{"ms": 3086, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 3086, "dir": "<", "msg": "CSI ?1049l (alternate screen off)"}
+{"ms": 3090, "dir": "<", "msg": "CSI ?2004l (bracketed paste off)"}
+{"ms": 3090, "dir": "<", "msg": "OSC 0;π - workspace"}
+{"ms": 3090, "dir": "ext", "msg": {"event": "session_shutdown", "reason": "quit"}}
+{"ms": 3103, "dir": "#", "msg": {"exit": 0}}
