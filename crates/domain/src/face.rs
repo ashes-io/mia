@@ -99,8 +99,9 @@ impl Eyes {
     pub fn of(state: &SessionState, now: Timestamp) -> Self {
         match state {
             SessionState::Unknown => Self::Unknown,
-            SessionState::Working => Self::Working,
+            SessionState::Starting | SessionState::Working => Self::Working,
             SessionState::Asking(_) => Self::NeedsYou,
+            SessionState::CannotStart(_) => Self::Failed,
             SessionState::Idle(Some(Outcome::Failed { .. })) if state.needs_user(now) => {
                 Self::Failed
             }
@@ -116,7 +117,7 @@ mod tests {
     use jiff::SignedDuration;
 
     use super::*;
-    use crate::Dialog;
+    use crate::{Dialog, Obstacle};
 
     fn faces(count: usize) -> Vec<Face> {
         let mut faces = Vec::new();
@@ -167,6 +168,11 @@ mod tests {
         for (state, eyes) in [
             (SessionState::Unknown, Eyes::Unknown),
             (SessionState::Working, Eyes::Working),
+            (SessionState::Starting, Eyes::Working),
+            (
+                SessionState::CannotStart(Obstacle::NotTrusted),
+                Eyes::Failed,
+            ),
             (SessionState::Asking(Dialog::Approval), Eyes::NeedsYou),
             (SessionState::Asking(Dialog::Question), Eyes::NeedsYou),
             (failed(None), Eyes::Failed),

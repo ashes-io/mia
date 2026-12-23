@@ -2,7 +2,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChoice, AutomationId, BotId, ItemId, Mode, Party, PermissionMode, ProjectId, SessionId,
+    AgentChoice, AutomationId, BotId, Crash, ItemId, Mode, Party, PermissionMode, ProjectId, Queue,
+    SessionId,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -21,15 +22,58 @@ pub struct Session {
     /// When the session came into its state.
     #[serde(default)]
     pub since: Timestamp,
+    #[serde(default)]
+    pub queue: Queue,
 }
 
 impl Session {
+    /// A session whose agent has not run yet.
+    pub fn new(id: SessionId, role: Role, agent: AgentChoice, now: Timestamp) -> Self {
+        Self {
+            id,
+            role,
+            title: String::new(),
+            project: None,
+            agent,
+            mode: Mode::default(),
+            permission: PermissionMode::default(),
+            native_id: None,
+            state: SessionState::Stopped { interrupted: false },
+            since: now,
+            queue: Queue::default(),
+        }
+    }
+
     /// Takes in what the agent has declared.
     pub fn hear(&mut self, signal: Signal, now: Timestamp) {
-        let state = self.state.after(signal);
+        self.enter(self.state.after(signal), now);
+    }
+
+    /// The program is gone. What waits in the queue stays there unless it follows on something
+    /// that was cut off.
+    pub fn program_ended(&mut self, now: Timestamp) {
+        self.hear(Signal::Exited, now);
+        let interrupted = SessionState::Stopped { interrupted: true };
+        if self.state == interrupted || self.queue.is_sent_something() {
+            self.queue.program_ended();
+        }
+    }
+
+    /// Comes into a state that mia knows of by itself, such as starting.
+    pub fn enter(&mut self, state: SessionState, now: Timestamp) {
         if self.state != state {
             self.state = state;
             self.since = now;
+        }
+    }
+
+    /// Takes its title from the first thing that was said here, unless it has one.
+    pub fn name_after(&mut self, text: &str) {
+        let mut lines = text.lines().map(str::trim);
+        if self.title.is_empty()
+            && let Some(line) = lines.find(|line| !line.is_empty())
+        {
+            self.title = line.chars().take(TITLE_LENGTH).collect();
         }
     }
 
@@ -58,6 +102,9 @@ impl Session {
         }
     }
 }
+
+/// In characters. More would not fit on any row, and agents have to repeat the titles of workers.
+const TITLE_LENGTH: usize = 80;
 
 /// Why a session exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +160,10 @@ pub enum Outcome {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionState {
+    /// The program is being started, which can take seconds.
+    Starting,
+    /// The program could not be started, and will not be by itself.
+    CannotStart(Obstacle),
     /// The program runs, but has not said what it is doing.
     Unknown,
     /// Ready for the next turn. Holds how the last one ended, if there was one.
@@ -123,6 +174,41 @@ pub enum SessionState {
     Stopped {
         interrupted: bool,
     },
+}
+
+/// Why the agent of a session cannot be started.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum Obstacle {
+    #[error("the project is no longer in mia")]
+    NoProject,
+    #[error("the user has not trusted the project")]
+    NotTrusted,
+    #[error("mia does not know the agent `{0}`")]
+    UnknownAgent(String),
+    #[error("the agent does not have this mode")]
+    NoSuchMode,
+    #[error("`{0}` is not installed")]
+    NotInstalled(String),
+    #[error("`{program}` does not run: {reason}")]
+    Broken { program: String, reason: String },
+    #[error("`{program}` has version {found}, but mia needs {needed}")]
+    TooOld {
+        program: String,
+        found: String,
+        needed: String,
+    },
+    #[error("the agent no longer has the conversation")]
+    ConversationLost,
+    /// In the agent's words.
+    #[error("the agent refused to start: {0}")]
+    Refused(String),
+    #[error("the agent ended while it was starting: {}", .0.words)]
+    Crashed(Crash),
+    #[error("the agent did not get ready in time")]
+    TimedOut,
+    /// In the system's words.
+    #[error("the agent could not be started: {0}")]
+    Failed(String),
 }
 
 impl SessionState {
@@ -145,19 +231,23 @@ impl SessionState {
 
     /// Whether the agent is in the middle of something, as far as mia knows.
     pub fn is_running(&self) -> bool {
-        matches!(self, Self::Unknown | Self::Working | Self::Asking(_))
+        matches!(
+            self,
+            Self::Starting | Self::Unknown | Self::Working | Self::Asking(_)
+        )
     }
 
     /// Whether the session cannot go on until the user acts.
     pub fn needs_user(&self, now: Timestamp) -> bool {
         match self {
-            Self::Asking(_) => true,
+            Self::Asking(_) | Self::CannotStart(_) => true,
             Self::Idle(Some(Outcome::Failed { .. })) => self.waits_until(now).is_none(),
             _ => false,
         }
     }
 
-    /// The time before which it makes no sense to go on, if that is still to come.
+    /// The time before which it makes no sense to go on, if that is still to come. Until then the
+    /// agent is given nothing.
     pub fn waits_until(&self, now: Timestamp) -> Option<Timestamp> {
         match self {
             Self::Idle(Some(Outcome::Failed { retry_at, .. })) => retry_at.filter(|at| *at > now),
@@ -171,7 +261,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::AgentId;
+    use crate::{AgentId, PromptState};
 
     fn failed() -> Outcome {
         Outcome::Failed {
@@ -195,7 +285,13 @@ mod tests {
             (Signal::Ended(failed()), Idle(Some(failed()))),
         ];
         for (signal, expected) in cases {
-            for before in [Unknown, Idle(None), Working, Asking(Dialog::Approval)] {
+            for before in [
+                Starting,
+                Unknown,
+                Idle(None),
+                Working,
+                Asking(Dialog::Approval),
+            ] {
                 assert_eq!(
                     before.after(signal.clone()),
                     expected,
@@ -214,6 +310,7 @@ mod tests {
             (Idle(Some(Outcome::Completed)), false),
             (Idle(None), false),
             (Unknown, false),
+            (Starting, false),
             (Stopped { interrupted: true }, true),
         ];
         for (before, interrupted) in cases {
@@ -234,21 +331,11 @@ mod tests {
     #[test]
     fn a_session_knows_since_when_it_is_in_its_state() {
         let at = |minute: i64| Timestamp::from_second(60 * minute).unwrap();
-        let mut session = Session {
-            id: Uuid::from_u128(1).into(),
-            role: Role::Direct,
-            title: String::new(),
-            project: None,
-            agent: AgentChoice {
-                agent: AgentId("pi".into()),
-                selection: Default::default(),
-            },
-            mode: Mode::Chat,
-            permission: PermissionMode::Ask,
-            native_id: None,
-            state: SessionState::Unknown,
-            since: at(0),
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
         };
+        let mut session = Session::new(Uuid::from_u128(1).into(), Role::Direct, agent, at(0));
         for (minute, signal, since) in [
             (1, Signal::Working, 1),
             (2, Signal::Working, 1),
@@ -263,16 +350,68 @@ mod tests {
     }
 
     #[test]
-    fn open_dialogs_and_failed_turns_need_the_user() {
+    fn a_session_is_named_after_the_first_line_said_in_it() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let id = Uuid::from_u128(1).into();
+        let mut session = Session::new(id, Role::Direct, agent, Timestamp::UNIX_EPOCH);
+        session.name_after(" \n");
+        assert_eq!(session.title, "");
+        session.name_after("\n  修好解码器 \nIt is slow.");
+        assert_eq!(session.title, "修好解码器");
+        session.name_after("Thanks");
+        assert_eq!(session.title, "修好解码器");
+
+        session.title.clear();
+        session.name_after(&"长".repeat(200));
+        assert_eq!(session.title, "长".repeat(80));
+    }
+
+    #[test]
+    fn only_what_follows_on_something_cut_off_is_held_when_the_program_ends() {
+        use PromptState::*;
+        for (state, sent, expected) in [
+            (SessionState::Starting, false, [Waiting].as_slice()),
+            (SessionState::Idle(None), false, &[Waiting]),
+            (SessionState::Idle(None), true, &[Unconfirmed, Held]),
+            (SessionState::Working, false, &[Held]),
+        ] {
+            let agent = AgentChoice {
+                agent: AgentId("pi".into()),
+                selection: Default::default(),
+            };
+            let now = Timestamp::UNIX_EPOCH;
+            let mut session = Session::new(Uuid::from_u128(1).into(), Role::Direct, agent, now);
+            session.enter(state.clone(), now);
+            if sent {
+                let first = Uuid::from_u128(1).into();
+                session.queue.add(first, "Test it".into());
+                session.queue.send(first);
+            }
+            let next = Uuid::from_u128(2).into();
+            session.queue.add(next, "Commit it".into());
+            session.program_ended(now);
+            let prompts = session.queue.prompts().iter();
+            let states: Vec<_> = prompts.map(|prompt| prompt.state).collect();
+            assert_eq!(states, expected, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn open_dialogs_and_failures_need_the_user() {
         use SessionState::*;
         for state in [
             Asking(Dialog::Approval),
             Asking(Dialog::Question),
             Idle(Some(failed())),
+            CannotStart(Obstacle::NotTrusted),
         ] {
             assert!(state.needs_user(Timestamp::UNIX_EPOCH), "{state:?}");
         }
         for state in [
+            Starting,
             Unknown,
             Working,
             Idle(None),

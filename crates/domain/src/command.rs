@@ -2,37 +2,19 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::{BotId, ItemId, Mode, ProjectId, SessionId};
+use crate::{
+    AgentChoice, Bot, BotId, InputId, InquiryId, ItemError, ItemId, Mode, Obstacle, PermissionMode,
+    ProjectId, Response, Selection, SessionId,
+};
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
 /// changes nothing that mia knows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
-    /// The user's decision on an item that needs one: a suggested answer or their own words.
-    Answer {
-        item: ItemId,
-        text: String,
-    },
-    /// The user speaks to a bot, in its Home.
-    Tell {
-        bot: BotId,
-        text: String,
-    },
-    PauseBot {
-        bot: BotId,
-        paused: bool,
-    },
-    SwitchMode {
-        session: SessionId,
-        mode: Mode,
-    },
-    AddProject(PathBuf),
-    TrustProject {
-        project: ProjectId,
-        trusted: bool,
-    },
-    /// Forgets a project. Its folder stays as it is.
-    RemoveProject(ProjectId),
+    Session(SessionCommand),
+    Bot(BotCommand),
+    Item(ItemCommand),
+    Project(ProjectCommand),
     /// Keeps a named part of the settings.
     Set {
         name: String,
@@ -40,4 +22,167 @@ pub enum Command {
     },
     /// Tries once more to open mia's data, which could not be used before.
     Retry,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SessionCommand {
+    /// Opens a session of the user's own, with no bot.
+    Start(NewSession),
+    /// The user speaks. What is said while the agent works waits for its turn to end, unless it
+    /// is to `steer` that turn. What is said during a known limit waits for the end of that.
+    Say {
+        session: SessionId,
+        text: String,
+        steer: bool,
+    },
+    /// Has a prompt of the queue go now, whatever state it is in and also during a known limit.
+    /// While the agent works, this steers its turn.
+    SendNow {
+        session: SessionId,
+        prompt: InputId,
+    },
+    /// Takes a prompt out of the queue.
+    TakeBack {
+        session: SessionId,
+        prompt: InputId,
+    },
+    /// Ends the turn, but not the program.
+    Interrupt(SessionId),
+    /// Ends the program. The session can be resumed.
+    Stop(SessionId),
+    /// Starts the program again. An agent that was interrupted goes on with its work.
+    Resume(SessionId),
+    /// Starts the program with a new conversation, for an agent that no longer has the old one.
+    /// The transcript stays.
+    BeginAnew(SessionId),
+    SwitchMode {
+        session: SessionId,
+        mode: Mode,
+    },
+    /// Answers something the agent asks in the middle of its turn.
+    Answer {
+        session: SessionId,
+        inquiry: InquiryId,
+        response: Response,
+    },
+    /// Changes how the agent goes on, at the latest from its next turn. In Terminal mode its
+    /// program starts again for that once the agent is idle.
+    Change {
+        session: SessionId,
+        selection: Selection,
+        permission: PermissionMode,
+    },
+    /// Ends the program, and forgets the session with its transcript.
+    Delete(SessionId),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewSession {
+    /// A new one, so that whoever opens the session knows it at once.
+    pub id: SessionId,
+    pub project: ProjectId,
+    pub agent: AgentChoice,
+    /// `None` follows the mode chosen for the agent.
+    pub mode: Option<Mode>,
+    pub permission: PermissionMode,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BotCommand {
+    Create {
+        bot: Bot,
+        identity: String,
+    },
+    /// Replaces what is known about a bot.
+    Edit(Bot),
+    Pause {
+        bot: BotId,
+        paused: bool,
+    },
+    /// Forgets a bot with its sessions and automations. Its folder stays as it is.
+    Delete(BotId),
+    /// The user speaks to a bot, in its Home.
+    Tell {
+        bot: BotId,
+        text: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ItemCommand {
+    /// The user's decision on an item that needs one: a suggested answer or their own words.
+    Answer { item: ItemId, text: String },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ProjectCommand {
+    Add(PathBuf),
+    /// Sessions in a project that is no longer trusted are stopped.
+    Trust {
+        project: ProjectId,
+        trusted: bool,
+    },
+    /// Forgets a project. Its folder stays as it is.
+    Remove(ProjectId),
+}
+
+impl From<SessionCommand> for Command {
+    fn from(command: SessionCommand) -> Self {
+        Self::Session(command)
+    }
+}
+
+impl From<BotCommand> for Command {
+    fn from(command: BotCommand) -> Self {
+        Self::Bot(command)
+    }
+}
+
+impl From<ItemCommand> for Command {
+    fn from(command: ItemCommand) -> Self {
+        Self::Item(command)
+    }
+}
+
+impl From<ProjectCommand> for Command {
+    fn from(command: ProjectCommand) -> Self {
+        Self::Project(command)
+    }
+}
+
+/// Why a command was not carried out.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("this no longer exists")]
+    Gone,
+    #[error("there is nothing in it")]
+    Empty,
+    #[error("another one has this name")]
+    NameTaken,
+    #[error("the bot is paused")]
+    BotPaused,
+    /// The agent has to be idle for this.
+    #[error("the agent is at work")]
+    AtWork,
+    #[error("the agent has no such permission mode")]
+    NoSuchPermission,
+    #[error("the agent cannot be started like this: {0}")]
+    Agent(#[from] Obstacle),
+    #[error(transparent)]
+    Item(#[from] ItemError),
+    #[error("this is no folder")]
+    NotAFolder,
+    /// It could not be saved.
+    #[error("the path of the folder is not valid text")]
+    NameNotText,
+    #[error("the setting is wrong: {0}")]
+    WrongSetting(String),
+    /// Unlike after the others, mia keeps the change and goes on trying to save it. Until it can,
+    /// nothing is done about it.
+    #[error("mia cannot save anything at the moment: {0}")]
+    NotSaved(String),
+    #[error("what mia has stored cannot be read: {0}")]
+    Unreadable(String),
+    #[error("mia is about to end")]
+    Quitting,
 }

@@ -1,7 +1,9 @@
 //! What several parts of the window say in the same words.
 
 use gpui_kit::SharedString;
-use mia_domain::{Bot, Dialog, Outcome, PermissionMode, Role, Session, SessionState, Workbench};
+use mia_domain::{
+    Bot, Dialog, Obstacle, Outcome, PermissionMode, Role, Session, SessionState, Workbench,
+};
 
 use super::desk::{Page, Panel};
 use crate::Language;
@@ -54,6 +56,71 @@ impl Language {
                 .into();
             }
             SessionState::Stopped { interrupted: false } => self.pick("Stopped", "已停止"),
+            SessionState::Starting => self.pick("Starting", "正在启动"),
+            SessionState::CannotStart(obstacle) => return self.obstacle(obstacle),
+        }
+        .into()
+    }
+
+    /// Why the agent of a session does not start.
+    pub fn obstacle(self, obstacle: &Obstacle) -> SharedString {
+        let (english, chinese): (String, String) = match obstacle {
+            Obstacle::NoProject => (
+                "The project is no longer in mia".into(),
+                "项目已经不在 mia 里".into(),
+            ),
+            Obstacle::NotTrusted => (
+                "You have not trusted the project".into(),
+                "你还没有信任这个项目".into(),
+            ),
+            Obstacle::UnknownAgent(agent) => (
+                format!("mia does not know the agent {agent}"),
+                format!("mia 不认识 {agent} 这个 agent"),
+            ),
+            Obstacle::NoSuchMode => (
+                "The agent does not have this mode".into(),
+                "这个 agent 没有这种模式".into(),
+            ),
+            Obstacle::NotInstalled(program) => (
+                format!("{program} is not installed"),
+                format!("没有安装 {program}"),
+            ),
+            Obstacle::Broken { program, reason } => (
+                format!("{program} does not run: {reason}"),
+                format!("{program} 运行不了：{reason}"),
+            ),
+            Obstacle::TooOld {
+                program,
+                found,
+                needed,
+            } => (
+                format!("{program} {found} is too old, mia needs {needed}"),
+                format!("{program} {found} 太旧，mia 需要 {needed}"),
+            ),
+            Obstacle::ConversationLost => (
+                "The agent no longer has the conversation".into(),
+                "agent 已经没有这段对话了".into(),
+            ),
+            Obstacle::Refused(reason) => (
+                format!("The agent refused: {reason}"),
+                format!("agent 拒绝启动：{reason}"),
+            ),
+            Obstacle::Crashed(crash) => (
+                format!("The agent ended while it was starting: {}", crash.words),
+                format!("agent 在启动时退出了：{}", crash.words),
+            ),
+            Obstacle::TimedOut => (
+                "The agent did not get ready in time".into(),
+                "agent 没有及时准备好".into(),
+            ),
+            Obstacle::Failed(reason) => (
+                format!("The system refused: {reason}"),
+                format!("系统不允许：{reason}"),
+            ),
+        };
+        match self {
+            Self::English => english,
+            Self::Chinese => chinese,
         }
         .into()
     }

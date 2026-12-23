@@ -1,0 +1,183 @@
+//! mia as it is installed, but without a window.
+
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use jiff::Timestamp;
+use mia_agents::agents;
+use mia_domain::*;
+use mia_engine::{Engine, Follower, World};
+use mock_api::MockApi;
+use serde_json::json;
+use tempfile::TempDir;
+use uuid::Uuid;
+
+/// Far more than anything here takes, even on a busy machine.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+pub struct Bench {
+    pub mock: MockApi,
+    pub engine: Engine,
+    workbench: Mutex<(Receiver<Arc<Workbench>>, Arc<Workbench>)>,
+    root: TempDir,
+}
+
+impl Bench {
+    pub fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let mock = MockApi::start();
+        let bench = Self::open(mock, root);
+        let environment = json!({
+            "HOME": home,
+            "ANTHROPIC_BASE_URL": bench.mock.url(),
+            "ANTHROPIC_API_KEY": "dummy",
+            "CLAUDE_CODE_MAX_RETRIES": "1",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+        });
+        bench.does(Command::Set {
+            name: AgentSettings::NAME.into(),
+            value: json!({"agents": {"claude": {"environment": environment}}}),
+        });
+        bench
+    }
+
+    fn open(mock: MockApi, root: TempDir) -> Self {
+        let engine = Engine::start(World {
+            data: root.path().join("data"),
+            run: root.path().join("run"),
+            program: env!("CARGO_BIN_EXE_mia").into(),
+            agents: agents(),
+            clock: Box::new(Timestamp::now),
+        });
+        let engine = engine.expect("the engine starts");
+        let news = follow(engine.workbench());
+        let latest = news.recv().unwrap();
+        Self {
+            mock,
+            engine,
+            workbench: Mutex::new((news, latest)),
+            root,
+        }
+    }
+
+    /// Quits mia and starts it again.
+    pub fn restart(self) -> Self {
+        let Self {
+            mock, engine, root, ..
+        } = self;
+        assert!(engine.quit(PATIENCE), "every agent ends");
+        drop(engine);
+        Self::open(mock, root)
+    }
+
+    #[track_caller]
+    pub fn does(&self, command: impl Into<Command>) {
+        self.engine.send(command).wait().expect("mia does it");
+    }
+
+    /// The workbench as soon as it is as described.
+    #[track_caller]
+    pub fn sees(&self, description: impl Fn(&Workbench) -> bool) -> Arc<Workbench> {
+        let (news, latest) = &mut *self.workbench.lock().unwrap();
+        let end = Instant::now() + PATIENCE;
+        while !description(latest) {
+            match news.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(news) => *latest = news,
+                Err(error) => panic!("{error}, and it is {latest:#?}"),
+            }
+        }
+        latest.clone()
+    }
+
+    /// A session as soon as it is as described.
+    #[track_caller]
+    pub fn sees_session(&self, id: SessionId, description: impl Fn(&Session) -> bool) -> Session {
+        let workbench = self.sees(|workbench| workbench.session(id).is_some_and(&description));
+        workbench.session(id).unwrap().clone()
+    }
+
+    /// A folder that the user trusts, in mia and in Claude Code's own interface.
+    pub fn project(&self, name: &str) -> (ProjectId, PathBuf) {
+        let path = self.root.path().join(name);
+        fs::create_dir(&path).unwrap();
+        let config = json!({
+            "hasCompletedOnboarding": true,
+            "customApiKeyResponses": {"approved": ["dummy"]},
+            "projects": {path.to_str().unwrap(): {"hasTrustDialogAccepted": true}},
+        });
+        let home = self.root.path().join("home");
+        fs::write(home.join(".claude.json"), config.to_string()).unwrap();
+        self.does(ProjectCommand::Add(path.clone()));
+        let workbench = self.sees(|workbench| !workbench.projects.is_empty());
+        let project = workbench.projects.last().unwrap().id;
+        let trusted = true;
+        self.does(ProjectCommand::Trust { project, trusted });
+        (project, path)
+    }
+
+    /// Starts Claude Code for the user.
+    pub fn session(&self, project: ProjectId) -> SessionId {
+        let id = Uuid::new_v4().into();
+        self.does(SessionCommand::Start(NewSession {
+            id,
+            project,
+            agent: claude(),
+            mode: Some(Mode::Chat),
+            permission: PermissionMode::AcceptEdits,
+        }));
+        id
+    }
+
+    pub fn say(&self, session: SessionId, text: &str) {
+        self.does(SessionCommand::Say {
+            session,
+            text: text.into(),
+            steer: false,
+        });
+    }
+
+    pub fn transcript(&self, session: SessionId) -> Vec<Entry> {
+        let news = self.engine.session(session).next_blocking().unwrap();
+        news.events.into_iter().map(|event| event.entry).collect()
+    }
+}
+
+pub fn claude() -> AgentChoice {
+    AgentChoice {
+        agent: AgentId("claude".into()),
+        selection: Selection::default(),
+    }
+}
+
+pub fn text(text: &str) -> Entry {
+    Entry::Passage(Passage::Text(text.into()))
+}
+
+/// Whether the model was told this, by anyone.
+pub fn mentions(request: &mock_api::Request, words: &str) -> bool {
+    format!("{:?}", request.messages).contains(words)
+}
+
+/// Follows on a thread of its own, so that a test does not wait forever for news.
+fn follow<T: Send + 'static>(mut follower: Follower<T>) -> Receiver<T> {
+    let (sender, news) = mpsc::channel();
+    thread::spawn(move || {
+        while let Some(news) = follower.next_blocking() {
+            if sender.send(news).is_err() {
+                break;
+            }
+        }
+    });
+    news
+}

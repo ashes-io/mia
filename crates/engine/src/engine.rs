@@ -1,0 +1,232 @@
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError, mpsc},
+    thread,
+    time::Duration,
+};
+
+use mia_agents::{Agent, Profile};
+use mia_bridge::Bridge;
+use mia_domain::{AgentId, BotId, Command, Event, Live, ModelSpec, Refused, SessionId, Workbench};
+use mia_store::{BotFolder, Error, Position, Store};
+use mia_terminal::Terminal;
+
+use crate::{
+    core::{Clock, Core, Inbox, LookersOn},
+    follower::{Feed, Follower},
+    ledger::Ledger,
+};
+
+/// What the engine needs of the world around it.
+pub struct World {
+    /// mia's own folder below the user's data directory.
+    pub data: PathBuf,
+    /// Where the socket for the agents goes: a folder of mia's own that is gone after a restart
+    /// of the system.
+    pub run: PathBuf,
+    /// The program that has the commands `mcp` and `hook`: mia itself.
+    pub program: PathBuf,
+    /// All agents there are, usually [`mia_agents::agents`].
+    pub agents: Vec<Box<dyn Agent>>,
+    pub clock: Clock,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("mia is already running")]
+    AlreadyRunning,
+    #[error(transparent)]
+    Store(Error),
+    #[error("agents cannot reach mia: {0}")]
+    Bridge(io::Error),
+    #[error("the system refuses a thread: {0}")]
+    Thread(io::Error),
+}
+
+/// The heart of mia: runs sessions, bots and workers, whether a window is open or not.
+///
+/// All methods return at once. Dropping the engine quits it.
+pub struct Engine {
+    inbox: Inbox,
+    agents: Vec<Profile>,
+    /// Says nothing, but hangs up when the engine's thread has ended.
+    ended: Mutex<mpsc::Receiver<()>>,
+}
+
+/// What comes of something the engine was asked for. Nobody has to wait for it.
+pub struct Answer<T>(async_channel::Receiver<Result<T, Refused>>);
+
+impl<T> Answer<T> {
+    pub async fn get(self) -> Result<T, Refused> {
+        self.0.recv().await.unwrap_or(Err(Refused::Quitting))
+    }
+
+    /// Like `get`, for a thread that has nothing else to do.
+    pub fn wait(self) -> Result<T, Refused> {
+        self.0.recv_blocking().unwrap_or(Err(Refused::Quitting))
+    }
+}
+
+impl<T> From<Result<T, Refused>> for Answer<T> {
+    /// An answer that is known already.
+    fn from(result: Result<T, Refused>) -> Self {
+        let (sender, receiver) = async_channel::bounded(1);
+        let _ = sender.try_send(result);
+        Self(receiver)
+    }
+}
+
+/// What is new in a session. The first news say how things are.
+#[derive(Default)]
+pub struct News {
+    /// New entries of the transcript, or the last ones there are, oldest first.
+    pub events: Vec<Event>,
+    /// Where the entries before the first ones end, for [`Engine::earlier`].
+    pub earlier: Option<Position>,
+    pub live: Live,
+    /// The agent's own interface, while it runs in Terminal mode.
+    pub terminal: Option<Arc<Terminal>>,
+}
+
+/// Part of a transcript, oldest entry first.
+#[derive(Debug)]
+pub struct Page {
+    pub events: Vec<Event>,
+    /// Where the page before this one ends, if there is one.
+    pub earlier: Option<Position>,
+}
+
+/// How long dropping the engine waits at most. An agent that does not end when it is asked to is
+/// killed after five seconds.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+impl Engine {
+    /// Opens everything mia knows and begins to work. Whatever was cut off when mia last ended
+    /// is marked as such, and only what was never begun starts by itself.
+    pub fn start(world: World) -> Result<Self, StartError> {
+        let (store, workbench) = Store::open(&world.data).map_err(|error| match error {
+            Error::InUse => StartError::AlreadyRunning,
+            error => StartError::Store(error),
+        })?;
+        let (inbox, tasks) = Inbox::new();
+        let bridge = Bridge::open(&world.run, {
+            let inbox = inbox.clone();
+            move |request| inbox.put(move |core| core.asked(request))
+        })
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::AddrInUse => StartError::AlreadyRunning,
+            _ => StartError::Bridge(error),
+        })?;
+        let mut core = Core {
+            ledger: Ledger::new(store, workbench),
+            agents: world.agents.into_iter().map(Arc::from).collect(),
+            bridge: Arc::new(bridge),
+            program: world.program,
+            private: world.data.join("sessions"),
+            programs: Default::default(),
+            lives: Default::default(),
+            leaving: Vec::new(),
+            inbox: inbox.clone(),
+            clock: world.clock,
+            lookers_on: LookersOn::default(),
+            after_saving: Vec::new(),
+            receipts: Vec::new(),
+            stirred: false,
+            due: None,
+            quitting: false,
+        };
+        core.recover().map_err(StartError::Store)?;
+        let agents = core.agents.iter().map(|agent| agent.profile()).collect();
+        let (alive, ended) = mpsc::channel();
+        thread::Builder::new()
+            .name("engine".into())
+            .spawn(move || {
+                core.run(&tasks);
+                drop(alive);
+            })
+            .map_err(StartError::Thread)?;
+        Ok(Self {
+            inbox,
+            agents,
+            ended: Mutex::new(ended),
+        })
+    }
+
+    /// Has the engine do something. The answer comes once that is saved, under way and known to
+    /// everyone who follows.
+    pub fn send(&self, command: impl Into<Command>) -> Answer<()> {
+        let command = command.into();
+        let (sender, receiver) = async_channel::bounded(1);
+        self.inbox.put(move |core| core.command(command, sender));
+        Answer(receiver)
+    }
+
+    /// Follows everything mia knows.
+    pub fn workbench(&self) -> Follower<Arc<Workbench>> {
+        let (feed, follower) = Feed::new();
+        self.inbox.put(move |core| core.follow_workbench(feed));
+        follower
+    }
+
+    /// Follows one session closely: what is said in it, and what goes on at this moment.
+    pub fn session(&self, session: SessionId) -> Follower<News> {
+        let (feed, follower) = Feed::new();
+        self.inbox
+            .put(move |core| core.follow_session(session, feed));
+        follower
+    }
+
+    /// Up to `limit` entries of a transcript that come before others.
+    pub fn earlier(&self, session: SessionId, before: Position, limit: u32) -> Answer<Page> {
+        self.ask(move |core| core.page(session, Some(before), limit))
+    }
+
+    /// Where a bot has its identity and memory.
+    pub fn bot_folder(&self, bot: BotId) -> Answer<BotFolder> {
+        self.ask(move |core| {
+            core.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
+            let folder = core.ledger.bot_folder(bot);
+            folder.map_err(|error| Refused::Unreadable(error.to_string()))
+        })
+    }
+
+    /// Every agent mia has an adapter for, whether it is installed or not.
+    pub fn agents(&self) -> &[Profile] {
+        &self.agents
+    }
+
+    /// Asks an agent for its models. It is started for that, which can take seconds.
+    pub fn models(&self, agent: AgentId) -> Answer<Vec<ModelSpec>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.inbox
+            .put(move |core| core.ask_for_models(&agent, sender));
+        Answer(receiver)
+    }
+
+    /// Ends every agent and terminal, and waits for them up to `limit`. False if some are left
+    /// then. An agent that does not end when it is asked to is killed after five seconds, so a
+    /// shorter limit can leave it behind.
+    pub fn quit(&self, limit: Duration) -> bool {
+        self.inbox.put(Core::quit);
+        let ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
+        ended.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Disconnected)
+    }
+
+    fn ask<T: Send + 'static>(
+        &self,
+        question: impl FnOnce(&Core) -> Result<T, Refused> + Send + 'static,
+    ) -> Answer<T> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.inbox.put(move |core| {
+            let _ = sender.try_send(question(core));
+        });
+        Answer(receiver)
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.quit(PATIENCE);
+    }
+}

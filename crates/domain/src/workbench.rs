@@ -1,6 +1,7 @@
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
 };
 
 use jiff::Timestamp;
@@ -18,8 +19,9 @@ pub struct Workbench {
     pub bots: Vec<Bot>,
     pub sessions: Vec<Session>,
     pub items: Vec<Item>,
-    pub chains: Vec<Chain>,
-    pub messages: Vec<Message>,
+    // These two grow without end and seldom change, so copies of the workbench share them.
+    pub chains: Arc<Vec<Chain>>,
+    pub messages: Arc<Vec<Message>>,
     pub automations: Vec<Automation>,
     /// The parts of the settings by name. Only the owner of a part knows its form.
     pub settings: BTreeMap<String, Value>,
@@ -248,7 +250,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Dialog, Face, Kind, MessageId, Mode, Outcome, Party, PermissionMode,
+        AgentChoice, AgentId, Dialog, Face, Kind, MessageId, Outcome, Party, PermissionMode,
         SessionState,
     };
 
@@ -283,16 +285,8 @@ mod tests {
     /// A session that came into its state at the minute that is also its id.
     fn session(n: u128, role: Role, state: SessionState) -> Session {
         Session {
-            id: id(n),
-            role,
-            title: String::new(),
-            project: None,
-            agent: agent(),
-            mode: Mode::Chat,
-            permission: PermissionMode::Ask,
-            native_id: None,
             state,
-            since: at(n as i64),
+            ..Session::new(id(n), role, agent(), at(n as i64))
         }
     }
 
@@ -642,7 +636,8 @@ mod tests {
                 message(to_bot, Delivery::Waiting),
                 message(to_bot, Delivery::Delivered),
                 message(Party::Worker(id(2)), Delivery::Waiting),
-            ],
+            ]
+            .into(),
             ..Default::default()
         };
         let waiting: Vec<_> = workbench

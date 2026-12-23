@@ -37,6 +37,7 @@ gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fas
 mia-agents = { path = "crates/agents" }
 mia-bridge = { path = "crates/bridge" }
 mia-domain = { path = "crates/domain" }
+mia-engine = { path = "crates/engine" }
 mia-store = { path = "crates/store" }
 mia-terminal = { path = "crates/terminal" }
 mia-ui = { path = "crates/ui" }

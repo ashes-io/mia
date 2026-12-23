@@ -1,0 +1,167 @@
+//! Bots, and the Home in which each of them talks to the user.
+
+use mia_domain::*;
+use mia_store::BotFile;
+
+use crate::{agent::*, bench::*};
+
+#[test]
+fn a_bot_answers_in_its_home_which_begins_with_the_first_word() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    assert!(bench.stage.is_empty());
+    bench.tell(bot, "Hello");
+    let agent = bench.stage.enter();
+    assert_eq!(agent.does(), "Hello");
+    bench.tell(bot, "And now?");
+    assert_eq!(agent.does(), "And now?");
+
+    let workbench = bench.sees(|workbench| workbench.home(bot).is_some());
+    assert_eq!(workbench.sessions.len(), 1);
+    let home = workbench.home(bot).unwrap();
+    assert_eq!(
+        (&home.agent, home.permission),
+        (&agent_of(SCRIPTED), PermissionMode::Ask)
+    );
+    let folder = bench.engine.bot_folder(bot).wait().unwrap();
+    assert_eq!(agent.setup.folder.path(), folder.path());
+}
+
+#[test]
+fn a_bot_knows_who_it_is_and_what_it_has_noted() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    let folder = bench.engine.bot_folder(bot).wait().unwrap();
+    let identity = folder.read(BotFile::Identity).unwrap();
+    assert_eq!(identity.as_deref(), Some("Never push to main."));
+    let mut notes = "- 2026-12-01: The tests need a display.\n".repeat(300);
+    notes.insert_str(0, "- The user prefers short answers.\n");
+    folder.write(BotFile::Memory, None, &notes).unwrap();
+    folder
+        .write(BotFile::Topic("releases"), None, "Later")
+        .unwrap();
+
+    bench.tell(bot, "Hello");
+    let instructions = bench.stage.enter().setup.instructions;
+    for expected in [
+        "You are Ada",
+        "Keeps the decoder fast.",
+        "Never push to main.",
+        "The user prefers short answers.",
+        "releases",
+    ] {
+        assert!(
+            instructions.contains(expected),
+            "no {expected}: {instructions}"
+        );
+    }
+    // Memory grows without end, and instructions must not.
+    assert_eq!(
+        instructions.matches("The tests need a display.").count(),
+        199
+    );
+}
+
+#[test]
+fn a_paused_bot_runs_nothing() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    bench.tell(bot, "Hello");
+    let agent = bench.stage.enter();
+    agent.begins();
+    let home = bench.home(bot);
+    bench.does(BotCommand::Pause { bot, paused: true });
+    agent.leaves();
+    bench.sees_state(home, &SessionState::Stopped { interrupted: true });
+
+    let text = "Go on".to_owned();
+    let tell = BotCommand::Tell { bot, text };
+    assert_eq!(bench.tries(tell), Err(Refused::BotPaused));
+    let resume = bench.tries(SessionCommand::Resume(home));
+    assert_eq!(resume, Err(Refused::BotPaused));
+    assert!(bench.stage.is_empty());
+
+    bench.does(BotCommand::Pause { bot, paused: false });
+    bench.tell(bot, "Go on");
+    assert_eq!(bench.stage.enter().begins(), "Go on");
+}
+
+#[test]
+fn bots_are_told_apart_by_name_and_need_an_agent_that_can_do_what_they_are_set_to() {
+    let bench = Bench::new();
+    bench.bot("Ada");
+    let create = |change: fn(&mut Bot)| {
+        let mut bot = new_bot("Bob");
+        change(&mut bot);
+        let identity = String::new();
+        bench.tries(BotCommand::Create { bot, identity })
+    };
+    assert_eq!(
+        create(|bot| bot.name = " ada".into()),
+        Err(Refused::NameTaken)
+    );
+    assert_eq!(create(|bot| bot.name = " ".into()), Err(Refused::Empty));
+    let unknown = Refused::Agent(Obstacle::UnknownAgent("nobody".into()));
+    assert_eq!(create(|bot| bot.agent = agent_of("nobody")), Err(unknown));
+    let without_terminal = create(|bot| {
+        bot.agent = agent_of(OTHER);
+        bot.mode = Some(Mode::Terminal);
+    });
+    assert_eq!(without_terminal, Err(Refused::Agent(Obstacle::NoSuchMode)));
+    assert_eq!(create(|_| {}), Ok(()));
+}
+
+#[test]
+fn an_edited_bot_goes_on_as_someone_new_once_it_is_idle() {
+    let bench = Bench::new();
+    let mut bot = new_bot("Ada");
+    let id = bot.id;
+    bench.does(BotCommand::Create {
+        bot: bot.clone(),
+        identity: String::new(),
+    });
+    bench.tell(id, "Hello");
+    let agent = bench.stage.enter();
+    agent.tell(Update::NativeId("conversation-1".into()));
+    agent.begins();
+
+    bot.name = "Grace".into();
+    bot.agent.selection.model = Some("large".into());
+    bench.does(BotCommand::Edit(bot.clone()));
+    let Asked::Change(settings) = agent.is_asked() else {
+        panic!("the model is changed at once");
+    };
+    assert_eq!(settings.selection.model.as_deref(), Some("large"));
+    a_while();
+    assert!(agent.is_left_alone());
+    agent.ends(Outcome::Completed);
+    agent.leaves();
+    let agent = bench.stage.enter();
+    assert!(agent.setup.instructions.contains("You are Grace"));
+    assert_eq!(agent.setup.resume.as_deref(), Some("conversation-1"));
+
+    // Another agent cannot go on with that conversation.
+    bot.agent = agent_of(OTHER);
+    bench.does(BotCommand::Edit(bot));
+    agent.leaves();
+    let agent = bench.stage.enter();
+    assert_eq!((agent.agent, &agent.setup.resume), (OTHER, &None));
+}
+
+#[test]
+fn a_deleted_bot_takes_its_sessions_along_and_leaves_its_folder() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    let folder = bench.engine.bot_folder(bot).wait().unwrap();
+    bench.tell(bot, "Hello");
+    let agent = bench.stage.enter();
+    agent.begins();
+    bench.does(BotCommand::Delete(bot));
+    agent.leaves();
+    let left = bench.sees(|workbench| workbench.bots.is_empty());
+    assert!(left.sessions.is_empty());
+    assert!(folder.read(BotFile::Identity).unwrap().is_some());
+    let text = "Hello?".to_owned();
+    let tell = BotCommand::Tell { bot, text };
+    assert_eq!(bench.tries(tell), Err(Refused::Gone));
+}

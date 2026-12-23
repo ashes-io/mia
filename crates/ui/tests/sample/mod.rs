@@ -30,17 +30,12 @@ pub fn agent(agent: &str, model: &str, effort: &str) -> AgentChoice {
 }
 
 pub fn session(n: u128, role: Role, title: &str, state: SessionState, minutes: i64) -> Session {
+    let agent = agent("claude", "opus", "high");
     Session {
-        id: id(n),
-        role,
         title: title.into(),
         project: Some(id(1)),
-        agent: agent("claude", "opus", "high"),
-        mode: Mode::Chat,
-        permission: PermissionMode::Ask,
-        native_id: None,
         state,
-        since: ago(minutes),
+        ..Session::new(id(n), role, agent, ago(minutes))
     }
 }
 
@@ -261,7 +256,7 @@ pub fn workbench(l: Language) -> Workbench {
         bots,
         sessions,
         items,
-        messages: vec![mail],
+        messages: vec![mail].into(),
         ..Default::default()
     }
 }

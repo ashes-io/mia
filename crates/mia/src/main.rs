@@ -1,15 +1,6 @@
-mod data;
+mod window;
 
-use std::{
-    cell::{OnceCell, RefCell},
-    process::ExitCode,
-    rc::Rc,
-};
-
-use gpui_kit::{App, WeakEntity};
-use mia_ui::{Assets, MainWindow};
-
-use crate::data::Data;
+use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: mia                       open the window
@@ -39,31 +30,6 @@ fn window() -> ExitCode {
         eprintln!("mia needs a home folder to keep its data in, and there is none");
         return ExitCode::FAILURE;
     };
-    let data = RefCell::new(Data::open(folder.join("mia")));
-    gpui_kit::application().with_assets(Assets).run(|cx| {
-        mia_ui::init(cx);
-        let state = data.borrow().state();
-        let window = Rc::new(OnceCell::<WeakEntity<MainWindow>>::new());
-        let opened = window.clone();
-        let send = move |command, cx: &mut App| {
-            data.borrow_mut().obey(command);
-            let state = data.borrow().state();
-            if let Some(window) = window.get() {
-                // The last command arrives when the window is gone.
-                window.update(cx, |window, cx| window.show(state, cx)).ok();
-            }
-        };
-        let opening = MainWindow::open(state, send, cx);
-        cx.spawn(async move |cx| match opening.await {
-            Ok(window) => {
-                opened.get_or_init(|| window.downgrade());
-            }
-            Err(error) => {
-                eprintln!("mia cannot open its window: {error:#}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
-    });
+    window::run(folder.join("mia"));
     ExitCode::SUCCESS
 }

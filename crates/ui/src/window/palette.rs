@@ -13,7 +13,7 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{BotId, Command, Eyes, ItemId, Need, SessionId, Workbench};
+use mia_domain::{BotCommand, BotId, Eyes, ItemId, Need, SessionId, Workbench};
 
 use super::{
     desk::{Desk, Page, Panel, Place},
@@ -141,7 +141,7 @@ fn pursue(goal: Goal, desk: &Entity<Desk>, cx: &mut App) {
         Goal::Go(place) => desk.go(place, cx),
         Goal::Session(session) => desk.open(session, cx),
         Goal::Item(item) => desk.open_item(item, cx),
-        Goal::Tell(bot, text) => desk.send(Command::Tell { bot, text }, cx),
+        Goal::Tell(bot, text) => desk.send(BotCommand::Tell { bot, text }, cx),
         Goal::Do(deed) => match deed {
             Deed::ToggleSide => desk.toggle_side(cx),
             Deed::Panel(panel) => desk.open_side(panel, cx),
@@ -153,7 +153,7 @@ fn pursue(goal: Goal, desk: &Entity<Desk>, cx: &mut App) {
             }
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
-            Deed::Pause(bot, paused) => desk.send(Command::PauseBot { bot, paused }, cx),
+            Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
         },
     });
 }

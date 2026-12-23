@@ -68,7 +68,12 @@ pub fn dialog(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Decis
         SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
             l.pick("The last turn failed", "上一回合失败了"),
             l.pick("Look at it", "去看看"),
-            Some(reason.clone()),
+            Some(reason.clone().into()),
+        ),
+        SessionState::CannotStart(obstacle) => (
+            l.pick("The agent cannot start", "agent 启动不了"),
+            l.pick("Look at it", "去看看"),
+            Some(l.obstacle(obstacle)),
         ),
         _ => return None,
     };

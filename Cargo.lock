@@ -4441,6 +4441,7 @@ dependencies = [
  "mia-agents",
  "mia-bridge",
  "mia-domain",
+ "mia-engine",
  "mia-store",
  "mia-terminal",
  "mia-ui",
@@ -4487,6 +4488,24 @@ dependencies = [
  "jiff 0.2.46",
  "serde",
  "serde_json",
+ "thiserror 2.0.24",
+ "uuid",
+]
+
+[[package]]
+name = "mia-engine"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "jiff 0.2.46",
+ "mia-agents",
+ "mia-bridge",
+ "mia-domain",
+ "mia-store",
+ "mia-terminal",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.24",
  "uuid",
 ]

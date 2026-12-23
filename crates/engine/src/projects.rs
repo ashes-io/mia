@@ -1,0 +1,79 @@
+//! The folders the user has added.
+
+use std::{fs, path::Path};
+
+use mia_domain::{Obstacle, Project, ProjectCommand, ProjectId, Refused, Session, SessionState};
+
+use crate::core::{Core, new_id};
+
+impl Core {
+    pub fn project_command(&mut self, command: ProjectCommand) -> Result<(), Refused> {
+        self.stirred = true;
+        match command {
+            ProjectCommand::Add(path) => self.add_project(&path),
+            ProjectCommand::Trust { project, trusted } => {
+                let known: &mut Project = self.ledger.edit(project).ok_or(Refused::Gone)?;
+                known.trusted = trusted;
+                if trusted {
+                    self.retry_sessions_of(project);
+                } else {
+                    self.end_programs_of(project);
+                }
+                Ok(())
+            }
+            ProjectCommand::Remove(project) => {
+                let known = self.ledger.workbench().project(project);
+                known.ok_or(Refused::Gone)?;
+                self.ledger.delete_project(project);
+                self.end_programs_of(project);
+                Ok(())
+            }
+        }
+    }
+
+    /// A folder that is already there stays as it is.
+    fn add_project(&mut self, path: &Path) -> Result<(), Refused> {
+        let path = fs::canonicalize(path).map_err(|_| Refused::NotAFolder)?;
+        if !path.is_dir() {
+            return Err(Refused::NotAFolder);
+        }
+        if path.to_str().is_none() {
+            return Err(Refused::NameNotText);
+        }
+        let mut known = self.ledger.workbench().projects.iter();
+        if known.any(|project| project.path == path) {
+            return Ok(());
+        }
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        self.ledger.add(Project {
+            id: new_id(),
+            name: name.to_string_lossy().into_owned(),
+            path,
+            trusted: false,
+        });
+        Ok(())
+    }
+
+    fn sessions_of(&self, project: ProjectId) -> Vec<Session> {
+        let sessions = self.ledger.workbench().sessions.iter();
+        sessions
+            .filter(|session| session.project == Some(project))
+            .cloned()
+            .collect()
+    }
+
+    fn end_programs_of(&mut self, project: ProjectId) {
+        for session in self.sessions_of(project) {
+            self.end_program(session.id, false);
+        }
+    }
+
+    /// Starts what only waited for the user's trust.
+    fn retry_sessions_of(&mut self, project: ProjectId) {
+        for session in self.sessions_of(project) {
+            if session.state == SessionState::CannotStart(Obstacle::NotTrusted) {
+                self.start_program(session.id, None);
+            }
+        }
+    }
+}

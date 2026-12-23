@@ -1,0 +1,236 @@
+use std::{mem, sync::Arc};
+
+use mia_domain::{
+    Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
+    Project, ProjectId, Session, SessionId, Workbench,
+};
+use mia_store::{BotFolder, Change, Error, Page, Position, Store};
+use serde_json::Value;
+
+/// Everything mia knows, in memory and on the disk. A change is made in memory first, and
+/// [`commit`](Self::commit) saves all that have come together. There is no other way to change
+/// anything, so nothing can be forgotten.
+pub struct Ledger {
+    store: Store,
+    workbench: Arc<Workbench>,
+    /// What to write again, in the order in which it first changed.
+    changed: Vec<Key>,
+    settings: Vec<String>,
+    events: Vec<(SessionId, Event)>,
+    deleted: Vec<Change<'static>>,
+}
+
+/// What has reached the disk.
+#[derive(Default)]
+pub struct Saved {
+    /// Whether the workbench is another one now.
+    pub workbench: bool,
+    /// What is new in the transcripts.
+    pub events: Vec<(SessionId, Event)>,
+}
+
+/// Something the workbench has a list of.
+pub trait Record: Sized {
+    type Id: Copy;
+    fn id(&self) -> Self::Id;
+    fn key(id: Self::Id) -> Key;
+    fn list(workbench: &mut Workbench) -> &mut Vec<Self>;
+}
+
+macro_rules! records {
+    ($($record:ident($id:ident) in $list:ident,)*) => {
+        #[derive(Clone, Copy, PartialEq)]
+        pub enum Key {
+            $($record($id),)*
+        }
+
+        impl Key {
+            fn change(self, workbench: &Workbench) -> Option<Change<'_>> {
+                match self {
+                    $(Self::$record(id) => workbench
+                        .$list
+                        .iter()
+                        .find(|record| record.id == id)
+                        .map(Change::$record),)*
+                }
+            }
+        }
+
+        $(impl Record for $record {
+            type Id = $id;
+
+            fn id(&self) -> $id {
+                self.id
+            }
+
+            fn key(id: $id) -> Key {
+                Key::$record(id)
+            }
+
+            fn list(workbench: &mut Workbench) -> &mut Vec<Self> {
+                workbench.$list.to_edit()
+            }
+        })*
+    };
+}
+
+/// A list of the workbench, which may be shared with older copies of it.
+trait List<T> {
+    fn to_edit(&mut self) -> &mut Vec<T>;
+}
+
+impl<T> List<T> for Vec<T> {
+    fn to_edit(&mut self) -> &mut Vec<T> {
+        self
+    }
+}
+
+impl<T: Clone> List<T> for Arc<Vec<T>> {
+    fn to_edit(&mut self) -> &mut Vec<T> {
+        Arc::make_mut(self)
+    }
+}
+
+records! {
+    Project(ProjectId) in projects,
+    Bot(BotId) in bots,
+    Session(SessionId) in sessions,
+    Item(ItemId) in items,
+    Chain(ChainId) in chains,
+    Message(MessageId) in messages,
+    Automation(AutomationId) in automations,
+}
+
+impl Ledger {
+    pub fn new(store: Store, workbench: Workbench) -> Self {
+        Self {
+            store,
+            workbench: Arc::new(workbench),
+            changed: Vec::new(),
+            settings: Vec::new(),
+            events: Vec::new(),
+            deleted: Vec::new(),
+        }
+    }
+
+    pub fn workbench(&self) -> &Arc<Workbench> {
+        &self.workbench
+    }
+
+    /// The record itself, to be changed in place.
+    pub fn edit<T: Record>(&mut self, id: T::Id) -> Option<&mut T> {
+        let key = T::key(id);
+        // Looking first keeps the workbench from being copied for nothing.
+        key.change(&self.workbench)?;
+        self.touch(key);
+        let list = T::list(Arc::make_mut(&mut self.workbench));
+        list.iter_mut().find(|record| T::key(record.id()) == key)
+    }
+
+    pub fn add<T: Record>(&mut self, record: T) {
+        self.touch(T::key(record.id()));
+        T::list(Arc::make_mut(&mut self.workbench)).push(record);
+    }
+
+    pub fn delete_project(&mut self, id: ProjectId) {
+        self.delete::<Project>(id, Change::DeleteProject(id));
+    }
+
+    pub fn delete_bot(&mut self, id: BotId) {
+        self.delete::<Bot>(id, Change::DeleteBot(id));
+    }
+
+    /// Takes the transcript along.
+    pub fn delete_session(&mut self, id: SessionId) {
+        self.delete::<Session>(id, Change::DeleteSession(id));
+    }
+
+    pub fn delete_automation(&mut self, id: AutomationId) {
+        self.delete::<Automation>(id, Change::DeleteAutomation(id));
+    }
+
+    fn delete<T: Record>(&mut self, id: T::Id, change: Change<'static>) {
+        let key = T::key(id);
+        let list = T::list(Arc::make_mut(&mut self.workbench));
+        list.retain(|record| T::key(record.id()) != key);
+        self.deleted.push(change);
+    }
+
+    pub fn set(&mut self, name: String, value: Value) {
+        let settings = &mut Arc::make_mut(&mut self.workbench).settings;
+        settings.insert(name.clone(), value);
+        self.settings.push(name);
+    }
+
+    /// Adds to a session's transcript.
+    pub fn record(&mut self, session: SessionId, event: Event) {
+        self.events.push((session, event));
+    }
+
+    /// Whether anything has changed since the last commit.
+    pub fn has_changes(&self) -> bool {
+        self.workbench_changed() || !self.events.is_empty()
+    }
+
+    fn workbench_changed(&self) -> bool {
+        !(self.changed.is_empty() && self.settings.is_empty() && self.deleted.is_empty())
+    }
+
+    /// Saves everything that has changed. If that fails, it is all kept for the next time.
+    pub fn commit(&mut self) -> Result<Saved, Error> {
+        if !self.has_changes() {
+            return Ok(Saved::default());
+        }
+        let workbench = &self.workbench;
+        let mut events = Vec::new();
+        for (session, event) in &self.events {
+            // What an agent still says after its session was deleted has no place to go.
+            if workbench.session(*session).is_some() {
+                events.push((*session, serde_json::to_value(event)?));
+            }
+        }
+        let records = self.changed.iter().filter_map(|key| key.change(workbench));
+        let settings = self
+            .settings
+            .iter()
+            .map(|name| Change::Setting(name, &workbench.settings[name]));
+        let events = events
+            .iter()
+            .map(|(session, event)| Change::Event(*session, event));
+        let changes: Vec<_> = records
+            .chain(settings)
+            .chain(events)
+            .chain(self.deleted.iter().copied())
+            .collect();
+        self.store.save(&changes)?;
+
+        let saved = Saved {
+            workbench: self.workbench_changed(),
+            events: mem::take(&mut self.events),
+        };
+        self.changed.clear();
+        self.settings.clear();
+        self.deleted.clear();
+        Ok(saved)
+    }
+
+    /// Up to `limit` entries of a transcript, as far as they are saved.
+    pub fn transcript(
+        &self,
+        session: SessionId,
+        before: Option<Position>,
+        limit: u32,
+    ) -> Result<Page, Error> {
+        self.store.transcript(session, before, limit)
+    }
+
+    pub fn bot_folder(&self, bot: BotId) -> std::io::Result<BotFolder> {
+        self.store.bot_folder(bot)
+    }
+
+    fn touch(&mut self, key: Key) {
+        if !self.changed.contains(&key) {
+            self.changed.push(key);
+        }
+    }
+}

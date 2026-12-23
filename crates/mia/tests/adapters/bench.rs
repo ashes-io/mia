@@ -292,7 +292,7 @@ impl Session {
         }
         panic!(
             "the agent does not react to {key:?}\n{}",
-            shown(self.terminal())
+            self.terminal().screen().text()
         );
     }
 
@@ -312,7 +312,10 @@ impl Session {
             match self.updates.recv_timeout(left) {
                 Ok(update) => updates.push(update),
                 Err(error) => {
-                    let screen = self.terminal.as_ref().map(|terminal| shown(terminal));
+                    let screen = self
+                        .terminal
+                        .as_ref()
+                        .map(|terminal| terminal.screen().text());
                     let screen = screen.unwrap_or_default();
                     panic!("{error}, after {updates:#?}\n{screen}");
                 }
@@ -348,21 +351,6 @@ pub fn wait_until(is_so: impl Fn() -> bool) {
         assert!(Instant::now() < end, "it did not happen");
         thread::sleep(Duration::from_millis(20));
     }
-}
-
-/// What is on the screen, to be read when a test has failed.
-fn shown(terminal: &Terminal) -> String {
-    let screen = terminal.screen();
-    let mut lines = vec![String::new(); screen.lines];
-    for cell in &screen.cells {
-        let line = &mut lines[cell.line];
-        line.extend(std::iter::repeat_n(
-            ' ',
-            cell.column.saturating_sub(line.chars().count()),
-        ));
-        line.push(cell.character);
-    }
-    lines.join("\n")
 }
 
 /// What goes into the transcript.

@@ -111,8 +111,8 @@ impl Store {
             bots: load(&db, "bots")?,
             sessions: load(&db, "sessions")?,
             items: load(&db, "items")?,
-            chains: load(&db, "chains")?,
-            messages: load(&db, "messages")?,
+            chains: load(&db, "chains")?.into(),
+            messages: load(&db, "messages")?.into(),
             automations: load(&db, "automations")?,
             settings: rows(&db, "SELECT id, data FROM settings", (), |row| {
                 Ok((row.get(0)?, parse("settings", row, 1)?))

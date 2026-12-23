@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ChainId, Message, Party};
 
-/// Keeps bots from talking forever. Every value can be changed by the user.
+/// Keeps bots from talking forever and from doing too much at once. Every value can be changed by
+/// the user.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Limits {
@@ -16,6 +17,14 @@ pub struct Limits {
     pub repeat_window: SignedDuration,
     /// Agent turns in one chain without a word from the user.
     pub turns: u32,
+    /// Sessions that work at the same time. Nothing that begins by itself goes beyond this, but
+    /// an agent that the user speaks to always answers.
+    pub sessions: usize,
+}
+
+impl Limits {
+    /// The part of the settings that holds them.
+    pub const NAME: &str = "limits";
 }
 
 impl Default for Limits {
@@ -27,6 +36,7 @@ impl Default for Limits {
             pair_window: SignedDuration::from_mins(5),
             repeat_window: SignedDuration::from_secs(30),
             turns: 50,
+            sessions: 4,
         }
     }
 }
@@ -192,6 +202,7 @@ mod tests {
     fn the_defaults_are_the_documented_ones() {
         let limits = Limits::default();
         assert_eq!((limits.hops, limits.per_pair, limits.turns), (24, 12, 50));
+        assert_eq!(limits.sessions, 4);
         assert_eq!(limits.pair_window, SignedDuration::from_secs(300));
         assert_eq!(limits.repeat_window, SignedDuration::from_secs(30));
         assert_eq!(limits.text_bytes, 8192);
