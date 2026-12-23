@@ -30,7 +30,9 @@ pub use agent::{Capabilities, Installation, Profile, Version};
 pub use automation::{
     Automation, Failure, Plan, Planner, Precheck, Run, RunIn, RunResult, Setback, Wake, Watch,
 };
-pub use bot::{AgentChoice, AgentId, Bot, Mode, PermissionMode, Project, TrustedFolder};
+pub use bot::{
+    AgentChoice, AgentId, Bot, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
+};
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal};
 pub use command::{

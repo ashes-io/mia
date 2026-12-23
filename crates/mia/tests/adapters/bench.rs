@@ -48,8 +48,11 @@ pub struct Subject {
     pub write: fn(file: &Path, content: &str) -> ToolUse,
     /// The call with which its model asks the user to pick one of these answers.
     pub question: Option<fn(question: &str, answers: &[&str]) -> ToolUse>,
-    /// The name under which its model finds a tool of mia's.
-    pub tool_of_mia: fn(name: &str) -> String,
+    /// The call with which its model uses a tool of mia's.
+    pub tool_of_mia: fn(name: &str, arguments: Value) -> (String, Value),
+    /// The CLI says so when it asks its model once more. Otherwise nobody can tell whether half an
+    /// answer still counts.
+    pub tells_of_retries: bool,
     /// Two different choices.
     pub selections: [fn() -> Selection; 2],
     /// What a request says about the options of a selection.
@@ -271,13 +274,18 @@ impl Session {
         self.terminal.as_ref().expect("the agent has a terminal")
     }
 
-    /// The user types this into the agent's own interface and presses Enter. That interface can
-    /// learn a moment later than mia that a turn is over, and refuses commands until then.
+    /// The user types this into the agent's own interface, sees it there and presses Enter. That
+    /// interface can learn a moment later than mia that a turn is over, and refuses commands until
+    /// then.
     #[track_caller]
     pub fn enter(&self, text: &str) {
         let state = || self.terminal().status().map(|status| status.state);
         wait_until(|| state() != Some(State::Working));
+        let before = self.terminal().screen().text();
         self.terminal().paste(text);
+        wait_until(|| self.terminal().screen().text() != before);
+        // Nobody is faster than this, and some programs take what is for a paste.
+        thread::sleep(Duration::from_millis(100));
         self.press(Key::Enter);
     }
 
@@ -293,14 +301,20 @@ impl Session {
 
     /// Presses the key until the agent reacts, because it can miss keys that come faster than
     /// any person is. Some agents hold a dialog back until no key has been pressed for a second.
+    /// Returns everything up to that.
     #[track_caller]
-    pub fn insist(&mut self, key: Key, has_reacted: impl Fn(&Update) -> bool) {
+    pub fn insist(&mut self, key: Key, has_reacted: impl Fn(&Update) -> bool) -> Vec<Update> {
         let end = Instant::now() + PATIENCE;
+        let mut updates = Vec::new();
         while Instant::now() < end {
             self.press(key);
-            let update = self.updates.recv_timeout(Duration::from_millis(1500));
-            if update.is_ok_and(|update| has_reacted(&update)) {
-                return;
+            let again = Instant::now() + Duration::from_millis(1500);
+            let left = || again.saturating_duration_since(Instant::now());
+            while let Ok(update) = self.updates.recv_timeout(left()) {
+                updates.push(update);
+                if updates.last().is_some_and(&has_reacted) {
+                    return updates;
+                }
             }
         }
         panic!(

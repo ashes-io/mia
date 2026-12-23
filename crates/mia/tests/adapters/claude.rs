@@ -41,7 +41,8 @@ const CLAUDE: Subject = Subject {
         let question = json!({"question": question, "header": "Pick", "options": options, "multiSelect": false});
         ("AskUserQuestion", json!({"questions": [question]}))
     }),
-    tool_of_mia: |name| format!("mcp__mia__{name}"),
+    tool_of_mia: |name, arguments| (format!("mcp__mia__{name}"), arguments),
+    tells_of_retries: true,
     selections: [|| selection("sonnet", "low"), || selection("opus", "max")],
     options: |request| request.options["output_config"]["effort"].clone(),
     terminal: Some(OwnInterface {

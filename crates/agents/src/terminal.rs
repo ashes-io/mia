@@ -4,20 +4,49 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use mia_domain::{Dialog, InputId, Inquiry, InquiryId, Outcome, Signal, Subject, Update};
-use mia_terminal::{Event, Key, Need, State as Declared, Status, Terminal, Typed};
+use mia_terminal::{Event, Hold, Key, Need, State as Declared, Status, Terminal, Typed};
 
 use crate::{Author, Input, reporter::Reporter};
 
 /// How long an agent may take to end once it is asked to.
 const GRACE: Duration = Duration::from_secs(5);
 
+/// The time between two keys of a person who is in a hurry.
+const PACE: Duration = Duration::from_millis(100);
+
+/// How long an agent has to miss a sign-in before the user is asked for it.
+const MOMENT: Duration = Duration::from_secs(3);
+
 /// Gives the agent a text that is not the user's, without typing it. False if that is not
 /// possible now, and then [`Pane::deliver`] is to be called when it is.
 pub type Mail = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// Something to do on the terminal when the agent rests for the first time, before anyone learns
+/// that it does. It may take its time.
+pub type Preparation = Box<dyn FnOnce(&Terminal) + Send>;
+
+/// How an agent wants to be treated. The default suits one of which nothing is known.
+pub struct Manners {
+    /// `None` if the keyboard is the only way to tell the agent anything.
+    pub mail: Option<Mail>,
+    pub preparation: Option<Preparation>,
+    /// It may put a prompt back into the box when its turn is stopped.
+    pub returns_prompts: bool,
+}
+
+impl Default for Manners {
+    fn default() -> Self {
+        Self {
+            mail: None,
+            preparation: None,
+            returns_prompts: true,
+        }
+    }
+}
 
 /// The interface of an agent that declares its state to the terminal with OSC 7501.
 ///
@@ -27,7 +56,8 @@ pub type Mail = Box<dyn Fn(&str) -> bool + Send + Sync>;
 pub struct Pane {
     terminal: Arc<Terminal>,
     reporter: Reporter,
-    mail: Mail,
+    mail: Option<Mail>,
+    returns_prompts: bool,
     state: Mutex<State>,
 }
 
@@ -40,6 +70,9 @@ struct State {
     given: Option<InputId>,
     /// How much the user had typed when the box they type in was last known to be empty.
     empty: Option<Typed>,
+    /// A dialog is in front of the box, which was empty when it came up. What the user types goes
+    /// there.
+    covered: bool,
 }
 
 /// Whether the agent has nothing to do until it is given something.
@@ -54,12 +87,18 @@ enum Rest {
 
 impl Pane {
     /// Follows the program on this terminal until it ends.
-    pub fn open(terminal: Arc<Terminal>, reporter: Reporter, mail: Mail) -> Arc<Self> {
+    pub fn open(terminal: Arc<Terminal>, reporter: Reporter, manners: Manners) -> Arc<Self> {
+        let Manners {
+            mail,
+            mut preparation,
+            returns_prompts,
+        } = manners;
         let events = terminal.subscribe();
         let pane = Arc::new(Self {
             terminal,
             reporter,
             mail,
+            returns_prompts,
             state: Mutex::new(State {
                 empty: Some(Typed::default()),
                 ..State::default()
@@ -68,15 +107,36 @@ impl Pane {
         let following = pane.clone();
         thread::spawn(move || {
             let pane = following;
+            let mut hear = |status: Option<Status>| {
+                match status.as_ref().map(|status| status.state) {
+                    Some(Declared::Idle) => {
+                        if let Some(prepare) = preparation.take() {
+                            prepare(&pane.terminal);
+                        }
+                    }
+                    // Some declare this while they are only looking for the user's account.
+                    Some(Declared::Blocked(Some(Need::SignIn))) => {
+                        let end = Instant::now() + MOMENT;
+                        while Instant::now() < end {
+                            if pane.terminal.status() != status {
+                                return;
+                            }
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                    }
+                    _ => {}
+                }
+                pane.declared(status);
+            };
             // It may have declared something, and even ended, before anyone followed it.
             if let Some(status) = pane.terminal.status() {
-                pane.declared(Some(status));
+                hear(Some(status));
             }
             while pane.terminal.exit().is_none()
                 && let Some(event) = events.next_blocking()
             {
                 if let Event::Status(status) = event {
-                    pane.declared(status);
+                    hear(status);
                 }
             }
             pane.terminal.wait();
@@ -114,7 +174,7 @@ impl Pane {
         is_busy
     }
 
-    /// The agent has begun to work, if it was not known yet because of
+    /// The agent has begun to work, if it was not known yet because of [`listen`](Self::listen) or
     /// [`rest_silently`](Self::rest_silently).
     pub fn begin(&self) {
         let mut state = self.state();
@@ -125,14 +185,24 @@ impl Pane {
         }
     }
 
+    /// The agent has nothing to do but wait for something it has started, and takes what it is
+    /// given.
+    pub fn listen(&self) {
+        self.begin_listening(&mut self.state());
+    }
+
     /// The turn is over, although the agent goes on declaring that it works, because something
     /// it has started still runs.
     pub fn rest_silently(&self) {
         let mut state = self.state();
         state.reading.works = false;
-        state.rest = Rest::Silent;
         self.tell(Update::Signal(Signal::Ended(Outcome::Completed)));
-        self.give(&mut state);
+        self.begin_listening(&mut state);
+    }
+
+    fn begin_listening(&self, state: &mut State) {
+        state.rest = Rest::Silent;
+        self.give(state);
     }
 
     /// The user goes to another conversation. When the agent comes to rest there, nobody has
@@ -153,6 +223,13 @@ impl Pane {
             return;
         }
         let updates = state.reading.read(status.as_ref());
+        if let Some(typed) = status.as_ref().map(|status| status.typed) {
+            if std::mem::take(&mut state.covered) {
+                state.empty = Some(typed);
+            }
+            let is_dialog = matches!(declared, Some(Declared::Blocked(_)));
+            state.covered = is_dialog && state.empty == Some(typed);
+        }
         match (declared, status) {
             (Some(Declared::Working), Some(status)) => self.leave_rest(&mut state, status.typed),
             (None | Some(Declared::Blocked(_)), _) => state.rest = Rest::No,
@@ -160,8 +237,9 @@ impl Pane {
         }
         if updates.contains(&Update::Signal(Signal::Ended(Outcome::Interrupted))) {
             state.waiting.clear();
-            // An agent may put a prompt that was stopped early back into the box.
-            state.empty = None;
+            if self.returns_prompts {
+                state.empty = None;
+            }
         }
         updates.into_iter().for_each(|update| self.tell(update));
         self.give(&mut state);
@@ -181,10 +259,13 @@ impl Pane {
         if state.rest == Rest::No || state.given.is_some() {
             return;
         }
-        let given = state.waiting.iter().position(|input| match input.author {
-            Author::User => self.type_in(&input.text, state.empty),
-            Author::Other => (self.mail)(&input.text),
-        });
+        let given = state
+            .waiting
+            .iter()
+            .position(|input| match (&self.mail, input.author) {
+                (Some(mail), Author::Other) => mail(&input.text),
+                _ => self.type_in(&input.text, state.empty),
+            });
         let given = given.and_then(|nth| state.waiting.remove(nth));
         state.given = given.map(|input| input.id);
     }
@@ -194,16 +275,31 @@ impl Pane {
             return false;
         };
         let is_empty = empty.is_some_and(|moment| !self.terminal.typed_since(moment));
+        let before = self.terminal.screen().text();
         if !is_empty || hold.paste(words).is_err() {
             return false;
         }
-        hold.press(Key::Enter);
+        let terminal = self.terminal.clone();
+        thread::spawn(move || press_enter(&hold, &terminal, &before));
         true
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Sends what has been pasted, once the program shows it and at the pace of a person. An Enter
+/// that comes along with a paste is only another line of it to some.
+pub fn press_enter(hold: &Hold, terminal: &Terminal, before: &str) {
+    for _ in 0..100 {
+        if terminal.screen().text() != before {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    thread::sleep(PACE);
+    hold.press(Key::Enter);
 }
 
 /// Reads what a program declares, one status after the other.
@@ -387,6 +483,14 @@ mod tests {
             ),
             (None, vec![withdrawn("1")]),
             (Some(Declared::Idle), vec![Update::Signal(Signal::Ready)]),
+            (
+                Some(Declared::Blocked(Some(Need::SignIn))),
+                vec![asking("2", Dialog::Question)],
+            ),
+            (
+                Some(Declared::Idle),
+                vec![Update::Signal(Signal::Ready), withdrawn("2")],
+            ),
         ]);
     }
 }

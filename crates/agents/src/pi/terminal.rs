@@ -14,7 +14,11 @@ use mia_terminal::Terminal;
 use serde_json::{Value, json};
 
 use super::{changes, lock, wire::Report};
-use crate::{Author, Connection, Input, Settings, reporter::Reporter, terminal::Pane};
+use crate::{
+    Author, Connection, Input, Settings,
+    reporter::Reporter,
+    terminal::{Manners, Pane},
+};
 
 /// The hook that waits for orders.
 const ORDERS: &str = "Orders";
@@ -84,8 +88,12 @@ impl OnTerminal {
             let orders = orders.clone();
             move |text: &str| lock(&orders).pass_on_now(json!({"type": "mail", "text": text}))
         };
+        let manners = Manners {
+            mail: Some(Box::new(mail)),
+            ..Manners::default()
+        };
         Self {
-            pane: Pane::open(terminal, reporter, Box::new(mail)),
+            pane: Pane::open(terminal, reporter, manners),
             orders,
             settings: Mutex::new(settings),
         }

@@ -67,6 +67,14 @@ impl Command {
         self.env.insert(name.into(), value.into());
         self
     }
+
+    pub fn envs(
+        self,
+        variables: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        let variables = variables.into_iter();
+        variables.fold(self, |command, (name, value)| command.env(name, value))
+    }
 }
 
 /// The size of a terminal in cells, and of a cell in pixels for programs that ask.

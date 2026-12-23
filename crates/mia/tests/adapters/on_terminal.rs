@@ -44,6 +44,13 @@ fn own(subject: &Subject) -> &OwnInterface {
     subject.terminal.as_ref().expect("the agent has a terminal")
 }
 
+/// Mail reaches the agent while the user has something half-typed.
+fn keeps_drafts(bench: &Bench) -> bool {
+    let profile = bench.agent.profile();
+    let abilities = profile.capabilities(Mode::Terminal);
+    abilities.expect("the agent has a terminal").keeps_drafts
+}
+
 /// How the last turn ended.
 #[track_caller]
 fn ended(updates: &[Update]) -> Outcome {
@@ -73,6 +80,14 @@ pub fn begin(session: &mut Session, bench: &Bench, text: &str, held: &str) {
     session.enter(text);
     session.until(is_working);
     bench.mock.agent.wait_for(before + 1);
+}
+
+/// The user stops the turn. The agent's own interface can learn a moment later than mia that there
+/// is one.
+#[track_caller]
+fn stop(session: &mut Session) -> Vec<Update> {
+    let stopped = Update::Signal(Signal::Ended(Outcome::Interrupted));
+    session.insist(Key::Escape, |update| *update == stopped)
 }
 
 pub fn a_turn_the_user_starts_is_followed(subject: &Subject) {
@@ -141,8 +156,7 @@ pub fn what_the_user_stops_was_interrupted(subject: &Subject) {
     let bench = Bench::new(subject);
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
     begin(&mut session, &bench, "Talk", "never");
-    session.press(Key::Escape);
-    assert_eq!(ended(&session.turn()), Outcome::Interrupted);
+    stop(&mut session);
 }
 
 pub fn what_the_user_stops_at_once_was_interrupted(subject: &Subject) {
@@ -151,8 +165,7 @@ pub fn what_the_user_stops_at_once_was_interrupted(subject: &Subject) {
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
     session.enter("Talk");
     session.until(is_working);
-    let stopped = Update::Signal(Signal::Ended(Outcome::Interrupted));
-    session.insist(Key::Escape, |update| *update == stopped);
+    stop(&mut session);
 }
 
 pub fn mia_can_stop_a_turn(subject: &Subject) {
@@ -180,23 +193,28 @@ pub fn mail_leaves_a_draft_alone(subject: &Subject) {
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
 
     session.terminal().paste("half a ");
-    let mail = session.send(
-        "<mia-message from=\"Bob & Co\">\nOne\nTwo</mia-message>",
-        Author::Other,
-    );
-    let updates = session.turn();
-    assert!(taken(&updates, mail).is_some(), "{updates:#?}");
-    assert_eq!(ended(&updates), Outcome::Completed);
+    let text = "<mia-message from=\"Bob & Co\">\nOne\nTwo</mia-message>";
+    let mail = session.send(text, Author::Other);
+    let is_read = |session: &mut Session| {
+        let updates = session.turn();
+        assert!(taken(&updates, mail).is_some(), "{updates:#?}");
+        assert_eq!(ended(&updates), Outcome::Completed);
+    };
+    if keeps_drafts(&bench) {
+        is_read(&mut session);
+        assert!(!mentions(&bench.mock.agent.requests()[0], "half a"));
+    }
     session.enter("thought");
-    session.turn();
+    assert_eq!(taken(&session.turn(), mail), None);
+    if !keeps_drafts(&bench) {
+        is_read(&mut session);
+    }
 
     let requests = bench.mock.agent.requests();
-    assert!(mentions(
-        &requests[0],
-        "<mia-message from=\"Bob & Co\">\nOne\nTwo</mia-message>"
-    ));
-    assert!(!mentions(&requests[0], "half a"));
-    assert!(mentions(&requests[1], "half a thought"));
+    assert_eq!(requests.len(), 2);
+    for words in [text, "half a thought"] {
+        assert!(mentions(&requests[1], words), "{words}");
+    }
 }
 
 pub fn mail_that_comes_during_a_turn_is_read(subject: &Subject) {
@@ -229,9 +247,7 @@ pub fn mail_does_not_follow_a_turn_the_user_stops(subject: &Subject) {
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
     begin(&mut session, &bench, "Talk", "never");
     let mail = session.send("<mia-message> one", Author::Other);
-    session.press(Key::Escape);
-    let mut updates = session.turn();
-    assert_eq!(ended(&updates), Outcome::Interrupted);
+    let mut updates = stop(&mut session);
 
     bench.mock.agent.always(Answer::new().text("Here I am."));
     session.enter("Go on");
@@ -259,8 +275,8 @@ pub fn words_of_the_user_from_elsewhere_leave_a_draft_alone(subject: &Subject) {
     let second = session.say("Merge it");
     // What need not go through the keyboard need not wait for the draft.
     let mail = session.send("<mia-message>", Author::Other);
-    let mut updates = session.turn();
-    while taken(&updates, mail).is_none() {
+    let mut updates = Vec::new();
+    while keeps_drafts(&bench) && taken(&updates, mail).is_none() {
         updates.extend(session.turn());
     }
     session.enter("thought");
@@ -268,7 +284,11 @@ pub fn words_of_the_user_from_elsewhere_leave_a_draft_alone(subject: &Subject) {
         let requests = bench.mock.agent.requests();
         requests.iter().any(|request| mentions(request, words))
     };
-    while taken(&updates, second).is_none() || !is_sent("half a thought") {
+    let is_waiting = |updates: &[Update]| {
+        let mut sent = [second, mail].into_iter();
+        sent.any(|id| taken(updates, id).is_none()) || !is_sent("half a thought")
+    };
+    while is_waiting(&updates) {
         updates.extend(session.turn());
     }
     for words in ["Hello\nfrom the inbox", "<mia-message>", "Merge it"] {
@@ -288,14 +308,25 @@ pub fn the_user_begins_another_conversation(subject: &Subject) {
     // Nobody has stopped anything, so mail may come.
     let stopped = Signal::Ended(Outcome::Interrupted);
     assert!(!signals(&updates).contains(&stopped), "{updates:#?}");
-    let mail = session.send("<mia-message>", Author::Other);
-    let mut later = session.turn();
-    assert!(taken(&later, mail).is_some(), "{later:#?}");
+    let mut later = if keeps_drafts(&bench) {
+        let mail = session.send("<mia-message>", Author::Other);
+        let later = session.turn();
+        assert!(taken(&later, mail).is_some(), "{later:#?}");
+        later
+    } else {
+        // The box may not be empty before the user has sent something. The agent does not say when
+        // the other conversation is there, so they may be too fast at first.
+        let greet = |_| {
+            session.enter("Hello");
+            Some(session.turn()).filter(|updates| native_id(updates).is_some())
+        };
+        (0..10).find_map(greet).expect("there is another one")
+    };
     later.splice(..0, updates);
     let second = native_id(&later);
     assert!(second.is_some() && second != first, "{first:?} {second:?}");
     let requests = bench.mock.agent.requests();
-    assert!(!mentions(&requests[1], "seven"));
+    assert!(!mentions(requests.last().unwrap(), "seven"));
 }
 
 pub fn a_conversation_changes_its_mode_and_goes_on(subject: &Subject) {
@@ -443,8 +474,8 @@ pub fn a_killed_program_has_exited(subject: &Subject) {
 
 pub fn the_tools_of_mia_are_there_at_once(subject: &Subject) {
     let bench = Bench::new(subject);
-    let tool = (subject.tool_of_mia)("create_item");
     let arguments = json!({"title": "Fix it", "done_means": "Tests pass"});
+    let (tool, arguments) = (subject.tool_of_mia)("create_item", arguments);
     bench.mock.agent.push(Answer::new().call(&tool, arguments));
     bench.mock.agent.push(Answer::new().text("Tracked."));
     let mut session = bench.open_in(Mode::Terminal, bench.setup());

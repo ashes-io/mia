@@ -11,7 +11,7 @@ _Avoid_: Workspace, store, model
 ### Who does the work
 
 **Agent**:
-A coding CLI that mia runs, such as Claude Code, Codex, Pi or Antigravity CLI.
+A coding CLI that mia runs, such as Claude Code, Codex, Pi or Antigravity CLI, or one that the user has added by naming its command.
 _Avoid_: Harness, provider, model
 
 **Bot**:

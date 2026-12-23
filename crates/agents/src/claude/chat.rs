@@ -4,7 +4,6 @@ use std::{
     collections::HashMap,
     process::Command,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -95,20 +94,11 @@ impl Chat {
             limit_ends: None,
             outcome: Outcome::Completed,
         };
-        thread::spawn(move || {
-            let crash = loop {
-                match output.next() {
-                    // Lines of a kind that is not known are of no use to mia.
-                    Said::Line(line) => {
-                        let _ = serde_json::from_str(&line).map(|line| reader.read(line));
-                    }
-                    Said::End(crash) => break crash,
-                }
-            };
-            if let Some(crash) = crash {
-                reader.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
+        output.follow(chat.reporter.clone(), move |line| {
+            // Lines of a kind that is not known are of no use to mia.
+            if let Ok(line) = serde_json::from_str(line) {
+                reader.read(line);
             }
-            reader.reporter.tell(Update::Signal(Signal::Exited));
         });
         Ok(chat)
     }

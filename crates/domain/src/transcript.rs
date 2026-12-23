@@ -1,3 +1,5 @@
+use std::ops::AddAssign;
+
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -162,4 +164,12 @@ pub struct Usage {
     pub cached: u64,
     /// Written by the model, its reasoning included.
     pub output: u64,
+}
+
+impl AddAssign for Usage {
+    fn add_assign(&mut self, more: Self) {
+        self.input += more.input;
+        self.cached += more.cached;
+        self.output += more.output;
+    }
 }

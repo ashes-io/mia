@@ -1,0 +1,121 @@
+//! Agents that the user has added. mia knows nothing about them but how they are started.
+
+use std::{path::Path, sync::Arc};
+
+use mia_bridge::{HookInput, HookOutput, Responder};
+use mia_domain::{
+    Capabilities, CustomAgent, InquiryId, Mode, ModelSpec, PermissionMode, Profile, Response,
+    Signal, Update,
+};
+
+use crate::{
+    Agent, Cli, Connection, Input, OpenError, Settings, Setup, Updates, View, acp,
+    reporter::Reporter,
+    terminal::{Manners, Pane},
+};
+
+/// Nothing is known about it.
+struct NoQuirks;
+
+impl acp::Quirks for NoQuirks {}
+
+impl Agent for CustomAgent {
+    fn profile(&self) -> Profile {
+        let chat = Capabilities {
+            permissions: vec![PermissionMode::Ask, PermissionMode::FullAccess],
+            keeps_drafts: true,
+            takes_settings: true,
+            reports_usage: false,
+            tools_from_the_start: true,
+        };
+        // Its user can only make mia's tools known to it themself.
+        let terminal = Capabilities {
+            permissions: Vec::new(),
+            keeps_drafts: false,
+            takes_settings: false,
+            reports_usage: false,
+            tools_from_the_start: false,
+        };
+        Profile {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            program: self.program.clone(),
+            needs: None,
+            guide: None,
+            chat: (self.mode == Mode::Chat).then_some(chat),
+            terminal: (self.mode == Mode::Terminal).then_some(terminal),
+        }
+    }
+
+    fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
+        if self.mode == Mode::Terminal {
+            return Ok(Vec::new());
+        }
+        let mut command = cli.command(folder);
+        command.args(&self.arguments);
+        let (models, _) = acp::models(command, folder, &NoQuirks)?;
+        Ok(models)
+    }
+
+    fn open(
+        &self,
+        cli: &Cli,
+        setup: Setup,
+        view: View,
+        updates: Updates,
+    ) -> Result<Box<dyn Connection>, OpenError> {
+        let reporter = |mode| Reporter::new(&self.id, mode, setup.resume.as_deref(), updates);
+        match (view, self.mode) {
+            (View::Chat, Mode::Chat) => {
+                let reporter = reporter(Mode::Chat)?;
+                let mut command = cli.command(setup.folder.path());
+                command.args(&self.arguments).envs(setup.mia.access.clone());
+                let chat = acp::Chat::open(command, setup, Box::new(NoQuirks), reporter)?;
+                Ok(Box::new(chat))
+            }
+            (View::Terminal(start), Mode::Terminal) => {
+                // Without a name for its conversation there is none to go on with.
+                if setup.resume.is_some() {
+                    return Err(OpenError::ConversationLost);
+                }
+                let reporter = reporter(Mode::Terminal)?;
+                let command = cli
+                    .terminal_command(setup.folder.path())
+                    .args(&self.arguments)
+                    .envs(setup.mia.access);
+                let terminal = start(command)?;
+                reporter.tell(Update::Signal(Signal::Started));
+                let pane = Pane::open(terminal, reporter, Manners::default());
+                Ok(Box::new(OnTerminal(pane)))
+            }
+            _ => Err(OpenError::NoSuchMode),
+        }
+    }
+}
+
+struct OnTerminal(Arc<Pane>);
+
+impl Connection for OnTerminal {
+    fn send(&self, input: Input) {
+        self.0.send(input);
+    }
+
+    fn interrupt(&self) {
+        self.0.interrupt();
+    }
+
+    /// It is answered on the terminal.
+    fn answer(&self, _: &InquiryId, _: Response) {}
+
+    /// The user changes them on the terminal.
+    fn change(&self, _: Settings) {}
+
+    /// mia has set up no hooks.
+    fn hook(&self, _: HookInput, _: Responder<HookOutput>) {}
+}
+
+impl Drop for OnTerminal {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}

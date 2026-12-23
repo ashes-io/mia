@@ -13,7 +13,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::permission;
-use crate::{Connection, Input, Settings, reporter::Reporter, terminal::Pane};
+use crate::{
+    Connection, Input, Settings,
+    reporter::Reporter,
+    terminal::{Manners, Pane},
+};
 
 const SESSION_START: &str = "SessionStart";
 const PROMPT: &str = "UserPromptSubmit";
@@ -83,8 +87,12 @@ impl OnTerminal {
             };
             waiting.is_some_and(|hook| hook.send(output).is_ok())
         };
+        let manners = Manners {
+            mail: Some(Box::new(give)),
+            ..Manners::default()
+        };
         Self {
-            pane: Pane::open(terminal, reporter, Box::new(give)),
+            pane: Pane::open(terminal, reporter, manners),
             mail,
             permission: Mutex::new(permission),
         }

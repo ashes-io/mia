@@ -13,7 +13,7 @@ use std::{
 };
 
 use jiff::Timestamp;
-use mia_agents::agents;
+use mia_agents::{agents, custom};
 use mia_domain::*;
 use mia_engine::{Engine, Follower, World};
 use mock_api::MockApi;
@@ -25,6 +25,10 @@ use crate::processes::kill_all_in;
 
 /// Far more than anything here takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(120);
+
+const CLAUDE: &str = "claude";
+/// A program of the user's own, which waits for a line on its terminal.
+pub const OWN: &str = "own";
 
 pub struct Bench {
     pub mock: MockApi,
@@ -63,11 +67,19 @@ impl Bench {
     }
 
     fn open(mock: MockApi, root: TempDir) -> Self {
+        let mut agents = agents();
+        agents.push(custom(CustomAgent {
+            id: agent(OWN).agent,
+            name: "Own".into(),
+            program: "sh".into(),
+            arguments: ["-c", "read line"].map(Into::into).into(),
+            mode: Mode::Terminal,
+        }));
         let engine = Engine::start(World {
             data: root.path().join("data"),
             run: root.path().join("run"),
             program: env!("CARGO_BIN_EXE_mia").into(),
-            agents: agents(),
+            agents,
             environment: env::vars_os().collect(),
             clock: Box::new(Timestamp::now),
         });
@@ -152,7 +164,7 @@ impl Bench {
                 name: name.into(),
                 job: "Keeps the decoder fast.".into(),
                 face: Face::default(),
-                agent: claude(),
+                agent: agent(CLAUDE),
                 mode: Some(Mode::Chat),
                 permission: PermissionMode::FullAccess,
                 paused: false,
@@ -188,7 +200,7 @@ impl Bench {
         self.does(SessionCommand::Start(NewSession {
             id,
             project,
-            agent: claude(),
+            agent: agent(CLAUDE),
             mode: Some(Mode::Chat),
             permission: PermissionMode::AcceptEdits,
         }));
@@ -209,9 +221,9 @@ impl Bench {
     }
 }
 
-pub fn claude() -> AgentChoice {
+pub fn agent(id: &str) -> AgentChoice {
     AgentChoice {
-        agent: AgentId("claude".into()),
+        agent: AgentId(id.into()),
         selection: Selection::default(),
     }
 }

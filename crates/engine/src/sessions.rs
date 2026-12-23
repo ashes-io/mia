@@ -280,7 +280,8 @@ impl Core {
     ) -> Result<(), Refused> {
         let profile = self.agent(agent).map(|(_, profile)| profile);
         let capabilities = profile.as_ref().and_then(|it| it.capabilities(mode));
-        let has = capabilities.is_some_and(|it| it.permissions.contains(&permission));
+        let has = capabilities
+            .is_some_and(|it| it.permissions.is_empty() || it.permissions.contains(&permission));
         has.then_some(()).ok_or(Refused::NoSuchPermission)
     }
 

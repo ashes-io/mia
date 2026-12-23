@@ -9,10 +9,11 @@ pub struct Profile {
     pub name: String,
     /// The name of its program.
     pub program: String,
-    /// The oldest version that works.
-    pub needs: Version,
+    /// The oldest version that works. `None` if mia knows nothing about the program, and then it
+    /// is not even asked for its version.
+    pub needs: Option<Version>,
     /// The web page that tells how to install it.
-    pub guide: String,
+    pub guide: Option<String>,
     pub chat: Option<Capabilities>,
     pub terminal: Option<Capabilities>,
 }
@@ -41,6 +42,7 @@ impl Profile {
 /// What an agent can do in one mode.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Capabilities {
+    /// Those to choose from. Empty if only the agent itself decides what it may do.
     pub permissions: Vec<PermissionMode>,
     /// Input reaches the agent without disturbing what the user has typed but not sent.
     pub keeps_drafts: bool,
@@ -56,7 +58,8 @@ pub struct Capabilities {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installation {
     pub program: PathBuf,
-    pub version: Version,
+    /// `None` if mia did not ask for it.
+    pub version: Option<Version>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

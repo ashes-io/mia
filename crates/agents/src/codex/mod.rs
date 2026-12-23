@@ -51,8 +51,8 @@ impl Agent for Codex {
             id: AgentId("codex".into()),
             name: "Codex".into(),
             program: "codex".into(),
-            needs: Version(0, 180, 0),
-            guide: "https://developers.openai.com/codex/cli".into(),
+            needs: Some(Version(0, 180, 0)),
+            guide: Some("https://developers.openai.com/codex/cli".into()),
             chat: Some(capabilities.clone()),
             terminal: Some(capabilities),
         }

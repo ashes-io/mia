@@ -27,6 +27,20 @@ pub struct Bot {
 #[serde(transparent)]
 pub struct AgentId(pub String);
 
+/// An agent that the user has added by naming its command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomAgent {
+    pub id: AgentId,
+    pub name: String,
+    /// The name of its program, or the path to it.
+    pub program: String,
+    #[serde(default)]
+    pub arguments: Vec<String>,
+    /// The only mode it has. For Chat the command has to speak the Agent Client Protocol. For
+    /// Terminal it can be any that shows something on a terminal.
+    pub mode: Mode,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AgentChoice {
     pub agent: AgentId,
