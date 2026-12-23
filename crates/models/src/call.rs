@@ -31,6 +31,13 @@ pub struct Completion {
     pub usage: Usage,
 }
 
+/// What a call sends to a provider, apart from the headers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub url: String,
+    pub body: Value,
+}
+
 /// Tokens a call has used, where the provider says so.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -40,10 +47,24 @@ pub struct Usage {
     pub output: Option<u64>,
 }
 
-/// All of these block until the answer is there, and before that until the user has unlocked the
-/// keyring, so they belong on a thread of their own. A cancelled call hangs up at once, or within
-/// ten seconds if it is still connecting.
+/// All of these but [`request`](Provider::request) block until the answer is there, and before
+/// that until the user has unlocked the keyring, so they belong on a thread of their own. A
+/// cancelled call hangs up at once, or within ten seconds if it is still connecting.
 impl Provider {
+    /// What [`ask`](Self::ask) would send, to show it. Nothing is sent, and no key is looked up.
+    pub fn request(
+        &self,
+        model: &Model,
+        chosen: &BTreeMap<String, OptionValue>,
+        prompt: &Prompt,
+    ) -> Result<Request, CallError> {
+        let api = protocol::api(self.protocol);
+        Ok(Request {
+            url: format!("{}{}", self.address()?, api.path(&model.id)),
+            body: body(api, model, &model.pieces(chosen)?, prompt),
+        })
+    }
+
     /// Asks a model of this provider. `chosen` are values for the model's options; the defaults
     /// of the others apply.
     pub fn ask(
@@ -125,10 +146,7 @@ impl<'a> Call<'a> {
         retries: u8,
     ) -> Result<Completion, CallError> {
         let pieces = model.pieces(chosen)?;
-        let mut request = self.api.request(model, prompt);
-        for piece in &pieces {
-            merge(&mut request, piece.json.clone());
-        }
+        let request = body(self.api, model, &pieces, prompt);
         let path = self.api.path(&model.id);
         let response = self.send(&path, Some(&request), &pieces, retries);
         let response = response.map_err(|error| self.wrong_model(error))?;
@@ -247,6 +265,15 @@ impl<'a> Call<'a> {
             None => text.into(),
         }
     }
+}
+
+/// The question in the words of the protocol, with what the options add to it.
+fn body(api: &dyn Api, model: &Model, pieces: &[Piece], prompt: &Prompt) -> Value {
+    let mut body = api.request(model, prompt);
+    for piece in pieces {
+        merge(&mut body, piece.json.clone());
+    }
+    body
 }
 
 /// Some servers answer with a whole web page.

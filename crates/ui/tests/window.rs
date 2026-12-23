@@ -3,15 +3,15 @@
 extern crate gpui_kit as gpui;
 
 mod sample;
+mod user;
 
-use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
+use std::time::Duration;
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, Pixels, Point, Role,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    MouseButton, Role, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
     component::ThemeMode,
     point, px, size,
-    test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
+    test::{TestQueryExt as _, TestWindowExt as _},
 };
 use mia_domain::{
     BotCommand, Command, ItemCommand, ItemState, Mode, Obstacle, ProjectCommand, SessionCommand,
@@ -19,147 +19,8 @@ use mia_domain::{
 };
 use mia_ui::*;
 use sample::{CELIA, OTTO, id};
-use serde_json::{Value, json};
-
-/// mia's window, and someone who uses it.
-struct User<'a> {
-    cx: &'a mut TestAppContext,
-    window: Entity<MainWindow>,
-    handle: AnyWindowHandle,
-    sent: Rc<RefCell<Vec<Command>>>,
-}
-
-impl<'a> User<'a> {
-    /// Someone who speaks English and opens the window for the first time.
-    async fn of(workbench: Workbench, cx: &'a mut TestAppContext) -> Self {
-        Self::who_remembers(json!({ "language": "English" }), workbench, cx).await
-    }
-
-    /// `memory` is what the window has kept in the settings.
-    async fn who_remembers(
-        memory: Value,
-        mut workbench: Workbench,
-        cx: &'a mut TestAppContext,
-    ) -> Self {
-        workbench.settings.insert("window".into(), memory);
-        Self::with(Ok(Arc::new(workbench)), cx).await
-    }
-
-    async fn with(
-        state: std::result::Result<Arc<Workbench>, Trouble>,
-        cx: &'a mut TestAppContext,
-    ) -> Self {
-        let sent = Rc::<RefCell<Vec<Command>>>::default();
-        let opening = cx.update(|cx| {
-            mia_ui::init(cx);
-            choose_language(Some(Language::English), cx);
-            let sent = sent.clone();
-            let send = move |command, _: &mut _| sent.borrow_mut().push(command);
-            MainWindow::open(state, send, cx)
-        });
-        let window = opening.await.expect("the window opens");
-        let handle = *cx.windows().last().expect("the window is open");
-        let user = Self {
-            cx,
-            window,
-            handle,
-            sent,
-        };
-        user.cx.run_until_parked();
-        user
-    }
-
-    /// Looks once every movement has come to its end.
-    fn see<R>(&mut self, look: impl FnOnce(&mut gpui_kit::Window) -> R) -> R {
-        self.cx.executor().advance_clock(Duration::from_millis(300));
-        self.cx.run_until_parked();
-        let seen = self.cx.update_window(self.handle, |_, window, cx| {
-            window.render_frame(cx);
-            look(window)
-        });
-        seen.expect("the window is open")
-    }
-
-    /// The control that goes by this name.
-    fn find(&mut self, name: &str) -> ElementSnapshot {
-        self.see(|window| window.find_by_label(name))
-    }
-
-    fn sees(&mut self, name: &str) -> bool {
-        self.see(|window| {
-            let found = window.find_all_by_label(name);
-            found.iter().any(|it| it.visible())
-        })
-    }
-
-    /// The names of all controls of a kind, from top to bottom.
-    fn names(&mut self, role: Role) -> Vec<String> {
-        self.see(|window| {
-            let found = window.find_all_by_role(role);
-            let names = found.iter().filter_map(|it| it.label());
-            names.map(str::to_owned).collect()
-        })
-    }
-
-    fn click(&mut self, name: &str) {
-        self.click_with(MouseButton::Left, name);
-    }
-
-    fn click_with(&mut self, button: MouseButton, name: &str) {
-        let target = self.find(name);
-        assert!(target.visible(), "{name} is out of sight");
-        let place = target.bounds().center();
-        let mut cx = VisualTestContext::from_window(self.handle, self.cx);
-        cx.simulate_mouse_move(place, None, Modifiers::none());
-        cx.simulate_mouse_down(place, button, Modifiers::none());
-        cx.simulate_mouse_up(place, button, Modifiers::none());
-        self.cx.run_until_parked();
-    }
-
-    fn point_at(&mut self, place: Point<Pixels>) {
-        let mut cx = VisualTestContext::from_window(self.handle, self.cx);
-        cx.simulate_mouse_move(place, None, Modifiers::none());
-    }
-
-    fn press(&mut self, keys: &str) {
-        for key in keys.split(' ') {
-            self.act(|window, cx| window.press(key, cx));
-        }
-    }
-
-    fn type_in(&mut self, text: &str) {
-        self.act(|window, cx| window.input(text, cx));
-    }
-
-    fn act(&mut self, act: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)) {
-        let done = self.cx.update_window(self.handle, |_, window, cx| {
-            window.render_frame(cx);
-            act(window, cx);
-        });
-        done.expect("the window is open");
-        self.cx.run_until_parked();
-    }
-
-    fn resize(&mut self, width: f32, height: f32) {
-        self.cx
-            .simulate_window_resize(self.handle, size(px(width), px(height)));
-        self.cx.run_until_parked();
-    }
-
-    /// mia has news.
-    fn show(&mut self, state: std::result::Result<Workbench, Trouble>) {
-        self.window
-            .update(self.cx, |window, cx| window.show(state.map(Arc::new), cx));
-        self.cx.run_until_parked();
-    }
-
-    /// What the user has asked mia to do, apart from what the window keeps for itself.
-    fn asked(&self) -> Vec<Command> {
-        let sent = self.sent.borrow();
-        let own = |command: &&Command| !matches!(command, Command::Set { .. });
-        sent.iter().filter(own).cloned().collect()
-    }
-}
+use serde_json::json;
+use user::User;
 
 fn english() -> Workbench {
     sample::workbench(Language::English)

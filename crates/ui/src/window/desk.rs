@@ -1,13 +1,20 @@
 //! What all parts of the window share: what mia knows, and where in it the user is.
 
-use std::{collections::HashSet, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 use gpui_kit::{App, Context, Task, component::ThemeMode};
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, BotId, Command, ItemCommand, ItemId, Mode, Session, SessionCommand, SessionId, Workbench,
+    Bot, BotId, Command, ItemCommand, ItemId, Mode, ProviderId, Session, SessionCommand, SessionId,
+    Workbench,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{Language, choose_appearance, choose_language, views};
 
@@ -47,6 +54,17 @@ pub enum Page {
     Settings,
 }
 
+/// Where in the settings the user is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Spot {
+    #[default]
+    General,
+    Providers,
+    /// Where a provider is put together before it is added.
+    NewProvider,
+    Provider(ProviderId),
+}
+
 /// What the side panel can show about the current session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Panel {
@@ -80,6 +98,7 @@ struct Memory {
     appearance: Option<ThemeMode>,
     language: Option<Language>,
     place: Place,
+    settings: Spot,
     /// The open sessions as they stand side by side.
     tabs: Vec<SessionId>,
     /// The same sessions, the last used one first.
@@ -100,6 +119,7 @@ impl Default for Memory {
             appearance: None,
             language: None,
             place: Place::default(),
+            settings: Spot::default(),
             tabs: Vec::new(),
             recent: Vec::new(),
             grid: false,
@@ -147,6 +167,8 @@ pub struct Desk {
     keeping: Option<Task<()>>,
     /// Items the user has decided on, of which mia has not taken notice yet.
     answered: HashSet<ItemId>,
+    /// Settings the user has changed, of which mia has not taken notice yet.
+    changed_settings: BTreeMap<&'static str, Value>,
     covers: Covers,
     /// Whether a column that has no room of its own is on screen now.
     column_drawn: bool,
@@ -180,6 +202,7 @@ impl Desk {
             memory,
             keeping: None,
             answered: HashSet::new(),
+            changed_settings: BTreeMap::new(),
             covers: Covers::default(),
             column_drawn: false,
             matter: None,
@@ -193,6 +216,9 @@ impl Desk {
     pub fn show(&mut self, workbench: Arc<Workbench>, cx: &mut Context<Self>) {
         self.workbench = workbench;
         self.answered.clear();
+        let known = &self.workbench.settings;
+        self.changed_settings
+            .retain(|name, value| known.get(*name) != Some(value));
         self.memory.forget_the_gone(&self.workbench);
         self.changed(cx);
     }
@@ -225,6 +251,31 @@ impl Desk {
 
     pub fn is_answered(&self, item: ItemId) -> bool {
         self.answered.contains(&item)
+    }
+
+    // Settings
+
+    /// A named part of the settings as the user has left it.
+    pub fn setting(&self, name: &str) -> Option<&Value> {
+        let changed = self.changed_settings.get(name);
+        changed.or_else(|| self.workbench.settings.get(name))
+    }
+
+    pub fn set(&mut self, name: &'static str, value: Value, cx: &mut Context<Self>) {
+        self.changed_settings.insert(name, value.clone());
+        let name = name.into();
+        self.send(Command::Set { name, value }, cx);
+        cx.notify();
+    }
+
+    /// Where in the settings the user is, or was last.
+    pub fn spot(&self) -> &Spot {
+        &self.memory.settings
+    }
+
+    pub fn open_settings(&mut self, spot: Spot, cx: &mut Context<Self>) {
+        self.memory.settings = spot;
+        self.go(Place::Page(Page::Settings), cx);
     }
 
     // Where the user is
@@ -692,6 +743,31 @@ mod tests {
             text: "Merge".into(),
         };
         assert_eq!(*sent.borrow(), [expected.into()]);
+    }
+
+    #[gpui_kit::test]
+    async fn a_setting_is_as_the_user_left_it_though_mia_lags_behind(cx: &mut TestAppContext) {
+        let (desk, sent) = desk(workbench(), cx);
+        let known = |value: &str| {
+            let mut workbench = workbench();
+            workbench.settings.insert("size".into(), value.into());
+            Arc::new(workbench)
+        };
+        desk.update(cx, |desk, cx| {
+            assert_eq!(desk.setting("size"), None);
+            desk.set("size", "small".into(), cx);
+            desk.set("size", "large".into(), cx);
+            desk.show(known("small"), cx);
+            assert_eq!(desk.setting("size"), Some(&"large".into()));
+            desk.show(known("large"), cx);
+            desk.show(known("huge"), cx);
+            assert_eq!(desk.setting("size"), Some(&"huge".into()));
+        });
+        let set = |value: &str| Command::Set {
+            name: "size".into(),
+            value: value.into(),
+        };
+        assert_eq!(*sent.borrow(), [set("small"), set("large")]);
     }
 
     #[gpui_kit::test]

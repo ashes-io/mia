@@ -132,7 +132,7 @@ impl Provider {
             return Err(CallError::Exposed(Field::Address));
         }
         let is_web = matches!(uri.scheme_str(), Some("http" | "https"));
-        if !is_web || uri.host().is_none_or(str::is_empty) || uri.query().is_some() {
+        if !is_web || !names_server(&uri) || uri.query().is_some() {
             return Err(CallError::InvalidAddress);
         }
         Ok(address)
@@ -148,8 +148,20 @@ impl Provider {
         if proxy.username().is_some() || proxy.password().is_some() {
             return Err(CallError::Exposed(Field::Proxy));
         }
+        if !names_server(proxy.uri()) {
+            return Err(CallError::InvalidProxy);
+        }
         Ok(Some(proxy))
     }
+}
+
+/// Whether there is a host and, if there is anything after it, a port.
+fn names_server(uri: &Uri) -> bool {
+    uri.authority().is_some_and(|server| {
+        let host = server.host();
+        let port = server.port().map(|port| format!(":{port}"));
+        !host.is_empty() && server.as_str() == format!("{host}{}", port.unwrap_or_default())
+    })
 }
 
 fn check_header(name: &str, value: &str) -> Result<(), CallError> {

@@ -303,14 +303,14 @@ impl Language {
         }
     }
 
-    fn remove(self, project: &str) -> String {
+    pub(super) fn remove(self, project: &str) -> String {
         match self {
             Self::English => format!("Remove {project}"),
             Self::Chinese => format!("移除 {project}"),
         }
     }
 
-    fn remove_question(self, project: &str) -> String {
+    pub(super) fn remove_question(self, project: &str) -> String {
         match self {
             Self::English => format!("Remove {project} from mia?"),
             Self::Chinese => format!("把 {project} 从 mia 移除？"),
