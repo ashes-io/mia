@@ -1,0 +1,389 @@
+use std::path::Path;
+
+use jiff::{SignedDuration, Timestamp};
+use mia_domain::*;
+use mia_store::{Change, Error, Page, State, Store};
+use serde_json::json;
+use uuid::Uuid;
+
+fn id<T: From<Uuid>>(n: u128) -> T {
+    Uuid::from_u128(n).into()
+}
+
+fn at(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
+
+fn save(folder: &Path, changes: &[Change]) {
+    Store::open(folder).unwrap().0.save(changes).unwrap();
+}
+
+fn load(folder: &Path) -> State {
+    Store::open(folder).unwrap().1
+}
+
+fn claude() -> AgentChoice {
+    AgentChoice {
+        agent: AgentId("claude".into()),
+        selection: Selection {
+            model: Some("opus".into()),
+            options: [
+                ("effort".into(), OptionValue::Text("high".into())),
+                ("fast".into(), OptionValue::Switch(true)),
+                ("temperature".into(), OptionValue::Number(0.1)),
+            ]
+            .into(),
+        },
+    }
+}
+
+fn project() -> Project {
+    Project {
+        id: id(1),
+        name: "解码器".into(),
+        path: "/work/decoder".into(),
+        trusted: true,
+    }
+}
+
+fn bot(n: u128, name: &str) -> Bot {
+    Bot {
+        id: id(n),
+        name: name.into(),
+        job: "Keeps the decoder fast.".into(),
+        agent: claude(),
+        mode: Some(Mode::Terminal),
+        permission: PermissionMode::AcceptEdits,
+        paused: true,
+    }
+}
+
+fn session(n: u128, state: SessionState) -> Session {
+    Session {
+        id: id(n),
+        role: Role::Worker {
+            bot: id(1),
+            item: Some(id(1)),
+        },
+        title: "Fix the decoder".into(),
+        project: Some(id(1)),
+        agent: claude(),
+        mode: Mode::Chat,
+        permission: PermissionMode::FullAccess,
+        native_id: Some("0199-abc".into()),
+        state,
+    }
+}
+
+fn item(n: u128, number: u32) -> Item {
+    Item::new(
+        id(n),
+        number,
+        "Fix the decoder".into(),
+        "tests pass".into(),
+        id(1),
+    )
+}
+
+fn message(n: u64) -> Message {
+    Message {
+        id: MessageId(n),
+        chain: id(1),
+        hop: 1,
+        from: Party::Bot(id(1)),
+        to: Party::Worker(id(2)),
+        kind: Kind::Reply {
+            to: MessageId(7),
+            automatic: true,
+        },
+        text: "It's \"done\"\n\u{0}✓".into(),
+        item: Some(id(1)),
+        sent_at: at("2026-12-23T10:00:00.123456789Z"),
+        delivery: Delivery::HandedOver,
+    }
+}
+
+fn automation() -> Automation {
+    Automation {
+        id: id(1),
+        name: "Morning".into(),
+        bot: id(1),
+        schedule: Schedule::Cron("0 9 * * 1-5".parse().unwrap()),
+        instructions: "Look at the open pull requests.".into(),
+        run_in: RunIn::NewSession,
+        precheck: Some("test -e go".into()),
+        grace: SignedDuration::from_hours(12),
+        settled: at("2026-12-23T01:00:00Z"),
+        paused: false,
+    }
+}
+
+#[test]
+fn a_new_folder_holds_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    assert_eq!(load(&folder.path().join("not/there/yet")), State::default());
+}
+
+#[test]
+fn everything_saved_is_there_after_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut asking = item(1, 1);
+    let decision = Decision {
+        question: "Merge now?".into(),
+        answers: vec![Answer {
+            text: "Merge".into(),
+            recommended: true,
+        }],
+    };
+    asking.ask(decision).unwrap();
+    let mut chain = Chain::new(id(1));
+    let mut sent = message(8);
+    sent.kind = Kind::Question;
+    chain.admit(&sent, &Limits::default()).unwrap();
+    chain.begin_turn(&Limits::default());
+    let failed = SessionState::Idle(Some(Outcome::Failed {
+        reason: "429".into(),
+    }));
+    let state = State {
+        projects: vec![project()],
+        bots: vec![bot(2, "Reviewer"), bot(1, "Builder")],
+        sessions: vec![session(1, failed), session(2, SessionState::Working)],
+        items: vec![asking, item(2, 2)],
+        chains: vec![chain],
+        messages: vec![message(8), message(9)],
+        automations: vec![automation()],
+        settings: [
+            ("limits".into(), json!({ "hops": 12 })),
+            ("theme".into(), json!("dark")),
+        ]
+        .into(),
+    };
+
+    let mut changes = Vec::new();
+    changes.extend(state.projects.iter().map(Change::Project));
+    changes.extend(state.bots.iter().map(Change::Bot));
+    changes.extend(state.sessions.iter().map(Change::Session));
+    changes.extend(state.items.iter().map(Change::Item));
+    changes.extend(state.chains.iter().map(Change::Chain));
+    changes.extend(state.messages.iter().map(Change::Message));
+    changes.extend(state.automations.iter().map(Change::Automation));
+    changes.extend(
+        state
+            .settings
+            .iter()
+            .map(|(name, value)| Change::Setting(name, value)),
+    );
+    save(folder.path(), &changes);
+
+    assert_eq!(load(folder.path()), state);
+}
+
+#[test]
+fn saving_again_replaces_an_entry_where_it_stands() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut first, second) = (bot(2, "Reviewer"), bot(1, "Builder"));
+    let (dark, light) = (json!("dark"), json!("light"));
+    save(
+        folder.path(),
+        &[
+            Change::Bot(&first),
+            Change::Bot(&second),
+            Change::Setting("theme", &dark),
+        ],
+    );
+    first.name = "Critic".into();
+    save(
+        folder.path(),
+        &[Change::Bot(&first), Change::Setting("theme", &light)],
+    );
+
+    let state = load(folder.path());
+    assert_eq!(state.bots, [first, second]);
+    assert_eq!(state.settings, [("theme".into(), light)].into());
+}
+
+#[test]
+fn what_is_deleted_takes_only_its_own_history_along() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    let kept = session(2, SessionState::Unknown);
+    let other = Automation {
+        id: id(2),
+        ..automation()
+    };
+    let run = |automation| Run {
+        automation,
+        at: at("2026-12-23T09:00:00Z"),
+        result: RunResult::Missed,
+    };
+    store
+        .save(&[
+            Change::Project(&project()),
+            Change::Bot(&bot(1, "Builder")),
+            Change::Session(&session(1, SessionState::Unknown)),
+            Change::Session(&kept),
+            Change::Event(id(1), &json!("gone")),
+            Change::Event(id(2), &json!("kept")),
+            Change::Automation(&automation()),
+            Change::Automation(&other),
+            Change::Run(&run(id(1))),
+            Change::Run(&run(id(2))),
+        ])
+        .unwrap();
+    store
+        .save(&[
+            Change::DeleteProject(id(1)),
+            Change::DeleteBot(id(1)),
+            Change::DeleteSession(id(1)),
+            Change::DeleteAutomation(id(1)),
+        ])
+        .unwrap();
+
+    assert_eq!(
+        store.transcript(id(1), None, 9).unwrap().events,
+        [json!(null); 0]
+    );
+    assert_eq!(store.transcript(id(2), None, 9).unwrap().events, ["kept"]);
+    assert_eq!(store.runs(id(1), 9).unwrap(), []);
+    assert_eq!(store.runs(id(2), 9).unwrap(), [run(id(2))]);
+    drop(store);
+    let expected = State {
+        sessions: vec![kept],
+        automations: vec![other],
+        ..State::default()
+    };
+    assert_eq!(load(folder.path()), expected);
+}
+
+#[test]
+fn a_transcript_is_read_page_by_page_from_its_end() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    let mut talking = session(1, SessionState::Working);
+    store
+        .save(&[
+            Change::Session(&talking),
+            Change::Session(&session(2, SessionState::Working)),
+        ])
+        .unwrap();
+    // Two sessions that write at the same time do not mix.
+    for n in 1..=6 {
+        let (event, noise) = (json!({ "text": n }), json!("noise"));
+        store
+            .save(&[Change::Event(id(1), &event), Change::Event(id(2), &noise)])
+            .unwrap();
+    }
+    talking.state = SessionState::Idle(None);
+    store.save(&[Change::Session(&talking)]).unwrap();
+    drop(store);
+
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    let texts = |page: &Page| -> Vec<i64> {
+        let text = |event: &serde_json::Value| event["text"].as_i64().unwrap();
+        page.events.iter().map(text).collect()
+    };
+    let last = store.transcript(id(1), None, 4).unwrap();
+    assert_eq!(texts(&last), [3, 4, 5, 6]);
+    // What is said meanwhile does not move the pages before it.
+    store
+        .save(&[Change::Event(id(1), &json!({ "text": 7 }))])
+        .unwrap();
+    let first = store.transcript(id(1), last.earlier, 4).unwrap();
+    assert_eq!(texts(&first), [1, 2]);
+    assert_eq!(first.earlier, None);
+
+    let whole = store.transcript(id(1), None, 7).unwrap();
+    assert_eq!((whole.events.len(), whole.earlier), (7, None));
+}
+
+#[test]
+fn an_event_needs_a_session() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    assert!(store.save(&[Change::Event(id(1), &json!("lost"))]).is_err());
+}
+
+#[test]
+fn the_last_runs_of_an_automation_come_newest_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    let run = |second: &str, result| Run {
+        automation: id(1),
+        at: at(&format!("2026-12-23T09:00:{second}Z")),
+        result,
+    };
+    let failed = RunResult::Failed {
+        reason: "no such program".into(),
+    };
+    store.save(&[Change::Automation(&automation())]).unwrap();
+    for run in [
+        run("01", RunResult::Missed),
+        run("02", RunResult::Skipped),
+        run("02.5", RunResult::Started(id(1))),
+        run("02.5", failed.clone()),
+    ] {
+        store.save(&[Change::Run(&run)]).unwrap();
+    }
+    assert_eq!(
+        store.runs(id(1), 2).unwrap(),
+        [run("02.5", failed), run("02", RunResult::Skipped)]
+    );
+}
+
+#[test]
+fn a_save_happens_completely_or_not_at_all() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    store.save(&[Change::Item(&item(1, 12))]).unwrap();
+    let same_number = item(2, 12);
+    let failed = store.save(&[
+        Change::Message(&message(1)),
+        Change::Chain(&Chain::new(id(1))),
+        Change::Item(&same_number),
+    ]);
+    assert!(failed.is_err());
+    // The store stays usable.
+    store.save(&[Change::Message(&message(2))]).unwrap();
+    drop(store);
+
+    let expected = State {
+        items: vec![item(1, 12)],
+        messages: vec![message(2)],
+        ..State::default()
+    };
+    assert_eq!(load(folder.path()), expected);
+}
+
+#[test]
+fn numbers_count_up_and_are_never_used_twice() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    assert_eq!((store.next_item_number(), store.next_item_number()), (1, 2));
+    assert_eq!(store.next_message_id(), MessageId(1));
+    assert_eq!(store.next_message_id(), MessageId(2));
+    store
+        .save(&[Change::Item(&item(1, 2)), Change::Message(&message(2))])
+        .unwrap();
+    drop(store);
+
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    assert_eq!(store.next_item_number(), 3);
+    assert_eq!(store.next_message_id(), MessageId(3));
+}
+
+#[test]
+fn a_value_that_could_not_be_read_again_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut broken = bot(1, "Builder");
+    let not_a_number = OptionValue::Number(f64::NAN);
+    broken
+        .agent
+        .selection
+        .options
+        .insert("temperature".into(), not_a_number);
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    let refused = store.save(&[Change::Bot(&broken)]);
+    assert!(matches!(refused, Err(Error::Unstorable(_))), "{refused:?}");
+    drop(store);
+    assert_eq!(load(folder.path()), State::default());
+}

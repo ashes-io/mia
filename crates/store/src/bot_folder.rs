@@ -1,0 +1,126 @@
+use std::{
+    ffi::OsStr,
+    fs::{self, DirBuilder, File},
+    io::{self, Write as _},
+    os::unix::fs::DirBuilderExt as _,
+    path::{Path, PathBuf},
+};
+
+use tempfile::NamedTempFile;
+
+/// A bot's identity and memory as Markdown files. The user and the bot may change them at any
+/// time, so every call looks at what is there now.
+#[derive(Clone, Debug)]
+pub struct BotFolder {
+    path: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BotFile<'a> {
+    /// `IDENTITY.md`
+    Identity,
+    /// `MEMORY.md`
+    Memory,
+    /// `memory/<topic>.md`
+    Topic(&'a str),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BotFileError {
+    #[error("the file has changed since it was read")]
+    Changed,
+    #[error("the file is not UTF-8 text")]
+    NotText,
+    #[error("`{0}` cannot be the name of a topic")]
+    TopicName(String),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+impl BotFolder {
+    pub(crate) fn open(path: PathBuf) -> io::Result<Self> {
+        create_folder(&path.join("memory"))?;
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The text of a file, or `None` if there is no such file.
+    pub fn read(&self, file: BotFile) -> Result<Option<String>, BotFileError> {
+        match fs::read(self.locate(file)?) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| BotFileError::NotText),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Replaces a file, or creates it. `seen` is what [`read`](Self::read) last returned: if
+    /// someone has changed the file since, it stays as it is. Readers get either the old text
+    /// or the new one, never a part.
+    pub fn write(&self, file: BotFile, seen: Option<&str>, text: &str) -> Result<(), BotFileError> {
+        if self.read(file)?.as_deref() != seen {
+            return Err(BotFileError::Changed);
+        }
+        let path = self.locate(file)?;
+        // What the user has replaced by a link stays one.
+        let path = path.canonicalize().unwrap_or(path);
+        let folder = path.parent().unwrap_or(&self.path);
+        create_folder(folder)?;
+        let mut new = NamedTempFile::new_in(folder)?;
+        new.write_all(text.as_bytes())?;
+        if let Ok(old) = path.metadata() {
+            new.as_file().set_permissions(old.permissions())?;
+        }
+        new.as_file().sync_all()?;
+        new.persist(&path).map_err(|error| error.error)?;
+        // The new name is on the disk only once its folder is.
+        File::open(folder)?.sync_all()?;
+        Ok(())
+    }
+
+    /// The names of all topics in the memory, sorted.
+    pub fn topics(&self) -> io::Result<Vec<String>> {
+        let entries = match self.path.join("memory").read_dir() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let mut topics = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            let name = path.file_name().and_then(OsStr::to_str);
+            if let Some(topic) = name.and_then(|name| name.strip_suffix(".md"))
+                && is_topic(topic)
+                && path.is_file()
+            {
+                topics.push(topic.into());
+            }
+        }
+        topics.sort();
+        Ok(topics)
+    }
+
+    fn locate(&self, file: BotFile) -> Result<PathBuf, BotFileError> {
+        Ok(match file {
+            BotFile::Identity => self.path.join("IDENTITY.md"),
+            BotFile::Memory => self.path.join("MEMORY.md"),
+            BotFile::Topic(topic) if is_topic(topic) => {
+                self.path.join("memory").join(format!("{topic}.md"))
+            }
+            BotFile::Topic(topic) => return Err(BotFileError::TopicName(topic.into())),
+        })
+    }
+}
+
+/// Whether this names a visible file in the memory itself.
+fn is_topic(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains('/')
+}
+
+/// Creates a folder, and those around it, for the user alone.
+pub fn create_folder(path: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
+}

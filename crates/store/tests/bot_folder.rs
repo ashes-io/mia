@@ -1,0 +1,178 @@
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt as _, symlink},
+    thread,
+};
+
+use mia_domain::BotId;
+use mia_store::{BotFile, BotFileError, BotFolder, Change, Store};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+/// A bot's folder, and what keeps it on the disk.
+fn folder() -> (TempDir, BotFolder) {
+    let data = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(data.path()).unwrap();
+    let folder = store.bot_folder(bot()).unwrap();
+    (data, folder)
+}
+
+fn bot() -> BotId {
+    Uuid::from_u128(1).into()
+}
+
+#[test]
+fn identity_and_memory_are_markdown_files_where_the_user_expects_them() {
+    let (_data, folder) = folder();
+    for (file, path) in [
+        (BotFile::Identity, "IDENTITY.md"),
+        (BotFile::Memory, "MEMORY.md"),
+        (BotFile::Topic("发布 v1.0"), "memory/发布 v1.0.md"),
+    ] {
+        assert_eq!(folder.read(file).unwrap(), None);
+        folder.write(file, None, "# 审查者\n").unwrap();
+        let path = folder.path().join(path);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# 审查者\n");
+
+        fs::write(&path, "edited by hand").unwrap();
+        assert_eq!(folder.read(file).unwrap().unwrap(), "edited by hand");
+        fs::remove_file(&path).unwrap();
+        assert_eq!(folder.read(file).unwrap(), None);
+    }
+}
+
+#[test]
+fn a_change_made_by_someone_else_is_never_overwritten() {
+    let (_data, folder) = folder();
+    let identity = folder.path().join("IDENTITY.md");
+    folder.write(BotFile::Identity, None, "first").unwrap();
+    folder
+        .write(BotFile::Identity, Some("first"), "second")
+        .unwrap();
+
+    fs::write(&identity, "by hand").unwrap();
+    for seen in [None, Some("second")] {
+        let refused = folder.write(BotFile::Identity, seen, "third");
+        assert!(matches!(refused, Err(BotFileError::Changed)), "{refused:?}");
+    }
+    assert_eq!(fs::read_to_string(&identity).unwrap(), "by hand");
+
+    fs::remove_file(&identity).unwrap();
+    let refused = folder.write(BotFile::Identity, Some("by hand"), "third");
+    assert!(matches!(refused, Err(BotFileError::Changed)), "{refused:?}");
+    assert!(!identity.exists());
+}
+
+#[test]
+fn a_file_that_is_not_text_is_reported_and_kept() {
+    let (_data, folder) = folder();
+    // "Memory" in GBK.
+    let bytes = b"\xbc\xc7\xd2\xe4";
+    let memory = folder.path().join("MEMORY.md");
+    fs::write(&memory, bytes).unwrap();
+    let read = folder.read(BotFile::Memory);
+    assert!(matches!(read, Err(BotFileError::NotText)), "{read:?}");
+    let write = folder.write(BotFile::Memory, None, "new");
+    assert!(matches!(write, Err(BotFileError::NotText)), "{write:?}");
+    assert_eq!(fs::read(&memory).unwrap(), bytes);
+}
+
+#[test]
+fn topics_are_the_markdown_files_that_are_there_now() {
+    let (_data, folder) = folder();
+    assert_eq!(folder.topics().unwrap(), [""; 0]);
+    for topic in ["releases", "decoder"] {
+        folder.write(BotFile::Topic(topic), None, "x").unwrap();
+    }
+    let memory = folder.path().join("memory");
+    fs::rename(memory.join("releases.md"), memory.join("shipping.md")).unwrap();
+    // What editors and people leave lying around.
+    for other in [".decoder.md.swp", ".#decoder.md", "decoder.md~", "todo.txt"] {
+        fs::write(memory.join(other), "x").unwrap();
+    }
+    fs::create_dir(memory.join("folder.md")).unwrap();
+    assert_eq!(folder.topics().unwrap(), ["decoder", "shipping"]);
+
+    fs::remove_dir_all(&memory).unwrap();
+    assert_eq!(folder.topics().unwrap(), [""; 0]);
+    folder.write(BotFile::Topic("new"), None, "x").unwrap();
+    assert_eq!(folder.topics().unwrap(), ["new"]);
+}
+
+#[test]
+fn a_topic_cannot_reach_outside_the_memory() {
+    let (_data, folder) = folder();
+    for name in [
+        "",
+        ".",
+        "..",
+        "../IDENTITY",
+        "/etc/passwd",
+        "a/b",
+        ".hidden",
+    ] {
+        let read = folder.read(BotFile::Topic(name));
+        assert!(matches!(read, Err(BotFileError::TopicName(_))), "{name}");
+        let write = folder.write(BotFile::Topic(name), None, "x");
+        assert!(matches!(write, Err(BotFileError::TopicName(_))), "{name}");
+    }
+}
+
+#[test]
+fn a_reader_never_sees_half_a_file() {
+    let (_data, folder) = folder();
+    let texts = ["a".repeat(1 << 20), "b".repeat(1 << 20)];
+    folder.write(BotFile::Memory, None, &texts[0]).unwrap();
+    thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            for n in 0..20 {
+                let (old, new) = (&texts[n % 2], &texts[(n + 1) % 2]);
+                folder.write(BotFile::Memory, Some(old), new).unwrap();
+            }
+        });
+        while !writer.is_finished() {
+            let text = folder.read(BotFile::Memory).unwrap().unwrap();
+            assert!(texts.contains(&text), "{} bytes", text.len());
+        }
+    });
+    let files = fs::read_dir(folder.path()).unwrap();
+    assert_eq!(files.count(), 2, "only MEMORY.md and memory/ are left");
+}
+
+#[test]
+fn links_and_permissions_chosen_by_the_user_survive_a_write() {
+    let (data, folder) = folder();
+    let elsewhere = data.path().join("notes.md");
+    fs::write(&elsewhere, "old").unwrap();
+    fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o644)).unwrap();
+    let link = folder.path().join("IDENTITY.md");
+    symlink(&elsewhere, &link).unwrap();
+
+    folder.write(BotFile::Identity, Some("old"), "new").unwrap();
+    assert!(link.is_symlink());
+    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "new");
+    let mode = fs::metadata(&elsewhere).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o644);
+}
+
+#[test]
+fn a_deleted_bot_leaves_its_folder() {
+    let data = tempfile::tempdir().unwrap();
+    let (mut store, _) = Store::open(data.path()).unwrap();
+    let folder = store.bot_folder(bot()).unwrap();
+    folder.write(BotFile::Memory, None, "kept").unwrap();
+    store.save(&[Change::DeleteBot(bot())]).unwrap();
+    assert_eq!(folder.read(BotFile::Memory).unwrap().unwrap(), "kept");
+}
+
+#[test]
+fn what_mia_keeps_is_for_the_user_alone() {
+    let data = tempfile::tempdir().unwrap();
+    let data = data.path().join("mia");
+    let (store, _) = Store::open(&data).unwrap();
+    let folder = store.bot_folder(bot()).unwrap();
+    for path in [&data, folder.path()] {
+        let mode = fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{}", path.display());
+    }
+}
