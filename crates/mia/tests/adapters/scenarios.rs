@@ -349,7 +349,7 @@ pub fn an_interrupt_ends_the_turn_and_drops_what_waits(subject: &Subject) {
         .mock
         .agent
         .push(Answer::new().text("Half a sen").hold("never"));
-    bench.mock.agent.push(Answer::new().text("Here I am."));
+    bench.mock.agent.always(Answer::new().text("Here I am."));
     let mut session = bench.open(bench.setup());
 
     session.say("Talk");
@@ -359,16 +359,17 @@ pub fn an_interrupt_ends_the_turn_and_drops_what_waits(subject: &Subject) {
     let updates = session.turn();
     assert_eq!(outcome(&updates), Outcome::Interrupted);
     assert_eq!(entries(&updates)[0], text("Half a sen"));
+    // Some agents turn to it at once, and may just have begun.
+    let has_begun = taken(&updates, waiting).is_some();
 
     session.say("Still there?");
     let after = session.turn();
     assert!(entries(&after).contains(&text("Here I am.")));
-    for updates in [updates, after] {
-        assert_eq!(taken(&updates, waiting), None);
-    }
+    assert_eq!(taken(&after, waiting), None, "{after:#?}");
     let requests = bench.mock.agent.requests();
-    assert!(mentions(&requests[1], "Still there?"));
-    assert!(!mentions(&requests[1], "And then this"));
+    let last = requests.last().unwrap();
+    assert!(mentions(last, "Still there?"));
+    assert_eq!(mentions(last, "And then this"), has_begun);
 }
 
 pub fn an_interrupt_withdraws_an_open_inquiry(subject: &Subject) {

@@ -629,6 +629,45 @@ fn mail_that_was_dropped_is_not_mistaken_for_the_next() {
 }
 
 #[test]
+fn words_of_the_user_cut_an_answer_short() {
+    let bench = Bench::new(&CODEX);
+    let endless = Answer::new().text("Half a sen").hold("never");
+    bench.mock.agent.push(endless);
+    bench.mock.agent.push(Answer::new().text("I wait."));
+    let mut session = bench.open(bench.setup());
+    session.say("Talk");
+    session.until(|update| matches!(update, Update::Writing(_)));
+    let words = session.say("Wait");
+    let updates = session.turn();
+    assert!(taken(&updates, words).is_some(), "{updates:#?}");
+    assert!(entries(&updates).contains(&text("I wait.")));
+}
+
+#[test]
+fn mail_that_crosses_with_the_user_stopping_the_agent_is_dropped() {
+    let bench = Bench::new(&CODEX);
+    plan(&bench, [shell("touch made.txt", PermissionMode::Ask)]);
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    session.enter("Make it");
+    session.until(|update| *update == Update::Signal(Signal::Working));
+
+    let delay = session.delay_updates();
+    session.sees("Yes, proceed");
+    session.press(Key::Escape);
+    session.sees("interrupted");
+    let mail = session.send("<mia-message>", Author::Other);
+    drop(delay);
+    let mut updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Interrupted);
+
+    session.enter("Go on");
+    updates.extend(session.turn());
+    assert_eq!(taken(&updates, mail), None);
+    let requests = bench.mock.agent.requests();
+    assert!(!requests.iter().any(|it| mentions(it, "<mia-message>")));
+}
+
+#[test]
 fn what_is_asked_on_the_terminal_can_be_answered_from_mia() {
     let bench = Bench::new(&CODEX);
     let ask = PermissionMode::Ask;
