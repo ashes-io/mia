@@ -70,6 +70,14 @@ impl Cli {
         })
     }
 
+    /// The program in this folder, to be started on a terminal.
+    pub(crate) fn terminal_command(&self, folder: &Path) -> mia_terminal::Command {
+        let program = self.program.to_string_lossy();
+        let command = mia_terminal::Command::new(program).directory(folder);
+        let variables = self.environment.iter();
+        variables.fold(command, |command, (name, value)| command.env(name, value))
+    }
+
     /// The program in this folder, with nothing on its standard input and output yet.
     pub(crate) fn command(&self, folder: &Path) -> Command {
         let mut command = Command::new(&self.program);

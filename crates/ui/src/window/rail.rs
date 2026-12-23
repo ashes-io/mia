@@ -7,6 +7,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
+use jiff::Timestamp;
 use mia_domain::{Bot, Need};
 
 use super::desk::{Desk, Page, Place};
@@ -21,7 +22,8 @@ pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let l = cx.language();
     let state = desk.read(cx);
     let workbench = state.workbench();
-    let needs = workbench.overview(None).needs_you;
+    let now = Timestamp::now();
+    let needs = workbench.overview(None, now).needs_you;
     let stop = |place: Place, name: SharedString, content: AnyElement| {
         stop(desk, place, name, content, cx)
     };
@@ -40,7 +42,7 @@ pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     .children((!needs.is_empty()).then(|| count(needs.len(), cx)));
     let bots = workbench.bots.iter().map(|bot| {
         let waits = needs.iter().any(|need| concerns(need, bot));
-        let eyes = workbench.eyes(bot);
+        let eyes = workbench.eyes(bot, now);
         let name = format!("{}, {}", l.bot(bot), l.eyes(eyes));
         let face = BotFace::new("face", bot.face, eyes, px(38.)).into_any_element();
         stop(Place::Bot(bot.id), name.into(), face)

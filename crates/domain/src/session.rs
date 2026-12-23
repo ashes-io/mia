@@ -101,7 +101,14 @@ pub enum Dialog {
 pub enum Outcome {
     Completed,
     Interrupted,
-    Failed { reason: String },
+    Failed {
+        /// In the agent's words.
+        reason: String,
+        /// When it is worth trying again, if the agent knows that. It has reached a usage limit,
+        /// for example, and nobody can do anything about it until then.
+        #[serde(default)]
+        retry_at: Option<Timestamp>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,11 +149,20 @@ impl SessionState {
     }
 
     /// Whether the session cannot go on until the user acts.
-    pub fn needs_user(&self) -> bool {
-        matches!(
-            self,
-            Self::Asking(_) | Self::Idle(Some(Outcome::Failed { .. }))
-        )
+    pub fn needs_user(&self, now: Timestamp) -> bool {
+        match self {
+            Self::Asking(_) => true,
+            Self::Idle(Some(Outcome::Failed { .. })) => self.waits_until(now).is_none(),
+            _ => false,
+        }
+    }
+
+    /// The time before which it makes no sense to go on, if that is still to come.
+    pub fn waits_until(&self, now: Timestamp) -> Option<Timestamp> {
+        match self {
+            Self::Idle(Some(Outcome::Failed { retry_at, .. })) => retry_at.filter(|at| *at > now),
+            _ => None,
+        }
     }
 }
 
@@ -160,6 +176,7 @@ mod tests {
     fn failed() -> Outcome {
         Outcome::Failed {
             reason: "429".into(),
+            retry_at: None,
         }
     }
 
@@ -253,7 +270,7 @@ mod tests {
             Asking(Dialog::Question),
             Idle(Some(failed())),
         ] {
-            assert!(state.needs_user(), "{state:?}");
+            assert!(state.needs_user(Timestamp::UNIX_EPOCH), "{state:?}");
         }
         for state in [
             Unknown,
@@ -263,7 +280,19 @@ mod tests {
             Idle(Some(Outcome::Interrupted)),
             Stopped { interrupted: true },
         ] {
-            assert!(!state.needs_user(), "{state:?}");
+            assert!(!state.needs_user(Timestamp::UNIX_EPOCH), "{state:?}");
         }
+    }
+    #[test]
+    fn a_failure_that_will_pass_needs_the_user_only_once_its_time_is_over() {
+        let at = |minute: i64| Timestamp::from_second(60 * minute).unwrap();
+        let state = SessionState::Idle(Some(Outcome::Failed {
+            reason: "Usage limit reached".into(),
+            retry_at: Some(at(5)),
+        }));
+        assert_eq!(state.waits_until(at(4)), Some(at(5)));
+        assert!(!state.needs_user(at(4)));
+        assert_eq!(state.waits_until(at(5)), None);
+        assert!(state.needs_user(at(5)));
     }
 }

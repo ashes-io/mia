@@ -4,8 +4,8 @@ use std::{
 };
 
 use mia_domain::{
-    AgentId, Entry, InquiryId, Live, Outcome, Passage, Response, Signal, ToolCall, ToolEnd, Update,
-    Usage,
+    AgentId, Entry, InquiryId, Live, Mode, Outcome, Passage, Response, Signal, ToolCall, ToolEnd,
+    Update, Usage,
 };
 
 use crate::{OpenError, Updates};
@@ -22,10 +22,13 @@ use crate::{OpenError, Updates};
 /// - A turn that ends has an [`Entry::Ended`], also if the program was killed.
 /// - Nothing is said twice in a row, and nothing after [`Signal::Exited`].
 /// - A conversation is open only once at any time.
+/// - In a terminal, what the agent shows there itself is left out: the transcript, and the work
+///   that goes on. Only an [`Entry::Ended`] that tells the usage is passed on.
 pub struct Reporter(Mutex<State>);
 
 struct State {
     agent: AgentId,
+    mode: Mode,
     conversation: Option<Conversation>,
     updates: Updates,
     live: Live,
@@ -37,12 +40,18 @@ struct State {
 
 impl Reporter {
     /// `resume` is the conversation the agent is about to go on with.
-    pub fn new(agent: &AgentId, resume: Option<&str>, updates: Updates) -> Result<Self, OpenError> {
+    pub fn new(
+        agent: &AgentId,
+        mode: Mode,
+        resume: Option<&str>,
+        updates: Updates,
+    ) -> Result<Self, OpenError> {
         let conversation = resume
             .map(|id| Conversation::claim(agent, id))
             .transpose()?;
         Ok(Self(Mutex::new(State {
             agent: agent.clone(),
+            mode,
             conversation,
             updates,
             live: Live::default(),
@@ -91,7 +100,8 @@ impl State {
             Update::NativeId(id) => {
                 let known = self.conversation.as_ref();
                 if known.is_none_or(|known| known.id() != id) {
-                    // Nobody else can have a conversation that has only just begun.
+                    // It has only just begun, or the user has chosen it in the agent's own
+                    // interface, which mia cannot prevent even if it is open already.
                     self.conversation = Conversation::claim(&self.agent, &id).ok();
                     self.pass_on(Update::NativeId(id));
                 }
@@ -114,6 +124,7 @@ impl State {
             }
             Update::Asking(inquiry) => {
                 self.finish_passage();
+                self.busy = true;
                 self.pass_on(Update::Asking(inquiry));
                 self.go_on();
             }
@@ -138,7 +149,7 @@ impl State {
                 self.finish_passage();
                 self.pass_on(Update::Entry(entry));
             }
-            Update::Retrying(retry) => self.pass_on(Update::Retrying(retry)),
+            Update::Permission(_) | Update::Retrying(_) => self.pass_on(update),
             Update::Context(context) => {
                 if self.live.context.as_ref() != Some(&context) {
                     self.pass_on(Update::Context(context));
@@ -201,7 +212,16 @@ impl State {
 
     fn pass_on(&mut self, update: Update) {
         self.live.apply(&update);
-        (self.updates)(update);
+        let is_on_screen = match &update {
+            Update::Entry(Entry::Ended { usage, .. }) => usage.is_none(),
+            Update::Entry(_) | Update::Writing(_) | Update::Running(_) | Update::Retrying(_) => {
+                true
+            }
+            _ => false,
+        };
+        if self.mode == Mode::Chat || !is_on_screen {
+            (self.updates)(update);
+        }
     }
 }
 
@@ -264,12 +284,21 @@ mod tests {
     }
 
     fn reporter(agent: &str, resume: Option<&str>) -> Result<(Reporter, Heard), OpenError> {
+        reporter_in(Mode::Chat, agent, resume)
+    }
+
+    fn reporter_in(
+        mode: Mode,
+        agent: &str,
+        resume: Option<&str>,
+    ) -> Result<(Reporter, Heard), OpenError> {
         let heard = Arc::new(Mutex::new(Vec::new()));
         let hear = {
             let heard = heard.clone();
             move |update| heard.lock().unwrap().push(update)
         };
-        let reporter = Reporter::new(&AgentId(agent.into()), resume, Box::new(hear))?;
+        let agent = AgentId(agent.into());
+        let reporter = Reporter::new(&agent, mode, resume, Box::new(hear))?;
         Ok((reporter, Heard(heard)))
     }
 
@@ -364,6 +393,30 @@ mod tests {
         let expected = [
             Update::Withdrawn(InquiryId("b".into())),
             Update::Signal(Signal::Working),
+        ];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn what_the_agent_shows_on_its_terminal_is_left_out() {
+        let (reporter, heard) = reporter_in(Mode::Terminal, "terminal", None).unwrap();
+        let ended = |usage| {
+            Update::Entry(Entry::Ended {
+                outcome: Outcome::Completed,
+                usage,
+            })
+        };
+        let asking = Update::Signal(Signal::Asking(Dialog::Question));
+        reporter.tell(Update::Writing(text("Hello.")));
+        reporter.tell(Update::Running(running("a")));
+        reporter.tell(Update::Asking(inquiry("b")));
+        reporter.tell(ended(None));
+        reporter.tell(ended(Some(Usage::default())));
+        let expected = [
+            Update::Asking(inquiry("b")),
+            asking,
+            Update::Withdrawn(InquiryId("b".into())),
+            ended(Some(Usage::default())),
         ];
         assert_eq!(heard.take(), expected);
     }

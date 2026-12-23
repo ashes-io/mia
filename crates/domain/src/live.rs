@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{Entry, InputId, Inquiry, InquiryId, Passage, Signal, ToolCall};
+use crate::{Entry, InputId, Inquiry, InquiryId, Passage, PermissionMode, Signal, ToolCall};
 
 /// What a running agent tells mia, in the order in which it happens.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,6 +11,8 @@ pub enum Update {
     NativeId(String),
     /// The agent has begun to work on what it was sent under this id.
     Taken(InputId),
+    /// The user has changed what the agent may do, in the agent's own interface.
+    Permission(PermissionMode),
     /// Something for the transcript.
     Entry(Entry),
     /// More of what the agent is writing. The entry that follows holds all of it.
@@ -108,7 +110,7 @@ impl Live {
                 Entry::User(_) | Entry::Messages(_) | Entry::Notice(_) => {}
             },
             Update::Signal(Signal::Exited) => self.end(),
-            Update::Signal(_) | Update::NativeId(_) | Update::Taken(_) => {}
+            Update::Signal(_) | Update::NativeId(_) | Update::Taken(_) | Update::Permission(_) => {}
         }
     }
 
