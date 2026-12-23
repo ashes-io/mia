@@ -310,10 +310,16 @@ impl From<Change> for FileChange {
         let (path, kind, hunks) = match kind {
             ChangeType::Add => (path, ChangeKind::Created, vec![whole(Line::Added)]),
             ChangeType::Delete => (path, ChangeKind::Deleted, vec![whole(Line::Removed)]),
-            ChangeType::Update { move_path: None } => (path, ChangeKind::Edited, describe::patch(&diff)),
+            ChangeType::Update { move_path: None } => {
+                (path, ChangeKind::Edited, describe::patch(&diff))
+            }
             ChangeType::Update {
                 move_path: Some(new),
-            } => (new, ChangeKind::Moved { from: path }, describe::patch(&diff)),
+            } => (
+                new,
+                ChangeKind::Moved { from: path },
+                describe::patch(&diff),
+            ),
         };
         Self { path, kind, hunks }
     }

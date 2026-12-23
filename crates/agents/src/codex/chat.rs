@@ -416,7 +416,8 @@ impl Reader {
         let is_over = outcome == Outcome::Interrupted;
         self.tell(Update::Signal(Signal::Ended(outcome)));
         // Subagents go on without the agent. What they wait for is no part of its turn.
-        for asked in mem::take(&mut *lock(&self.shared.asked)).into_values() {
+        let asked = mem::take(&mut *lock(&self.shared.asked));
+        for asked in asked.into_values() {
             if is_over {
                 self.send(&refusal(asked.request));
             } else {
