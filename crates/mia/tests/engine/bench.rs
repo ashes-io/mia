@@ -13,7 +13,7 @@ use std::{
 };
 
 use jiff::Timestamp;
-use mia_agents::{agents, custom};
+use mia_agents::agents;
 use mia_domain::*;
 use mia_engine::{Engine, Follower, World};
 use mock_api::MockApi;
@@ -59,27 +59,29 @@ impl Bench {
             .into_iter()
             .map(|(name, value)| (name, Variable::Text(value)))
             .collect();
-        bench.does(Command::Set {
-            name: AgentSettings::NAME.into(),
-            value: json!({"agents": {"claude": {"environment": environment}}}),
-        });
-        bench
-    }
-
-    fn open(mock: MockApi, root: TempDir) -> Self {
-        let mut agents = agents();
-        agents.push(custom(CustomAgent {
+        let own = CustomAgent {
             id: agent(OWN).agent,
             name: "Own".into(),
             program: "sh".into(),
             arguments: ["-c", "read line"].map(Into::into).into(),
             mode: Mode::Terminal,
-        }));
+        };
+        bench.does(Command::Set {
+            name: AgentSettings::NAME.into(),
+            value: json!({
+                "agents": {"claude": {"environment": environment}},
+                "custom": [own],
+            }),
+        });
+        bench
+    }
+
+    fn open(mock: MockApi, root: TempDir) -> Self {
         let engine = Engine::start(World {
             data: root.path().join("data"),
             run: root.path().join("run"),
             program: env!("CARGO_BIN_EXE_mia").into(),
-            agents,
+            agents: agents(),
             environment: env::vars_os().collect(),
             clock: Box::new(Timestamp::now),
         });

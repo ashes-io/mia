@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentChoice, AgentId, Mode, Selection};
+use crate::{AgentChoice, AgentId, CustomAgent, Mode, Selection};
 
 /// How the user runs their agents, in the form it is stored in: as JSON under
 /// [`AgentSettings::NAME`].
@@ -15,6 +15,8 @@ pub struct AgentSettings {
     /// for. `None` is the first one that is installed.
     pub default: Option<AgentId>,
     pub agents: BTreeMap<AgentId, AgentPreferences>,
+    /// The agents that the user has added to those that mia knows.
+    pub custom: Vec<CustomAgent>,
 }
 
 /// How the user runs one agent.

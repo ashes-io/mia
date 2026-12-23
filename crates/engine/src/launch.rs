@@ -122,7 +122,7 @@ impl Core {
             cancel,
             worktree: session.worktree.clone(),
             worktrees: self.worktrees.clone(),
-            agent: agent.clone(),
+            agent,
             installation: agents.agents.remove(id).unwrap_or_default(),
             folder: self.folder(session)?,
             bot,
@@ -213,7 +213,6 @@ impl Core {
             let _ = answer.try_send(Err(Obstacle::UnknownAgent(id.0.clone()).into()));
             return;
         };
-        let agent = agent.clone();
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
         let installation = agents.agents.remove(id).unwrap_or_default();
         let work = move || work(&*agent, find(&*agent, installation)?);
