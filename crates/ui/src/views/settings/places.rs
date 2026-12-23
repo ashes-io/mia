@@ -97,15 +97,17 @@ pub fn all(models: &Settings, l: Language) -> Vec<Setting> {
                     },
                 )
             })),
-            Part::Limits => all.extend(
-                Bound::ALL
-                    .into_iter()
-                    .filter(|bound| *bound != Bound::PairMinutes)
-                    .map(|bound| {
-                        let also = "limit most at once chain loop 上限 最多 循环";
-                        setting(Spot::Limits, l.bound(bound).0, within.clone(), also)
-                    }),
-            ),
+            Part::Limits => {
+                let also = "limit most at once chain loop tokens 上限 最多 循环 用量";
+                let bounds = Bound::ALL.into_iter();
+                let bounds = bounds.filter(|bound| *bound != Bound::PairMinutes);
+                let names = bounds.map(|bound| l.bound(bound).0);
+                all.extend(
+                    names
+                        .chain([l.tokens_per_day()])
+                        .map(|name| setting(Spot::Limits, name, within.clone(), also)),
+                );
+            }
         }
     }
     all

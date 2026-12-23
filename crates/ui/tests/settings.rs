@@ -921,11 +921,15 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
     user.fill("Minutes", "10");
     user.fill("The same words again", "0");
     user.fill("Runs of an automation", "5");
+    user.fill("What a bot uses in a day", "500K");
+    user.fill("Waiting for a reply", "2");
     let mut expected = Limits {
         sessions: 9,
         runs_a_day: 5,
         pair_window: SignedDuration::from_mins(10),
         repeat_window: SignedDuration::ZERO,
+        tokens_per_day: Some(500_000),
+        reply_within: SignedDuration::from_hours(2),
         ..Limits::default()
     };
     assert_eq!(limits(&user), expected);
@@ -937,6 +941,8 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
     assert_eq!(limits(&user), expected, "a wrong value has no effect");
 
     user.fill("Sessions at once", "");
+    user.fill("What a bot uses in a day", "");
     expected.sessions = 4;
+    expected.tokens_per_day = None;
     assert_eq!(limits(&user), expected);
 }
