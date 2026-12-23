@@ -11,9 +11,22 @@ use crate::ActivePalette as _;
 
 /// An ordinary button. Its label says what happens, as in "Merge into main".
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    Button::new(id)
-        .label(label)
-        .h(px(28.))
+    shaped(Button::new(id).label(label)).h(px(28.))
+}
+
+/// A button whose label somebody else has written. If there is no room for it, it breaks into
+/// several lines, so that it can be read in full.
+pub(super) fn tall_button(id: impl Into<ElementId>, label: SharedString) -> Button {
+    let text = div().min_w_0().py(px(3.)).whitespace_normal();
+    shaped(Button::new(id).accessibility_label(label.clone()))
+        .child(text.child(label))
+        .h_auto()
+        .min_h(px(28.))
+        .max_w_full()
+}
+
+fn shaped(button: Button) -> Button {
+    button
         .px(px(12.))
         // Every kind of button has an edge, because the focus ring colours it.
         .border_1()

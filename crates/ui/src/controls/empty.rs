@@ -1,5 +1,6 @@
 use gpui_kit::{component::StyledExt as _, *};
 
+use super::spoken;
 use crate::{ActivePalette as _, TextSize as _, face::sleeper};
 
 /// What a view shows when it has nothing to show: a sleeping head, what is the case, and what
@@ -14,18 +15,17 @@ pub fn empty_state(title: impl Into<SharedString>, hint: impl Into<SharedString>
         .p(px(24.))
         .child(sleeper(px(56.), cx).mb(px(8.)))
         .child(
-            div()
+            spoken(title)
                 .name()
+                .text_center()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(p.ink)
-                .child(title.into()),
+                .text_color(p.ink),
         )
         .child(
-            div()
+            spoken(hint)
                 .list()
                 .max_w(px(320.))
                 .text_center()
-                .text_color(p.faint)
-                .child(hint.into()),
+                .text_color(p.faint),
         )
 }

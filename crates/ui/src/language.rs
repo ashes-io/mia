@@ -2,12 +2,13 @@
 
 use gpui_kit::{App, Global, component};
 use jiff::SignedDuration;
+use serde::{Deserialize, Serialize};
 
 /// The language of the interface, and every text in it.
 ///
 /// Each text is a method that states both languages side by side, so none can be missing in
 /// one of them. Screens add their own texts in an `impl Language` next to their code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
     English,
     Chinese,
