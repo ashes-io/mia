@@ -176,10 +176,12 @@ async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
     let answer = |text: &str, recommended| Answer {
         text: text.into(),
         recommended,
+        ..Answer::default()
     };
     let decision = Decision {
         question: "Merge into main now?".into(),
         answers: vec![answer("Merge", true), answer("Not yet", false)],
+        ..Decision::default()
     };
     let (window, reports) = show(cx, move |report, _, _| {
         DecisionCard::new("decision", decision.clone(), move |nth, _, _| {

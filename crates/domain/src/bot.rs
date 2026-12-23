@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,28 @@ pub struct Project {
     pub trusted: bool,
 }
 
+impl Project {
+    /// `None` until the user has trusted the project.
+    pub fn folder(&self) -> Option<TrustedFolder> {
+        self.trusted.then(|| TrustedFolder(self.path.clone()))
+    }
+}
+
+/// A folder in which an agent may start, and run whatever it finds there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrustedFolder(PathBuf);
+
+impl TrustedFolder {
+    /// A folder that mia made itself: for a bot, or as a worktree of a trusted project.
+    pub fn made_by_mia(path: impl Into<PathBuf>) -> Self {
+        Self(path.into())
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 /// A rule that wakes a bot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Automation {
@@ -108,4 +130,24 @@ pub enum RunResult {
     Failed {
         reason: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn only_a_trusted_project_has_a_folder_to_work_in() {
+        let mut project = Project {
+            id: Uuid::from_u128(1).into(),
+            name: "Decoder".into(),
+            path: "/work/decoder".into(),
+            trusted: false,
+        };
+        assert_eq!(project.folder(), None);
+        project.trusted = true;
+        assert_eq!(project.folder().unwrap().path(), "/work/decoder");
+    }
 }

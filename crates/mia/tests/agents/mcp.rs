@@ -374,13 +374,15 @@ fn a_call_reaches_the_engine_as_what_it_means() {
                     answers: vec![
                         Answer {
                             text: "Yes".into(),
-                            recommended: false,
+                            ..Answer::default()
                         },
                         Answer {
                             text: "No".into(),
                             recommended: true,
+                            ..Answer::default()
                         },
                     ],
+                    several: false,
                 },
                 item: None,
             }),

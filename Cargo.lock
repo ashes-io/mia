@@ -4377,11 +4377,29 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "jiff 0.2.46",
+ "mia-agents",
  "mia-bridge",
  "mia-domain",
  "mia-ui",
+ "mock-api",
  "serde_json",
  "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "mia-agents"
+version = "0.1.0"
+dependencies = [
+ "mia-bridge",
+ "mia-domain",
+ "mia-terminal",
+ "rustix",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "thiserror 2.0.24",
  "uuid",
 ]
 

@@ -32,16 +32,22 @@ pub enum ItemState {
 }
 
 /// Something only the user can decide.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
     pub question: String,
     /// Suggested answers. The user may always write their own.
     pub answers: Vec<Answer>,
+    /// More than one answer may be picked.
+    #[serde(default)]
+    pub several: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     pub text: String,
+    /// What picking it would mean.
+    #[serde(default)]
+    pub detail: Option<String>,
     pub recommended: bool,
 }
 
@@ -201,12 +207,14 @@ mod tests {
                 Answer {
                     text: "Merge".into(),
                     recommended: true,
+                    ..Answer::default()
                 },
                 Answer {
                     text: "Wait".into(),
-                    recommended: false,
+                    ..Answer::default()
                 },
             ],
+            several: false,
         }
     }
 

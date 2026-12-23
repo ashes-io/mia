@@ -312,7 +312,7 @@ mod tests {
     fn decision() -> Decision {
         Decision {
             question: "Merge now?".into(),
-            answers: Vec::new(),
+            ..Decision::default()
         }
     }
 

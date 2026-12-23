@@ -1,0 +1,643 @@
+//! What every agent has to do in the same way.
+
+use std::fs;
+
+use mia_agents::{Author, OpenError, Settings};
+use mia_bridge::{Ask, Call, ToolResult};
+use mia_domain::{
+    ChangeKind, Dialog, Effect, Entry, Inquiry, Line, Notice, Outcome, Passage, PermissionMode,
+    Response, Signal, Subject as About, ToolEnd, ToolKind, Update, Usage,
+};
+use mock_api::{Answer, Failure, Message};
+use serde_json::json;
+
+use crate::bench::*;
+
+/// Has every scenario run as a test of its own.
+#[macro_export]
+macro_rules! every_scenario {
+    ($subject:expr) => {
+        $crate::every_scenario! { $subject =>
+            an_answer_is_streamed_and_then_recorded
+            a_file_the_agent_writes_is_shown_as_a_change
+            an_allowed_tool_runs
+            a_denied_tool_does_not_run
+            what_is_allowed_for_the_session_is_not_asked_again
+            a_question_is_answered
+            full_access_asks_nothing
+            what_the_user_says_during_a_turn_is_read_in_it
+            mail_wakes_an_idle_agent_and_waits_for_a_working_one
+            an_interrupt_ends_the_turn_and_drops_what_waits
+            an_interrupt_withdraws_an_open_inquiry
+            a_conversation_goes_on_in_another_program
+            a_conversation_that_does_not_exist_cannot_be_resumed
+            a_change_of_settings_counts_from_the_next_turn
+            a_request_refused_for_its_rate_is_made_again
+            a_server_that_fails_ends_the_turn_but_not_the_session
+            an_answer_that_is_cut_off_is_replaced_by_the_next
+            an_answer_that_is_always_cut_off_ends_the_turn
+            a_killed_program_is_reported
+            hanging_up_ends_the_program
+            the_tools_of_mia_can_be_used_at_once_and_without_approval
+            the_models_on_offer_take_the_options_they_list
+        }
+    };
+    ($subject:expr => $($scenario:ident)*) => {
+        $(#[test]
+        fn $scenario() {
+            $crate::scenarios::$scenario(&$subject);
+        })*
+    };
+}
+
+/// The agent asked to use a tool. Gives its answer with this effect.
+pub fn respond(session: &Session, inquiry: &Inquiry, effect: Effect) {
+    let About::Tool { approvals, .. } = &inquiry.subject else {
+        panic!("this is no request for approval: {inquiry:#?}");
+    };
+    let mut approvals = approvals.iter();
+    let approval = approvals.find(|approval| approval.effect == effect);
+    let approval = approval.expect("the agent takes this answer").id.clone();
+    session
+        .agent()
+        .answer(&inquiry.id, Response::Approval(approval));
+}
+
+/// The tool calls in the transcript, by how they ended.
+fn ends(updates: &[Update]) -> Vec<ToolEnd> {
+    let end = |entry| match entry {
+        Entry::Tool { end, .. } => Some(end),
+        _ => None,
+    };
+    entries(updates).into_iter().filter_map(end).collect()
+}
+
+pub fn an_answer_is_streamed_and_then_recorded(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let answer = Answer::new().think("Let me see.").text("Hello ");
+    bench.mock.agent.push(answer.hold("seen").text("there."));
+    let mut session = bench.open(bench.setup());
+
+    let id = session.say("Say hello");
+    let hello = Update::Writing(Passage::Text("Hello ".into()));
+    let mut updates = session.until(|update| *update == hello);
+    bench.mock.release("seen");
+    updates.extend(session.turn());
+
+    assert!(taken(&updates, id).is_some(), "{updates:#?}");
+    assert_eq!(
+        signals(&updates),
+        [Signal::Working, Signal::Ended(Outcome::Completed)]
+    );
+    assert_eq!(
+        entries(&updates),
+        [
+            Entry::Passage(Passage::Reasoning("Let me see.".into())),
+            text("Hello there."),
+            Entry::Ended {
+                outcome: Outcome::Completed,
+                usage: Some(Usage {
+                    input: 100,
+                    cached: 0,
+                    output: 25
+                }),
+            },
+        ]
+    );
+    let context = |update: &Update| match update {
+        Update::Context(context) => Some(context.used),
+        _ => None,
+    };
+    assert_eq!(updates.iter().rev().find_map(context), Some(125));
+    assert!(mentions(&bench.mock.agent.requests()[0], "Say hello"));
+}
+
+pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let file = bench.folder.join("hello.txt");
+    let (tool, arguments) = (subject.write)(&file, "one\ntwo\n");
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Written."));
+    let mut setup = bench.setup();
+    setup.settings.permission = PermissionMode::AcceptEdits;
+    let mut session = bench.open(setup);
+
+    session.say("Write a file");
+    let updates = session.turn();
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo\n");
+    let running = |update: &Update| matches!(update, Update::Running(_));
+    assert!(updates.iter().any(running), "{updates:#?}");
+    let entries = entries(&updates);
+    let [Entry::Tool { call, end, .. }, written, _] = &entries[..] else {
+        panic!("{entries:#?}");
+    };
+    assert_eq!((call.kind, *end), (ToolKind::Edit, ToolEnd::Succeeded));
+    assert!(call.title.ends_with("hello.txt"), "{}", call.title);
+    let [change] = &call.changes[..] else {
+        panic!("{call:#?}");
+    };
+    assert_eq!(change.kind, ChangeKind::Created);
+    assert!(change.path.ends_with("hello.txt"), "{}", change.path);
+    let lines: Vec<_> = change.hunks.iter().flat_map(|hunk| &hunk.lines).collect();
+    assert_eq!(
+        lines,
+        [&Line::Added("one".into()), &Line::Added("two".into())]
+    );
+    assert_eq!(*written, text("Written."));
+}
+
+pub fn an_allowed_tool_runs(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let (tool, arguments) = (subject.shell)("echo done > made.txt && echo hello");
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("It ran."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Run it");
+    let (_, inquiry) = session.asks();
+    let About::Tool { call, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    assert_eq!(call.kind, ToolKind::Run);
+    assert!(call.title.contains("made.txt"), "{}", call.title);
+    assert!(!bench.folder.join("made.txt").exists());
+    respond(&session, &inquiry, Effect::AllowOnce);
+    let updates = session.turn();
+
+    assert!(bench.folder.join("made.txt").exists());
+    assert_eq!(
+        signals(&updates),
+        [
+            Signal::Asking(Dialog::Approval),
+            Signal::Working,
+            Signal::Ended(Outcome::Completed)
+        ]
+    );
+    let entries = entries(&updates);
+    let [
+        Entry::Answered {
+            inquiry: answered, ..
+        },
+        Entry::Tool {
+            call: ran,
+            end,
+            output,
+        },
+        said,
+        _,
+    ] = &entries[..]
+    else {
+        panic!("{entries:#?}");
+    };
+    assert_eq!(*answered, inquiry);
+    assert_eq!((&ran.id, *end), (&call.id, ToolEnd::Succeeded));
+    assert_eq!(output.trim(), "hello");
+    assert_eq!(*said, text("It ran."));
+}
+
+pub fn a_denied_tool_does_not_run(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let (tool, arguments) = (subject.shell)("echo done > made.txt");
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Then not."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Run it");
+    let (_, inquiry) = session.asks();
+    respond(&session, &inquiry, Effect::Deny);
+    let updates = session.turn();
+
+    assert!(!bench.folder.join("made.txt").exists());
+    assert_eq!(ends(&updates), [ToolEnd::Denied]);
+    // An answer that comes too late, or twice, changes nothing.
+    respond(&session, &inquiry, Effect::AllowOnce);
+    bench.mock.agent.push(Answer::new().text("Still here."));
+    session.say("Go on");
+    let updates = session.turn();
+    assert!(entries(&updates).contains(&text("Still here.")));
+    assert!(!bench.folder.join("made.txt").exists());
+}
+
+pub fn what_is_allowed_for_the_session_is_not_asked_again(subject: &Subject) {
+    let bench = Bench::new(subject);
+    for _ in 0..2 {
+        let (tool, arguments) = (subject.shell)("touch made.txt");
+        bench.mock.agent.push(Answer::new().call(tool, arguments));
+    }
+    bench.mock.agent.push(Answer::new().text("Twice."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Run it twice");
+    let (_, inquiry) = session.asks();
+    let About::Tool { approvals, .. } = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    let lasts = |effect| approvals.iter().any(|approval| approval.effect == effect);
+    if !lasts(Effect::AllowForSession) {
+        return;
+    }
+    respond(&session, &inquiry, Effect::AllowForSession);
+    let updates = session.turn();
+
+    let asked = |update: &Update| matches!(update, Update::Asking(_));
+    assert!(!updates.iter().any(asked), "{updates:#?}");
+    assert_eq!(ends(&updates), [ToolEnd::Succeeded; 2]);
+}
+
+pub fn a_question_is_answered(subject: &Subject) {
+    let Some(question) = subject.question else {
+        return;
+    };
+    let bench = Bench::new(subject);
+    let (tool, arguments) = question("Which colour?", &["Red", "Blue"]);
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Blue it is."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Ask me");
+    let (_, inquiry) = session.asks();
+    let About::Decisions(questions) = &inquiry.subject else {
+        panic!("{inquiry:#?}");
+    };
+    let [question] = &questions[..] else {
+        panic!("{questions:#?}");
+    };
+    assert_eq!(question.question, "Which colour?");
+    let answers = question.answers.iter().map(|answer| &*answer.text);
+    assert_eq!(answers.collect::<Vec<_>>(), ["Red", "Blue"]);
+    let response = Response::Answers(vec![vec!["Blue".into()]]);
+    session.agent().answer(&inquiry.id, response.clone());
+    let updates = session.turn();
+
+    assert_eq!(signals(&updates)[0], Signal::Asking(Dialog::Question));
+    let entries = entries(&updates);
+    assert_eq!(entries[0], Entry::Answered { inquiry, response });
+    assert_eq!(entries[1], text("Blue it is."));
+    assert!(mentions(&bench.mock.agent.requests()[1], "Blue"));
+}
+
+pub fn full_access_asks_nothing(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let (tool, arguments) = (subject.shell)("echo done > made.txt");
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("It ran."));
+    let mut session = bench.open(bench.setup());
+
+    session.agent().change(Settings {
+        permission: PermissionMode::FullAccess,
+        ..Settings::default()
+    });
+    session.say("Run it");
+    let updates = session.turn();
+
+    assert_eq!(ends(&updates), [ToolEnd::Succeeded]);
+    assert!(bench.folder.join("made.txt").exists());
+}
+
+pub fn what_the_user_says_during_a_turn_is_read_in_it(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let (tool, arguments) = (subject.shell)("touch made.txt");
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Both done."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Run it");
+    let (_, inquiry) = session.asks();
+    let second = session.say("And look at the tests");
+    respond(&session, &inquiry, Effect::AllowOnce);
+    let updates = session.turn();
+
+    let taken = taken(&updates, second).expect("it is read during the turn");
+    let ran = |update: &Update| matches!(update, Update::Entry(Entry::Tool { .. }));
+    assert!(updates[..taken].iter().any(ran), "{updates:#?}");
+    let requests = bench.mock.agent.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(mentions(&requests[1], "And look at the tests"));
+}
+
+pub fn mail_wakes_an_idle_agent_and_waits_for_a_working_one(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("First ").hold("go").text("answer."));
+    bench.mock.agent.push(Answer::new().text("Second answer."));
+    let mut session = bench.open(bench.setup());
+
+    let first = session.send("<mia-message> /clear one", Author::Other);
+    let writing = |update: &Update| matches!(update, Update::Writing(_));
+    let updates = session.until(writing);
+    assert!(taken(&updates, first).is_some());
+    let second = session.send("<mia-message> two", Author::Other);
+    bench.mock.release("go");
+    let updates = session.until(|update| *update == Update::Taken(second));
+    assert!(entries(&updates).contains(&text("First answer.")));
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    assert!(entries(&updates).contains(&text("Second answer.")));
+
+    let requests = bench.mock.agent.requests();
+    assert!(mentions(&requests[0], "<mia-message> /clear one"));
+    assert!(mentions(&requests[1], "<mia-message> two"));
+}
+
+pub fn an_interrupt_ends_the_turn_and_drops_what_waits(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("Half a sen").hold("never"));
+    bench.mock.agent.push(Answer::new().text("Here I am."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Talk");
+    session.until(|update| matches!(update, Update::Writing(_)));
+    let waiting = session.say("And then this");
+    session.agent().interrupt();
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Interrupted);
+    assert_eq!(entries(&updates)[0], text("Half a sen"));
+
+    session.say("Still there?");
+    let after = session.turn();
+    assert!(entries(&after).contains(&text("Here I am.")));
+    for updates in [updates, after] {
+        assert_eq!(taken(&updates, waiting), None);
+    }
+    let requests = bench.mock.agent.requests();
+    assert!(mentions(&requests[1], "Still there?"));
+    assert!(!mentions(&requests[1], "And then this"));
+}
+
+pub fn an_interrupt_withdraws_an_open_inquiry(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let (tool, arguments) = (subject.shell)("echo done > made.txt");
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Run it");
+    let (_, inquiry) = session.asks();
+    session.agent().interrupt();
+    let updates = session.turn();
+
+    assert_eq!(outcome(&updates), Outcome::Interrupted);
+    assert!(updates.contains(&Update::Withdrawn(inquiry.id)));
+    assert_eq!(ends(&updates).len(), 1);
+    assert_ne!(ends(&updates), [ToolEnd::Succeeded]);
+    assert!(!bench.folder.join("made.txt").exists());
+}
+
+pub fn a_conversation_goes_on_in_another_program(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.push(Answer::new().text("Noted."));
+    bench.mock.agent.push(Answer::new().text("It was seven."));
+    let mut setup = bench.setup();
+    setup.instructions = "You are the first.".into();
+    let mut session = bench.open(setup.clone());
+    session.say("Remember the number seven");
+    let updates = session.turn();
+    let name = |update: &Update| match update {
+        Update::NativeId(name) => Some(name.clone()),
+        _ => None,
+    };
+    let name = updates.iter().find_map(name).expect("it has a name");
+
+    setup.resume = Some(name.clone());
+    setup.instructions = "You are the second.".into();
+    let again = bench.try_open(setup.clone()).err();
+    assert!(matches!(again, Some(OpenError::StillOpen)), "{again:?}");
+    session.close();
+
+    let mut session = bench.open(setup);
+    session.say("Which was it?");
+    let updates = session.turn();
+    assert_eq!(entries(&updates)[0], text("It was seven."));
+    let requests = bench.mock.agent.requests();
+    let last = &requests[1];
+    for words in ["Remember the number seven", "Noted.", "Which was it?"] {
+        assert!(mentions(last, words), "{words}: {:#?}", last.messages);
+    }
+    assert!(mentions(&requests[0], "You are the first."));
+    assert!(mentions(last, "You are the second."));
+}
+
+pub fn a_conversation_that_does_not_exist_cannot_be_resumed(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let mut setup = bench.setup();
+    setup.resume = Some("6187b2f3-6ad4-4e2e-ac96-b2067595a8e2".into());
+    let error = bench.try_open(setup).err();
+    assert!(
+        matches!(error, Some(OpenError::ConversationLost)),
+        "{error:?}"
+    );
+}
+
+pub fn a_change_of_settings_counts_from_the_next_turn(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let [first, second] = subject.selections.map(|selection| selection());
+    let settings = |selection: &_| Settings {
+        selection: Clone::clone(selection),
+        ..Settings::default()
+    };
+    let mut setup = bench.setup();
+    setup.settings = settings(&first);
+    let mut session = bench.open(setup);
+    session.say("One");
+    session.turn();
+    session.agent().change(settings(&second));
+    session.say("Two");
+    session.turn();
+    session.agent().change(Settings::default());
+    session.say("Three");
+    session.turn();
+
+    let mut requests = bench.mock.agent.requests();
+    // Some agents have the old model sum up before another takes over.
+    requests.retain(|request| match request.messages.last() {
+        Some(Message::User(text)) => ["One", "Two", "Three"].iter().any(|it| text.contains(it)),
+        _ => true,
+    });
+    let asked: Vec<_> = requests
+        .iter()
+        .map(|request| (&request.model, (subject.options)(request)))
+        .collect();
+    let chosen = |selection: &mia_domain::Selection| {
+        let option = selection.options.values().next().unwrap();
+        json!(option)
+    };
+    assert_eq!(asked.len(), 3, "{asked:#?}");
+    assert_eq!(asked[0].1, chosen(&first));
+    assert_eq!(asked[1].1, chosen(&second));
+    assert_ne!(asked[0].0, asked[1].0);
+    assert!(![chosen(&first), chosen(&second)].contains(&asked[2].1));
+}
+
+pub fn a_request_refused_for_its_rate_is_made_again(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let refusal = Failure::new(429, "Slow down").header("retry-after", "0");
+    bench.mock.agent.push(refusal);
+    bench.mock.agent.push(Answer::new().text("Now it works."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say hello");
+    let updates = session.turn();
+
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    let retry = updates.iter().find_map(|update| match update {
+        Update::Retrying(retry) => Some(retry),
+        _ => None,
+    });
+    let retry = retry.expect("the agent says that it tries again");
+    assert_eq!(retry.attempt, 1);
+    assert!(!retry.reason.is_empty());
+    assert_eq!(entries(&updates)[0], text("Now it works."));
+}
+
+pub fn a_server_that_fails_ends_the_turn_but_not_the_session(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench.mock.agent.always(Failure::new(500, "Out of order"));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say hello");
+    let updates = session.turn();
+    let Outcome::Failed { reason } = outcome(&updates) else {
+        panic!("{updates:#?}");
+    };
+    assert!(reason.contains("Out of order"), "{reason}");
+    // The reason is not repeated as if the agent had said it.
+    assert_eq!(entries(&updates).len(), 1, "{updates:#?}");
+
+    bench.mock.agent.push(Answer::new().text("Back again."));
+    session.say("And now?");
+    let updates = session.turn();
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    assert_eq!(entries(&updates)[0], text("Back again."));
+}
+
+pub fn an_answer_that_is_cut_off_is_replaced_by_the_next(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("Half a sen").cut());
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("The whole sentence."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say something");
+    let updates = session.turn();
+
+    assert_eq!(outcome(&updates), Outcome::Completed);
+    assert_eq!(entries(&updates)[0], text("The whole sentence."));
+    assert_eq!(entries(&updates).len(), 2, "{updates:#?}");
+}
+
+pub fn an_answer_that_is_always_cut_off_ends_the_turn(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench
+        .mock
+        .agent
+        .always(Answer::new().text("Half a sen").cut());
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say something");
+    let updates = session.turn();
+
+    let outcome = outcome(&updates);
+    assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+}
+
+pub fn a_killed_program_is_reported(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("Half a sen").hold("never"));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say something");
+    session.until(|update| matches!(update, Update::Writing(_)));
+    bench.kill_agent();
+    let updates = session.until(|update| *update == Update::Signal(Signal::Exited));
+
+    let entries = entries(&updates);
+    assert!(entries.contains(&text("Half a sen")), "{entries:#?}");
+    let killed = |entry: &Entry| match entry {
+        Entry::Notice(Notice::Crashed(crash)) => crash.code.is_none(),
+        _ => false,
+    };
+    assert!(entries.iter().any(killed), "{entries:#?}");
+    let ended = Entry::Ended {
+        outcome: Outcome::Interrupted,
+        usage: None,
+    };
+    assert_eq!(entries.last(), Some(&ended));
+}
+
+pub fn hanging_up_ends_the_program(subject: &Subject) {
+    let bench = Bench::new(subject);
+    bench
+        .mock
+        .agent
+        .push(Answer::new().text("Half a sen").hold("never"));
+    let mut session = bench.open(bench.setup());
+    session.say("Say something");
+    session.until(|update| matches!(update, Update::Writing(_)));
+
+    let entries = entries(&session.close());
+    // It ended because mia wanted it to, which is nothing to complain about.
+    let notice = |entry: &Entry| matches!(entry, Entry::Notice(_));
+    assert!(!entries.iter().any(notice), "{entries:#?}");
+}
+
+pub fn the_tools_of_mia_can_be_used_at_once_and_without_approval(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let tool = (subject.tool_of_mia)("create_item");
+    let arguments = json!({"title": "Fix it", "done_means": "Tests pass"});
+    bench.mock.agent.push(Answer::new().call(&tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Tracked."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Track it");
+    let Ask::Call(call, responder) = bench.asked() else {
+        panic!("not a call");
+    };
+    let expected = Call::CreateItem {
+        title: "Fix it".into(),
+        done_means: "Tests pass".into(),
+    };
+    assert_eq!(call, expected);
+    responder.send(ToolResult::ok("It is #12.")).unwrap();
+    let updates = session.turn();
+
+    let requests = bench.mock.agent.requests();
+    assert!(requests[0].tools.contains(&tool), "{:?}", requests[0].tools);
+    assert!(mentions(&requests[1], "It is #12."));
+    let entries = entries(&updates);
+    let [Entry::Tool { call, end, output }, ..] = &entries[..] else {
+        panic!("{entries:#?}");
+    };
+    // Nothing is known about this tool, and still the user can read what it did.
+    assert_eq!(call.title, "mia: create_item");
+    assert_eq!(call.input, "title: Fix it\ndone_means: Tests pass");
+    assert_eq!((*end, &**output), (ToolEnd::Succeeded, "It is #12."));
+}
+
+pub fn the_models_on_offer_take_the_options_they_list(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let folder = bench.private();
+    let models = bench.agent.models(&bench.cli, &folder).unwrap();
+    assert!(!models.is_empty());
+    for selection in subject.selections {
+        let selection = selection();
+        let chosen = selection.model.clone().unwrap();
+        let model = models.iter().find(|model| model.id == chosen);
+        let model = model.unwrap_or_else(|| panic!("no {chosen} in {models:#?}"));
+        assert!(model.options.is_some());
+        assert_eq!(selection.problems(model), []);
+    }
+}

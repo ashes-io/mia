@@ -56,6 +56,10 @@ _Avoid_: Surface, view type
 One stretch of an **Agent**'s work, from being prompted to falling idle.
 _Avoid_: Run, response
 
+**Transcript**:
+What has happened in a **Session**, entry by entry. It only grows, and leaves out what is still going on.
+_Avoid_: History, log
+
 **Browser**:
 The Chrome or Chromium that mia shows in its window and that the **Agents** use through tools.
 _Avoid_: Webview, preview
@@ -85,6 +89,10 @@ _Avoid_: Blocked, paused
 **Approval**:
 The user's answer to an **Agent** that asks to use a tool. Only the user can give one.
 _Avoid_: Permission, confirmation
+
+**Inquiry**:
+What an **Agent** asks the user in the middle of a **Turn**: for an **Approval**, or to decide something.
+_Avoid_: Prompt, request
 
 **Permission mode**:
 What an **Agent** may do in a **Session** without an **Approval**: Ask, Accept edits or Full access.
