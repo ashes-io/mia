@@ -118,7 +118,8 @@ fn control(
                     on_change(selection, window, cx);
                 }
             };
-            let id = ElementId::Name(spec.id.clone().into());
+            // What is typed for an option of one control is not for that of another.
+            let id = ElementId::from((id.clone(), SharedString::from(&spec.id)));
             let value = selection.options.get(&spec.id);
             let control = option_control(id, spec, value, on_change, window, cx);
             line(spec.label.clone(), control, cx)

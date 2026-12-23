@@ -808,6 +808,36 @@ async fn a_helper_is_nobody_an_agent_or_a_model_with_its_options(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+async fn every_helper_has_a_model_of_its_own(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.models = ["house-1", "house-2", "house-3"].map(Model::new).into();
+    for model in &mut house.models {
+        model.options = presets()[4].options.clone();
+    }
+    let by = |model: &str, temperature| Runner::Model {
+        provider: Uuid::from_u128(1).into(),
+        model: model.into(),
+        options: [("temperature".into(), OptionValue::Number(temperature))].into(),
+    };
+    let mut settings = with_providers([house]);
+    settings.helpers.set(Helper::Title, by("house-1", 0.1));
+    settings.helpers.set(Helper::RunSummary, by("house-2", 0.9));
+    let mut user = in_settings("Helpers", settings, cx).await;
+    let runners = |user: &User| {
+        let kept = user.kept(Settings::NAME).expect("something was kept");
+        let helpers = serde_json::from_value::<Settings>(kept).unwrap().helpers;
+        [Helper::Title, Helper::RunSummary].map(|helper| helpers.runner(helper))
+    };
+    user.click_in("Titles", "Temperature");
+    user.press("ctrl-a");
+    user.type_in("0.5");
+    assert_eq!(runners(&user), [by("house-1", 0.5), by("house-2", 0.9)]);
+    user.click_in("Titles", "Model");
+    user.click("house-3  ·  House");
+    assert_eq!(runners(&user), [by("house-3", 0.5), by("house-2", 0.9)]);
+}
+
+#[gpui_kit::test]
 async fn a_helper_whose_model_was_removed_says_so(cx: &mut TestAppContext) {
     let mut settings = with_providers([provider(1, "House")]);
     let gone = Runner::Model {

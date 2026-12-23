@@ -130,7 +130,8 @@ impl Helpers {
             }
         };
         let chosen = chosen.unwrap_or_default();
-        let model = model_choice("model", &specs, &chosen, set, window, cx);
+        let id = ("model", helper as usize);
+        let model = model_choice(id, &specs, &chosen, set, window, cx);
         FormLine::new(name, control.child(model))
             .hint(about)
             .problem(gone)
