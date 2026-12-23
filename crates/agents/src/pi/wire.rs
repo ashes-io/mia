@@ -1,5 +1,6 @@
 //! What Pi and mia's extension in it write, as far as mia reads it.
 
+use mia_domain::{Context, Usage};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -110,6 +111,14 @@ pub struct Tokens {
     pub cache_write: u64,
 }
 
+impl Tokens {
+    pub fn add_to(self, usage: &mut Usage) {
+        usage.input += self.input + self.cache_write;
+        usage.cached += self.cache_read;
+        usage.output += self.output;
+    }
+}
+
 /// More of a message.
 #[derive(Deserialize)]
 #[serde(tag = "type")]
@@ -218,14 +227,35 @@ pub enum Report {
     },
     /// No extension waits for the user any longer.
     DialogsClosed,
-    Context {
-        model: String,
-        used: u64,
-        window: Option<u64>,
-    },
+    Context(ContextUse),
     Models {
         models: Vec<Model>,
     },
+    /// On a terminal: the turn is over in this conversation.
+    Settled {
+        id: String,
+        aborted: bool,
+        failure: Option<String>,
+        usage: Tokens,
+        context: Option<ContextUse>,
+    },
+}
+
+#[derive(Deserialize)]
+pub struct ContextUse {
+    model: String,
+    used: u64,
+    window: Option<u64>,
+}
+
+impl From<ContextUse> for Context {
+    fn from(it: ContextUse) -> Self {
+        Self {
+            model: it.model,
+            used: it.used,
+            window: it.window,
+        }
+    }
 }
 
 #[derive(Deserialize)]

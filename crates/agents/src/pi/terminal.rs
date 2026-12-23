@@ -1,0 +1,167 @@
+//! Pi with its own interface. What it is doing it declares to the terminal; mia's extension in it
+//! says the rest, and does what mia wants, through hooks of mia's.
+
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+use mia_bridge::{HookInput, HookOutput, Responder};
+use mia_domain::{Entry, InquiryId, Outcome, Response, Update, Usage};
+use mia_terminal::Terminal;
+use serde_json::{Value, json};
+
+use super::{changes, lock, wire::Report};
+use crate::{Connection, Input, Settings, reporter::Reporter, terminal::Pane};
+
+/// The hook that waits for orders.
+const ORDERS: &str = "Orders";
+
+/// How long Pi may take to start. After that it probably shows something to the user first.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Waits until Pi takes input. It declares that it is idle long before that, and refuses what is
+/// sent too early. mia's extension creates the file `ready` when it is time.
+pub fn wait_for_start(terminal: &Terminal, ready: &Path) {
+    let end = Instant::now() + PATIENCE;
+    while !ready.exists() && terminal.exit().is_none() && Instant::now() < end {
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub struct OnTerminal {
+    pane: Arc<Pane>,
+    orders: Arc<Mutex<Orders>>,
+    settings: Mutex<Settings>,
+}
+
+/// What mia's extension is to do.
+#[derive(Default)]
+struct Orders {
+    waiting: Vec<Value>,
+    /// Open while the extension listens. It takes one answer.
+    hook: Option<Responder<HookOutput>>,
+}
+
+impl Orders {
+    /// Gives the extension all that waits, if it listens.
+    fn pass_on(&mut self) -> bool {
+        if self.waiting.is_empty() {
+            return true;
+        }
+        let output = HookOutput {
+            stdout: json!(self.waiting).to_string(),
+            ..HookOutput::default()
+        };
+        let is_given = self.hook.take().is_some_and(|it| it.send(output).is_ok());
+        if is_given {
+            self.waiting.clear();
+        }
+        is_given
+    }
+
+    /// Gives the extension this order now or never.
+    fn pass_on_now(&mut self, order: Value) -> bool {
+        self.waiting.push(order);
+        let is_given = self.pass_on();
+        if !is_given {
+            self.waiting.pop();
+        }
+        is_given
+    }
+}
+
+impl OnTerminal {
+    pub fn open(terminal: Arc<Terminal>, settings: Settings, reporter: Reporter) -> Self {
+        let orders = Arc::<Mutex<Orders>>::default();
+        let mail = {
+            let orders = orders.clone();
+            move |text: &str| lock(&orders).pass_on_now(json!({"type": "mail", "text": text}))
+        };
+        Self {
+            pane: Pane::open(terminal, reporter, Box::new(mail)),
+            orders,
+            settings: Mutex::new(settings),
+        }
+    }
+
+    fn report(&self, report: Report) {
+        match report {
+            Report::Session { id, .. } => self.pane.tell(Update::NativeId(id)),
+            Report::Settled {
+                id,
+                aborted,
+                failure,
+                usage: tokens,
+                context,
+            } => {
+                self.pane.tell(Update::NativeId(id));
+                let outcome = match failure {
+                    _ if aborted => Outcome::Interrupted,
+                    Some(reason) => Outcome::Failed {
+                        reason,
+                        retry_at: None,
+                    },
+                    None => Outcome::Completed,
+                };
+                let mut usage = Usage::default();
+                tokens.add_to(&mut usage);
+                if let Some(context) = context {
+                    self.pane.tell(Update::Context(context.into()));
+                }
+                let usage = Some(usage);
+                self.pane
+                    .tell(Update::Entry(Entry::Ended { outcome, usage }));
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Connection for OnTerminal {
+    fn send(&self, input: Input) {
+        self.pane.send(input);
+    }
+
+    fn interrupt(&self) {
+        if self.pane.interrupt() {
+            // Escape only closes a dialog, if one is open.
+            lock(&self.orders).pass_on_now(json!({"type": "interrupt"}));
+        }
+    }
+
+    /// It is answered on the terminal.
+    fn answer(&self, _: &InquiryId, _: Response) {}
+
+    fn change(&self, settings: Settings) {
+        let mut current = lock(&self.settings);
+        let mut orders = lock(&self.orders);
+        orders.waiting.extend(changes(&current, &settings));
+        orders.pass_on();
+        *current = settings;
+    }
+
+    fn hook(&self, input: HookInput, responder: Responder<HookOutput>) {
+        if input.event == ORDERS {
+            let mut orders = lock(&self.orders);
+            orders.hook = Some(responder);
+            orders.pass_on();
+            drop(orders);
+            self.pane.deliver();
+        } else {
+            if let Ok(report) = serde_json::from_str(&input.input) {
+                self.report(report);
+            }
+            // Pi goes on only now, so what it declares next comes after this.
+            let _ = responder.send(HookOutput::default());
+        }
+    }
+}
+
+impl Drop for OnTerminal {
+    fn drop(&mut self) {
+        self.pane.close();
+    }
+}

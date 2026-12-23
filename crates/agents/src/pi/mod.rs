@@ -2,10 +2,15 @@
 
 mod chat;
 mod outbox;
+mod terminal;
 mod tools;
 mod wire;
 
-use std::{fs, io, path::Path, process::Command};
+use std::{
+    fs, io,
+    path::Path,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
 
 use mia_domain::{
     AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue, PermissionMode,
@@ -13,43 +18,52 @@ use mia_domain::{
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Capabilities, Cli, Connection, OpenError, Profile, Setup, Updates, Version, View,
-    reporter::Reporter,
+    Agent, Capabilities, Cli, Connection, OpenError, Profile, Settings, Setup, Updates, Version,
+    View, reporter::Reporter,
 };
 
 pub struct Pi;
 
-/// Runs inside Pi, which never asks for an approval by itself.
-const EXTENSION: &str = include_str!("extension.js");
+/// mia's extension, which runs inside Pi: what both modes have in common, and what loads it in
+/// each.
+const COMMON: &str = include_str!("extension/common.js");
+const IN_CHAT: &str = include_str!("extension/chat.js");
+const ON_TERMINAL: &str = include_str!("extension/terminal.js");
+
+/// The variable that tells the extension how to begin.
+const OPTIONS: &str = "MIA_PI";
 
 /// The option that all models with levels of thinking share.
 const THINKING: &str = "thinking";
 
 impl Agent for Pi {
     fn profile(&self) -> Profile {
+        let capabilities = Capabilities {
+            permissions: vec![
+                PermissionMode::Ask,
+                PermissionMode::AcceptEdits,
+                PermissionMode::FullAccess,
+            ],
+            keeps_drafts: true,
+            reports_usage: true,
+            tools_from_the_start: true,
+        };
         Profile {
             id: AgentId("pi".into()),
             name: "Pi".into(),
             program: "pi".into(),
             needs: Version(1, 11, 0),
-            chat: Some(Capabilities {
-                permissions: vec![
-                    PermissionMode::Ask,
-                    PermissionMode::AcceptEdits,
-                    PermissionMode::FullAccess,
-                ],
-                keeps_drafts: true,
-                reports_usage: true,
-                tools_from_the_start: true,
-            }),
-            terminal: None,
+            chat: Some(capabilities.clone()),
+            terminal: Some(capabilities),
         }
     }
 
     fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
         let mut command = cli.command(folder);
-        command.args(["--mode", "rpc", "--no-session", "--no-mcp"]);
-        extend(&mut command, folder, json!({"permission": "ask"}))?;
+        command
+            .args(["--mode", "rpc", "--no-session", "--no-mcp"])
+            .args(extension(folder, IN_CHAT)?)
+            .env(OPTIONS, json!({"permission": "ask"}).to_string());
         let models = chat::models(command)?;
         Ok(models.into_iter().map(model).collect())
     }
@@ -61,45 +75,70 @@ impl Agent for Pi {
         view: View,
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
-        let View::Chat = view else {
-            return Err(OpenError::NoSuchMode);
-        };
-        let reporter = Reporter::new(
-            &self.profile().id,
-            Mode::Chat,
-            setup.resume.as_deref(),
-            updates,
-        )?;
-        let mut command = cli.command(setup.folder.path());
-        command
-            .args(["--mode", "rpc"])
-            .args(arguments(&setup)?)
-            .envs(setup.mia.access);
-        let server = json!({
-            "command": setup.mia.program,
-            "args": ["mcp"],
-            "env": {"MIA_SOCKET": "${MIA_SOCKET}", "MIA_TOKEN": "${MIA_TOKEN}"},
-            // The model sees the tools at once, and need not search for them.
-            "exposure": "direct",
+        let id = self.profile().id;
+        let resume = setup.resume.as_deref();
+        let reporter = |mode| Reporter::new(&id, mode, resume, updates);
+        let mut options = json!({
+            "permission": permission_mode(setup.settings.permission),
+            "server": {
+                "command": setup.mia.program,
+                "args": ["mcp"],
+                "env": {"MIA_SOCKET": "${MIA_SOCKET}", "MIA_TOKEN": "${MIA_TOKEN}"},
+                // The model sees the tools at once, and need not search for them.
+                "exposure": "direct",
+            },
         });
-        let permission = setup.settings.permission;
-        let options = json!({"permission": permission_mode(permission), "server": server});
-        extend(&mut command, &setup.private, options)?;
-        let is_resumed = setup.resume.is_some();
-        let chat = chat::Chat::open(command, is_resumed, setup.settings, reporter)?;
-        Ok(Box::new(chat))
+        let folder = setup.folder.path();
+        match view {
+            View::Chat => {
+                let reporter = reporter(Mode::Chat)?;
+                let mut command = cli.command(folder);
+                command
+                    .args(["--mode", "rpc"])
+                    // Pi begins a new conversation if this one is gone, and the extension says so.
+                    .args(resume.into_iter().flat_map(|id| ["--session-id", id]))
+                    .args(arguments(&setup)?)
+                    .args(extension(&setup.private, IN_CHAT)?)
+                    .env(OPTIONS, options.to_string())
+                    .envs(setup.mia.access);
+                let is_resumed = resume.is_some();
+                let chat = chat::Chat::open(command, is_resumed, setup.settings, reporter)?;
+                Ok(Box::new(chat))
+            }
+            View::Terminal(start) => {
+                let reporter = reporter(Mode::Terminal)?;
+                let ready = setup.private.join("ready");
+                // It may be there from the last time.
+                let _ = fs::remove_file(&ready);
+                options["ready"] = json!(ready);
+                let command = cli
+                    .terminal_command(folder)
+                    // Pi exits before it shows anything if this conversation is gone.
+                    .args(resume.into_iter().flat_map(|id| ["--session", id]))
+                    .args(arguments(&setup)?)
+                    .args(extension(&setup.private, ON_TERMINAL)?)
+                    .env(OPTIONS, options.to_string())
+                    // Pi declares its state, also where the user has switched that off.
+                    .env("PI_PROGRAM_STATUS", "1");
+                let access = setup.mia.access.into_iter();
+                let command =
+                    access.fold(command, |command, (name, value)| command.env(name, value));
+                let terminal = start(command)?;
+                terminal::wait_for_start(&terminal, &ready);
+                let terminal = terminal::OnTerminal::open(terminal, setup.settings, reporter);
+                Ok(Box::new(terminal))
+            }
+        }
     }
 }
 
-/// Has Pi load mia's extension, which is put into this folder.
-fn extend(command: &mut Command, folder: &Path, options: Value) -> io::Result<()> {
-    let extension = folder.join("mia.js");
-    fs::write(&extension, EXTENSION)?;
-    command
-        .arg("--extension")
-        .arg(extension)
-        .env("MIA_PI", options.to_string());
-    Ok(())
+/// Puts mia's extension into this folder. Returns the arguments that have Pi load it.
+fn extension(folder: &Path, entry: &str) -> io::Result<[String; 2]> {
+    fs::write(folder.join("common.js"), COMMON)?;
+    // Pi shows this name to the user.
+    let file = folder.join("mia.js");
+    fs::write(&file, entry)?;
+    Ok(["--extension".into(), file.to_string_lossy().into()])
 }
 
 /// What Pi is told in either mode. None of it touches the user's own settings, which go on to
@@ -108,9 +147,6 @@ fn arguments(setup: &Setup) -> io::Result<Vec<String>> {
     // The user trusts the folder, so what Pi finds there counts.
     let mut arguments = vec!["--approve".to_owned()];
     let mut add = |name: &str, value: &str| arguments.extend([name.into(), value.into()]);
-    if let Some(id) = &setup.resume {
-        add("--session-id", id);
-    }
     let selection = &setup.settings.selection;
     if let Some((provider, model)) = selection.model.as_deref().and_then(split) {
         add("--provider", provider);
@@ -125,6 +161,25 @@ fn arguments(setup: &Setup) -> io::Result<Vec<String>> {
         add("--append-system-prompt", &file.to_string_lossy());
     }
     Ok(arguments)
+}
+
+/// What to order mia's extension when the settings change.
+fn changes(from: &Settings, to: &Settings) -> Vec<Value> {
+    let mut orders = Vec::new();
+    if to.permission != from.permission {
+        let mode = permission_mode(to.permission);
+        orders.push(json!({"type": "permission", "permission": mode}));
+    }
+    if to.selection != from.selection {
+        let (provider, model) = to.selection.model.as_deref().and_then(split).unzip();
+        orders.push(json!({
+            "type": "selection",
+            "provider": provider,
+            "model": model,
+            "thinking": to.selection.options.get(THINKING),
+        }));
+    }
+    orders
 }
 
 /// A model is named after its provider and itself, because several providers can offer the same.
@@ -160,4 +215,8 @@ fn model(model: wire::Model) -> ModelSpec {
         output_limit: model.max_tokens,
         options: Some(thinking.into_iter().collect()),
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
