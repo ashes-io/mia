@@ -55,6 +55,10 @@ all = "warn"
 [patch.crates-io]
 gpui-fast-linux = { path = "vendor/gpui-fast-linux-0.1.24" }
 
+# Enough for a backtrace. Everything there is to know would double the size of each binary.
+[profile.dev]
+debug = "line-tables-only"
+
 # Dependencies draw every frame, so they are optimised even while mia itself is being debugged.
 [profile.dev.package."*"]
 opt-level = 2
