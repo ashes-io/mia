@@ -310,46 +310,11 @@ impl From<Change> for FileChange {
         let (path, kind, hunks) = match kind {
             ChangeType::Add => (path, ChangeKind::Created, vec![whole(Line::Added)]),
             ChangeType::Delete => (path, ChangeKind::Deleted, vec![whole(Line::Removed)]),
-            ChangeType::Update { move_path: None } => (path, ChangeKind::Edited, hunks(&diff)),
+            ChangeType::Update { move_path: None } => (path, ChangeKind::Edited, describe::patch(&diff)),
             ChangeType::Update {
                 move_path: Some(new),
-            } => (new, ChangeKind::Moved { from: path }, hunks(&diff)),
+            } => (new, ChangeKind::Moved { from: path }, describe::patch(&diff)),
         };
         Self { path, kind, hunks }
     }
-}
-
-/// Reads a unified diff.
-fn hunks(diff: &str) -> Vec<Hunk> {
-    let mut hunks = Vec::new();
-    for line in diff.lines() {
-        if let Some(header) = line.strip_prefix("@@") {
-            hunks.push(Hunk {
-                start: start(header),
-                lines: Vec::new(),
-            });
-            continue;
-        }
-        let (Some(hunk), Some((sign, text))) = (hunks.last_mut(), line.split_at_checked(1)) else {
-            continue;
-        };
-        let line = match sign {
-            " " => Line::Same,
-            "+" => Line::Added,
-            "-" => Line::Removed,
-            _ => continue,
-        };
-        hunk.lines.push(line(text.into()));
-    }
-    hunks
-}
-
-/// The first lines from a header such as ` -3,7 +3,8 @@`.
-fn start(header: &str) -> Option<(u32, u32)> {
-    let mut words = header.split_whitespace();
-    let mut first = |sign| {
-        let range = words.next()?.strip_prefix(sign)?;
-        range.split(',').next()?.parse().ok()
-    };
-    Some((first('-')?, first('+')?))
 }

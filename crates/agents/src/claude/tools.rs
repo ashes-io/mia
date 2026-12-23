@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use mia_domain::{ChangeKind, Decision, FileChange, Hunk, Line, ToolCall, ToolEnd, ToolKind};
+use mia_domain::{ChangeKind, Decision, FileChange, Hunk, ToolCall, ToolEnd, ToolKind};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::wire::ResultMeta;
-use crate::describe;
+use crate::describe::{self, all_new};
 
 /// Through this tool the model asks the user something.
 pub const ASK_USER: &str = "AskUserQuestion";
@@ -37,18 +37,10 @@ pub fn call(id: String, name: &str, input: &Value) -> ToolCall {
     ToolCall {
         id,
         kind,
-        title: title.map_or_else(|| readable(name), Into::into),
+        title: title.map_or_else(|| describe::tool_name(name), Into::into),
         input: describe::input(input),
         changes: plan(name, input).into_iter().collect(),
     }
-}
-
-/// Tools of MCP servers are named `mcp__<server>__<tool>`.
-fn readable(name: &str) -> String {
-    let parts = name
-        .strip_prefix("mcp__")
-        .and_then(|name| name.split_once("__"));
-    parts.map_or_else(|| name.into(), |(server, tool)| format!("{server}: {tool}"))
 }
 
 /// What a call is going to change.
@@ -73,16 +65,6 @@ fn plan(name: &str, input: &Value) -> Option<FileChange> {
         kind,
         hunks,
     })
-}
-
-fn all_new(content: &str) -> Hunk {
-    Hunk {
-        start: None,
-        lines: content
-            .lines()
-            .map(|line| Line::Added(line.into()))
-            .collect(),
-    }
 }
 
 /// The result of the tools that write files.
@@ -113,15 +95,7 @@ pub fn done(result: &Value) -> Option<FileChange> {
     } = Written::deserialize(result).ok()?;
     // A new file comes without a patch, and then the plan says it all.
     original_file?;
-    let line = |line: String| {
-        let (sign, text) = line.split_at_checked(1)?;
-        match sign {
-            " " => Some(Line::Same(text.into())),
-            "+" => Some(Line::Added(text.into())),
-            "-" => Some(Line::Removed(text.into())),
-            _ => None,
-        }
-    };
+    let line = |line: String| describe::diff_line(&line);
     let hunk = |patch: Patch| Hunk {
         start: Some((patch.old_start, patch.new_start)),
         lines: patch.lines.into_iter().filter_map(line).collect(),

@@ -361,7 +361,7 @@ impl Reader {
             else {
                 continue;
             };
-            let Some(Running { mut call, .. }) = self.reporter.running(&id) else {
+            let Some(mut call) = self.reporter.running(&id) else {
                 continue;
             };
             let end = tools::end(

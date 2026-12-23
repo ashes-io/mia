@@ -4,6 +4,7 @@
 //! identifiers, so every rule can be checked with plain values.
 
 mod bot;
+mod cancel;
 mod chain;
 mod command;
 mod face;
@@ -18,11 +19,13 @@ mod schedule;
 mod session;
 mod transcript;
 mod workbench;
+mod worktree;
 
 pub use bot::{
     AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
     TrustedFolder,
 };
+pub use cancel::Cancel;
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
 pub use command::Command;
 pub use face::{Eyes, Face, Hue, Shape};
@@ -40,3 +43,4 @@ pub use transcript::{
     ToolKind, Usage,
 };
 pub use workbench::{Need, Overview, Work, Workbench};
+pub use worktree::{CommitId, Worktree};

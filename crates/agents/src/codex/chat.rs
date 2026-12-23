@@ -49,6 +49,7 @@ struct Shared {
 /// Something that Codex waits for.
 struct Asked {
     request: Value,
+    inquiry: Inquiry,
     answers: Answers,
 }
 
@@ -169,13 +170,16 @@ impl Connection for Chat {
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
-        let asked = lock(&self.shared.asked).remove(inquiry);
-        let Some(Asked { request, answers }) = asked else {
-            return;
-        };
         if !self.shared.reporter.answer(inquiry, response.clone()) {
             return;
         }
+        let asked = lock(&self.shared.asked).remove(inquiry);
+        let Some(Asked {
+            request, answers, ..
+        }) = asked
+        else {
+            return;
+        };
         let result = match (answers, response) {
             (Answers::Approvals(approvals), Response::Approval(chosen)) => approvals
                 .into_iter()
@@ -231,9 +235,8 @@ impl Reader {
         match message {
             Message::News(news) => self.hear(news),
             Message::Request { id, request } => match request {
-                // Subagents can go on after the turn, when nobody waits for an answer any more.
-                Some(request) if self.turn.is_some() => self.ask(id, request),
-                _ => self.send(&refusal(id)),
+                Some(request) => self.ask(id, request),
+                None => self.send(&refusal(id)),
             },
             Message::Answer { result, .. } => {
                 if let Err(refusal) = result {
@@ -285,12 +288,7 @@ impl Reader {
             News::Reasoning { turn_id, delta } if self.is_now(&turn_id) => {
                 self.tell(Update::Writing(Passage::Reasoning(delta)));
             }
-            News::Output { item_id, delta, .. } => {
-                if let Some(mut running) = self.shared.reporter.running(&item_id) {
-                    running.output.push_str(&delta);
-                    self.tell(Update::Running(running));
-                }
-            }
+            News::Output { item_id, delta } => self.shared.reporter.printed(&item_id, &delta),
             News::Usage {
                 thread_id,
                 turn_id,
@@ -415,12 +413,22 @@ impl Reader {
             outcome: outcome.clone(),
             usage,
         }));
-        // Only a subagent can still wait for something, and nobody will see that any more.
-        let asked = mem::take(&mut *lock(&self.shared.asked));
-        for asked in asked.into_values() {
-            self.send(&refusal(asked.request));
-        }
+        let is_over = outcome == Outcome::Interrupted;
         self.tell(Update::Signal(Signal::Ended(outcome)));
+        // Subagents go on without the agent. What they wait for is no part of its turn.
+        for asked in mem::take(&mut *lock(&self.shared.asked)).into_values() {
+            if is_over {
+                self.send(&refusal(asked.request));
+            } else {
+                self.open(asked);
+            }
+        }
+    }
+
+    fn open(&self, asked: Asked) {
+        let inquiry = asked.inquiry.clone();
+        lock(&self.shared.asked).insert(inquiry.id.clone(), asked);
+        self.tell(Update::Asking(inquiry));
     }
 
     fn ask(&self, request_id: Value, request: Request) {
@@ -442,8 +450,7 @@ impl Reader {
                 approve(call, request.reason, decisions)
             }
             Request::FileChange { item_id, reason } => {
-                let known = self.shared.reporter.running(&item_id);
-                let call = known.map(|running| running.call);
+                let call = self.shared.reporter.running(&item_id);
                 let Some(call) = call.or_else(|| self.elsewhere.get(&item_id).cloned()) else {
                     return self.send(&refusal(request_id));
                 };
@@ -471,12 +478,11 @@ impl Reader {
                 (Subject::Decisions(decisions(questions)), ids)
             }
         };
-        let asked = Asked {
+        self.open(Asked {
             request: request_id,
+            inquiry: Inquiry { id, subject },
             answers,
-        };
-        lock(&self.shared.asked).insert(id.clone(), asked);
-        self.tell(Update::Asking(Inquiry { id, subject }));
+        });
     }
 
     fn remark(&self, words: String) {

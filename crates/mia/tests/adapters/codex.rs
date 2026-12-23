@@ -375,7 +375,7 @@ fn a_tool_from_a_server_of_the_users_is_asked_about() {
 }
 
 #[test]
-fn a_subagent_asks_like_the_agent_as_long_as_the_turn_runs() {
+fn a_subagent_asks_like_the_agent_and_also_after_the_turn() {
     let bench = Bench::new(&CODEX);
     let change = || patch("Add File: notes.txt\n+one\n");
     let helper = json!({"task_name": "helper", "message": "Write it down"});
@@ -405,20 +405,16 @@ fn a_subagent_asks_like_the_agent_as_long_as_the_turn_runs() {
     } else {
         (second, first)
     };
-    // The subagent tries again when the turn is over.
-    let (tool, arguments) = change();
-    bench.mock.agent.push(Answer::new().call(tool, arguments));
-    bench.mock.agent.push(Answer::new().text("Then not."));
     respond(&session, &own, Effect::Deny);
     let updates = session.turn();
-    assert!(updates.contains(&Update::Withdrawn(others.id)));
-    bench.mock.agent.wait_for(6);
+    assert!(updates.contains(&Update::Withdrawn(others.id.clone())));
 
-    bench.mock.agent.push(Answer::new().text("It is."));
-    session.say("Is it quiet now?");
-    let updates = session.turn();
-    assert!(!asked(&updates), "{updates:#?}");
-    assert!(!bench.folder.join("notes.txt").exists());
+    // The subagent goes on without the agent, and still waits.
+    let (_, again) = session.asks();
+    assert_eq!(again, others);
+    respond(&session, &again, Effect::AllowOnce);
+    session.turn();
+    wait_until(|| bench.folder.join("notes.txt").exists());
 }
 
 #[test]
