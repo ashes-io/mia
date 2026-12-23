@@ -4,6 +4,7 @@ use mia_agents::OpenError;
 use mia_domain::*;
 use mia_engine::Answer;
 use mia_models::{Draft, Helper, HelperError};
+use serde_json::json;
 
 use crate::{agent::*, bench::*};
 
@@ -24,6 +25,25 @@ fn an_agent_writes_a_text_and_is_gone_afterwards() {
     assert!(!folder.exists());
     // It is no session of anybody's.
     assert!(bench.sees(|_| true).sessions.is_empty());
+}
+
+#[test]
+fn the_default_agent_writes_with_what_is_usually_chosen_for_it() {
+    let bench = Bench::new();
+    let selection = json!({"model": "large", "options": {}});
+    bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!({"default": OTHER, "agents": {OTHER: {"selection": selection}}}),
+    });
+    let draft = bench.commit_message();
+    let agent = bench.stage.enter();
+    assert_eq!(agent.agent, OTHER);
+    let model = agent.setup.settings.selection.model.clone();
+    assert_eq!(model.as_deref(), Some("large"));
+    agent.begins();
+    agent.ends(Outcome::Completed);
+    agent.leaves();
+    draft.wait().unwrap();
 }
 
 #[test]

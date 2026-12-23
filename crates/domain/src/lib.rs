@@ -49,7 +49,7 @@ pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionVa
 pub use queue::{Prompt, PromptState, Queue};
 pub use schedule::{Cron, CronError, Due, Schedule};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal};
-pub use settings::{AgentPreferences, AgentSettings};
+pub use settings::{AgentPreferences, AgentSettings, Variable};
 pub use transcript::{
     ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,
     ToolEnd, ToolKind, Usage,

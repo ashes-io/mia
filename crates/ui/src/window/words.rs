@@ -107,6 +107,14 @@ impl Language {
                 format!("{program} {found} is too old, mia needs {needed}"),
                 format!("{program} {found} 太旧，mia 需要 {needed}"),
             ),
+            Obstacle::NoSecret(variable) => (
+                format!("The value of {variable} is no longer in the keyring"),
+                format!("密钥环里已经没有 {variable} 的值了"),
+            ),
+            Obstacle::NoKeyring(reason) => (
+                format!("The keyring cannot be used: {reason}"),
+                format!("密钥环无法使用：{reason}"),
+            ),
             Obstacle::NoWorktree(reason) => (
                 format!("No worktree could be made for it: {reason}"),
                 format!("无法为它创建 worktree：{reason}"),

@@ -121,6 +121,26 @@ impl Bench {
         Self::open(self.folder.clone(), data, Arc::new(Mutex::new(time)))
     }
 
+    /// Whether this text is in any of mia's own files.
+    pub fn has_written(&self, text: &str) -> bool {
+        let mut folders = vec![self.data.path().to_owned()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    folders.push(entry.path());
+                } else if kind.is_file() {
+                    let bytes = fs::read(entry.path()).unwrap();
+                    if String::from_utf8_lossy(&bytes).contains(text) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     #[track_caller]
     pub fn does(&self, command: impl Into<Command>) {
         self.tries(command).expect("mia does it");

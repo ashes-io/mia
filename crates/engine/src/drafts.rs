@@ -12,8 +12,8 @@ use std::{
 use mia_agents::{Agent, Author, Input, Mia, Settings, Setup, View};
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentChoice, AgentId, AgentPreferences, AgentSettings, Cancel, Entry, InputId, Outcome,
-    Passage, PermissionMode, Refused, Role, SessionId, Signal, TrustedFolder, Update,
+    AgentChoice, AgentSettings, Cancel, Entry, InputId, Outcome, Passage, PermissionMode, Refused,
+    Role, Selection, SessionId, Signal, TrustedFolder, Update,
 };
 use mia_models::{Draft, Helper, Helpers, Job};
 
@@ -52,12 +52,10 @@ impl Core {
             return;
         }
         let settings: mia_models::Settings = self.setting(mia_models::Settings::NAME);
-        let agents: AgentSettings = self.setting(AgentSettings::NAME);
         let id: InputId = new_id();
         let writer = Writer {
             agents: self.agents.clone(),
-            default: agents.default,
-            installations: agents.agents.into_iter().collect(),
+            settings: self.setting(AgentSettings::NAME),
             folder: self.private.join(DRAFTS).join(id.to_string()),
             bridge: self.bridge.clone(),
             program: self.program.clone(),
@@ -86,8 +84,7 @@ impl Core {
 /// Runs an agent for one reply.
 struct Writer {
     agents: Vec<Arc<dyn Agent>>,
-    default: Option<AgentChoice>,
-    installations: HashMap<AgentId, AgentPreferences>,
+    settings: AgentSettings,
     /// For this one text only.
     folder: PathBuf,
     bridge: Arc<Bridge>,
@@ -102,9 +99,17 @@ impl Writer {
         prompt: &str,
         cancel: &Cancel,
     ) -> Result<String, String> {
-        let candidates = match choice.or(self.default.as_ref()) {
-            Some(choice) => vec![choice.clone()],
-            None => self.agents.iter().map(|agent| any(&**agent)).collect(),
+        let as_usual = |agent| AgentChoice {
+            agent,
+            selection: Selection::default(),
+        };
+        let candidates = match (choice, &self.settings.default) {
+            (Some(choice), _) => vec![choice.clone()],
+            (None, Some(agent)) => vec![as_usual(agent.clone())],
+            (None, None) => {
+                let agents = self.agents.iter();
+                agents.map(|agent| as_usual(agent.profile().id)).collect()
+            }
         };
         let mut problem = String::from("there is no agent that could write it");
         for choice in candidates {
@@ -112,7 +117,7 @@ impl Writer {
             let Some(agent) = agents.find(|agent| agent.profile().id == choice.agent) else {
                 continue;
             };
-            let installation = self.installations.get(&choice.agent).cloned();
+            let installation = self.settings.agents.get(&choice.agent).cloned();
             match find(&**agent, installation.unwrap_or_default()) {
                 Ok(cli) => {
                     let written = self.run(&**agent, &cli, &choice, prompt, cancel);
@@ -144,7 +149,7 @@ impl Writer {
             private: folder("private")?,
             resume: None,
             settings: Settings {
-                selection: choice.selection.clone(),
+                selection: self.settings.selection(choice),
                 permission: PermissionMode::Ask,
             },
             instructions: String::new(),
@@ -183,14 +188,6 @@ impl Writer {
         });
         self.bridge.revoke(session);
         written
-    }
-}
-
-/// The agent as it comes, with nothing chosen.
-fn any(agent: &dyn Agent) -> AgentChoice {
-    AgentChoice {
-        agent: agent.profile().id,
-        selection: Default::default(),
     }
 }
 

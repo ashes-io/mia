@@ -60,6 +60,8 @@ struct Next {
 /// says only what the test has it say.
 pub struct Actor {
     pub agent: &'static str,
+    /// The variables it was given beside mia's own.
+    pub environment: Vec<(String, String)>,
     pub setup: Setup,
     pub mode: Mode,
     updates: Arc<Updates>,
@@ -141,7 +143,7 @@ impl Agent for ScriptedAgent {
 
     fn open(
         &self,
-        _: &Cli,
+        cli: &Cli,
         setup: Setup,
         view: View,
         updates: Updates,
@@ -176,6 +178,7 @@ impl Agent for ScriptedAgent {
         let (sender, asked) = mpsc::channel();
         let actor = Actor {
             agent: self.id,
+            environment: cli.environment.clone(),
             setup,
             mode,
             updates: updates.clone(),

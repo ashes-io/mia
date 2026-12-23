@@ -9,9 +9,10 @@ use mia_agents::{
 use mia_bridge::Bridge;
 use mia_domain::{
     AgentId, AgentPreferences, AgentSettings, Bot, Cancel, Installation, Mode, ModelSpec, Obstacle,
-    Refused, Role, Session, SessionId, TrustedFolder, Worktree,
+    Refused, Role, Session, SessionId, TrustedFolder, Variable, Worktree,
 };
 use mia_git::{Git, Loss};
+use mia_keyring::Secret;
 use mia_store::BotFolder;
 use mia_terminal::{Palette, Size, Terminal};
 
@@ -130,10 +131,19 @@ impl Core {
             mode: session.mode,
             private: self.private.join(session.id.to_string()),
             resume: session.native_id.clone(),
-            settings: settings(session),
+            settings: self.settings_for(session),
             bridge: self.bridge.clone(),
             program: self.program.clone(),
         })
+    }
+
+    /// How the agent of a session is to be set.
+    pub fn settings_for(&self, session: &Session) -> Settings {
+        let agents: AgentSettings = self.setting(AgentSettings::NAME);
+        Settings {
+            selection: agents.selection(&session.agent),
+            permission: session.permission,
+        }
     }
 
     /// The user's git, for work that ends when it is canceled.
@@ -224,18 +234,29 @@ pub fn obstacle(error: OpenError) -> Obstacle {
     }
 }
 
-/// Finds the user's installation of an agent. This runs its program.
+/// Finds the user's installation of an agent. This runs its program, after the system may have
+/// asked the user to unlock the keyring.
 pub fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Obstacle> {
     let AgentPreferences {
         program,
         environment,
         ..
     } = installation;
-    let cli = Cli::find(
-        &agent.profile(),
-        program.as_deref(),
-        environment.into_iter().collect(),
-    );
+    let profile = agent.profile();
+    let value = |(name, variable): (String, Variable)| match variable {
+        Variable::Text(text) => Ok((name, text)),
+        Variable::Secret => {
+            let secret = Secret::variable(&profile.id, &name).find();
+            let secret = secret.map_err(|error| Obstacle::NoKeyring(error.to_string()))?;
+            let text = secret.and_then(|secret| String::from_utf8(secret).ok());
+            match text {
+                Some(text) => Ok((name, text)),
+                None => Err(Obstacle::NoSecret(name)),
+            }
+        }
+    };
+    let environment: Result<Vec<_>, Obstacle> = environment.into_iter().map(value).collect();
+    let cli = Cli::find(&profile, program.as_deref(), environment?);
     cli.map_err(|error| match error {
         CliError::Missing(program) => Obstacle::NotInstalled(program),
         CliError::Broken { program, reason } => Obstacle::Broken {
@@ -252,14 +273,6 @@ pub fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Ob
             needed: needed.to_string(),
         },
     })
-}
-
-/// How the agent of a session is to be set.
-pub fn settings(session: &Session) -> Settings {
-    Settings {
-        selection: session.agent.selection.clone(),
-        permission: session.permission,
-    }
 }
 
 fn no_worktree(error: mia_git::Error) -> Obstacle {

@@ -4540,6 +4540,7 @@ dependencies = [
  "mia-bridge",
  "mia-domain",
  "mia-git",
+ "mia-keyring",
  "mia-models",
  "mia-program",
  "mia-store",
@@ -4566,15 +4567,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mia-keyring"
+version = "0.1.0"
+dependencies = [
+ "mia-domain",
+ "oo7",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "mia-models"
 version = "0.1.0"
 dependencies = [
  "jiff 0.2.46",
  "log",
  "mia-domain",
+ "mia-keyring",
  "mia-store",
  "mock-api",
- "oo7",
  "percent-encoding",
  "serde",
  "serde_json",

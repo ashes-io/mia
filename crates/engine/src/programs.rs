@@ -13,7 +13,7 @@ use mia_terminal::{Exit, Terminal, Typed};
 use crate::{
     core::{Core, new_id},
     instructions,
-    launch::{Launch, settings},
+    launch::Launch,
 };
 
 /// The program behind a session.
@@ -220,7 +220,7 @@ impl Core {
         let Some(session) = self.ledger.workbench().session(id) else {
             return;
         };
-        let wanted = settings(session);
+        let wanted = self.settings_for(session);
         let profile = self.agent(&session.agent.agent).map(|(_, profile)| profile);
         let capabilities = profile
             .as_ref()
