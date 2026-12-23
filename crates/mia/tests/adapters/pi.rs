@@ -1,5 +1,7 @@
 //! Pi, over two of the protocols it speaks.
 
+mod on_terminal;
+
 use std::{
     fs,
     os::unix::{fs::symlink, net::UnixListener},
@@ -11,6 +13,7 @@ use mia_domain::{
     Effect, Entry, Inquiry, Line, Notice, OptionValue, Outcome, PermissionMode, Response, Role,
     Selection, Subject as About, ToolEnd, Update,
 };
+use mia_terminal::Key;
 use mock_api::Answer;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -33,7 +36,7 @@ const MESSAGES: Subject = Subject {
         Some(3333) => json!("high"),
         other => json!(other),
     },
-    terminal: None,
+    terminal: Some(TERMINAL),
 };
 
 const RESPONSES: Subject = Subject {
@@ -48,7 +51,15 @@ const RESPONSES: Subject = Subject {
         || selection("openai-responses/large", "high"),
     ],
     options: |request| request.options["reasoning"]["effort"].clone(),
-    terminal: None,
+    terminal: Some(TERMINAL),
+};
+
+const TERMINAL: OwnInterface = OwnInterface {
+    // Pi trusts the folder because mia tells it to, and has nothing to set up.
+    set_up: |_, _| {},
+    accept: Key::Enter,
+    begin_again: "/new",
+    leave: "/quit",
 };
 
 fn prepare(protocol: &str, url: &str, home: &Path) -> Vec<(String, String)> {
@@ -103,10 +114,12 @@ fn selection(model: &str, thinking: &str) -> Selection {
 
 mod messages {
     crate::every_scenario!(super::MESSAGES);
+    crate::every_scenario_on_a_terminal!(super::MESSAGES);
 }
 
 mod responses {
     crate::every_scenario!(super::RESPONSES);
+    crate::every_scenario_on_a_terminal!(super::RESPONSES);
 }
 
 /// Installs an extension of the user's own.
@@ -540,7 +553,7 @@ fn pi_works_when_mia_hangs_up_on_a_call() {
     bench.mock.agent.push(call);
     bench.mock.agent.push(Answer::new().text("It is gone."));
     session.say("Look around");
-    let call = calls.recv().unwrap();
+    let call = calls.recv_timeout(PATIENCE).unwrap();
     drop(bridge);
     let updates = session.turn();
     drop(call);

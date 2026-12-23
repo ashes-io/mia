@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::processes::kill_all_in;
 
 /// Far more than anything here takes, even on a busy machine.
-const PATIENCE: Duration = Duration::from_secs(120);
+pub const PATIENCE: Duration = Duration::from_secs(120);
 
 /// What a model does with a tool: its name and the arguments.
 type ToolUse = (&'static str, Value);

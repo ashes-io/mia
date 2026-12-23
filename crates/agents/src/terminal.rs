@@ -102,15 +102,16 @@ impl Pane {
         self.give(&mut self.state());
     }
 
-    /// Presses Escape if the agent is at work, and drops what waits.
-    pub fn interrupt(&self) {
+    /// Presses Escape if the agent is at work or asks something, and drops what waits. Whether
+    /// there was anything to stop.
+    pub fn interrupt(&self) -> bool {
         let mut state = self.state();
         state.waiting.clear();
-        if state.reading.works
-            && let Some(hold) = self.terminal.hold_input()
-        {
+        let is_busy = state.reading.works || state.reading.asked.is_some();
+        if is_busy && let Some(hold) = self.terminal.hold_input() {
             hold.press(Key::Escape);
         }
+        is_busy
     }
 
     /// The agent has begun to work, if it was not known yet because of
@@ -222,7 +223,12 @@ impl Reading {
         let worked = std::mem::take(&mut self.works);
         let next = status.map(|status| {
             let words = status.message.clone();
-            self.works = matches!(status.state, Declared::Working | Declared::Blocked(_));
+            self.works = match status.state {
+                Declared::Working => true,
+                // It can also ask when it has nothing else to do.
+                Declared::Blocked(_) => worked,
+                _ => false,
+            };
             let turned_away = !self.works && std::mem::take(&mut self.turned_away);
             Update::Signal(match status.state {
                 Declared::Blocked(need) => return Update::Asking(self.inquiry(need, words)),
@@ -352,6 +358,22 @@ mod tests {
             (
                 Some(Declared::Working),
                 vec![Update::Signal(Signal::Working), withdrawn("2")],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn asking_is_no_work_if_the_program_was_at_rest() {
+        let ended = || vec![Update::Signal(Signal::Ended(Completed))];
+        check([
+            (Some(Declared::Done), ended()),
+            (
+                Some(Declared::Blocked(None)),
+                vec![asking("1", Dialog::Question)],
+            ),
+            (
+                Some(Declared::Idle),
+                vec![Update::Signal(Signal::Ready), withdrawn("1")],
             ),
         ]);
     }

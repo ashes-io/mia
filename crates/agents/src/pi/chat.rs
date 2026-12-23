@@ -4,19 +4,19 @@ use std::{
     collections::{HashMap, HashSet},
     mem,
     process::Command,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Context, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome,
-    Passage, Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
+    Answer, Approval, Decision, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
+    Response, Retry, Running, Signal, Subject, ToolEnd, Update, Usage,
 };
 use serde_json::{Value, json};
 
-use super::{THINKING, outbox, outbox::Outbox, permission_mode, split, tools, wire::*};
+use super::{changes, lock, outbox, outbox::Outbox, tools, wire::*};
 use crate::{
     Author, Connection, Input, OpenError, Settings,
     program::{Output, Program, Said},
@@ -168,18 +168,8 @@ impl Connection for Chat {
     fn change(&self, settings: Settings) {
         let mut current = lock(&self.settings);
         let mut outbox = lock(&self.outbox);
-        if settings.permission != current.permission {
-            let mode = permission_mode(settings.permission);
-            outbox.order(json!({"type": "permission", "permission": mode}));
-        }
-        if settings.selection != current.selection {
-            let (provider, model) = settings.selection.model.as_deref().and_then(split).unzip();
-            outbox.order(json!({
-                "type": "selection",
-                "provider": provider,
-                "model": model,
-                "thinking": settings.selection.options.get(THINKING),
-            }));
+        for order in changes(&current, &settings) {
+            outbox.order(order);
         }
         *current = settings;
     }
@@ -294,7 +284,7 @@ impl Reader {
                 error_message,
             } => {
                 if let Some(compaction) = result {
-                    self.use_up(compaction.usage);
+                    compaction.usage.add_to(&mut self.usage);
                     self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
                 }
                 if let Some(error) = error_message {
@@ -347,7 +337,7 @@ impl Reader {
                 stop_reason,
                 error_message,
             } => {
-                self.use_up(usage);
+                usage.add_to(&mut self.usage);
                 self.outcome = if stop_reason == "error" {
                     Outcome::Failed {
                         reason: error_message.unwrap_or_default(),
@@ -482,28 +472,14 @@ impl Reader {
                     self.tell(Update::Withdrawn(id));
                 }
             }
-            Report::Context {
-                model,
-                used,
-                window,
-            } => self.tell(Update::Context(Context {
-                model,
-                used,
-                window,
-            })),
-            Report::Models { .. } => {}
+            Report::Context(context) => self.tell(Update::Context(context.into())),
+            Report::Models { .. } | Report::Settled { .. } => {}
         }
     }
 
     fn ask(&self, id: InquiryId, asker: Asker, subject: Subject) {
         lock(&self.asked).insert(id.clone(), asker);
         self.tell(Update::Asking(Inquiry { id, subject }));
-    }
-
-    fn use_up(&mut self, tokens: Tokens) {
-        self.usage.input += tokens.input + tokens.cache_write;
-        self.usage.cached += tokens.cache_read;
-        self.usage.output += tokens.output;
     }
 
     fn end(&mut self) {
@@ -554,8 +530,4 @@ fn dialog_response(id: &InquiryId, dialog: &UiRequest, answer: String) -> Value 
 
 fn dismissal(id: &InquiryId) -> Value {
     json!({"type": "extension_ui_response", "id": id, "cancelled": true})
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
