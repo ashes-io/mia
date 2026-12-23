@@ -1,7 +1,9 @@
 //! What the window needs from the rest of mia.
 
 use gpui_kit::{App, Task, WeakEntity};
-use mia_domain::{Command, Refused, SessionId};
+use mia_domain::{
+    AgentId, Command, Installation, ModelSpec, Obstacle, Profile, Refused, SessionId,
+};
 
 use crate::Closeup;
 
@@ -14,4 +16,14 @@ pub trait Host: 'static {
     /// Lets a closeup [hear](Closeup::hear) how things are in a session, and then whatever is new
     /// there, until the task is dropped.
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()>;
+
+    /// Every agent mia can run, whether the user has it or not.
+    fn agents(&self) -> Vec<Profile>;
+
+    /// Looks where the user has an agent. It takes a moment, because its program is run for that.
+    fn find(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Installation, Obstacle>>;
+
+    /// The models that an agent offers, the one it uses by itself first. The agent is started for
+    /// that, which can take seconds.
+    fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>>;
 }

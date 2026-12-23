@@ -723,7 +723,10 @@ mod tests {
     use std::cell::RefCell;
 
     use gpui_kit::{TestAppContext, WeakEntity};
-    use mia_domain::{AgentChoice, AgentId, Face, Item, PermissionMode, Role};
+    use mia_domain::{
+        AgentChoice, AgentId, Face, Installation, Item, ModelSpec, Obstacle, PermissionMode,
+        Profile, Role,
+    };
     use uuid::Uuid;
 
     use super::*;
@@ -789,6 +792,18 @@ mod tests {
 
         fn watch(&self, _: SessionId, _: WeakEntity<Closeup>, _: &mut App) -> Task<()> {
             Task::ready(())
+        }
+
+        fn agents(&self) -> Vec<Profile> {
+            Vec::new()
+        }
+
+        fn find(&self, _: &AgentId, _: &mut App) -> Task<Result<Installation, Obstacle>> {
+            unreachable!("there are no agents")
+        }
+
+        fn models(&self, _: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
+            unreachable!("there are no agents")
         }
     }
 

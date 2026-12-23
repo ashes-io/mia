@@ -1,0 +1,69 @@
+use std::{fmt, path::PathBuf};
+
+use crate::{AgentId, Mode, PermissionMode};
+
+/// What there is to know about an agent before it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub id: AgentId,
+    pub name: String,
+    /// The name of its program.
+    pub program: String,
+    /// The oldest version that works.
+    pub needs: Version,
+    /// The web page that tells how to install it.
+    pub guide: String,
+    pub chat: Option<Capabilities>,
+    pub terminal: Option<Capabilities>,
+}
+
+impl Profile {
+    /// `None` if the agent does not have the mode.
+    pub fn capabilities(&self, mode: Mode) -> Option<&Capabilities> {
+        match mode {
+            Mode::Chat => self.chat.as_ref(),
+            Mode::Terminal => self.terminal.as_ref(),
+        }
+    }
+
+    /// The mode in which a session is shown. Without a wish it is the `usual` one, or else one
+    /// that the agent has. `None` if the agent does not have what is wanted.
+    pub fn mode(&self, wanted: Option<Mode>, usual: Mode) -> Option<Mode> {
+        let candidates = match wanted {
+            Some(mode) => vec![mode],
+            None => vec![usual, Mode::Chat, Mode::Terminal],
+        };
+        let has = |mode: &Mode| self.capabilities(*mode).is_some();
+        candidates.into_iter().find(has)
+    }
+}
+
+/// What an agent can do in one mode.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Capabilities {
+    pub permissions: Vec<PermissionMode>,
+    /// Input reaches the agent without disturbing what the user has typed but not sent.
+    pub keeps_drafts: bool,
+    /// New settings count without starting the agent again.
+    pub takes_settings: bool,
+    /// The agent says how many tokens it used.
+    pub reports_usage: bool,
+    /// mia's tools are there from the first turn, and not only from the second.
+    pub tools_from_the_start: bool,
+}
+
+/// Where the user has an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installation {
+    pub program: PathBuf,
+    pub version: Version,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(pub u32, pub u32, pub u32);
+
+impl fmt::Display for Version {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}

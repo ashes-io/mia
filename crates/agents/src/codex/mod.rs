@@ -10,14 +10,14 @@ mod wire;
 use std::{path::Path, process::Command};
 
 use mia_domain::{
-    AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue, PermissionMode,
+    AgentId, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
+    PermissionMode, Profile, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Capabilities, Cli, Connection, OpenError, Profile, Settings, Setup, Updates, Version,
-    View, reporter::Reporter,
+    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View, reporter::Reporter,
 };
 use conversation::Conversation;
 use interface::{Interface, told};
@@ -52,6 +52,7 @@ impl Agent for Codex {
             name: "Codex".into(),
             program: "codex".into(),
             needs: Version(0, 180, 0),
+            guide: "https://developers.openai.com/codex/cli".into(),
             chat: Some(capabilities.clone()),
             terminal: Some(capabilities),
         }

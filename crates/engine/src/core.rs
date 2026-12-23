@@ -8,11 +8,11 @@ use std::{
 };
 
 use jiff::Timestamp;
-use mia_agents::{Agent, Profile};
+use mia_agents::Agent;
 use mia_bridge::{Ask, Bridge, Request};
 use mia_domain::{
-    AgentId, AgentSettings, Cancel, Command, Delivery, Limits, Live, NoReport, Refused, SessionId,
-    SessionState, Workbench,
+    AgentId, AgentSettings, Cancel, Command, Delivery, Limits, Live, NoReport, Profile, Refused,
+    SessionId, SessionState, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;

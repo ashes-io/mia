@@ -263,13 +263,9 @@ impl Core {
         let (_, profile) = self
             .agent(agent)
             .ok_or_else(|| Obstacle::UnknownAgent(agent.0.clone()))?;
-        let has = |mode: &Mode| profile.capabilities(*mode).is_some();
         let settings: AgentSettings = self.setting(AgentSettings::NAME);
-        let candidates = match wanted {
-            Some(mode) => vec![mode],
-            None => vec![settings.mode(agent), Mode::Chat, Mode::Terminal],
-        };
-        candidates.into_iter().find(has).ok_or(Obstacle::NoSuchMode)
+        let mode = profile.mode(wanted, settings.mode(agent));
+        mode.ok_or(Obstacle::NoSuchMode)
     }
 
     pub fn check_permission(

@@ -1,11 +1,11 @@
 use std::{
-    env, fmt,
+    env,
     os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-use crate::Profile;
+use mia_domain::{Profile, Version};
 
 /// The user's installation of an agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,9 +15,6 @@ pub struct Cli {
     /// Variables it needs beside those of mia's own environment.
     pub environment: Vec<(String, String)>,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version(pub u32, pub u32, pub u32);
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CliError {
@@ -111,24 +108,16 @@ fn ask_version(program: &Path, environment: &[(String, String)]) -> Result<Versi
         return Err(format!("{} {}", output.status, said(&output.stderr)));
     }
     let answer = said(&output.stdout);
-    let version = answer.split_whitespace().find_map(Version::parse);
+    let version = answer.split_whitespace().find_map(parse_version);
     version.ok_or_else(|| format!("it says that its version is {answer:?}"))
 }
 
-impl Version {
-    fn parse(text: &str) -> Option<Self> {
-        let mut parts = text.trim_start_matches('v').splitn(3, '.');
-        let mut next = || {
-            let part = parts.next()?;
-            // A pre-release such as `3-beta.1` counts as the release it leads to.
-            part.split(['-', '+']).next()?.parse().ok()
-        };
-        Some(Self(next()?, next()?, next()?))
-    }
-}
-
-impl fmt::Display for Version {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}.{}", self.0, self.1, self.2)
-    }
+fn parse_version(text: &str) -> Option<Version> {
+    let mut parts = text.trim_start_matches('v').splitn(3, '.');
+    let mut next = || {
+        let part = parts.next()?;
+        // A pre-release such as `3-beta.1` counts as the release it leads to.
+        part.split(['-', '+']).next()?.parse().ok()
+    };
+    Some(Version(next()?, next()?, next()?))
 }

@@ -317,3 +317,21 @@ fn an_agent_says_which_models_it_has() {
     let unknown = Refused::Agent(Obstacle::UnknownAgent("nobody".into()));
     assert_eq!(models("nobody"), Err(unknown));
 }
+
+#[test]
+fn an_agent_is_found_where_the_user_has_it() {
+    let bench = Bench::new();
+    let find = |agent: &str| bench.engine.find(AgentId(agent.into())).wait();
+    let found = find(SCRIPTED).unwrap();
+    assert!(found.program.ends_with("git") && found.program.is_absolute());
+    assert!(found.version > Version(1, 0, 0));
+
+    bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!({"agents": {"scripted": {"program": "/nowhere/agent"}}}),
+    });
+    let missing = Refused::Agent(Obstacle::NotInstalled("/nowhere/agent".into()));
+    assert_eq!(find(SCRIPTED), Err(missing));
+    let unknown = Refused::Agent(Obstacle::UnknownAgent("nobody".into()));
+    assert_eq!(find("nobody"), Err(unknown));
+}

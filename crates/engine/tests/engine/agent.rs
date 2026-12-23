@@ -13,14 +13,11 @@ use std::{
     time::Duration,
 };
 
-use mia_agents::{
-    Agent, Capabilities, Cli, Connection, Input, OpenError, Profile, Settings, Setup, Updates,
-    Version, View,
-};
+use mia_agents::{Agent, Cli, Connection, Input, OpenError, Settings, Setup, Updates, View};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentId, Crash, Entry, InquiryId, Mode, ModelSpec, Notice, Outcome, Passage, PermissionMode,
-    Response, Signal, Update,
+    AgentId, Capabilities, Crash, Entry, InquiryId, Mode, ModelSpec, Notice, Outcome, Passage,
+    PermissionMode, Profile, Response, Signal, Update, Version,
 };
 use mia_terminal::{Command, Terminal};
 use serde_json::{Value, json};
@@ -122,6 +119,7 @@ impl Agent for ScriptedAgent {
             // It is never run, but asked for its version.
             program: "git".into(),
             needs: Version(1, 0, 0),
+            guide: "https://example.com/scripted".into(),
             terminal: (self.id != OTHER).then(|| Capabilities {
                 takes_settings: self.id == SUPPLE,
                 ..capabilities.clone()

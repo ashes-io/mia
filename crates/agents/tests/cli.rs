@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use mia_agents::{Cli, CliError, Mia, OpenError, Profile, Settings, Setup, Version, View, agents};
-use mia_domain::{Crash, TrustedFolder};
+use mia_agents::{Cli, CliError, Mia, OpenError, Settings, Setup, View, agents};
+use mia_domain::{Crash, Profile, TrustedFolder, Version};
 
 const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/agent.sh");
 

@@ -6,9 +6,12 @@ use std::{
     time::Duration,
 };
 
-use mia_agents::{Agent, Profile};
+use mia_agents::Agent;
 use mia_bridge::Bridge;
-use mia_domain::{AgentId, BotId, Command, Event, Live, ModelSpec, Refused, SessionId, Workbench};
+use mia_domain::{
+    AgentId, BotId, Command, Event, Installation, Live, ModelSpec, Profile, Refused, SessionId,
+    Workbench,
+};
 use mia_models::{Draft, Helper};
 use mia_store::{BotFolder, Error, Position, Store};
 use mia_terminal::Terminal;
@@ -205,6 +208,13 @@ impl Engine {
         let (sender, receiver) = async_channel::bounded(1);
         self.inbox
             .put(move |core| core.ask_for_models(&agent, sender));
+        Answer(receiver)
+    }
+
+    /// Looks where the user has an agent. Its program is run for that, to ask for its version.
+    pub fn find(&self, agent: AgentId) -> Answer<Installation> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.inbox.put(move |core| core.find_agent(&agent, sender));
         Answer(receiver)
     }
 
