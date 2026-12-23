@@ -53,7 +53,7 @@ fn plan(name: &str, input: &Value) -> Option<FileChange> {
         }
         "Write" => (ChangeKind::Created, vec![all_new(text("content")?)]),
         "Edit" => {
-            let mut hunks = describe::hunks(text("old_string")?, text("new_string")?);
+            let mut hunks = Hunk::between(text("old_string")?, text("new_string")?);
             // These lines are counted from the start of the excerpt, not of the file.
             hunks.iter_mut().for_each(|hunk| hunk.start = None);
             (ChangeKind::Edited, hunks)

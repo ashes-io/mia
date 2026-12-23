@@ -1,5 +1,7 @@
 //! The states a picture is taken of, each reached the way a user reaches it.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::{
     App, ElementId, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     ScrollDelta, ScrollEvent, Window, point, px, test::TestWindowExt as _,
@@ -144,10 +146,7 @@ pub const SCENES: &[Scene] = &[
     },
     Scene {
         name: "welcome",
-        state: |_| State {
-            workbench: Ok(Workbench::default()),
-            backstage: Backstage::default(),
-        },
+        state: nothing_yet,
         memory: || json!({}),
         acts: &[],
     },
@@ -285,6 +284,128 @@ pub const SCENES: &[Scene] = &[
             backstage: Backstage::default(),
         },
         memory: || json!({}),
+        acts: &[],
+    },
+    // Bots
+    Scene {
+        name: "new-bot",
+        state: usual,
+        memory: || json!({ "place": { "Page": "NewBot" } }),
+        acts: &[],
+    },
+    Scene {
+        name: "new-bot-named",
+        state: usual,
+        memory: || json!({ "place": { "Page": "NewBot" } }),
+        acts: &[|window, cx| window.input(cx.language().pick("Juniper", "小满"), cx)],
+    },
+    Scene {
+        name: "new-bot-missing",
+        state: nothing_yet,
+        memory: || json!({ "place": { "Page": "NewBot" } }),
+        acts: &[
+            |window, cx| window.press("enter", cx),
+            |window, cx| {
+                let pi = cx.language().pick("Pi, Not installed", "Pi, 没有安装");
+                click("new-bot", pi, window, cx)
+            },
+        ],
+    },
+    Scene {
+        name: "new-bot-crowd",
+        state: |l| {
+            let mut state = usual(l);
+            state.workbench = state.workbench.map(twelve_bots);
+            state
+        },
+        memory: || json!({ "place": { "Page": "NewBot" } }),
+        acts: &[],
+    },
+    Scene {
+        name: "profile",
+        state: at_home,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[],
+    },
+    Scene {
+        name: "profile-files",
+        state: at_home,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[
+            |window, cx| {
+                let topic = cx.language().pick("releases", "发版");
+                reveal("details", topic, window, cx)
+            },
+            |window, cx| {
+                let topic = cx.language().pick("releases", "发版");
+                click("details", topic, window, cx)
+            },
+            |window, cx| {
+                let down = ScrollDelta::Pixels(point(px(0.), px(-9000.)));
+                window.scroll("details", down, cx);
+            },
+        ],
+    },
+    Scene {
+        name: "profile-conflict",
+        state: at_home,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[
+            |window, cx| {
+                let edit = cx.language().pick("Change Memory", "修改记忆");
+                reveal("details", edit, window, cx)
+            },
+            |window, cx| {
+                let edit = cx.language().pick("Change Memory", "修改记忆");
+                click("details", edit, window, cx)
+            },
+            |window, cx| {
+                let line = cx.language().pick(
+                    "- Tea, not coffee.\n- Questions before 17:00.\n",
+                    "- 喝茶，不喝咖啡。\n- 问题在 17:00 前准备好。\n",
+                );
+                window.input(line, cx)
+            },
+            |_, cx| {
+                let hers = cx.language().pick(
+                    "- The user reads diffs in the morning.\n",
+                    "- 用户早上看改动。\n",
+                );
+                let files = cx.global::<Backstage>().files.clone();
+                let mut files = files.borrow_mut();
+                let files = files.get_mut(&id(CELIA)).expect("she has files");
+                files.insert(BotFile::Memory, hers.into());
+            },
+            |window, cx| {
+                let save = cx.language().pick("Save Memory", "保存记忆");
+                click("profile", save, window, cx)
+            },
+        ],
+    },
+    Scene {
+        name: "profile-delete",
+        state: at_home,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[|window, cx| {
+            let delete = cx.language().pick("Delete…", "删除…");
+            click("profile", delete, window, cx)
+        }],
+    },
+    Scene {
+        name: "profile-agent",
+        state: at_home,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[|window, cx| click("profile", "Codex, 0.180.0", window, cx)],
+    },
+    Scene {
+        name: "profile-panel",
+        state: at_home,
+        memory: || {
+            let mut memory = opened(&[13, 12]);
+            memory["side_open"] = json!(true);
+            memory["panel"] = json!("Profile");
+            memory
+        },
         acts: &[],
     },
     // One session
@@ -464,6 +585,84 @@ fn usual(l: Language) -> State {
     }
 }
 
+/// The bots have been at work for a while, and have written down what they learned.
+fn at_home(l: Language) -> State {
+    let mut state = usual(l);
+    let sessions = state.workbench.iter_mut().flat_map(|it| &mut it.sessions);
+    for home in sessions.filter(|session| matches!(session.role, Role::Home(_))) {
+        home.native_id = Some("1".into());
+    }
+    let files = [(id(CELIA), papers(l))];
+    state.backstage.files.borrow_mut().extend(files);
+    state
+}
+
+/// What a bot that has been at work for a while knows about itself.
+fn papers(l: Language) -> BTreeMap<BotFile, String> {
+    let identity = l.pick(
+        "You turn a wish into finished code: understood, built, tested and ready to look at.\n\n\
+         ## How you work\n\n\
+         - **Understand before you build.** Read the code around the change and the rules in \
+         `AGENTS.md`. If a wish can be read in two ways, ask.\n\
+         - **Small parts that stand on their own.** Each can be read in ten minutes.\n\n\
+         ## What you never do\n\n\
+         - Weaken a test so that it passes.\n\
+         - Push to `main` without being told to.\n",
+        "你把一个想法变成做完的代码：弄明白、写出来、测过、可以给人看。\n\n\
+         ## 怎么做事\n\n\
+         - **先弄明白再动手。** 读一读要改的地方和 `AGENTS.md` 里的规矩。一句话有两种理解时，先问。\n\
+         - **切成能单独成立的小块。** 每一块十分钟内能读完。\n\n\
+         ## 绝不做的事\n\n\
+         - 为了让测试通过而放宽测试。\n\
+         - 没有得到允许就推送到 `main`。\n",
+    );
+    let memory = l.pick(
+        "- The user reads diffs in the evening; have questions ready by 18:00.\n\
+         - `shop-web` needs `pnpm install` in a fresh worktree.\n\
+         - Emoji in the stream tests: see topic *stream decoder*.\n",
+        "- 用户晚上看改动，问题最好在 18:00 前准备好。\n\
+         - `shop-web` 在新的 worktree 里要先跑 `pnpm install`。\n\
+         - 流式测试里的表情符号，见专题“流式解码”。\n",
+    );
+    let decoder = l.pick(
+        "The decoder keeps up to three bytes between two chunks. `flush` must be called at the \
+         end, or the last character is lost.\n",
+        "解码器会在两个分片之间留住最多三个字节。结束时必须调用 `flush`，否则最后一个字会丢。\n",
+    );
+    let release = l.pick(
+        "Versions are tagged `v0.9.0`, and the changelog is written by hand.\n",
+        "版本的标签写成 `v0.9.0`，更新日志是手写的。\n",
+    );
+    let topic = |l: Language, en, zh| BotFile::Topic(l.pick(en, zh).into());
+    [
+        (BotFile::Identity, identity),
+        (BotFile::Memory, memory),
+        (topic(l, "stream decoder", "流式解码"), decoder),
+        (topic(l, "releases", "发版"), release),
+    ]
+    .map(|(file, text)| (file, text.to_owned()))
+    .into()
+}
+
+fn nothing_yet(_: Language) -> State {
+    State {
+        workbench: Ok(Workbench::default()),
+        backstage: Backstage::default(),
+    }
+}
+
+fn twelve_bots(mut workbench: Workbench) -> Workbench {
+    let faces = |bots: &[Bot]| bots.iter().map(|bot| bot.face).collect::<Vec<_>>();
+    for n in workbench.bots.len()..12 {
+        workbench.bots.push(Bot {
+            id: id(500 + n as u128),
+            face: Face::for_new_bot(&faces(&workbench.bots)),
+            ..workbench.bots[n % 5].clone()
+        });
+    }
+    workbench
+}
+
 /// The usual workbench, but nothing except this goes on in the session that is shown.
 fn talking(l: Language, state: SessionState, talk: Talk) -> State {
     let mut workbench = sample::workbench(l);
@@ -554,6 +753,14 @@ fn go_on(by: f32, window: &mut Window, cx: &mut App) {
         ..Default::default()
     };
     window.dispatch_event(turn.to_platform_input(), cx);
+}
+
+/// Turns the wheel in a part of the window until the control of this name is in the middle.
+fn reveal(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
+    let found = window.within(part).find_all_by_label(name);
+    let control = found.last().expect("it is in this part").bounds().center();
+    let way = window.viewport_size().height / 2. - control.y;
+    window.scroll(part, ScrollDelta::Pixels(point(px(0.), way)), cx);
 }
 
 /// Presses the control of this name in a part of the window.

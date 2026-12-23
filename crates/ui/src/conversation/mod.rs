@@ -24,9 +24,10 @@ use gpui_kit::{
 };
 use mia_domain::{Entry, Passage, Session, SessionId};
 
+pub use self::prose::{Flow, prose};
+
 use self::{
     find::Finding,
-    prose::{Flow, prose},
     rows::{Row, Rows, Step},
     texts::{TextOf, Texts},
 };

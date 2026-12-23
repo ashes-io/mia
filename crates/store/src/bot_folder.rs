@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs::{self, DirBuilder, File},
     io::{self, Write as _},
@@ -6,23 +7,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use mia_domain::BotFile;
 use tempfile::NamedTempFile;
 
-/// A bot's identity and memory as Markdown files. The user and the bot may change them at any
-/// time, so every call looks at what is there now.
+/// A bot's identity and memory as Markdown files: `IDENTITY.md`, `MEMORY.md` and
+/// `memory/<topic>.md`. The user and the bot may change them at any time, so every call looks at
+/// what is there now.
 #[derive(Clone, Debug)]
 pub struct BotFolder {
     path: PathBuf,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BotFile<'a> {
-    /// `IDENTITY.md`
-    Identity,
-    /// `MEMORY.md`
-    Memory,
-    /// `memory/<topic>.md`
-    Topic(&'a str),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -48,7 +41,7 @@ impl BotFolder {
     }
 
     /// The text of a file, or `None` if there is no such file.
-    pub fn read(&self, file: BotFile) -> Result<Option<String>, BotFileError> {
+    pub fn read(&self, file: &BotFile) -> Result<Option<String>, BotFileError> {
         match fs::read(self.locate(file)?) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
@@ -58,10 +51,30 @@ impl BotFolder {
         }
     }
 
+    /// The texts of all files there are.
+    pub fn files(&self) -> Result<BTreeMap<BotFile, String>, BotFileError> {
+        let topics = self.topics()?.into_iter().map(BotFile::Topic);
+        let mut files = BTreeMap::new();
+        for file in [BotFile::Identity, BotFile::Memory]
+            .into_iter()
+            .chain(topics)
+        {
+            if let Some(text) = self.read(&file)? {
+                files.insert(file, text);
+            }
+        }
+        Ok(files)
+    }
+
     /// Replaces a file, or creates it. `seen` is what [`read`](Self::read) last returned: if
     /// someone has changed the file since, it stays as it is. Readers get either the old text
     /// or the new one, never a part.
-    pub fn write(&self, file: BotFile, seen: Option<&str>, text: &str) -> Result<(), BotFileError> {
+    pub fn write(
+        &self,
+        file: &BotFile,
+        seen: Option<&str>,
+        text: &str,
+    ) -> Result<(), BotFileError> {
         if self.read(file)?.as_deref() != seen {
             return Err(BotFileError::Changed);
         }
@@ -103,14 +116,14 @@ impl BotFolder {
         Ok(topics)
     }
 
-    fn locate(&self, file: BotFile) -> Result<PathBuf, BotFileError> {
+    fn locate(&self, file: &BotFile) -> Result<PathBuf, BotFileError> {
         Ok(match file {
             BotFile::Identity => self.path.join("IDENTITY.md"),
             BotFile::Memory => self.path.join("MEMORY.md"),
             BotFile::Topic(topic) if is_topic(topic) => {
                 self.path.join("memory").join(format!("{topic}.md"))
             }
-            BotFile::Topic(topic) => return Err(BotFileError::TopicName(topic.into())),
+            BotFile::Topic(topic) => return Err(BotFileError::TopicName(topic.clone())),
         })
     }
 }

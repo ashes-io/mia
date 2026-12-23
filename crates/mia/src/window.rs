@@ -3,16 +3,17 @@
 
 use std::{
     cell::{OnceCell, RefCell},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
 };
 
-use gpui_kit::{App, Task, WeakEntity};
+use gpui_kit::{App, AppContext as _, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, Command, Event, Installation, ModelSpec, Obstacle, Profile, Refused,
-    SessionId, Workbench,
+    AgentId, AgentSettings, BotFile, BotId, Command, Event, Installation, ModelSpec, Obstacle,
+    Profile, Refused, SessionId, Workbench,
 };
 use mia_engine::{Answer, Engine, Position, StartError, World};
 use mia_ui::{Assets, Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
@@ -79,6 +80,14 @@ impl Host for Behind {
     fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
         let models = self.0.ask(|engine| engine.models(agent.clone()));
         cx.spawn(async move |_| answer(models).await)
+    }
+
+    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
+        let folder = self.0.ask(|engine| engine.bot_folder(bot));
+        cx.background_spawn(async move {
+            let files = answer(folder).await?.files();
+            files.map_err(|error| Refused::Unreadable(error.to_string()))
+        })
     }
 }
 

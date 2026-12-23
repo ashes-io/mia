@@ -1,6 +1,6 @@
 //! What an agent does with its tools, in mia's words.
 
-use mia_domain::{Approval, ChangeKind, Effect, FileChange, ToolCall, ToolEnd, ToolKind};
+use mia_domain::{Approval, ChangeKind, Effect, FileChange, Hunk, ToolCall, ToolEnd, ToolKind};
 
 use super::wire::{Block, Kind, PermissionKind, PermissionOption, Status, Tool, ToolContent};
 use crate::describe;
@@ -66,7 +66,7 @@ fn change(tool: &Tool, content: &ToolContent) -> Option<FileChange> {
         return None;
     };
     let mut hunks = match old_text {
-        Some(before) => describe::hunks(before, new_text),
+        Some(before) => Hunk::between(before, new_text),
         None => vec![describe::all_new(new_text)],
     };
     if tool.status != Some(Status::Completed) {

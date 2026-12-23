@@ -2,8 +2,8 @@
 //! and written to be read: the texts beside this file, put together with what the user and the
 //! bot have written.
 
-use mia_domain::{Automation, Bot, Nudge, Planner, Role, Run};
-use mia_store::{BotFile, BotFileError, BotFolder};
+use mia_domain::{Automation, Bot, BotFile, Nudge, Planner, Role, Run};
+use mia_store::{BotFileError, BotFolder};
 
 /// How much of a bot's memory is part of its instructions, in lines. The rest stays in the file.
 const MEMORY_LINES: usize = 200;
@@ -22,7 +22,7 @@ pub fn of(role: Role, bot: Option<(&Bot, &BotFolder)>) -> Result<String, BotFile
     let mut text = text
         .replace("{name}", bot.name.trim())
         .replace("{job}", bot.job.trim());
-    let identity = folder.read(BotFile::Identity)?.unwrap_or_default();
+    let identity = folder.read(&BotFile::Identity)?.unwrap_or_default();
     if !identity.trim().is_empty() {
         text += &format!("\n<identity>\n{}\n</identity>\n", identity.trim());
     }
@@ -34,7 +34,7 @@ pub fn of(role: Role, bot: Option<(&Bot, &BotFolder)>) -> Result<String, BotFile
 }
 
 fn memory(folder: &BotFolder) -> Result<String, BotFileError> {
-    let memory = folder.read(BotFile::Memory)?.unwrap_or_default();
+    let memory = folder.read(&BotFile::Memory)?.unwrap_or_default();
     let lines: Vec<_> = memory.trim().lines().collect();
     let mut text = String::new();
     if !lines.is_empty() {

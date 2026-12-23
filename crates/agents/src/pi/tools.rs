@@ -51,7 +51,7 @@ fn plan(name: &str, input: &Value) -> Option<FileChange> {
         "write" => vec![describe::all_new(input["content"].as_str()?)],
         "edit" => {
             let edits = Vec::<Edit>::deserialize(&input["edits"]).ok()?;
-            let hunks = |edit: Edit| describe::hunks(&edit.old_text, &edit.new_text);
+            let hunks = |edit: Edit| Hunk::between(&edit.old_text, &edit.new_text);
             // These lines are counted from the start of the excerpt, not of the file.
             let unplaced = |hunk: Hunk| Hunk {
                 start: None,

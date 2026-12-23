@@ -1,0 +1,73 @@
+use std::rc::Rc;
+
+use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
+
+use crate::{ActivePalette as _, KeyboardRing as _, TextSize as _};
+
+/// One of several things to choose from, with a line that explains it.
+pub struct Tile {
+    pub picture: Option<AnyElement>,
+    pub title: SharedString,
+    pub detail: SharedString,
+}
+
+/// Things to choose from, side by side in so many columns. For a word or two each, use `choice`.
+/// `on_choose` is told which one the user wants.
+pub fn tiles(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    tiles: impl IntoIterator<Item = Tile>,
+    chosen: Option<usize>,
+    columns: u16,
+    on_choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> base::RadioGroup {
+    let p = cx.palette();
+    let on_choose = Rc::new(on_choose);
+    let tiles = tiles.into_iter().enumerate().map(|(nth, tile)| {
+        let on_choose = on_choose.clone();
+        let is_chosen = chosen == Some(nth);
+        base::Radio::new(nth)
+            .accessibility_label(format!("{}, {}", tile.title, tile.detail))
+            .checked(is_chosen)
+            .on_change(move |_, _, window, cx| on_choose(nth, window, cx))
+            .keyboard_ring(cx)
+            .flex()
+            .min_w_0()
+            .gap(px(10.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .border_1()
+            .cursor_pointer()
+            .map(|it| match is_chosen {
+                true => it.bg(p.jade_tint).border_color(p.jade),
+                false => {
+                    (it.bg(p.raised).border_color(p.line)).hover(|it| it.bg(p.hovered(p.raised)))
+                }
+            })
+            .children(tile.picture)
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .name()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.ink)
+                            .child(tile.title),
+                    )
+                    .child(div().label().text_color(p.soft).child(tile.detail)),
+            )
+    });
+    base::RadioGroup::new(id)
+        .aria_label(name)
+        .w_full()
+        .grid()
+        .grid_cols(columns)
+        .gap(px(8.))
+        .children(tiles)
+}

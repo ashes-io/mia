@@ -4501,7 +4501,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shlex",
- "similar",
  "tempfile",
  "thiserror 2.0.24",
  "uuid",
@@ -4526,6 +4525,7 @@ dependencies = [
  "jiff 0.2.46",
  "serde",
  "serde_json",
+ "similar",
  "thiserror 2.0.24",
  "uuid",
 ]

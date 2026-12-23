@@ -22,6 +22,16 @@ pub struct Bot {
     pub paused: bool,
 }
 
+/// One of the Markdown files that belong to a bot. The user and the bot may both change them at
+/// any time.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum BotFile {
+    Identity,
+    Memory,
+    /// What the bot has noted about one larger subject, by its name.
+    Topic(String),
+}
+
 /// Names an agent, whether mia ships its adapter or the user added it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]

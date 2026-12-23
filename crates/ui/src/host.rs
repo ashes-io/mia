@@ -1,8 +1,11 @@
 //! What the window needs from the rest of mia.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
-    AgentId, Command, Installation, ModelSpec, Obstacle, Profile, Refused, SessionId,
+    AgentId, BotFile, BotId, Command, Installation, ModelSpec, Obstacle, Profile, Refused,
+    SessionId,
 };
 
 use crate::Closeup;
@@ -26,4 +29,7 @@ pub trait Host: 'static {
     /// The models that an agent offers, the one it uses by itself first. The agent is started for
     /// that, which can take seconds.
     fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>>;
+
+    /// What is in the files of a bot now. The bot changes them at any time, and nobody says so.
+    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>>;
 }

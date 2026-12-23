@@ -1,14 +1,13 @@
 //! Bots, and the Home in which each of them talks to the user.
 
-use mia_domain::*;
-use mia_store::BotFile;
-
 use crate::{agent::*, bench::*};
+use mia_domain::*;
 
 #[test]
-fn a_bot_answers_in_its_home_which_begins_with_the_first_word() {
+fn a_bot_has_a_home_at_once_and_its_agent_starts_with_the_first_word() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");
+    let home = bench.now().home(bot).unwrap().id;
     assert!(bench.stage.is_empty());
     bench.tell(bot, "Hello");
     let agent = bench.stage.enter();
@@ -16,9 +15,12 @@ fn a_bot_answers_in_its_home_which_begins_with_the_first_word() {
     bench.tell(bot, "And now?");
     assert_eq!(agent.does(), "And now?");
 
-    let workbench = bench.sees(|workbench| workbench.home(bot).is_some());
-    assert_eq!(workbench.sessions.len(), 1);
-    let home = workbench.home(bot).unwrap();
+    let workbench = bench.now();
+    let [session] = &workbench.sessions[..] else {
+        panic!("a bot has one Home");
+    };
+    assert_eq!(session.id, home);
+    let home = session;
     assert_eq!(
         (&home.agent, home.permission),
         (&agent_of(SCRIPTED), PermissionMode::Ask)
@@ -32,13 +34,13 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");
     let folder = bench.engine.bot_folder(bot).wait().unwrap();
-    let identity = folder.read(BotFile::Identity).unwrap();
+    let identity = folder.read(&BotFile::Identity).unwrap();
     assert_eq!(identity.as_deref(), Some("Never push to main."));
     let mut notes = "- 2026-12-01: The tests need a display.\n".repeat(300);
     notes.insert_str(0, "- The user prefers short answers.\n");
-    folder.write(BotFile::Memory, None, &notes).unwrap();
+    folder.write(&BotFile::Memory, None, &notes).unwrap();
     folder
-        .write(BotFile::Topic("releases"), None, "Later")
+        .write(&BotFile::Topic("releases".into()), None, "Later")
         .unwrap();
 
     bench.tell(bot, "Hello");
@@ -149,6 +151,68 @@ fn an_edited_bot_goes_on_as_someone_new_once_it_is_idle() {
 }
 
 #[test]
+fn a_new_identity_takes_effect_once_the_bot_is_idle_and_never_replaces_what_it_was_not_made_from() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    bench.tell(bot, "Hello");
+    let agent = bench.stage.enter();
+    agent.begins();
+    let write = |seen: &str, text: &str| {
+        bench.tries(BotCommand::Write {
+            bot,
+            file: BotFile::Identity,
+            seen: Some(seen.into()),
+            text: text.into(),
+        })
+    };
+    write("Never push to main.", "Always ask twice.").unwrap();
+    assert_eq!(
+        write("Never push to main.", "Never ask."),
+        Err(Refused::Changed)
+    );
+    a_while();
+    assert!(agent.is_left_alone());
+    agent.ends(Outcome::Completed);
+    agent.leaves();
+    let instructions = bench.stage.enter().setup.instructions;
+    assert!(instructions.contains("Always ask twice."));
+    assert!(!instructions.contains("Never push to main."));
+}
+
+#[test]
+fn what_a_bot_has_noted_can_be_corrected_without_disturbing_it() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    bench.tell(bot, "Hello");
+    let agent = bench.stage.enter();
+    agent.begins();
+    agent.ends(Outcome::Completed);
+    let topic = BotFile::Topic("releases".into());
+    bench.does(BotCommand::Write {
+        bot,
+        file: topic.clone(),
+        seen: None,
+        text: "On Fridays.".into(),
+    });
+    let folder = bench.engine.bot_folder(bot).wait().unwrap();
+    let expected = [
+        (BotFile::Identity, "Never push to main.".to_owned()),
+        (topic, "On Fridays.".to_owned()),
+    ];
+    assert_eq!(folder.files().unwrap(), expected.into());
+    a_while();
+    assert!(agent.is_left_alone());
+
+    let outside = BotCommand::Write {
+        bot,
+        file: BotFile::Topic("../IDENTITY".into()),
+        seen: None,
+        text: "x".into(),
+    };
+    assert!(matches!(bench.tries(outside), Err(Refused::NotWritten(_))));
+}
+
+#[test]
 fn a_deleted_bot_takes_its_sessions_along_and_leaves_its_folder() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");
@@ -160,7 +224,7 @@ fn a_deleted_bot_takes_its_sessions_along_and_leaves_its_folder() {
     agent.leaves();
     let left = bench.sees(|workbench| workbench.bots.is_empty());
     assert!(left.sessions.is_empty());
-    assert!(folder.read(BotFile::Identity).unwrap().is_some());
+    assert!(folder.read(&BotFile::Identity).unwrap().is_some());
     let text = "Hello?".to_owned();
     let tell = BotCommand::Tell { bot, text };
     assert_eq!(bench.tries(tell), Err(Refused::Gone));

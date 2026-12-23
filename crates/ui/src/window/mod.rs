@@ -34,7 +34,7 @@ use self::{
     stage::Stage,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, TextSize as _, terminal::FindText, views,
+    ActiveLanguage as _, ActivePalette as _, Host, TextSize as _, terminal::FindText, views::Pages,
 };
 
 pub use self::trouble::{Cause, Trouble};
@@ -132,6 +132,7 @@ struct Parts {
     stage: Entity<Stage>,
     side: Entity<Side>,
     page: Option<(Page, AnyView)>,
+    pages: Pages,
     /// Where the keyboard goes when it enters the rail, the column, the stage and the panel.
     focus: [FocusHandle; 4],
     /// The part that covers the stage. It has the keyboard until it is put away, so that nobody
@@ -242,6 +243,7 @@ impl Parts {
             stage: cx.new(|cx| Stage::new(&desk, cx)),
             side: cx.new(|cx| Side::new(&desk, cx)),
             page: None,
+            pages: Pages::default(),
             focus: std::array::from_fn(|_| cx.focus_handle()),
             covering: None,
             desk,
@@ -327,7 +329,7 @@ impl Parts {
     fn page(&mut self, page: Page, window: &mut Window, cx: &mut App) -> Div {
         let view = match self.page.take() {
             Some((open, view)) if open == page => view,
-            _ => views::page(page, &self.desk, window, cx),
+            _ => self.pages.open(page, &self.desk, window, cx),
         };
         self.page = Some((page, view.clone()));
         self.part(STAGE).w_full().child(view)

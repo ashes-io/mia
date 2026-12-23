@@ -1,11 +1,14 @@
 //! The mia behind the window, as a test or a picture needs it.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+    time::Duration,
+};
 
 use gpui_kit::{App, Task, WeakEntity};
-use mia_domain::{
-    AgentId, Command, Event, Installation, Live, ModelSpec, Obstacle, Profile, Refused, SessionId,
-};
+use mia_domain::*;
 use mia_ui::{Closeup, Earlier, Excerpt, Host, News};
 
 use super::{Cast, cast};
@@ -30,6 +33,8 @@ pub struct Backstage {
     /// Why nothing is done that the user wants, unless it is.
     pub refuses: Rc<RefCell<Option<Refused>>>,
     pub agents: Rc<RefCell<Vec<Cast>>>,
+    /// The files of the bots.
+    pub files: Rc<RefCell<HashMap<BotId, BTreeMap<BotFile, String>>>>,
     talks: Rc<RefCell<HashMap<SessionId, Talk>>>,
     watched: Rc<RefCell<HashMap<SessionId, WeakEntity<Closeup>>>>,
 }
@@ -40,6 +45,7 @@ impl Default for Backstage {
             sent: Rc::default(),
             refuses: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
+            files: Rc::default(),
             talks: Rc::default(),
             watched: Rc::default(),
         }
@@ -79,8 +85,29 @@ impl Backstage {
 
 impl Host for Backstage {
     fn send(&self, command: Command, _: &mut App) -> Task<Result<(), Refused>> {
-        self.sent.borrow_mut().push(command);
-        Task::ready(self.refuses.borrow().clone().map_or(Ok(()), Err))
+        self.sent.borrow_mut().push(command.clone());
+        if let Some(refused) = self.refuses.borrow().clone() {
+            return Task::ready(Err(refused));
+        }
+        let BotCommand::Write {
+            bot,
+            file,
+            seen,
+            text,
+        } = (match command {
+            Command::Bot(command) => command,
+            _ => return Task::ready(Ok(())),
+        })
+        else {
+            return Task::ready(Ok(()));
+        };
+        let mut files = self.files.borrow_mut();
+        let files = files.entry(bot).or_default();
+        if files.get(&file) != seen.as_ref() {
+            return Task::ready(Err(Refused::Changed));
+        }
+        files.insert(file, text);
+        Task::ready(Ok(()))
     }
 
     fn agents(&self) -> Vec<Profile> {
@@ -98,6 +125,15 @@ impl Host for Backstage {
         let agents = self.agents.borrow();
         let known = agents.iter().find(|it| it.profile.id == *agent);
         Task::ready(known.expect("mia knows the agent").models.clone())
+    }
+
+    fn files(&self, bot: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
+        Task::ready(Ok(self
+            .files
+            .borrow()
+            .get(&bot)
+            .cloned()
+            .unwrap_or_default()))
     }
 
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {

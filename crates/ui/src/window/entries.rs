@@ -365,8 +365,13 @@ pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row>
 pub fn home(desk: &Entity<Desk>, home: SessionId, cx: &App) -> Option<Row> {
     let workbench = desk.read(cx).workbench();
     let l = cx.language();
-    let bot = l.session(workbench.session(home)?, workbench);
-    Some(session(desk, home, cx)?.title(l.talk_with(&bot)))
+    let known = workbench.session(home)?;
+    let row = session(desk, home, cx)?.title(l.talk_with(&l.session(known, workbench)));
+    let has_begun = known.native_id.is_some() || known.state.is_running();
+    if has_begun || known.state != (SessionState::Stopped { interrupted: false }) {
+        return Some(row);
+    }
+    Some(row.detail(l.pick("Waits for your first word", "等你说第一句话")))
 }
 
 /// One of several workers on an item, below that item, which already says the rest.

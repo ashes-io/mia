@@ -211,6 +211,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
 
     let mut entries: Vec<_> = l
         .bot_entries(workbench)
+        .chain(l.profile_entries(workbench))
         .chain(l.place_entries())
         .chain(
             workbench
@@ -292,6 +293,23 @@ impl Language {
             name: self.bot(bot),
             about: joined(["Bot", &bot.job]),
             also: "",
+        })
+    }
+
+    fn profile_entries(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
+        workbench.bots.iter().map(move |bot| {
+            let name = self.bot(bot);
+            Entry {
+                goal: Goal::Go(Place::Page(Page::Profile(bot.id))),
+                name: match self {
+                    Self::English => format!("Profile of {name}").into(),
+                    Self::Chinese => format!("{name} 的档案").into(),
+                },
+                about: self
+                    .pick("Identity, memory, agent", "身份、记忆、agent")
+                    .into(),
+                also: "change edit delete model face name 修改 删除 模型 名字",
+            }
         })
     }
 
@@ -483,6 +501,7 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
             Page::Automations => IconName::CalendarClock,
             Page::Projects => IconName::Folder,
             Page::Settings => IconName::Settings2,
+            Page::Profile(_) => IconName::Contact,
         },
         Goal::Setting(_) => IconName::Settings2,
         Goal::Do(deed) => match deed {

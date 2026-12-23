@@ -1,7 +1,9 @@
 //! Bots and the session in which each of them talks to the user.
 
-use mia_domain::{Bot, BotCommand, BotId, Item, Refused, Role, Session, SessionId, SessionState};
-use mia_store::BotFile;
+use mia_domain::{
+    Bot, BotCommand, BotFile, BotId, Item, Refused, Role, Session, SessionId, SessionState,
+};
+use mia_store::BotFileError;
 
 use crate::{
     core::{Core, new_id},
@@ -14,6 +16,22 @@ impl Core {
         match command {
             BotCommand::Create { bot, identity } => self.create_bot(bot, &identity),
             BotCommand::Edit(bot) => self.edit_bot(bot),
+            BotCommand::Write {
+                bot,
+                file,
+                seen,
+                text,
+            } => {
+                self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
+                self.write_bot_file(bot, &file, seen.as_deref(), &text)?;
+                let home = self.ledger.workbench().home(bot).map(|home| home.id);
+                if file == BotFile::Identity
+                    && let Some(program) = home.and_then(|home| self.programs.get_mut(&home))
+                {
+                    program.outdated = true;
+                }
+                Ok(())
+            }
             BotCommand::Pause { bot, paused } => {
                 let known: &mut Bot = self.ledger.edit(bot).ok_or(Refused::Gone)?;
                 known.paused = paused;
@@ -38,13 +56,27 @@ impl Core {
 
     fn create_bot(&mut self, bot: Bot, identity: &str) -> Result<(), Refused> {
         self.check_bot(&bot)?;
-        let unwritable = |error: &dyn std::error::Error| Refused::NotSaved(error.to_string());
-        let folder = self.ledger.bot_folder(bot.id);
-        let folder = folder.map_err(|error| unwritable(&error))?;
-        let written = folder.write(BotFile::Identity, None, identity);
-        written.map_err(|error| unwritable(&error))?;
+        self.write_bot_file(bot.id, &BotFile::Identity, None, identity)?;
+        let id = bot.id;
         self.ledger.add(bot);
+        // The user goes there next.
+        self.home(id)?;
         Ok(())
+    }
+
+    fn write_bot_file(
+        &self,
+        bot: BotId,
+        file: &BotFile,
+        seen: Option<&str>,
+        text: &str,
+    ) -> Result<(), Refused> {
+        let folder = self.ledger.bot_folder(bot).map_err(BotFileError::from);
+        let written = folder.and_then(|folder| folder.write(file, seen, text));
+        written.map_err(|error| match error {
+            BotFileError::Changed => Refused::Changed,
+            error => Refused::NotWritten(error.to_string()),
+        })
     }
 
     /// Makes sure that a bot can be told from all others, and run.
@@ -126,7 +158,7 @@ impl Core {
         Ok(())
     }
 
-    /// The session in which a bot and the user talk, which is created when it is first needed.
+    /// The session in which a bot and the user talk. Its agent starts with the first word there.
     pub fn home(&mut self, id: BotId) -> Result<SessionId, Refused> {
         let workbench = self.ledger.workbench();
         if let Some(home) = workbench.home(id) {

@@ -1,0 +1,420 @@
+//! Creating bots, and changing them.
+
+use gpui_kit::TestAppContext;
+use mia_domain::*;
+use mia_ui::{Language, Trouble};
+
+use crate::{
+    sample::{self, id},
+    user::User,
+};
+
+/// The one bot that the user has created, and its identity.
+fn created(user: &User) -> (Bot, String) {
+    match &user.asked()[..] {
+        [Command::Bot(BotCommand::Create { bot, identity })] => (bot.clone(), identity.clone()),
+        other => panic!("one bot is created, and not {other:#?}"),
+    }
+}
+
+/// mia with this bot, which has not been told anything yet.
+fn with(bot: Bot) -> Result<Workbench, Trouble> {
+    let home = Session::new(id(9), Role::Home(bot.id), bot.agent.clone(), sample::ago(0));
+    Ok(Workbench {
+        bots: vec![bot],
+        sessions: vec![home],
+        ..Workbench::default()
+    })
+}
+
+#[gpui_kit::test]
+async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("Create a bot");
+    user.type_in("Celia");
+    user.click("Create Celia");
+
+    let (bot, identity) = created(&user);
+    assert_eq!(bot.name, "Celia");
+    assert_eq!(bot.agent.agent, AgentId("claude".into()));
+    assert_eq!(bot.agent.selection, Selection::default());
+    assert_eq!((bot.mode, bot.permission), (None, PermissionMode::Ask));
+    assert!(!bot.paused && !bot.job.is_empty());
+    assert!(identity.starts_with("You turn a wish into finished code"));
+
+    // It is there, and the user is with it.
+    user.show(with(bot));
+    assert!(user.sees("Celia"));
+    assert!(user.sees("Talk with Celia, Waits for your first word, now"));
+}
+
+#[gpui_kit::test]
+async fn a_bot_that_is_not_ready_waits_while_the_user_looks_elsewhere(cx: &mut TestAppContext) {
+    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    user.click("New bot");
+    user.type_in("Willow");
+    user.press("ctrl-1");
+    assert!(!user.sees("Create Willow"));
+    user.click("New bot");
+    user.click("Create Willow");
+
+    // Once it is there, the next one begins with an empty page.
+    let (willow, _) = created(&user);
+    user.show(with(willow));
+    user.click("New bot");
+    assert!(user.sees("Create the bot"));
+}
+
+#[gpui_kit::test]
+async fn a_bot_without_a_name_is_not_created(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("Create a bot");
+    user.click("Create the bot");
+    assert!(user.sees("It needs a name to be called by"));
+    assert_eq!(user.asked(), []);
+    // The field for it has the keyboard.
+    user.type_in("Celia");
+    assert!(!user.sees("It needs a name to be called by"));
+
+    let taken = Some(Refused::NameTaken);
+    user.backstage.refuses.replace(taken);
+    user.press("enter");
+    assert!(user.sees("Another bot has this name"));
+    assert!(user.sees("New bot"));
+}
+
+#[gpui_kit::test]
+async fn everything_about_a_new_bot_can_be_chosen(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2400.);
+    user.click("Create a bot");
+    user.type_in("Rowan");
+    let reviewer = "Reviewer, Reads every change before it goes in, and says what has to be \
+                    different.";
+    user.click(reviewer);
+    user.click("Folded ears");
+    user.click("Lagoon");
+    user.click("Codex, 0.180.0");
+    user.click("Terminal");
+    user.click("Edits files freely, Asks only before it runs a command");
+    user.click("Create Rowan");
+
+    let (bot, identity) = created(&user);
+    let folded_and_blue = Face {
+        shape: Shape::Folded,
+        hue: Hue::Lagoon,
+    };
+    assert_eq!(bot.face, folded_and_blue);
+    assert_eq!(bot.agent.agent, AgentId("codex".into()));
+    assert_eq!(bot.mode, Some(Mode::Terminal));
+    assert_eq!(bot.permission, PermissionMode::AcceptEdits);
+    assert!(bot.job.starts_with("Reads every change"));
+    assert!(identity.contains("Change the code you review"));
+}
+
+#[gpui_kit::test]
+async fn what_was_written_for_one_template_is_still_there_after_trying_another(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2400.);
+    user.click("Create a bot");
+    user.type_in("Celia");
+    user.click("Someone else, Begins with an empty page.");
+    user.click("What it is for");
+    user.type_in("Waters the plants.");
+    user.click("Write it");
+    user.type_in("You are gentle.");
+    user.click("Issue sorter, Goes through new issues, finds out what is behind them and says what matters.");
+    user.click("Someone else, Begins with an empty page.");
+    user.click("Create Celia");
+    let (bot, identity) = created(&user);
+    assert_eq!(
+        (&*bot.job, &*identity),
+        ("Waters the plants.", "You are gentle.")
+    );
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_is_missing_is_shown_with_what_to_do(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2000.);
+    user.click("Create a bot");
+    user.click("Pi, Not installed");
+    let help = "Pi is not installed. Install it and sign in there once; until then nothing can \
+                start with it.";
+    assert!(user.sees(help));
+    user.click("How to install it");
+    assert_eq!(
+        user.cx.opened_url().as_deref(),
+        Some("https://example.com/pi")
+    );
+
+    let there = Installation {
+        program: "/usr/bin/pi".into(),
+        version: Some(Version(1, 11, 0)),
+    };
+    user.backstage.agents.borrow_mut()[2].found = Ok(there);
+    user.click("Look again");
+    assert!(user.sees("Pi, 1.11.0"));
+    assert!(!user.sees(help));
+}
+
+#[gpui_kit::test]
+async fn the_agent_of_the_newest_bot_is_tried_first_and_missing_ones_last(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.backstage.agents.borrow_mut()[0].found = Err(Obstacle::NotInstalled("claude".into()));
+    user.click("Create a bot");
+    user.type_in("Celia");
+    user.press("enter");
+    let (mut first, _) = created(&user);
+    assert_eq!(first.agent.agent, AgentId("codex".into()));
+
+    first.agent.agent = AgentId("pi".into());
+    user.show(with(first));
+    user.backstage.sent.borrow_mut().clear();
+    user.click("New bot");
+    user.type_in("Rowan");
+    user.press("enter");
+    let (second, _) = created(&user);
+    assert_eq!(second.agent.agent, AgentId("pi".into()));
+}
+
+/// Someone who looks at the profile of Celia, who has both files and a topic in her memory.
+async fn at_the_profile(cx: &mut TestAppContext) -> User<'_> {
+    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let files = [
+        (BotFile::Identity, "You build things.\n"),
+        (BotFile::Memory, "- The user likes short names.\n"),
+        (BotFile::Topic("releases".into()), "Tags begin with a v.\n"),
+    ];
+    let files = files.map(|(file, text)| (file, text.to_owned())).into();
+    user.backstage
+        .files
+        .borrow_mut()
+        .insert(id(sample::CELIA), files);
+    user.resize(1400., 2000.);
+    user.click("Celia, Needs you");
+    user.click("Profile");
+    user
+}
+
+fn celia(workbench: &Workbench) -> Bot {
+    workbench
+        .bot(id(sample::CELIA))
+        .expect("she is there")
+        .clone()
+}
+
+fn edited(user: &User) -> Vec<Bot> {
+    let asked = user.asked().into_iter();
+    asked
+        .filter_map(|command| match command {
+            Command::Bot(BotCommand::Edit(bot)) => Some(bot),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui_kit::test]
+async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.act(|window, _| window.activate_window());
+    user.click("Tall ears");
+    user.click("Edits files freely, Asks only before it runs a command");
+    user.click("Name");
+    user.press("ctrl-a");
+    user.type_in("Cecilia");
+    user.press("enter");
+    user.click("What it is for");
+    user.press("ctrl-a");
+    user.type_in("Builds bridges.");
+    // Whoever goes on elsewhere is done with the sentence.
+    user.click("Name");
+    assert!(user.sees("Name"));
+
+    let edits = edited(&user);
+    assert_eq!(edits.len(), 4, "{edits:#?}");
+    let before = celia(&sample::workbench(Language::English));
+    let expected = Bot {
+        name: "Cecilia".into(),
+        job: "Builds bridges.".into(),
+        face: Face {
+            shape: Shape::Tall,
+            ..before.face
+        },
+        permission: PermissionMode::AcceptEdits,
+        ..before
+    };
+    assert_eq!(edits.last(), Some(&expected));
+}
+
+#[gpui_kit::test]
+async fn a_name_that_is_taken_can_be_corrected(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.backstage.refuses.replace(Some(Refused::NameTaken));
+    user.click("Name");
+    user.press("ctrl-a");
+    user.type_in("Rowan");
+    user.press("enter");
+    assert!(user.sees("Another bot has this name"));
+
+    user.backstage.refuses.replace(None);
+    user.type_in("a");
+    assert!(!user.sees("Another bot has this name"));
+    user.press("enter");
+    assert_eq!(edited(&user).last().unwrap().name, "Rowana");
+}
+
+#[gpui_kit::test]
+async fn another_agent_begins_a_new_conversation_only_if_the_user_agrees(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    let mut workbench = sample::workbench(Language::English);
+    let home = id::<SessionId>(100 + sample::CELIA);
+    let home = workbench.sessions.iter_mut().find(|it| it.id == home);
+    home.unwrap().native_id = Some("her conversation".into());
+    user.show(Ok(workbench));
+
+    user.click("Codex, 0.180.0");
+    assert!(user.sees("Run Celia with Codex?"));
+    user.click("Keep Claude Code");
+    assert_eq!(edited(&user), []);
+
+    user.click("Codex, 0.180.0");
+    user.click("Change to Codex");
+    let [bot] = &edited(&user)[..] else {
+        panic!("Celia is changed once");
+    };
+    assert_eq!(bot.agent.agent, AgentId("codex".into()));
+    // Codex has other models.
+    assert_eq!(bot.agent.selection, Selection::default());
+}
+
+#[gpui_kit::test]
+async fn the_files_of_a_bot_can_be_corrected(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.click("Change Identity");
+    user.press("ctrl-a");
+    user.type_in("You build bridges.");
+    user.click("Save Identity");
+    user.click("releases");
+    user.click("Change releases");
+    user.press("ctrl-a");
+    user.type_in("There are no tags.");
+    user.press("ctrl-s");
+
+    assert!(user.sees("Change Identity") && user.sees("Change releases"));
+    let files = user.backstage.files.borrow()[&id(sample::CELIA)].clone();
+    assert_eq!(files[&BotFile::Identity], "You build bridges.");
+    assert_eq!(
+        files[&BotFile::Topic("releases".into())],
+        "There are no tags."
+    );
+}
+
+/// What the file holds once the user has chosen how to go on.
+async fn after_a_conflict(choice: &str, cx: &mut TestAppContext) -> String {
+    let mut user = at_the_profile(cx).await;
+    user.click("Change Memory");
+    user.press("ctrl-a");
+    user.type_in("- The user likes long names.");
+    let written = |user: &User| {
+        let files = user.backstage.files.borrow();
+        files[&id(sample::CELIA)][&BotFile::Memory].clone()
+    };
+    let hers = "- The user likes tea.";
+    (user.backstage.files.borrow_mut())
+        .get_mut(&id(sample::CELIA))
+        .unwrap()
+        .insert(BotFile::Memory, hers.into());
+    user.click("Save Memory");
+
+    assert!(user.sees("The file has changed while you were writing"));
+    assert_eq!(written(&user), hers);
+    user.click(choice);
+    assert!(!user.sees("The file has changed while you were writing"));
+    if user.sees("Save Memory") {
+        user.click("Save Memory");
+    }
+    written(&user)
+}
+
+#[gpui_kit::test]
+async fn of_two_versions_of_a_file_the_user_can_keep_their_own(cx: &mut TestAppContext) {
+    let kept = after_a_conflict("Keep my version", cx).await;
+    assert_eq!(kept, "- The user likes long names.");
+}
+
+#[gpui_kit::test]
+async fn of_two_versions_of_a_file_the_user_can_take_the_other(cx: &mut TestAppContext) {
+    let kept = after_a_conflict("Take the one in the file", cx).await;
+    assert_eq!(kept, "- The user likes tea.");
+}
+
+#[gpui_kit::test]
+async fn two_versions_of_a_file_can_be_put_together(cx: &mut TestAppContext) {
+    let kept = after_a_conflict("Put both in the editor", cx).await;
+    let both = "- The user likes tea.\n\n- The user likes long names.";
+    assert_eq!(kept, both);
+}
+
+#[gpui_kit::test]
+async fn unsaved_words_are_still_there_after_a_look_elsewhere(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.click("Change Identity");
+    user.press("ctrl-a");
+    user.type_in("You build bridges.");
+    user.click("Inbox, Two things need you");
+    user.click("Rowan, Working");
+    user.click("Profile");
+    user.click("Celia, Needs you");
+    user.click("Profile");
+    user.click("Save Identity");
+    let files = user.backstage.files.borrow()[&id(sample::CELIA)].clone();
+    assert_eq!(files[&BotFile::Identity], "You build bridges.");
+}
+
+#[gpui_kit::test]
+async fn what_goes_with_a_bot_is_said_before_it_is_deleted(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.click("Delete…");
+    assert!(user.sees("Delete Celia?"));
+    user.click("Keep Celia");
+    assert_eq!(user.asked(), []);
+    user.click("Delete…");
+    user.click("Delete Celia");
+    let celia = id(sample::CELIA);
+    assert_eq!(user.asked(), [BotCommand::Delete(celia).into()]);
+
+    // Once she is gone, so is her profile.
+    let mut workbench = sample::workbench(Language::English);
+    workbench.bots.retain(|bot| bot.id != celia);
+    user.show(Ok(workbench));
+    assert!(!user.sees("Change Identity"));
+}
+
+#[gpui_kit::test]
+async fn a_profile_is_found_by_typing(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.press("ctrl-k");
+    user.type_in("profile of rowan");
+    user.press("enter");
+    user.click("What it is for");
+    user.press("ctrl-a");
+    user.type_in("Reads everything.");
+    user.press("enter");
+    assert_eq!(edited(&user).last().unwrap().id, id(sample::ROWAN));
+}
+
+#[gpui_kit::test]
+async fn the_side_panel_shows_whose_session_it_is(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    user.click("Inbox, Two things need you");
+    // Its panel is open already, because an item waits for the user.
+    user.click("Celia  ·  Fix the stream decoder");
+    user.click("Profile");
+    assert!(user.sees("Change Identity"));
+    user.click("Open as a page");
+    assert!(user.sees("Change Identity"));
+    assert!(!user.sees("Open as a page"));
+}

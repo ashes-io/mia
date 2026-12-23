@@ -48,6 +48,13 @@ A session in Chat mode, made for reading.
 
 What mia could not do is said in a small notice at the lower edge, which takes no focus and stays until it is closed.
 
+## Bots
+
+- **A new bot** needs a name and nothing else; everything has a value that works. Who it is stands at the left, how it works at the right, and below 960 pixels one after the other. Its eyes are large until it has a name, because that is what it needs. One that is not ready yet waits while the user looks elsewhere.
+- **Templates** come first, as tiles. Trying another one keeps what was written for the one before.
+- **The profile** has the same order. What is changed there counts at once. Only the texts of its files are saved with a button, because the bot writes them too. When both have written, both versions stand there as a diff, and nothing is lost until the user has chosen.
+- **An agent that cannot be used** stays among the others, with what is wrong in place of its version and what to do below.
+
 ## Colour
 
 | Name | Light | Dark | Use |

@@ -53,7 +53,7 @@ fn eyes(eyes: Eyes) -> &'static str {
     }
 }
 
-fn color(hue: Hue) -> Rgba {
+pub(crate) fn hue_color(hue: Hue) -> Rgba {
     match hue {
         Hue::Celadon => hex(0x8FC1AC),
         Hue::Amber => hex(0xE0B04E),
@@ -124,7 +124,7 @@ impl RenderOnce for BotFace {
             .child(layer(
                 head(self.face.shape),
                 self.size,
-                color(self.face.hue),
+                hue_color(self.face.hue),
             ))
             .child(layer(eyes(self.eyes), self.size, EYE).with_transformation(
                 Transformation::scale(size(1., openness)).with_translation(point(px(0.), shift)),

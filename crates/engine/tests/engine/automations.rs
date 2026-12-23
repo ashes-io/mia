@@ -258,7 +258,9 @@ fn a_run_can_have_a_session_of_its_own_which_the_user_can_go_on_with() {
     bench.stage.enter().does();
     let second = bench.sees_run(id, |it| is_over(it) && *it != completed(first));
     assert_ne!(second.run.unwrap().session(), Some(first));
-    assert_eq!(bench.now().home(bot), None);
+    // The Home has heard nothing of it.
+    let workbench = bench.now();
+    assert_eq!(workbench.home(bot).unwrap().native_id, None);
 
     bench.say(first, "And the drafts?");
     let agent = bench.stage.enter();

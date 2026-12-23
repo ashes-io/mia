@@ -22,6 +22,9 @@ use sample::Backstage;
 use scenes::{SCENES, Scene};
 use serde_json::json;
 
+/// What a scene changes behind the window's back.
+impl Global for Backstage {}
+
 fn main() {
     match std::env::args().nth(1) {
         Some(directory) => take_pictures(Path::new(&directory)),
@@ -121,6 +124,7 @@ fn take_picture(
     workbench.settings.insert("window".into(), memory);
     cx.update(|cx| {
         mia_ui::init(cx);
+        cx.set_global(backstage.clone());
         let opening = MainWindow::open(Ok(Arc::new(workbench)), backstage, cx);
         cx.spawn(async move |cx| {
             let window = opening.await.expect("the window opens");
