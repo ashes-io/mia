@@ -1,7 +1,7 @@
 //! mia as it is installed, but without a window.
 
 use std::{
-    fs,
+    env, fs,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -60,6 +60,7 @@ impl Bench {
             run: root.path().join("run"),
             program: env!("CARGO_BIN_EXE_mia").into(),
             agents: agents(),
+            environment: env::vars_os().collect(),
             clock: Box::new(Timestamp::now),
         });
         let engine = engine.expect("the engine starts");

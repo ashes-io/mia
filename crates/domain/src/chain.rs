@@ -20,6 +20,9 @@ pub struct Limits {
     /// Sessions that work at the same time. Nothing that begins by itself goes beyond this, but
     /// an agent that the user speaks to always answers.
     pub sessions: usize,
+    /// Runs that an automation begins within a day unless the user has set the times. Anyone can
+    /// comment on a public repository, and each run costs.
+    pub runs_a_day: u32,
 }
 
 impl Limits {
@@ -37,6 +40,7 @@ impl Default for Limits {
             repeat_window: SignedDuration::from_secs(30),
             turns: 50,
             sessions: 4,
+            runs_a_day: 50,
         }
     }
 }

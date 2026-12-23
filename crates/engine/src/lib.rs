@@ -42,11 +42,13 @@
 //! command is a variant in the enum of its area in `mia-domain` and a method there. A new tool is a
 //! variant of `mia_bridge::Call` and a method, reached through `tools`.
 
+mod automations;
 mod bots;
 mod core;
 mod drafts;
 mod engine;
 mod follower;
+mod github;
 mod instructions;
 mod items;
 mod launch;

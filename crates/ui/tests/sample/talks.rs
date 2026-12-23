@@ -454,7 +454,57 @@ pub fn home(l: Language) -> Talk {
             )),
         )
         .after(1, done(4_800, 260))
+        .after(60 * 24, woken(l))
+        .after(
+            9,
+            says(l.pick(
+                "The review asks for a test with an empty stream. I have handed it to Hazel.",
+                "审查意见要求补一个空流的测试，我已经交给小榛了。",
+            )),
+        )
+        .after(1, done(3_900, 150))
         .over()
+}
+
+/// An automation that has noticed something on GitHub.
+fn woken(l: Language) -> Entry {
+    let event = |kind, detail, by: Option<&str>| GitHubEvent {
+        id: format!("{kind:?}"),
+        at: ago(10),
+        kind,
+        number: 214,
+        title: l
+            .pick("Keep unfinished characters", "留住没收完的字符")
+            .into(),
+        url: "https://github.com/ashes/stream-kit/pull/214".into(),
+        labels: Vec::new(),
+        by: by.map(Into::into),
+        standing: None,
+        by_user: false,
+        detail: Some(detail),
+        text: String::new(),
+    };
+    Entry::Woken {
+        automation: l.pick("Reviews", "审查").into(),
+        instructions: l
+            .pick(
+                "Read what the reviewers want, and hand it to whoever wrote the code.",
+                "看看审查者要什么，交给写这段代码的人。",
+            )
+            .into(),
+        events: vec![
+            event(
+                EventKind::PullRequestReviewed,
+                Detail::ChangesRequested,
+                Some("linus"),
+            ),
+            event(
+                EventKind::ChecksFinished,
+                Detail::ChecksFailed(vec!["test".into(), "lint".into()]),
+                None,
+            ),
+        ],
+    }
 }
 
 pub fn messages(l: Language) -> Vec<Message> {

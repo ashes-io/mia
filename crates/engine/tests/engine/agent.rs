@@ -121,6 +121,7 @@ impl Agent for ScriptedAgent {
             needs: Version(1, 0, 0),
             guide: "https://example.com/scripted".into(),
             terminal: (self.id != OTHER).then(|| Capabilities {
+                keeps_drafts: false,
                 takes_settings: self.id == SUPPLE,
                 ..capabilities.clone()
             }),

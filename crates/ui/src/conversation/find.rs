@@ -23,6 +23,8 @@ pub enum Part {
     Question(usize),
     /// One answer to one of the questions.
     Answer(usize, usize),
+    /// The title of what has happened on GitHub.
+    Happened(usize),
     /// What a tool is about.
     Title,
     Input,
@@ -341,6 +343,16 @@ impl Needle {
                     if let Some(message) = workbench.message(*id) {
                         look(Part::Message(*id), &message.text, MARKS);
                     }
+                }
+            }
+            Entry::Woken {
+                instructions,
+                events,
+                ..
+            } => {
+                look(Part::Words, instructions, MARKS);
+                for (nth, event) in events.iter().enumerate() {
+                    look(Part::Happened(nth), &event.title, "");
                 }
             }
             Entry::Tool { call, output, .. } => {

@@ -75,7 +75,7 @@ impl Conversation {
         let mut said = Vec::new();
         for (_, event) in closeup.events().rev().skip_while(|(it, _)| *it >= place) {
             match &event.entry {
-                Entry::User(_) | Entry::Messages(_) => {
+                Entry::User(_) | Entry::Messages(_) | Entry::Woken { .. } => {
                     // What was said in the middle of the turn belongs to it.
                     began = Some(event.at);
                 }

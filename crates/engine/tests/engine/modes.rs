@@ -203,13 +203,7 @@ fn what_the_user_has_half_typed_on_a_terminal_is_not_lost_for_new_settings() {
     new.mode = Some(Mode::Terminal);
     bench.does(SessionCommand::Start(new));
     let agent = bench.stage.enter();
-    let shown = follow(bench.engine.session(session));
-    let terminal = loop {
-        if let Some(terminal) = shown.recv_timeout(PATIENCE).unwrap().terminal {
-            break terminal;
-        }
-    };
-    terminal.type_text("Wait, I am just");
+    bench.terminal(session).type_text("Wait, I am just");
     bench.does(SessionCommand::Change {
         session,
         selection: Selection::default(),

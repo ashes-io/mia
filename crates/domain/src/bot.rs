@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{AutomationId, BotId, Face, ProjectId, Schedule, Selection, SessionId};
+use crate::{BotId, Face, ProjectId, Selection};
 
 /// A lasting teammate. Its identity and memory are files beside this record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -84,52 +83,6 @@ impl TrustedFolder {
     pub fn path(&self) -> &Path {
         &self.0
     }
-}
-
-/// A rule that wakes a bot.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Automation {
-    pub id: AutomationId,
-    pub name: String,
-    pub bot: BotId,
-    pub schedule: Schedule,
-    pub instructions: String,
-    pub run_in: RunIn,
-    /// A shell command that has to succeed before a scheduled run starts.
-    pub precheck: Option<String>,
-    /// A run missed while mia was not running is made up for within this time.
-    pub grace: SignedDuration,
-    /// Everything planned up to this moment has been run or given up.
-    pub settled: Timestamp,
-    pub paused: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RunIn {
-    #[default]
-    Home,
-    NewSession,
-}
-
-/// One time an automation was due or started by hand. The start tells its runs apart.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Run {
-    pub automation: AutomationId,
-    pub at: Timestamp,
-    pub result: RunResult,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RunResult {
-    /// The bot was woken in this session.
-    Started(SessionId),
-    /// Nobody was there at the planned time, and it is too late to make up for it.
-    Missed,
-    /// The precheck did not succeed.
-    Skipped,
-    Failed {
-        reason: String,
-    },
 }
 
 #[cfg(test)]

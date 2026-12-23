@@ -25,15 +25,7 @@ impl Core {
         item: Option<u32>,
     ) -> Told {
         let known = self.ledger.workbench();
-        let project = project_named(known, project)?;
-        if project.folder().is_none() {
-            return Err(format!(
-                "Nothing was started: the user has not trusted the project `{}`, and only they \
-                 can do that, in mia's list of projects. Tell them, and go on when they have.",
-                project.name
-            ));
-        }
-        let project = project.id;
+        let project = trusted_project(known, project)?.id;
         let item = item.map(|number| self.open_item(bot, number)).transpose()?;
         let employer = known.bot(bot).ok_or("this bot was deleted")?.clone();
         let mode = self.mode(&employer.agent.agent, employer.mode);
@@ -184,6 +176,7 @@ impl Core {
             Entry::Messages(_)
             | Entry::Passage(Passage::Reasoning(_))
             | Entry::Answered { .. }
+            | Entry::Woken { .. }
             | Entry::Notice(_) => return None,
         })
     }
@@ -247,16 +240,25 @@ fn worker_named<'a>(
     worker.ok_or_else(|| format!("You have no worker `{name}`. `overview` lists them."))
 }
 
-fn project_named<'a>(workbench: &'a Workbench, name: &str) -> Result<&'a Project, String> {
+/// The project that a bot names, if the user trusts it.
+pub fn trusted_project<'a>(workbench: &'a Workbench, name: &str) -> Result<&'a Project, String> {
     let mut projects = workbench.projects.iter();
     let project = projects.find(|project| is_same_name(&project.name, name));
-    project.ok_or_else(|| {
+    let project = project.ok_or_else(|| {
         let names: Vec<_> = workbench.projects.iter().map(|it| &*it.name).collect();
         match &names[..] {
             [] => "There is no project yet. Ask the user to add one in mia.".into(),
             names => format!("There is no project `{name}`, only: {}.", names.join(", ")),
         }
-    })
+    })?;
+    if project.trusted {
+        return Ok(project);
+    }
+    Err(format!(
+        "Nothing was done: the user has not trusted the project `{}`, and only they can do that, \
+         in mia's list of projects. Tell them, and go on when they have.",
+        project.name
+    ))
 }
 
 /// How many workers of an item have not reported yet.

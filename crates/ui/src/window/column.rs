@@ -10,7 +10,7 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{Bot, BotCommand, BotId, ItemId, Need, SessionId, Work};
+use mia_domain::{AutomationId, Bot, BotCommand, BotId, ItemId, Need, SessionId, Work};
 
 use super::{
     desk::{Desk, Shown},
@@ -39,6 +39,7 @@ enum Line {
     Home(SessionId),
     Decision(ItemId),
     Dialog(SessionId),
+    Automation(AutomationId),
     Group(Group, usize),
     Item(ItemId, Option<SessionId>),
     /// One of several workers on the item above it.
@@ -115,6 +116,7 @@ impl Column {
         lines.extend(overview.needs_you.iter().map(|need| match need {
             Need::Decision { item, .. } => Line::Decision(item.id),
             Need::Session(session) => Line::Dialog(session.id),
+            Need::Automation { automation, .. } => Line::Automation(automation.id),
         }));
         let home = bot.and_then(|bot| workbench.home(bot));
         lines.extend(home.map(|home| Line::Home(home.id)));
@@ -190,6 +192,9 @@ impl Column {
                 .pb(px(8.))
                 .child(entries::dialog(desk, *session, window, cx)?)
                 .into_any_element(),
+            Line::Automation(automation) => {
+                entries::automation(desk, *automation, cx)?.into_any_element()
+            }
             Line::Group(group, count) if group.folds() => {
                 self.fold(*group, *count, cx).into_any_element()
             }

@@ -133,6 +133,7 @@ fn concerns(need: &Need, bot: &Bot) -> bool {
     match need {
         Need::Decision { item, .. } => item.owner == bot.id,
         Need::Session(session) => session.bot() == Some(bot.id),
+        Need::Automation { automation, .. } => automation.bot == bot.id,
     }
 }
 

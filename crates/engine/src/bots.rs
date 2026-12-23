@@ -1,8 +1,6 @@
 //! Bots and the session in which each of them talks to the user.
 
-use mia_domain::{
-    AgentChoice, Bot, BotCommand, BotId, Item, Refused, Role, Session, SessionId, SessionState,
-};
+use mia_domain::{Bot, BotCommand, BotId, Item, Refused, Role, Session, SessionId, SessionState};
 use mia_store::BotFile;
 
 use crate::{
@@ -22,6 +20,7 @@ impl Core {
                 if paused {
                     self.end_programs_of_bot(bot);
                 } else {
+                    self.give_up_late_runs(bot);
                     self.resume_workers(bot);
                 }
                 Ok(())
@@ -120,7 +119,7 @@ impl Core {
             .map(|automation| automation.id)
             .collect();
         for automation in automations {
-            self.ledger.delete_automation(automation);
+            self.delete_automation(automation);
         }
         self.ledger.delete_bot(bot);
         Ok(())
@@ -132,17 +131,28 @@ impl Core {
         if let Some(home) = workbench.home(id) {
             return Ok(home.id);
         }
-        let bot = workbench.bot(id).ok_or(Refused::Gone)?.clone();
-        let AgentChoice { agent, .. } = &bot.agent;
+        let title = workbench.bot(id).ok_or(Refused::Gone)?.name.clone();
+        self.open_session(id, Role::Home(id), title)
+    }
+
+    /// Adds a session in which a bot works as the user has set it up.
+    pub fn open_session(
+        &mut self,
+        bot: BotId,
+        role: Role,
+        title: String,
+    ) -> Result<SessionId, Refused> {
+        let bot = self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
+        let mode = self.mode(&bot.agent.agent, bot.mode)?;
         let session = Session {
-            title: bot.name.clone(),
-            mode: self.mode(agent, bot.mode)?,
+            title,
+            mode,
             permission: bot.permission,
-            ..Session::new(new_id(), Role::Home(id), bot.agent, self.now())
+            ..Session::new(new_id(), role, bot.agent.clone(), self.now())
         };
-        let home = session.id;
+        let id = session.id;
         self.ledger.add(session);
-        Ok(home)
+        Ok(id)
     }
 
     fn sessions_of_bot(&self, bot: BotId) -> Vec<SessionId> {

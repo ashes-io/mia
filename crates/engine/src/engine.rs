@@ -1,4 +1,5 @@
 use std::{
+    ffi::OsString,
     io,
     path::PathBuf,
     sync::{Arc, Mutex, PoisonError, mpsc},
@@ -9,8 +10,8 @@ use std::{
 use mia_agents::Agent;
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentId, BotId, Command, Event, Installation, Live, ModelSpec, Profile, Refused, SessionId,
-    Workbench,
+    AgentId, AutomationId, BotId, Command, Event, Installation, Live, ModelSpec, Profile, Refused,
+    Run, SessionId, Workbench,
 };
 use mia_models::{Draft, Helper};
 use mia_store::{BotFolder, Error, Position, Store};
@@ -34,6 +35,8 @@ pub struct World {
     pub program: PathBuf,
     /// All agents there are, usually [`mia_agents::agents`].
     pub agents: Vec<Box<dyn Agent>>,
+    /// What the user's own programs get to see, usually all that mia itself does.
+    pub environment: Vec<(OsString, OsString)>,
     pub clock: Clock,
 }
 
@@ -129,10 +132,12 @@ impl Engine {
             bridge: Arc::new(bridge),
             program: world.program,
             private: world.data.join("sessions"),
+            environment: world.environment,
             worktrees: world.data.join("worktrees"),
             programs: Default::default(),
             lives: Default::default(),
             leaving: Vec::new(),
+            errands: Default::default(),
             drafts: Drafts::default(),
             inbox: inbox.clone(),
             clock: world.clock,
@@ -187,6 +192,16 @@ impl Engine {
     /// Up to `limit` entries of a transcript that come before others.
     pub fn earlier(&self, session: SessionId, before: Position, limit: u32) -> Answer<Page> {
         self.ask(move |core| core.page(session, Some(before), limit))
+    }
+
+    /// What came of an automation up to now: its last runs, up to `limit`, the newest first.
+    pub fn runs(&self, automation: AutomationId, limit: u32) -> Answer<Vec<Run>> {
+        self.ask(move |core| {
+            let known = core.ledger.workbench().automation(automation);
+            known.ok_or(Refused::Gone)?;
+            let runs = core.ledger.runs(automation, limit);
+            runs.map_err(|error| Refused::Unreadable(error.to_string()))
+        })
     }
 
     /// Where a bot has its identity and memory.

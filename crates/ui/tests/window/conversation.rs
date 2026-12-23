@@ -464,6 +464,36 @@ async fn messages_stand_under_the_name_of_their_sender(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+async fn an_automation_says_what_it_wakes_the_bot_for(cx: &mut TestAppContext) {
+    let review = GitHubEvent {
+        id: "PRR_1".into(),
+        at: Timestamp::now(),
+        kind: EventKind::PullRequestReviewed,
+        number: 12,
+        title: "Cut only between characters".into(),
+        url: "https://github.com/ashes/decoder/pull/12".into(),
+        labels: Vec::new(),
+        by: Some("linus".into()),
+        standing: Some("MEMBER".into()),
+        by_user: false,
+        detail: Some(Detail::Approved),
+        text: "Looks good.".into(),
+    };
+    let woken = Entry::Woken {
+        automation: "Reviews".into(),
+        instructions: "Look at the **new** reviews.".into(),
+        events: vec![review],
+    };
+    let talk = Script::since(9)
+        .after(0, woken)
+        .after(1, says("It can be merged."));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    assert!(user.sees("Reviews wakes the bot"));
+    let review = "#12 Cut only between characters, reviewed  ·  approved  ·  linus";
+    assert!(user.sees(review));
+}
+
+#[gpui_kit::test]
 async fn another_attempt_is_counted_down(cx: &mut TestAppContext) {
     let live = Live {
         retrying: Some(sample::retry()),

@@ -42,6 +42,11 @@ pub enum Hold {
 }
 
 impl Receiver<'_> {
+    /// Whether the user would lose what they are typing if the agent got something now.
+    pub fn is_typed_to(&self) -> bool {
+        self.has_draft && !self.keeps_drafts
+    }
+
     /// `wakes` says whether any waiting message is one that wakes its receiver.
     pub fn next_step(&self, wakes: bool, now: Timestamp) -> Step {
         match self.state {
@@ -54,9 +59,7 @@ impl Receiver<'_> {
             SessionState::Stopped { .. } => Step::Resume,
             SessionState::Idle(Some(Outcome::Interrupted)) => Step::Hold(Hold::StoppedByUser),
             state if state.waits_until(now).is_some() => Step::Hold(Hold::LimitReached),
-            SessionState::Idle(_) if self.has_draft && !self.keeps_drafts => {
-                Step::Hold(Hold::UserIsTyping)
-            }
+            SessionState::Idle(_) if self.is_typed_to() => Step::Hold(Hold::UserIsTyping),
             SessionState::Idle(_) => Step::Deliver,
         }
     }

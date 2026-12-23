@@ -4541,6 +4541,7 @@ dependencies = [
  "mia-domain",
  "mia-git",
  "mia-models",
+ "mia-program",
  "mia-store",
  "mia-terminal",
  "serde",
@@ -4554,8 +4555,9 @@ dependencies = [
 name = "mia-git"
 version = "0.1.0"
 dependencies = [
+ "jiff 0.2.46",
  "mia-domain",
- "rustix",
+ "mia-program",
  "serde",
  "serde_json",
  "tempfile",
@@ -4580,6 +4582,14 @@ dependencies = [
  "thiserror 2.0.24",
  "ureq",
  "uuid",
+]
+
+[[package]]
+name = "mia-program"
+version = "0.1.0"
+dependencies = [
+ "mia-domain",
+ "rustix",
 ]
 
 [[package]]

@@ -1,5 +1,7 @@
 use std::{io, path::PathBuf};
 
+use jiff::Timestamp;
+
 /// Why something did not happen. Unless a function says otherwise, nothing has changed then.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -41,6 +43,9 @@ pub enum Error {
     /// The user has not signed in with `gh auth login`.
     #[error("the GitHub CLI is not signed in")]
     SignedOut,
+    /// GitHub has been asked too much, by whichever program.
+    #[error("GitHub wants to be left alone until {until}")]
+    Limited { until: Timestamp },
     /// The program refused. What it said is meant for the user, in the language of their system.
     #[error("`{command}` failed: {said}")]
     Failed { command: String, said: String },

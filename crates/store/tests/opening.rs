@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use jiff::SignedDuration;
 use mia_domain::*;
 use mia_store::{Change, Error, Store};
 use rusqlite::Connection;
@@ -80,10 +81,23 @@ fn a_database_in_the_first_format_still_opens() {
     assert_eq!(state.chains[0].paused(), Some(Limit::Turns));
     assert_eq!(state.messages[0].delivery, Delivery::HandedOver);
     assert_eq!(state.settings["limits"], json!({ "hops": 12 }));
-    let settled = "2026-12-23T01:00:00Z".parse().unwrap();
-    assert_eq!(state.automations[0].settled, settled);
-    let runs = store.runs(state.automations[0].id, 9).unwrap();
-    assert_eq!(runs[0].result, RunResult::Started(state.sessions[0].id));
+    let automation = &state.automations[0];
+    let expected = Wake::At {
+        schedule: Schedule::Cron("0 9 * * 1-5".parse().unwrap()),
+        grace: SignedDuration::from_hours(12),
+    };
+    assert_eq!(automation.plan.wake, expected);
+    assert_eq!(automation.settled, "2026-12-23T01:00:00Z".parse().unwrap());
+    // Its precheck cannot be kept, and without that it must not run.
+    assert_eq!(
+        (&automation.plan.precheck, automation.paused),
+        (&None, true)
+    );
+    let results: Vec<_> = store.runs(automation.id, 9).unwrap();
+    let results: Vec<_> = results.into_iter().map(|run| run.result).collect();
+    let failure = Failure::Precheck("no \"go\"".into());
+    let started = RunResult::Started(state.sessions[0].id);
+    assert_eq!(results, [RunResult::Failed(failure), started]);
     let transcript = store.transcript(state.sessions[0].id, None, 9).unwrap();
     assert_eq!(transcript.events, [json!({ "text": "hello" })]);
     assert_eq!(store.next_item_number(), 13);

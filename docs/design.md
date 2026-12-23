@@ -37,7 +37,7 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 
 A session in Chat mode, made for reading.
 
-- **Three voices.** What the agent says stands on the panel without a frame. The user's own words stand at the right, on canvas, letter by letter as they were typed. Messages from other bots have a hairline around them and the face and name of the sender, and say what the message is: a question, a job, a report. They never look like the user's words.
+- **Three voices.** What the agent says stands on the panel without a frame. The user's own words stand at the right, on canvas, letter by letter as they were typed. Messages from other bots have a hairline around them and the face and name of the sender, and say what the message is: a question, a job, a report. An automation has the same frame, with a clock in place of the face: what it wakes the bot for, and below it what has happened on GitHub. None of them ever looks like the user's words.
 - **Work is quiet.** A tool or a thought is one line: an icon for the kind, what it is about, and a word only if it did not succeed. It opens to its input, output and changes. More than three between two things said become one sentence, "Read 2 files, ran 1 command"; while the agent works, the last three stay in sight.
 - **Long things are cut** after 12 lines, with "Show all" below. Of a command's output the end is kept, because it tells how it went.
 - **What stops the work stands where it stopped**, as the same card that is in the column. Only the answers that the agent offers are there, each with what it applies to.

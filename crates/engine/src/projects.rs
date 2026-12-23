@@ -18,6 +18,7 @@ impl Core {
                 known.trusted = trusted;
                 if trusted {
                     self.retry_sessions_of(project);
+                    self.retry_automations_of(project);
                 } else {
                     self.end_programs_of(project);
                 }

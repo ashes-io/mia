@@ -21,6 +21,7 @@ fn what_cannot_be_saved_is_neither_shown_nor_lost() {
         run: folder.path().join("run"),
         program: "/mia".into(),
         agents: Vec::new(),
+        environment: Vec::new(),
         clock: Box::new(jiff::Timestamp::now),
     });
     let engine = engine.unwrap();

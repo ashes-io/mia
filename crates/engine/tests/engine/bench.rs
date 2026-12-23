@@ -1,6 +1,8 @@
 //! An engine in a world of its own.
 
 use std::{
+    env,
+    ffi::OsString,
     fs,
     path::Path,
     sync::{
@@ -14,6 +16,7 @@ use std::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
 use mia_engine::{Engine, Follower, News, World};
+use mia_terminal::Terminal;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -27,6 +30,8 @@ pub struct Bench {
     pub folder: Arc<TempDir>,
     /// mia's own folder, in memory: so many small tests would keep a disk busy.
     data: Arc<TempDir>,
+    /// What time it is for the engine. `None` follows the real clock.
+    time: Arc<Mutex<Option<Timestamp>>>,
 }
 
 /// What the window knows of the workbench.
@@ -51,17 +56,19 @@ pub fn follow<T: Send + 'static>(mut follower: Follower<T>) -> Receiver<T> {
 impl Bench {
     pub fn new() -> Self {
         let folder = Arc::new(tempfile::tempdir().unwrap());
-        Self::open(folder, in_memory())
+        Self::open(folder, in_memory(), Arc::default())
     }
 
-    fn open(folder: Arc<TempDir>, data: Arc<TempDir>) -> Self {
+    fn open(folder: Arc<TempDir>, data: Arc<TempDir>, time: Arc<Mutex<Option<Timestamp>>>) -> Self {
+        let clock = time.clone();
         let (agents, stage) = agents();
         let engine = Engine::start(World {
             data: data.path().into(),
             run: data.path().join("run"),
             program: "/mia".into(),
             agents,
-            clock: Box::new(Timestamp::now),
+            environment: environment(folder.path()),
+            clock: Box::new(move || clock.lock().unwrap().unwrap_or_else(Timestamp::now)),
         });
         let engine = engine.expect("the engine starts");
         let news = follow(engine.workbench());
@@ -72,7 +79,14 @@ impl Bench {
             workbench: Mutex::new(Watched { news, latest }),
             folder,
             data,
+            time,
         }
+    }
+
+    /// Sets the engine's clock, which stands still from then on, and has it look there.
+    pub fn at(&self, time: &str) {
+        *self.time.lock().unwrap() = Some(time.parse().unwrap());
+        self.does(Command::Retry);
     }
 
     /// Starts mia again after it was quit. The agents that were on the stage have to leave it.
@@ -81,17 +95,30 @@ impl Bench {
             engine,
             folder,
             data,
+            time,
             ..
         } = self;
         drop(engine);
-        Self::open(folder, data)
+        Self::open(folder, data, time)
+    }
+
+    /// Quits mia, and starts it again at this time.
+    pub fn closed_until(self, time: &str) -> Self {
+        assert!(self.engine.quit(PATIENCE));
+        *self.time.lock().unwrap() = Some(time.parse().unwrap());
+        self.restart()
     }
 
     /// Starts another mia with what a power cut at this moment would have left on the disk.
     pub fn after_power_cut(&self) -> Self {
+        let time = *self.time.lock().unwrap();
+        self.after_power_cut_until(time)
+    }
+
+    pub fn after_power_cut_until(&self, time: Option<Timestamp>) -> Self {
         let data = in_memory();
         copy(self.data.path(), data.path());
-        Self::open(self.folder.clone(), data)
+        Self::open(self.folder.clone(), data, Arc::new(Mutex::new(time)))
     }
 
     #[track_caller]
@@ -197,6 +224,16 @@ impl Bench {
     pub fn home(&self, bot: BotId) -> SessionId {
         let workbench = self.sees(|workbench| workbench.home(bot).is_some());
         workbench.home(bot).unwrap().id
+    }
+
+    /// The terminal of a session as soon as it is there.
+    pub fn terminal(&self, session: SessionId) -> Arc<Terminal> {
+        let shown = follow(self.engine.session(session));
+        loop {
+            if let Some(terminal) = shown.recv_timeout(PATIENCE).unwrap().terminal {
+                return terminal;
+            }
+        }
     }
 
     /// A bot that has begun a turn in its Home.
@@ -320,6 +357,17 @@ pub fn queue(session: &Session) -> Vec<(&str, PromptState)> {
     prompts.map(|it| (&*it.text, it.state)).collect()
 }
 
+/// The world of the tests, with a stand-in for `gh` that finds its part in `stage`.
+fn environment(stage: &Path) -> Vec<(OsString, OsString)> {
+    let stand_ins = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/stand-in").into();
+    let path = env::var_os("PATH").unwrap();
+    let path = env::join_paths([stand_ins].into_iter().chain(env::split_paths(&path)));
+    let mut environment: Vec<_> = env::vars_os().collect();
+    environment.push(("PATH".into(), path.unwrap()));
+    environment.push(("STAGE".into(), stage.into()));
+    environment
+}
+
 fn in_memory() -> Arc<TempDir> {
     Arc::new(tempfile::tempdir_in("/dev/shm").unwrap())
 }
@@ -351,4 +399,14 @@ pub fn wait_until(is_so: impl Fn() -> bool) {
 /// Gives the engine time to do something that it must not do.
 pub fn a_while() {
     thread::sleep(Duration::from_millis(200));
+}
+
+/// Waits for something that nobody announces.
+#[track_caller]
+pub fn eventually(happens: impl Fn() -> bool) {
+    let end = Instant::now() + PATIENCE;
+    while !happens() {
+        assert!(Instant::now() < end, "it does not happen");
+        thread::sleep(Duration::from_millis(10));
+    }
 }

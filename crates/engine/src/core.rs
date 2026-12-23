@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsString,
     fs, mem,
     path::PathBuf,
     sync::{Arc, mpsc},
@@ -21,6 +22,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
+    automations::Errands,
     drafts::{DRAFTS, Drafts},
     engine::{News, Page},
     follower::Feed,
@@ -43,6 +45,8 @@ pub struct Core {
     pub program: PathBuf,
     /// Where each session has a folder for its agent's files.
     pub private: PathBuf,
+    /// For the user's own programs.
+    pub environment: Vec<(OsString, OsString)>,
     /// Where the workers have their worktrees.
     pub worktrees: PathBuf,
     /// Every agent's program from its start until it is gone.
@@ -51,6 +55,7 @@ pub struct Core {
     pub lives: HashMap<SessionId, Live>,
     /// Terminals whose agents have ended while mia was quitting.
     pub leaving: Vec<Arc<Terminal>>,
+    pub errands: Errands,
     pub drafts: Drafts,
     pub inbox: Inbox,
     pub clock: Clock,
@@ -145,7 +150,8 @@ impl Core {
         if self.ledger.has_changes() {
             return Some(SAVE_AGAIN);
         }
-        let left = self.due?.duration_since(self.now());
+        let due = self.due.into_iter().chain(self.next_due()).min()?;
+        let left = due.duration_since(self.now());
         Some(Duration::try_from(left).map_or(Duration::ZERO, |left| left.min(LOOK_AT_CLOCK)))
     }
 
@@ -160,6 +166,7 @@ impl Core {
         let sessions = self.ledger.workbench().sessions.iter();
         let waits = sessions.filter_map(|session| session.state.waits_until(now));
         self.due = waits.min();
+        self.run_what_is_due();
     }
 
     /// Follows up on what has happened: starts what can start now, saves everything, and only
@@ -220,6 +227,7 @@ impl Core {
                 Command::Bot(command) => self.bot_command(command),
                 Command::Item(command) => self.item_command(command),
                 Command::Project(command) => self.project_command(command),
+                Command::Automation(command) => self.automation_command(command),
                 Command::Set { name, value } => self.set(name, value),
                 // The data is open. What could not be saved is tried again after every command.
                 Command::Retry => Ok(()),
@@ -360,6 +368,7 @@ impl Core {
     /// Ends every program and refuses all that would start another.
     pub fn quit(&mut self) {
         self.quitting = true;
+        self.errands.cancel();
         self.drafts.open.values().for_each(Cancel::cancel);
         let sessions: Vec<_> = self.programs.keys().copied().collect();
         for session in sessions {
@@ -393,6 +402,7 @@ impl Core {
                 self.give_up(id, NoReport::MiaEnded, "mia ended while it did nothing.");
             }
         }
+        self.recover_runs();
         self.stirred = true;
         self.ledger.commit().map(drop)
     }

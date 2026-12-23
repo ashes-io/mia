@@ -1,8 +1,14 @@
-//! What the user and other bots say, and how the user has answered.
+//! What the user, other bots and automations say, and how the user has answered.
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use gpui_kit::{
+    assets::IconName,
+    component::{Icon, StyledExt as _},
+    prelude::*,
+    *,
+};
 use mia_domain::{
-    BotId, Entry, Eyes, Kind, Message, MessageId, Party, Passage, Response, Subject, Verdict,
+    BotId, Detail, Entry, EventKind, Eyes, GitHubEvent, Kind, Message, MessageId, Party, Passage,
+    Response, Subject, Verdict,
 };
 
 use super::{
@@ -35,6 +41,11 @@ impl Conversation {
                     .collect();
                 div().v_flex().children(messages).into_any_element()
             }
+            Entry::Woken {
+                automation,
+                instructions,
+                events,
+            } => self.woken(place, automation, &instructions, &events, cx),
             Entry::Passage(Passage::Text(text)) => self.passage(TextOf::Entry(place), &text, cx),
             Entry::Answered { inquiry, response } => {
                 self.answer(place, &inquiry.subject, &response, cx)
@@ -128,36 +139,47 @@ impl Conversation {
         let face = sender.map(|bot| BotFace::new("sender", bot.face, Eyes::Idle, px(22.)));
         let how = l.message(message);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
-        div()
-            .id(("message", id.0))
-            .role(Role::Group)
-            .aria_label(format!("{name} {how}"))
-            .test_support()
-            .v_flex()
-            .my(px(10.))
-            .px(px(14.))
-            .pt(px(10.))
-            .pb(px(12.))
-            .gap(px(6.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(p.line)
-            .child(
-                div()
-                    .h_flex()
-                    .gap(px(8.))
-                    .list()
-                    .children(face)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(name),
-                    )
-                    .child(div().flex_none().text_color(p.faint).child(how)),
-            )
+        framed(("message", id.0), face, name, how, cx)
             .child(div().reading().child(prose(&state, Flow::Still, cx)))
+            .into_any_element()
+    }
+
+    /// What an automation has woken the bot for, and what has happened on GitHub.
+    fn woken(
+        &mut self,
+        place: Place,
+        automation: String,
+        instructions: &str,
+        events: &[GitHubEvent],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l = cx.language();
+        let p = cx.palette();
+        let picture = Icon::new(IconName::CalendarClock).size(px(16.));
+        let picture = picture.flex_none().text_color(p.faint);
+        let how = l.pick("wakes the bot", "唤醒了 bot");
+        let state = self.text(TextOf::Entry(place), instructions, cx);
+        let events = events.iter().enumerate().map(|(nth, event)| {
+            let what = l.happened(event);
+            let title = self.found_text("title", &event.title, 0, place, Part::Happened(nth), cx);
+            div()
+                .id(nth)
+                .role(Role::Label)
+                .aria_label(format!("#{} {}, {what}", event.number, event.title))
+                .test_support()
+                .list()
+                .child(title)
+                .child(
+                    div()
+                        .text_color(p.faint)
+                        .child(format!("#{}  ·  {what}", event.number)),
+                )
+        });
+        let events: Vec<_> = events.collect();
+        let id = ("woken", place.unsigned_abs());
+        framed(id, Some(picture), automation.into(), how, cx)
+            .child(div().reading().child(prose(&state, Flow::Still, cx)))
+            .children(events)
             .into_any_element()
     }
 
@@ -214,6 +236,46 @@ impl Conversation {
     }
 }
 
+/// The frame around what does not come from the user, with who says it and how.
+fn framed<Id: Into<ElementId>, Picture: IntoElement>(
+    id: Id,
+    picture: Option<Picture>,
+    name: SharedString,
+    how: &'static str,
+    cx: &App,
+) -> impl IntoElement + ParentElement + use<Id, Picture> {
+    let p = cx.palette();
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(format!("{name} {how}"))
+        .test_support()
+        .v_flex()
+        .my(px(10.))
+        .px(px(14.))
+        .pt(px(10.))
+        .pb(px(12.))
+        .gap(px(6.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(p.line)
+        .child(
+            div()
+                .h_flex()
+                .gap(px(8.))
+                .list()
+                .children(picture)
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(name),
+                )
+                .child(div().flex_none().text_color(p.faint).child(how)),
+        )
+}
+
 /// Text of several parts, which is read out as one.
 fn named<Id: Into<ElementId>>(
     id: Id,
@@ -258,6 +320,45 @@ impl Language {
             }
             Kind::Note => self.pick("lets you know", "告知"),
         }
+    }
+
+    fn detail(self, detail: &Detail) -> String {
+        match self {
+            Self::English => detail.words(),
+            Self::Chinese => match detail {
+                Detail::Draft => "草稿".into(),
+                Detail::Merged => "已合并".into(),
+                Detail::NotMerged => "没有合并".into(),
+                Detail::Approved => "批准".into(),
+                Detail::ChangesRequested => "要求修改".into(),
+                Detail::ChecksPassed => "通过了".into(),
+                Detail::ChecksFailed(checks) => format!("没有通过：{}", checks.join("、")),
+                Detail::Label(label) => label.clone(),
+            },
+        }
+    }
+
+    /// What has happened, what came of it, and who did it.
+    fn happened(self, event: &GitHubEvent) -> String {
+        let kind = match event.kind {
+            EventKind::PullRequestOpened => self.pick("pull request opened", "新的 pull request"),
+            EventKind::PullRequestReviewed => self.pick("reviewed", "有了审查意见"),
+            EventKind::PullRequestCommented | EventKind::IssueCommented => {
+                self.pick("new comment", "新评论")
+            }
+            EventKind::PullRequestClosed => self.pick("pull request closed", "pull request 已关闭"),
+            EventKind::ChecksFinished => self.pick("checks finished", "检查跑完了"),
+            EventKind::IssueOpened => self.pick("issue opened", "新的 issue"),
+            EventKind::IssueLabeled => self.pick("new label", "加了标签"),
+            EventKind::IssueAssigned => self.pick("assigned to you", "分配给了你"),
+        };
+        let detail = event.detail.as_ref().map(|detail| self.detail(detail));
+        let parts = [Some(kind), detail.as_deref(), event.by.as_deref()];
+        parts
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("  ·  ")
     }
 }
 

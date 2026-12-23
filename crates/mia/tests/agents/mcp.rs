@@ -9,10 +9,10 @@ use std::{
 
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
-    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, Responder, SendKind, ToolResult,
-    UserQuestion,
+    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, NewWake, Responder, SendKind,
+    ToolResult, UserQuestion,
 };
-use mia_domain::{Answer, Decision, MessageId, Role, Schedule};
+use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule};
 use serde_json::{Value, json};
 
 /// A running `mia mcp`, with what it writes to its standard output.
@@ -328,7 +328,7 @@ fn a_call_reaches_the_engine_as_what_it_means() {
             Call::SetAutomation(NewAutomation {
                 name: "Morning".into(),
                 instructions: "Look around".into(),
-                schedule: Schedule::Cron("0 9 * * 1-5".parse().unwrap()),
+                wake: NewWake::At(Schedule::Cron("0 9 * * 1-5".parse().unwrap())),
             }),
         ),
         (
@@ -337,7 +337,25 @@ fn a_call_reaches_the_engine_as_what_it_means() {
             Call::SetAutomation(NewAutomation {
                 name: "Once".into(),
                 instructions: "x".into(),
-                schedule: Schedule::Once("2027-01-31T01:00:00Z".parse().unwrap()),
+                wake: NewWake::At(Schedule::Once("2027-01-31T01:00:00Z".parse().unwrap())),
+            }),
+        ),
+        (
+            "set_automation",
+            json!({"name": "Review", "instructions": "x", "github": {
+                "project": "decoder",
+                "events": ["pull_request_reviewed", "checks_finished"],
+                "number": 12,
+            }}),
+            Call::SetAutomation(NewAutomation {
+                name: "Review".into(),
+                instructions: "x".into(),
+                wake: NewWake::On {
+                    project: "decoder".into(),
+                    events: [EventKind::PullRequestReviewed, EventKind::ChecksFinished].into(),
+                    label: None,
+                    number: Some(12),
+                },
             }),
         ),
         (
@@ -413,7 +431,7 @@ fn a_time_without_an_offset_is_the_users_local_time() {
     let (Call::SetAutomation(automation), _) = called(&mia) else {
         panic!("not an automation");
     };
-    let Schedule::Once(at) = automation.schedule else {
+    let NewWake::At(Schedule::Once(at)) = automation.wake else {
         panic!("not a single time");
     };
     let local = at.to_zoned(jiff::tz::TimeZone::system());
@@ -506,12 +524,12 @@ fn wrong_arguments_are_explained_and_change_nothing() {
         (
             "set_automation",
             json!({"name": "x", "instructions": "x"}),
-            "give either `cron` or `at`",
+            "give exactly one of `cron`, `at` and `github`",
         ),
         (
             "set_automation",
             json!({"name": "x", "instructions": "x", "cron": "0 9 * * *", "at": "2027-01-31T09:00"}),
-            "give either `cron` or `at`",
+            "give exactly one of `cron`, `at` and `github`",
         ),
     ];
     for (tool, arguments, problem) in cases {

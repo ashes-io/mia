@@ -13,7 +13,7 @@ use mia_terminal::{Exit, Terminal, Typed};
 use crate::{
     core::{Core, new_id},
     instructions,
-    launch::{Launch, clear_away, settings},
+    launch::{Launch, settings},
 };
 
 /// The program behind a session.
@@ -32,7 +32,7 @@ pub struct Program {
     pub interrupt_soon: bool,
     /// The program was started with something that has changed since.
     pub outdated: bool,
-    /// A worker has reported, so that its program ends with this turn.
+    /// The one job of the session is over, so that its program ends with this turn.
     pub is_done: bool,
     /// A worker was asked for its report, and has heard nothing else since.
     pub is_reminded: bool,
@@ -61,6 +61,8 @@ struct Life(InputId);
 /// Something that was given to an agent.
 pub enum Sent {
     Prompt,
+    /// With what the transcript is going to say about it.
+    Run(Entry),
     Mail(Vec<MessageId>),
     Nudge(Nudge),
 }
@@ -170,6 +172,7 @@ impl Core {
 
     fn cannot_start(&mut self, id: SessionId, obstacle: Obstacle) {
         let now = self.now();
+        self.runs_cannot_start(id, &obstacle);
         let why = format!("It could not be started: {obstacle}.");
         self.give_up(id, NoReport::NotStarted, &why);
         if let Some(session) = self.ledger.edit::<Session>(id) {
@@ -311,6 +314,11 @@ impl Core {
                 self.user_spoke(id);
                 Entry::User(text)
             }
+            Sent::Run(entry) => {
+                // Whatever the bot sends from now on follows from this, and not from the user.
+                session.cause = None;
+                entry
+            }
             Sent::Mail(messages) => return self.delivered(id, messages),
             Sent::Nudge(nudge) => Entry::Notice(Notice::Nudged(nudge)),
         };
@@ -333,6 +341,7 @@ impl Core {
         if let Some(session) = self.ledger.edit::<Session>(id) {
             session.queue.turn_ended(outcome);
         }
+        self.run_ended(id, outcome);
     }
 
     /// Nothing that was sent will be taken any more.
@@ -373,10 +382,7 @@ impl Core {
         }
         match self.spare_worktree(id) {
             // Until it is gone, the session cannot begin anew in it.
-            Some(worktree) => self.in_background(
-                move || clear_away(&worktree),
-                move |core, ()| core.is_over(id),
-            ),
+            Some(worktree) => self.clear_away(worktree, move |core| core.is_over(id)),
             None => self.is_over(id),
         }
     }
@@ -422,6 +428,7 @@ impl Core {
             Some(session) => session.program_ended(now),
             None => self.forget(id),
         }
+        self.run_ended(id, &Outcome::Interrupted);
     }
 
     /// Asks the program of a session to end, and starts it again afterwards if that is wanted.
