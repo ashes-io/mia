@@ -4337,7 +4337,25 @@ name = "mia"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "jiff 0.2.46",
+ "mia-bridge",
+ "mia-domain",
  "mia-ui",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "mia-bridge"
+version = "0.1.0"
+dependencies = [
+ "jiff 0.2.46",
+ "mia-domain",
+ "schemars",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

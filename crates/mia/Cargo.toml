@@ -9,7 +9,15 @@ publish.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+mia-bridge.workspace = true
 mia-ui.workspace = true
+
+[dev-dependencies]
+jiff.workspace = true
+mia-domain.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
