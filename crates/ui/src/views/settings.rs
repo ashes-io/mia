@@ -5,9 +5,14 @@
 
 mod general;
 mod key;
+mod model;
+mod models;
+mod option;
 mod provider;
 mod providers;
+mod request;
 mod setup;
+mod trial;
 mod words;
 
 use std::rc::Rc;
@@ -23,10 +28,10 @@ use gpui_kit::{
     *,
 };
 
-use self::setup::Setup;
+use self::{setup::Setup, words::Problem};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, TextSize as _, button,
-    heading, spoken,
+    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, LiveText,
+    TextSize as _, button, heading, spoken, text_field,
     window::{
         MEDIUM,
         desk::{Desk, Spot},
@@ -57,7 +62,11 @@ struct Settings {
 impl Settings {
     /// The page the user is on. It is built when they come to it.
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyView {
-        let spot = self.desk.read(cx).spot().clone();
+        let mut spot = self.desk.read(cx).spot().clone();
+        // Any change would overwrite what mia cannot read, so the user has to give it up first.
+        if self.setup.read(cx).unreadable().is_some() && spot.part() != Part::General {
+            spot = Spot::Providers;
+        }
         if let Some((open, page)) = &self.page
             && *open == spot
         {
@@ -74,7 +83,10 @@ impl Settings {
     fn build(&self, spot: &Spot, window: &mut Window, cx: &mut App) -> AnyView {
         let (desk, setup) = (&self.desk, &self.setup);
         let is_known = |spot: &Spot| match spot {
-            Spot::Provider(provider) => setup.read(cx).provider(*provider).is_some(),
+            Spot::Provider(provider) | Spot::AddModels(provider) => {
+                setup.read(cx).provider(*provider).is_some()
+            }
+            Spot::Model(provider, nth) => setup.read(cx).model(*provider, *nth).is_some(),
             _ => true,
         };
         match spot {
@@ -82,6 +94,13 @@ impl Settings {
             Spot::NewProvider => providers::open_new(desk, setup, window, cx),
             Spot::Provider(id) if is_known(spot) => provider::open(*id, desk, setup, window, cx),
             Spot::Providers | Spot::Provider(_) => providers::open(desk, setup, cx),
+            Spot::AddModels(id) if is_known(spot) => models::open_new(*id, desk, setup, window, cx),
+            Spot::Model(provider, nth) if is_known(spot) => {
+                model::open((*provider, *nth), desk, setup, window, cx)
+            }
+            Spot::Models | Spot::AddModels(_) | Spot::Model(..) => {
+                models::open(desk, setup, window, cx)
+            }
         }
     }
 
@@ -177,15 +196,17 @@ impl Render for Settings {
 enum Part {
     General,
     Providers,
+    Models,
 }
 
 impl Part {
-    const ALL: [Self; 2] = [Self::General, Self::Providers];
+    const ALL: [Self; 3] = [Self::General, Self::Providers, Self::Models];
 
     fn icon(self) -> IconName {
         match self {
             Self::General => IconName::Settings2,
             Self::Providers => IconName::Plug,
+            Self::Models => IconName::Sparkles,
         }
     }
 
@@ -194,6 +215,7 @@ impl Part {
         match self {
             Self::General => Spot::General,
             Self::Providers => Spot::Providers,
+            Self::Models => Spot::Models,
         }
     }
 }
@@ -203,6 +225,7 @@ impl Spot {
         match self {
             Self::General => Part::General,
             Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
+            Self::Models | Self::AddModels(_) | Self::Model(..) => Part::Models,
         }
     }
 }
@@ -214,6 +237,29 @@ fn head(title: impl Into<SharedString>, about: &'static str, cx: &App) -> Div {
         .gap(px(4.))
         .child(heading(title))
         .child(spoken(about).name().text_color(cx.palette().soft))
+}
+
+/// A line with a text field that takes effect at once.
+fn live_line(
+    name: &'static str,
+    field: &Entity<LiveText<Problem>>,
+    l: Language,
+    cx: &App,
+) -> FormLine {
+    let text = field.read(cx);
+    FormLine::new(name, text_field(text.input(), name, cx))
+        .problem(text.problem().map(|problem| l.complaint(problem)))
+}
+
+/// Says that something is as it should be.
+fn well(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .h_flex()
+        .gap(px(6.))
+        .list()
+        .text_color(cx.palette().jade)
+        .child(Icon::new(IconName::Check).size(px(14.)).flex_none())
+        .child(spoken(text))
 }
 
 /// Has the user confirm something that cannot be undone. The words say what will be lost.
@@ -279,6 +325,7 @@ impl Language {
         match part {
             Part::General => self.pick("General", "通用"),
             Part::Providers => self.pick("Providers", "服务商"),
+            Part::Models => self.pick("Models", "模型"),
         }
     }
 }

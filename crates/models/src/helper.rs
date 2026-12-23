@@ -24,6 +24,15 @@ pub enum Helper {
     RunSummary,
 }
 
+impl Helper {
+    pub const ALL: [Self; 4] = [
+        Self::Title,
+        Self::CommitMessage,
+        Self::PullRequest,
+        Self::RunSummary,
+    ];
+}
+
 /// Who does a helper's job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Runner {

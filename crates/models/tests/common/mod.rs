@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "each test program uses a part of this")]
 
 pub mod desktop;
+pub mod server;
 
 use std::collections::BTreeMap;
 

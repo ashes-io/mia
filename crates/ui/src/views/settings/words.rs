@@ -17,6 +17,19 @@ pub enum Problem {
     },
     /// Something else has this name.
     Taken,
+    NotANumber,
+    /// It has to be more than this.
+    NotAbove(f64),
+    /// It is no number of tokens.
+    NotTokens,
+    NotJson {
+        line: usize,
+        column: usize,
+    },
+    /// The piece of JSON is not in braces.
+    NoObject,
+    /// The piece of JSON does not say where the value goes.
+    NoPlace,
     Call(CallError),
 }
 
@@ -26,6 +39,27 @@ pub fn whole(text: &str, min: u32, max: u32) -> Result<u32, Problem> {
     number
         .filter(|number| (min..=max).contains(number))
         .ok_or(Problem::NotWhole { min, max })
+}
+
+/// A number of tokens as people write it, such as 200000, 200K or 1M. Nothing means that it is
+/// unknown.
+pub fn read_tokens(text: &str) -> Result<Option<u64>, Problem> {
+    let plain = text.replace([',', '_', ' '], "").to_lowercase();
+    if plain.is_empty() {
+        return Ok(None);
+    }
+    let (number, unit) = match plain.strip_suffix('k') {
+        Some(number) => (number, 1e3),
+        None => match plain.strip_suffix('m') {
+            Some(number) => (number, 1e6),
+            None => (&*plain, 1.),
+        },
+    };
+    let tokens = number.parse().map(|number: f64| number * unit);
+    let tokens = tokens
+        .ok()
+        .filter(|it| (1. ..1e15).contains(it) && it.fract() == 0.);
+    tokens.map(|it| Some(it as u64)).ok_or(Problem::NotTokens)
 }
 
 impl Language {
@@ -39,6 +73,37 @@ impl Language {
             .into(),
             Problem::Taken => self
                 .pick("Something else has this name.", "这个名字已经用过了。")
+                .into(),
+            Problem::NotANumber => self.pick("This must be a number.", "请填一个数字。").into(),
+            Problem::NotAbove(least) => match self {
+                Self::English => format!("This must be more than {least}."),
+                Self::Chinese => format!("这个数要大于 {least}。"),
+            }
+            .into(),
+            Problem::NotTokens => self
+                .pick(
+                    "Write a number of tokens, such as 200000 or 200K.",
+                    "请填 token 数，比如 200000 或 200K。",
+                )
+                .into(),
+            Problem::NotJson { line, column } => match self {
+                Self::English => {
+                    format!("This is no JSON yet: look at line {line}, character {column}.")
+                }
+                Self::Chinese => format!("这还不是 JSON：请看第 {line} 行第 {column} 个字符。"),
+            }
+            .into(),
+            Problem::NoObject => self
+                .pick(
+                    "The piece must be an object, in braces.",
+                    "这一段要是一个对象，写在大括号里。",
+                )
+                .into(),
+            Problem::NoPlace => self
+                .pick(
+                    "Write \"{value}\" where the value goes.",
+                    "请在放这个值的位置写 \"{value}\"。",
+                )
                 .into(),
             Problem::Call(error) => self.call_error(error),
         }
@@ -128,5 +193,26 @@ fn option_error(error: &OptionError) -> String {
         OptionError::NotAChoice => "不在可选的值里".into(),
         OptionError::OutOfRange { min, max } => format!("要在 {min} 到 {max} 之间"),
         OptionError::OffStep { min, step } => format!("要从 {min} 开始，每次增加 {step}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_read_as_people_write_them() {
+        for (text, tokens) in [
+            ("200000", Some(200_000)),
+            ("200,000", Some(200_000)),
+            ("200K", Some(200_000)),
+            ("1.5 m", Some(1_500_000)),
+            ("", None),
+        ] {
+            assert_eq!(read_tokens(text), Ok(tokens), "{text}");
+        }
+        for text in ["0", "-1", "1.5", "many", "k", "inf", "nan"] {
+            assert_eq!(read_tokens(text), Err(Problem::NotTokens), "{text}");
+        }
     }
 }

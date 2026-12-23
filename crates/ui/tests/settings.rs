@@ -7,23 +7,30 @@ extern crate gpui_kit as gpui;
 mod desktop;
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod sample;
+#[path = "../../models/tests/common/server.rs"]
+mod server;
 mod user;
 
-use std::fs;
+use std::{fs, net::TcpListener, thread, time::Duration};
 
 use desktop::Desktop;
 use gpui_kit::{
     Role, TestAppContext,
     component::{ActiveTheme as _, ThemeMode},
 };
-use mia_domain::Workbench;
-use mia_models::{CallError, Cancel, KeySource, Protocol, Provider, Proxy, Settings};
+use mia_domain::{OptionKind, OptionSpec, OptionValue, Workbench};
+use mia_models::{
+    CallError, Cancel, Helper, KeySource, Model, ModelOption, Protocol, Provider, Proxy, Runner,
+    Settings, presets,
+};
 use mia_store::{Change, Store};
-use mock_api::MockApi;
+use mock_api::{Answer, Failure, MockApi};
+use serde_json::json;
+use server::answer_once;
 use user::User;
 use uuid::Uuid;
 
-/// Someone who has come to this part of the settings, in a window with much room.
+/// Someone who has come to this part of the settings, in a window so tall that nobody scrolls.
 async fn in_settings<'a>(part: &str, settings: Settings, cx: &'a mut TestAppContext) -> User<'a> {
     // Keys are looked up and calls are made on threads of their own.
     cx.executor().allow_parking();
@@ -31,7 +38,7 @@ async fn in_settings<'a>(part: &str, settings: Settings, cx: &'a mut TestAppCont
     let value = serde_json::to_value(settings).unwrap();
     workbench.settings.insert(Settings::NAME.into(), value);
     let mut user = User::of(workbench, cx).await;
-    user.resize(1400., 1700.);
+    user.resize(1400., 4000.);
     user.press("ctrl-,");
     user.click(part);
     user
@@ -272,8 +279,10 @@ async fn settings_that_make_no_sense_are_left_alone_until_the_user_gives_them_up
     workbench.settings.insert(Settings::NAME.into(), odd);
     let mut user = User::of(workbench, cx).await;
     user.press("ctrl-,");
-    user.click("Providers");
-    assert!(!user.sees("Add a provider"));
+    for part in ["Models", "Providers"] {
+        user.click(part);
+        assert!(!user.sees("Add a provider"), "{part}");
+    }
     user.click("Start over…");
     assert_eq!(user.kept(Settings::NAME), None);
     user.click("Start over");
@@ -361,7 +370,11 @@ async fn enter_a_key(cx: &mut TestAppContext) {
 
     user.click("Remove Home…");
     user.click("Remove Home");
-    user.wait(|_| kept.check_key() == Err(CallError::MissingKey));
+    user.wait(|_| {
+        // The keyring may refuse to delete a key while somebody else asks for it.
+        thread::sleep(Duration::from_millis(500));
+        kept.check_key() == Err(CallError::MissingKey)
+    });
 }
 
 #[test]
@@ -408,4 +421,350 @@ async fn miss_the_keyring(cx: &mut TestAppContext) {
             .any(|it| it.starts_with("The system keyring does not work"))
     };
     user.wait(complains);
+}
+
+// Models
+
+/// A provider that leads to the mock server.
+fn mocked(mock: &MockApi) -> Provider {
+    let mut provider = provider(1, "House");
+    provider.base_url = format!("{}/v1", mock.url());
+    provider.proxy = Proxy::None;
+    provider
+}
+
+fn begins_with(user: &mut User, role: Role, words: &str) -> bool {
+    user.names(role).iter().any(|it| it.starts_with(words))
+}
+
+#[gpui_kit::test]
+async fn from_nothing_to_a_tested_model_with_an_option_mia_has_never_heard_of(
+    cx: &mut TestAppContext,
+) {
+    let mock = MockApi::start();
+    mock.offer([
+        mock_api::Model::new("house-1"),
+        mock_api::Model::new("house-2"),
+    ]);
+    let mut user = in_settings("Models", Settings::default(), cx).await;
+    user.click("Add a provider");
+    user.click("Another one");
+    user.fill("Name", "House");
+    user.fill("Address", &format!("{}/v1", mock.url()));
+    user.click("No key");
+    user.click("Add the provider");
+    user.click("Add models of House");
+    user.wait_to_see("Add house-2");
+    user.click("Add house-2");
+    user.click("house-2, added");
+
+    user.click("Add an option");
+    user.click("One that mia does not know…");
+    user.click("Add the option");
+    assert_eq!(user.names(Role::Alert), ["Fill this in."; 3]);
+    user.fill("Name of the option", "Mood");
+    user.fill("Allowed values", "calm, wild");
+    user.fill("Adds to the request", r#"{"style": {"mood": "{value}"}}"#);
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+    let sent = r#"{
+  "model": "house-2",
+  "messages": [
+    {
+      "role": "user",
+      "content": "The question"
+    }
+  ],
+  "style": {
+    "mood": "wild"
+  }
+}"#;
+    assert!(user.sees(sent), "{}", user.everything());
+    assert_eq!(kept(&user)[0].models[0].options, []);
+    user.click("Add the option");
+    user.click("Default");
+    user.click("wild");
+
+    user.click("Test");
+    user.wait(|user| begins_with(user, Role::Label, "Answered in "));
+    let requests = mock.plain.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].model, "house-2");
+    assert_eq!(requests[0].http.body["style"], json!({ "mood": "wild" }));
+    let option = &kept(&user)[0].models[0].options[0];
+    assert_eq!((&*option.spec.id, &*option.spec.label), ("mood", "Mood"));
+}
+
+#[gpui_kit::test]
+async fn everything_about_a_model_can_be_changed(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.models = vec![Model::new("house-1"), Model::new("house-2")];
+    let mut settings = with_providers([house]);
+    settings.helpers.set(
+        Helper::Title,
+        Runner::Model {
+            provider: Uuid::from_u128(1).into(),
+            model: "house-1".into(),
+            options: Default::default(),
+        },
+    );
+    let mut user = in_settings("Models", settings, cx).await;
+    user.click("house-1, house-1");
+    user.fill("Id", "house-2");
+    user.press("enter");
+    assert_eq!(user.names(Role::Alert), ["Something else has this name."]);
+    user.fill("Id", "house-1-large");
+    user.fill("Name", "Large");
+    user.fill("Context window", "200K");
+    user.fill("Output limit", "plenty");
+    user.press("enter");
+    assert_eq!(
+        user.names(Role::Alert),
+        ["Write a number of tokens, such as 200000 or 200K."]
+    );
+    user.fill("Output limit", "64000");
+    for (ability, answer) in [("Reads images", "Yes"), ("Calls tools", "No")] {
+        user.click_in(ability, answer);
+    }
+
+    let mut expected = Model::new("house-1-large");
+    expected.name = "Large".into();
+    expected.context_window = Some(200_000);
+    expected.output_limit = Some(64_000);
+    expected.capabilities.images = Some(true);
+    expected.capabilities.tools = Some(false);
+    assert_eq!(kept(&user)[0].models[0], expected);
+    user.click_in("Reads images", "Unknown");
+    assert_eq!(kept(&user)[0].models[0].capabilities.images, None);
+
+    // Whoever uses the model still finds it.
+    let settings = user.kept(Settings::NAME).unwrap();
+    let settings: Settings = serde_json::from_value(settings).unwrap();
+    let Runner::Model { model, .. } = settings.helpers.runner(Helper::Title) else {
+        panic!("{settings:?}");
+    };
+    assert_eq!(model, "house-1-large");
+
+    user.click("Remove Large…");
+    user.click("Remove Large");
+    assert_eq!(kept(&user)[0].models, [Model::new("house-2")]);
+}
+
+#[gpui_kit::test]
+async fn an_option_of_any_kind_can_be_described(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.models = vec![Model::new("house-1")];
+    let mut user = in_settings("Models", with_providers([house]), cx).await;
+    user.click("house-1, house-1");
+    user.click("Add an option");
+    user.click("One that mia does not know…");
+    user.fill("Name of the option", "Warmth");
+    user.click("A number");
+    user.fill("From", "low");
+    user.press("enter");
+    assert_eq!(user.names(Role::Alert), ["This must be a number."]);
+    user.fill("From", "1");
+    user.fill("To", "1");
+    user.press("enter");
+    assert_eq!(user.names(Role::Alert), ["This must be more than 1."]);
+    user.fill("To", "5");
+    user.fill("Step", "0.5");
+    let request = "Adds to the request";
+    for (text, problem) in [
+        ("{", "This is no JSON yet: look at line 1, character 1."),
+        ("3", "The piece must be an object, in braces."),
+        (
+            r#"{"warmth": 3}"#,
+            r#"Write "{value}" where the value goes."#,
+        ),
+    ] {
+        user.fill(request, text);
+        user.pause();
+        assert_eq!(user.names(Role::Alert), [problem], "{text}");
+    }
+    user.fill(request, r#"{"warmth": "{value}"}"#);
+    user.click("Add the option");
+
+    user.click("Edit Warmth");
+    user.fill("Default value", "2.5");
+    user.click("Done");
+    let kept_options = |user: &User| kept(user)[0].models[0].options.clone();
+    let mut warmth = ModelOption {
+        spec: OptionSpec {
+            id: "warmth".into(),
+            label: "Warmth".into(),
+            kind: OptionKind::Number {
+                min: 1.,
+                max: 5.,
+                step: 0.5,
+            },
+            default: Some(OptionValue::Number(2.5)),
+        },
+        request: json!({ "warmth": "{value}" }),
+    };
+    assert_eq!(kept_options(&user), [warmth.clone()]);
+
+    // What was right becomes wrong when the other end moves, and right again.
+    user.click("Edit Warmth");
+    user.fill("From", "7");
+    user.pause();
+    assert_eq!(user.names(Role::Alert), ["This must be more than 7."]);
+    assert_eq!(kept_options(&user), [warmth.clone()]);
+    user.fill("From", "1");
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+    user.click("Done");
+
+    // A switch can do without a place for its value, and does not take the old default.
+    user.click("Edit Warmth");
+    user.click("On or off");
+    user.fill(request, r#"{"warm": true}"#);
+    warmth.spec.kind = OptionKind::Switch;
+    warmth.spec.default = None;
+    warmth.request = json!({ "warm": true });
+    assert_eq!(kept_options(&user), [warmth]);
+
+    user.click("Done");
+    user.click("Remove Warmth…");
+    user.click("Remove Warmth");
+    assert_eq!(kept_options(&user), []);
+}
+
+#[gpui_kit::test]
+async fn options_mia_knows_are_added_with_one_click(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.protocol = Protocol::AnthropicMessages;
+    house.models = vec![Model::new("house-1")];
+    let mut user = in_settings("Models", with_providers([house]), cx).await;
+    user.click("house-1, house-1");
+    user.click("Add an option");
+    user.click("Reasoning effort");
+    let option = &kept(&user)[0].models[0].options[0];
+    let known = presets().remove(0).options.remove(0);
+    assert_eq!(*option, known);
+}
+
+#[gpui_kit::test]
+async fn a_model_the_provider_does_not_list_can_be_added(cx: &mut TestAppContext) {
+    let mock = MockApi::start();
+    let listed = (1..=60).map(|n| mock_api::Model::new(format!("house-{n}")));
+    mock.offer(listed.collect::<Vec<_>>());
+    let mut user = in_settings("Models", with_providers([mocked(&mock)]), cx).await;
+    user.click("Add models of House");
+    user.wait_to_see("Add house-1");
+    assert!(!user.sees("Add house-60"));
+    user.click("Show 10 more");
+    assert!(user.sees("Add house-60"));
+    user.fill("Name or id of a model", "house-60");
+    assert!(!user.sees("Add house-1"));
+    user.press("enter");
+    user.fill("Name or id of a model", "secret-preview");
+    user.press("enter");
+    user.press("enter");
+    let ids: Vec<_> = (kept(&user)[0].models.iter())
+        .map(|model| model.id.clone())
+        .collect();
+    assert_eq!(ids, ["house-60", "secret-preview"]);
+}
+
+#[gpui_kit::test]
+async fn a_failed_call_is_reported_at_the_field_that_is_wrong(cx: &mut TestAppContext) {
+    let mock = MockApi::start();
+    let mut house = mocked(&mock);
+    house.timeout = 1.try_into().unwrap();
+    house.models = vec![Model::new("house-1")];
+    house.models[0].options = presets()[4].options.clone();
+    house.models[0].options[0].spec.default = Some(OptionValue::Text("low".into()));
+    let mut user = in_settings("Models", with_providers([house]), cx).await;
+
+    /// The words stand by the test, and once more beneath the field.
+    fn blamed(user: &mut User, field: &str, words: &str) {
+        user.wait(|user| {
+            let alerts = user.names(Role::Alert);
+            alerts.iter().filter(|it| it.starts_with(words)).count() == 2
+        });
+        let field = user.find(field).bounds();
+        let beneath = user.see(|window| {
+            use gpui_kit::test::TestQueryExt as _;
+            let alerts = window.find_all_by_role(Role::Alert);
+            alerts.iter().any(|alert| {
+                let top = alert.bounds().top();
+                top >= field.top() && top < field.bottom() + gpui_kit::px(20.)
+            })
+        });
+        assert!(beneath, "{words}");
+    }
+
+    // At the model
+    user.click("house-1, house-1, 2 options");
+    mock.offer([mock_api::Model::new("house-2")]);
+    mock.plain.push(Failure::new(404, "No house-1 here"));
+    user.click("Test");
+    blamed(
+        &mut user,
+        "Id",
+        "The provider has no such model: No house-1 here",
+    );
+
+    // At the provider
+    mock.plain.push(Failure::new(401, "Who are you?"));
+    user.click("Test");
+    user.wait_to_see("The key was refused: Who are you?");
+    user.click("Look at House");
+    blamed(&mut user, "Where it comes from", "The key was refused");
+    let test = "Test with house-1";
+    mock.plain.push(Answer::new().hold("never").text("ok"));
+    user.click(test);
+    blamed(&mut user, "Time limit", "There was no answer within 1");
+    // A server that is not there
+    let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+    let gone = gone.unwrap();
+    user.click("Another");
+    user.fill("Address of the proxy", &format!("http://{gone}"));
+    user.click(test);
+    blamed(&mut user, "Address of the proxy", "The proxy ");
+    user.click("None");
+    user.fill("Address", &format!("http://{gone}/v1"));
+    user.click(test);
+    blamed(&mut user, "Address", "127.0.0.1 cannot be reached");
+
+    // At the model again, in words the mock server does not know
+    let objection = json!({ "error": {
+        "message": "Unsupported value", "type": "invalid_request_error",
+        "param": "reasoning_effort", "code": "unsupported_value"
+    } });
+    let half = json!({ "choices": [{ "message": { "content": "o" }, "finish_reason": "length" }] });
+    for (status, answer, field, words) in [
+        (
+            "400 Bad Request",
+            objection,
+            "Reasoning effort",
+            "The provider refused",
+        ),
+        ("200 OK", half, "Output limit", "The answer was cut off"),
+    ] {
+        let url = answer_once(status, "", &answer.to_string());
+        user.fill("Address", &format!("{url}/v1"));
+        user.click("house-1, house-1, 2 options");
+        user.click("Test");
+        blamed(&mut user, field, words);
+        user.click("Back to House");
+    }
+    user.click("house-1, house-1, 2 options");
+    // A change makes the old answer worthless.
+    user.fill("Output limit", "64K");
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+}
+
+#[gpui_kit::test]
+async fn a_call_that_takes_long_can_be_stopped(cx: &mut TestAppContext) {
+    let mock = MockApi::start();
+    let mut house = mocked(&mock);
+    house.models = vec![Model::new("house-1")];
+    let mut user = in_settings("Models", with_providers([house]), cx).await;
+    user.click("house-1, house-1");
+    mock.plain.push(Answer::new().hold("never").text("ok"));
+    user.click("Test");
+    mock.plain.wait_for(1);
+    user.click("Stop");
+    assert!(user.sees("Test"));
+    assert_eq!(user.names(Role::Alert), [""; 0]);
 }

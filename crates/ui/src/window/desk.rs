@@ -66,6 +66,11 @@ pub enum Spot {
     /// Where a provider is put together before it is added.
     NewProvider,
     Provider(ProviderId),
+    Models,
+    /// Where models of a provider are added.
+    AddModels(ProviderId),
+    /// A model by its number among those of its provider.
+    Model(ProviderId, usize),
 }
 
 /// What the side panel can show about the current session.

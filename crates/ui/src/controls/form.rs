@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use gpui_kit::{
     assets::IconName,
+    base::input::{InputBaseState, InputMode, InputModeKind, TextareaMode},
     component::{
         Icon, StyledExt as _,
-        input::{InputEvent, InputState},
+        input::{InputEvent, InputState, TextareaState},
         switch::Switch,
     },
     prelude::*,
@@ -57,7 +58,7 @@ pub struct FormLine {
 }
 
 impl FormLine {
-    /// The control says its name to screen readers itself, so the name is only shown here.
+    /// A field says its name to screen readers itself. For all other controls, the line does.
     pub fn new(name: impl Into<SharedString>, control: impl IntoElement) -> Self {
         Self {
             name: name.into(),
@@ -82,6 +83,12 @@ impl FormLine {
 
     pub fn problem(mut self, problem: Option<impl Into<SharedString>>) -> Self {
         self.problem = problem.map(Into::into);
+        self
+    }
+
+    /// What is wrong according to somebody else, if nothing is wrong with the value itself.
+    pub fn or_problem(mut self, problem: Option<impl Into<SharedString>>) -> Self {
+        self.problem = self.problem.or(problem.map(Into::into));
         self
     }
 }
@@ -113,7 +120,10 @@ impl RenderOnce for FormLine {
             .children(self.problem.map(|problem| problem_note(problem, cx)))
             .children(self.note);
         div()
-            .id(ElementId::Name(self.name))
+            .id(ElementId::Name(self.name.clone()))
+            .role(Role::Group)
+            .aria_label(self.name)
+            .test_support()
             .flex()
             .flex_wrap()
             .gap_x(px(20.))
@@ -157,12 +167,15 @@ const PATIENCE: Duration = Duration::from_millis(800);
 
 type Use<P> = Box<dyn Fn(&str, &mut App) -> Result<(), P>>;
 
+/// A [`LiveText`] of several lines.
+pub type LiveLines<P> = LiveText<P, TextareaMode>;
+
 /// The text of a field that takes effect as soon as it makes sense, without a button.
 ///
 /// A text that makes no sense has no effect. The user is told once they stop typing or leave the
 /// field, and from then on with every letter until it is right.
-pub struct LiveText<P> {
-    input: Entity<InputState>,
+pub struct LiveText<P, M: InputModeKind = InputMode> {
+    input: Entity<InputBaseState<M>>,
     /// Uses the text, or says why it cannot.
     use_text: Use<P>,
     problem: Option<P>,
@@ -179,14 +192,44 @@ impl<P: 'static> LiveText<P> {
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .default_value(text)
+        });
+        Self::over(input, use_text, cx)
+    }
+}
+
+impl<P: 'static> LiveLines<P> {
+    /// As [`LiveText::new`] does, for a text of several lines.
+    pub fn with_lines(
+        text: impl Into<SharedString>,
+        placeholder: impl Into<SharedString>,
+        use_text: impl Fn(&str, &mut App) -> Result<(), P> + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(placeholder)
+                .default_value(text)
+        });
+        Self::over(input, use_text, cx)
+    }
+}
+
+impl<P: 'static, M: InputModeKind> LiveText<P, M> {
+    fn over(
+        input: Entity<InputBaseState<M>>,
+        use_text: impl Fn(&str, &mut App) -> Result<(), P> + 'static,
+        cx: &mut App,
+    ) -> Entity<Self> {
         cx.new(|cx| {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(text)
-            });
             cx.subscribe(&input, |this: &mut Self, _, event, cx| match event {
                 InputEvent::Change => this.recheck(cx),
+                // In a text of several lines the user goes on after it.
+                InputEvent::PressEnter { .. } if M::MULTI_LINE => {}
                 InputEvent::PressEnter { .. } | InputEvent::Blur => this.tell(cx),
                 InputEvent::Focus => {}
             })
@@ -201,7 +244,7 @@ impl<P: 'static> LiveText<P> {
         })
     }
 
-    pub fn input(&self) -> &Entity<InputState> {
+    pub fn input(&self) -> &Entity<InputBaseState<M>> {
         &self.input
     }
 

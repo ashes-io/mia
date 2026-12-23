@@ -1,9 +1,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Disableable as _, Icon, StyledExt as _,
+        Disableable as _, StyledExt as _,
         button::ButtonVariants as _,
         input::{InputContentType, InputEvent, InputState},
         spinner::Spinner,
@@ -14,10 +13,10 @@ use gpui_kit::{
 use mia_domain::ProviderId;
 use mia_models::{CallError, Field, KeySource, Provider};
 
-use super::{ask_once, setup::Setup, words::Problem};
+use super::{ask_once, setup::Setup, well, words::Problem};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, button,
-    choice, spoken, text_field, thread::on_a_thread,
+    ActiveLanguage as _, FormLine, Language, LiveText, TextSize as _, button, choice, text_field,
+    thread::on_a_thread,
 };
 
 /// How long to wait for the user to finish an address before the key is looked for.
@@ -227,6 +226,10 @@ impl Key {
             move |key, stored, cx| {
                 if stored {
                     key.replacing = false;
+                    // What another key has led to says nothing any more.
+                    let provider = key.provider;
+                    key.setup
+                        .update(cx, |setup, cx| setup.end_calls(provider, cx));
                     let typed = key.typed.clone();
                     let forget = |_, window: &mut Window, cx: &mut App| {
                         typed.update(cx, |typed, cx| typed.set_value("", window, cx));
@@ -408,18 +411,6 @@ impl Key {
             ))
             .problem(problem)
     }
-}
-
-/// Says that something is as it should be.
-pub fn well(text: &'static str, cx: &App) -> Div {
-    let p = cx.palette();
-    div()
-        .h_flex()
-        .gap(px(6.))
-        .list()
-        .text_color(p.jade)
-        .child(Icon::new(IconName::Check).size(px(14.)).flex_none())
-        .child(spoken(text))
 }
 
 impl Language {

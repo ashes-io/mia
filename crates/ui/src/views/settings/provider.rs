@@ -18,6 +18,7 @@ use mia_models::{Field, KEY, KeySource, Model, Prompt, Protocol, Provider, Proxy
 use super::{
     ask_once, head,
     key::Key,
+    live_line, models,
     setup::Setup,
     way_back,
     words::{Problem, whole},
@@ -84,6 +85,7 @@ impl Render for ProviderPage {
             return div().into_any_element();
         };
         let name = provider.name.clone();
+        let models = models::of_provider(provider, &self.desk, &self.setup, cx);
         let remove = button("remove", l.remove_named(&name))
             .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
         div()
@@ -101,6 +103,8 @@ impl Render for ProviderPage {
                 cx,
             ))
             .child(self.form.clone())
+            .child(form_name(l.pick("Models", "模型"), None, cx))
+            .child(models)
             .child(div().flex().pt(px(10.)).child(remove))
             .into_any_element()
     }
@@ -446,6 +450,12 @@ impl ProviderForm {
         (name, value)
     }
 
+    /// What the last call to the provider has shown to be wrong at `field`.
+    fn trouble(&self, field: Field, l: Language, cx: &App) -> Option<SharedString> {
+        let error = self.setup.read(cx).trouble_at(self.id, &field);
+        error.map(|error| l.call_error(error))
+    }
+
     fn connection(&self, l: Language, cx: &App) -> Div {
         let p = cx.palette();
         let name = l.pick("Name", "名称");
@@ -476,12 +486,14 @@ impl ProviderForm {
                 .hint(l.pick(
                     "The language its API speaks. Most others speak OpenAI Chat Completions.",
                     "它的 API 使用的语言。其他服务大多使用 OpenAI Chat Completions。",
-                )),
+                ))
+                .problem(self.trouble(Field::Protocol, l, cx)),
                 live_line(address, &self.address, l, cx)
                     .hint(l.pick(
                         "As the provider gives it, without the last part.",
                         "按服务商给出的写，不带最后一段。",
                     ))
+                    .or_problem(self.trouble(Field::Address, l, cx))
                     .note(calls),
             ],
             cx,
@@ -566,7 +578,8 @@ impl ProviderForm {
                 l.pick("Time limit", "时间上限"),
                 &self.timeout,
                 l.pick("seconds", "秒"),
-            ),
+            )
+            .or_problem(self.trouble(Field::Timeout, l, cx)),
             number(
                 l.pick("Retries", "重试"),
                 &self.retries,
@@ -575,29 +588,21 @@ impl ProviderForm {
                     "次，用于可能自行恢复的失败",
                 ),
             ),
-            FormLine::new(l.pick("Proxy", "代理"), way),
+            FormLine::new(l.pick("Proxy", "代理"), way).problem(
+                self.trouble(Field::Proxy, l, cx)
+                    .filter(|_| self.way != Way::Proxy),
+            ),
         ];
         if self.way == Way::Proxy {
             let name = l.pick("Address of the proxy", "代理的地址");
-            lines.push(live_line(name, &self.proxy, l, cx));
+            let trouble = self.trouble(Field::Proxy, l, cx);
+            lines.push(live_line(name, &self.proxy, l, cx).or_problem(trouble));
         }
         form(lines, cx)
     }
 }
 
 type UseText = fn(&mut ProviderForm, &str, &mut Context<ProviderForm>) -> Result<(), Problem>;
-
-/// A line with a text field that takes effect at once.
-fn live_line(
-    name: &'static str,
-    field: &Entity<LiveText<Problem>>,
-    l: Language,
-    cx: &App,
-) -> FormLine {
-    let text = field.read(cx);
-    FormLine::new(name, text_field(text.input(), name, cx))
-        .problem(text.problem().map(|problem| l.complaint(problem)))
-}
 
 /// What the variable with the key of a provider is probably called: as in the preset for the
 /// same address.
@@ -612,19 +617,28 @@ fn usual_variable(provider: &Provider) -> String {
 impl Render for ProviderForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let key = self.key.update(cx, |key, cx| key.lines(cx));
+        let trouble = self.trouble(Field::Key, l, cx);
+        let mut key = self.key.update(cx, |key, cx| key.lines(cx));
+        // The key itself, or where it comes from if there is none.
+        let last = key.pop().map(|line| line.or_problem(trouble));
+        key.extend(last);
+        // What is wrong must not be out of sight.
+        let more_is_wrong = [Field::Timeout, Field::Proxy]
+            .into_iter()
+            .any(|field| self.trouble(field, l, cx).is_some());
+        let is_open = self.more || more_is_wrong;
         let more = button(
             "more",
             l.pick("Headers, limits, proxy", "请求头、上限、代理"),
         )
-        .icon(Icon::new(match self.more {
+        .icon(Icon::new(match is_open {
             true => IconName::ChevronDown,
             false => IconName::ChevronRight,
         }))
         .ghost()
-        .aria_expanded(self.more)
-        .on_click(cx.listener(|form, _, _, cx| {
-            form.more = !form.more;
+        .aria_expanded(is_open)
+        .on_click(cx.listener(move |form, _, _, cx| {
+            form.more = !is_open;
             cx.notify();
         }));
         div()
@@ -634,7 +648,7 @@ impl Render for ProviderForm {
             .child(form_name(l.pick("Key", "密钥"), None, cx))
             .child(form(key, cx))
             .child(div().flex().ml(px(-8.)).pt(px(6.)).child(more))
-            .children(self.more.then(|| self.details(l, cx)))
+            .children(is_open.then(|| self.details(l, cx)))
     }
 }
 
@@ -655,7 +669,7 @@ impl Language {
         .into()
     }
 
-    fn remove_named(self, name: &str) -> SharedString {
+    pub(super) fn remove_named(self, name: &str) -> SharedString {
         match self {
             Self::English => format!("Remove {name}…"),
             Self::Chinese => format!("移除 {name}…"),
