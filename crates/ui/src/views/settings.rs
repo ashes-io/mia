@@ -4,10 +4,13 @@
 //! A [`Spot`] is one page of the settings, and each kind of page has a file of its own.
 
 mod general;
+mod helpers;
 mod key;
+mod limits;
 mod model;
 mod models;
 mod option;
+pub mod places;
 mod provider;
 mod providers;
 mod request;
@@ -21,16 +24,18 @@ use gpui_kit::{
     assets::IconName,
     base,
     component::{
-        Icon, StyledExt as _, WindowExt as _, button::ButtonVariants as _,
+        Icon, StyledExt as _, WindowExt as _,
+        button::ButtonVariants as _,
         dialog::DialogButtonProps,
+        input::{InputEvent, InputState},
     },
     prelude::*,
     *,
 };
 
-use self::{setup::Setup, words::Problem};
+use self::{places::Setting, setup::Setup, words::Problem};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, LiveText,
+    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, LiveText, Row,
     TextSize as _, button, heading, spoken, text_field,
     window::{
         MEDIUM,
@@ -38,15 +43,50 @@ use crate::{
     },
 };
 
-pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
+pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     let desk = desk.clone();
     cx.new(|cx| {
-        cx.observe(&desk, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(
+            &desk,
+            window,
+            |settings: &mut Settings, desk, window, cx| {
+                // Whoever is led elsewhere has found what they searched for.
+                let spot = desk.read(cx).spot().clone();
+                if settings.last_spot != spot {
+                    settings.last_spot = spot;
+                    settings.end_search(window, cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        let hint = cx.language().pick("Search", "搜索");
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(hint)
+                .clean_on_escape()
+        });
+        cx.subscribe_in(
+            &search,
+            window,
+            |settings: &mut Settings, _, event, window, cx| {
+                if let InputEvent::PressEnter { .. } = event
+                    && let Some(first) = settings.found(cx).into_iter().flatten().next()
+                {
+                    settings.go(first.spot, window, cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
         Settings {
             setup: cx.new(|cx| Setup::new(&desk, cx)),
+            last_spot: desk.read(cx).spot().clone(),
             desk,
             page: None,
             focus: cx.focus_handle(),
+            search,
+            parts: ScrollHandle::new(),
         }
     })
     .into()
@@ -57,6 +97,10 @@ struct Settings {
     setup: Entity<Setup>,
     page: Option<(Spot, AnyView)>,
     focus: FocusHandle,
+    search: Entity<InputState>,
+    last_spot: Spot,
+    /// How far the parts are scrolled where they stand above the page.
+    parts: ScrollHandle,
 }
 
 impl Settings {
@@ -64,7 +108,8 @@ impl Settings {
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyView {
         let mut spot = self.desk.read(cx).spot().clone();
         // Any change would overwrite what mia cannot read, so the user has to give it up first.
-        if self.setup.read(cx).unreadable().is_some() && spot.part() != Part::General {
+        let is_about_models = matches!(spot.part(), Part::Providers | Part::Models | Part::Helpers);
+        if self.setup.read(cx).unreadable().is_some() && is_about_models {
             spot = Spot::Providers;
         }
         if let Some((open, page)) = &self.page
@@ -101,23 +146,69 @@ impl Settings {
             Spot::Models | Spot::AddModels(_) | Spot::Model(..) => {
                 models::open(desk, setup, window, cx)
             }
+            Spot::Helpers => helpers::open(desk, setup, cx),
+            Spot::Limits => limits::open(desk, window, cx),
         }
     }
 
+    /// What fits the words the user searches for, best first. `None` if there are none.
+    fn found(&self, cx: &App) -> Option<Vec<Setting>> {
+        let query = self.search.read(cx).value();
+        let query = query.trim();
+        (!query.is_empty()).then(|| {
+            let all = places::all(self.setup.read(cx).settings(), cx.language());
+            places::search(query, all)
+        })
+    }
+
+    fn end_search(&self, window: &mut Window, cx: &mut App) {
+        self.search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+    }
+
+    /// Goes to a page and leaves the search.
+    fn go(&mut self, spot: Spot, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_search(window, cx);
+        window.focus(&self.focus, cx);
+        self.desk
+            .update(cx, |desk, cx| desk.open_settings(spot, cx));
+    }
+
+    /// Stands in the place of the page while the user searches.
+    fn results(&self, found: Vec<Setting>, cx: &mut Context<Self>) -> Div {
+        let l = cx.language();
+        if found.is_empty() {
+            let nothing = l.pick("No setting goes by that name.", "没有这样的设置。");
+            return div().child(spoken(nothing).name().text_color(cx.palette().faint));
+        }
+        let rows = found
+            .into_iter()
+            .take(MOST_RESULTS)
+            .enumerate()
+            .map(|(nth, it)| {
+                let go = cx.listener(move |settings, _, window, cx| {
+                    settings.go(it.spot.clone(), window, cx);
+                });
+                Row::new(nth, it.name, go).detail(it.about)
+            });
+        div().v_flex().mx(px(-10.)).children(rows)
+    }
+
     /// The parts of the settings, beside the page or, where there is little room, above it.
-    fn parts(&self, narrow: bool, cx: &App) -> impl IntoElement {
+    fn parts(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
         let here = self.desk.read(cx).spot().part();
-        let parts = Part::ALL.into_iter().map(|part| {
-            let desk = self.desk.clone();
-            let selected = part == here;
+        self.parts.scroll_to_item(here as usize);
+        let is_searching = !self.search.read(cx).value().trim().is_empty();
+        let parts = Part::ALL.map(|part| {
+            let selected = part == here && !is_searching;
             base::Tab::new(part as usize)
                 .accessibility_label(l.part(part))
                 .selected(selected)
-                .on_click(move |_, _, cx| {
-                    desk.update(cx, |desk, cx| desk.open_settings(part.spot(), cx));
-                })
+                .on_click(cx.listener(move |settings, _, window, cx| {
+                    settings.go(part.spot(), window, cx);
+                }))
                 .keyboard_ring(cx)
                 .h_flex()
                 .justify_start()
@@ -133,27 +224,42 @@ impl Settings {
                 .child(Icon::new(part.icon()).size(px(16.)).flex_none())
                 .child(div().name().truncate().child(l.part(part)))
         });
-        let tabs = base::Tabs::new("settings").children(parts).flex_none();
+        let tabs = base::Tabs::new("settings").children(parts);
+        let icon = Icon::new(IconName::Search)
+            .size(px(14.))
+            .text_color(p.faint);
+        let name = l.pick("Search the settings", "搜索设置");
+        let search = text_field(&self.search, name, cx)
+            .prefix(icon)
+            .cleanable(true);
+        let side = div().flex().flex_none().border_color(p.line);
         match narrow {
-            false => tabs
-                .axis(Axis::Vertical)
-                .v_flex()
+            false => side
+                .flex_col()
                 .w(px(208.))
                 .h_full()
                 .px(px(10.))
                 .pt(px(28.))
-                .gap(px(2.))
+                .gap(px(12.))
                 .border_r_1()
-                .border_color(p.line),
-            true => tabs
-                .h_flex()
+                .child(search)
+                .child(tabs.axis(Axis::Vertical).v_flex().gap(px(2.))),
+            true => side
+                .items_center()
                 .w_full()
                 .px(px(14.))
                 .py(px(8.))
-                .gap(px(4.))
-                .overflow_x_scroll()
+                .gap(px(8.))
                 .border_b_1()
-                .border_color(p.line),
+                .child(div().w(px(150.)).flex_none().child(search))
+                .child(
+                    tabs.h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(4.))
+                        .track_scroll(&self.parts)
+                        .overflow_x_scroll(),
+                ),
         }
     }
 }
@@ -161,7 +267,10 @@ impl Settings {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = window.viewport_size().width < MEDIUM;
-        let page = self.page(window, cx);
+        let page = match self.found(cx) {
+            Some(found) => self.results(found, cx).into_any_element(),
+            None => self.page(window, cx).into_any_element(),
+        };
         let content = div()
             // Another page begins at its top.
             .id(ElementId::Name(
@@ -191,22 +300,35 @@ impl Render for Settings {
     }
 }
 
+/// Nobody reads on after so many. Another letter helps more.
+const MOST_RESULTS: usize = 50;
+
 /// The parts the settings are divided into.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     General,
     Providers,
     Models,
+    Helpers,
+    Limits,
 }
 
 impl Part {
-    const ALL: [Self; 3] = [Self::General, Self::Providers, Self::Models];
+    const ALL: [Self; 5] = [
+        Self::General,
+        Self::Providers,
+        Self::Models,
+        Self::Helpers,
+        Self::Limits,
+    ];
 
     fn icon(self) -> IconName {
         match self {
             Self::General => IconName::Settings2,
             Self::Providers => IconName::Plug,
             Self::Models => IconName::Sparkles,
+            Self::Helpers => IconName::PenLine,
+            Self::Limits => IconName::Gauge,
         }
     }
 
@@ -216,6 +338,8 @@ impl Part {
             Self::General => Spot::General,
             Self::Providers => Spot::Providers,
             Self::Models => Spot::Models,
+            Self::Helpers => Spot::Helpers,
+            Self::Limits => Spot::Limits,
         }
     }
 }
@@ -226,6 +350,8 @@ impl Spot {
             Self::General => Part::General,
             Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
             Self::Models | Self::AddModels(_) | Self::Model(..) => Part::Models,
+            Self::Helpers => Part::Helpers,
+            Self::Limits => Part::Limits,
         }
     }
 }
@@ -326,6 +452,8 @@ impl Language {
             Part::General => self.pick("General", "通用"),
             Part::Providers => self.pick("Providers", "服务商"),
             Part::Models => self.pick("Models", "模型"),
+            Part::Helpers => self.pick("Helpers", "代写"),
+            Part::Limits => self.pick("Limits", "上限"),
         }
     }
 }

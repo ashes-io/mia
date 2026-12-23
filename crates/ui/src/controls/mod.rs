@@ -24,7 +24,7 @@ pub use empty::empty_state;
 pub use field::{select, text_field};
 pub use find::{Find, FindBar};
 pub use form::{FormLine, LiveLines, LiveText, form, form_name, problem_note, switch};
-pub use model::model_control;
+pub use model::{model_choice, model_control};
 pub use options::option_control;
 pub use reply::{Replied, Reply};
 pub use row::{Row, section_label};

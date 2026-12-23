@@ -13,7 +13,7 @@ mod new_bot;
 mod profile;
 mod projects;
 mod session;
-mod settings;
+pub mod settings;
 
 use gpui_kit::{prelude::*, *};
 use mia_domain::{Session, SessionId, Workbench};

@@ -334,10 +334,10 @@ async fn the_palette_goes_everywhere_and_does_what_the_window_can(cx: &mut TestA
         "Inbox, Two things need you"
     );
 
-    // The second entry that fits.
+    // The third entry that fits.
     user.press("ctrl-k");
     user.type_in("theme");
-    user.press("down enter");
+    user.press("down down enter");
     let dark = user
         .cx
         .update(|cx| cx.palette().ink == Palette::of(ThemeMode::Dark).ink);

@@ -14,14 +14,18 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{BotCommand, BotId, Eyes, ItemId, Need, SessionId, Workbench};
+use mia_models::Settings;
+use serde::Deserialize as _;
 
 use super::{
-    desk::{Desk, Page, Panel, Place},
+    desk::{Desk, Page, Panel, Place, Spot},
     entries::{PICTURE, owner, portrait},
     search::fit,
     words::joined,
 };
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, views::settings::places,
+};
 
 /// More than anyone reads through; typing another letter is quicker.
 const SHOWN: usize = 50;
@@ -37,6 +41,7 @@ pub fn hint(l: Language) -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 enum Goal {
     Go(Place),
+    Setting(Spot),
     Session(SessionId),
     Item(ItemId),
     Tell(BotId, String),
@@ -139,6 +144,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
 fn pursue(goal: Goal, desk: &Entity<Desk>, cx: &mut App) {
     desk.update(cx, |desk, cx| match goal {
         Goal::Go(place) => desk.go(place, cx),
+        Goal::Setting(spot) => desk.open_settings(spot, cx),
         Goal::Session(session) => desk.open(session, cx),
         Goal::Item(item) => desk.open_item(item, cx),
         Goal::Tell(bot, text) => desk.send(BotCommand::Tell { bot, text }, cx),
@@ -204,6 +210,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
             also: "",
         }))
         .chain(l.deed_entries(state))
+        .chain(settings(state, l))
         .filter_map(|entry| {
             let about = format!("{} {}", entry.about, entry.also);
             Some((fit(query, &entry.name, &about)?, entry))
@@ -220,6 +227,18 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
         None => entries.extend(workbench.bots.iter().map(|bot| l.tell_entry(bot, query))),
     }
     entries
+}
+
+/// Whatever can be set, each leading to its place in the settings.
+fn settings(desk: &Desk, l: Language) -> impl Iterator<Item = Entry> {
+    let models = desk.setting(Settings::NAME).map(Settings::deserialize);
+    let models = models.and_then(Result::ok).unwrap_or_default();
+    places::all(&models, l).into_iter().map(|setting| Entry {
+        goal: Goal::Setting(setting.spot),
+        name: setting.name,
+        about: setting.about,
+        also: setting.also,
+    })
 }
 
 /// The bot whose name the query begins with, and what follows the name.
@@ -441,6 +460,7 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
             Page::Projects => IconName::Folder,
             Page::Settings => IconName::Settings2,
         },
+        Goal::Setting(_) => IconName::Settings2,
         Goal::Do(deed) => match deed {
             Deed::ToggleSide | Deed::Panel(_) => IconName::PanelRight,
             Deed::ToggleGrid => IconName::LayoutGrid,

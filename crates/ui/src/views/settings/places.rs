@@ -1,0 +1,139 @@
+//! Everything in the settings that goes by a name, so that it can be found by it.
+
+use gpui_kit::*;
+use mia_models::{Helper, Settings};
+
+use super::{Part, limits::Bound};
+use crate::{
+    Language,
+    window::{desk::Spot, search::fit, words::joined},
+};
+
+/// Something the user can set.
+pub struct Setting {
+    pub spot: Spot,
+    pub name: SharedString,
+    /// Where it is.
+    pub about: SharedString,
+    /// Words that lead to it without being shown, in both languages.
+    pub also: &'static str,
+}
+
+/// All settings, from the first part to the last.
+pub fn all(models: &Settings, l: Language) -> Vec<Setting> {
+    let settings = l.pick("Settings", "设置");
+    let mut all = Vec::new();
+    for part in Part::ALL {
+        let within = joined([settings, l.part(part)]);
+        let setting = |spot, name: &str, about, also| Setting {
+            spot,
+            name: name.to_owned().into(),
+            about,
+            also,
+        };
+        all.push(setting(
+            part.spot(),
+            l.part(part),
+            settings.into(),
+            part.also(),
+        ));
+        match part {
+            Part::General => {
+                for (name, also) in [
+                    (
+                        l.pick("Theme", "主题"),
+                        "theme appearance dark light colour color 主题 外观 深色 浅色 颜色",
+                    ),
+                    (
+                        l.pick("Language", "语言"),
+                        "language english chinese 语言 英文 中文 简体",
+                    ),
+                ] {
+                    all.push(setting(Spot::General, name, within.clone(), also));
+                }
+            }
+            Part::Providers => {
+                all.push(setting(
+                    Spot::NewProvider,
+                    l.add_a_provider(),
+                    within.clone(),
+                    "add new provider api 添加 新建 服务商",
+                ));
+                all.extend(models.providers.iter().map(|provider| {
+                    let about = joined([&*within, &provider.base_url]);
+                    let spot = Spot::Provider(provider.id);
+                    setting(
+                        spot,
+                        &provider.name,
+                        about,
+                        "provider key address 服务商 密钥 地址",
+                    )
+                }));
+            }
+            Part::Models => {
+                for provider in &models.providers {
+                    let within = joined([&*within, &provider.name]);
+                    all.extend(provider.models.iter().enumerate().map(|(nth, model)| {
+                        let about = joined([&*within, &model.id]);
+                        setting(
+                            Spot::Model(provider.id, nth),
+                            &model.name,
+                            about,
+                            "model 模型",
+                        )
+                    }));
+                }
+            }
+            Part::Helpers => all.extend(Helper::ALL.map(|helper| {
+                setting(
+                    Spot::Helpers,
+                    l.helper(helper).0,
+                    within.clone(),
+                    match helper {
+                        Helper::Title => "title name session 标题 名字 会话",
+                        Helper::CommitMessage => "commit message git 提交 说明",
+                        Helper::PullRequest => "pull request pr 拉取请求 合并请求",
+                        Helper::RunSummary => "summary run automation 摘要 运行 自动化",
+                    },
+                )
+            })),
+            Part::Limits => all.extend(
+                Bound::ALL
+                    .into_iter()
+                    .filter(|bound| *bound != Bound::PairMinutes)
+                    .map(|bound| {
+                        let also = "limit most at once chain loop 上限 最多 循环";
+                        setting(Spot::Limits, l.bound(bound).0, within.clone(), also)
+                    }),
+            ),
+        }
+    }
+    all
+}
+
+/// The settings that fit what the user has typed, best first.
+pub fn search(query: &str, all: Vec<Setting>) -> Vec<Setting> {
+    let rank = |setting: Setting| {
+        let about = format!("{} {}", setting.about, setting.also);
+        Some((fit(query, &setting.name, &about)?, setting))
+    };
+    let mut found: Vec<_> = all.into_iter().filter_map(rank).collect();
+    // Those that fit equally well stay in order.
+    found.sort_by_key(|(fit, _)| std::cmp::Reverse(*fit));
+    found.into_iter().map(|(_, setting)| setting).collect()
+}
+
+impl Part {
+    fn also(self) -> &'static str {
+        match self {
+            Self::General => "general look 通用 外观",
+            Self::Providers => {
+                "api key keyring address header proxy timeout retry 密钥 密钥环 地址 请求头 代理 \
+                 超时 重试"
+            }
+            Self::Models => "model context limit option effort 上下文 上限 选项 思考 强度",
+            Self::Helpers => "helper assistant write small text 助手 代写 文字",
+            Self::Limits => "limit safety loop 上限 限制 安全 循环",
+        }
+    }
+}

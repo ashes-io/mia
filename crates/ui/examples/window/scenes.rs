@@ -238,6 +238,29 @@ pub const SCENES: &[Scene] = &[
         acts: &[|window, cx| window.input("llama-5", cx)],
     },
     Scene {
+        name: "helpers",
+        state: with_models,
+        memory: || set_at(json!("Helpers")),
+        acts: &[],
+    },
+    Scene {
+        name: "limits",
+        state: usual,
+        memory: || set_at(json!("Limits")),
+        acts: &[],
+    },
+    Scene {
+        name: "found-settings",
+        state: with_models,
+        memory: || set_at(json!("General")),
+        acts: &[|window, cx| {
+            let words = cx.language().pick("prov", "提");
+            let field = cx.language().pick("Search the settings", "搜索设置");
+            click("window", field, window, cx);
+            window.input(words, cx);
+        }],
+    },
+    Scene {
         name: "missing",
         state: usual,
         memory: || json!({ "place": { "Page": "Messages" } }),

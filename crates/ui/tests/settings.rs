@@ -11,14 +11,15 @@ mod sample;
 mod server;
 mod user;
 
-use std::{fs, net::TcpListener, thread, time::Duration};
+use std::{collections::BTreeMap, fs, net::TcpListener, thread, time::Duration};
 
 use desktop::Desktop;
 use gpui_kit::{
     Role, TestAppContext,
     component::{ActiveTheme as _, ThemeMode},
 };
-use mia_domain::{OptionKind, OptionSpec, OptionValue, Workbench};
+use jiff::SignedDuration;
+use mia_domain::{Limits, OptionKind, OptionSpec, OptionValue, Workbench};
 use mia_models::{
     CallError, Cancel, Helper, KeySource, Model, ModelOption, Protocol, Provider, Proxy, Runner,
     Settings, presets,
@@ -724,7 +725,7 @@ async fn a_failed_call_is_reported_at_the_field_that_is_wrong(cx: &mut TestAppCo
     user.click("None");
     user.fill("Address", &format!("http://{gone}/v1"));
     user.click(test);
-    blamed(&mut user, "Address", "127.0.0.1 cannot be reached");
+    blamed(&mut user, "Address", "Cannot reach 127.0.0.1");
 
     // At the model again, in words the mock server does not know
     let objection = json!({ "error": {
@@ -767,4 +768,143 @@ async fn a_call_that_takes_long_can_be_stopped(cx: &mut TestAppContext) {
     user.click("Stop");
     assert!(user.sees("Test"));
     assert_eq!(user.names(Role::Alert), [""; 0]);
+}
+
+// Helpers
+
+#[gpui_kit::test]
+async fn a_helper_is_nobody_an_agent_or_a_model_with_its_options(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.models = vec![Model::new("house-1"), Model::new("house-2")];
+    house.models[1].options = presets()[4].options.clone();
+    let mut user = in_settings("Helpers", with_providers([house]), cx).await;
+    let runner = |user: &User, helper| {
+        let kept = user.kept(Settings::NAME).expect("something was kept");
+        let settings = serde_json::from_value::<Settings>(kept).unwrap();
+        settings.helpers.runner(helper)
+    };
+    user.click_in("Commit messages", "Off");
+    assert_eq!(runner(&user, Helper::CommitMessage), Runner::Rule);
+    user.click_in("Run summaries", "An agent");
+    assert_eq!(runner(&user, Helper::RunSummary), Runner::Agent(None));
+
+    // Half a choice is none.
+    user.click_in("Titles", "A model");
+    assert_eq!(runner(&user, Helper::Title), Runner::Rule);
+    user.click("Model");
+    user.click("house-2  ·  House");
+    let mut expected = BTreeMap::new();
+    let model = |options| Runner::Model {
+        provider: Uuid::from_u128(1).into(),
+        model: "house-2".into(),
+        options,
+    };
+    assert_eq!(runner(&user, Helper::Title), model(expected.clone()));
+    user.fill("Temperature", "0.5");
+    expected.insert("temperature".into(), OptionValue::Number(0.5));
+    assert_eq!(runner(&user, Helper::Title), model(expected.clone()));
+    user.fill("Temperature", "");
+    assert_eq!(runner(&user, Helper::Title), model(BTreeMap::new()));
+}
+
+#[gpui_kit::test]
+async fn a_helper_whose_model_was_removed_says_so(cx: &mut TestAppContext) {
+    let mut settings = with_providers([provider(1, "House")]);
+    let gone = Runner::Model {
+        provider: Uuid::from_u128(1).into(),
+        model: "house-1".into(),
+        options: BTreeMap::new(),
+    };
+    settings.helpers.set(Helper::Title, gone);
+    let mut user = in_settings("Helpers", settings, cx).await;
+    assert_eq!(
+        user.names(Role::Alert),
+        ["The model chosen here has been removed. Choose another one."]
+    );
+    user.click("Add a model first");
+    assert!(user.sees("Add models of House"));
+}
+
+// Search
+
+#[gpui_kit::test]
+async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.models = vec![Model::new("house-1"), Model::new("cottage-1")];
+    let mut user = in_settings("General", with_providers([house]), cx).await;
+    for (words, found, there) in [
+        ("commit", "Commit messages", "Titles"),
+        ("深色", "Theme", "How mia looks and speaks."),
+        ("cotta", "cottage-1", "What mia sends"),
+        ("house", "House", "How mia reaches this provider."),
+        ("proxy", "Providers", "Add a provider"),
+    ] {
+        user.fill("Search the settings", words);
+        let first = user.see(|window| {
+            use gpui_kit::test::TestQueryExt as _;
+            let rows = window.find_all_by_role(Role::Button);
+            let mut names = rows.iter().filter_map(|it| it.label().map(str::to_owned));
+            names.find(|name| name.contains("Settings  ·  ") || name.ends_with(", Settings"))
+        });
+        let first = first.expect("something was found");
+        assert!(first.starts_with(found), "{words}: {first}");
+        user.press("enter");
+        assert!(user.sees(there), "{words}");
+    }
+    user.fill("Search the settings", "zzz");
+    assert!(user.sees("No setting goes by that name."));
+    user.press("escape");
+    assert!(user.sees("Add a provider"));
+
+    // Whoever goes elsewhere no longer searches.
+    user.fill("Search the settings", "zzz");
+    user.click("Limits");
+    assert!(user.sees("Among bots"));
+    user.fill("Search the settings", "zzz");
+    user.press("ctrl-k");
+    user.type_in("cottage");
+    user.press("enter");
+    assert!(user.sees("What mia sends"));
+}
+
+#[gpui_kit::test]
+async fn the_palette_leads_to_any_setting(cx: &mut TestAppContext) {
+    let mut house = provider(1, "House");
+    house.models = vec![Model::new("cottage-1")];
+    let mut user = in_settings("General", with_providers([house]), cx).await;
+    user.press("ctrl-1 ctrl-k");
+    user.type_in("cottage");
+    user.press("enter");
+    assert!(user.sees("What mia sends"));
+}
+
+// Limits
+
+#[gpui_kit::test]
+async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &mut TestAppContext) {
+    let mut user = in_settings("Limits", Settings::default(), cx).await;
+    let limits = |user: &User| {
+        let kept = user.kept(Limits::NAME).expect("something was kept");
+        serde_json::from_value::<Limits>(kept).unwrap()
+    };
+    user.fill("Sessions at once", "9");
+    user.fill("Minutes", "10");
+    user.fill("The same words again", "0");
+    let mut expected = Limits {
+        sessions: 9,
+        pair_window: SignedDuration::from_mins(10),
+        repeat_window: SignedDuration::ZERO,
+        ..Limits::default()
+    };
+    assert_eq!(limits(&user), expected);
+
+    user.fill("Messages in a row", "0");
+    user.press("enter");
+    let problem = "This must be a whole number from 1 to 10000.";
+    assert_eq!(user.names(Role::Alert), [problem]);
+    assert_eq!(limits(&user), expected, "a wrong value has no effect");
+
+    user.fill("Sessions at once", "");
+    expected.sessions = 4;
+    assert_eq!(limits(&user), expected);
 }

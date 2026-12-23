@@ -49,10 +49,9 @@ impl Render for Providers {
         let l = cx.language();
         let setup = self.setup.read(cx);
         let desk = self.desk.clone();
-        let add =
-            main_button("add", l.pick("Add a provider", "添加服务商")).on_click(move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
-            });
+        let add = main_button("add", l.add_a_provider()).on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
+        });
         let head = head(
             l.pick("Providers", "服务商"),
             l.pick(
@@ -321,7 +320,7 @@ impl Render for NewProvider {
                 cx,
             ))
             .child(head(
-                l.pick("Add a provider", "添加服务商"),
+                l.add_a_provider(),
                 l.pick(
                     "Choose what to start from. Everything can be changed.",
                     "先选一个起点，之后都可以改。",
@@ -352,6 +351,10 @@ impl Render for NewProvider {
 }
 
 impl Language {
+    pub(super) fn add_a_provider(self) -> &'static str {
+        self.pick("Add a provider", "添加服务商")
+    }
+
     pub(super) fn models(self, count: usize) -> SharedString {
         match (self, count) {
             (Self::English, 0) => "No models".into(),

@@ -92,6 +92,10 @@ impl Setup {
         self.keep(cx);
     }
 
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub fn providers(&self) -> &[Provider] {
         &self.settings.providers
     }
@@ -263,6 +267,17 @@ impl Setup {
             change(&mut provider.models);
             self.keep(cx);
         }
+    }
+
+    // Helpers
+
+    pub fn runner(&self, helper: Helper) -> Runner {
+        self.settings.helpers.runner(helper)
+    }
+
+    pub fn set_runner(&mut self, helper: Helper, runner: Runner, cx: &mut Context<Self>) {
+        self.settings.helpers.set(helper, runner);
+        self.keep(cx);
     }
 
     // Calls
