@@ -17,7 +17,7 @@ use crate::{OpenError, Updates};
 /// - The passage being written is finished before anything else goes into the transcript, and
 ///   when the turn ends. Blank ones are left out.
 /// - An inquiry raises its signal. When it is closed, the next open one does, or else the agent
-///   is working again.
+///   is working again, or idle if it asked outside of a turn.
 /// - What is still open when a turn ends is closed: tools are canceled, inquiries withdrawn.
 /// - A turn that ends has an [`Entry::Ended`], also if the program was killed.
 /// - Nothing is said twice in a row, and nothing after [`Signal::Exited`].
@@ -34,6 +34,8 @@ struct State {
     live: Live,
     /// The last one passed on.
     signal: Option<Signal>,
+    /// The last one that said that the agent is idle.
+    idle: Option<Signal>,
     /// The transcript does not say yet how the agent's present work ended.
     busy: bool,
 }
@@ -56,6 +58,7 @@ impl Reporter {
             updates,
             live: Live::default(),
             signal: None,
+            idle: None,
             busy: false,
         })))
     }
@@ -124,7 +127,6 @@ impl State {
             }
             Update::Asking(inquiry) => {
                 self.finish_passage();
-                self.busy = true;
                 self.pass_on(Update::Asking(inquiry));
                 self.go_on();
             }
@@ -160,17 +162,32 @@ impl State {
 
     fn signal(&mut self, signal: Signal) {
         match &signal {
-            Signal::Working if !self.live.inquiries.is_empty() => return,
-            Signal::Working => self.busy = true,
-            Signal::Ended(outcome) if self.busy => self.end(outcome.clone(), None),
+            Signal::Working => {
+                self.busy = true;
+                if !self.live.inquiries.is_empty() {
+                    return;
+                }
+            }
+            Signal::Ready => {
+                self.busy = false;
+                self.idle = Some(signal.clone());
+            }
+            Signal::Ended(outcome) => {
+                if self.busy {
+                    self.end(outcome.clone(), None);
+                }
+                self.idle = Some(signal.clone());
+            }
             Signal::Exited => {
                 if self.busy {
                     self.end(Outcome::Interrupted, None);
                 }
+                // It may have asked without being at work.
+                self.withdraw_inquiries();
                 // Whoever hears that the agent has exited may open the conversation again.
                 self.conversation = None;
             }
-            _ => {}
+            Signal::Asking(_) => {}
         }
         if self.signal.as_ref() != Some(&signal) {
             self.signal = Some(signal.clone());
@@ -180,10 +197,12 @@ impl State {
 
     /// Says what the agent does after an inquiry was opened or closed.
     fn go_on(&mut self) {
-        let open = self.live.inquiries.first();
-        self.signal(open.map_or(Signal::Working, |inquiry| {
-            Signal::Asking(inquiry.subject.dialog())
-        }));
+        let signal = match (self.live.inquiries.first(), &self.idle) {
+            (Some(inquiry), _) => Signal::Asking(inquiry.subject.dialog()),
+            (None, Some(idle)) if !self.busy => idle.clone(),
+            (None, _) => Signal::Working,
+        };
+        self.signal(signal);
     }
 
     fn finish_passage(&mut self) {
@@ -203,11 +222,15 @@ impl State {
                 output: running.output,
             }));
         }
+        self.withdraw_inquiries();
+        self.busy = false;
+        self.pass_on(Update::Entry(Entry::Ended { outcome, usage }));
+    }
+
+    fn withdraw_inquiries(&mut self) {
         for inquiry in self.live.inquiries.clone() {
             self.pass_on(Update::Withdrawn(inquiry.id));
         }
-        self.busy = false;
-        self.pass_on(Update::Entry(Entry::Ended { outcome, usage }));
     }
 
     fn pass_on(&mut self, update: Update) {
@@ -393,6 +416,27 @@ mod tests {
         let expected = [
             Update::Withdrawn(InquiryId("b".into())),
             Update::Signal(Signal::Working),
+        ];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn an_agent_that_asks_while_it_is_idle_is_idle_again_afterwards() {
+        let (reporter, heard) = new();
+        let ready = Update::Signal(Signal::Ready);
+        reporter.tell(ready.clone());
+        reporter.tell(Update::Asking(inquiry("a")));
+        heard.take();
+        reporter.tell(Update::Withdrawn(InquiryId("a".into())));
+        let expected = [Update::Withdrawn(InquiryId("a".into())), ready];
+        assert_eq!(heard.take(), expected);
+
+        reporter.tell(Update::Asking(inquiry("b")));
+        heard.take();
+        reporter.tell(Update::Signal(Signal::Exited));
+        let expected = [
+            Update::Withdrawn(InquiryId("b".into())),
+            Update::Signal(Signal::Exited),
         ];
         assert_eq!(heard.take(), expected);
     }

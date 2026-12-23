@@ -28,6 +28,56 @@ fn value(value: &Value) -> String {
     }
 }
 
+/// The name of a tool. Those of MCP servers are called `mcp__<server>__<tool>`.
+pub fn tool_name(name: &str) -> String {
+    let parts = name
+        .strip_prefix("mcp__")
+        .and_then(|name| name.split_once("__"));
+    parts.map_or_else(|| name.into(), |(server, tool)| format!("{server}: {tool}"))
+}
+
+/// The lines of a file that is written as a whole.
+pub fn all_new(content: &str) -> Hunk {
+    Hunk {
+        start: None,
+        lines: content
+            .lines()
+            .map(|line| Line::Added(line.into()))
+            .collect(),
+    }
+}
+
+/// The hunks of a unified diff of one file.
+pub fn patch(diff: &str) -> Vec<Hunk> {
+    let mut hunks = Vec::<Hunk>::new();
+    for line in diff.lines() {
+        if let Some(ranges) = line.strip_prefix("@@ ") {
+            let mut starts = ranges.split(' ').map(|range| {
+                let start = range.trim_start_matches(['-', '+']).split(',').next()?;
+                start.parse().ok()
+            });
+            hunks.push(Hunk {
+                start: starts.next().flatten().zip(starts.next().flatten()),
+                lines: Vec::new(),
+            });
+        } else if let Some(hunk) = hunks.last_mut() {
+            hunk.lines.extend(diff_line(line));
+        }
+    }
+    hunks
+}
+
+/// A line of a diff, which begins with a space, a plus or a minus.
+pub fn diff_line(line: &str) -> Option<Line> {
+    let (sign, text) = line.split_at_checked(1)?;
+    match sign {
+        " " => Some(Line::Same(text.into())),
+        "+" => Some(Line::Added(text.into())),
+        "-" => Some(Line::Removed(text.into())),
+        _ => None,
+    }
+}
+
 /// What differs between two versions of a text.
 pub fn hunks(before: &str, after: &str) -> Vec<Hunk> {
     let diff = TextDiff::from_lines(before, after);
@@ -73,6 +123,30 @@ mod tests {
         );
         assert_eq!(input(&json!({})), "");
         assert_eq!(input(&json!("ls")), "ls");
+    }
+
+    #[test]
+    fn a_patch_is_read_with_its_line_numbers() {
+        let diff = "--- a.txt\n+++ a.txt\n@@ -2,3 +2,2 @@ fn main() {\n two\n-three\n-- four\n+3\n\
+                    @@ -9 +8 @@\n-nine\n+9\n\\ No newline at end of file\n";
+        let removed = |text: &str| Line::Removed(text.into());
+        let added = |text: &str| Line::Added(text.into());
+        let expected = [
+            Hunk {
+                start: Some((2, 2)),
+                lines: vec![
+                    Line::Same("two".into()),
+                    removed("three"),
+                    removed("- four"),
+                    added("3"),
+                ],
+            },
+            Hunk {
+                start: Some((9, 8)),
+                lines: vec![removed("nine"), added("9")],
+            },
+        ];
+        assert_eq!(patch(diff), expected);
     }
 
     #[test]

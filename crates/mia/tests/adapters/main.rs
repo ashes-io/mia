@@ -8,4 +8,5 @@
 mod bench;
 mod claude;
 mod on_terminal;
+mod pi;
 mod scenarios;
