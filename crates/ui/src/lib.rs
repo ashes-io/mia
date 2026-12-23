@@ -6,6 +6,7 @@ mod assets;
 mod controls;
 mod face;
 mod language;
+mod terminal;
 mod theme;
 mod workbench;
 
@@ -13,6 +14,7 @@ pub use assets::{Assets, MONO, SANS};
 pub use controls::*;
 pub use face::{BotFace, mark};
 pub use language::{ActiveLanguage, Language, choose_language};
+pub use terminal::{TerminalPane, TerminalPaneEvent, TerminalTheme};
 pub use theme::{ActivePalette, KeyboardRing, Palette, TextSize, choose_appearance};
 pub use workbench::Workbench;
 
@@ -22,5 +24,6 @@ pub fn init(cx: &mut gpui::App) {
     gpui_kit::init(cx);
     assets::init(cx);
     theme::init(cx);
+    terminal::init(cx);
     choose_language(None, cx);
 }
