@@ -1,0 +1,11 @@
+//! mia's window as a user meets it.
+
+extern crate gpui_kit as gpui;
+
+mod conversation;
+mod parts;
+mod recorded;
+#[path = "../sample/mod.rs"]
+mod sample;
+#[path = "../user/mod.rs"]
+mod user;

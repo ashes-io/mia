@@ -1,0 +1,499 @@
+//! The states a picture is taken of, each reached the way a user reaches it.
+
+use gpui_kit::{
+    App, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, Window,
+    point, px, test::TestWindowExt as _,
+};
+use jiff::{SignedDuration, Timestamp};
+use mia_domain::*;
+use mia_ui::*;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{
+    models,
+    sample::{self, Backstage, CELIA, Talk, id},
+};
+
+pub struct Scene {
+    pub name: &'static str,
+    pub state: fn(Language) -> State,
+    /// What the window remembers.
+    pub memory: fn() -> Value,
+    /// What the user does, one thing after the other.
+    pub acts: &'static [fn(&mut Window, &mut App)],
+}
+
+pub struct State {
+    pub workbench: std::result::Result<Workbench, Trouble>,
+    pub backstage: Backstage,
+}
+
+/// A session that is shown by itself.
+const SHOWN: u128 = 13;
+
+pub const SCENES: &[Scene] = &[
+    Scene {
+        name: "inbox",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[],
+    },
+    Scene {
+        name: "decision",
+        state: usual,
+        memory: || opened(&[12, 13, 101]),
+        acts: &[],
+    },
+    Scene {
+        name: "bot",
+        state: usual,
+        memory: || {
+            let mut memory = opened(&[101]);
+            memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
+            memory
+        },
+        acts: &[],
+    },
+    Scene {
+        name: "grid",
+        state: usual,
+        memory: || {
+            let mut memory = opened(&[13, 12, 17, 101]);
+            memory["grid"] = json!(true);
+            memory
+        },
+        acts: &[],
+    },
+    Scene {
+        name: "search",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[|window, cx| window.press("ctrl-k", cx)],
+    },
+    Scene {
+        name: "found",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[
+            |window, cx| window.press("ctrl-k", cx),
+            |window, cx| window.input(cx.language().pick("dec", "解码"), cx),
+        ],
+    },
+    Scene {
+        name: "drawer",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[|window, cx| window.press("ctrl-2", cx)],
+    },
+    Scene {
+        name: "menu",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[|window, cx| window.click("look", cx)],
+    },
+    Scene {
+        name: "news",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[|window, cx| window.click("bell", cx)],
+    },
+    Scene {
+        name: "projects",
+        state: usual,
+        memory: || json!({ "place": { "Page": "Projects" } }),
+        acts: &[],
+    },
+    Scene {
+        name: "removal",
+        state: usual,
+        memory: || json!({ "place": { "Page": "Projects" } }),
+        acts: &[|window, cx| {
+            let project = ElementId::Uuid(Uuid::from_u128(1));
+            window
+                .within("projects")
+                .within(project)
+                .click("remove", cx);
+        }],
+    },
+    Scene {
+        name: "refusal",
+        state: |l| {
+            let state = usual(l);
+            state.backstage.refuses.replace(Some(Refused::AtWork));
+            state
+        },
+        memory: || opened(&[17]),
+        acts: &[|window, cx| {
+            click(
+                "conversation",
+                cx.language().pick("Do not allow", "不允许"),
+                window,
+                cx,
+            )
+        }],
+    },
+    Scene {
+        name: "welcome",
+        state: |_| State {
+            workbench: Ok(Workbench::default()),
+            backstage: Backstage::default(),
+        },
+        memory: || json!({}),
+        acts: &[],
+    },
+    Scene {
+        name: "quiet",
+        state: |l| {
+            let mut workbench = sample::workbench(l);
+            workbench.items.clear();
+            workbench.sessions.clear();
+            State {
+                workbench: Ok(workbench),
+                backstage: Backstage::default(),
+            }
+        },
+        memory: || json!({}),
+        acts: &[],
+    },
+    Scene {
+        name: "crowded",
+        state: |l| State {
+            workbench: Ok(crowded(l)),
+            ..usual(l)
+        },
+        memory: || opened(&[13, 14, 15, 151, 12, 17, 20, 101, 102, 103]),
+        acts: &[],
+    },
+    // Settings
+    Scene {
+        name: "general",
+        state: usual,
+        memory: || set_at(json!("General")),
+        acts: &[],
+    },
+    Scene {
+        name: "providers",
+        state: with_models,
+        memory: || set_at(json!("Providers")),
+        acts: &[],
+    },
+    Scene {
+        name: "no-providers",
+        state: usual,
+        memory: || set_at(json!("Providers")),
+        acts: &[],
+    },
+    Scene {
+        name: "provider",
+        state: with_models,
+        memory: || set_at(json!({ "Provider": Uuid::from_u128(6) })),
+        acts: &[
+            |window, cx| click("window", cx.language().pick("Address", "地址"), window, cx),
+            |window, cx| window.input("?", cx),
+            |window, cx| window.press("enter", cx),
+        ],
+    },
+    Scene {
+        name: "new-provider",
+        state: usual,
+        memory: || set_at(json!("NewProvider")),
+        acts: &[|window, cx| window.click(("preset", 0_usize), cx)],
+    },
+    Scene {
+        name: "missing",
+        state: usual,
+        memory: || json!({ "place": { "Page": "Messages" } }),
+        acts: &[],
+    },
+    Scene {
+        name: "trouble",
+        state: |_| State {
+            workbench: Err(Trouble {
+                cause: mia_ui::Cause::Damaged("file is not a database".into()),
+                folder: "/home/you/.local/share/mia".into(),
+            }),
+            backstage: Backstage::default(),
+        },
+        memory: || json!({}),
+        acts: &[],
+    },
+    // One session
+    Scene {
+        name: "talk-steps",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[
+            go_back,
+            go_back,
+            |window, cx| window.within(("work", 1_usize)).click("summary", cx),
+            |window, cx| window.within(("step", 1_usize)).click("line", cx),
+        ],
+    },
+    Scene {
+        name: "talk-changes",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        // What is found is opened.
+        acts: &[
+            |window, cx| window.press("ctrl-f", cx),
+            |window, cx| window.input("tail.drain", cx),
+            |window, cx| window.press("escape", cx),
+        ],
+    },
+    Scene {
+        name: "talk-output",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[
+            |window, cx| window.press("ctrl-f", cx),
+            |window, cx| window.input("left == right", cx),
+            |window, cx| window.press("escape", cx),
+        ],
+    },
+    Scene {
+        name: "talk-running",
+        state: |l| talking(l, SessionState::Working, sample::emoji(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[|window, cx| window.within("9").click("line", cx)],
+    },
+    Scene {
+        name: "talk-writing",
+        state: |l| {
+            let mut talk = sample::decoder(l);
+            let answer = talk.events.split_off(9).swap_remove(0);
+            let Entry::Passage(Passage::Text(text)) = answer.entry else {
+                unreachable!("the answer comes after nine entries");
+            };
+            let middle = text
+                .char_indices()
+                .nth(700)
+                .map_or(text.len(), |(at, _)| at);
+            talk.live.writing = Some(Passage::Text(text[..middle].into()));
+            talking(l, SessionState::Working, talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-approval",
+        state: usual,
+        memory: || opened(&[17]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-questions",
+        state: |l| {
+            let mut talk = sample::decoder(l);
+            talk.events.truncate(6);
+            talk.live.inquiries = vec![sample::questions(l)];
+            talking(l, SessionState::Asking(Dialog::Question), talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[|window, cx| click("conversation", "0.9", window, cx)],
+    },
+    Scene {
+        name: "talk-answered",
+        state: |l| talking(l, SessionState::Idle(None), sample::notices(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-retry",
+        state: |l| {
+            let mut talk = sample::emoji(l);
+            talk.live.running.clear();
+            talk.live.retrying = Some(sample::retry());
+            talking(l, SessionState::Working, talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-limit",
+        state: |l| {
+            let failed = Outcome::Failed {
+                reason: "You've hit your session limit".into(),
+                retry_at: Some(Timestamp::now() + SignedDuration::from_mins(39)),
+            };
+            let mut talk = sample::emoji(l);
+            talk.live = Live::default();
+            talk.events.push(Event {
+                at: Timestamp::now(),
+                entry: Entry::Ended {
+                    outcome: failed.clone(),
+                    usage: None,
+                },
+            });
+            talking(l, SessionState::Idle(Some(failed)), talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-failed",
+        state: |l| {
+            let failed = Outcome::Failed {
+                reason: "API error: 500 Internal server error".into(),
+                retry_at: None,
+            };
+            let mut talk = sample::emoji(l);
+            talk.live = Live::default();
+            talk.events.push(Event {
+                at: Timestamp::now(),
+                entry: Entry::Ended {
+                    outcome: failed.clone(),
+                    usage: None,
+                },
+            });
+            talking(l, SessionState::Idle(Some(failed)), talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-crash",
+        state: |l| {
+            let mut talk = sample::emoji(l);
+            talk.live = Live::default();
+            talk.events.push(Event {
+                at: Timestamp::now(),
+                entry: Entry::Notice(Notice::Crashed(crash())),
+            });
+            talking(l, SessionState::Stopped { interrupted: true }, talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-no-start",
+        state: |l| {
+            let mut talk = sample::emoji(l);
+            talk.live = Live::default();
+            let state = SessionState::CannotStart(Obstacle::Crashed(crash()));
+            talking(l, state, talk)
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
+        name: "talk-find",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[
+            |window, cx| window.press("ctrl-f", cx),
+            |window, cx| window.input(cx.language().pick("character", "字符"), cx),
+            |window, cx| window.press("enter", cx),
+        ],
+    },
+];
+
+fn usual(l: Language) -> State {
+    State {
+        workbench: Ok(sample::workbench(l)),
+        backstage: Backstage::with(sample::talks(l)),
+    }
+}
+
+/// The usual workbench, but nothing except this goes on in the session that is shown.
+fn talking(l: Language, state: SessionState, talk: Talk) -> State {
+    let mut workbench = sample::workbench(l);
+    workbench.items.retain(|item| item.id != id(SHOWN));
+    let mut sessions = workbench.sessions.iter_mut();
+    let session = sessions.find(|it| it.id == id(SHOWN)).expect("it is there");
+    session.state = state;
+    session.native_id = Some("1".into());
+    let talks = sample::talks(l).into_iter().chain([(id(SHOWN), talk)]);
+    State {
+        workbench: Ok(workbench),
+        backstage: Backstage::with(talks),
+    }
+}
+
+fn crash() -> Crash {
+    Crash {
+        code: Some(134),
+        words: "FATAL ERROR: Reached heap limit Allocation failed\n\
+                 - JavaScript heap out of memory"
+            .into(),
+    }
+}
+
+/// A window with these sessions open, the first one on the stage.
+fn opened(sessions: &[u128]) -> Value {
+    let sessions: Vec<_> = sessions.iter().map(|n| Uuid::from_u128(*n)).collect();
+    json!({ "tabs": sessions, "recent": sessions })
+}
+
+/// A window with this page of the settings open.
+fn set_at(spot: Value) -> Value {
+    json!({ "place": { "Page": "Settings" }, "settings": spot })
+}
+
+fn with_models(l: Language) -> State {
+    let mut state = usual(l);
+    let (name, value) = models::stored(&models::many());
+    if let Ok(workbench) = &mut state.workbench {
+        workbench.settings.insert(name, value);
+    }
+    state
+}
+
+/// Long names and two hundred items.
+fn crowded(l: Language) -> Workbench {
+    let mut workbench = sample::workbench(l);
+    let long = l.pick(
+        "Find out why the import of very large files from the shared drive stops halfway \
+         through without an error",
+        "查清楚从共享盘导入特别大的文件时为什么会在中途停下来而且没有任何错误提示",
+    );
+    workbench.bots[0].name = l
+        .pick(
+            "Celia of the Overlong Family Name",
+            "名字特别特别长的阿青同学",
+        )
+        .into();
+    workbench.sessions[6].title = long.into();
+    workbench.projects[0].name = "shop-web-with-a-very-long-folder-name".into();
+    for n in 0..200 {
+        let mut item = sample::item(1000 + n, long, 1 + n % 5);
+        match n % 4 {
+            0 => {
+                let question = sample::decision(long, &[long, l.pick("No", "不")]);
+                item.ask(question, sample::ago(n as i64)).unwrap();
+            }
+            1 => item.finish(0, sample::ago(n as i64)).unwrap(),
+            _ => item.proceed(sample::ago(n as i64)).unwrap(),
+        }
+        workbench.items.push(item);
+    }
+    workbench
+}
+
+/// Turns the wheel far back. What is further up gets its height only when it comes near, so once
+/// is not enough to get to the beginning.
+fn go_back(window: &mut Window, cx: &mut App) {
+    let up = ScrollDelta::Pixels(point(px(0.), px(9000.)));
+    window.scroll("conversation", up, cx);
+}
+
+/// Presses the control of this name in a part of the window.
+fn click(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
+    let control = window.within(part).find_by_label(name);
+    let place = control.bounds().center();
+    let button = MouseButton::Left;
+    let down = MouseDownEvent {
+        position: place,
+        button,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = MouseUpEvent {
+        position: place,
+        button,
+        click_count: 1,
+        ..Default::default()
+    };
+    window.dispatch_event(PlatformInput::MouseDown(down), cx);
+    window.dispatch_event(PlatformInput::MouseUp(up), cx);
+}

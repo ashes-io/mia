@@ -2,20 +2,20 @@
 #![allow(dead_code, reason = "each test program uses a part of this")]
 
 use std::{
-    cell::RefCell,
-    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, Pixels, Point, Role,
-    TestAppContext, VisualTestContext, px, size,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use mia_domain::{Command, Workbench};
 use mia_ui::*;
 use serde_json::{Value, json};
+
+use crate::sample::Backstage;
 
 /// Far more than anything takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -25,7 +25,7 @@ pub struct User<'a> {
     pub cx: &'a mut TestAppContext,
     pub window: Entity<MainWindow>,
     pub handle: AnyWindowHandle,
-    pub sent: Rc<RefCell<Vec<Command>>>,
+    pub backstage: Backstage,
 }
 
 impl<'a> User<'a> {
@@ -41,20 +41,18 @@ impl<'a> User<'a> {
         cx: &'a mut TestAppContext,
     ) -> Self {
         workbench.settings.insert("window".into(), memory);
-        Self::with(Ok(Arc::new(workbench)), cx).await
+        Self::with(Ok(Arc::new(workbench)), Backstage::default(), cx).await
     }
 
     pub async fn with(
         state: std::result::Result<Arc<Workbench>, Trouble>,
+        backstage: Backstage,
         cx: &'a mut TestAppContext,
     ) -> Self {
-        let sent = Rc::<RefCell<Vec<Command>>>::default();
         let opening = cx.update(|cx| {
             mia_ui::init(cx);
             choose_language(Some(Language::English), cx);
-            let sent = sent.clone();
-            let send = move |command, _: &mut _| sent.borrow_mut().push(command);
-            MainWindow::open(state, send, cx)
+            MainWindow::open(state, backstage.clone(), cx)
         });
         let window = opening.await.expect("the window opens");
         let handle = *cx.windows().last().expect("the window is open");
@@ -62,7 +60,7 @@ impl<'a> User<'a> {
             cx,
             window,
             handle,
-            sent,
+            backstage,
         };
         user.cx.run_until_parked();
         user
@@ -140,10 +138,23 @@ impl<'a> User<'a> {
         self.click_with(MouseButton::Left, name);
     }
 
+    /// Presses the control of this name in one part of the window.
+    pub fn click_in(&mut self, part: &'static str, name: &str) {
+        let place = self.see(|window| {
+            let target = window.within(part).find_by_label(name);
+            assert!(target.visible(), "{name} is out of sight");
+            target.bounds().center()
+        });
+        self.click_at(MouseButton::Left, place);
+    }
+
     pub fn click_with(&mut self, button: MouseButton, name: &str) {
         let target = self.find(name);
         assert!(target.visible(), "{name} is out of sight");
-        let place = target.bounds().center();
+        self.click_at(button, target.bounds().center());
+    }
+
+    pub fn click_at(&mut self, button: MouseButton, place: Point<Pixels>) {
         let mut cx = VisualTestContext::from_window(self.handle, self.cx);
         cx.simulate_mouse_move(place, None, Modifiers::none());
         cx.simulate_mouse_down(place, button, Modifiers::none());
@@ -154,6 +165,16 @@ impl<'a> User<'a> {
     pub fn point_at(&mut self, place: Point<Pixels>) {
         let mut cx = VisualTestContext::from_window(self.handle, self.cx);
         cx.simulate_mouse_move(place, None, Modifiers::none());
+    }
+
+    /// Turns the wheel over a place. More than zero scrolls back.
+    pub fn turn_wheel(&mut self, place: Point<Pixels>, by: f32) {
+        let mut cx = VisualTestContext::from_window(self.handle, self.cx);
+        cx.simulate_event(ScrollEvent {
+            position: place,
+            delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+            ..Default::default()
+        });
     }
 
     pub fn press(&mut self, keys: &str) {
@@ -200,7 +221,7 @@ impl<'a> User<'a> {
 
     /// What was last kept under this name in the settings, if anything was.
     pub fn kept(&self, setting: &str) -> Option<Value> {
-        let sent = self.sent.borrow();
+        let sent = self.backstage.sent.borrow();
         sent.iter().rev().find_map(|command| match command {
             Command::Set { name, value } if name == setting => Some(value.clone()),
             _ => None,
@@ -209,7 +230,7 @@ impl<'a> User<'a> {
 
     /// What the user has asked mia to do, apart from what the window keeps for itself.
     pub fn asked(&self) -> Vec<Command> {
-        let sent = self.sent.borrow();
+        let sent = self.backstage.sent.borrow();
         let own = |command: &&Command| !matches!(command, Command::Set { .. });
         sent.iter().filter(own).cloned().collect()
     }

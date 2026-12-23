@@ -1,0 +1,620 @@
+//! A session as a conversation.
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use gpui_kit::{
+    Role, TestAppContext, point, px,
+    test::{TestQueryExt as _, TestWindowExt as _},
+};
+use jiff::{SignedDuration, Timestamp};
+use mia_domain::*;
+use mia_ui::*;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::{
+    recorded,
+    sample::{self, Backstage, Script, Talk, call, done, id, says, thinks, tool, user},
+    user::User,
+};
+
+/// The session on the stage.
+const SESSION: u128 = 20;
+
+/// Someone who looks at a session in this state, in which this has been said.
+async fn looking_at(state: SessionState, talk: Talk, cx: &mut TestAppContext) -> User<'_> {
+    let mut workbench = sample::workbench(Language::English);
+    workbench.items.clear();
+    workbench.sessions.retain(|it| it.id == id(SESSION));
+    let session = &mut workbench.sessions[0];
+    session.mode = Mode::Chat;
+    session.state = state;
+    session.since = sample::ago(3);
+    session.native_id = Some("1".into());
+    let open = [Uuid::from_u128(SESSION)];
+    let memory = json!({ "language": "English", "tabs": open, "recent": open });
+    workbench.settings.insert("window".into(), memory);
+    let backstage = Backstage::with([(id(SESSION), talk)]);
+    User::with(Ok(Arc::new(workbench)), backstage, cx).await
+}
+
+fn idle() -> SessionState {
+    SessionState::Idle(Some(Outcome::Completed))
+}
+
+fn over(events: Vec<Event>) -> Talk {
+    Talk {
+        events,
+        live: Live::default(),
+    }
+}
+
+impl User<'_> {
+    fn tell(&mut self, events: Vec<Event>, live: Live) {
+        let backstage = self.backstage.clone();
+        (self.cx).update(|cx| backstage.tell(id(SESSION), events, live, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// How far down something is on the screen.
+    fn height_of(&mut self, name: &str) -> f32 {
+        self.find(name).bounds().top().into()
+    }
+
+    /// Turns the wheel over the conversation. More than zero goes back.
+    fn scroll(&mut self, by: f32) {
+        let place = self.find("Conversation").bounds().center();
+        self.turn_wheel(place, by);
+    }
+}
+
+#[gpui_kit::test]
+async fn a_recorded_session_of_claude_reads_as_a_conversation(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), over(recorded::claude()), cx).await;
+    assert!(user.sees("You: Mark this as approved"));
+    assert!(user.sees("Ran touch /work/approved.txt, not allowed"));
+    assert!(user.sees("Which colour?"));
+    assert!(user.sees("Blue"));
+    // What the user did not allow is told once.
+    assert!(!user.sees("You were asked about touch /work/approved.txt"));
+
+    user.click("Ran touch /work/approved.txt, not allowed");
+    assert!(user.sees("Output: The user said no."));
+}
+
+#[gpui_kit::test]
+async fn a_recorded_session_of_codex_shows_what_changed_and_what_went_wrong(
+    cx: &mut TestAppContext,
+) {
+    let events = recorded::codex();
+    let failed = match &events.last().unwrap().entry {
+        Entry::Ended { outcome, .. } => SessionState::Idle(Some(outcome.clone())),
+        other => panic!("{other:?}"),
+    };
+    let mut user = looking_at(failed, over(events), cx).await;
+    user.click("Changed /work/hello.txt");
+    assert!(user.sees("/work/hello.txt, new, 1 added, 0 removed"));
+    assert!(user.sees("+ written by the agent"));
+    assert!(user.sees("Failed, 25 s"));
+    assert!(
+        user.sees("We’re currently experiencing high demand, which may cause temporary errors.")
+    );
+    // In the list and where it happened.
+    user.click("Go on");
+    let go_on = SessionCommand::Say {
+        session: id(SESSION),
+        text: "Go on".into(),
+        steer: false,
+    };
+    assert_eq!(user.asked(), [go_on.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_recorded_session_of_pi_keeps_its_thoughts_folded(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), over(recorded::pi()), cx).await;
+    assert!(user.sees("Thought: I should use a tool."));
+    user.click("Ran rm -rf /workspace/victim && echo removed");
+    assert!(user.sees("Output: removed"));
+    assert!(!user.sees("Input: command: rm -rf /workspace/victim && echo removed"));
+    assert!(user.sees("2 s, 250 tokens"));
+}
+
+#[gpui_kit::test]
+async fn a_recorded_session_of_antigravity_says_how_it_ended_and_goes_on(cx: &mut TestAppContext) {
+    let stopped = SessionState::Stopped { interrupted: true };
+    let mut user = looking_at(stopped, over(recorded::antigravity()), cx).await;
+    assert!(user.sees("Ran sleep 60, cut off"));
+    assert!(user.sees("Interrupted, 1 s"));
+    assert!(user.sees("The agent's program ended unexpectedly, with code 7"));
+    assert!(user.sees("panic: runtime error: index out of range"));
+    user.click("Let it go on");
+    assert_eq!(user.asked(), [SessionCommand::Resume(id(SESSION)).into()]);
+}
+
+#[gpui_kit::test]
+async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestAppContext) {
+    let sessions = [12, 13, 17, 101].map(Uuid::from_u128);
+    for (l, seen) in [
+        (
+            Language::English,
+            [
+                "1 min 12 s, 21k tokens",
+                "Running cargo test --test emoji",
+                "Read 2 files, changed 1 file, ran 1 command",
+                "Review pull request 214 reports: done",
+            ],
+        ),
+        (
+            Language::Chinese,
+            [
+                "1 分 12 秒，21k token",
+                "正在运行 cargo test --test emoji",
+                "读了 2 个文件，改了 1 个文件，运行了 1 条命令",
+                "检查 PR 214 报告：完成了",
+            ],
+        ),
+    ] {
+        let mut workbench = sample::workbench(l);
+        let memory = json!({ "language": l, "tabs": sessions, "recent": sessions });
+        workbench.settings.insert("window".into(), memory);
+        let backstage = Backstage::with(sample::talks(l));
+        let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+        for words in seen {
+            assert!(user.sees(words), "{words}");
+            user.press("ctrl-tab");
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn whatever_else_happens_is_told_in_a_line(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), sample::notices(Language::English), cx).await;
+    for words in [
+        "The agent summed up what came before, to make room",
+        "Where should this be released?",
+        "0.8",
+        "Ran ssh backup tail -n 50 reader.log, not allowed",
+        "Ran cargo test --workspace, cut off",
+        "Interrupted, 24 s",
+        "mia asked the agent for the report that is still missing",
+    ] {
+        assert!(user.sees(words), "{words}");
+    }
+}
+
+fn reads(n: usize) -> Entry {
+    let path = format!("src/file{n}.rs");
+    tool(
+        call(&n.to_string(), ToolKind::Read, &path, ""),
+        ToolEnd::Succeeded,
+        "",
+    )
+}
+
+#[gpui_kit::test]
+async fn much_work_is_one_line_until_the_user_wants_to_know(cx: &mut TestAppContext) {
+    let mut script = Script::since(9).after(0, user("Look around"));
+    for n in 0..6 {
+        script = script.after(1, reads(n));
+    }
+    let test = call("test", ToolKind::Run, "cargo test", "");
+    let script = script
+        .after(1, tool(test, ToolEnd::Failed, "error"))
+        .after(1, says("I have looked around."));
+    let mut user = looking_at(idle(), script.over(), cx).await;
+    let summary = "Read 6 files, ran 1 command, 1 failed";
+    assert!(user.sees(summary));
+    assert!(!user.sees("Read src/file0.rs"));
+    user.click(summary);
+    assert!(user.sees("Read src/file0.rs"));
+    assert!(user.sees("Ran cargo test, failed"));
+    user.click(summary);
+    assert!(!user.sees("Read src/file0.rs"));
+}
+
+#[gpui_kit::test]
+async fn work_that_goes_on_shows_its_last_steps_and_what_a_tool_says(cx: &mut TestAppContext) {
+    let running = |output: &str| Live {
+        running: vec![Running {
+            call: call("test", ToolKind::Run, "cargo test", "command: cargo test"),
+            output: output.into(),
+        }],
+        ..Live::default()
+    };
+    let mut script = Script::since(9).after(0, user("Look around"));
+    for n in 0..6 {
+        script = script.after(1, reads(n));
+    }
+    let talk = script.now(running("Compiling"));
+    let mut user = looking_at(SessionState::Working, talk, cx).await;
+    assert!(user.sees("Read 4 files"));
+    assert!(!user.sees("Read src/file3.rs"));
+    assert!(user.sees("Read src/file4.rs"));
+    user.click("Running cargo test");
+    assert!(user.sees("Output: Compiling"));
+    user.tell(Vec::new(), running("Compiling\nrunning 3 tests"));
+    assert!(user.sees("Output: Compiling\nrunning 3 tests"));
+
+    // It stays open when it is over.
+    let test = call("test", ToolKind::Run, "cargo test", "command: cargo test");
+    let end = Script::since(0).after(0, tool(test, ToolEnd::Succeeded, "3 passed"));
+    user.tell(end.over().events, Live::default());
+    assert!(user.sees("Ran cargo test"));
+    assert!(user.sees("Output: 3 passed"));
+}
+
+#[gpui_kit::test]
+async fn a_long_output_is_cut_until_the_user_asks_for_the_rest(cx: &mut TestAppContext) {
+    let lines: Vec<_> = (1..=40).map(|n| format!("line {n}")).collect();
+    let test = call("test", ToolKind::Run, "cargo test", "");
+    let script = Script::since(9)
+        .after(0, user("Test it"))
+        .after(1, tool(test, ToolEnd::Failed, &lines.join("\n")));
+    let mut user = looking_at(idle(), script.over(), cx).await;
+    user.click("Ran cargo test, failed");
+    assert!(user.sees(&format!("Output: {}", lines[28..].join("\n"))));
+    user.click("Show all");
+    user.see(|window| window.find_by_label(&format!("Output: {}", lines.join("\n"))));
+}
+
+fn writing(text: &str) -> Live {
+    Live {
+        writing: Some(Passage::Text(text.into())),
+        ..Live::default()
+    }
+}
+
+/// So much talk that it does not fit on the screen.
+fn long_talk(turns: usize) -> Script {
+    (0..turns).fold(Script::since(5 * turns as i64), |script, n| {
+        script
+            .after(60, user(&format!("Question {n}")))
+            .after(5, reads(n))
+            .after(
+                5,
+                says(&format!(
+                    "Answer {n}\n\nIt takes **several** paragraphs, and `code`.\n\n- one\n- two"
+                )),
+            )
+            .after(1, done(1000, 100))
+    })
+}
+
+#[gpui_kit::test]
+async fn the_newest_stays_in_sight_unless_the_user_reads_something_else(cx: &mut TestAppContext) {
+    let mut user = looking_at(SessionState::Working, long_talk(30).over(), cx).await;
+    let mut text = String::new();
+    for n in 0..60 {
+        text.push_str(&format!("Paragraph {n} of what the agent is writing.\n\n"));
+        user.tell(Vec::new(), writing(&text));
+    }
+    assert!(user.sees("Working  ·  3 min"));
+    assert!(!user.sees("To the end"));
+
+    user.scroll(3000.);
+    assert!(user.sees("To the end"));
+    let place = user.height_of("You: Question 28");
+    for n in 0..60 {
+        text.push_str(&format!("Paragraph {n} of what the agent is writing.\n\n"));
+        user.tell(Vec::new(), writing(&text));
+    }
+    let entry = Script::since(0).after(0, says(&text)).over().events;
+    user.tell(entry, Live::default());
+    assert_eq!(user.height_of("You: Question 28"), place);
+
+    user.click("To the end");
+    assert!(user.sees("Working  ·  3 min"));
+}
+
+#[gpui_kit::test]
+async fn the_wheel_passes_over_code_and_tables(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), sample::decoder(Language::English), cx).await;
+    user.resize(480., 560.);
+    for _ in 0..60 {
+        user.scroll(60.);
+    }
+    assert!(user.sees("Read 3 files"));
+}
+
+#[gpui_kit::test]
+async fn what_the_user_has_selected_stays_where_it_is(cx: &mut TestAppContext) {
+    let mut user = looking_at(SessionState::Working, long_talk(30).over(), cx).await;
+    let words = user.find("You: Question 29").bounds();
+    let letter = |back: f32| point(words.right() - px(back), words.center().y);
+    user.act(|window, cx| window.drag(letter(70.), letter(30.), cx));
+    let place = user.height_of("You: Question 29");
+    for n in 1..20 {
+        user.tell(Vec::new(), writing(&"A line.\n\n".repeat(n)));
+    }
+    assert_eq!(user.height_of("You: Question 29"), place);
+}
+
+#[gpui_kit::test]
+async fn a_long_transcript_opens_at_its_end_and_is_read_backwards_without_a_jump(
+    cx: &mut TestAppContext,
+) {
+    let mut user = looking_at(idle(), long_talk(2000).over(), cx).await;
+    assert!(user.sees("You: Question 1999"));
+
+    let begin = Instant::now();
+    let mut last = 1999;
+    for _ in 0..400 {
+        let before = format!("You: Question {last}");
+        let height = user.sees(&before).then(|| user.height_of(&before));
+        user.scroll(120.);
+        if let Some(height) = height
+            && user.sees(&before)
+        {
+            let moved = user.height_of(&before) - height;
+            assert!((moved - 120.).abs() < 1., "{before} moved by {moved}");
+        }
+        while last > 0 && user.sees(&format!("You: Question {}", last - 1)) {
+            last -= 1;
+        }
+    }
+    // Every step looks for things many times, which takes most of the time.
+    let took = begin.elapsed();
+    assert!(last < 1840, "still at {last}");
+    assert!(took < Duration::from_secs(120), "{took:?}");
+}
+
+#[gpui_kit::test]
+async fn what_cannot_be_loaded_can_be_tried_again(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), long_talk(60).over(), cx).await;
+    let reason = Refused::Unreadable("disk error".into());
+    user.backstage.refuses.replace(Some(reason));
+    for _ in 0..80 {
+        user.scroll(400.);
+    }
+    let sorry = "What came before cannot be loaded: disk error";
+    assert!(user.sees(sorry));
+    assert!(!user.sees("You: Question 0"));
+    user.backstage.refuses.replace(None);
+    user.click("Try again");
+    for _ in 0..80 {
+        user.scroll(400.);
+    }
+    assert!(!user.sees(sorry));
+    assert!(user.sees("You: Question 0"));
+}
+
+#[gpui_kit::test]
+async fn text_is_written_a_hundred_times_a_second(cx: &mut TestAppContext) {
+    let mut user = looking_at(SessionState::Working, long_talk(100).over(), cx).await;
+    let mut text = String::new();
+    let begin = Instant::now();
+    for n in 0..1000 {
+        text.push_str(["Every ", "word ", "is ", "**new**. ", "字 "][n % 5]);
+        if n % 100 == 99 {
+            text.push_str("\n\n```rust\nlet more = code;\n```\n\n");
+        }
+        user.tell(Vec::new(), writing(&text));
+        if n % 2 == 0 {
+            user.see(|_| {});
+        }
+    }
+    let took = begin.elapsed();
+    assert!(took < Duration::from_secs(60), "{took:?}");
+}
+
+#[gpui_kit::test]
+async fn an_agent_gets_the_answer_from_either_place_once(cx: &mut TestAppContext) {
+    let talk = sample::publish(Language::English);
+    let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
+    let question = "May the agent run this command?";
+    let cards = user.see(|window| {
+        let found = window.find_all_by_label(question);
+        found
+            .iter()
+            .filter(|it| it.role() == Some(Role::Group))
+            .count()
+    });
+    assert_eq!(cards, 2);
+    assert!(user.sees("npm publish --access public ./docs/api"));
+    let allow = "Allow from now on, in this session, npm publish *";
+    user.click_in("conversation", allow);
+    user.click_in("column", allow);
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("publish".into()),
+        response: Response::Approval("session".into()),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+
+    user.tell(Vec::new(), Live::default());
+    assert!(!user.sees(question));
+}
+
+#[gpui_kit::test]
+async fn several_questions_are_answered_where_the_work_stopped(cx: &mut TestAppContext) {
+    let live = Live {
+        inquiries: vec![sample::questions(Language::English)],
+        ..Live::default()
+    };
+    let talk = Script::since(9).after(0, user("Fix it")).now(live);
+    let mut user = looking_at(SessionState::Asking(Dialog::Question), talk, cx).await;
+    user.press("ctrl-shift-w");
+    assert!(user.sees("Where should this be released?"));
+    user.click("An error of its own");
+    user.click("0.9");
+    user.click("0.7");
+    user.click("Answer");
+    let answers = vec![
+        vec!["An error of its own".into()],
+        vec!["0.9".into(), "0.7".into()],
+    ];
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("questions".into()),
+        response: Response::Answers(answers),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
+async fn messages_stand_under_the_name_of_their_sender(cx: &mut TestAppContext) {
+    let talk = Script::since(9)
+        .after(0, Entry::Messages(vec![MessageId(2)]))
+        .after(1, says("I will."));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    assert!(user.sees("Celia hands this over"));
+}
+
+#[gpui_kit::test]
+async fn another_attempt_is_counted_down(cx: &mut TestAppContext) {
+    let live = Live {
+        retrying: Some(sample::retry()),
+        ..Live::default()
+    };
+    let talk = Script::since(9).after(0, user("Fix it")).now(live);
+    let mut user = looking_at(SessionState::Working, talk, cx).await;
+    let line = |seconds| {
+        format!("The model could not be reached: Overloaded. Attempt 3 of 10 in {seconds} s")
+    };
+    assert!(user.sees(&line(8)));
+    user.cx.executor().advance_clock(Duration::from_secs(3));
+    user.cx.run_until_parked();
+    assert!(user.sees(&line(4)));
+}
+
+#[gpui_kit::test]
+async fn a_usage_limit_says_when_it_ends_and_needs_nobody(cx: &mut TestAppContext) {
+    let limited = SessionState::Idle(Some(Outcome::Failed {
+        reason: "Usage limit reached".into(),
+        retry_at: Some(Timestamp::now() + SignedDuration::from_mins(39)),
+    }));
+    let talk = Script::since(9).after(0, user("Fix it"));
+    let mut user = looking_at(limited, talk.over(), cx).await;
+    let labels = user.see(|window| {
+        let found = window.find_all_by_role(Role::Label);
+        let names = found.iter().filter_map(|it| it.label());
+        names.map(str::to_owned).collect::<Vec<_>>()
+    });
+    let says = |it: &String| {
+        it.starts_with("The limit ends at ") && it.ends_with("The agent can go on in 39 min")
+    };
+    assert!(labels.iter().any(says), "{labels:?}");
+    assert!(!user.sees("The last turn failed"));
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_cannot_start_has_a_way_out(cx: &mut TestAppContext) {
+    let session = id(SESSION);
+    let trust = ProjectCommand::Trust {
+        project: id(1),
+        trusted: true,
+    };
+    for (obstacle, way_out, command) in [
+        (
+            Obstacle::NotInstalled("pi".into()),
+            "Try again",
+            Command::from(SessionCommand::Resume(session)),
+        ),
+        (Obstacle::NotTrusted, "Trust the project", trust.into()),
+        (
+            Obstacle::ConversationLost,
+            "Begin a new conversation",
+            SessionCommand::BeginAnew(session).into(),
+        ),
+        (
+            Obstacle::Crashed(Crash::default()),
+            "Begin a new conversation",
+            SessionCommand::BeginAnew(session).into(),
+        ),
+    ] {
+        let state = SessionState::CannotStart(obstacle);
+        let mut user = looking_at(state, Talk::default(), cx).await;
+        user.click(way_out);
+        assert_eq!(user.asked(), [command]);
+    }
+}
+
+#[gpui_kit::test]
+async fn what_was_said_is_found_from_the_end_on(cx: &mut TestAppContext) {
+    let mut user = looking_at(idle(), long_talk(300).over(), cx).await;
+    user.press("ctrl-f");
+    user.type_in("QUESTION 1");
+    // Everything earlier is loaded to know how often it is there: 1, 10 to 19 and 100 to 199.
+    user.cx.executor().advance_clock(Duration::from_secs(2));
+    assert!(user.sees("111 of 111"));
+    assert!(user.sees("You: Question 199"));
+    user.press("enter enter");
+    assert!(user.sees("109 of 111"));
+    assert!(user.sees("You: Question 197"));
+    user.click("Later");
+    assert!(user.sees("110 of 111"));
+    user.press("shift-enter shift-enter");
+    assert!(user.sees("1 of 111"));
+    assert!(user.sees("You: Question 1"));
+
+    user.press("escape");
+    assert!(!user.sees("Later"));
+    assert!(user.sees("You: Question 1"));
+    user.press("ctrl-f");
+    user.type_in("nowhere to be found");
+    assert!(user.sees("Not found"));
+}
+
+#[gpui_kit::test]
+async fn what_is_folded_away_is_found_too(cx: &mut TestAppContext) {
+    let lines: Vec<_> = (0..80).map(|n| format!("test number {n} passed")).collect();
+    let test = call("t", ToolKind::Run, "cargo test", "command: cargo test");
+    let script = (0..5)
+        .fold(Script::since(9).after(0, user("Fix it")), |script, n| {
+            script.after(1, reads(n))
+        })
+        .after(1, tool(test, ToolEnd::Succeeded, &lines.join("\n")))
+        .after(1, thinks("Hm.\n\nThe **odd** thing is the border."))
+        .after(1, says("Done"));
+    let mut user = looking_at(idle(), script.over(), cx).await;
+    assert!(!user.sees("Ran cargo test"));
+    user.press("ctrl-f");
+    user.type_in("number 3 ");
+    assert!(user.sees("1 of 1"));
+    user.see(|window| window.find_by_label(&format!("Output: {}", lines.join("\n"))));
+
+    user.press("ctrl-a");
+    user.type_in("odd thing");
+    assert!(user.sees("1 of 1"));
+    assert!(user.sees("Thought: Hm."));
+}
+
+#[gpui_kit::test]
+async fn an_image_is_a_link_and_nothing_is_fetched_for_it(cx: &mut TestAppContext) {
+    let text =
+        "Look: ![the graph](https://example.com/graph.png) and\n\n![](data:image/png;base64,AA)";
+    let talk = Script::since(9).after(0, says(text));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    let link = user.find("the graph");
+    assert_eq!(link.role(), Some(Role::Link));
+    user.click("the graph");
+    let opened = user.cx.opened_url();
+    assert_eq!(opened.as_deref(), Some("https://example.com/graph.png"));
+}
+
+#[gpui_kit::test]
+async fn a_thought_shows_what_it_is_about_while_it_goes_on(cx: &mut TestAppContext) {
+    let thinking = |text: &str| Live {
+        writing: Some(Passage::Reasoning(text.into())),
+        ..Live::default()
+    };
+    let talk = Script::since(9)
+        .after(0, user("Fix it"))
+        .now(thinking("**Reading the decoder**\n\nIt drops"));
+    let mut user = looking_at(SessionState::Working, talk, cx).await;
+    assert!(user.sees("Thinking: It drops"));
+    user.tell(
+        Vec::new(),
+        thinking("**Reading the decoder**\n\nIt drops bytes.\n\nWhy"),
+    );
+    assert!(user.sees("Thinking: Why"));
+    let thought = thinks("**Reading the decoder**\n\nIt drops bytes.\n\nWhy?");
+    user.tell(
+        Script::since(0).after(0, thought).over().events,
+        Live::default(),
+    );
+    assert!(user.sees("Thought: Reading the decoder"));
+}

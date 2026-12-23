@@ -1,9 +1,14 @@
 //! A workbench in full swing, for tests and pictures.
 
+mod backstage;
+mod talks;
+
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
 use mia_ui::Language;
 use uuid::Uuid;
+
+pub use self::{backstage::*, talks::*};
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
@@ -256,7 +261,7 @@ pub fn workbench(l: Language) -> Workbench {
         bots,
         sessions,
         items,
-        messages: vec![mail].into(),
+        messages: [vec![mail], messages(l)].concat().into(),
         ..Default::default()
     }
 }

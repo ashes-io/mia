@@ -22,13 +22,13 @@ use gpui_kit::{
 };
 use jiff::SignedDuration;
 use mia_domain::{
-    Answer, Choice, Decision, Eyes, Face, OptionKind, OptionSpec, OptionValue, Selection,
+    Answer, Choice, Eyes, Face, ModelSpec, OptionKind, OptionSpec, OptionValue, Selection,
 };
 use mia_ui::*;
 
 actions!(gallery, [Ask, AcceptEdits, FullAccess]);
 
-const PAGE: Size<Pixels> = size(px(1240.), px(1210.));
+const PAGE: Size<Pixels> = size(px(1240.), px(1370.));
 const OVERLAY: Size<Pixels> = size(px(1240.), px(560.));
 
 struct Gallery {
@@ -54,7 +54,10 @@ impl Gallery {
             session: 0,
             row: 1,
             notify: true,
-            chosen: Selection::default(),
+            chosen: Selection {
+                model: Some("claude-opus".into()),
+                ..Selection::default()
+            },
             name: cx.new(|cx| {
                 let hint = cx.language().pick("Name, such as Celia", "名字，比如阿青");
                 InputState::new(window, cx).placeholder(hint)
@@ -128,30 +131,20 @@ impl Gallery {
             recommended,
             ..Answer::default()
         };
-        let merge = Decision {
-            question: l
-                .pick(
-                    "All tests pass. Merge into main now?",
-                    "测试都过了，现在合并到 main 吗？",
-                )
-                .into(),
-            answers: vec![
-                answer(l.pick("Merge", "合并"), true),
-                answer(l.pick("Show diff", "先看改动"), false),
-                answer(l.pick("Not yet", "再等等"), false),
-            ],
-            ..Decision::default()
-        };
-        let publish = Decision {
-            question: l
-                .pick("Docs wants to run a command", "Docs 想运行一条命令")
-                .into(),
-            answers: vec![
-                answer(l.pick("Allow", "允许"), true),
-                answer(l.pick("Deny", "拒绝"), false),
-            ],
-            ..Decision::default()
-        };
+        let merge = l.pick(
+            "All tests pass. Merge into main now?",
+            "测试都过了，现在合并到 main 吗？",
+        );
+        let merge_answers = vec![
+            answer(l.pick("Merge", "合并"), true),
+            answer(l.pick("Show diff", "先看改动"), false),
+            answer(l.pick("Not yet", "再等等"), false),
+        ];
+        let publish = l.pick("Docs wants to run a command", "Docs 想运行一条命令");
+        let publish_answers = vec![
+            answer(l.pick("Allow", "允许"), true),
+            answer(l.pick("Deny", "拒绝"), false),
+        ];
         let select = Self::set(cx, |gallery| &mut gallery.row);
         let faces = faces(4);
         let minutes = |minutes| l.elapsed(SignedDuration::from_mins(minutes));
@@ -179,12 +172,14 @@ impl Gallery {
                 div()
                     .v_flex()
                     .gap(px(8.))
-                    .child(DecisionCard::new("merge", merge, |_, _, _| {}).asker(
-                        BotFace::new("face", faces[0], Eyes::NeedsYou, px(26.)),
-                        l.pick("Celia · Fix the stream decoder", "阿青 · 修复流式解码器"),
-                    ))
                     .child(
-                        DecisionCard::new("publish", publish, |_, _, _| {})
+                        DecisionCard::choice("merge", merge, merge_answers, |_, _, _| {}).asker(
+                            BotFace::new("face", faces[0], Eyes::NeedsYou, px(26.)),
+                            l.pick("Celia · Fix the stream decoder", "阿青 · 修复流式解码器"),
+                        ),
+                    )
+                    .child(
+                        DecisionCard::choice("publish", publish, publish_answers, |_, _, _| {})
                             .command("npm publish --dry-run")
                             .detail(l.pick(
                                 "In shop-web. Nothing is uploaded.",
@@ -356,7 +351,7 @@ impl Gallery {
             }))
     }
 
-    /// A control for an option of each kind, as a model may have them.
+    /// A model that has an option of each kind.
     fn options(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let effort = |value: &str, label: &str| Choice {
@@ -393,34 +388,32 @@ impl Gallery {
                 None,
             ),
         ];
-        let controls = specs.map(|(id, label, kind, default)| {
-            let spec = OptionSpec {
-                id: id.into(),
-                label: label.into(),
-                kind,
-                default: default.map(|it| OptionValue::Text(it.into())),
-            };
-            let gallery = cx.entity().downgrade();
-            let on_change = move |value: Option<OptionValue>, _: &mut Window, cx: &mut App| {
-                let _ = gallery.update(cx, |gallery, cx| {
-                    let options = &mut gallery.chosen.options;
-                    match value {
-                        Some(value) => options.insert(id.into(), value),
-                        None => options.remove(id),
-                    };
-                    cx.notify();
-                });
-            };
-            let value = self.chosen.options.get(id);
-            let control = option_control(id, &spec, value, on_change, window, cx);
-            div()
-                .v_flex()
-                .flex_1()
-                .gap(px(4.))
-                .child(div().label().text_color(cx.palette().soft).child(label))
-                .child(control)
+        let specs = specs.map(|(id, label, kind, default)| OptionSpec {
+            id: id.into(),
+            label: label.into(),
+            kind,
+            default: default.map(|it| OptionValue::Text(it.into())),
         });
-        div().flex().gap(px(14.)).children(controls)
+        let model = |id: &str, name: &str, options: &[OptionSpec]| ModelSpec {
+            id: id.into(),
+            name: name.into(),
+            context_window: None,
+            output_limit: None,
+            options: Some(options.to_vec()),
+        };
+        let models = [
+            model("claude-opus", "Claude Opus", &specs),
+            model("claude-haiku", "Claude Haiku", &specs[1..]),
+        ];
+        let gallery = cx.entity().downgrade();
+        let on_change = move |selection, _: &mut Window, cx: &mut App| {
+            let _ = gallery.update(cx, |gallery, cx| {
+                gallery.chosen = selection;
+                cx.notify();
+            });
+        };
+        let control = model_control("model", &models, &self.chosen, on_change, window, cx);
+        div().w(px(380.)).child(control)
     }
 
     fn controls(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

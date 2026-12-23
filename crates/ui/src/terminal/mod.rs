@@ -15,7 +15,7 @@ use mia_terminal::{
     Size as TerminalSize, Terminal,
 };
 
-use find::Find;
+use find::Finding;
 use layout::{Frame, Geometry, Overlay, WideCharacters};
 pub use theme::TerminalTheme;
 
@@ -88,7 +88,7 @@ pub struct TerminalPane {
     wheel: f32,
     /// The link that a click opens.
     link: Option<Link>,
-    find: Option<Find>,
+    finding: Option<Finding>,
     _events: Task<()>,
     _subscriptions: [Subscription; 3],
 }
@@ -141,7 +141,7 @@ impl TerminalPane {
             pointer: Point::default(),
             wheel: 0.,
             link: None,
-            find: None,
+            finding: None,
             _events: cx.spawn(async move |pane, cx| {
                 while let Some(event) = events.next().await {
                     if pane.update(cx, |_, cx| on_event(event, cx)).is_err() {
@@ -546,7 +546,7 @@ impl Render for TerminalPane {
             .size_full()
             .relative()
             .child(screen)
-            .children(self.render_find(cx))
+            .children(self.find_bar())
     }
 }
 

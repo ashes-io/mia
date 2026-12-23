@@ -1,8 +1,10 @@
 //! What several parts of the window say in the same words.
 
 use gpui_kit::SharedString;
+use jiff::Timestamp;
 use mia_domain::{
-    Bot, Dialog, Obstacle, Outcome, PermissionMode, Role, Session, SessionState, Workbench,
+    Bot, Dialog, ItemError, Obstacle, Outcome, PermissionMode, Refused, Role, Session,
+    SessionState, Workbench,
 };
 
 use super::desk::{Page, Panel};
@@ -32,7 +34,15 @@ impl Language {
     }
 
     /// What an agent is doing, as far as it has said so.
-    pub fn doing(self, state: &SessionState) -> SharedString {
+    pub fn doing(self, state: &SessionState, now: Timestamp) -> SharedString {
+        if let Some(until) = state.waits_until(now) {
+            let left = self.left(until.duration_since(now));
+            return match self {
+                Self::English => format!("Can go on in {left}"),
+                Self::Chinese => format!("{left}后可以继续"),
+            }
+            .into();
+        }
         match state {
             SessionState::Unknown => self.pick("The agent gives no signal", "agent 没有报告状态"),
             SessionState::Working => self.pick("Working", "进行中"),
@@ -109,10 +119,13 @@ impl Language {
                 format!("The agent refused: {reason}"),
                 format!("agent 拒绝启动：{reason}"),
             ),
-            Obstacle::Crashed(crash) => (
-                format!("The agent ended while it was starting: {}", crash.words),
-                format!("agent 在启动时退出了：{}", crash.words),
-            ),
+            Obstacle::Crashed(crash) => {
+                let words = last_lines(&crash.words);
+                (
+                    format!("The agent ended while it was starting: {words}"),
+                    format!("agent 在启动时退出了：{words}"),
+                )
+            }
             Obstacle::TimedOut => (
                 "The agent did not get ready in time".into(),
                 "agent 没有及时准备好".into(),
@@ -127,6 +140,44 @@ impl Language {
             Self::Chinese => chinese,
         }
         .into()
+    }
+
+    /// Why mia did not do what the user wanted.
+    pub fn refused(self, refused: &Refused) -> SharedString {
+        let word = match refused {
+            Refused::Gone => self.pick("it no longer exists", "它已经不存在了"),
+            Refused::Empty => self.pick("there is nothing in it", "里面什么也没有"),
+            Refused::NameTaken => self.pick("the name is taken", "这个名字已经有了"),
+            Refused::BotPaused => self.pick("the bot is paused", "这个 bot 暂停了"),
+            Refused::AtWork => self.pick(
+                "the agent is at work, and has to end its turn first",
+                "agent 正在工作，要等这一回合结束",
+            ),
+            Refused::NoSuchPermission => self.pick(
+                "the agent does not have this permission mode",
+                "这个 agent 没有这种权限模式",
+            ),
+            Refused::NotAFolder => self.pick("this is not a folder", "这不是文件夹"),
+            Refused::NameNotText => self.pick(
+                "the folder has a name that is not valid text",
+                "文件夹的名字不是有效的文字",
+            ),
+            Refused::Item(ItemError::Closed) => {
+                self.pick("the item is already closed", "这个事项已经结束了")
+            }
+            Refused::Item(ItemError::NothingToDecide) => {
+                self.pick("nothing has to be decided any more", "已经不用决定了")
+            }
+            Refused::Item(ItemError::WorkersRunning(_)) => {
+                self.pick("workers are still on the item", "还有 worker 在做这个事项")
+            }
+            Refused::Quitting => self.pick("mia is about to end", "mia 正在退出"),
+            Refused::Agent(obstacle) => return self.obstacle(obstacle),
+            Refused::WrongSetting(reason)
+            | Refused::NotSaved(reason)
+            | Refused::Unreadable(reason) => return reason.clone().into(),
+        };
+        word.into()
     }
 
     pub fn permission(self, permission: PermissionMode) -> &'static str {
@@ -172,4 +223,22 @@ pub fn joined(parts: impl IntoIterator<Item = impl AsRef<str>>) -> SharedString 
         line.push_str(part.as_ref());
     }
     line.into()
+}
+
+/// The end of what a program said, which can have been a whole screen.
+fn last_lines(words: &str) -> String {
+    let lines = words.lines().map(str::trim_end);
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    lines[lines.len().saturating_sub(4)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_lines;
+
+    #[test]
+    fn of_a_whole_screen_only_the_end_is_told() {
+        assert_eq!(last_lines("1\n2  \n\n3\n4\n5\n\n\n"), "2\n3\n4\n5");
+        assert_eq!(last_lines("\n"), "");
+    }
 }

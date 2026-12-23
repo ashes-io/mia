@@ -1,0 +1,255 @@
+use std::rc::Rc;
+
+use gpui_kit::{
+    component::{
+        IndexPath, StyledExt as _,
+        searchable_list::{SearchableListItem, SearchableVec},
+        select::{SelectEvent, SelectState},
+    },
+    prelude::*,
+    *,
+};
+use mia_domain::{ModelSpec, OptionSpec, Selection};
+
+use super::{option_control, select};
+use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _};
+
+type Report = Rc<dyn Fn(Selection, &mut Window, &mut App)>;
+
+/// From so many models on, the list has a field to search it.
+const MANY: usize = 10;
+
+/// The control for a model and its options, one below the other. What is not chosen is left to
+/// the agent or provider.
+///
+/// `on_change` gets the whole choice. Options that another model does not take are dropped with
+/// the change to it. The caller keeps the choice, and passes it in again. A model that is not
+/// among `models` is shown by its id. `id` has to be different for each control of a view.
+pub fn model_control<Id, OnChange>(
+    id: Id,
+    models: &[ModelSpec],
+    selection: &Selection,
+    on_change: OnChange,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<Id, OnChange>
+where
+    Id: Into<ElementId>,
+    OnChange: Fn(Selection, &mut Window, &mut App) + 'static,
+{
+    let id = id.into();
+    let l = cx.language();
+    let on_change: Report = Rc::new(on_change);
+    let picker = window.use_keyed_state((id.clone(), "picker"), cx, |window, cx| {
+        Picker::new(models, on_change.clone(), window, cx)
+    });
+    picker.update(cx, |picker, cx| {
+        picker.update(models, selection, on_change.clone(), window, cx);
+    });
+    let name = l.pick("Model", "模型");
+    let model = select(&picker.read(cx).state, name, cx);
+    let options: Vec<_> = (options(models, selection.model.as_deref()).into_iter())
+        .map(|spec| {
+            let on_change = {
+                let (selection, spec) = (selection.clone(), spec.id.clone());
+                let on_change = on_change.clone();
+                move |value, window: &mut Window, cx: &mut App| {
+                    let mut selection = selection.clone();
+                    match value {
+                        Some(value) => selection.options.insert(spec.clone(), value),
+                        None => selection.options.remove(&spec),
+                    };
+                    on_change(selection, window, cx);
+                }
+            };
+            let id = ElementId::Name(spec.id.clone().into());
+            let value = selection.options.get(&spec.id);
+            let control = option_control(id, spec, value, on_change, window, cx);
+            line(spec.label.clone(), control, cx)
+        })
+        .collect();
+    let chosen = models
+        .iter()
+        .find(|it| Some(&it.id) == selection.model.as_ref());
+    let is_unknown = chosen.is_some_and(|model| model.options.is_none());
+    let unknown = is_unknown.then(|| {
+        let words = l.pick(
+            "Which options this model takes is not known",
+            "不知道这个模型有哪些选项",
+        );
+        super::spoken(words).label().text_color(cx.palette().faint)
+    });
+    div()
+        .id(id)
+        .v_flex()
+        .w_full()
+        .gap(px(8.))
+        .child(line(name, model, cx))
+        .children(options)
+        .children(unknown)
+}
+
+/// A name with the control beside it.
+fn line(name: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+    div()
+        .h_flex()
+        .w_full()
+        .gap(px(10.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .list()
+                .text_color(cx.palette().soft)
+                .child(name.into()),
+        )
+        .child(div().flex_none().w(relative(0.64)).child(control))
+}
+
+/// The options of a model, or without one those that all models take whose options are known.
+fn options<'a>(models: &'a [ModelSpec], chosen: Option<&str>) -> Vec<&'a OptionSpec> {
+    let mut known = models
+        .iter()
+        .filter(|model| chosen.is_none_or(|chosen| model.id == chosen))
+        .filter_map(|model| model.options.as_deref());
+    let first = known.next().unwrap_or_default();
+    let others: Vec<_> = known.collect();
+    let is_shared = |spec: &&OptionSpec| others.iter().all(|specs| specs.contains(spec));
+    first.iter().filter(is_shared).collect()
+}
+
+/// A model in the list. Without an id it stands for whatever the agent takes by itself.
+#[derive(Clone, PartialEq)]
+struct Offer {
+    id: Option<String>,
+    name: SharedString,
+}
+
+impl SearchableListItem for Offer {
+    type Value = Option<String>;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.id
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        let query = query.to_lowercase();
+        let has = |text: &str| text.to_lowercase().contains(&query);
+        has(&self.name) || self.id.as_deref().is_some_and(has)
+    }
+}
+
+/// The list of models, and what is chosen as far as it knows.
+struct Picker {
+    state: Entity<SelectState<SearchableVec<Offer>>>,
+    offers: Vec<Offer>,
+    models: Vec<ModelSpec>,
+    selection: Selection,
+    on_change: Report,
+    _picks: Subscription,
+}
+
+impl Picker {
+    fn new(
+        models: &[ModelSpec],
+        on_change: Report,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let state = cx.new(|cx| {
+            let nothing = SearchableVec::new(Vec::new());
+            SelectState::new(nothing, None, window, cx).searchable(models.len() >= MANY)
+        });
+        let picks = cx.subscribe_in(
+            &state,
+            window,
+            |picker, _, event: &SelectEvent<SearchableVec<Offer>>, window, cx| {
+                let SelectEvent::Confirm(chosen) = event;
+                if let Some(model) = chosen {
+                    picker.pick(model.clone(), window, cx);
+                }
+            },
+        );
+        Self {
+            state,
+            offers: Vec::new(),
+            models: Vec::new(),
+            selection: Selection::default(),
+            on_change,
+            _picks: picks,
+        }
+    }
+
+    /// Takes in what the caller has now.
+    fn update(
+        &mut self,
+        models: &[ModelSpec],
+        selection: &Selection,
+        on_change: Report,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_change = on_change;
+        if self.models != models {
+            self.models = models.to_vec();
+        }
+        let offers = cx.language().offers(models, selection.model.as_deref());
+        if self.offers == offers && self.selection == *selection {
+            return;
+        }
+        self.selection.clone_from(selection);
+        let chosen = offers.iter().position(|it| it.id == selection.model);
+        self.state.update(cx, |state, cx| {
+            if self.offers != offers {
+                state.set_items(SearchableVec::new(offers.clone()), window, cx);
+            }
+            let chosen = chosen.map(|nth| IndexPath::default().row(nth));
+            state.set_selected_index(chosen, window, cx);
+        });
+        self.offers = offers;
+    }
+
+    fn pick(&mut self, model: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if model == self.selection.model {
+            return;
+        }
+        let taken = options(&self.models, model.as_deref());
+        let mut selection = Selection {
+            model,
+            options: self.selection.options.clone(),
+        };
+        (selection.options).retain(|id, value| {
+            let spec = taken.iter().find(|spec| spec.id == *id);
+            spec.is_some_and(|spec| spec.check(value).is_ok())
+        });
+        let on_change = self.on_change.clone();
+        window.defer(cx, move |window, cx| on_change(selection, window, cx));
+    }
+}
+
+impl Language {
+    fn offers(self, models: &[ModelSpec], chosen: Option<&str>) -> Vec<Offer> {
+        let default = Offer {
+            id: None,
+            name: self.pick("Default", "默认").into(),
+        };
+        let offer = |model: &ModelSpec| Offer {
+            id: Some(model.id.clone()),
+            name: model.name.clone().into(),
+        };
+        let unlisted = chosen.filter(|id| models.iter().all(|model| model.id != **id));
+        let unlisted = unlisted.map(|id| Offer {
+            id: Some(id.to_owned()),
+            name: id.to_owned().into(),
+        });
+        let listed = models.iter().map(offer);
+        std::iter::once(default)
+            .chain(unlisted)
+            .chain(listed)
+            .collect()
+    }
+}

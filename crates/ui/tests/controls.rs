@@ -10,7 +10,9 @@ use gpui_kit::{
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Answer, Choice, Decision, Eyes, Face, OptionKind, OptionSpec, OptionValue};
+use mia_domain::{
+    Answer, Choice, Decision, Eyes, Face, ModelSpec, OptionKind, OptionSpec, OptionValue, Selection,
+};
 use mia_ui::*;
 
 /// What the controls reported, in order.
@@ -194,35 +196,39 @@ async fn session_tabs_report_the_session_to_show_or_to_close(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
-async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
-    let answer = |text: &str, recommended: bool| Answer {
+fn answer(text: &str, detail: Option<&str>, recommended: bool) -> Answer {
+    Answer {
         text: text.into(),
-        detail: (!recommended).then(|| "Keeps the branch".into()),
+        detail: detail.map(Into::into),
         recommended,
-    };
-    let decision = Decision {
-        question: "Merge into main now?".into(),
-        answers: vec![answer("Merge", true), answer("Not yet", false)],
-        ..Decision::default()
-    };
+    }
+}
+
+#[gpui_kit::test]
+async fn a_choice_is_made_on_the_spot(cx: &mut TestAppContext) {
+    let answers = vec![
+        answer("Merge", None, true),
+        answer("Not yet", Some("Keeps the branch"), false),
+    ];
     let (window, reports) = show(cx, move |report, _, _| {
-        DecisionCard::new("decision", decision.clone(), move |nth, _, _| {
-            report(nth.to_string())
-        })
+        DecisionCard::choice(
+            "decision",
+            "Merge into main now?",
+            answers.clone(),
+            move |nth, _, _| report(nth.to_string()),
+        )
         .asker(
             BotFace::new("face", face(), Eyes::NeedsYou, px(26.)),
             "Celia",
         )
     });
-    act(window, cx, |window, cx| {
-        let card = window.find_by_label("Merge into main now?");
-        assert_eq!(card.role(), Some(Role::Group));
+    act(window, cx, |window, _| {
+        let card = window.find_all_by_label("Merge into main now?");
+        assert!(card.iter().any(|it| it.role() == Some(Role::Group)));
         assert_eq!(window.find_by_label("Merge").role(), Some(Role::Button));
-        let not_yet = window.find_by_label("Not yet");
-        assert_eq!(not_yet.description(), Some("Keeps the branch"));
-
-        window.within("decision").click(1usize, cx);
+    });
+    click(window, cx, "Not yet, Keeps the branch");
+    act(window, cx, |window, cx| {
         window.press("tab", cx);
         window.press("enter", cx);
         window.press("tab", cx);
@@ -231,15 +237,99 @@ async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
     assert_eq!(*reports.borrow(), ["1", "0", "1"]);
 }
 
+/// Opens a window with questions, and reports each answer that is given.
+fn ask(cx: &mut TestAppContext, decisions: Vec<Decision>) -> (WindowHandle<Root>, Reports) {
+    let kept = Rc::new(RefCell::new(None));
+    show(cx, move |report, window, cx| {
+        let mut kept = kept.borrow_mut();
+        let (reply, _) = kept.get_or_insert_with(|| {
+            let reply = cx.new(|cx| Reply::new(decisions.clone(), window, cx));
+            let given = cx.subscribe(&reply, move |_, Replied(answers), _| {
+                let answers: Vec<_> = answers.iter().map(|it| it.join(" + ")).collect();
+                report(answers.join(" / "));
+            });
+            (reply, given)
+        });
+        DecisionCard::questions("decision", reply)
+    })
+}
+
+#[gpui_kit::test]
+async fn one_question_is_answered_with_one_press_or_in_the_users_own_words(
+    cx: &mut TestAppContext,
+) {
+    let decision = Decision {
+        question: "Merge into main now?".into(),
+        answers: vec![answer("Merge", None, true), answer("Not yet", None, false)],
+        several: false,
+    };
+    let (window, reports) = ask(cx, vec![decision]);
+    click(window, cx, "Not yet");
+    click(window, cx, "In your own words");
+    act(window, cx, |window, cx| window.press("enter", cx));
+    act(window, cx, |window, cx| {
+        window.input("  先等 CI 跑完 ", cx);
+        window.press("enter", cx);
+        window.press("enter", cx);
+    });
+    click(window, cx, "Answer");
+    let own = "先等 CI 跑完";
+    assert_eq!(*reports.borrow(), ["Not yet", own, own, own]);
+}
+
+#[gpui_kit::test]
+async fn a_question_without_suggestions_waits_for_words(cx: &mut TestAppContext) {
+    let decision = Decision {
+        question: "What should the new option be called?".into(),
+        ..Decision::default()
+    };
+    let (window, reports) = ask(cx, vec![decision]);
+    click(window, cx, "In your own words");
+    act(window, cx, |window, cx| {
+        window.input("--strict", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(*reports.borrow(), ["--strict"]);
+}
+
+#[gpui_kit::test]
+async fn questions_that_belong_together_are_answered_together(cx: &mut TestAppContext) {
+    let platform = Decision {
+        question: "Which platforms?".into(),
+        answers: vec![
+            answer("Linux", None, false),
+            answer("macOS", Some("Needs a certificate"), false),
+            answer("Windows", None, false),
+        ],
+        several: true,
+    };
+    let version = Decision {
+        question: "Which version?".into(),
+        answers: vec![answer("0.9", None, true), answer("1.0", None, false)],
+        several: false,
+    };
+    let (window, reports) = ask(cx, vec![platform, version]);
+    act(window, cx, |window, _| {
+        assert_eq!(window.find_by_label("Linux").role(), Some(Role::CheckBox));
+        assert_eq!(window.find_by_label("0.9").role(), Some(Role::RadioButton));
+    });
+    for name in ["Linux", "Windows", "macOS", "Windows"] {
+        click(window, cx, name);
+    }
+    // One question is still open.
+    for name in ["Answer", "0.9", "1.0"] {
+        click(window, cx, name);
+    }
+    assert_eq!(*reports.borrow(), [""; 0]);
+    click(window, cx, "Answer");
+    assert_eq!(*reports.borrow(), ["Linux + macOS / 1.0"]);
+}
+
 #[gpui_kit::test]
 async fn only_a_question_that_has_just_come_up_slides_in(cx: &mut TestAppContext) {
     let height_at_first = |since: Timestamp, cx: &mut TestAppContext| {
         let (window, _) = show(cx, move |_, _, _| {
-            let decision = Decision {
-                question: "Merge?".into(),
-                ..Decision::default()
-            };
-            DecisionCard::new("decision", decision, |_, _, _| {}).since(since)
+            DecisionCard::choice("decision", "Merge?", Vec::new(), |_, _, _| {}).since(since)
         });
         let top = |window: &mut Window, _: &mut App| window.find("decision").bounds().top();
         cx.update_window(window.into(), |_, window, cx| {
@@ -404,4 +494,117 @@ async fn an_option_shows_what_its_owner_makes_of_it(cx: &mut TestAppContext) {
     kept.replace(["en", "fr"]);
     act(window, cx, |window, _| window.refresh());
     assert_eq!(shown(cx), ["en", "fr"]);
+}
+
+fn models() -> Vec<ModelSpec> {
+    let effort = |values: &[&str]| {
+        let choice = |value: &&str| Choice {
+            value: value.to_string(),
+            label: value.to_string(),
+        };
+        let default = OptionValue::Text(values[0].into());
+        let choices = values.iter().map(choice).collect();
+        option(OptionKind::Choice(choices), Some(default))
+    };
+    let fast = OptionSpec {
+        id: "fast".into(),
+        label: "Fast".into(),
+        kind: OptionKind::Switch,
+        default: None,
+    };
+    let model = |id: &str, name: &str, options| ModelSpec {
+        id: id.into(),
+        name: name.into(),
+        context_window: None,
+        output_limit: None,
+        options,
+    };
+    vec![
+        model(
+            "m-large",
+            "Large",
+            Some(vec![effort(&["low", "max"]), fast.clone()]),
+        ),
+        model("m-small", "Small", Some(vec![effort(&["low"]), fast])),
+        model("m-new", "New", None),
+    ]
+}
+
+/// The control for a model, and all that was chosen with it.
+fn choosing(
+    cx: &mut TestAppContext,
+    selection: Selection,
+) -> (WindowHandle<Root>, Rc<RefCell<Vec<Selection>>>) {
+    let chosen = Rc::new(RefCell::new(vec![selection]));
+    let keep = chosen.clone();
+    let (window, _) = show(cx, move |_, window, cx| {
+        let selection = keep.borrow().last().cloned().unwrap_or_default();
+        let keep = keep.clone();
+        let on_change = move |selection, window: &mut Window, _: &mut App| {
+            keep.borrow_mut().push(selection);
+            window.refresh();
+        };
+        model_control("model", &models(), &selection, on_change, window, cx)
+    });
+    (window, chosen)
+}
+
+fn selection(model: Option<&str>, options: &[(&str, OptionValue)]) -> Selection {
+    let options = options
+        .iter()
+        .map(|(id, value)| (id.to_string(), value.clone()));
+    Selection {
+        model: model.map(str::to_owned),
+        options: options.collect(),
+    }
+}
+
+fn sees(window: WindowHandle<Root>, cx: &mut TestAppContext, name: &str) -> bool {
+    let mut seen = false;
+    act(window, cx, |window, _| {
+        seen = !window.find_all_by_label(name).is_empty();
+    });
+    seen
+}
+
+#[gpui_kit::test]
+async fn a_model_keeps_the_options_that_it_takes(cx: &mut TestAppContext) {
+    let effort = |value: &str| ("it", OptionValue::Text(value.into()));
+    let fast = ("fast", OptionValue::Switch(true));
+    let (window, chosen) = choosing(cx, selection(Some("m-large"), &[]));
+    click(window, cx, "On");
+    click(window, cx, "Default (low)");
+    click(window, cx, "max");
+    click(window, cx, "Model");
+    click(window, cx, "Small");
+    let expected = [
+        selection(Some("m-large"), &[]),
+        selection(Some("m-large"), std::slice::from_ref(&fast)),
+        selection(Some("m-large"), &[effort("max"), fast.clone()]),
+        selection(Some("m-small"), std::slice::from_ref(&fast)),
+    ];
+    assert_eq!(*chosen.borrow(), expected);
+}
+
+#[gpui_kit::test]
+async fn without_a_model_only_what_all_of_them_take_can_be_chosen(cx: &mut TestAppContext) {
+    let (window, chosen) = choosing(cx, selection(Some("m-gone"), &[]));
+    // Another program may have chosen it.
+    act(window, cx, |window, _| {
+        assert_eq!(window.find_by_label("Model").value(), Some("m-gone"));
+    });
+    assert!(!sees(window, cx, "Fast"));
+    click(window, cx, "Model");
+    click(window, cx, "Default");
+    assert_eq!(chosen.borrow().last(), Some(&Selection::default()));
+    assert!(sees(window, cx, "Fast"));
+    assert!(!sees(window, cx, "Effort"));
+
+    click(window, cx, "Model");
+    click(window, cx, "New");
+    assert!(sees(
+        window,
+        cx,
+        "Which options this model takes is not known"
+    ));
 }

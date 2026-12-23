@@ -33,6 +33,21 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 - Below 1100 pixels the side panel covers the stage instead of squeezing it, and opens only when asked. Below 860 the column folds into the rail: a face draws it over the stage, and picking a session or Escape puts it away. Below 620 the title bar keeps only the mark, a short search field and the buttons. The smallest window is 420 by 320.
 - The window opens as it was left: its size, the open tabs, the selected place, dragged widths, theme and language.
 
+## Conversation
+
+A session in Chat mode, made for reading.
+
+- **Three voices.** What the agent says stands on the panel without a frame. The user's own words stand at the right, on canvas, letter by letter as they were typed. Messages from other bots have a hairline around them and the face and name of the sender, and say what the message is: a question, a job, a report. They never look like the user's words.
+- **Work is quiet.** A tool or a thought is one line: an icon for the kind, what it is about, and a word only if it did not succeed. It opens to its input, output and changes. More than three between two things said become one sentence, "Read 2 files, ran 1 command"; while the agent works, the last three stay in sight.
+- **Long things are cut** after 12 lines, with "Show all" below. Of a command's output the end is kept, because it tells how it went.
+- **What stops the work stands where it stopped**, as the same card that is in the column. Only the answers that the agent offers are there, each with what it applies to.
+- **The last line says how things stand now**: at work, about to try again and when, until when a limit lasts, or what went wrong with a button that leads on.
+- **The end stays in sight** while the user is there. Once they scroll back or select something, nothing moves under them.
+- Text is Markdown, with code in colour and a button to copy it. Headings in it are 18, 16 and 15. An image is a link: showing it would tell its server that the text was read. Only web and mail addresses open.
+- `Ctrl F` finds text in everything that was said and done, also where it is folded, from the end backwards.
+
+What mia could not do is said in a small notice at the lower edge, which takes no focus and stays until it is closed.
+
 ## Colour
 
 | Name | Light | Dark | Use |
@@ -93,5 +108,6 @@ Everything can be reached without a mouse, and focus is always visible as a jade
 | `Ctrl Tab`, `Ctrl Shift Tab` | the next or previous open session | the same |
 | `Ctrl Shift W` | take the session off the stage | the same |
 | `Ctrl Shift B` | open or close the side panel | the same |
+| `Ctrl F` | find in the session | `Ctrl Shift F` |
 | `Ctrl ,` | settings | |
 | arrow keys | move within a list or a row of tabs, or move the edge that has focus | |

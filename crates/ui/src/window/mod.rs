@@ -7,6 +7,7 @@ pub mod entries;
 mod news;
 mod palette;
 mod rail;
+mod refusal;
 mod search;
 mod side;
 mod stage;
@@ -23,16 +24,18 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Command, Workbench};
+use mia_domain::Workbench;
 
 use self::{
     column::Column,
-    desk::{Covers, Desk, Frame, OnCommand, Page, Place, remembered_frame},
+    desk::{Covers, Desk, Frame, Page, Place, remembered_frame},
     divider::Divider,
     side::Side,
     stage::Stage,
 };
-use crate::{ActiveLanguage as _, ActivePalette as _, TextSize as _, views};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Host, TextSize as _, terminal::FindText, views,
+};
 
 pub use self::trouble::{Cause, Trouble};
 
@@ -81,6 +84,8 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextTab, Some(KEYS)),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some(KEYS)),
         KeyBinding::new("ctrl-shift-b", ToggleSide, Some(KEYS)),
+        KeyBinding::new("ctrl-f", FindText, outside),
+        KeyBinding::new("ctrl-shift-f", FindText, outside),
         KeyBinding::new("ctrl-,", OpenSettings, outside),
         KeyBinding::new("f6", NextPart, outside),
         KeyBinding::new("shift-f6", PreviousPart, outside),
@@ -115,7 +120,7 @@ fn bounds(frame: Option<Frame>, cx: &App) -> WindowBounds {
 
 /// What mia's window shows.
 pub struct MainWindow {
-    send: OnCommand,
+    host: Rc<dyn Host>,
     content: Result<Parts, Trouble>,
     focus: FocusHandle,
 }
@@ -140,12 +145,11 @@ const STAGE: usize = 2;
 const SIDE: usize = 3;
 
 impl MainWindow {
-    /// Opens mia's window the way it was left. `state` is what mia knows, or why it knows nothing.
-    /// `send` gets whatever the user wants done; what comes of it is shown with
-    /// [`Self::show`].
+    /// Opens mia's window the way it was left. `state` is what mia knows, or why it knows nothing;
+    /// whatever changes is shown with [`Self::show`].
     pub fn open(
         state: Result<Arc<Workbench>, Trouble>,
-        send: impl Fn(Command, &mut App) + 'static,
+        host: impl Host,
         cx: &mut App,
     ) -> Task<Result<Entity<Self>>> {
         let frame = state.as_deref().ok().and_then(remembered_frame);
@@ -163,7 +167,7 @@ impl MainWindow {
             if frame.is_some_and(|frame| frame.maximized) && !window.is_maximized() {
                 window.zoom_window();
             }
-            cx.new(|cx| Self::new(state, send, window, cx))
+            cx.new(|cx| Self::new(state, host, window, cx))
         });
         cx.activate(true);
         cx.spawn(async |_| Ok(opening.await?.1))
@@ -171,7 +175,7 @@ impl MainWindow {
 
     fn new(
         state: Result<Arc<Workbench>, Trouble>,
-        send: impl Fn(Command, &mut App) + 'static,
+        host: impl Host,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -191,10 +195,10 @@ impl MainWindow {
             window.focus(&nearest.unwrap_or_else(|| this.focus.clone()), cx);
         })
         .detach();
-        let send: OnCommand = Rc::new(send);
-        let content = state.map(|workbench| Parts::new(workbench, send.clone(), cx));
+        let host: Rc<dyn Host> = Rc::new(host);
+        let content = state.map(|workbench| Parts::new(workbench, host.clone(), cx));
         Self {
-            send,
+            host,
             content,
             focus,
         }
@@ -207,7 +211,7 @@ impl MainWindow {
                 (parts.desk).update(cx, |desk, cx| desk.show(workbench, cx));
             }
             (Ok(workbench), Err(_)) => {
-                self.content = Ok(Parts::new(workbench, self.send.clone(), cx));
+                self.content = Ok(Parts::new(workbench, self.host.clone(), cx));
             }
             (Err(trouble), _) => self.content = Err(trouble),
         }
@@ -230,8 +234,8 @@ fn frame(window: &Window) -> Frame {
 }
 
 impl Parts {
-    fn new(workbench: Arc<Workbench>, send: OnCommand, cx: &mut Context<MainWindow>) -> Self {
-        let desk = cx.new(|cx| Desk::new(workbench, send, cx));
+    fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<MainWindow>) -> Self {
+        let desk = cx.new(|cx| Desk::new(workbench, host, cx));
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
         Self {
             column: cx.new(|cx| Column::new(&desk, cx)),
@@ -438,34 +442,41 @@ impl Render for MainWindow {
                 .child(TitleBar::new().h(px(44.)).bg(p.canvas))
                 .child(div().flex_1().min_h_0().child(trouble::trouble(
                     trouble,
-                    self.send.clone(),
+                    self.host.clone(),
                     cx,
                 ))),
             Ok(parts) => {
                 let title_bar = title_bar::title_bar(&parts.desk, window, cx).into_any_element();
                 let rail = rail::rail(&parts.desk, cx).into_any_element();
                 let main = parts.main(window, cx);
-                div().v_flex().size_full().child(title_bar).child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_h_0()
-                        .child(parts.part(RAIL).flex_none().child(rail))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .overflow_hidden()
-                                .rounded_tl(px(12.))
-                                .rounded_br(corners.bottom_right)
-                                .border_t_1()
-                                .border_l_1()
-                                .border_color(p.line)
-                                .bg(p.panel)
-                                .child(main),
-                        ),
-                )
+                let refusal = refusal::refusal(&parts.desk, cx);
+                let content = div()
+                    .relative()
+                    .v_flex()
+                    .size_full()
+                    .child(title_bar)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .child(parts.part(RAIL).flex_none().child(rail))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .overflow_hidden()
+                                    .rounded_tl(px(12.))
+                                    .rounded_br(corners.bottom_right)
+                                    .border_t_1()
+                                    .border_l_1()
+                                    .border_color(p.line)
+                                    .bg(p.panel)
+                                    .child(main),
+                            ),
+                    );
+                content.children(refusal)
             }
         };
         content
@@ -509,6 +520,7 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, _: &ToggleSide, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.toggle_side(cx))
             }))
+            .on_action(cx.listener(|this, _: &FindText, _, cx| this.at_desk(cx, Desk::find)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.go(Place::Page(Page::Settings), cx))
             }))

@@ -1,13 +1,12 @@
 //! What the user sees instead of everything else while mia cannot work with its data.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::Command;
 
-use super::desk::OnCommand;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, face::sleeper,
+    ActiveLanguage as _, ActivePalette as _, Host, Language, TextSize as _, button, face::sleeper,
     main_button, spoken,
 };
 
@@ -31,7 +30,7 @@ pub enum Cause {
     Unreachable(String),
 }
 
-pub fn trouble(trouble: &Trouble, send: OnCommand, cx: &App) -> impl IntoElement + use<> {
+pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
     let p = cx.palette();
     let (what, reason, advice) = l.trouble(&trouble.cause);
@@ -73,7 +72,7 @@ pub fn trouble(trouble: &Trouble, send: OnCommand, cx: &App) -> impl IntoElement
                         .mt(px(20.))
                         .child(
                             main_button("retry", l.pick("Try again", "再试一次"))
-                                .on_click(move |_, _, cx| send(Command::Retry, cx)),
+                                .on_click(move |_, _, cx| host.send(Command::Retry, cx).detach()),
                         )
                         .child(
                             button("folder", l.pick("Open the folder", "打开文件夹"))

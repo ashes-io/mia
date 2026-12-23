@@ -5,6 +5,8 @@ extern crate gpui_kit as gpui;
 #[path = "../../models/tests/common/desktop.rs"]
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod desktop;
+#[allow(dead_code, reason = "each test program uses a part of this")]
+mod sample;
 mod user;
 
 use std::fs;
@@ -222,7 +224,7 @@ async fn a_wrong_value_is_said_at_its_field_and_not_kept(cx: &mut TestAppContext
     let kept = kept(&user);
     assert_eq!(kept[0].name, "Home");
     assert_eq!(kept[0].base_url, sound.base_url);
-    let everything = format!("{:?}", user.sent.borrow());
+    let everything = format!("{:?}", user.backstage.sent.borrow());
     for wrong in ["secret", "WORK", "soon"] {
         assert!(!everything.contains(wrong), "{wrong} was kept");
     }
@@ -321,7 +323,10 @@ async fn enter_a_key(cx: &mut TestAppContext) {
     let kept = kept(&user).remove(0);
     assert_eq!(kept.key, KeySource::Keyring);
     kept.list_models(&Cancel::new()).unwrap();
-    assert!(!reveals_the_key(&format!("{:?}", user.sent.borrow())));
+    assert!(!reveals_the_key(&format!(
+        "{:?}",
+        user.backstage.sent.borrow()
+    )));
     let folder = tempfile::tempdir().unwrap();
     let (mut store, _) = Store::open(folder.path()).unwrap();
     let value = user.kept(Settings::NAME).unwrap();

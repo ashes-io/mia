@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::{
     Automation, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState, Message,
-    Project, ProjectId, Role, Session, SessionId,
+    MessageId, Project, ProjectId, Role, Session, SessionId,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -98,6 +98,12 @@ impl Workbench {
 
     pub fn item(&self, id: ItemId) -> Option<&Item> {
         self.items.iter().find(|item| item.id == id)
+    }
+
+    /// Ids count up and messages are never moved, so this stays quick however many there are.
+    pub fn message(&self, id: MessageId) -> Option<&Message> {
+        let place = self.messages.binary_search_by_key(&id, |it| it.id);
+        Some(&self.messages[place.ok()?])
     }
 
     /// The session in which a bot and the user talk.
@@ -610,19 +616,37 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mail_waits_at_the_home_of_a_bot_and_at_a_worker() {
-        let message = |to, delivery| Message {
-            id: MessageId(1),
+    fn message(n: u64) -> Message {
+        Message {
+            id: MessageId(n),
             chain: id(1),
             hop: 0,
             from: Party::Bot(id(9)),
-            to,
+            to: Party::Bot(id(1)),
             kind: Kind::Note,
             text: String::new(),
             item: None,
             sent_at: at(0),
+            delivery: Delivery::Delivered,
+        }
+    }
+
+    #[test]
+    fn a_message_is_found_by_its_id() {
+        let workbench = Workbench {
+            messages: Vec::from([2, 5, 9].map(message)).into(),
+            ..Default::default()
+        };
+        assert_eq!(workbench.message(MessageId(5)), Some(&message(5)));
+        assert_eq!(workbench.message(MessageId(6)), None);
+    }
+
+    #[test]
+    fn mail_waits_at_the_home_of_a_bot_and_at_a_worker() {
+        let message = |to, delivery| Message {
+            to,
             delivery,
+            ..message(1)
         };
         let to_bot = Party::Bot(id(1));
         let workbench = Workbench {
