@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -177,7 +178,7 @@ impl<'a> Call<'a> {
                 Ok(reply) => self.refused(path, &reply, pieces),
                 Err(error) => (error, None),
             };
-            if self.cancel.is_cancelled() {
+            if self.cancel.is_canceled() {
                 break;
             }
             let may_pass = matches!(
@@ -190,7 +191,7 @@ impl<'a> Call<'a> {
             if !may_pass || tries >= retries || pause > self.patience {
                 return Err(error);
             }
-            self.cancel.sleep(pause);
+            sleep(self.cancel, pause);
         }
         Err(CallError::Cancelled)
     }
@@ -267,4 +268,13 @@ fn retry_after(reply: &Reply) -> Option<Duration> {
     let date = rfc2822::DateTimeParser::new().parse_timestamp(text).ok()?;
     let pause = date.duration_since(Timestamp::now());
     Some(Duration::try_from(pause).unwrap_or_default())
+}
+
+/// Sleeps, unless the job is cancelled before the time is over.
+fn sleep(cancel: &Cancel, time: Duration) {
+    let (wake, woken) = mpsc::channel();
+    cancel.on_cancel(move || {
+        let _ = wake.send(());
+    });
+    let _ = woken.recv_timeout(time);
 }

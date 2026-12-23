@@ -24,7 +24,6 @@
 //! grow, and half of it is worth nothing. A [`CallError`] names the setting to look at.
 
 mod call;
-mod cancel;
 mod error;
 mod helper;
 mod http;
@@ -36,11 +35,11 @@ mod provider;
 mod settings;
 
 pub use call::{Completion, Prompt, Usage};
-pub use cancel::Cancel;
 pub use error::{CallError, Field};
 pub use helper::{
     AgentRunner, Draft, Fallback, Helper, HelperError, HelperSettings, Helpers, Job, Runner,
 };
+pub use mia_domain::Cancel;
 pub use model::{Capabilities, Model, ModelOption, VALUE};
 pub use presets::{Preset, presets};
 pub use provider::{KEY, KeySource, Protocol, Provider, Proxy};
