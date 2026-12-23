@@ -2,8 +2,10 @@
 
 use mia_domain::*;
 use mia_models::Helper;
+use mia_terminal::Key;
 use mock_api::Answer;
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::bench::*;
 
@@ -92,6 +94,25 @@ fn a_conversation_goes_on_in_the_other_mode_and_back_again() {
     for words in ["First", "In Chat.", "Second", "On the terminal.", "Third"] {
         assert!(last.mentions(words), "{words} is missing in {last:#?}");
     }
+}
+
+#[test]
+fn any_program_runs_on_a_terminal_and_nobody_claims_to_know_what_it_does() {
+    let bench = Bench::new();
+    let (project, _) = bench.project("work");
+    let id = Uuid::new_v4().into();
+    bench.does(SessionCommand::Start(NewSession {
+        id,
+        project,
+        agent: agent(OWN),
+        mode: None,
+        permission: PermissionMode::Ask,
+    }));
+    bench.sees_session(id, |session| session.state == SessionState::Unknown);
+    let page = bench.engine.session(id).next_blocking().unwrap();
+    page.terminal.unwrap().press(&Key::Enter.into());
+    let left = SessionState::Stopped { interrupted: false };
+    bench.sees_session(id, |session| session.state == left);
 }
 
 #[test]

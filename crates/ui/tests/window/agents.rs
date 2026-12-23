@@ -19,7 +19,7 @@ fn an_agent_is_looked_for_once_until_the_user_wants_it_again(cx: &mut TestAppCon
     assert_eq!(installation(cx), None, "nobody has asked before");
     cx.run_until_parked();
     let there = installation(cx).unwrap().unwrap();
-    assert_eq!(there.version, Version(2, 1, 357));
+    assert_eq!(there.version, Some(Version(2, 1, 357)));
 
     let gone = Obstacle::NotInstalled("claude".into());
     backstage.agents.borrow_mut()[0].found = Err(gone.clone());

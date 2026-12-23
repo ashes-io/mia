@@ -11,7 +11,7 @@ const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/agent.sh");
 fn profile() -> Profile {
     let mut profile = agents()[0].profile();
     profile.program = "no-such-agent".into();
-    profile.needs = Version(2, 1, 0);
+    profile.needs = Some(Version(2, 1, 0));
     profile
 }
 
@@ -36,7 +36,7 @@ fn an_agent_says_its_version_in_its_own_way() {
         let cli = find(&script).unwrap();
         let expected = Cli {
             program: PROGRAM.into(),
-            version,
+            version: Some(version),
             environment: doing(&script),
         };
         assert_eq!(cli, expected);

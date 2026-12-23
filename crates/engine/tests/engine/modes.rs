@@ -335,7 +335,7 @@ fn an_agent_is_found_where_the_user_has_it() {
     let find = |agent: &str| bench.engine.find(AgentId(agent.into())).wait();
     let found = find(SCRIPTED).unwrap();
     assert!(found.program.ends_with("git") && found.program.is_absolute());
-    assert!(found.version > Version(1, 0, 0));
+    assert!(found.version > Some(Version(1, 0, 0)));
 
     bench.does(Command::Set {
         name: AgentSettings::NAME.into(),

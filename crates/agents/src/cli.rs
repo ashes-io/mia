@@ -11,7 +11,8 @@ use mia_domain::{Profile, Version};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cli {
     pub program: PathBuf,
-    pub version: Version,
+    /// `None` if mia did not ask for it.
+    pub version: Option<Version>,
     /// Variables it needs beside those of mia's own environment.
     pub environment: Vec<(String, String)>,
 }
@@ -49,30 +50,22 @@ impl Cli {
             CliError::Missing(name.unwrap_or_else(|| agent.program.clone()))
         };
         let program = program.ok_or_else(missing)?;
-        let found = ask_version(&program, &environment).map_err(|reason| CliError::Broken {
-            program: program.clone(),
-            reason,
-        })?;
-        if found < agent.needs {
-            return Err(CliError::TooOld {
-                program,
-                found,
-                needed: agent.needs,
-            });
-        }
+        let version = match agent.needs {
+            Some(needed) => Some(check_version(&program, &environment, needed)?),
+            None => None,
+        };
         Ok(Self {
             program,
-            version: found,
+            version,
             environment,
         })
     }
 
     /// The program in this folder, to be started on a terminal.
     pub(crate) fn terminal_command(&self, folder: &Path) -> mia_terminal::Command {
-        let program = self.program.to_string_lossy();
-        let command = mia_terminal::Command::new(program).directory(folder);
-        let variables = self.environment.iter();
-        variables.fold(command, |command, (name, value)| command.env(name, value))
+        mia_terminal::Command::new(self.program.to_string_lossy())
+            .directory(folder)
+            .envs(self.environment.iter().cloned())
     }
 
     /// The program in this folder, with nothing on its standard input and output yet.
@@ -94,6 +87,23 @@ fn look_up(name: &str) -> Option<PathBuf> {
 fn is_program(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+}
+
+fn check_version(
+    program: &Path,
+    environment: &[(String, String)],
+    needed: Version,
+) -> Result<Version, CliError> {
+    let program = program.to_owned();
+    match ask_version(&program, environment) {
+        Ok(found) if found < needed => Err(CliError::TooOld {
+            program,
+            found,
+            needed,
+        }),
+        Ok(found) => Ok(found),
+        Err(reason) => Err(CliError::Broken { program, reason }),
+    }
 }
 
 fn ask_version(program: &Path, environment: &[(String, String)]) -> Result<Version, String> {

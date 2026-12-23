@@ -120,8 +120,8 @@ impl Agent for ScriptedAgent {
             name: self.id.into(),
             // It is never run, but asked for its version.
             program: "git".into(),
-            needs: Version(1, 0, 0),
-            guide: "https://example.com/scripted".into(),
+            needs: Some(Version(1, 0, 0)),
+            guide: Some("https://example.com/scripted".into()),
             terminal: (self.id != OTHER).then(|| Capabilities {
                 keeps_drafts: false,
                 takes_settings: self.id == SUPPLE,

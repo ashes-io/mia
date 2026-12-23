@@ -1,8 +1,9 @@
 //! The coding agents that mia can run, each behind the same interface.
 //!
-//! [`agents`] lists them. An [`Agent`] is found on the user's machine with [`Cli::find`] and
-//! started with [`Agent::open`], in mia's own view or in a terminal. What it does arrives as
-//! [`Update`](mia_domain::Update)s, and what it is to do goes through its [`Connection`]:
+//! [`agents`] lists those that mia knows, and [`custom`] makes one of any command. An [`Agent`] is
+//! found on the user's machine with [`Cli::find`] and started with [`Agent::open`], in mia's own
+//! view or in a terminal. What it does arrives as [`Update`](mia_domain::Update)s, and what it is
+//! to do goes through its [`Connection`]:
 //!
 //! ```no_run
 //! # use mia_agents::*;
@@ -24,6 +25,9 @@
 //! else in mia changes. A `Reporter` stands between every adapter and the rest: tell it what the
 //! agent said, and it sees to the rules that updates follow. `Program` runs a CLI that speaks in
 //! lines, and `describe` puts tools into words.
+//!
+//! For an agent that speaks the Agent Client Protocol, `acp` does all of this. Its adapter is a
+//! profile, a command, and `acp::Quirks` for what the protocol leaves open.
 //!
 //! # On a terminal
 //!
@@ -50,15 +54,20 @@
 //!   input has to reach the agent by a way that leaves the keyboard alone, and is marked as not
 //!   being the user's.
 
+mod acp;
 mod agent;
+mod antigravity;
 mod claude;
 mod cli;
 mod codex;
+mod custom;
 mod describe;
 mod pi;
 mod program;
 mod reporter;
 mod terminal;
+
+use mia_domain::CustomAgent;
 
 pub use agent::{Agent, Author, Connection, Input, Mia, OpenError, Settings, Setup, Updates, View};
 pub use cli::{Cli, CliError};
@@ -69,5 +78,13 @@ pub fn agents() -> Vec<Box<dyn Agent>> {
         Box::new(claude::Claude),
         Box::new(codex::Codex),
         Box::new(pi::Pi),
+        Box::new(antigravity::Antigravity),
     ]
+}
+
+/// An agent that the user has added. For Chat it is reached over the Agent Client Protocol. On a
+/// terminal its state stays unknown unless the program declares it with OSC 7501, and until it
+/// does so for the first time, nothing that is sent to it is typed.
+pub fn custom(agent: CustomAgent) -> Box<dyn Agent> {
+    Box::new(agent)
 }

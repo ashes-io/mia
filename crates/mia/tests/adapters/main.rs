@@ -5,6 +5,7 @@
 //! has [`every_scenario!`] and [`every_scenario_on_a_terminal!`] run against it; what only it can
 //! do is tested beside that.
 
+mod antigravity;
 mod bench;
 mod claude;
 mod codex;

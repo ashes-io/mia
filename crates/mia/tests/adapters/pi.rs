@@ -27,6 +27,7 @@ const MESSAGES: Subject = Subject {
     write,
     question: Some(question),
     tool_of_mia,
+    tells_of_retries: true,
     selections: [
         || selection("anthropic-messages/small", "low"),
         || selection("anthropic-messages/large", "high"),
@@ -46,6 +47,7 @@ const RESPONSES: Subject = Subject {
     write,
     question: Some(question),
     tool_of_mia,
+    tells_of_retries: true,
     selections: [
         || selection("openai-responses/small", "low"),
         || selection("openai-responses/large", "high"),
@@ -101,8 +103,8 @@ fn question(question: &str, answers: &[&str]) -> (&'static str, Value) {
     )
 }
 
-fn tool_of_mia(name: &str) -> String {
-    format!("mcp__mia__{name}")
+fn tool_of_mia(name: &str, arguments: Value) -> (String, Value) {
+    (format!("mcp__mia__{name}"), arguments)
 }
 
 fn selection(model: &str, thinking: &str) -> Selection {
@@ -549,7 +551,8 @@ fn pi_works_when_mia_hangs_up_on_a_call() {
     let bot = Role::Home(Uuid::from_u128(1).into());
     setup.mia.access = bridge.grant(Uuid::from_u128(2).into(), bot);
     let mut session = bench.open(setup);
-    let call = Answer::new().call(tool_of_mia("overview"), json!({}));
+    let (tool, arguments) = tool_of_mia("overview", json!({}));
+    let call = Answer::new().call(tool, arguments);
     bench.mock.agent.push(call);
     bench.mock.agent.push(Answer::new().text("It is gone."));
     session.say("Look around");

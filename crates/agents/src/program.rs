@@ -13,11 +13,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_domain::Crash;
+use mia_domain::{Crash, Entry, Notice, Update};
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
 };
 use serde::Serialize;
+
+use crate::reporter::Reporter;
 
 /// How long a program may take to end once it is asked to.
 const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
@@ -174,6 +176,23 @@ impl Output {
 
     pub fn next(&self) -> Said {
         self.0.recv().unwrap_or(Said::End(None))
+    }
+
+    /// Has every line read from now on, and tells the reporter in the end that the program is
+    /// gone. This does not wait for any of it.
+    pub fn follow(self, reporter: Arc<Reporter>, mut read: impl FnMut(&str) + Send + 'static) {
+        thread::spawn(move || {
+            let crash = loop {
+                match self.next() {
+                    Said::Line(line) => read(&line),
+                    Said::End(crash) => break crash,
+                }
+            };
+            if let Some(crash) = crash {
+                reporter.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
+            }
+            reporter.tell(Update::Signal(mia_domain::Signal::Exited));
+        });
     }
 
     /// `None` if nothing was said until then.

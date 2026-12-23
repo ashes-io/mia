@@ -54,7 +54,8 @@ const fn codex(
             patch(&format!("Add File: {}\n{lines}", file.display()))
         },
         question: Some(question),
-        tool_of_mia: |name| format!("mcp__mia__{name}"),
+        tool_of_mia: |name, arguments| (format!("mcp__mia__{name}"), arguments),
+        tells_of_retries: true,
         selections: [
             || selection("gpt-6.2-sol", "high"),
             || selection("gpt-6-luna", "max"),

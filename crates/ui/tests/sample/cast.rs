@@ -28,14 +28,14 @@ pub fn cast() -> Vec<Cast> {
                 id: AgentId(id.into()),
                 name: name.into(),
                 program: id.into(),
-                needs: Version(0, 1, 0),
-                guide: format!("https://example.com/{id}"),
+                needs: Some(Version(0, 1, 0)),
+                guide: Some(format!("https://example.com/{id}")),
                 terminal: terminal.then(|| all.clone()),
                 chat: Some(all),
             },
             found: Ok(Installation {
                 program: format!("/usr/bin/{id}").into(),
-                version,
+                version: Some(version),
             }),
             models: Ok(models),
         }

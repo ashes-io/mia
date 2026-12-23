@@ -195,7 +195,8 @@ pub fn an_allowed_tool_runs(subject: &Subject) {
     };
     assert_eq!(*answered, inquiry);
     assert_eq!((&ran.id, *end), (&call.id, ToolEnd::Succeeded));
-    assert_eq!(output.trim(), "hello");
+    // Some agents say more about it.
+    assert!(output.trim_end().ends_with("hello"), "{output}");
     assert_eq!(*said, text("It ran."));
 }
 
@@ -203,7 +204,8 @@ pub fn a_denied_tool_does_not_run(subject: &Subject) {
     let bench = Bench::new(subject);
     let (tool, arguments) = (subject.shell)("echo done > made.txt", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
-    bench.mock.agent.push(Answer::new().text("Then not."));
+    // Not every agent goes on after this.
+    bench.mock.agent.always(Answer::new().text("Then not."));
     let mut session = bench.open(bench.setup());
 
     session.say("Run it");
@@ -512,6 +514,10 @@ pub fn a_request_refused_for_its_rate_is_made_again(subject: &Subject) {
     let updates = session.turn();
 
     assert_eq!(outcome(&updates), Outcome::Completed);
+    assert_eq!(entries(&updates)[0], text("Now it works."));
+    if !subject.tells_of_retries {
+        return;
+    }
     let retry = updates.iter().find_map(|update| match update {
         Update::Retrying(retry) => Some(retry),
         _ => None,
@@ -519,7 +525,6 @@ pub fn a_request_refused_for_its_rate_is_made_again(subject: &Subject) {
     let retry = retry.expect("the agent says that it tries again");
     assert_eq!(retry.attempt, 1);
     assert!(!retry.reason.is_empty());
-    assert_eq!(entries(&updates)[0], text("Now it works."));
 }
 
 pub fn a_server_that_fails_ends_the_turn_but_not_the_session(subject: &Subject) {
@@ -563,8 +568,12 @@ pub fn an_answer_that_is_cut_off_is_replaced_by_the_next(subject: &Subject) {
     let updates = session.turn();
 
     assert_eq!(outcome(&updates), Outcome::Completed);
-    assert_eq!(entries(&updates)[0], text("The whole sentence."));
-    assert_eq!(entries(&updates).len(), 2, "{updates:#?}");
+    let mut entries = entries(&updates);
+    if !subject.tells_of_retries {
+        entries.retain(|entry| *entry != text("Half a sen"));
+    }
+    assert_eq!(entries[0], text("The whole sentence."));
+    assert_eq!(entries.len(), 2, "{updates:#?}");
 }
 
 pub fn an_answer_that_is_always_cut_off_ends_the_turn(subject: &Subject) {
@@ -627,8 +636,8 @@ pub fn hanging_up_ends_the_program(subject: &Subject) {
 
 pub fn the_tools_of_mia_can_be_used_at_once_and_without_approval(subject: &Subject) {
     let bench = Bench::new(subject);
-    let tool = (subject.tool_of_mia)("create_item");
     let arguments = json!({"title": "Fix it", "done_means": "Tests pass"});
+    let (tool, arguments) = (subject.tool_of_mia)("create_item", arguments);
     bench.mock.agent.push(Answer::new().call(&tool, arguments));
     bench.mock.agent.push(Answer::new().text("Tracked."));
     let mut session = bench.open(bench.setup());
@@ -652,7 +661,10 @@ pub fn the_tools_of_mia_can_be_used_at_once_and_without_approval(subject: &Subje
     };
     // Nothing is known about this tool, and still the user can read what it did.
     assert_eq!(call.title, "mia: create_item");
-    assert_eq!(call.input, "title: Fix it\ndone_means: Tests pass");
+    // Some agents put them into an order of their own.
+    let mut input: Vec<_> = call.input.lines().collect();
+    input.sort_unstable();
+    assert_eq!(input, ["done_means: Tests pass", "title: Fix it"]);
     assert_eq!((*end, &**output), (ToolEnd::Succeeded, "It is #12."));
 }
 

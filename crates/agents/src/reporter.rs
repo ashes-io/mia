@@ -15,7 +15,7 @@ use crate::{OpenError, Updates};
 /// added here:
 ///
 /// - The passage being written is finished before anything else goes into the transcript, and
-///   when the turn ends. Blank ones are left out.
+///   when the turn ends. Blank ones are left out, and so are empty lines at the beginning.
 /// - An inquiry raises its signal. When it is closed, the next open one does, or else the agent
 ///   is working again, or idle if it asked outside of a turn.
 /// - What is still open when a turn ends is closed: inquiries are withdrawn, and tools canceled. If
@@ -66,6 +66,11 @@ impl Reporter {
 
     pub fn tell(&self, update: Update) {
         self.state().tell(update);
+    }
+
+    /// What the agent writes next is a passage of its own.
+    pub fn finish_passage(&self) {
+        self.state().finish_passage();
     }
 
     /// Closes an inquiry that the user has answered. False if it was not open.
@@ -125,12 +130,17 @@ impl State {
                     self.pass_on(Update::NativeId(id));
                 }
             }
-            Update::Writing(more) => {
-                let written = self.live.writing.as_ref();
-                if written.is_some_and(|written| !is_same_kind(written, &more)) {
-                    self.finish_passage();
-                }
+            Update::Writing(mut more) => {
                 self.busy = true;
+                let written = self.live.writing.as_ref();
+                if written.is_none_or(|written| !is_same_kind(written, &more)) {
+                    self.finish_passage();
+                    let (Passage::Text(text) | Passage::Reasoning(text)) = &mut more;
+                    *text = text.trim_start_matches('\n').into();
+                    if text.is_empty() {
+                        return;
+                    }
+                }
                 self.pass_on(Update::Writing(more));
             }
             Update::Running(running) => {
@@ -203,7 +213,7 @@ impl State {
                 // Whoever hears that the agent has exited may open the conversation again.
                 self.conversation = None;
             }
-            Signal::Asking(_) => {}
+            Signal::Started | Signal::Asking(_) => {}
         }
         if self.signal.as_ref() != Some(&signal) {
             self.signal = Some(signal.clone());
@@ -408,8 +418,9 @@ mod tests {
         let (reporter, heard) = new();
         reporter.tell(entry(text(" \n")));
         reporter.tell(Update::Writing(text("\n")));
+        reporter.tell(Update::Writing(text(" ")));
         reporter.tell(ended(Outcome::Completed));
-        let expected = [Update::Writing(text("\n")), ended(Outcome::Completed)];
+        let expected = [Update::Writing(text(" ")), ended(Outcome::Completed)];
         assert_eq!(heard.take(), expected);
     }
 

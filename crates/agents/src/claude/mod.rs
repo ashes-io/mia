@@ -49,8 +49,8 @@ impl Agent for Claude {
             id: AgentId("claude".into()),
             name: "Claude Code".into(),
             program: "claude".into(),
-            needs: Version(2, 1, 357),
-            guide: "https://code.claude.com/docs/en/setup".into(),
+            needs: Some(Version(2, 1, 357)),
+            guide: Some("https://code.claude.com/docs/en/setup".into()),
             terminal: Some(Capabilities {
                 takes_settings: false,
                 reports_usage: false,
@@ -96,10 +96,8 @@ impl Agent for Claude {
                 let hooks = terminal::hooks(&setup.mia.program);
                 let command = cli
                     .terminal_command(setup.folder.path())
-                    .args(arguments(&setup, Some(hooks)));
-                let access = setup.mia.access.into_iter();
-                let command =
-                    access.fold(command, |command, (name, value)| command.env(name, value));
+                    .args(arguments(&setup, Some(hooks)))
+                    .envs(setup.mia.access);
                 let permission = setup.settings.permission;
                 let terminal = terminal::OnTerminal::open(start(command)?, permission, reporter);
                 Ok(Box::new(terminal))

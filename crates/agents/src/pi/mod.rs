@@ -53,8 +53,8 @@ impl Agent for Pi {
             id: AgentId("pi".into()),
             name: "Pi".into(),
             program: "pi".into(),
-            needs: Version(1, 11, 0),
-            guide: "https://pi.dev".into(),
+            needs: Some(Version(1, 11, 0)),
+            guide: Some("https://pi.dev".into()),
             chat: Some(capabilities.clone()),
             terminal: Some(capabilities),
         }
@@ -121,10 +121,8 @@ impl Agent for Pi {
                     .args(extension(&setup.private, ON_TERMINAL)?)
                     .env(OPTIONS, options.to_string())
                     // Pi declares its state, also where the user has switched that off.
-                    .env("PI_PROGRAM_STATUS", "1");
-                let access = setup.mia.access.into_iter();
-                let command =
-                    access.fold(command, |command, (name, value)| command.env(name, value));
+                    .env("PI_PROGRAM_STATUS", "1")
+                    .envs(setup.mia.access);
                 let terminal = start(command)?;
                 terminal::wait_for_start(&terminal, &ready);
                 let terminal = terminal::OnTerminal::open(terminal, setup.settings, reporter);

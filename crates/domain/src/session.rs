@@ -147,6 +147,8 @@ pub enum Role {
 /// What an agent has declared about itself. Never derived from what it shows or writes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Signal {
+    /// The program runs, and may never say more than that.
+    Started,
     /// The agent is ready and has not been given anything to do yet.
     Ready,
     Working,
@@ -245,6 +247,7 @@ impl SessionState {
     /// The state after the agent sent `signal`.
     pub fn after(&self, signal: Signal) -> Self {
         match (signal, self) {
+            (Signal::Started, _) => Self::Unknown,
             (Signal::Ready, Self::Idle(last)) => Self::Idle(last.clone()),
             (Signal::Ready, _) => Self::Idle(None),
             (Signal::Working, _) => Self::Working,
@@ -309,6 +312,7 @@ mod tests {
     fn signals_lead_to_the_state_they_declare() {
         use SessionState::*;
         let cases = [
+            (Signal::Started, Unknown),
             (Signal::Ready, Idle(None)),
             (Signal::Working, Working),
             (Signal::Asking(Dialog::Approval), Asking(Dialog::Approval)),
