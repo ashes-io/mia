@@ -1,0 +1,16 @@
+{"ms":2,"kind":"ready"}
+{"ms":7438,"kind":"dns","name":"github.com","type":"A"}
+{"ms":7438,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":7439,"kind":"tls","sni":"github.com"}
+{"ms":7541,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":7541,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":7542,"kind":"tls","sni":"api.github.com"}
+{"ms":7549,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":7550,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":7550,"kind":"tls","sni":"chatgpt.com"}
+{"ms":8039,"kind":"dns","name":"mock","type":"A"}
+{"ms":8039,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":8042,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":32242}
+{"ms":8042,"kind":"responses.request","scenario":"write","isToolResult":false,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user"],"tools":["exec_command","write_stdin","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a360-861e-70a1-ba1a-43cdaa37b32d\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:write\"}]}"}
+{"ms":8066,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":32694}
+{"ms":8067,"kind":"responses.request","scenario":"write","isToolResult":true,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output"],"tools":["exec_command","write_stdin","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2a360-863e-7db2-b3e6-1676ace38709\",\"call_id\":\"call_mock_16198127354f\",\"output\":\"Exit code: 0\\nWall time: 0 seconds\\nOutput:\\nSuccess. Updated the following files:\\nA hello.txt\\n\"}"}

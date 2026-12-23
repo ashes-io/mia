@@ -1,0 +1,9 @@
+{"ms":1,"dir":"in","msg":{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.357","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}}}}}}
+{"ms":2,"dir":"out","msg":{"id":"server-discover-probe-1","error":{"code":-32601,"message":"no such method"}}}
+{"ms":5,"dir":"in","msg":{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.357","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"}},"jsonrpc":"2.0","id":0}}
+{"ms":6,"dir":"out","msg":{"id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{},"experimental":{}},"serverInfo":{"name":"spike","version":"0"}}}}
+{"ms":8,"dir":"in","msg":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+{"ms":8,"dir":"in","msg":{"method":"tools/list","jsonrpc":"2.0","id":1}}
+{"ms":9,"dir":"out","msg":{"id":1,"result":{"tools":[{"name":"echo","description":"Echo text back","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},{"name":"wait","description":"Wait, then answer","inputSchema":{"type":"object","properties":{"seconds":{"type":"number"}},"required":["seconds"]}}]}}}
+{"ms":112,"dir":"in","msg":{"method":"tools/call","params":{"name":"wait","arguments":{"seconds":12},"_meta":{"claudecode/toolUseId":"toolu_mock_b8655dbf1aee","progressToken":2}},"jsonrpc":"2.0","id":2}}
+{"ms":2124,"dir":"in","msg":{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"AbortError: interrupt"}}}

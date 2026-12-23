@@ -1,0 +1,20 @@
+{"ms":2,"kind":"ready"}
+{"ms":2608,"kind":"dns","name":"github.com","type":"A"}
+{"ms":2609,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":2611,"kind":"tls","sni":"github.com"}
+{"ms":2646,"kind":"dns","name":"ab.chatgpt.com","type":"A"}
+{"ms":2646,"kind":"dns","name":"ab.chatgpt.com","type":"AAAA"}
+{"ms":2647,"kind":"tls","sni":"ab.chatgpt.com"}
+{"ms":2653,"kind":"dns","name":"mock","type":"A"}
+{"ms":2653,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":2655,"kind":"ws.upgrade","url":"/v1/responses","beta":"responses_websockets=2026-02-06","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer sk-dummy","mode":"reject"}
+{"ms":2709,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":2709,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":2711,"kind":"tls","sni":"api.github.com"}
+{"ms":2718,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":2718,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":2719,"kind":"tls","sni":"chatgpt.com"}
+{"ms":2902,"kind":"dns","name":"mock","type":"A"}
+{"ms":2903,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":2905,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer sk-dummy","bytes":56908}
+{"ms":2906,"kind":"responses.request","scenario":"text","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a361-18d6-7753-b536-8e3cda925121\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Say something. MOCK:text\"}],\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"01a2a361-17e1-7731-bd6d-cb64ee898e03\",\"create_time\":1798037379.2868814,\"content_item_kinds\":[\"user.text\"],\"content_item_metadata\":[{\"provenance\":{\"type\":\"user\"}}]}}"}

@@ -1,0 +1,16 @@
+{"ms":2,"kind":"ready"}
+{"ms":6765,"kind":"dns","name":"github.com","type":"A"}
+{"ms":6766,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":6767,"kind":"tls","sni":"github.com"}
+{"ms":6924,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":6925,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":6926,"kind":"tls","sni":"api.github.com"}
+{"ms":6935,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":6935,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":6936,"kind":"tls","sni":"chatgpt.com"}
+{"ms":7248,"kind":"dns","name":"mock","type":"A"}
+{"ms":7248,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":7250,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":51932}
+{"ms":7251,"kind":"responses.request","scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a360-7c2f-7320-984f-45cae3a7180d\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Say something. MOCK:shell\"}]}"}
+{"ms":7300,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":52711}
+{"ms":7301,"kind":"responses.request","scenario":"shell","isToolResult":true,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2a360-7c6a-7423-9436-0dddcebb093b\",\"call_id\":\"call_mock_69e0480d190c\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"chunk_id\\\":\\\"e084d1\\\",\\\"wall_time_seconds\\\":0.000013691,\\\"exit_code\\\":1,\\\"original_token_count\\\":52,\\\"output\\\":\\\"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. On e.g. debian this can be enabled with 'sysctl kernel.unprivileged_userns_clone=1'.\\\\n\\\"}\"}]}"}

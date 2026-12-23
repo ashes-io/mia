@@ -1,0 +1,11 @@
+{"ms":0,"launch":["codex","exec","--json","--skip-git-repo-check","--dangerously-bypass-approvals-and-sandbox","MOCK:shell"],"env":{},"cwd":"/work"}
+{"ms":2772,"dir":"stderr","raw":"Reading additional input from stdin. Close stdin to start the turn."}
+{"ms":3010,"dir":"out","msg":{"type":"thread.started","thread_id":"01a2a360-8149-75b1-b707-19ebdce44b33"}}
+{"ms":3397,"dir":"out","msg":{"type":"turn.started"}}
+{"ms":3423,"dir":"out","msg":{"type":"item.started","item":{"id":"item_0","type":"tool_call","tool":"exec"}}}
+{"ms":3456,"dir":"out","msg":{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'touch /work/approved.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}}
+{"ms":3457,"dir":"out","msg":{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'touch /work/approved.txt'","aggregated_output":"","exit_code":0,"status":"completed"}}}
+{"ms":3461,"dir":"out","msg":{"type":"item.completed","item":{"id":"item_0","type":"tool_call","tool":"exec"}}}
+{"ms":3562,"dir":"out","msg":{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Tool result received."}}}
+{"ms":3572,"dir":"out","msg":{"type":"turn.completed","usage":{"input_tokens":200,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":10}}}
+{"ms":3686,"exit":{"code":0,"signal":null}}

@@ -1,0 +1,17 @@
+# Codex config for tests: a custom provider that needs no login.
+model = "gpt-6.1-sol"
+model_provider = "mock"
+check_for_update_on_startup = false
+
+[model_providers.mock]
+name = "mock"
+base_url = "http://mock:8080/v1"
+env_key = "MOCK_API_KEY"
+wire_api = "responses"
+supports_websockets = false
+
+[analytics]
+enabled = false
+
+[feedback]
+enabled = false

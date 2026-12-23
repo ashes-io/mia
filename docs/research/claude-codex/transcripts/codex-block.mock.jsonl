@@ -1,0 +1,22 @@
+{"ms":4,"kind":"ready"}
+{"ms":12869,"kind":"dns","name":"github.com","type":"A"}
+{"ms":12870,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":12871,"kind":"tls","sni":"github.com"}
+{"ms":12975,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":12976,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":12977,"kind":"tls","sni":"api.github.com"}
+{"ms":12984,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":12984,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":12985,"kind":"tls","sni":"chatgpt.com"}
+{"ms":13431,"kind":"dns","name":"mock","type":"A"}
+{"ms":13432,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":13434,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47637}
+{"ms":13435,"kind":"responses.request","scenario":"wait_90","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a35a-a17a-7c70-9740-2ec3a382a3b6\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:wait_90\"}]}"}
+{"ms":44456,"kind":"dns","name":"mock","type":"A"}
+{"ms":44456,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":44457,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":48020}
+{"ms":44458,"kind":"responses.request","scenario":"wait_90","isToolResult":true,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2a35b-1aad-72e3-b1f9-ed398ea9d0fd\",\"call_id\":\"call_mock_fd69ca244684\",\"output\":\"Script running with cell ID 1\\nWall time 31.0 seconds\\nOutput:\\n\"}"}
+{"ms":103580,"kind":"dns","name":"mock","type":"A"}
+{"ms":103580,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":103582,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":48502}
+{"ms":103583,"kind":"responses.request","scenario":"wait_90","isToolResult":true,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output","function_call","function_call_output"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"function_call_output\",\"id\":\"fco_01a2a35c-019e-7293-945f-7194d85ea791\",\"call_id\":\"call_mock_642c50283895\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 59.1 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"waited 90 s\\\"}]}\"}]}"}

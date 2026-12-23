@@ -1,0 +1,16 @@
+{"ms":2,"kind":"ready"}
+{"ms":11287,"kind":"dns","name":"github.com","type":"A"}
+{"ms":11287,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":11288,"kind":"tls","sni":"github.com"}
+{"ms":11387,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":11388,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":11389,"kind":"tls","sni":"api.github.com"}
+{"ms":11395,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":11396,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":11396,"kind":"tls","sni":"chatgpt.com"}
+{"ms":11775,"kind":"dns","name":"mock","type":"A"}
+{"ms":11776,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":11778,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47648}
+{"ms":11779,"kind":"responses.request","scenario":"mcp","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a360-1c58-72d2-bfb1-4b058acbece7\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Say something. MOCK:mcp\"}]}"}
+{"ms":11800,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":48168}
+{"ms":11801,"kind":"responses.request","scenario":"mcp","isToolResult":true,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2a360-1c77-7c00-9b32-3639b9cd088b\",\"call_id\":\"call_mock_a03ec3614ef1\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"echo: hi from the model\\\"}]}\"}]}"}

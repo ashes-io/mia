@@ -1,0 +1,16 @@
+{"ms":3,"kind":"ready"}
+{"ms":7313,"kind":"dns","name":"github.com","type":"A"}
+{"ms":7314,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":7315,"kind":"tls","sni":"github.com"}
+{"ms":7415,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":7416,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":7416,"kind":"tls","sni":"api.github.com"}
+{"ms":7424,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":7424,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":7425,"kind":"tls","sni":"chatgpt.com"}
+{"ms":8012,"kind":"dns","name":"mock","type":"A"}
+{"ms":8012,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":8014,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47640}
+{"ms":8015,"kind":"responses.request","scenario":"e500_once","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a360-4ed1-7001-9d67-b2dc294f2fb9\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Say something. MOCK:e500_once\"}]}"}
+{"ms":8222,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47640}
+{"ms":8223,"kind":"responses.request","scenario":"e500_once","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a360-4ed1-7001-9d67-b2dc294f2fb9\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Say something. MOCK:e500_once\"}]}"}

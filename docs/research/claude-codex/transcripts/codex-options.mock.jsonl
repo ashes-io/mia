@@ -1,0 +1,14 @@
+{"ms":2,"kind":"ready"}
+{"ms":11537,"kind":"dns","name":"github.com","type":"A"}
+{"ms":11538,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":11539,"kind":"tls","sni":"github.com"}
+{"ms":11637,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":11638,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":11639,"kind":"tls","sni":"api.github.com"}
+{"ms":11647,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":11647,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":11647,"kind":"tls","sni":"chatgpt.com"}
+{"ms":12046,"kind":"dns","name":"mock","type":"A"}
+{"ms":12047,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":12050,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47579}
+{"ms":12051,"kind":"responses.request","scenario":"text","isToolResult":false,"model":"gpt-6-luna","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a360-1926-7871-95f5-0e5f4848d279\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:text\"}]}"}

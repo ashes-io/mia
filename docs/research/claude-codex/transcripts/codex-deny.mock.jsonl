@@ -1,0 +1,16 @@
+{"ms":2,"kind":"ready"}
+{"ms":10355,"kind":"dns","name":"github.com","type":"A"}
+{"ms":10355,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":10357,"kind":"tls","sni":"github.com"}
+{"ms":10470,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":10471,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":10472,"kind":"tls","sni":"api.github.com"}
+{"ms":10480,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":10480,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":10480,"kind":"tls","sni":"chatgpt.com"}
+{"ms":10737,"kind":"dns","name":"mock","type":"A"}
+{"ms":10737,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":10739,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47737}
+{"ms":10740,"kind":"responses.request","scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a35f-a9af-7c40-a0a8-8d27f8e9a27b\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:shell\"}]}"}
+{"ms":10769,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":48286}
+{"ms":10769,"kind":"responses.request","scenario":"shell","isToolResult":true,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2a35f-a9d5-78a2-ae47-ba8478502e49\",\"call_id\":\"call_mock_19f21d7720c6\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nexec_command failed: CreateProcess { message: \\\"Rejected(\\\\\\\"rejected by user\\\\\\\")\\\" }\"}]}"}

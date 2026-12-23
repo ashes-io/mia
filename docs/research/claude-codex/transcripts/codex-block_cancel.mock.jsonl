@@ -1,0 +1,18 @@
+{"ms":2,"kind":"ready"}
+{"ms":35230,"kind":"dns","name":"github.com","type":"A"}
+{"ms":35230,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":35231,"kind":"tls","sni":"github.com"}
+{"ms":35333,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":35334,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":35335,"kind":"tls","sni":"api.github.com"}
+{"ms":35342,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":35343,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":35344,"kind":"tls","sni":"chatgpt.com"}
+{"ms":35742,"kind":"dns","name":"mock","type":"A"}
+{"ms":35742,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":35744,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47638}
+{"ms":35745,"kind":"responses.request","scenario":"wait_600","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-b01a-78c2-9b4e-34bee24977e9\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:wait_600\"}]}"}
+{"ms":37797,"kind":"dns","name":"mock","type":"A"}
+{"ms":37798,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":37798,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":48471}
+{"ms":37799,"kind":"responses.request","scenario":"none","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output","message:developer","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-b823-7252-9524-770be5071441\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:none\"}]}"}

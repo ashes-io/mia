@@ -1,0 +1,18 @@
+{"ms":3,"kind":"ready"}
+{"ms":32573,"kind":"dns","name":"github.com","type":"A"}
+{"ms":32573,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":32575,"kind":"tls","sni":"github.com"}
+{"ms":32675,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":32675,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":32676,"kind":"tls","sni":"api.github.com"}
+{"ms":32683,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":32683,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":32684,"kind":"tls","sni":"chatgpt.com"}
+{"ms":33127,"kind":"dns","name":"mock","type":"A"}
+{"ms":33127,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":33129,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":33978}
+{"ms":33130,"kind":"responses.request","scenario":"wait_12","isToolResult":false,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user"],"tools":["exec_command","write_stdin","list_mcp_resources","list_mcp_resource_templates","read_mcp_resource","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-a543-7e50-8012-1a6854c2f4f3\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:wait_12\"}]}"}
+{"ms":45204,"kind":"dns","name":"mock","type":"A"}
+{"ms":45204,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":45205,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":34590}
+{"ms":45205,"kind":"responses.request","scenario":"none","isToolResult":false,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user","function_call","function_call_output","function_call_output"],"tools":["exec_command","write_stdin","list_mcp_resources","list_mcp_resource_templates","read_mcp_resource","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"function_call_output\",\"id\":\"fco_01a2a359-ad2a-72e1-9103-b3b7b507b924\",\"name\":\"bot_message\",\"namespace\":\"mia\",\"output\":\"From: reviewer bot (not the user)\\nAlso check the tests. MOCK:none\"}"}

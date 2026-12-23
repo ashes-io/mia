@@ -1,0 +1,16 @@
+$ default routes in /proc/net/route
+none
+$ curl -m 5 https://1.1.1.1
+curl: (7) Failed to connect to 1.1.1.1 port 443 after 0 ms: Could not connect to server
+000
+$ curl -m 5 https://api.anthropic.com
+curl: (6) Could not resolve host: api.anthropic.com
+000
+$ curl -m 5 https://api.openai.com
+curl: (6) Could not resolve host: api.openai.com
+000
+$ curl -m 5 https://github.com
+curl: (6) Could not resolve host: github.com
+000
+$ curl http://mock:8080/v1/models
+{"error":{"type":"not_found_error","message":"not mocked"}} 404

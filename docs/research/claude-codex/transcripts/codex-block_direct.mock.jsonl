@@ -1,0 +1,18 @@
+{"ms":2,"kind":"ready"}
+{"ms":14862,"kind":"dns","name":"github.com","type":"A"}
+{"ms":14862,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":14863,"kind":"tls","sni":"github.com"}
+{"ms":14967,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":14967,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":14968,"kind":"tls","sni":"api.github.com"}
+{"ms":14976,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":14976,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":14977,"kind":"tls","sni":"chatgpt.com"}
+{"ms":15485,"kind":"dns","name":"mock","type":"A"}
+{"ms":15485,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":15488,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":33978}
+{"ms":15489,"kind":"responses.request","scenario":"wait_90","isToolResult":false,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user"],"tools":["exec_command","write_stdin","list_mcp_resources","list_mcp_resource_templates","read_mcp_resource","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a35a-a734-74c0-82c6-246a81576657\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:wait_90\"}]}"}
+{"ms":105872,"kind":"dns","name":"mock","type":"A"}
+{"ms":105872,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":105873,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":34393}
+{"ms":105874,"kind":"responses.request","scenario":"wait_90","isToolResult":true,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user","function_call","function_call_output"],"tools":["exec_command","write_stdin","list_mcp_resources","list_mcp_resource_templates","read_mcp_resource","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"function_call_output\",\"id\":\"fco_01a2a35c-084b-7330-96b7-8a8d12e792de\",\"call_id\":\"call_mock_667fe03abf87\",\"output\":[{\"type\":\"input_text\",\"text\":\"Wall time: 90.3697 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"waited 90 s\"}]}"}

@@ -1,0 +1,18 @@
+{"ms":3,"kind":"ready"}
+{"ms":38018,"kind":"dns","name":"github.com","type":"A"}
+{"ms":38018,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":38020,"kind":"tls","sni":"github.com"}
+{"ms":38124,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":38124,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":38125,"kind":"tls","sni":"api.github.com"}
+{"ms":38133,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":38133,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":38134,"kind":"tls","sni":"chatgpt.com"}
+{"ms":38871,"kind":"dns","name":"mock","type":"A"}
+{"ms":38871,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":38873,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":33979}
+{"ms":38874,"kind":"responses.request","scenario":"wait_600","isToolResult":false,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user"],"tools":["exec_command","write_stdin","list_mcp_resources","list_mcp_resource_templates","read_mcp_resource","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-db7e-7731-a0d6-4e177e1cdef4\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:wait_600\"}]}"}
+{"ms":40919,"kind":"dns","name":"mock","type":"A"}
+{"ms":40919,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":40920,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":34799}
+{"ms":40921,"kind":"responses.request","scenario":"none","isToolResult":false,"model":"gpt-5.5","stream":true,"input":["message:developer","message:developer","message:user","message:user","function_call","function_call_output","message:user","message:user"],"tools":["exec_command","write_stdin","list_mcp_resources","list_mcp_resource_templates","read_mcp_resource","apply_patch","view_image","list_agent_models","tool_search","web_search"],"reasoning":{"effort":"medium"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-e37f-7f21-8cee-dd3e84f26f5e\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:none\"}]}"}

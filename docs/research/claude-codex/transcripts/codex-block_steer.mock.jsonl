@@ -1,0 +1,16 @@
+{"ms":3,"kind":"ready"}
+{"ms":25031,"kind":"dns","name":"github.com","type":"A"}
+{"ms":25031,"kind":"dns","name":"github.com","type":"AAAA"}
+{"ms":25032,"kind":"tls","sni":"github.com"}
+{"ms":25133,"kind":"dns","name":"api.github.com","type":"A"}
+{"ms":25133,"kind":"dns","name":"api.github.com","type":"AAAA"}
+{"ms":25134,"kind":"tls","sni":"api.github.com"}
+{"ms":25141,"kind":"dns","name":"chatgpt.com","type":"A"}
+{"ms":25142,"kind":"dns","name":"chatgpt.com","type":"AAAA"}
+{"ms":25142,"kind":"tls","sni":"chatgpt.com"}
+{"ms":25656,"kind":"dns","name":"mock","type":"A"}
+{"ms":25657,"kind":"dns","name":"mock","type":"AAAA"}
+{"ms":25660,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":47637}
+{"ms":25661,"kind":"responses.request","scenario":"wait_12","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-e053-7451-b250-e05124841e33\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"MOCK:wait_12\"}]}"}
+{"ms":27699,"kind":"http","method":"POST","url":"/v1/responses","host":"mock:8080","ua":"mia/0.180.0 (Debian 13.0.0; x86_64) unknown (mia; 0.0.0)","authorization":"Bearer dummy","bytes":48167}
+{"ms":27700,"kind":"responses.request","scenario":"none","isToolResult":false,"model":"gpt-6.1-sol","stream":true,"input":["additional_tools:developer","message:developer","message:developer","message:developer","message:developer","message:user","message:user","custom_tool_call","custom_tool_call_output","message:user"],"tools":["functions{exec,wait,request_user_input_async,list_agent_models}","clock{sleep}","collaboration{followup_task,interrupt_agent,list_agents,send_message,spawn_agent,wait_agent}"],"reasoning":{"effort":"low","context":"all_turns"},"text":{"verbosity":"low"},"last":"{\"type\":\"message\",\"id\":\"msg_01a2a359-e851-7153-89ae-792ce841bb9b\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Also do this. MOCK:none\"}]}"}
