@@ -37,5 +37,7 @@ ids! {
     InputId,
     ItemId,
     ProjectId,
+    /// An AI API that mia itself can call.
+    ProviderId,
     SessionId,
 }

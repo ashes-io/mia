@@ -37,6 +37,11 @@
 //! When a conversation is compacted, Claude Code and Codex ask for the summary with their tools on
 //! offer, so it takes a reply from [`MockApi::agent`]. Pi asks without tools.
 //!
+//! # Lists of models
+//!
+//! [`MockApi::offer`] says which models there are. Until then a request for the list gets status 404,
+//! as from a server that has none.
+//!
 //! # Codex
 //!
 //! Most Codex models are offered a single tool, `exec`, that runs a script. A test still names the
@@ -66,6 +71,7 @@
 //! | `{"agent": <reply>}`, `{"plain": <reply>}` | [`Script::push`] |
 //! | `{"agent_always": <reply>}`, `{"plain_always": <reply>}` | [`Script::always`] |
 //! | `{"release": "<name>"}` | [`MockApi::release`] |
+//! | `{"models": [{"id": "…", "name": "…", "context": 200000, "output": 64000, "images": true, "efforts": ["low"]}]}` | [`MockApi::offer`], where only the ids are required |
 //!
 //! A reply is a failure, `{"status": 429, "message": "Slow down", "headers": {"retry-after": "1"}}`,
 //! or an answer, `{"steps": […], "usage": {"input": 100}, "cut": true}`, where only the steps are
@@ -77,11 +83,13 @@
 //! `{"other": <request>}`.
 
 mod http;
+mod model;
 mod protocol;
 mod reply;
 mod request;
 mod server;
 
+pub use model::Model;
 pub use reply::{Answer, Failure, Reply, Usage};
 pub use request::{HttpRequest, Message, Received, Request};
 pub use server::{MockApi, Script};

@@ -13,8 +13,8 @@ pub struct ModelSpec {
     pub options: Option<Vec<OptionSpec>>,
 }
 
-/// One setting a model accepts. The same description draws the control, checks the value
-/// and tells the receiver how to pass it on.
+/// One setting a model accepts. The same description draws the control and checks the value,
+/// whoever offers the model. How a value is passed on is known where the model is called.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OptionSpec {
     pub id: String,

@@ -10,7 +10,7 @@ use std::{
 use serde_json::json;
 
 use crate::{
-    Answer, Failure, HttpRequest, Received, Reply, Request, Usage, http,
+    Answer, Failure, HttpRequest, Model, Received, Reply, Request, Usage, http,
     protocol::{self, Protocol},
     reply::Step,
 };
@@ -73,6 +73,12 @@ impl MockApi {
     pub fn release(&self, name: impl Into<String>) {
         self.shared
             .change(|state| state.released.insert(name.into()));
+    }
+
+    /// Says which models there are, in place of any it offered before.
+    pub fn offer(&self, models: impl IntoIterator<Item = Model>) {
+        let models = models.into_iter().collect();
+        self.shared.change(|state| state.models = Some(models));
     }
 
     /// Waits until the server has received `count` requests of any kind, and returns all it has.
@@ -144,6 +150,8 @@ struct Queue {
 struct State {
     agent: Queue,
     plain: Queue,
+    /// `None` when the server has no list of models.
+    models: Option<Vec<Model>>,
     received: Vec<Received>,
     released: BTreeSet<String>,
     closed: bool,
@@ -169,6 +177,7 @@ impl Default for State {
         Self {
             agent: queue(none_left.into()),
             plain: queue(Answer::new().text("ok").into()),
+            models: None,
             received: Vec::new(),
             released: BTreeSet::new(),
             closed: false,
@@ -315,7 +324,7 @@ impl Shared {
 
     /// Answers what needs no script.
     fn serve_other(&self, stream: &TcpStream, http: HttpRequest) -> io::Result<()> {
-        let path = http.path.split('?').next().unwrap_or_default();
+        let (path, query) = http.path.split_once('?').unwrap_or((&http.path, ""));
         let error = |message| json!({"error": {"message": message}}).to_string();
         let tokens = Usage::default().input;
         let (status, body) = if http.headers.contains_key("upgrade") {
@@ -326,6 +335,10 @@ impl Shared {
             (200, json!({"input_tokens": tokens}).to_string())
         } else if path.ends_with(":countTokens") {
             (200, json!({"totalTokens": tokens}).to_string())
+        } else if let Some(protocol) = protocol::of_list(&http)
+            && let Some(models) = &self.state().models
+        {
+            (200, protocol.list(models, query).to_string())
         } else {
             (404, error("The mock API does not know this path"))
         };

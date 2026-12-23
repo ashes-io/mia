@@ -26,7 +26,7 @@ pub use bot::{
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
 pub use command::Command;
 pub use face::{Eyes, Face, Hue, Shape};
-pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, SessionId};
+pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};
 pub use live::{Context, Live, Retry, Running, Update};

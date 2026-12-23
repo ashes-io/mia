@@ -2,9 +2,9 @@
 
 use serde_json::{Value, json};
 
-use super::{Encoder, OPAQUE, Protocol, append, event, id, items, options, texts};
+use super::{Encoder, OPAQUE, Protocol, append, event, id, items, options, page, parameter, texts};
 use crate::{
-    HttpRequest, Message, Request,
+    HttpRequest, Message, Model, Request,
     reply::{Failure, Piece, Usage},
 };
 
@@ -75,6 +75,37 @@ impl Protocol for Gemini {
         };
         json!({"error": {"code": failure.status, "message": failure.message, "status": status}})
     }
+
+    fn list(&self, models: &[Model], query: &str) -> Value {
+        // Real tokens have to be escaped in a query too.
+        let token = parameter(query, "pageToken").and_then(|token| token.strip_suffix("%3D"));
+        let start = token.and_then(|token| token.parse().ok());
+        let start = start.unwrap_or(0);
+        let (page, more) = page(models, start, parameter(query, "pageSize"), 50);
+        let mut list = json!({"models": page.iter().map(entry).collect::<Vec<_>>()});
+        if more {
+            list["nextPageToken"] = json!(format!("{}=", start + page.len()));
+        }
+        list
+    }
+}
+
+fn entry(model: &Model) -> Value {
+    let mut entry = json!({"name": format!("models/{}", model.id),
+                           "supportedGenerationMethods": ["generateContent"]});
+    if let Some(name) = &model.name {
+        entry["displayName"] = json!(name);
+    }
+    if let Some(tokens) = model.context {
+        entry["inputTokenLimit"] = json!(tokens);
+    }
+    if let Some(tokens) = model.output {
+        entry["outputTokenLimit"] = json!(tokens);
+    }
+    if let Some(reasons) = model.reasons() {
+        entry["thinking"] = json!(reasons);
+    }
+    entry
 }
 
 struct Answer {

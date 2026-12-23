@@ -3,7 +3,7 @@
 
 use std::{env, error::Error, io, process, thread};
 
-use mock_api::{MockApi, Received, Reply};
+use mock_api::{MockApi, Model, Received, Reply};
 use serde::{Deserialize, Serialize};
 
 /// A line of input.
@@ -15,6 +15,7 @@ enum Command {
     Plain(Reply),
     PlainAlways(Reply),
     Release(String),
+    Models(Vec<Model>),
 }
 
 /// A line of output.
@@ -65,6 +66,7 @@ fn obey(mock: &MockApi, line: &str) -> Result<(), Box<dyn Error>> {
         Command::Plain(reply) => mock.plain.push(reply),
         Command::PlainAlways(reply) => mock.plain.always(reply),
         Command::Release(name) => mock.release(name),
+        Command::Models(models) => mock.offer(models),
     }
     Ok(())
 }
