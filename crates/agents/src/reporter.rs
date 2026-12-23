@@ -75,7 +75,12 @@ impl Reporter {
         let Some(inquiry) = inquiries.find(|inquiry| inquiry.id == *id).cloned() else {
             return false;
         };
-        state.pass_on(Update::Entry(Entry::Answered { inquiry, response }));
+        let closed = match state.mode {
+            Mode::Chat => Update::Entry(Entry::Answered { inquiry, response }),
+            // This entry would be left out.
+            Mode::Terminal => Update::Withdrawn(inquiry.id),
+        };
+        state.pass_on(closed);
         state.go_on();
         true
     }

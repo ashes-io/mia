@@ -4,6 +4,8 @@
 # Each checkout has its own build cache, named after its folder.
 # Docker's own filter of system calls is off, because it forbids the namespaces of which the agents
 # build their sandboxes. The command still runs as an ordinary user without any capabilities.
+# Temporary files stay in memory. Agents wait for the disk many times while they set up a new home,
+# which takes a minute when builds keep it busy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,6 +19,7 @@ if [[ -t 0 && -t 1 ]]; then tty=(--interactive --tty); fi
 
 exec docker run --rm --init --pull never "${tty[@]}" --network "$network" \
     --security-opt seccomp=unconfined \
+    --tmpfs /tmp:exec,mode=1777 \
     --volume "$PWD:/mia" \
     --volume mia-cargo:/usr/local/cargo/registry \
     --volume "$(basename "$PWD")-target:/target" \

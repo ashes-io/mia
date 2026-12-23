@@ -54,6 +54,11 @@ impl<'de> Deserialize<'de> for Message {
 #[derive(Deserialize)]
 #[serde(tag = "method", content = "params", rename_all_fields = "camelCase")]
 pub enum News {
+    #[serde(rename = "thread/started")]
+    ThreadStarted { thread: Thread },
+    /// Said about any thread that somebody opens, and when its goal changes.
+    #[serde(rename = "thread/goal/cleared", alias = "thread/goal/updated")]
+    Goal { thread_id: String },
     #[serde(rename = "turn/started")]
     TurnStarted { thread_id: String, turn: Turn },
     #[serde(rename = "turn/completed")]
@@ -102,6 +107,18 @@ pub enum News {
         summary: String,
         details: Option<String>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Thread {
+    pub id: String,
+    /// It is never stored.
+    pub ephemeral: bool,
+    /// The thread whose subagent it is.
+    pub parent_thread_id: Option<String>,
+    /// The thread that it began as a copy of.
+    pub forked_from_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -176,9 +193,20 @@ pub struct Tokens {
     pub output_tokens: u64,
 }
 
-#[derive(Deserialize)]
+/// What applies to a thread from the next turn on.
+#[derive(Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub model: String,
+    pub approval_policy: Value,
+    pub active_permission_profile: Option<PermissionProfile>,
+    pub collaboration_mode: Value,
+    pub service_tier: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct PermissionProfile {
+    pub id: String,
 }
 
 /// What the user has to answer.

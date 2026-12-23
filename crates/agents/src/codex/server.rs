@@ -1,6 +1,10 @@
-//! `codex app-server`, which speaks JSON-RPC in lines.
+//! `codex app-server`, which speaks JSON-RPC: in lines over its standard input and output, or on a
+//! socket that it shares with others.
 
 use std::{
+    fs,
+    os::unix::net::UnixStream,
+    path::Path,
     process::Command,
     time::{Duration, Instant},
 };
@@ -8,7 +12,10 @@ use std::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::wire::Message;
+use super::{
+    socket::{self, Socket},
+    wire::Message,
+};
 use crate::{
     OpenError,
     program::{Output, Program, Said},
@@ -16,21 +23,72 @@ use crate::{
 
 /// How long the server may take to answer while it is being set up.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How long to wait before trying again to reach it.
+const MOMENT: Duration = Duration::from_millis(10);
 
 pub struct Server {
-    pub program: Program,
+    pub client: Client,
     pub output: Output,
     /// What the server said beside its answers.
     pub news: Vec<Message>,
 }
 
+/// The way to talk to the server. Dropping it ends the server.
+pub struct Client {
+    program: Program,
+    /// `None` if it listens to its standard input.
+    socket: Option<Socket>,
+}
+
+impl Client {
+    pub fn send(&self, message: &Value) {
+        match &self.socket {
+            Some(socket) => socket.send(message),
+            None => self.program.send(message),
+        }
+    }
+
+    /// Ends the server.
+    pub fn end(&self) {
+        self.program.end();
+    }
+}
+
 impl Server {
-    /// Starts the server and introduces mia to it.
+    /// Starts a server for mia alone.
     pub fn start(mut command: Command) -> Result<Self, OpenError> {
         command.arg("app-server");
         let (program, output) = Program::start(command)?;
+        let socket = None;
+        Self::greet(Client { program, socket }, output)
+    }
+
+    /// Starts a server on this socket, where others can talk to it as well.
+    pub fn listen(mut command: Command, socket: &Path) -> Result<Self, OpenError> {
+        command.args(["app-server", "--listen", &address(socket)]);
+        let (program, output) = Program::start(command)?;
+        let end = Instant::now() + PATIENCE;
+        let stream = loop {
+            // Codex makes a link here, because the real path has to be short.
+            if let Ok(stream) = fs::canonicalize(socket).and_then(UnixStream::connect) {
+                break stream;
+            }
+            if let Some(Said::End(crash)) = output.next_until(Instant::now() + MOMENT) {
+                return Err(OpenError::Crashed(crash.unwrap_or_default()));
+            }
+            if Instant::now() > end {
+                return Err(OpenError::TimedOut);
+            }
+        };
+        let (socket, messages) = socket::greet(stream)?;
+        let socket = Some(socket);
+        Self::greet(Client { program, socket }, output.instead(messages))
+    }
+
+    /// Introduces mia to the server.
+    fn greet(client: Client, output: Output) -> Result<Self, OpenError> {
         let mut server = Self {
-            program,
+            client,
             output,
             news: Vec::new(),
         };
@@ -39,14 +97,14 @@ impl Server {
             "initialize",
             json!({"clientInfo": mia, "capabilities": {"experimentalApi": true}}),
         )?;
-        server.program.send(&json!({"method": "initialized"}));
+        server.client.send(&json!({"method": "initialized"}));
         Ok(server)
     }
 
     /// Asks for something and waits for the answer.
     pub fn ask(&mut self, method: &str, params: Value) -> Result<Value, OpenError> {
         let request = request(method, params);
-        self.program.send(&request);
+        self.client.send(&request);
         let end = Instant::now() + PATIENCE;
         loop {
             let said = self.output.next_until(end).ok_or(OpenError::TimedOut)?;
@@ -64,6 +122,11 @@ impl Server {
             }
         }
     }
+}
+
+/// How Codex names a socket.
+pub fn address(socket: &Path) -> String {
+    format!("unix://{}", socket.display())
 }
 
 pub fn request(method: &str, params: Value) -> Value {

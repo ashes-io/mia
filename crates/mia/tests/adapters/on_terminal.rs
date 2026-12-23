@@ -3,7 +3,7 @@
 use mia_agents::{Author, OpenError};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
-    Dialog, Mode, Outcome, PermissionMode, Response, Signal, Subject as About, Update,
+    Dialog, Entry, Mode, Outcome, PermissionMode, Response, Signal, Subject as About, Update,
 };
 use mia_terminal::Key;
 use mock_api::{Answer, Failure};
@@ -24,9 +24,9 @@ macro_rules! every_scenario_on_a_terminal {
             what_the_user_stops_at_once_was_interrupted
             mia_can_stop_a_turn
             mail_leaves_a_draft_alone
-            mail_waits_until_the_turn_is_over
+            mail_that_comes_during_a_turn_is_read
             mail_does_not_follow_a_turn_the_user_stops
-            words_of_the_user_from_elsewhere_are_typed_once_the_draft_is_sent
+            words_of_the_user_from_elsewhere_leave_a_draft_alone
             the_user_begins_another_conversation
             a_conversation_changes_its_mode_and_goes_on
             a_conversation_that_does_not_exist_does_not_open
@@ -65,7 +65,7 @@ fn is_working(update: &Update) -> bool {
 }
 
 /// Asks the agent something and waits until it has begun to answer.
-fn begin(session: &mut Session, bench: &Bench, text: &str, held: &str) {
+pub fn begin(session: &mut Session, bench: &Bench, text: &str, held: &str) {
     let before = bench.mock.agent.requests().len();
     let answer = Answer::new().text("Half a sen").hold(held).text("tence.");
     bench.mock.agent.push(answer);
@@ -85,8 +85,9 @@ pub fn a_turn_the_user_starts_is_followed(subject: &Subject) {
     let expected = [Signal::Working, Signal::Ended(Outcome::Completed)];
     assert_eq!(signals(&updates), expected);
     assert!(native_id(&updates).is_some(), "{updates:#?}");
-    // The agent shows it all itself.
-    assert_eq!(entries(&updates), []);
+    // The agent shows it all itself, except what the turn has used.
+    let is_shown = |entry: &Entry| !matches!(entry, Entry::Ended { usage: Some(_), .. });
+    assert!(!entries(&updates).iter().any(is_shown), "{updates:#?}");
     assert!(mentions(&bench.mock.agent.requests()[0], "Say hello"));
 }
 
@@ -99,14 +100,13 @@ pub fn an_approval_is_given_on_the_terminal(subject: &Subject) {
 
     session.enter("Make it");
     let (_, inquiry) = session.asks();
-    let About::Elsewhere { dialog, words } = &inquiry.subject else {
-        panic!("{inquiry:#?}");
-    };
-    assert_eq!(*dialog, Dialog::Approval);
-    assert!(words.is_some());
-    // Only there can it be answered.
-    let answer = Response::Approval("allow".into());
-    session.agent().answer(&inquiry.id, answer);
+    assert_eq!(inquiry.subject.dialog(), Dialog::Approval);
+    if let About::Elsewhere { words, .. } = &inquiry.subject {
+        assert!(words.is_some());
+        // Only there can it be answered.
+        let answer = Response::Approval("allow".into());
+        session.agent().answer(&inquiry.id, answer);
+    }
     session.until(|update| matches!(update, Update::Signal(Signal::Asking(_))));
     assert!(!bench.folder.join("made.txt").exists());
     let answered = Update::Withdrawn(inquiry.id);
@@ -198,25 +198,29 @@ pub fn mail_leaves_a_draft_alone(subject: &Subject) {
     assert!(mentions(&requests[1], "half a thought"));
 }
 
-pub fn mail_waits_until_the_turn_is_over(subject: &Subject) {
+pub fn mail_that_comes_during_a_turn_is_read(subject: &Subject) {
     let bench = Bench::new(subject);
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
     begin(&mut session, &bench, "Talk", "go");
-    let mails = ["<mia-message> one", "<mia-message> two"].map(|text| {
-        bench.mock.agent.push(Answer::new().text("Read."));
-        session.send(text, Author::Other)
-    });
+    bench.mock.agent.always(Answer::new().text("Read."));
+    let mails = ["<mia-message> one", "<mia-message> two"]
+        .map(|text| (text, session.send(text, Author::Other)));
     bench.mock.release("go");
 
-    let first = session.turn();
-    assert_eq!(ended(&first), Outcome::Completed);
-    for mail in mails {
-        assert_eq!(taken(&first, mail), None);
-        let updates = session.turn();
-        assert!(taken(&updates, mail).is_some(), "{updates:#?}");
-        assert_eq!(ended(&updates), Outcome::Completed);
+    let mut updates = Vec::new();
+    for (_, mail) in mails {
+        while taken(&updates, mail).is_none() {
+            updates.extend(session.turn());
+        }
     }
-    assert_eq!(bench.mock.agent.requests().len(), 3);
+    let is_over = |signal: &Signal| matches!(signal, Signal::Ended(_));
+    let done = Signal::Ended(Outcome::Completed);
+    let mut ends = signals(&updates).into_iter().filter(is_over);
+    assert!(ends.all(|end| end == done), "{updates:#?}");
+    let requests = bench.mock.agent.requests();
+    for (text, _) in mails {
+        assert!(mentions(requests.last().unwrap(), text), "{text}");
+    }
 }
 
 pub fn mail_does_not_follow_a_turn_the_user_stops(subject: &Subject) {
@@ -241,7 +245,7 @@ pub fn mail_does_not_follow_a_turn_the_user_stops(subject: &Subject) {
     );
 }
 
-pub fn words_of_the_user_from_elsewhere_are_typed_once_the_draft_is_sent(subject: &Subject) {
+pub fn words_of_the_user_from_elsewhere_leave_a_draft_alone(subject: &Subject) {
     let bench = Bench::new(subject);
     bench.mock.agent.always(Answer::new().text("Fine."));
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
@@ -252,26 +256,22 @@ pub fn words_of_the_user_from_elsewhere_are_typed_once_the_draft_is_sent(subject
 
     session.terminal().paste("half a ");
     let second = session.say("Merge it");
-    // What does not go through the keyboard need not wait.
+    // What need not go through the keyboard need not wait for the draft.
     let mail = session.send("<mia-message>", Author::Other);
-    let updates = session.turn();
-    assert!(taken(&updates, mail).is_some(), "{updates:#?}");
-    assert_eq!(taken(&updates, second), None);
+    let mut updates = session.turn();
+    while taken(&updates, mail).is_none() {
+        updates.extend(session.turn());
+    }
     session.enter("thought");
-    let updates = session.turn();
-    assert_eq!(taken(&updates, second), None);
-    let updates = session.turn();
-    assert!(taken(&updates, second).is_some(), "{updates:#?}");
-
-    let requests = bench.mock.agent.requests();
-    assert_eq!(requests.len(), 4);
-    for (request, words) in requests.iter().zip([
-        "Hello\nfrom the inbox",
-        "<mia-message>",
-        "half a thought",
-        "Merge it",
-    ]) {
-        assert!(mentions(request, words), "{words}: {:#?}", request.messages);
+    let is_sent = |words| {
+        let requests = bench.mock.agent.requests();
+        requests.iter().any(|request| mentions(request, words))
+    };
+    while taken(&updates, second).is_none() || !is_sent("half a thought") {
+        updates.extend(session.turn());
+    }
+    for words in ["Hello\nfrom the inbox", "<mia-message>", "Merge it"] {
+        assert!(is_sent(words), "{words}");
     }
 }
 
@@ -348,7 +348,7 @@ pub fn a_conversation_that_does_not_exist_does_not_open(subject: &Subject) {
 
 pub fn the_settings_count_from_the_start(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("touch made.txt", PermissionMode::AcceptEdits);
+    let (tool, arguments) = (subject.write)(&bench.folder.join("made.txt"), "one\n");
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("Made."));
     let mut setup = bench.setup();
@@ -370,7 +370,7 @@ pub fn the_settings_count_from_the_start(subject: &Subject) {
 
 pub fn a_server_that_fails_ends_only_the_turn(subject: &Subject) {
     let bench = Bench::new(subject);
-    bench.mock.agent.always(Failure::new(500, "Out of order"));
+    bench.mock.agent.always(Failure::new(503, "Out of order"));
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
     session.enter("Say hello");
     let Outcome::Failed { reason, .. } = ended(&session.turn()) else {

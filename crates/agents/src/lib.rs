@@ -38,8 +38,10 @@
 //! - the `Permission`, when the user changes it there;
 //! - the `Context`, and the usage with an `Entry::Ended`, if the agent declares them.
 //!
-//! A `Reporter` leaves out the rest, so an adapter may tell more. `Pane` does all of it for agents
-//! that use OSC 7501, and gives them their input without disturbing the user:
+//! A `Reporter` leaves out the rest, so an adapter may tell more. An agent whose interface shares a
+//! server with mia is followed and spoken to through that server, much as in mia's own view.
+//! `Pane` does all of it for agents that use OSC 7501, and gives them their input without
+//! disturbing the user:
 //!
 //! - Nothing is given to an agent before it rests. What came during a turn that the user stopped
 //!   is dropped, so that nothing starts right after it.

@@ -20,7 +20,7 @@ use mia_domain::{
     Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection, Signal,
     TrustedFolder, Update,
 };
-use mia_terminal::{Command, Key, Palette, Size, Terminal};
+use mia_terminal::{Command, Key, Palette, Size, State, Terminal};
 use mock_api::MockApi;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -260,8 +260,12 @@ impl Session {
         self.terminal.as_ref().expect("the agent has a terminal")
     }
 
-    /// The user types this into the agent's own interface and presses Enter.
+    /// The user types this into the agent's own interface and presses Enter. That interface can
+    /// learn a moment later than mia that a turn is over, and refuses commands until then.
+    #[track_caller]
     pub fn enter(&self, text: &str) {
+        let state = || self.terminal().status().map(|status| status.state);
+        wait_until(|| state() != Some(State::Working));
         self.terminal().paste(text);
         self.press(Key::Enter);
     }
@@ -270,14 +274,20 @@ impl Session {
         self.terminal().press(&key.into());
     }
 
+    /// Waits until these words are on the screen.
+    #[track_caller]
+    pub fn sees(&self, words: &str) {
+        wait_until(|| self.terminal().screen().text().contains(words));
+    }
+
     /// Presses the key until the agent reacts, because it can miss keys that come faster than
-    /// any person is.
+    /// any person is. Some agents hold a dialog back until no key has been pressed for a second.
     #[track_caller]
     pub fn insist(&mut self, key: Key, has_reacted: impl Fn(&Update) -> bool) {
         let end = Instant::now() + PATIENCE;
         while Instant::now() < end {
             self.press(key);
-            let update = self.updates.recv_timeout(Duration::from_millis(300));
+            let update = self.updates.recv_timeout(Duration::from_millis(1500));
             if update.is_ok_and(|update| has_reacted(&update)) {
                 return;
             }

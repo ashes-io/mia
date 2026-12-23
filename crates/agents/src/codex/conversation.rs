@@ -2,48 +2,54 @@
 
 use std::{
     collections::HashMap,
-    mem,
-    process::Command,
-    slice,
+    mem, slice,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     thread,
 };
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId, Notice,
-    Outcome, Passage, Response, Retry, Running, Signal, Subject, ToolCall, ToolKind, Update, Usage,
+    Answer, Approval, Context, Decision, Dialog, Effect, Entry, InputId, Inquiry, InquiryId,
+    Notice, Outcome, Passage, Response, Retry, Running, Signal, Subject, ToolCall, ToolKind,
+    Update, Usage,
 };
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use super::{
-    Defaults, context,
+    Defaults, Thread,
+    interface::Interface,
     items::{self, Item, MIA},
-    server::{Server, request},
-    settings, thread_options,
+    server::{Client, Server, request},
     wire::{self, Limits, Message, News, Request, Tokens, TurnStatus},
 };
-use crate::{
-    Author, Connection, Input, OpenError, Settings, Setup,
-    program::{Program, Said},
-    reporter::Reporter,
-};
+use crate::{Author, Connection, Input, Settings, program::Said, reporter::Reporter};
 
-pub struct Chat {
-    program: Arc<Program>,
+pub struct Conversation {
+    client: Arc<Client>,
     shared: Arc<Shared>,
-    thread: String,
     defaults: Defaults,
-    /// What the model is told by mia, beside its instructions.
+    /// What goes along with everything that is sent to the model.
     context: Value,
 }
 
 struct Shared {
     reporter: Reporter,
+    /// The id of the thread. In Codex's own interface the user can go to another one.
+    thread: Mutex<String>,
     asked: Mutex<HashMap<InquiryId, Asked>>,
-    /// What was sent, but is not known to have reached the model, and is not the user's. Codex
-    /// passes such a text on without the id it had.
-    mail: Mutex<Vec<(InputId, String)>>,
+    mail: Mutex<Vec<Mail>>,
+}
+
+/// Something that is not the user's, and that the model is not known to have got yet. Codex passes
+/// such a text on without the id it was sent with.
+struct Mail {
+    id: InputId,
+    text: String,
+    /// The id of the request that sent it.
+    request: Value,
+    /// The turn that takes it up, as soon as Codex has said so.
+    turn: Option<String>,
 }
 
 /// Something that Codex waits for.
@@ -58,53 +64,61 @@ enum Answers {
     Approvals(Vec<(String, Value)>),
     /// The ids of the questions.
     Questions(Vec<String>),
+    /// Only Codex's own interface takes the answer.
+    Elsewhere,
 }
 
-impl Chat {
-    pub fn open(command: Command, setup: Setup, reporter: Reporter) -> Result<Self, OpenError> {
-        let mut server = Server::start(command)?;
-        let defaults = Defaults::ask(&mut server, setup.folder.path())?;
-        let mut options = thread_options(&setup);
-        let method = match &setup.resume {
-            Some(thread) => {
-                // The thread is all that can be wrong about this request.
-                let known = server.ask("thread/read", json!({"threadId": thread}));
-                known.map_err(|error| match error {
-                    OpenError::Refused(_) => OpenError::ConversationLost,
-                    error => error,
-                })?;
-                options["threadId"] = json!(thread);
-                options["excludeTurns"] = json!(true);
-                "thread/resume"
+impl Answers {
+    /// What to say, if this is a response to what was asked.
+    fn result(&self, response: &Response) -> Option<Value> {
+        match (self, response) {
+            (Self::Approvals(approvals), Response::Approval(chosen)) => {
+                let mut approvals = approvals.iter();
+                approvals.find_map(|(id, result)| (id == chosen).then(|| result.clone()))
             }
-            None => "thread/start",
-        };
-        let opened = server.ask(method, options)?;
-        let thread = opened["thread"]["id"].as_str().unwrap_or_default();
-        let settings = settings(thread, &defaults, &setup.settings);
-        server.ask("thread/settings/update", settings)?;
+            (Self::Questions(questions), Response::Answers(answers)) => {
+                let answers = questions.iter().zip(answers);
+                let answers: serde_json::Map<_, _> = answers
+                    .map(|(question, answers)| (question.clone(), json!({"answers": answers})))
+                    .collect();
+                Some(json!({"answers": answers}))
+            }
+            _ => None,
+        }
+    }
+}
 
+impl Conversation {
+    /// Goes on with a thread that is open on the server. If Codex's own interface shows it too,
+    /// both end together.
+    pub fn new(
+        server: Server,
+        thread: Thread,
+        context: Value,
+        interface: Option<Interface>,
+        reporter: Reporter,
+    ) -> Self {
         let Server {
-            program,
+            client,
             output,
             news,
         } = server;
-        let chat = Self {
-            program: Arc::new(program),
+        let conversation = Self {
+            client: Arc::new(client),
             shared: Arc::new(Shared {
                 reporter,
+                thread: Mutex::new(thread.id),
                 asked: Mutex::default(),
                 mail: Mutex::default(),
             }),
-            thread: thread.into(),
-            defaults,
-            context: context(&setup.instructions),
+            defaults: thread.defaults,
+            context,
         };
         let mut reader = Reader {
-            program: Arc::downgrade(&chat.program),
-            shared: chat.shared.clone(),
-            thread: chat.thread.clone(),
-            model: opened["model"].as_str().unwrap_or_default().into(),
+            client: Arc::downgrade(&conversation.client),
+            shared: conversation.shared.clone(),
+            interface,
+            model: thread.model,
             turn: None,
             attempts: 0,
             totals: HashMap::new(),
@@ -114,7 +128,21 @@ impl Chat {
             elsewhere: HashMap::new(),
         };
         news.into_iter().for_each(|message| reader.read(message));
-        reader.tell(Update::Signal(Signal::Ready));
+        match &reader.interface {
+            None => reader.tell(Update::Signal(Signal::Ready)),
+            Some(interface) => {
+                let shared = conversation.shared.clone();
+                let client = reader.client.clone();
+                interface.follow(
+                    move || shared.reporter.tell(Update::Signal(Signal::Ready)),
+                    move || {
+                        if let Some(client) = client.upgrade() {
+                            client.end();
+                        }
+                    },
+                );
+            }
+        }
         thread::spawn(move || {
             let crash = loop {
                 match output.next() {
@@ -125,24 +153,30 @@ impl Chat {
                     Said::End(crash) => break crash,
                 }
             };
+            if let Some(interface) = &reader.interface {
+                interface.end();
+            }
             if let Some(crash) = crash {
                 reader.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
             }
             reader.tell(Update::Signal(Signal::Exited));
         });
-        Ok(chat)
+        conversation
     }
 
-    fn request(&self, method: &str, params: Value) {
-        self.program.send(&request(method, params));
+    fn thread(&self) -> String {
+        lock(&self.shared.thread).clone()
     }
 }
 
-impl Connection for Chat {
+impl Connection for Conversation {
     /// Codex takes this up in the running turn, or else starts one.
     fn send(&self, input: Input) {
         let Input { id, text, author } = input;
-        let mut params = json!({"threadId": self.thread, "additionalContext": self.context});
+        let mut params = json!({
+            "threadId": self.thread(),
+            "additionalContext": self.context,
+        });
         match author {
             Author::User => {
                 params["clientUserMessageId"] = json!(id);
@@ -156,52 +190,45 @@ impl Connection for Chat {
                     "kind": "delegation",
                     "output": text,
                 });
-                lock(&self.shared.mail).push((id, text));
             }
         }
-        self.request("turn/start", params);
+        let request = request("turn/start", params);
+        if author == Author::Other {
+            lock(&self.shared.mail).push(Mail {
+                id,
+                text,
+                request: request["id"].clone(),
+                turn: None,
+            });
+        }
+        self.client.send(&request);
     }
 
     fn interrupt(&self) {
-        lock(&self.shared.mail).clear();
         // Without a turn's id it stops whichever is running, or about to.
-        let params = json!({"threadId": self.thread, "turnId": ""});
-        self.request("turn/interrupt", params);
+        let params = json!({"threadId": self.thread(), "turnId": ""});
+        self.client.send(&request("turn/interrupt", params));
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
-        if !self.shared.reporter.answer(inquiry, response.clone()) {
-            return;
-        }
-        let asked = lock(&self.shared.asked).remove(inquiry);
+        let mut asked = lock(&self.shared.asked);
         let Some(Asked {
             request, answers, ..
-        }) = asked
+        }) = asked.get(inquiry)
         else {
             return;
         };
-        let result = match (answers, response) {
-            (Answers::Approvals(approvals), Response::Approval(chosen)) => approvals
-                .into_iter()
-                .find_map(|(id, result)| (id == chosen).then_some(result)),
-            (Answers::Questions(questions), Response::Answers(answers)) => {
-                let answers = questions.into_iter().zip(answers);
-                let answers: serde_json::Map<_, _> = answers
-                    .map(|(question, answers)| (question, json!({"answers": answers})))
-                    .collect();
-                Some(json!({"answers": answers}))
-            }
-            _ => None,
-        };
-        match result {
-            Some(result) => self.program.send(&json!({"id": request, "result": result})),
-            None => self.program.send(&refusal(request)),
+        if let Some(result) = answers.result(&response)
+            && self.shared.reporter.answer(inquiry, response)
+        {
+            self.client.send(&json!({"id": request, "result": result}));
+            asked.remove(inquiry);
         }
     }
 
     fn change(&self, settings: Settings) {
-        let params = super::settings(&self.thread, &self.defaults, &settings);
-        self.request("thread/settings/update", params);
+        let params = super::settings(&self.thread(), &self.defaults, &settings);
+        self.client.send(&request("thread/settings/update", params));
     }
 
     /// It has no hooks of mia's.
@@ -210,10 +237,11 @@ impl Connection for Chat {
 
 /// Turns what the server says into updates.
 struct Reader {
-    /// Not held on to, because dropping it is what ends the program.
-    program: Weak<Program>,
+    /// Not held on to, because dropping it is what ends the server.
+    client: Weak<Client>,
     shared: Arc<Shared>,
-    thread: String,
+    /// Codex's own interface, if the user works in it.
+    interface: Option<Interface>,
     model: String,
     /// The one that is running.
     turn: Option<String>,
@@ -236,25 +264,45 @@ impl Reader {
             Message::News(news) => self.hear(news),
             Message::Request { id, request } => match request {
                 Some(request) => self.ask(id, request),
+                // Codex's own interface got it as well.
+                None if self.interface.is_some() => {}
                 None => self.send(&refusal(id)),
             },
-            Message::Answer { result, .. } => {
-                if let Err(refusal) = result {
+            Message::Answer { id, result } => match result {
+                Ok(result) => self.accepted(&id, result),
+                Err(refusal) => {
+                    lock(&self.shared.mail).retain(|mail| mail.request != id);
                     self.remark(refusal.message);
                 }
-            }
+            },
+        }
+    }
+
+    fn accepted(&mut self, request: &Value, result: Value) {
+        let mut mail = lock(&self.shared.mail);
+        if let Some(mail) = mail.iter_mut().find(|mail| mail.request == *request) {
+            mail.turn = result["turn"]["id"].as_str().map(Into::into);
+        }
+        drop(mail);
+        // This is the thread that the user went to, with its own settings.
+        if result["thread"]["id"] == *lock(&self.shared.thread)
+            && let Ok(settings) = wire::Settings::deserialize(result)
+        {
+            self.set(settings);
         }
     }
 
     fn hear(&mut self, news: News) {
         match news {
-            News::TurnStarted { thread_id, turn } if thread_id == self.thread => {
+            News::TurnStarted { thread_id, turn } if self.is_shown(&thread_id) => {
                 self.turn = Some(turn.id);
                 self.attempts = 0;
                 self.tell(Update::NativeId(thread_id));
                 self.tell(Update::Signal(Signal::Working));
             }
-            News::TurnCompleted { thread_id, turn } if thread_id == self.thread => self.end(turn),
+            News::TurnCompleted { thread_id, turn } if self.is_shown(&thread_id) => {
+                self.end(&thread_id, turn);
+            }
             News::ItemStarted { turn_id, item } => {
                 let Some(Item::Tool(tool)) = items::read(item) else {
                     return;
@@ -297,12 +345,14 @@ impl Reader {
             News::Limits { rate_limits } => self.limits = rate_limits,
             News::Settings {
                 thread_id,
-                thread_settings: wire::Settings { model },
-            }
-            | News::Rerouted {
+                thread_settings,
+            } if self.is_shown(&thread_id) => self.set(thread_settings),
+            News::Rerouted {
                 thread_id,
-                to_model: model,
-            } if thread_id == self.thread => self.model = model,
+                to_model,
+            } if self.is_shown(&thread_id) => self.model = to_model,
+            News::ThreadStarted { thread } => self.began(thread),
+            News::Goal { thread_id } => self.opened(thread_id),
             News::Error {
                 turn_id,
                 error,
@@ -331,6 +381,51 @@ impl Reader {
         }
     }
 
+    fn set(&mut self, settings: wire::Settings) {
+        self.model.clone_from(&settings.model);
+        if let Some(interface) = &mut self.interface
+            && let Some(permission) = interface.set(settings)
+        {
+            self.tell(Update::Permission(permission));
+        }
+    }
+
+    /// There is a new thread. In Codex's own interface that may be where the user goes on.
+    fn began(&mut self, new: wire::Thread) {
+        let is_shown = self.is_shown(&new.id);
+        let Some(interface) = &mut self.interface else {
+            return;
+        };
+        if !is_shown && interface.shows(&new) {
+            let requests = interface.prepare(&new);
+            requests.iter().for_each(|request| self.send(request));
+            self.go_to(new.id);
+        }
+    }
+
+    /// Somebody has opened a thread that was there before.
+    fn opened(&mut self, thread: String) {
+        let interface = self.interface.as_ref();
+        if !self.is_shown(&thread) && interface.is_some_and(|it| !it.is_hidden(&thread)) {
+            self.go_to(thread);
+        }
+    }
+
+    fn go_to(&mut self, thread: String) {
+        // From now on mia hears what happens there.
+        let params = json!({"threadId": thread, "excludeTurns": true});
+        self.send(&request("thread/resume", params));
+        *lock(&self.shared.thread) = thread;
+        lock(&self.shared.mail).clear();
+        self.turn = None;
+        self.tell(Update::Signal(Signal::Ready));
+    }
+
+    /// Whether this is the thread that the user sees.
+    fn is_shown(&self, thread: &str) -> bool {
+        *lock(&self.shared.thread) == thread
+    }
+
     fn is_now(&self, turn: &str) -> bool {
         self.turn.as_deref() == Some(turn)
     }
@@ -346,10 +441,10 @@ impl Reader {
             Item::Read(id) => Update::Taken(id),
             Item::Delivered(text) => {
                 let mut mail = lock(&self.shared.mail);
-                let Some(index) = mail.iter().position(|(_, sent)| *sent == text) else {
+                let Some(index) = mail.iter().position(|mail| mail.text == text) else {
                     return;
                 };
-                Update::Taken(mail.remove(index).0)
+                Update::Taken(mail.remove(index).id)
             }
             Item::Said(passage) => Update::Entry(Entry::Passage(passage)),
             Item::Compacted => Update::Entry(Entry::Notice(Notice::Compacted)),
@@ -366,7 +461,7 @@ impl Reader {
     }
 
     fn count(&mut self, thread: String, turn: &str, usage: wire::Usage) {
-        let is_mine = thread == self.thread;
+        let is_mine = self.is_shown(&thread);
         let before = self.totals.insert(thread, usage.total).unwrap_or_default();
         if !is_mine || self.is_now(turn) {
             let more =
@@ -387,7 +482,7 @@ impl Reader {
         }
     }
 
-    fn end(&mut self, turn: wire::Turn) {
+    fn end(&mut self, thread: &str, turn: wire::Turn) {
         let outcome = match turn.status {
             TurnStatus::Interrupted => Outcome::Interrupted,
             TurnStatus::Failed => {
@@ -401,10 +496,18 @@ impl Reader {
             TurnStatus::Completed | TurnStatus::InProgress => Outcome::Completed,
         };
         self.turn = None;
+        let was_stopped = outcome == Outcome::Interrupted;
+        if was_stopped {
+            // Codex has dropped what the turn had not read yet.
+            let id = Some(turn.id);
+            lock(&self.shared.mail).retain(|mail| mail.turn != id);
+        }
+        // Codex lets commands and subagents go on, and its own interface shows them. Elsewhere the
+        // user wants an end to all of it.
+        let stops_all = was_stopped && self.interface.is_none();
         for (_, process) in mem::take(&mut self.processes) {
-            // Codex lets commands go on, but the user wants an end to all of it.
-            if outcome == Outcome::Interrupted {
-                let params = json!({"threadId": self.thread, "processId": process});
+            if stops_all {
+                let params = json!({"threadId": thread, "processId": process});
                 self.send(&request("thread/backgroundTerminals/terminate", params));
             }
         }
@@ -413,12 +516,11 @@ impl Reader {
             outcome: outcome.clone(),
             usage,
         }));
-        let is_over = outcome == Outcome::Interrupted;
         self.tell(Update::Signal(Signal::Ended(outcome)));
-        // Subagents go on without the agent. What they wait for is no part of its turn.
+        // What subagents wait for is no part of the agent's turn.
         let asked = mem::take(&mut *lock(&self.shared.asked));
         for asked in asked.into_values() {
-            if is_over {
+            if stops_all {
                 self.send(&refusal(asked.request));
             } else {
                 self.open(asked);
@@ -452,10 +554,11 @@ impl Reader {
             }
             Request::FileChange { item_id, reason } => {
                 let call = self.shared.reporter.running(&item_id);
-                let Some(call) = call.or_else(|| self.elsewhere.get(&item_id).cloned()) else {
-                    return self.send(&refusal(request_id));
-                };
-                approve(call, reason, vec![ACCEPT, ACCEPT_FOR_SESSION])
+                match call.or_else(|| self.elsewhere.get(&item_id).cloned()) {
+                    Some(call) => approve(call, reason, vec![ACCEPT, ACCEPT_FOR_SESSION]),
+                    None if self.interface.is_some() => elsewhere(Dialog::Approval, reason),
+                    None => return self.send(&refusal(request_id)),
+                }
             }
             Request::Elicitation {
                 server_name,
@@ -469,6 +572,9 @@ impl Reader {
                 let offers = offers.as_array().map_or(slice::from_ref(offers), |all| all);
                 let for_session = offers.iter().any(|offer| offer == "session");
                 approve_tool(call, message, for_session)
+            }
+            Request::Elicitation { message, .. } if self.interface.is_some() => {
+                elsewhere(Dialog::Question, message)
             }
             Request::Elicitation { .. } => {
                 return self.send(&json!({"id": request_id, "result": {"action": "decline"}}));
@@ -491,8 +597,8 @@ impl Reader {
     }
 
     fn send(&self, message: &Value) {
-        if let Some(program) = self.program.upgrade() {
-            program.send(message);
+        if let Some(client) = self.client.upgrade() {
+            client.send(message);
         }
     }
 
@@ -560,6 +666,11 @@ fn subject(
         approvals,
     };
     (subject, Answers::Approvals(results))
+}
+
+/// Something that mia cannot show as it is.
+fn elsewhere(dialog: Dialog, words: Option<String>) -> (Subject, Answers) {
+    (Subject::Elsewhere { dialog, words }, Answers::Elsewhere)
 }
 
 fn decisions(questions: Vec<wire::Question>) -> Vec<Decision> {

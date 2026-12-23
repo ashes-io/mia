@@ -1,11 +1,13 @@
 //! Codex.
 
-mod chat;
+mod conversation;
+mod interface;
 mod items;
 mod server;
+mod socket;
 mod wire;
 
-use std::path::Path;
+use std::{path::Path, process::Command};
 
 use mia_domain::{
     AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue, PermissionMode,
@@ -17,7 +19,9 @@ use crate::{
     Agent, Capabilities, Cli, Connection, OpenError, Profile, Settings, Setup, Updates, Version,
     View, reporter::Reporter,
 };
-use server::Server;
+use conversation::Conversation;
+use interface::{Interface, told};
+use server::{Server, address};
 
 pub struct Codex;
 
@@ -25,24 +29,30 @@ pub struct Codex;
 const EFFORT: &str = "effort";
 const SERVICE_TIER: &str = "serviceTier";
 
+/// The permission modes are the three that Codex offers itself, each with a policy for questions and
+/// a profile. Codex has commands run in a sandbox, where they can read everything, and asks when
+/// one is to run outside. Files are changed in the sandbox without asking if it includes them.
+const PERMISSIONS: [(PermissionMode, &str, &str); 3] = [
+    (PermissionMode::Ask, "on-request", ":read-only"),
+    (PermissionMode::AcceptEdits, "on-request", ":workspace"),
+    (PermissionMode::FullAccess, "never", ":danger-full-access"),
+];
+
 impl Agent for Codex {
     fn profile(&self) -> Profile {
+        let capabilities = Capabilities {
+            permissions: PERMISSIONS.map(|(mode, ..)| mode).into(),
+            keeps_drafts: true,
+            reports_usage: true,
+            tools_from_the_start: true,
+        };
         Profile {
             id: AgentId("codex".into()),
             name: "Codex".into(),
             program: "codex".into(),
             needs: Version(0, 180, 0),
-            chat: Some(Capabilities {
-                permissions: vec![
-                    PermissionMode::Ask,
-                    PermissionMode::AcceptEdits,
-                    PermissionMode::FullAccess,
-                ],
-                keeps_drafts: true,
-                reports_usage: true,
-                tools_from_the_start: true,
-            }),
-            terminal: None,
+            chat: Some(capabilities.clone()),
+            terminal: Some(capabilities),
         }
     }
 
@@ -79,53 +89,119 @@ impl Agent for Codex {
         view: View,
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
-        let View::Chat = view else {
-            return Err(OpenError::NoSuchMode);
-        };
-        let reporter = Reporter::new(
-            &self.profile().id,
-            Mode::Chat,
-            setup.resume.as_deref(),
-            updates,
-        )?;
-        let folder = setup.folder.path();
-        let mut command = cli.command(folder);
-        // Otherwise Codex would write this into the user's configuration as soon as it may change
-        // files.
-        let name = json!(folder.to_string_lossy());
-        let trust = format!(r#"projects={{{name}={{trust_level="trusted"}}}}"#);
-        command.args(["--config", &trust]);
-        Ok(Box::new(chat::Chat::open(command, setup, reporter)?))
+        let id = self.profile().id;
+        let reporter = |mode| Reporter::new(&id, mode, setup.resume.as_deref(), updates);
+        let instructions = &setup.instructions;
+        match view {
+            View::Chat => {
+                let reporter = reporter(Mode::Chat)?;
+                let mut server = Server::start(command(cli, &setup))?;
+                let thread = Thread::open(&mut server, &setup)?;
+                let context = context(instructions);
+                let chat = Conversation::new(server, thread, context, None, reporter);
+                Ok(Box::new(chat))
+            }
+            View::Terminal(start) => {
+                let reporter = reporter(Mode::Terminal)?;
+                let socket = setup.private.join("codex.sock");
+                let mut server = Server::listen(command(cli, &setup), &socket)?;
+                let thread = Thread::open(&mut server, &setup)?;
+                if setup.resume.is_none() || !instructions.is_empty() {
+                    server.ask("thread/inject_items", told(&thread.id, instructions))?;
+                }
+                let interface = cli.terminal_command(setup.folder.path()).args([
+                    "resume",
+                    &thread.id,
+                    "--remote",
+                    &address(&socket),
+                ]);
+                let interface = Interface::new(
+                    start(interface)?,
+                    instructions.clone(),
+                    setup.settings.permission,
+                );
+                let context = json!({});
+                let shared = Conversation::new(server, thread, context, Some(interface), reporter);
+                Ok(Box::new(shared))
+            }
+        }
     }
 }
 
-/// What a thread starts with, whether it is new or not. It adds to the user's configuration, and
-/// the server forgets it when it ends.
-fn thread_options(setup: &Setup) -> Value {
-    let access: serde_json::Map<_, _> = setup
-        .mia
-        .access
-        .iter()
-        .map(|(name, value)| ((*name).into(), json!(value)))
-        .collect();
-    json!({
-        "cwd": setup.folder.path().to_string_lossy(),
-        "config": {
-            "mcp_servers.mia": {
-                "command": setup.mia.program,
-                "args": ["mcp"],
-                "env": access,
-                "default_tools_approval_mode": "approve",
-                // The first turn waits for its tools, and the model gets each of them as it is,
-                // instead of having to search for them or to write scripts that use them.
-                "required": true,
-                "omit_tools_from": ["deferred", "code_mode"],
-            },
-            // Lets the model ask the user something. Codex would warn that this is new.
-            "features.default_mode_request_user_input": true,
-            "suppress_unstable_features_warning": true,
-        },
-    })
+/// The server, with what mia adds to the user's configuration.
+fn command(cli: &Cli, setup: &Setup) -> Command {
+    let folder = setup.folder.path();
+    let variables = setup.mia.access.each_ref().map(|(name, _)| *name);
+    let mut command = cli.command(folder);
+    // Strings and lists have the same form in JSON as in TOML.
+    for (key, value) in [
+        ("mcp_servers.mia.command", json!(setup.mia.program)),
+        ("mcp_servers.mia.args", json!(["mcp"])),
+        ("mcp_servers.mia.env_vars", json!(variables)),
+        (
+            "mcp_servers.mia.default_tools_approval_mode",
+            json!("approve"),
+        ),
+        // The first turn waits for its tools, and the model gets each of them as it is, instead
+        // of having to search for them or to write scripts that use them.
+        ("mcp_servers.mia.required", json!(true)),
+        (
+            "mcp_servers.mia.omit_tools_from",
+            json!(["deferred", "code_mode"]),
+        ),
+        // Lets the model ask the user something. Codex would warn that this is new.
+        ("features.default_mode_request_user_input", json!(true)),
+        ("suppress_unstable_features_warning", json!(true)),
+    ] {
+        command.args(["--config", &format!("{key}={value}")]);
+    }
+    // Otherwise Codex would write this into the user's configuration as soon as it may change
+    // files.
+    let name = json!(folder.to_string_lossy());
+    let trust = format!(r#"projects={{{name}={{trust_level="trusted"}}}}"#);
+    command
+        .args(["--config", &trust])
+        .envs(setup.mia.access.iter().cloned());
+    command
+}
+
+/// A conversation that is open on a server.
+struct Thread {
+    id: String,
+    model: String,
+    defaults: Defaults,
+}
+
+impl Thread {
+    fn open(server: &mut Server, setup: &Setup) -> Result<Self, OpenError> {
+        let folder = setup.folder.path();
+        let defaults = Defaults::ask(server, folder)?;
+        let mut options = json!({"cwd": folder.to_string_lossy()});
+        let method = match &setup.resume {
+            Some(id) => {
+                // The id is all that can be wrong about this request.
+                let known = server.ask("thread/read", json!({"threadId": id}));
+                known.map_err(|error| match error {
+                    OpenError::Refused(_) => OpenError::ConversationLost,
+                    error => error,
+                })?;
+                options["threadId"] = json!(id);
+                options["excludeTurns"] = json!(true);
+                "thread/resume"
+            }
+            None => "thread/start",
+        };
+        let opened = server.ask(method, options)?;
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        let id = text(&opened["thread"]["id"]);
+        let settings = settings(&id, &defaults, &setup.settings);
+        server.ask("thread/settings/update", settings)?;
+        Ok(Self {
+            id,
+            model: text(&opened["model"]),
+            defaults,
+        })
+    }
 }
 
 /// The instructions go along with what is said, because a conversation that is resumed keeps
@@ -180,16 +256,10 @@ fn default_model(config: &wire::Config, models: &[wire::Model]) -> String {
 }
 
 /// Everything that can be changed, so that nothing is left of what was chosen before.
-///
-/// The permission modes are the three that Codex offers itself. It has commands run in a sandbox,
-/// where they can read everything, and asks when one is to run outside. Files are changed in the
-/// sandbox without asking if it includes them.
 fn settings(thread: &str, defaults: &Defaults, settings: &Settings) -> Value {
-    let (policy, permissions) = match settings.permission {
-        PermissionMode::Ask => ("on-request", ":read-only"),
-        PermissionMode::AcceptEdits => ("on-request", ":workspace"),
-        PermissionMode::FullAccess => ("never", ":danger-full-access"),
-    };
+    let mut permissions = PERMISSIONS.iter();
+    let permission = permissions.find(|(mode, ..)| *mode == settings.permission);
+    let (_, policy, profile) = permission.expect("every mode is among them");
     let selection = &settings.selection;
     let option = |id: &str, default: &Option<String>| match selection.options.get(id) {
         Some(value) => json!(value),
@@ -198,7 +268,7 @@ fn settings(thread: &str, defaults: &Defaults, settings: &Settings) -> Value {
     json!({
         "threadId": thread,
         "approvalPolicy": policy,
-        "permissions": permissions,
+        "permissions": profile,
         // Only here can the effort be left to the model again.
         "collaborationMode": {
             "mode": "default",
@@ -210,6 +280,17 @@ fn settings(thread: &str, defaults: &Defaults, settings: &Settings) -> Value {
         },
         "serviceTier": option(SERVICE_TIER, &defaults.service_tier),
     })
+}
+
+/// Codex can be set in more ways than mia has modes. Any other counts as the one in which the agent
+/// may do the least by itself.
+fn permission(settings: &wire::Settings) -> PermissionMode {
+    let profile = settings.active_permission_profile.as_ref();
+    let mut permissions = PERMISSIONS.iter();
+    let known = permissions.find(|(_, policy, id)| {
+        settings.approval_policy == *policy && profile.is_some_and(|profile| profile.id == *id)
+    });
+    known.map_or(PermissionMode::Ask, |(mode, ..)| *mode)
 }
 
 fn describe(model: wire::Model, config: &wire::Config) -> ModelSpec {
