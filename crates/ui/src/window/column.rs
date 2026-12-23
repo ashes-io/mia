@@ -1,6 +1,6 @@
 //! What goes on with everyone or with one bot: what needs the user first, then the rest.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{
     assets::IconName,
@@ -17,10 +17,12 @@ use mia_domain::{
 use super::{
     desk::{Desk, Page, Place, Shown},
     entries,
+    tell::Tell,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, KeyboardRing as _, Language,
     TextSize as _, empty_state, heading, icon_button, section_label, spoken,
+    views::{new_item, new_session},
 };
 
 pub struct Column {
@@ -29,6 +31,8 @@ pub struct Column {
     lines: Vec<Line>,
     list: ListState,
     unfolded: HashSet<Group>,
+    /// Where the user says something to a bot, kept with what they have begun to write.
+    tells: HashMap<BotId, Entity<Tell>>,
 }
 
 /// What stands below each other in the column.
@@ -83,6 +87,7 @@ impl Column {
             lines: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(400.)),
             unfolded: HashSet::new(),
+            tells: HashMap::new(),
         };
         column.follow(cx);
         column
@@ -174,19 +179,34 @@ impl Column {
         lines
     }
 
-    fn line(&self, line: &Line, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let desk = &self.desk;
+    fn line(
+        &mut self,
+        line: &Line,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let desk = &self.desk.clone();
         let l = cx.language();
         let card = |card: DecisionCard| div().pb(px(8.)).child(card).into_any_element();
         let line = match line {
-            Line::Inbox { needs } => heading(l.needs_you(*needs))
-                .px(px(10.))
-                .pt(px(16.))
-                .pb(px(10.))
-                .into_any_element(),
+            Line::Inbox { needs } => {
+                let new = IconName::MessageSquarePlus;
+                let new = icon_button("new-session", new, l.pick("New session", "新会话"));
+                let desk = desk.clone();
+                div()
+                    .h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .pt(px(14.))
+                    .pb(px(8.))
+                    .child(heading(l.needs_you(*needs)).flex_1().min_w_0())
+                    .child(new.on_click(move |_, window, cx| new_session::open(&desk, window, cx)))
+                    .into_any_element()
+            }
             Line::Bot(bot) => {
                 let bot = desk.read(cx).workbench().bot(*bot)?.clone();
-                self.bot_head(&bot, cx).into_any_element()
+                self.bot_head(&bot, window, cx).into_any_element()
             }
             // The same session may stand above, because it needs the user.
             Line::Home(session) => div()
@@ -223,54 +243,82 @@ impl Column {
         Some(line)
     }
 
-    fn bot_head(&self, bot: &Bot, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Who the bot is, and what the user can give it to do.
+    fn bot_head(
+        &mut self,
+        bot: &Bot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let eyes = self.desk.read(cx).workbench().eyes(bot, Timestamp::now());
+        let desk = self.desk.clone();
+        let eyes = desk.read(cx).workbench().eyes(bot, Timestamp::now());
         let (id, paused) = (bot.id, bot.paused);
         let (icon, name) = match paused {
             true => (IconName::Play, l.pick("Let it go on", "让它继续")),
             false => (IconName::Pause, l.pick("Pause", "暂停")),
         };
-        let desk = self.desk.clone();
-        div()
-            .h_flex()
-            .w_full()
-            .items_start()
-            .gap(px(10.))
-            .px(px(10.))
-            .pt(px(14.))
-            .pb(px(12.))
-            .child(BotFace::new("bot", bot.face, eyes, px(38.)))
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(heading(l.bot(bot)).truncate())
-                    .child(
-                        spoken(bot.job.clone())
-                            .list()
-                            .text_color(p.soft)
-                            .line_clamp(2),
-                    ),
-            )
-            .child(
-                icon_button("profile", IconName::Contact, l.pick("Profile", "档案")).on_click({
-                    let desk = desk.clone();
-                    move |_, _, cx| {
-                        let profile = Place::Page(Page::Profile(id));
-                        desk.update(cx, |desk, cx| desk.go(profile, cx));
-                    }
-                }),
-            )
-            .child(icon_button("pause", icon, name).on_click(move |_, _, cx| {
+        let act = |act: fn(BotId, &Entity<Desk>, &mut Window, &mut App)| {
+            let desk = desk.clone();
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| act(id, &desk, window, cx)
+        };
+        let profile = icon_button("profile", IconName::Contact, l.pick("Profile", "档案"))
+            .on_click(act(|bot, desk, _, cx| {
+                let profile = Place::Page(Page::Profile(bot));
+                desk.update(cx, |desk, cx| desk.go(profile, cx));
+            }));
+        let new_item = icon_button("new-item", IconName::ListPlus, l.pick("New item", "新事项"))
+            .on_click(act(new_item::open));
+        let pause = icon_button("pause", icon, name).on_click({
+            let desk = desk.clone();
+            move |_, _, cx| {
                 let command = BotCommand::Pause {
                     bot: id,
                     paused: !paused,
                 };
                 desk.update(cx, |desk, cx| desk.send(command, cx));
-            }))
+            }
+        });
+        let tell = self.tells.entry(id);
+        let tell = tell.or_insert_with(|| cx.new(|cx| Tell::new(id, &desk, window, cx)));
+        div()
+            .v_flex()
+            .w_full()
+            .gap(px(10.))
+            .px(px(10.))
+            .pt(px(14.))
+            .pb(px(12.))
+            .child(
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .child(BotFace::new("bot", bot.face, eyes, px(38.)))
+                    .child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(heading(l.bot(bot)).truncate())
+                            .child(
+                                spoken(bot.job.clone())
+                                    .list()
+                                    .text_color(p.soft)
+                                    .line_clamp(2),
+                            ),
+                    )
+                    .child(profile)
+                    .child(pause),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap(px(6.))
+                    .child(div().flex_1().min_w_0().child(tell.clone()))
+                    .child(new_item),
+            )
     }
 
     /// The head of a group that the user can fold and unfold.

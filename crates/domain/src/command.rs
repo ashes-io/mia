@@ -122,6 +122,10 @@ pub enum BotCommand {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemCommand {
+    /// Notes down some work for a bot, which hears of it only once it is to begin.
+    Create(NewItem),
+    /// Tells the owner of an item to take it on.
+    Begin(ItemId),
     /// The user's decision on an item that needs one: a suggested answer or their own words.
     Answer {
         item: ItemId,
@@ -156,6 +160,15 @@ pub enum MessageCommand {
     SendAgain(Vec<MessageId>),
     /// Takes back what is not delivered.
     TakeBack(Vec<MessageId>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewItem {
+    /// A new one, so that whoever creates the item knows it at once.
+    pub id: ItemId,
+    pub owner: BotId,
+    pub title: String,
+    pub done_means: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

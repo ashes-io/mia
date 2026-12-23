@@ -54,6 +54,9 @@ What mia could not do is said in a small notice at the lower edge, which takes n
 - **Templates** come first, as tiles. Trying another one keeps what was written for the one before.
 - **The profile** has the same order. What is changed there counts at once. Only the texts of its files are saved with a button, because the bot writes them too. When both have written, both versions stand there as a diff, and nothing is lost until the user has chosen.
 - **An agent that cannot be used** stays among the others, with what is wrong in place of its version and what to do below.
+- **A word to a bot** can be said in its column. The words stay in the field until the bot has got them, and then its Home comes on the stage, because the answer will be there.
+- **An item** is shown in the side panel, beside the session where it is worked on, or else beside the Home of its bot: how it stands and what it is, when it counts as done, its question if it has one, what the user can do about it, its sessions with what came of them, and what has happened so far, the newest first. Whatever ends it while workers are at it asks first.
+- **A session of the user's own** begins with a dialog that has the same lines as a bot: agent, model, mode and permission, below the project.
 
 ## Colour
 

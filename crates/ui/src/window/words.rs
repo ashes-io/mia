@@ -3,8 +3,8 @@
 use gpui_kit::SharedString;
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Dialog, Failure, ItemError, Obstacle, Outcome, Party, PermissionMode, Refused,
-    Role, Session, SessionState, Workbench,
+    Bot, ChainId, Dialog, Failure, ItemError, NoReport, Obstacle, Outcome, Party, PermissionMode,
+    Refused, Role, Session, SessionState, Verdict, Workbench,
 };
 
 use super::desk::{Page, Panel};
@@ -30,6 +30,38 @@ impl Language {
             self.pick("Unnamed bot", "未命名的 bot").into()
         } else {
             bot.name.clone().into()
+        }
+    }
+
+    /// How things are in a session: what came of the job of a worker that rests after it, and
+    /// otherwise what the agent is doing.
+    pub fn progress(self, session: &Session, now: Timestamp) -> SharedString {
+        let rests = matches!(
+            session.state,
+            SessionState::Idle(_) | SessionState::Stopped { .. }
+        );
+        match session.verdict.filter(|_| rests) {
+            Some(verdict) => self.verdict(verdict).into(),
+            None => self.doing(&session.state, now),
+        }
+    }
+
+    fn verdict(self, verdict: Verdict) -> &'static str {
+        match verdict {
+            Verdict::Succeeded => self.pick("Done", "完成了"),
+            Verdict::Failed => self.pick("Not done", "没有完成"),
+            Verdict::Missing(why) => match why {
+                NoReport::Withheld => self.pick("Ended without a report", "结束了，但没有交报告"),
+                NoReport::NotStarted => self.pick("Could not start", "没能启动"),
+                NoReport::ProgramEnded => self.pick("Its program ended", "程序中途退出了"),
+                NoReport::StoppedByBot => self.pick("Stopped by its bot", "被 bot 停下了"),
+                NoReport::StoppedByUser => self.pick("Stopped by you", "你把它停下了"),
+                NoReport::NotTrusted => self.pick(
+                    "Stopped, because the project is not trusted",
+                    "项目不受信任，已停下",
+                ),
+                NoReport::MiaEnded => self.pick("Cut off when mia ended", "mia 退出时中断了"),
+            },
         }
     }
 

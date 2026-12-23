@@ -303,7 +303,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     let news = match (item.state(), worker) {
         (ItemState::Waiting { on }, _) => Some(l.waiting_for(on)),
         (ItemState::InProgress, Some(worker)) if worker.state != SessionState::Working => {
-            Some(l.doing(&worker.state, Timestamp::now()))
+            Some(l.progress(worker, Timestamp::now()))
         }
         (ItemState::Canceled, _) => Some(l.pick("Canceled", "已取消").into()),
         _ => None,
@@ -346,7 +346,7 @@ pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row>
     let details = [
         bot,
         project.map(|project| project.name.clone().into()),
-        Some(l.doing(&session.state, Timestamp::now())),
+        Some(l.progress(session, Timestamp::now())),
     ];
     let id = session.id;
     let desk = desk.clone();
@@ -376,8 +376,9 @@ pub fn home(desk: &Entity<Desk>, home: SessionId, cx: &App) -> Option<Row> {
 
 /// One of several workers on an item, below that item, which already says the rest.
 pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
-    let doing = &desk.read(cx).workbench().session(worker)?.state;
-    Some(session(desk, worker, cx)?.detail(cx.language().doing(doing, Timestamp::now())))
+    let known = desk.read(cx).workbench().session(worker)?;
+    let progress = cx.language().progress(known, Timestamp::now());
+    Some(session(desk, worker, cx)?.detail(progress))
 }
 
 /// The bot of a session, unless what is around says already which one it is.
@@ -422,7 +423,7 @@ impl Language {
         }
     }
 
-    fn waiting_for(self, event: &str) -> SharedString {
+    pub fn waiting_for(self, event: &str) -> SharedString {
         match self {
             Self::English => format!("Waits for {event}"),
             Self::Chinese => format!("等 {event}"),

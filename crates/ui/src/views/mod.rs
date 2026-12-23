@@ -10,6 +10,8 @@ mod changes;
 mod items;
 mod messages;
 mod new_bot;
+pub mod new_item;
+pub mod new_session;
 mod profile;
 mod projects;
 mod session;

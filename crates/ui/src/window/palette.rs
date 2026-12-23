@@ -24,7 +24,8 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, views::settings::places,
+    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _,
+    views::{new_item, new_session, settings::places},
 };
 
 /// More than anyone reads through; typing another letter is quicker.
@@ -45,6 +46,8 @@ enum Goal {
     Session(SessionId),
     Item(ItemId),
     Tell(BotId, String),
+    NewItem(BotId),
+    NewSession,
     Do(Deed),
 }
 
@@ -111,7 +114,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             .on_confirm(move |index, window, cx| {
                 window.close_dialog(cx);
                 if let Some(goal) = goals.get(index.row) {
-                    pursue(goal.clone(), &desk, cx);
+                    pursue(goal.clone(), &desk, window, cx);
                 }
             })
             .empty(move |_, _, cx| {
@@ -141,14 +144,18 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn pursue(goal: Goal, desk: &Entity<Desk>, cx: &mut App) {
-    desk.update(cx, |desk, cx| match goal {
-        Goal::Go(place) => desk.go(place, cx),
-        Goal::Setting(spot) => desk.open_settings(spot, cx),
-        Goal::Session(session) => desk.open(session, cx),
-        Goal::Item(item) => desk.open_item(item, cx),
-        Goal::Tell(bot, text) => desk.send(BotCommand::Tell { bot, text }, cx),
-        Goal::Do(deed) => match deed {
+fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
+    match goal {
+        Goal::Go(place) => desk.update(cx, |desk, cx| desk.go(place, cx)),
+        Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
+        Goal::Session(session) => desk.update(cx, |desk, cx| desk.open(session, cx)),
+        Goal::Item(item) => desk.update(cx, |desk, cx| desk.open_item(item, cx)),
+        Goal::Tell(bot, text) => {
+            desk.update(cx, |desk, cx| desk.tell(bot, text, cx).detach());
+        }
+        Goal::NewItem(bot) => new_item::open(bot, desk, window, cx),
+        Goal::NewSession => new_session::open(desk, window, cx),
+        Goal::Do(deed) => desk.update(cx, |desk, cx| match deed {
             Deed::ToggleSide => desk.toggle_side(cx),
             Deed::Panel(panel) => desk.open_side(panel, cx),
             Deed::ToggleGrid => desk.toggle_grid(cx),
@@ -160,8 +167,8 @@ fn pursue(goal: Goal, desk: &Entity<Desk>, cx: &mut App) {
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
-        },
-    });
+        }),
+    }
 }
 
 /// What there is to choose from, best first. Without a query, what needs the user comes first.
@@ -211,7 +218,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
 
     let mut entries: Vec<_> = l
         .bot_entries(workbench)
-        .chain(l.profile_entries(workbench))
+        .chain(l.more_about_bots(workbench))
         .chain(l.place_entries())
         .chain(
             workbench
@@ -296,20 +303,27 @@ impl Language {
         })
     }
 
-    fn profile_entries(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
-        workbench.bots.iter().map(move |bot| {
+    fn more_about_bots(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
+        workbench.bots.iter().flat_map(move |bot| {
             let name = self.bot(bot);
-            Entry {
+            let profile = Entry {
                 goal: Goal::Go(Place::Page(Page::Profile(bot.id))),
                 name: match self {
                     Self::English => format!("Profile of {name}").into(),
-                    Self::Chinese => format!("{name} 的档案").into(),
+                    Self::Chinese => format!("{name}的档案").into(),
                 },
                 about: self
                     .pick("Identity, memory, agent", "身份、记忆、agent")
                     .into(),
                 also: "change edit delete model face name 修改 删除 模型 名字",
-            }
+            };
+            let item = Entry {
+                goal: Goal::NewItem(bot.id),
+                name: self.new_item_for(&name).into(),
+                about: self.pick("Command", "命令").into(),
+                also: "create add task todo 新建 添加 任务 待办",
+            };
+            [profile, item]
         })
     }
 
@@ -353,6 +367,12 @@ impl Language {
                 name: self.inbox().into(),
                 about: self.pick("Go to", "前往").into(),
                 also: "inbox 收件箱",
+            },
+            Entry {
+                goal: Goal::NewSession,
+                name: self.pick("New session", "新会话").into(),
+                about: self.pick("Command", "命令").into(),
+                also: "start open agent direct 开始 打开",
             },
             page(Page::NewBot, "new create add bot 新建 添加"),
             page(Page::Messages, "messages mail 消息"),
@@ -494,6 +514,8 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
             };
         }
         Goal::Item(_) => IconName::CircleDot,
+        Goal::NewItem(_) => IconName::ListPlus,
+        Goal::NewSession => IconName::MessageSquarePlus,
         Goal::Go(Place::Inbox) => IconName::Inbox,
         Goal::Go(Place::Page(page)) => match page {
             Page::NewBot => IconName::Plus,

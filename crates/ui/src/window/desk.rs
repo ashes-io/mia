@@ -13,8 +13,9 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AgentSettings, Bot, BotId, Command, Decision, InquiryId, ItemCommand, ItemId, ItemState, Mode,
-    ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
+    AgentSettings, Bot, BotCommand, BotId, Command, Decision, InquiryId, Item, ItemCommand, ItemId,
+    ItemState, Mode, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
+    SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -205,6 +206,10 @@ pub struct Desk {
     agents: Entity<Agents>,
     /// The files of the bots whose profiles were looked at.
     files: HashMap<BotId, Entity<Files>>,
+    /// The item that the user has opened, and the session that they see it beside.
+    item: Option<(SessionId, ItemId)>,
+    /// A session that is about to begin, and is opened then.
+    awaited: Option<SessionId>,
     memory: Memory,
     kept: Memory,
     keeping: Option<Task<()>>,
@@ -248,6 +253,8 @@ impl Desk {
             workbench,
             agents: cx.new(|_| Agents::new(host.clone())),
             files: HashMap::new(),
+            item: None,
+            awaited: None,
             host,
             kept: memory.clone(),
             memory,
@@ -274,6 +281,12 @@ impl Desk {
             self.agents.update(cx, Agents::look_again);
         }
         self.workbench = workbench;
+        if let Some(session) = self.awaited
+            && self.workbench.session(session).is_some()
+        {
+            self.awaited = None;
+            self.open(session, cx);
+        }
         // Whatever mia thinks of the answer, it knows it by now.
         self.answered
             .retain(|asked| matches!(asked, Asked::BySession(..)));
@@ -317,19 +330,24 @@ impl Desk {
             .unwrap_or_default()
     }
 
-    /// Has something done that the user wants. It leaves once the current change is complete, so
-    /// that what comes of it can be shown at once.
+    /// Has something done that the user wants.
     pub fn send(&self, command: impl Into<Command>, cx: &mut Context<Self>) {
-        let (host, command, desk) = (self.host.clone(), command.into(), cx.weak_entity());
-        cx.defer(move |cx| {
-            let answer = host.send(command, cx);
-            cx.spawn(async move |cx| {
-                if let Err(refused) = answer.await {
-                    desk.update(cx, |desk, cx| desk.refuse(refused, cx)).ok();
-                }
-            })
-            .detach();
-        });
+        self.order(command, cx).detach();
+    }
+
+    /// Has something done that the user wants, and tells whether it was. If not, the window says
+    /// why. It leaves once the current change is complete, so that what comes of it can be shown
+    /// at once.
+    pub fn order(&self, command: impl Into<Command>, cx: &mut Context<Self>) -> Task<bool> {
+        let (host, command) = (self.host.clone(), command.into());
+        cx.spawn(async move |desk, cx| {
+            let answer = cx.update(|cx| host.send(command, cx)).await;
+            if let Err(refused) = answer {
+                desk.update(cx, |desk, cx| desk.refuse(refused, cx)).ok();
+                return false;
+            }
+            true
+        })
     }
 
     /// Tells the user why something was not done.
@@ -583,15 +601,61 @@ impl Desk {
         self.changed(cx);
     }
 
-    /// Goes to where the work on an item can be followed.
-    pub fn open_item(&mut self, item: ItemId, cx: &mut Context<Self>) {
-        let Some(item) = self.workbench.item(item) else {
+    /// Goes to where the work on an item can be followed, with the item beside it.
+    pub fn open_item(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        let Some(item) = self.workbench.item(id) else {
             return;
         };
-        match self.workbench.session_of(item).map(|session| session.id) {
-            Some(session) => self.open(session, cx),
-            None => self.go(Place::Bot(item.owner), cx),
+        let Some(session) = self.workbench.session_of(item) else {
+            return self.go(Place::Bot(item.owner), cx);
+        };
+        let (session, is_only_here) = (session.id, session.item() != Some(id));
+        self.open(session, cx);
+        self.item = Some((session, id));
+        // In the Home of its bot nothing else speaks of it.
+        if is_only_here {
+            self.open_side(Panel::Items, cx);
         }
+    }
+
+    /// The item that the side panel is about: the one that was opened, or else the one that is
+    /// worked on in the current session.
+    pub fn item(&self) -> Option<&Item> {
+        let current = self.current()?;
+        let opened = self.item.filter(|(session, _)| *session == current.id);
+        let item = opened.map(|(_, item)| item).or(current.item())?;
+        self.workbench.item(item)
+    }
+
+    /// Goes back from one item to all of its bot.
+    pub fn leave_item(&mut self, cx: &mut Context<Self>) {
+        self.item = None;
+        cx.notify();
+    }
+
+    /// Opens a session as soon as it is there.
+    pub fn await_session(&mut self, session: SessionId, cx: &mut Context<Self>) {
+        match self.workbench.session(session) {
+            Some(_) => self.open(session, cx),
+            None => self.awaited = Some(session),
+        }
+    }
+
+    /// Passes the user's words on to a bot, and goes to where it answers. Tells whether it has
+    /// got them.
+    pub fn tell(&mut self, bot: BotId, text: String, cx: &mut Context<Self>) -> Task<bool> {
+        let told = self.order(BotCommand::Tell { bot, text }, cx);
+        cx.spawn(async move |desk, cx| {
+            let is_told = told.await;
+            desk.update(cx, |desk, cx| {
+                let home = desk.workbench.home(bot).map(|home| home.id);
+                if let Some(home) = home.filter(|_| is_told) {
+                    desk.open(home, cx);
+                }
+            })
+            .ok();
+            is_told
+        })
     }
 
     /// Takes a session off the stage. It goes on as before.
@@ -989,6 +1053,7 @@ mod tests {
             desk.show(Arc::new(workbench()), cx);
             assert!(!desk.is_answered(&asked));
         });
+        cx.run_until_parked();
         let expected = ItemCommand::Answer {
             item: id(1),
             text: "Merge".into(),
@@ -1014,6 +1079,7 @@ mod tests {
             desk.show(known("huge"), cx);
             assert_eq!(desk.setting("size"), Some(&"huge".into()));
         });
+        cx.run_until_parked();
         let set = |value: &str| Command::Set {
             name: "size".into(),
             value: value.into(),
