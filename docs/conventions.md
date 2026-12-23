@@ -24,3 +24,5 @@ Elegant code is a product requirement, on par with a beautiful interface.
 Work lands through pull requests. Once a change passes its tests in the container, merge it and push without waiting for a review.
 
 GitHub Actions is unused for now; the container test run is the gate.
+
+Finished features are followed by polish rounds over the whole product. Each round uses the built app as a user would, in both modes, themes and languages, and rereads the code; it looks for rough visuals, awkward interaction, slow paths, unclear wording, untested failures and code that could be simpler. What it finds is fixed and merged before the next round starts. Polishing ends with a round that finds nothing worth fixing.
