@@ -1,0 +1,388 @@
+use std::sync::LazyLock;
+
+use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
+use mia_domain::{Answer, Cron, Decision, MessageId, Role, Schedule};
+use schemars::{JsonSchema, Schema, generate::SchemaSettings, transform::RecursiveTransform};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// What an agent can ask of mia, one variant for each tool.
+///
+/// This is also what the model is told: the comments of the variants and their fields are the
+/// descriptions it reads, so they are written for it. Names of projects, bots, workers and
+/// automations are as the agent wrote them, and need not exist.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum Call {
+    /// See the projects, the other bots, your workers, the open items and your automations, with
+    /// the names and numbers that the other tools take.
+    Overview {},
+
+    /// Send a message to another bot or to one of your workers. This returns at once; a reply
+    /// arrives later as a new message.
+    SendMessage {
+        /// The name of the bot or worker, as in `overview`.
+        to: String,
+        /// `question` wakes the receiver and gets you a reply. `note` wakes nobody and is read
+        /// with the receiver's next turn.
+        kind: SendKind,
+        /// The receiver sees only this, not your conversation, so say all it needs.
+        text: String,
+        /// The number of the item this is about.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        item: Option<u32>,
+    },
+
+    /// Send a message to the bot that gave you this job, without ending the job. This returns at
+    /// once; a reply arrives later as a new message.
+    MessageBot {
+        /// `question` wakes the bot and gets you a reply. `note` does not wake it and is read
+        /// with its next turn.
+        kind: SendKind,
+        /// The bot sees only this, not your conversation, so say all it needs.
+        text: String,
+    },
+
+    /// Answer a question that you got from another bot or worker.
+    Reply {
+        /// The `id` in the tag around the question.
+        #[schemars(with = "u64")]
+        message: MessageId,
+        text: String,
+    },
+
+    /// Give one of your items to another bot. The bot is woken, and the item is its job from
+    /// then on.
+    HandOver {
+        /// The number of the item.
+        item: u32,
+        /// The name of the bot, as in `overview`.
+        to: String,
+        /// What the bot has to know: what has been done, what is left, and where to look.
+        text: String,
+    },
+
+    /// Give a job to a new worker, which does it in a git worktree of its own. This returns at
+    /// once; the worker's report arrives later as a new message.
+    StartWorker {
+        /// The name of the project, as in `overview`.
+        project: String,
+        /// The whole job: what to do, what must be true when it is done, and what to leave alone.
+        /// The worker knows nothing else.
+        task: String,
+        /// The number of the item the job belongs to.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        item: Option<u32>,
+    },
+
+    /// Read what one of your workers has said and done lately. Do not use this to wait for it:
+    /// its report comes by itself.
+    ReadWorker {
+        /// The name of the worker, as in `overview`.
+        worker: String,
+    },
+
+    /// Stop one of your workers before it is done.
+    StopWorker {
+        /// The name of the worker, as in `overview`.
+        worker: String,
+    },
+
+    /// Track a piece of work until it is done. You own the item. Returns its number.
+    CreateItem {
+        /// A few words that tell it apart from others.
+        title: String,
+        /// What must be true for it to be done.
+        done_means: String,
+    },
+
+    /// Say how one of your items is going. If only the user can move it on, use `ask_user`.
+    UpdateItem(#[schemars(with = "ItemUpdateArguments")] ItemUpdate),
+
+    /// Ask the user for something only they can decide. This returns at once; the answer arrives
+    /// later, so go on with other work or end your turn.
+    AskUser(#[schemars(with = "UserQuestionArguments")] UserQuestion),
+
+    /// Wake yourself at set times. An automation of yours with the same name is replaced.
+    SetAutomation(#[schemars(with = "NewAutomationArguments")] NewAutomation),
+
+    /// Delete one of your automations.
+    DeleteAutomation {
+        /// Its name, as in `overview`.
+        name: String,
+    },
+
+    /// End your job and tell your bot how it went. Do this once, as the last thing, also if you
+    /// failed.
+    Report {
+        /// Whether everything the job asked for is done.
+        succeeded: bool,
+        /// What you did, how you checked it, and what is left. The bot sees only this.
+        text: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SendKind {
+    Question,
+    Note,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "ItemUpdateArguments")]
+pub struct ItemUpdate {
+    pub item: u32,
+    pub change: ItemChange,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ItemChange {
+    Proceed,
+    Wait { on: String },
+    Finish,
+    Cancel,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ItemUpdateArguments {
+    /// The number of the item.
+    item: u32,
+    /// `waiting` means that it depends on something outside mia. `done` and `canceled` are
+    /// refused while one of its workers is running.
+    state: ItemStateArgument,
+    /// What it waits for. Only for `waiting`, and required there.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    waiting_on: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum ItemStateArgument {
+    InProgress,
+    Waiting,
+    Done,
+    Canceled,
+}
+
+impl TryFrom<ItemUpdateArguments> for ItemUpdate {
+    type Error = &'static str;
+
+    fn try_from(arguments: ItemUpdateArguments) -> Result<Self, Self::Error> {
+        use ItemStateArgument::*;
+        let change = match (arguments.state, arguments.waiting_on) {
+            (Waiting, Some(on)) => ItemChange::Wait { on },
+            (Waiting, None) => return Err("the state `waiting` needs `waiting_on`"),
+            (_, Some(_)) => return Err("`waiting_on` goes only with the state `waiting`"),
+            (InProgress, None) => ItemChange::Proceed,
+            (Done, None) => ItemChange::Finish,
+            (Canceled, None) => ItemChange::Cancel,
+        };
+        Ok(Self {
+            item: arguments.item,
+            change,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "UserQuestionArguments")]
+pub struct UserQuestion {
+    pub decision: Decision,
+    pub item: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UserQuestionArguments {
+    /// One short question that makes sense without reading anything else.
+    question: String,
+    /// Short answers to choose from. The user can always write another.
+    #[serde(default)]
+    answers: Vec<String>,
+    /// The one of `answers` that you would choose.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    recommended: Option<String>,
+    /// The number of the item that cannot go on without the answer.
+    #[serde(default)]
+    #[schemars(with = "u32")]
+    item: Option<u32>,
+}
+
+impl TryFrom<UserQuestionArguments> for UserQuestion {
+    type Error = &'static str;
+
+    fn try_from(arguments: UserQuestionArguments) -> Result<Self, Self::Error> {
+        let UserQuestionArguments {
+            question,
+            answers,
+            recommended,
+            item,
+        } = arguments;
+        if recommended.as_ref().is_some_and(|it| !answers.contains(it)) {
+            return Err("`recommended` has to be one of `answers`, word for word");
+        }
+        let answers = answers.into_iter().map(|text| Answer {
+            recommended: recommended.as_ref() == Some(&text),
+            text,
+        });
+        Ok(Self {
+            decision: Decision {
+                question,
+                answers: answers.collect(),
+            },
+            item,
+        })
+    }
+}
+
+/// An agent cannot give it a precheck, because mia would run that command without asking anyone.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "NewAutomationArguments")]
+pub struct NewAutomation {
+    pub name: String,
+    pub instructions: String,
+    pub schedule: Schedule,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NewAutomationArguments {
+    /// A few words that tell it apart from your others.
+    name: String,
+    /// What you are to do each time, as you will read it then.
+    instructions: String,
+    /// For repeated runs: minute, hour, day of month, month and day of week in the user's local
+    /// time. `0 9 * * 1-5` means weekdays at 9:00. Give either this or `at`.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    cron: Option<String>,
+    /// For a single run: a date and time in the user's local time, such as `2027-01-31T09:00`.
+    /// Give either this or `cron`.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    at: Option<String>,
+}
+
+impl TryFrom<NewAutomationArguments> for NewAutomation {
+    type Error = String;
+
+    fn try_from(arguments: NewAutomationArguments) -> Result<Self, String> {
+        let schedule = match (arguments.cron, arguments.at) {
+            (Some(cron), None) => Schedule::Cron(
+                cron.parse::<Cron>()
+                    .map_err(|error| format!("`cron` is wrong: {error}"))?,
+            ),
+            (None, Some(at)) => Schedule::Once(
+                moment(&at).ok_or("`at` has to be a date and time such as `2027-01-31T09:00`")?,
+            ),
+            _ => return Err("give either `cron` or `at`".into()),
+        };
+        Ok(Self {
+            name: arguments.name,
+            instructions: arguments.instructions,
+            schedule,
+        })
+    }
+}
+
+/// Local time, unless the text names an offset.
+fn moment(text: &str) -> Option<Timestamp> {
+    text.parse().ok().or_else(|| {
+        let local: DateTime = text.parse().ok()?;
+        local.to_zoned(TimeZone::system()).ok()?.timestamp().into()
+    })
+}
+
+/// The names of the tools that a role has.
+pub fn names(role: Role) -> &'static [&'static str] {
+    match role {
+        Role::Home(_) | Role::Run { .. } => &[
+            "overview",
+            "send_message",
+            "reply",
+            "hand_over",
+            "start_worker",
+            "read_worker",
+            "stop_worker",
+            "create_item",
+            "update_item",
+            "ask_user",
+            "set_automation",
+            "delete_automation",
+        ],
+        Role::Worker { .. } => &["report", "message_bot", "reply", "ask_user"],
+        Role::Direct => &[],
+    }
+}
+
+/// Tools as MCP describes them.
+pub fn definitions(names: &[&str]) -> Vec<&'static Value> {
+    static ALL: LazyLock<Vec<Value>> = LazyLock::new(|| {
+        let schema = SchemaSettings::draft2020_12()
+            .with(|settings| settings.inline_subschemas = true)
+            .with_transform(RecursiveTransform(|schema: &mut Schema| {
+                // Rust's view of numbers and missing values, which says nothing to a model.
+                for key in ["default", "format", "minimum"] {
+                    schema.remove(key);
+                }
+                if let Some(Value::String(text)) = schema.get_mut("description") {
+                    *text = text.replace('\n', " ");
+                }
+            }))
+            .into_generator()
+            .into_root_schema_for::<Call>();
+        let variants = schema.get("oneOf").and_then(Value::as_array);
+        variants
+            .into_iter()
+            .flatten()
+            .map(|variant| {
+                json!({
+                    "name": variant["properties"]["name"]["const"],
+                    "description": variant["description"],
+                    "inputSchema": variant["properties"]["arguments"],
+                })
+            })
+            .collect()
+    });
+    names
+        .iter()
+        .filter_map(|name| ALL.iter().find(|tool| tool["name"] == *name))
+        .collect()
+}
+
+/// Reads the arguments of a tool, or explains to the model how to give them.
+pub fn parse(name: &str, arguments: Value) -> Result<Call, String> {
+    let arguments = if arguments.is_null() {
+        json!({})
+    } else {
+        arguments
+    };
+    let blank = arguments.as_object().and_then(|arguments| {
+        let is_blank = |value: &Value| value.as_str().is_some_and(|text| text.trim().is_empty());
+        arguments.iter().find(|(_, value)| is_blank(value))
+    });
+    let call = match blank {
+        Some((argument, _)) => Err(format!("`{argument}` is empty; fill it in or leave it out")),
+        None => Call::deserialize(json!({"name": name, "arguments": arguments}))
+            .map_err(|error| error.to_string()),
+    };
+    call.map_err(|problem| {
+        let expected = definitions(&[name]).pop().map(|tool| &tool["inputSchema"]);
+        format!(
+            "Nothing was done, because the arguments of `{name}` are wrong: {problem}. \
+             They have to match this JSON schema: {}",
+            expected.unwrap_or(&Value::Null)
+        )
+    })
+}
