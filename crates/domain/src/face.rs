@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{Outcome, SessionState};
+
 /// What the user knows a bot by: an animal head with a shape and a hue.
 /// A bot is given one when it is created and keeps it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -68,11 +70,49 @@ impl Face {
     }
 }
 
+/// What the eyes in a face tell. Of several, the greatest is the one that matters most to the
+/// user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Eyes {
+    /// The user has paused the bot, so nothing runs for it.
+    Paused,
+    Idle,
+    /// The agent has not said what it is doing.
+    Unknown,
+    Working,
+    Failed,
+    NeedsYou,
+}
+
+impl Eyes {
+    pub const ALL: [Self; 6] = [
+        Self::Paused,
+        Self::Idle,
+        Self::Unknown,
+        Self::Working,
+        Self::Failed,
+        Self::NeedsYou,
+    ];
+}
+
+impl From<&SessionState> for Eyes {
+    fn from(state: &SessionState) -> Self {
+        match state {
+            SessionState::Unknown => Self::Unknown,
+            SessionState::Working => Self::Working,
+            SessionState::Asking(_) => Self::NeedsYou,
+            SessionState::Idle(Some(Outcome::Failed { .. })) => Self::Failed,
+            SessionState::Idle(_) | SessionState::Stopped { .. } => Self::Idle,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
     use super::*;
+    use crate::Dialog;
 
     fn faces(count: usize) -> Vec<Face> {
         let mut faces = Vec::new();
@@ -109,5 +149,24 @@ mod tests {
         taken.push(twice);
         assert_ne!(Face::for_new_bot(&taken), twice);
         assert_eq!(faces(64)[..32], faces(64)[32..]);
+    }
+
+    #[test]
+    fn eyes_show_what_the_session_declared() {
+        let failed = Outcome::Failed {
+            reason: "429".into(),
+        };
+        for (state, eyes) in [
+            (SessionState::Unknown, Eyes::Unknown),
+            (SessionState::Working, Eyes::Working),
+            (SessionState::Asking(Dialog::Approval), Eyes::NeedsYou),
+            (SessionState::Asking(Dialog::Question), Eyes::NeedsYou),
+            (SessionState::Idle(Some(failed)), Eyes::Failed),
+            (SessionState::Idle(Some(Outcome::Completed)), Eyes::Idle),
+            (SessionState::Idle(None), Eyes::Idle),
+            (SessionState::Stopped { interrupted: true }, Eyes::Idle),
+        ] {
+            assert_eq!(Eyes::from(&state), eyes, "{state:?}");
+        }
     }
 }

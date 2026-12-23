@@ -2,7 +2,7 @@ use std::path::Path;
 
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
-use mia_store::{Change, Error, Page, State, Store};
+use mia_store::{Change, Error, Page, Store};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -18,7 +18,7 @@ fn save(folder: &Path, changes: &[Change]) {
     Store::open(folder).unwrap().0.save(changes).unwrap();
 }
 
-fn load(folder: &Path) -> State {
+fn load(folder: &Path) -> Workbench {
     Store::open(folder).unwrap().1
 }
 
@@ -76,6 +76,7 @@ fn session(n: u128, state: SessionState) -> Session {
         permission: PermissionMode::FullAccess,
         native_id: Some("0199-abc".into()),
         state,
+        since: at("2026-12-23T10:00:00Z"),
     }
 }
 
@@ -86,6 +87,7 @@ fn item(n: u128, number: u32) -> Item {
         "Fix the decoder".into(),
         "tests pass".into(),
         id(1),
+        at("2026-12-23T10:00:00Z"),
     )
 }
 
@@ -125,7 +127,10 @@ fn automation() -> Automation {
 #[test]
 fn a_new_folder_holds_nothing() {
     let folder = tempfile::tempdir().unwrap();
-    assert_eq!(load(&folder.path().join("not/there/yet")), State::default());
+    assert_eq!(
+        load(&folder.path().join("not/there/yet")),
+        Workbench::default()
+    );
 }
 
 #[test]
@@ -139,7 +144,7 @@ fn everything_saved_is_there_after_a_restart() {
             recommended: true,
         }],
     };
-    asking.ask(decision).unwrap();
+    asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
     let mut chain = Chain::new(id(1));
     let mut sent = message(8);
     sent.kind = Kind::Question;
@@ -148,7 +153,7 @@ fn everything_saved_is_there_after_a_restart() {
     let failed = SessionState::Idle(Some(Outcome::Failed {
         reason: "429".into(),
     }));
-    let state = State {
+    let state = Workbench {
         projects: vec![project()],
         bots: vec![bot(2, "Reviewer"), bot(1, "Builder")],
         sessions: vec![session(1, failed), session(2, SessionState::Working)],
@@ -251,10 +256,10 @@ fn what_is_deleted_takes_only_its_own_history_along() {
     assert_eq!(store.runs(id(1), 9).unwrap(), []);
     assert_eq!(store.runs(id(2), 9).unwrap(), [run(id(2))]);
     drop(store);
-    let expected = State {
+    let expected = Workbench {
         sessions: vec![kept],
         automations: vec![other],
-        ..State::default()
+        ..Workbench::default()
     };
     assert_eq!(load(folder.path()), expected);
 }
@@ -350,10 +355,10 @@ fn a_save_happens_completely_or_not_at_all() {
     store.save(&[Change::Message(&message(2))]).unwrap();
     drop(store);
 
-    let expected = State {
+    let expected = Workbench {
         items: vec![item(1, 12)],
         messages: vec![message(2)],
-        ..State::default()
+        ..Workbench::default()
     };
     assert_eq!(load(folder.path()), expected);
 }
@@ -389,5 +394,5 @@ fn a_value_that_could_not_be_read_again_is_refused() {
     let refused = store.save(&[Change::Bot(&broken)]);
     assert!(matches!(refused, Err(Error::Unstorable(_))), "{refused:?}");
     drop(store);
-    assert_eq!(load(folder.path()), State::default());
+    assert_eq!(load(folder.path()), Workbench::default());
 }

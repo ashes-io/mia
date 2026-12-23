@@ -5,6 +5,7 @@
 
 mod bot;
 mod chain;
+mod command;
 mod face;
 mod id;
 mod item;
@@ -13,12 +14,14 @@ mod message;
 mod model;
 mod schedule;
 mod session;
+mod workbench;
 
 pub use bot::{
     AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
 };
 pub use chain::{Admission, Chain, Limit, Limits, Refusal};
-pub use face::{Face, Hue, Shape};
+pub use command::Command;
+pub use face::{Eyes, Face, Hue, Shape};
 pub use id::{AutomationId, BotId, ChainId, ItemId, ProjectId, SessionId};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};
 pub use mailbox::{Hold, Receiver, Step};
@@ -26,3 +29,4 @@ pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, Party};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use schedule::{Cron, CronError, Due, Schedule};
 pub use session::{Dialog, Outcome, Role, Session, SessionState, Signal};
+pub use workbench::{Need, Overview, Work, Workbench};

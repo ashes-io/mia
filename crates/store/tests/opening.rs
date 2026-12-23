@@ -140,6 +140,7 @@ fn write_until_killed() {
         permission: PermissionMode::Ask,
         native_id: None,
         state: SessionState::Working,
+        since: jiff::Timestamp::UNIX_EPOCH,
     };
     store.save(&[Change::Session(&session)]).unwrap();
     loop {

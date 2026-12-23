@@ -1,3 +1,4 @@
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{BotId, ItemId};
@@ -13,6 +14,8 @@ pub struct Item {
     pub done_means: String,
     pub owner: BotId,
     state: ItemState,
+    #[serde(default)]
+    since: Timestamp,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,7 +56,14 @@ pub enum ItemError {
 }
 
 impl Item {
-    pub fn new(id: ItemId, number: u32, title: String, done_means: String, owner: BotId) -> Self {
+    pub fn new(
+        id: ItemId,
+        number: u32,
+        title: String,
+        done_means: String,
+        owner: BotId,
+        now: Timestamp,
+    ) -> Self {
         Self {
             id,
             number,
@@ -61,6 +71,7 @@ impl Item {
             done_means,
             owner,
             state: ItemState::Planned,
+            since: now,
         }
     }
 
@@ -68,27 +79,35 @@ impl Item {
         &self.state
     }
 
+    /// When the item came into its state.
+    pub fn since(&self) -> Timestamp {
+        self.since
+    }
+
     pub fn is_closed(&self) -> bool {
         matches!(self.state, ItemState::Done | ItemState::Canceled)
     }
 
     /// Work goes on, or begins.
-    pub fn proceed(&mut self) -> Result<(), ItemError> {
-        self.change(ItemState::InProgress)
+    pub fn proceed(&mut self, now: Timestamp) -> Result<(), ItemError> {
+        self.change(ItemState::InProgress, now)
     }
 
-    pub fn wait(&mut self, on: String) -> Result<(), ItemError> {
-        self.change(ItemState::Waiting { on })
+    pub fn wait(&mut self, on: String, now: Timestamp) -> Result<(), ItemError> {
+        self.change(ItemState::Waiting { on }, now)
     }
 
-    pub fn ask(&mut self, decision: Decision) -> Result<(), ItemError> {
-        self.change(ItemState::NeedsYou(decision))
+    pub fn ask(&mut self, decision: Decision, now: Timestamp) -> Result<(), ItemError> {
+        self.change(ItemState::NeedsYou(decision), now)
     }
 
     /// The user has decided. Returns the question that was open.
-    pub fn decide(&mut self) -> Result<Decision, ItemError> {
+    pub fn decide(&mut self, now: Timestamp) -> Result<Decision, ItemError> {
         match std::mem::replace(&mut self.state, ItemState::InProgress) {
-            ItemState::NeedsYou(decision) => Ok(decision),
+            ItemState::NeedsYou(decision) => {
+                self.since = now;
+                Ok(decision)
+            }
             other => {
                 self.state = other;
                 Err(ItemError::NothingToDecide)
@@ -96,18 +115,19 @@ impl Item {
         }
     }
 
-    pub fn finish(&mut self, running_workers: usize) -> Result<(), ItemError> {
-        self.close(ItemState::Done, running_workers)
+    pub fn finish(&mut self, running_workers: usize, now: Timestamp) -> Result<(), ItemError> {
+        self.close(ItemState::Done, running_workers, now)
     }
 
-    pub fn cancel(&mut self, running_workers: usize) -> Result<(), ItemError> {
-        self.close(ItemState::Canceled, running_workers)
+    pub fn cancel(&mut self, running_workers: usize, now: Timestamp) -> Result<(), ItemError> {
+        self.close(ItemState::Canceled, running_workers, now)
     }
 
     /// Takes a closed item up again.
-    pub fn reopen(&mut self) {
+    pub fn reopen(&mut self, now: Timestamp) {
         if self.is_closed() {
             self.state = ItemState::InProgress;
+            self.since = now;
         }
     }
 
@@ -117,17 +137,26 @@ impl Item {
         Ok(())
     }
 
-    fn close(&mut self, state: ItemState, running_workers: usize) -> Result<(), ItemError> {
+    fn close(
+        &mut self,
+        state: ItemState,
+        running_workers: usize,
+        now: Timestamp,
+    ) -> Result<(), ItemError> {
         self.require_open()?;
         if running_workers > 0 {
             return Err(ItemError::WorkersRunning(running_workers));
         }
-        self.change(state)
+        self.change(state, now)
     }
 
-    fn change(&mut self, state: ItemState) -> Result<(), ItemError> {
+    fn change(&mut self, state: ItemState, now: Timestamp) -> Result<(), ItemError> {
         self.require_open()?;
-        self.state = state;
+        // Saying again that work goes on does not start the clock anew.
+        if self.state != state {
+            self.state = state;
+            self.since = now;
+        }
         Ok(())
     }
 
@@ -157,7 +186,12 @@ mod tests {
             "Fix the decoder".into(),
             "tests pass".into(),
             bot(1),
+            at(0),
         )
+    }
+
+    fn at(minute: i64) -> Timestamp {
+        Timestamp::from_second(60 * minute).unwrap()
     }
 
     fn decision() -> Decision {
@@ -184,33 +218,50 @@ mod tests {
     #[test]
     fn a_decision_returns_the_item_to_work_with_the_question_that_was_open() {
         let mut item = item();
-        item.ask(decision()).unwrap();
+        item.ask(decision(), at(1)).unwrap();
         assert_eq!(item.state(), &ItemState::NeedsYou(decision()));
 
-        assert_eq!(item.decide(), Ok(decision()));
+        assert_eq!(item.decide(at(1)), Ok(decision()));
         assert_eq!(item.state(), &ItemState::InProgress);
-        assert_eq!(item.decide(), Err(ItemError::NothingToDecide));
+        assert_eq!(item.decide(at(1)), Err(ItemError::NothingToDecide));
     }
 
     #[test]
     fn an_open_item_moves_freely_between_working_waiting_and_asking() {
         let mut item = item();
-        item.proceed().unwrap();
-        item.wait("CI".into()).unwrap();
+        item.proceed(at(1)).unwrap();
+        item.wait("CI".into(), at(1)).unwrap();
         assert_eq!(item.state(), &ItemState::Waiting { on: "CI".into() });
-        item.ask(decision()).unwrap();
-        item.proceed().unwrap();
+        item.ask(decision(), at(1)).unwrap();
+        item.proceed(at(1)).unwrap();
         assert_eq!(item.state(), &ItemState::InProgress);
+    }
+
+    #[test]
+    fn an_item_knows_since_when_it_is_in_its_state() {
+        let mut item = item();
+        assert_eq!(item.since(), at(0));
+        item.proceed(at(1)).unwrap();
+        item.proceed(at(2)).unwrap();
+        assert_eq!(item.since(), at(1));
+        item.ask(decision(), at(3)).unwrap();
+        assert_eq!(item.since(), at(3));
+        item.decide(at(4)).unwrap();
+        assert_eq!(item.since(), at(4));
+        item.finish(0, at(5)).unwrap();
+        assert_eq!(item.since(), at(5));
+        item.reopen(at(6));
+        assert_eq!(item.since(), at(6));
     }
 
     #[test]
     fn an_item_with_running_workers_cannot_be_closed() {
         let mut item = item();
-        assert_eq!(item.finish(2), Err(ItemError::WorkersRunning(2)));
-        assert_eq!(item.cancel(1), Err(ItemError::WorkersRunning(1)));
+        assert_eq!(item.finish(2, at(1)), Err(ItemError::WorkersRunning(2)));
+        assert_eq!(item.cancel(1, at(1)), Err(ItemError::WorkersRunning(1)));
         assert!(!item.is_closed());
 
-        item.finish(0).unwrap();
+        item.finish(0, at(1)).unwrap();
         assert_eq!(item.state(), &ItemState::Done);
     }
 
@@ -218,16 +269,16 @@ mod tests {
     fn a_closed_item_changes_only_by_being_reopened() {
         for close in [Item::finish, Item::cancel] {
             let mut item = item();
-            close(&mut item, 0).unwrap();
+            close(&mut item, 0, at(1)).unwrap();
             assert!(item.is_closed());
-            assert_eq!(item.proceed(), Err(ItemError::Closed));
-            assert_eq!(item.wait("CI".into()), Err(ItemError::Closed));
-            assert_eq!(item.ask(decision()), Err(ItemError::Closed));
-            assert_eq!(item.finish(0), Err(ItemError::Closed));
-            assert_eq!(item.cancel(0), Err(ItemError::Closed));
+            assert_eq!(item.proceed(at(1)), Err(ItemError::Closed));
+            assert_eq!(item.wait("CI".into(), at(1)), Err(ItemError::Closed));
+            assert_eq!(item.ask(decision(), at(1)), Err(ItemError::Closed));
+            assert_eq!(item.finish(0, at(1)), Err(ItemError::Closed));
+            assert_eq!(item.cancel(0, at(1)), Err(ItemError::Closed));
             assert_eq!(item.hand_to(bot(2)), Err(ItemError::Closed));
 
-            item.reopen();
+            item.reopen(at(1));
             assert_eq!(item.state(), &ItemState::InProgress);
         }
     }
@@ -235,7 +286,7 @@ mod tests {
     #[test]
     fn a_handoff_changes_the_owner_and_nothing_else() {
         let mut item = item();
-        item.ask(decision()).unwrap();
+        item.ask(decision(), at(1)).unwrap();
         item.hand_to(bot(2)).unwrap();
         assert_eq!(item.owner, bot(2));
         assert_eq!(item.state(), &ItemState::NeedsYou(decision()));

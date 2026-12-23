@@ -8,8 +8,8 @@ use gpui_kit::{
     px,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
-use mia_domain::{Dialog, Face, Outcome, SessionState};
-use mia_ui::{BotFace, Eyes, Language, choose_language};
+use mia_domain::{Eyes, Face};
+use mia_ui::{BotFace, Language, choose_language};
 
 struct Portrait {
     eyes: Rc<Cell<Eyes>>,
@@ -63,25 +63,6 @@ impl Sitting {
         cx.executor().advance_clock(Duration::from_secs(seconds));
         cx.run_until_parked();
         self.drawn.get() > before
-    }
-}
-
-#[test]
-fn eyes_show_what_the_session_declared() {
-    let failed = Outcome::Failed {
-        reason: "429".into(),
-    };
-    for (state, eyes) in [
-        (SessionState::Unknown, Eyes::Unknown),
-        (SessionState::Working, Eyes::Working),
-        (SessionState::Asking(Dialog::Approval), Eyes::NeedsYou),
-        (SessionState::Asking(Dialog::Question), Eyes::NeedsYou),
-        (SessionState::Idle(Some(failed)), Eyes::Failed),
-        (SessionState::Idle(Some(Outcome::Completed)), Eyes::Idle),
-        (SessionState::Idle(None), Eyes::Idle),
-        (SessionState::Stopped { interrupted: true }, Eyes::Idle),
-    ] {
-        assert_eq!(Eyes::from(&state), eyes, "{state:?}");
     }
 }
 

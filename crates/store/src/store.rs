@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeMap,
     fmt::Display,
     io,
     path::{Path, PathBuf},
@@ -8,7 +7,7 @@ use std::{
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, Project, ProjectId, Run,
-    Session, SessionId,
+    Session, SessionId, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
 use serde::{Serialize, de::DeserializeOwned};
@@ -25,19 +24,6 @@ pub struct Store {
     db: Connection,
     last_item: u32,
     last_message: MessageId,
-}
-
-/// What was stored when mia started, each list in the order its entries were first saved.
-#[derive(Debug, Default, PartialEq)]
-pub struct State {
-    pub projects: Vec<Project>,
-    pub bots: Vec<Bot>,
-    pub sessions: Vec<Session>,
-    pub items: Vec<Item>,
-    pub chains: Vec<Chain>,
-    pub messages: Vec<Message>,
-    pub automations: Vec<Automation>,
-    pub settings: BTreeMap<String, Value>,
 }
 
 /// One thing to write. It replaces what was stored under the same id.
@@ -105,9 +91,9 @@ impl From<rusqlite::Error> for Error {
 }
 
 impl Store {
-    /// Opens the database in `folder`, mia's own place below the user's data directory. It is
-    /// created if it does not exist.
-    pub fn open(folder: &Path) -> Result<(Self, State), Error> {
+    /// Opens the database in `folder`, mia's own place below the user's data directory, and
+    /// loads what it holds. It is created if it does not exist.
+    pub fn open(folder: &Path) -> Result<(Self, Workbench), Error> {
         create_folder(folder)?;
         let mut db = Connection::open(folder.join("mia.db"))?;
         // The first read locks the database until it is closed. Whoever comes second gives up.
@@ -120,7 +106,7 @@ impl Store {
         db.pragma_update(None, "foreign_keys", true)?;
         // shortcut: every message is loaded, 20,000 in a tenth of a second. Read them page by page
         // like transcripts when people keep far more.
-        let state = State {
+        let workbench = Workbench {
             projects: load(&db, "projects")?,
             bots: load(&db, "bots")?,
             sessions: load(&db, "sessions")?,
@@ -134,15 +120,15 @@ impl Store {
             .into_iter()
             .collect(),
         };
-        let numbers = state.items.iter().map(|item| item.number);
-        let ids = state.messages.iter().map(|message| message.id);
+        let numbers = workbench.items.iter().map(|item| item.number);
+        let ids = workbench.messages.iter().map(|message| message.id);
         let store = Self {
             folder: folder.into(),
             db,
             last_item: numbers.max().unwrap_or(0),
             last_message: ids.max().unwrap_or(MessageId(0)),
         };
-        Ok((store, state))
+        Ok((store, workbench))
     }
 
     /// Writes all changes or, if it fails, none of them. Once this returns, not even a power

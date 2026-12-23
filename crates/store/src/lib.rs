@@ -6,4 +6,4 @@ mod schema;
 mod store;
 
 pub use bot_folder::{BotFile, BotFileError, BotFolder};
-pub use store::{Change, Error, Page, Position, State, Store};
+pub use store::{Change, Error, Page, Position, Store};
