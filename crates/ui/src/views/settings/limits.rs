@@ -7,11 +7,11 @@ use serde::Deserialize as _;
 
 use super::{
     head,
-    words::{Problem, whole},
+    words::{Problem, read_tokens, whole},
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
-    form_name, text_field, window::desk::Desk,
+    form_name, spoken, text_field, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -25,13 +25,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
                     "" => usual,
                     text => bound.read(text)?,
                 };
-                let old = in_force(&desk, cx);
-                let mut limits = old.clone();
-                bound.set(&mut limits, number);
-                if limits != old {
-                    let value = serde_json::to_value(limits).expect("it consists of plain values");
-                    desk.update(cx, |desk, cx| desk.set(Limits::NAME, value, cx));
-                }
+                change(&desk, |limits| bound.set(limits, number), cx);
                 Ok(())
             };
             let (now, usual) = (bound.get(&limits).to_string(), usual.to_string());
@@ -39,7 +33,19 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
             cx.observe(&field, |_, _, cx| cx.notify()).detach();
             field
         });
-        Page { fields }
+        let tokens = {
+            let desk = desk.clone();
+            let use_text = move |text: &str, cx: &mut App| {
+                let tokens = read_tokens(text)?;
+                change(&desk, |limits| limits.tokens_per_day = tokens, cx);
+                Ok(())
+            };
+            let now = limits.tokens_per_day.map(|it| it.to_string());
+            let no_limit = cx.language().pick("No limit", "不限");
+            LiveText::new(now.unwrap_or_default(), no_limit, use_text, window, cx)
+        };
+        cx.observe(&tokens, |_, _, cx| cx.notify()).detach();
+        Page { fields, tokens }
     })
     .into()
 }
@@ -52,8 +58,20 @@ fn in_force(desk: &Entity<Desk>, cx: &App) -> Limits {
         .unwrap_or_default()
 }
 
+fn change(desk: &Entity<Desk>, change: impl FnOnce(&mut Limits), cx: &mut App) {
+    let old = in_force(desk, cx);
+    let mut limits = old.clone();
+    change(&mut limits);
+    if limits != old {
+        let value = serde_json::to_value(limits).expect("it consists of plain values");
+        desk.update(cx, |desk, cx| desk.set(Limits::NAME, value, cx));
+    }
+}
+
 struct Page {
     fields: [Entity<LiveText<Problem>>; Bound::ALL.len()],
+    /// The only one that need not be there.
+    tokens: Entity<LiveText<Problem>>,
 }
 
 /// A number the user can set.
@@ -66,10 +84,11 @@ pub enum Bound {
     PairMinutes,
     RepeatSeconds,
     RunsADay,
+    ReplyHours,
 }
 
 impl Bound {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Sessions,
         Self::Turns,
         Self::Hops,
@@ -77,6 +96,7 @@ impl Bound {
         Self::PairMinutes,
         Self::RepeatSeconds,
         Self::RunsADay,
+        Self::ReplyHours,
     ];
 
     fn get(self, limits: &Limits) -> u32 {
@@ -87,6 +107,7 @@ impl Bound {
             Self::PerPair => limits.per_pair as i64,
             Self::PairMinutes => limits.pair_window.as_mins(),
             Self::RepeatSeconds => limits.repeat_window.as_secs(),
+            Self::ReplyHours => limits.reply_within.as_hours(),
             Self::RunsADay => limits.runs_a_day.into(),
         };
         number.try_into().unwrap_or(u32::MAX)
@@ -100,6 +121,7 @@ impl Bound {
             Self::PerPair => limits.per_pair = number as usize,
             Self::PairMinutes => limits.pair_window = SignedDuration::from_mins(number.into()),
             Self::RepeatSeconds => limits.repeat_window = SignedDuration::from_secs(number.into()),
+            Self::ReplyHours => limits.reply_within = SignedDuration::from_hours(number.into()),
             Self::RunsADay => limits.runs_a_day = number,
         }
     }
@@ -111,6 +133,7 @@ impl Bound {
             Self::PerPair | Self::RunsADay => (1, 1000),
             Self::PairMinutes => (1, 24 * 60),
             Self::RepeatSeconds => (0, 60 * 60),
+            Self::ReplyHours => (1, 24 * 30),
         };
         whole(text, min, max)
     }
@@ -157,6 +180,33 @@ impl Page {
             .hint(hint)
             .problem(problem.or_else(|| self.problem(Bound::PairMinutes, l, cx)))
     }
+
+    /// How much a bot may use.
+    fn tokens(&self, l: Language, cx: &App) -> FormLine {
+        let text = self.tokens.read(cx);
+        let name = l.tokens_per_day();
+        let field = div()
+            .h_flex()
+            .gap(px(8.))
+            .child(div().w(px(120.)).child(text_field(text.input(), name, cx)))
+            .child(words(l.pick("tokens", "个 token"), cx));
+        FormLine::new(name, field)
+            .hint(l.pick(
+                "A bot that has used up its day waits for a word from you, and its automations \
+                 for tomorrow.",
+                "用完之后，bot 要等你发话，它的自动化要等到明天。",
+            ))
+            .note(Some(
+                spoken(l.pick(
+                    "Such as 500K. Only what agents report is counted, without what came from a \
+                     cache.",
+                    "比如 500K。只计入 agent 报告的用量，不含缓存命中的部分。",
+                ))
+                .label()
+                .text_color(cx.palette().faint),
+            ))
+            .problem(text.problem().map(|problem| l.complaint(problem)))
+    }
 }
 
 fn words(words: &'static str, cx: &App) -> Div {
@@ -168,14 +218,16 @@ impl Render for Page {
         let l = cx.language();
         let by_themselves = [
             self.line(Bound::Sessions, l, cx),
+            self.tokens(l, cx),
             self.line(Bound::RunsADay, l, cx),
         ];
         let among_bots = [
             self.line(Bound::Turns, l, cx),
             self.line(Bound::Hops, l, cx),
             self.pair(l, cx),
-            self.line(Bound::RepeatSeconds, l, cx),
         ];
+        let messages =
+            [Bound::RepeatSeconds, Bound::ReplyHours].map(|bound| self.line(bound, l, cx));
         div()
             .v_flex()
             .gap(px(14.))
@@ -198,10 +250,16 @@ impl Render for Page {
                 cx,
             ))
             .child(form(among_bots, cx))
+            .child(form_name(l.pick("Messages", "消息"), None, cx))
+            .child(form(messages, cx))
     }
 }
 
 impl Language {
+    pub(super) fn tokens_per_day(self) -> &'static str {
+        self.pick("What a bot uses in a day", "一个 bot 一天的用量")
+    }
+
     /// What a bound is called, what stands after its number, and what it is for.
     pub(super) fn bound(self, bound: Bound) -> (&'static str, &'static str, &'static str) {
         match bound {
@@ -256,6 +314,14 @@ impl Language {
                 self.pick(
                     "For so long, the same text to the same receiver is refused.",
                     "在这段时间内，发给同一对象的相同内容会被拒绝。",
+                ),
+            ),
+            Bound::ReplyHours => (
+                self.pick("Waiting for a reply", "等待回复"),
+                self.pick("hours", "小时"),
+                self.pick(
+                    "After that, mia tells whoever asked that no answer came.",
+                    "过了这段时间，mia 会告诉提问的一方没有等到回答。",
                 ),
             ),
         }
