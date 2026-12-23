@@ -27,7 +27,7 @@ const CLAUDE: Subject = Subject {
         .map(|(name, value)| (name.into(), value.into()))
         .into()
     },
-    shell: |command| ("Bash", json!({"command": command, "description": "Do it"})),
+    shell: |command, _| ("Bash", json!({"command": command, "description": "Do it"})),
     write: |file, content| ("Write", json!({"file_path": file, "content": content})),
     question: Some(|question, answers| {
         let options: Vec<_> = answers
@@ -105,7 +105,7 @@ fn an_edit_is_shown_where_it_was_made_in_the_file() {
 fn what_a_command_printed_is_shown_whether_it_failed_or_not() {
     let bench = Bench::new(&CLAUDE);
     for command in ["echo out; echo err >&2", "echo out; exit 3", "true"] {
-        let (tool, arguments) = (CLAUDE.shell)(command);
+        let (tool, arguments) = (CLAUDE.shell)(command, PermissionMode::FullAccess);
         bench.mock.agent.push(Answer::new().call(tool, arguments));
     }
     bench.mock.agent.push(Answer::new().text("Done."));
@@ -147,7 +147,7 @@ fn mail_is_not_taken_for_the_word_of_the_user() {
 #[test]
 fn what_the_user_allows_stays_out_of_their_settings() {
     let bench = Bench::new(&CLAUDE);
-    let (tool, arguments) = (CLAUDE.shell)("touch made.txt");
+    let (tool, arguments) = (CLAUDE.shell)("touch made.txt", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("Made."));
     let mut session = bench.open(bench.setup());

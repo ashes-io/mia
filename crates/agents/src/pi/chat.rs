@@ -287,7 +287,7 @@ impl Reader {
                 reason: error_message,
                 attempt,
                 last: Some(max_attempts),
-                delay: Duration::from_millis(delay_ms),
+                delay: Some(Duration::from_millis(delay_ms)),
             })),
             Line::CompactionEnd {
                 result,

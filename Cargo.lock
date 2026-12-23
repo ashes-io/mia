@@ -4461,6 +4461,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "shlex",
  "similar",
  "tempfile",
  "thiserror 2.0.24",

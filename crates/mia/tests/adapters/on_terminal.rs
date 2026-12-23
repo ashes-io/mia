@@ -92,7 +92,7 @@ pub fn a_turn_the_user_starts_is_followed(subject: &Subject) {
 
 pub fn an_approval_is_given_on_the_terminal(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("touch made.txt");
+    let (tool, arguments) = (subject.shell)("touch made.txt", PermissionMode::Ask);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("Made."));
     let mut session = bench.open_in(Mode::Terminal, bench.setup());
@@ -348,7 +348,7 @@ pub fn a_conversation_that_does_not_exist_does_not_open(subject: &Subject) {
 
 pub fn the_settings_count_from_the_start(subject: &Subject) {
     let bench = Bench::new(subject);
-    let (tool, arguments) = (subject.shell)("touch made.txt");
+    let (tool, arguments) = (subject.shell)("touch made.txt", PermissionMode::AcceptEdits);
     bench.mock.agent.push(Answer::new().call(tool, arguments));
     bench.mock.agent.push(Answer::new().text("Made."));
     let mut setup = bench.setup();

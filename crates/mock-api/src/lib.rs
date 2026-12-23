@@ -74,8 +74,9 @@
 //! | `{"models": [{"id": "…", "name": "…", "context": 200000, "output": 64000, "images": true, "efforts": ["low"]}]}` | [`MockApi::offer`], where only the ids are required |
 //!
 //! A reply is a failure, `{"status": 429, "message": "Slow down", "headers": {"retry-after": "1"}}`,
-//! or an answer, `{"steps": […], "usage": {"input": 100}, "cut": true}`, where only the steps are
-//! required. The steps are `{"think": "…"}`, `{"text": "…"}`,
+//! which can have a `"kind"` too, or an answer,
+//! `{"steps": […], "usage": {"input": 100}, "cut": true}`, where only the steps are required. The
+//! steps are `{"think": "…"}`, `{"text": "…"}`,
 //! `{"call": {"name": "…", "arguments": {…}}}`, `{"pause_ms": 50}`, `{"hold": "<name>"}` and
 //! `"malformed"`.
 //!

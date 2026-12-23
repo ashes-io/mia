@@ -8,6 +8,7 @@ use std::{
         Arc, Mutex, Weak,
         mpsc::{self, Receiver},
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -16,7 +17,8 @@ use mia_agents::{
 };
 use mia_bridge::{Ask, Bridge, Call, HookInput, HookOutput, Responder, ToolResult};
 use mia_domain::{
-    Entry, InputId, Inquiry, Mode, Outcome, Passage, Role, Selection, Signal, TrustedFolder, Update,
+    Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection, Signal,
+    TrustedFolder, Update,
 };
 use mia_terminal::{Command, Key, Palette, Size, Terminal};
 use mock_api::{Message, MockApi};
@@ -37,8 +39,9 @@ pub struct Subject {
     /// Writes the configuration into this home folder and returns the variables that make the
     /// CLI ask the server at this address. It should give up after one retry.
     pub prepare: fn(url: &str, home: &Path) -> Vec<(String, String)>,
-    /// The call with which its model runs a shell command.
-    pub shell: fn(command: &str) -> ToolUse,
+    /// The call with which its model runs a shell command outside any sandbox in this mode. Where
+    /// there is a sandbox, it has to ask for that.
+    pub shell: fn(command: &str, permission: PermissionMode) -> ToolUse,
     /// The call with which its model creates a file.
     pub write: fn(file: &Path, content: &str) -> ToolUse,
     /// The call with which its model asks the user to pick one of these answers.
@@ -334,6 +337,16 @@ impl Session {
             unreachable!("that is what was waited for");
         };
         (updates, inquiry)
+    }
+}
+
+/// Waits for something that no update tells.
+#[track_caller]
+pub fn wait_until(is_so: impl Fn() -> bool) {
+    let end = Instant::now() + PATIENCE;
+    while !is_so() {
+        assert!(Instant::now() < end, "it did not happen");
+        thread::sleep(Duration::from_millis(20));
     }
 }
 

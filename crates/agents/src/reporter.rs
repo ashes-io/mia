@@ -4,8 +4,8 @@ use std::{
 };
 
 use mia_domain::{
-    AgentId, Entry, InquiryId, Live, Mode, Outcome, Passage, Response, Signal, ToolCall, ToolEnd,
-    Update, Usage,
+    AgentId, Entry, InquiryId, Live, Mode, Outcome, Passage, Response, Running, Signal, ToolCall,
+    ToolEnd, Update, Usage,
 };
 
 use crate::{OpenError, Updates};
@@ -18,7 +18,8 @@ use crate::{OpenError, Updates};
 ///   when the turn ends. Blank ones are left out.
 /// - An inquiry raises its signal. When it is closed, the next open one does, or else the agent
 ///   is working again, or idle if it asked outside of a turn.
-/// - What is still open when a turn ends is closed: tools are canceled, inquiries withdrawn.
+/// - What is still open when a turn ends is closed: inquiries are withdrawn, and tools canceled. If
+///   the agent finished the turn all the same, it has left them running on purpose.
 /// - A turn that ends has an [`Entry::Ended`], also if the program was killed.
 /// - Nothing is said twice in a row, and nothing after [`Signal::Exited`].
 /// - A conversation is open only once at any time.
@@ -81,11 +82,16 @@ impl Reporter {
 
     /// What is known about a tool call that is not over yet.
     pub fn running(&self, id: &str) -> Option<ToolCall> {
-        let state = self.state();
-        let mut running = state.live.running.iter();
-        running
-            .find(|running| running.call.id == id)
-            .map(|running| running.call.clone())
+        self.state().running(id).map(|running| running.call)
+    }
+
+    /// A tool that is running has printed more.
+    pub fn printed(&self, id: &str, more: &str) {
+        let mut state = self.state();
+        if let Some(mut running) = state.running(id) {
+            running.output.push_str(more);
+            state.pass_on(Update::Running(running));
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -94,6 +100,11 @@ impl Reporter {
 }
 
 impl State {
+    fn running(&self, id: &str) -> Option<Running> {
+        let mut running = self.live.running.iter();
+        running.find(|running| running.call.id == id).cloned()
+    }
+
     fn tell(&mut self, update: Update) {
         if self.signal == Some(Signal::Exited) {
             return;
@@ -215,10 +226,14 @@ impl State {
 
     fn end(&mut self, outcome: Outcome, usage: Option<Usage>) {
         self.finish_passage();
+        let end = match outcome {
+            Outcome::Completed => ToolEnd::Succeeded,
+            _ => ToolEnd::Canceled,
+        };
         for running in self.live.running.clone() {
             self.pass_on(Update::Entry(Entry::Tool {
                 call: running.call,
-                end: ToolEnd::Canceled,
+                end,
                 output: running.output,
             }));
         }
@@ -292,7 +307,7 @@ impl Drop for Conversation {
 mod tests {
     use std::sync::Arc;
 
-    use mia_domain::{Dialog, InputId, Inquiry, Running, Subject, ToolKind};
+    use mia_domain::{Dialog, InputId, Inquiry, Subject, ToolKind};
     use uuid::Uuid;
 
     use super::*;
@@ -484,6 +499,21 @@ mod tests {
             Update::Signal(Signal::Exited),
         ];
         assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn a_tool_that_outlives_a_completed_turn_was_not_cut_off() {
+        for (outcome, end) in [
+            (Outcome::Completed, ToolEnd::Succeeded),
+            (Outcome::Interrupted, ToolEnd::Canceled),
+        ] {
+            let (reporter, heard) = new();
+            reporter.tell(Update::Running(running("a")));
+            reporter.tell(ended(outcome.clone()));
+            let Running { call, output } = running("a");
+            let over = Update::Entry(Entry::Tool { call, end, output });
+            assert_eq!(heard.take()[1..], [over, ended(outcome)]);
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@
 
 mod bench;
 mod claude;
+mod codex;
 mod on_terminal;
 mod pi;
 mod scenarios;

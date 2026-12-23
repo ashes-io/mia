@@ -283,7 +283,7 @@ impl Reader {
                 reason: error_status.map_or(error.clone(), |status| format!("{error} ({status})")),
                 attempt,
                 last: Some(max_retries),
-                delay: Duration::from_millis(retry_delay_ms),
+                delay: Some(Duration::from_millis(retry_delay_ms)),
             })),
             System::CompactBoundary => self.tell(Update::Entry(Entry::Notice(Notice::Compacted))),
             System::ModelRefusalFallback { content }

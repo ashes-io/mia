@@ -116,6 +116,7 @@ fn openai_error(failure: &Failure) -> Value {
         400..500 => ("invalid_request_error", "invalid_request_error"),
         _ => ("server_error", "server_error"),
     };
+    let kind = failure.kind.as_deref().unwrap_or(kind);
     json!({"error": {"message": failure.message, "type": kind, "code": code, "param": null}})
 }
 

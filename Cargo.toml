@@ -26,6 +26,7 @@ rustix = "1.1"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+shlex = "2"
 similar = "2.7"
 sys-locale = "0.3"
 tempfile = "3"

@@ -20,7 +20,7 @@ use crate::{bench::*, scenarios::respond};
 const MESSAGES: Subject = Subject {
     agent: "pi",
     prepare: |url, home| prepare("anthropic-messages", url, home),
-    shell,
+    shell: |command, _| shell(command),
     write,
     question: Some(question),
     tool_of_mia,
@@ -39,7 +39,7 @@ const MESSAGES: Subject = Subject {
 const RESPONSES: Subject = Subject {
     agent: "pi",
     prepare: |url, home| prepare("openai-responses", url, home),
-    shell,
+    shell: |command, _| shell(command),
     write,
     question: Some(question),
     tool_of_mia,

@@ -51,6 +51,7 @@
 mod agent;
 mod claude;
 mod cli;
+mod codex;
 mod describe;
 mod pi;
 mod program;
@@ -65,5 +66,9 @@ pub use cli::{Cli, CliError, Version};
 
 /// Every agent mia has an adapter for.
 pub fn agents() -> Vec<Box<dyn Agent>> {
-    vec![Box::new(claude::Claude), Box::new(pi::Pi)]
+    vec![
+        Box::new(claude::Claude),
+        Box::new(codex::Codex),
+        Box::new(pi::Pi),
+    ]
 }
