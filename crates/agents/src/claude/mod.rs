@@ -1,14 +1,15 @@
 //! Claude Code.
 
 mod chat;
+mod terminal;
 mod tools;
 mod wire;
 
 use std::path::Path;
 
-use mia_domain::{AgentId, Choice, ModelSpec, OptionKind, OptionSpec, PermissionMode};
+use mia_domain::{AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, PermissionMode};
 use serde::Deserialize as _;
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
@@ -33,22 +34,26 @@ const HEADLESS: [&str; 9] = [
 
 impl Agent for Claude {
     fn profile(&self) -> Profile {
+        let chat = Capabilities {
+            permissions: vec![
+                PermissionMode::Ask,
+                PermissionMode::AcceptEdits,
+                PermissionMode::FullAccess,
+            ],
+            keeps_drafts: true,
+            reports_usage: true,
+            tools_from_the_start: true,
+        };
         Profile {
             id: AgentId("claude".into()),
             name: "Claude Code".into(),
             program: "claude".into(),
             needs: Version(2, 1, 357),
-            chat: Some(Capabilities {
-                permissions: vec![
-                    PermissionMode::Ask,
-                    PermissionMode::AcceptEdits,
-                    PermissionMode::FullAccess,
-                ],
-                keeps_drafts: true,
-                reports_usage: true,
-                tools_from_the_start: true,
+            terminal: Some(Capabilities {
+                reports_usage: false,
+                ..chat.clone()
             }),
-            terminal: None,
+            chat: Some(chat),
         }
     }
 
@@ -67,26 +72,42 @@ impl Agent for Claude {
         view: View,
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
-        let View::Chat = view else {
-            return Err(OpenError::NoSuchMode);
-        };
-        let reporter = Reporter::new(&self.profile().id, setup.resume.as_deref(), updates)?;
-        let mut command = cli.command(setup.folder.path());
-        command
-            .args(HEADLESS)
-            // Without this the user could not change to full access later.
-            .arg("--allow-dangerously-skip-permissions")
-            .args(arguments(&setup))
-            .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")
-            .envs(setup.mia.access);
-        let chat = chat::Chat::open(command, setup.settings, reporter)?;
-        Ok(Box::new(chat))
+        let id = self.profile().id;
+        let reporter = |mode| Reporter::new(&id, mode, setup.resume.as_deref(), updates);
+        match view {
+            View::Chat => {
+                let reporter = reporter(Mode::Chat)?;
+                let mut command = cli.command(setup.folder.path());
+                command
+                    .args(HEADLESS)
+                    // Without this the user could not change to full access later.
+                    .arg("--allow-dangerously-skip-permissions")
+                    .args(arguments(&setup, None))
+                    .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")
+                    .envs(setup.mia.access);
+                let chat = chat::Chat::open(command, setup.settings, reporter)?;
+                Ok(Box::new(chat))
+            }
+            View::Terminal(start) => {
+                let reporter = reporter(Mode::Terminal)?;
+                let hooks = terminal::hooks(&setup.mia.program);
+                let command = cli
+                    .terminal_command(setup.folder.path())
+                    .args(arguments(&setup, Some(hooks)));
+                let access = setup.mia.access.into_iter();
+                let command =
+                    access.fold(command, |command, (name, value)| command.env(name, value));
+                let permission = setup.settings.permission;
+                let terminal = terminal::OnTerminal::open(start(command)?, permission, reporter);
+                Ok(Box::new(terminal))
+            }
+        }
     }
 }
 
 /// What Claude Code is told in either mode. None of it touches the user's own settings, which
 /// go on to apply.
-fn arguments(setup: &Setup) -> Vec<String> {
+fn arguments(setup: &Setup, hooks: Option<Value>) -> Vec<String> {
     let server = json!({"mcpServers": {"mia": {
         "type": "stdio",
         "command": setup.mia.program,
@@ -109,9 +130,11 @@ fn arguments(setup: &Setup) -> Vec<String> {
     if let Some(model) = &selection.model {
         add("--model", model.clone());
     }
-    if !selection.options.is_empty() {
-        add("--settings", json!(selection.options).to_string());
+    let mut settings = json!(selection.options);
+    if let Some(hooks) = hooks {
+        settings["hooks"] = hooks;
     }
+    add("--settings", settings.to_string());
     if !setup.instructions.is_empty() {
         // shortcut: an argument holds 128 KB at most. Pass a file when instructions get longer.
         add("--append-system-prompt", setup.instructions.clone());
@@ -126,6 +149,16 @@ fn permission_mode(mode: PermissionMode) -> &'static str {
         PermissionMode::Ask => "default",
         PermissionMode::AcceptEdits => "acceptEdits",
         PermissionMode::FullAccess => "bypassPermissions",
+    }
+}
+
+/// Claude Code has more modes than mia. Those it does not know count as the one in which the agent
+/// may do the least by itself.
+fn permission(mode: &str) -> PermissionMode {
+    match mode {
+        "acceptEdits" => PermissionMode::AcceptEdits,
+        "bypassPermissions" => PermissionMode::FullAccess,
+        _ => PermissionMode::Ask,
     }
 }
 

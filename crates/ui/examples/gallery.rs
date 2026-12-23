@@ -176,8 +176,7 @@ impl Gallery {
                     .v_flex()
                     .gap(px(8.))
                     .child(DecisionCard::new("merge", merge, |_, _, _| {}).asker(
-                        faces[0],
-                        Eyes::NeedsYou,
+                        BotFace::new("face", faces[0], Eyes::NeedsYou, px(26.)),
                         l.pick("Celia · Fix the stream decoder", "阿青 · 修复流式解码器"),
                     ))
                     .child(
@@ -363,8 +362,7 @@ impl Gallery {
         let notify = Self::set(cx, |gallery| &mut gallery.notify);
         let row = || div().h_flex().gap(px(8.));
         let tab = |face, eyes, title: &'static str| SessionTab {
-            face,
-            eyes,
+            picture: BotFace::new("face", face, eyes, px(18.)).into_any_element(),
             title: title.into(),
         };
 
@@ -456,6 +454,8 @@ impl Gallery {
                 ],
                 self.session,
                 move |nth, _, cx| session(nth, cx),
+                |_, _, _| {},
+                &ScrollHandle::new(),
                 cx,
             ))
             .child(panel_tabs(

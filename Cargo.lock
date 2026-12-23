@@ -4435,11 +4435,14 @@ dependencies = [
 name = "mia"
 version = "0.1.0"
 dependencies = [
+ "dirs 6.0.0",
  "gpui-kit",
  "jiff 0.2.46",
  "mia-agents",
  "mia-bridge",
  "mia-domain",
+ "mia-store",
+ "mia-terminal",
  "mia-ui",
  "mock-api",
  "serde_json",
@@ -4539,8 +4542,10 @@ dependencies = [
  "jiff 0.2.46",
  "mia-domain",
  "mia-terminal",
+ "serde",
  "serde_json",
  "sys-locale",
+ "uuid",
 ]
 
 [[package]]

@@ -154,6 +154,7 @@ fn everything_saved_is_there_after_a_restart() {
     chain.begin_turn(&Limits::default());
     let failed = SessionState::Idle(Some(Outcome::Failed {
         reason: "429".into(),
+        retry_at: Some(at("2026-12-23T18:00:00Z")),
     }));
     let state = Workbench {
         projects: vec![project()],

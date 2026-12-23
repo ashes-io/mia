@@ -23,12 +23,15 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 └──────┴───────────────────┴────────────────────────────────────┴────────────────────┘
 ```
 
+- **Title bar**: the window's own where the desktop allows it. The bell tells what has finished since the user last looked, with a jade dot. What needs the user is not in it, because the rail and the inbox say that.
 - **Rail**: the inbox of all bots, then one face per bot, then Messages, Automations and Projects.
-- **Column**: shows whatever the rail selects. For the inbox: everything that needs the user, in progress, waiting. For a bot: the same for that bot, its Home session, and its closed items.
-- **Stage**: one session, or a grid of up to four to watch at once.
-- **Side panel**: about the session on the stage. It opens when something in it matters and stays closed otherwise.
+- **Column**: shows whatever the rail selects. For the inbox: everything that needs the user, in progress, waiting, and, folded, what is planned, sessions that belong to nothing else, and closed items. For a bot: the same for that bot, and its Home session.
+- **Stage**: one session, or a grid of up to four to watch at once. Open sessions share the tab row, which scrolls once their titles could no longer be told apart.
+- **Side panel**: about the session on the stage. It opens by itself when something in it matters, closes when that is over, and otherwise does what the user last told it.
 - **Browser**, in the side panel: the pages of the session, with back, reload and an address field, and one line that says who has control. "阿青 is using this page" while the agent does: a jade ring shows where it clicks, and pressing or typing in the page takes over. "You have control" while the user does, with the button "Hand back to 阿青". It can fill the stage, because 400 pixels are few for a page.
-- Below 1100 pixels the side panel covers the stage instead of squeezing it; below 860 the column folds into the rail. Widths can be dragged and are remembered.
+- **Pages**: Messages, Automations, Projects, a new bot and the settings take the place of column, stage and side panel. Opening a session leads back.
+- Below 1100 pixels the side panel covers the stage instead of squeezing it, and opens only when asked. Below 860 the column folds into the rail: a face draws it over the stage, and picking a session or Escape puts it away. Below 620 the title bar keeps only the mark, a short search field and the buttons. The smallest window is 420 by 320.
+- The window opens as it was left: its size, the open tabs, the selected place, dragged widths, theme and language.
 
 ## Colour
 
@@ -79,4 +82,16 @@ A failure that needs the user is shown in seal like any other decision. A failur
 
 ## Keyboard
 
-Everything can be reached without a mouse, and focus is always visible as a jade ring. `Ctrl K` opens search and commands. Inside a terminal, every key belongs to the program except the few that mia names in its settings.
+Everything can be reached without a mouse, and focus is always visible as a jade ring. Inside a terminal, every key belongs to the program except the few that mia names in its settings.
+
+| Key | | In a terminal |
+| --- | --- | --- |
+| `Ctrl K` | search and commands | `Ctrl Shift K` |
+| `Ctrl 1` | the inbox | |
+| `Ctrl 2` … `Ctrl 9` | the bots, in the order of the rail | |
+| `F6`, `Shift F6` | the next or previous part of the window | `Ctrl F6` |
+| `Ctrl Tab`, `Ctrl Shift Tab` | the next or previous open session | the same |
+| `Ctrl Shift W` | take the session off the stage | the same |
+| `Ctrl Shift B` | open or close the side panel | the same |
+| `Ctrl ,` | settings | |
+| arrow keys | move within a list or a row of tabs, or move the edge that has focus | |

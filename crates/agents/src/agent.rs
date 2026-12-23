@@ -45,9 +45,13 @@ pub type Updates = Box<dyn Fn(Update) + Send + Sync>;
 pub trait Connection: Send + Sync {
     /// Gives the agent something to read as soon as it can: at once if it is idle, otherwise
     /// during its turn or right after it. `Update::Taken` tells when it has begun with it.
+    ///
+    /// On a terminal it always waits for the end of the turn, and the user's words also until
+    /// the user has sent what is half-typed there.
     fn send(&self, input: Input);
 
-    /// Stops the turn. Whatever was sent but not yet taken is dropped.
+    /// Stops the turn. Whatever was sent but not yet taken is dropped, as it is when the user
+    /// stops the turn on the terminal.
     fn interrupt(&self);
 
     /// Answers an inquiry. An answer to one that is no longer open changes nothing.
@@ -160,6 +164,7 @@ pub enum OpenError {
     NoSuchMode,
     #[error("the conversation is still open")]
     StillOpen,
+    /// On a terminal this may not be known yet. Then the agent exits without having been ready.
     #[error("the agent no longer has this conversation")]
     ConversationLost,
     /// In the agent's words.

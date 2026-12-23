@@ -31,6 +31,10 @@ pub enum Line {
     User(ToolResults),
     /// The end of a turn.
     Result(TurnResult),
+    /// How the user's subscription stands.
+    RateLimitEvent {
+        rate_limit_info: RateLimit,
+    },
     ControlRequest {
         request_id: String,
         request: ControlRequest,
@@ -43,6 +47,22 @@ pub enum Line {
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+pub struct RateLimit {
+    pub status: LimitStatus,
+    /// In seconds since 1970.
+    #[serde(rename = "resetsAt")]
+    pub resets_at: Option<i64>,
+}
+
+#[derive(PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitStatus {
+    Rejected,
+    #[serde(other)]
+    Allowed,
 }
 
 #[derive(Deserialize)]
@@ -218,6 +238,8 @@ pub struct TurnResult {
     #[serde(default)]
     pub errors: Vec<String>,
     pub startup_failure_reason: Option<String>,
+    /// The kind of an error there was while asking the model.
+    pub api_error: Option<String>,
     /// What the turn used, without subagents and answers that were cut off.
     pub usage: Tokens,
     /// What the turn used by model, with everything. Not in every version.

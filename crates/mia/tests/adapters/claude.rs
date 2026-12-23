@@ -2,14 +2,17 @@
 
 use std::fs;
 
+use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
-    Effect, Entry, Line, Notice, OptionValue, Outcome, PermissionMode, Selection, ToolEnd,
+    Dialog, Effect, Entry, Line, Mode, Notice, OptionValue, Outcome, PermissionMode, Selection,
+    Signal, ToolEnd, Update,
 };
-use mock_api::Answer;
+use mia_terminal::{Key, KeyPress};
+use mock_api::{Answer, Failure};
 use serde_json::json;
 
-use crate::{bench::*, scenarios::respond};
+use crate::{bench::*, on_terminal::native_id, scenarios::respond};
 
 const CLAUDE: Subject = Subject {
     agent: "claude",
@@ -37,6 +40,19 @@ const CLAUDE: Subject = Subject {
     tool_of_mia: |name| format!("mcp__mia__{name}"),
     selections: [|| selection("sonnet", "low"), || selection("opus", "max")],
     options: |request| request.options["output_config"]["effort"].clone(),
+    terminal: Some(OwnInterface {
+        set_up: |home, folder| {
+            let config = json!({
+                "hasCompletedOnboarding": true,
+                "customApiKeyResponses": {"approved": ["dummy"]},
+                "projects": {folder.to_str().unwrap(): {"hasTrustDialogAccepted": true}},
+            });
+            fs::write(home.join(".claude.json"), config.to_string()).unwrap();
+        },
+        accept: Key::Enter,
+        begin_again: "/clear",
+        leave: "/exit",
+    }),
 };
 
 fn selection(model: &str, effort: &str) -> Selection {
@@ -47,6 +63,7 @@ fn selection(model: &str, effort: &str) -> Selection {
 }
 
 crate::every_scenario!(CLAUDE);
+crate::every_scenario_on_a_terminal!(CLAUDE);
 
 #[test]
 fn an_edit_is_shown_where_it_was_made_in_the_file() {
@@ -180,4 +197,128 @@ fn the_user_is_told_when_the_conversation_was_compacted() {
     session.say("/compact");
     let updates = session.turn();
     assert!(entries(&updates).contains(&Entry::Notice(Notice::Compacted)));
+}
+
+#[test]
+fn a_usage_limit_that_will_end_says_when() {
+    let mut bench = Bench::new(&CLAUDE);
+    // Only a subscription has such limits.
+    let environment = &mut bench.cli.environment;
+    environment.retain(|(name, _)| name != "ANTHROPIC_API_KEY");
+    environment.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), "dummy".into()));
+    let ends = Timestamp::from_second(Timestamp::now().as_second() + 7200).unwrap();
+    let refusal = Failure::new(429, "This would exceed your rate limit.")
+        .header("anthropic-ratelimit-unified-status", "rejected")
+        .header(
+            "anthropic-ratelimit-unified-reset",
+            ends.as_second().to_string(),
+        )
+        .header(
+            "anthropic-ratelimit-unified-representative-claim",
+            "five_hour",
+        );
+    bench.mock.agent.push(refusal);
+    let mut session = bench.open(bench.setup());
+
+    session.say("Say hello");
+    let updates = session.turn();
+    let Outcome::Failed { reason, retry_at } = outcome(&updates) else {
+        panic!("{updates:#?}");
+    };
+    assert!(reason.contains("limit"), "{reason}");
+    assert_eq!(retry_at, Some(ends));
+
+    // It is not mistaken for the reason of a later failure.
+    bench.mock.agent.push(Answer::new().text("Fine."));
+    session.say("And now?");
+    assert_eq!(outcome(&session.turn()), Outcome::Completed);
+    bench.mock.agent.always(Failure::new(500, "Out of order"));
+    session.say("And now?");
+    let failed = outcome(&session.turn());
+    assert!(
+        matches!(failed, Outcome::Failed { retry_at: None, .. }),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn what_the_agent_may_do_can_be_changed_on_the_terminal() {
+    let bench = Bench::new(&CLAUDE);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    let changes = |updates: &[Update]| -> Vec<_> {
+        let change = |update: &Update| match update {
+            Update::Permission(mode) => Some(*mode),
+            _ => None,
+        };
+        updates.iter().filter_map(change).collect()
+    };
+    session.enter("Hello");
+    assert_eq!(changes(&session.turn()), []);
+    // Claude Code goes through its modes with this key.
+    let mut next = KeyPress::from(Key::Tab);
+    next.modifiers.shift = true;
+    session.terminal().press(&next);
+    session.enter("Hello again");
+    assert_eq!(changes(&session.turn()), [PermissionMode::AcceptEdits]);
+}
+
+#[test]
+fn the_user_goes_back_to_an_old_conversation_on_the_terminal() {
+    let bench = Bench::new(&CLAUDE);
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut session = bench.open_in(Mode::Terminal, bench.setup());
+    // What is typed before Claude Code has arrived there and rests again gets lost.
+    let go = |session: &mut Session, command: &str| {
+        session.enter(command);
+        let mut updates = session.until(|update| *update == Update::Signal(Signal::Working));
+        updates.extend(session.until(|update| *update == Update::Signal(Signal::Ready)));
+        native_id(&updates)
+            .or_else(|| native_id(&session.until(|update| matches!(update, Update::NativeId(_)))))
+    };
+    session.enter("Remember the number seven");
+    let first = native_id(&session.turn()).unwrap();
+    assert_ne!(go(&mut session, "/clear").as_ref(), Some(&first));
+    let command = format!("/resume {first}");
+    assert_eq!(go(&mut session, &command), Some(first));
+    session.enter("Which was it?");
+    session.turn();
+    assert!(mentions(
+        &bench.mock.agent.requests()[1],
+        "the number seven"
+    ));
+}
+
+#[test]
+fn a_command_that_goes_on_in_the_background_does_not_keep_mail_away() {
+    let bench = Bench::new(&CLAUDE);
+    let command = json!({"command": "sleep 60", "description": "Wait", "run_in_background": true});
+    bench.mock.agent.push(Answer::new().call("Bash", command));
+    bench.mock.agent.push(Answer::new().text("It runs."));
+    bench.mock.agent.always(Answer::new().text("Fine."));
+    let mut setup = bench.setup();
+    setup.settings.permission = PermissionMode::AcceptEdits;
+    let mut session = bench.open_in(Mode::Terminal, setup);
+
+    session.enter("Wait in the background");
+    session.until(|update| matches!(update, Update::Signal(Signal::Ended(_))));
+    for _ in 0..2 {
+        let mail = session.send("<mia-message>", Author::Other);
+        let updates = session.turn();
+        assert!(taken(&updates, mail).is_some(), "{updates:#?}");
+        let expected = [Signal::Working, Signal::Ended(Outcome::Completed)];
+        assert_eq!(signals(&updates), expected);
+    }
+}
+
+#[test]
+fn a_folder_that_claude_code_does_not_trust_yet_is_asked_about() {
+    let bench = Bench::new(&CLAUDE);
+    let config = bench.home.join(".claude.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, text.replace("true}}", "false}}")).unwrap();
+    let mut session = bench.try_open(Mode::Terminal, bench.setup()).unwrap();
+
+    let (_, inquiry) = session.asks();
+    assert_eq!(inquiry.subject.dialog(), Dialog::Approval);
 }

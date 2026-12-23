@@ -1,5 +1,6 @@
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
+use super::spoken;
 use crate::{ActivePalette as _, KeyboardRing as _, TextSize as _};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -31,6 +32,11 @@ impl Row {
             selected: false,
             on_click: Box::new(on_click),
         }
+    }
+
+    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+        self.title = title.into();
+        self
     }
 
     /// A face or an icon before the text.
@@ -112,6 +118,7 @@ impl RenderOnce for Row {
 pub fn section_label(text: impl Into<SharedString>, count: usize, cx: &App) -> Div {
     div()
         .h_flex()
+        .w_full()
         .justify_between()
         .px(px(10.))
         .pt(px(16.))
@@ -119,6 +126,6 @@ pub fn section_label(text: impl Into<SharedString>, count: usize, cx: &App) -> D
         .label()
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.palette().faint)
-        .child(text.into())
-        .child(count.to_string())
+        .child(spoken(text))
+        .child(spoken(count.to_string()))
 }

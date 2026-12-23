@@ -270,6 +270,7 @@ fn component_theme(mode: ThemeMode) -> ThemeConfig {
         "mono_font.size": 13,
         "radius": 6,
         "radius.lg": 10,
+        "window.radius": 12,
         "colors": css_by_name(&colors),
         "highlight": code,
     });

@@ -15,6 +15,8 @@ scripts/box <command>         # any command in the image, e.g. cargo test -p mia
 
 # pictures of every control in both themes and languages
 scripts/box cargo run -p mia-ui --example gallery -- out/gallery
+# pictures of the window in every state, at four sizes
+scripts/box cargo run -p mia-ui --example window -- out/window
 ```
 
 ## Licence

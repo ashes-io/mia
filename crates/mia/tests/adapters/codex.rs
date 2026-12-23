@@ -6,9 +6,9 @@ use std::{
 };
 
 use mia_agents::{Author, Settings};
-use mia_bridge::{Ask, ToolResult};
+use mia_bridge::ToolResult;
 use mia_domain::{
-    ChangeKind, Effect, Entry, Hunk, Inquiry, Line, Notice, OptionValue, Outcome, Passage,
+    ChangeKind, Effect, Entry, Hunk, Inquiry, Line, Mode, Notice, OptionValue, Outcome, Passage,
     PermissionMode, Selection, Subject as About, ToolEnd, ToolKind, Update,
 };
 use mock_api::{Answer, Failure, Message, Usage};
@@ -57,6 +57,7 @@ const fn codex(
             || selection("gpt-6-luna", "max"),
         ],
         options: |request| request.options["reasoning"]["effort"].clone(),
+        terminal: None,
     }
 }
 
@@ -355,9 +356,7 @@ fn a_tool_from_a_server_of_the_users_is_asked_about() {
     let (_, inquiry) = session.asks();
     respond(&session, &inquiry, Effect::AllowForSession);
     for _ in 0..2 {
-        let Ask::Call(_, responder) = bench.asked() else {
-            panic!("not a call");
-        };
+        let (_, responder) = bench.called();
         responder.send(ToolResult::ok("Noted.")).unwrap();
     }
     let updates = session.turn();
@@ -517,11 +516,11 @@ fn a_usage_limit_is_told_with_its_end_if_that_is_known() {
         bench.mock.agent.push(failure);
         session.say("Hello");
         let updates = session.turn();
-        let Outcome::Failed { reason, until } = outcome(&updates) else {
+        let Outcome::Failed { reason, retry_at } = outcome(&updates) else {
             panic!("{updates:#?}");
         };
         assert!(reason.contains("usage limit"), "{reason}");
-        assert_eq!(until, end);
+        assert_eq!(retry_at, end);
     }
 }
 
@@ -585,7 +584,7 @@ fn an_interrupt_can_come_too_early_or_too_late() {
 fn a_configuration_that_cannot_be_read_is_explained() {
     let bench = Bench::new(&CODEX);
     prefer(&bench, "model = ");
-    let error = bench.try_open(bench.setup()).err();
+    let error = bench.try_open(Mode::Chat, bench.setup()).err();
     let error = error.expect("Codex cannot start").to_string();
     assert!(error.contains("config.toml"), "{error}");
 }

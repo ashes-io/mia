@@ -14,6 +14,7 @@ publish = false
 alacritty_terminal = { version = "=0.26.0", default-features = false }
 async-channel = "2.5"
 base64 = "0.22"
+dirs = "6"
 jiff = { version = "0.2", features = ["serde"] }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
 # included. This compiles that level out.

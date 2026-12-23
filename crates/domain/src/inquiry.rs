@@ -21,11 +21,17 @@ pub enum Subject {
         call: ToolCall,
         /// Why it asks, in the agent's words.
         reason: Option<String>,
-        /// The answers it takes. With none, only the agent's own interface can answer.
+        /// The answers it takes.
         approvals: Vec<Approval>,
     },
     /// What does the user want? Questions asked together are answered together.
     Decisions(Vec<Decision>),
+    /// Something that the agent's own interface asks, and that can only be answered there.
+    Elsewhere {
+        dialog: Dialog,
+        /// What it is about, in the agent's words.
+        words: Option<String>,
+    },
 }
 
 impl Subject {
@@ -33,6 +39,7 @@ impl Subject {
         match self {
             Self::Tool { .. } => Dialog::Approval,
             Self::Decisions(_) => Dialog::Question,
+            Self::Elsewhere { dialog, .. } => *dialog,
         }
     }
 }

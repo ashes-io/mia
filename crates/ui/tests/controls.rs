@@ -4,11 +4,12 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Role,
-    Styled as _, TestAppContext, Window, WindowHandle,
+    ScrollHandle, Styled as _, TestAppContext, Window, WindowHandle,
     component::{Root, input::InputState},
-    div,
+    div, px,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
+use jiff::{SignedDuration, Timestamp};
 use mia_domain::{Answer, Decision, Eyes, Face};
 use mia_ui::*;
 
@@ -144,11 +145,10 @@ async fn a_choice_reports_the_option_picked_by_mouse_or_arrow_keys(cx: &mut Test
 }
 
 #[gpui_kit::test]
-async fn session_tabs_report_the_session_to_show(cx: &mut TestAppContext) {
+async fn session_tabs_report_the_session_to_show_or_to_close(cx: &mut TestAppContext) {
     let (window, reports) = show(cx, |report, _, cx| {
         let tab = |title: &'static str| SessionTab {
-            face: face(),
-            eyes: Eyes::Working,
+            picture: BotFace::new("face", face(), Eyes::Working, px(18.)).into_any_element(),
             title: title.into(),
         };
         let tabs = [tab("Fix the decoder"), tab("Review PR 214")];
@@ -156,7 +156,12 @@ async fn session_tabs_report_the_session_to_show(cx: &mut TestAppContext) {
             "sessions",
             tabs,
             0,
-            move |nth, _, _| report(nth.to_string()),
+            {
+                let report = report.clone();
+                move |nth, _, _| report(format!("show {nth}"))
+            },
+            move |nth, _, _| report(format!("close {nth}")),
+            &ScrollHandle::new(),
             cx,
         )
     });
@@ -167,16 +172,24 @@ async fn session_tabs_report_the_session_to_show(cx: &mut TestAppContext) {
         window.within("sessions").click(1usize, cx);
         window.press("home", cx);
         window.press("space", cx);
+        window.press("delete", cx);
+        window.within("sessions").hover(1usize, cx);
+        window.render_frame(cx);
+        assert!(window.find_by_label("Close Review PR 214").visible());
+        window.within("sessions").within(1usize).click("close", cx);
     });
-    assert_eq!(*reports.borrow(), ["1", "0"]);
+    assert_eq!(
+        *reports.borrow(),
+        ["show 1", "show 0", "close 0", "close 1"]
+    );
 }
 
 #[gpui_kit::test]
 async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
-    let answer = |text: &str, recommended| Answer {
+    let answer = |text: &str, recommended: bool| Answer {
         text: text.into(),
+        detail: (!recommended).then(|| "Keeps the branch".into()),
         recommended,
-        ..Answer::default()
     };
     let decision = Decision {
         question: "Merge into main now?".into(),
@@ -187,12 +200,17 @@ async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
         DecisionCard::new("decision", decision.clone(), move |nth, _, _| {
             report(nth.to_string())
         })
-        .asker(face(), Eyes::NeedsYou, "Celia")
+        .asker(
+            BotFace::new("face", face(), Eyes::NeedsYou, px(26.)),
+            "Celia",
+        )
     });
     act(window, cx, |window, cx| {
         let card = window.find_by_label("Merge into main now?");
         assert_eq!(card.role(), Some(Role::Group));
         assert_eq!(window.find_by_label("Merge").role(), Some(Role::Button));
+        let not_yet = window.find_by_label("Not yet");
+        assert_eq!(not_yet.description(), Some("Keeps the branch"));
 
         window.within("decision").click(1usize, cx);
         window.press("tab", cx);
@@ -201,6 +219,31 @@ async fn a_decision_is_answered_on_the_spot(cx: &mut TestAppContext) {
         window.press("enter", cx);
     });
     assert_eq!(*reports.borrow(), ["1", "0", "1"]);
+}
+
+#[gpui_kit::test]
+async fn only_a_question_that_has_just_come_up_slides_in(cx: &mut TestAppContext) {
+    let height_at_first = |since: Timestamp, cx: &mut TestAppContext| {
+        let (window, _) = show(cx, move |_, _, _| {
+            let decision = Decision {
+                question: "Merge?".into(),
+                ..Decision::default()
+            };
+            DecisionCard::new("decision", decision, |_, _, _| {}).since(since)
+        });
+        let top = |window: &mut Window, _: &mut App| window.find("decision").bounds().top();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            top(window, cx)
+        })
+        .expect("the window is open")
+    };
+    let now = Timestamp::now();
+    assert!(height_at_first(now, cx) < px(0.));
+    assert_eq!(
+        height_at_first(now - SignedDuration::from_mins(1), cx),
+        px(0.)
+    );
 }
 
 #[gpui_kit::test]

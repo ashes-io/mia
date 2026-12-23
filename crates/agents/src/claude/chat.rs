@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, Response,
@@ -91,6 +92,7 @@ impl Chat {
             model: String::new(),
             tokens: Tokens::default(),
             windows: HashMap::new(),
+            limit_ends: None,
             outcome: Outcome::Completed,
         };
         thread::spawn(move || {
@@ -198,6 +200,8 @@ struct Reader {
     tokens: Tokens,
     /// The context windows of the models used so far.
     windows: HashMap<String, u64>,
+    /// Known while the user's subscription is used up.
+    limit_ends: Option<Timestamp>,
     /// How the last turn ended.
     outcome: Outcome,
 }
@@ -221,6 +225,12 @@ impl Reader {
             } => message.content.into_iter().for_each(|it| self.block(it)),
             Line::User(results) if results.parent_tool_use_id.is_none() => self.results(results),
             Line::Result(result) => self.end(result),
+            Line::RateLimitEvent { rate_limit_info } => {
+                let RateLimit { status, resets_at } = rate_limit_info;
+                self.limit_ends = resets_at
+                    .filter(|_| status == LimitStatus::Rejected)
+                    .and_then(|at| Timestamp::from_second(at).ok());
+            }
             Line::ControlRequest {
                 request_id,
                 request: ControlRequest::CanUseTool(request),
@@ -403,6 +413,9 @@ impl Reader {
         self.outcome = match result.terminal_reason.as_deref() {
             Some("aborted_streaming" | "aborted_tools") => Outcome::Interrupted,
             _ if result.is_error => Outcome::Failed {
+                retry_at: self
+                    .limit_ends
+                    .filter(|_| result.api_error.as_deref() == Some("usage_limit_reached")),
                 reason: result.complaint(),
             },
             _ => Outcome::Completed,

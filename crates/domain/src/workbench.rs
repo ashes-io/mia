@@ -124,7 +124,7 @@ impl Workbench {
     }
 
     /// How a bot is doing, taking all its sessions and items together.
-    pub fn eyes(&self, bot: &Bot) -> Eyes {
+    pub fn eyes(&self, bot: &Bot, now: Timestamp) -> Eyes {
         if bot.paused {
             return Eyes::Paused;
         }
@@ -136,7 +136,7 @@ impl Workbench {
             .sessions
             .iter()
             .filter(|session| session.bot() == Some(bot.id))
-            .map(|session| Eyes::from(&session.state));
+            .map(|session| Eyes::of(&session.state, now));
         sessions
             .chain(asks.then_some(Eyes::NeedsYou))
             .max()
@@ -156,8 +156,10 @@ impl Workbench {
 
     /// What goes on with everyone, or with one bot. A bot's overview leaves its Home out while
     /// that works, because the user finds it at the bot.
-    pub fn overview(&self, bot: Option<BotId>) -> Overview<'_> {
+    pub fn overview(&self, bot: Option<BotId>, now: Timestamp) -> Overview<'_> {
         let concerns = |other: Option<BotId>| bot.is_none() || other == bot;
+        let needs_user = |session: &Session| session.state.needs_user(now);
+        let waits = |session: &Session| session.state.waits_until(now).is_some();
         let mut workers = HashMap::<ItemId, Vec<&Session>>::new();
         for session in &self.sessions {
             if let Some(item) = session.item() {
@@ -168,7 +170,7 @@ impl Workbench {
         let mut overview = Overview::default();
         let mut listed = HashSet::new();
         for item in self.items.iter().filter(|item| concerns(Some(item.owner))) {
-            let list = match item.state() {
+            let mut list = match item.state() {
                 ItemState::NeedsYou(decision) => {
                     overview.needs_you.push(Need::Decision { item, decision });
                     continue;
@@ -182,17 +184,20 @@ impl Workbench {
                 ItemState::Planned => &mut overview.planned,
             };
             let all = workers.remove(&item.id).unwrap_or_default();
-            let asking = all.iter().any(|worker| worker.state.needs_user());
-            let mut shown: Vec<_> = all
-                .iter()
-                .copied()
-                .filter(|worker| worker.state.is_running() && !worker.state.needs_user())
-                .collect();
+            let those = |which: &dyn Fn(&Session) -> bool| -> Vec<_> {
+                all.iter().copied().filter(|worker| which(worker)).collect()
+            };
+            let mut shown = those(&|worker| worker.state.is_running() && !needs_user(worker));
             if shown.is_empty() {
-                if asking {
+                if all.iter().any(|worker| needs_user(worker)) {
                     continue;
                 }
-                shown.extend(all.last());
+                shown = those(&waits);
+                if shown.is_empty() {
+                    shown.extend(all.last());
+                } else {
+                    list = &mut overview.waiting;
+                }
             }
             listed.extend(shown.iter().map(|worker| worker.id));
             list.push(Work::Item {
@@ -208,11 +213,15 @@ impl Workbench {
         {
             let is_home = matches!(session.role, Role::Home(_));
             let has_its_place = listed.contains(&session.id) || is_home && bot.is_some();
-            if session.state.needs_user() {
+            if needs_user(session) {
                 overview.needs_you.push(Need::Session(session));
             } else if session.state.is_running() {
                 if !has_its_place {
                     overview.in_progress.push(Work::Session(session));
+                }
+            } else if waits(session) {
+                if !has_its_place {
+                    overview.waiting.push(Work::Session(session));
                 }
             } else if !is_home && session.item().is_none() {
                 overview.quiet.push(session);
@@ -323,6 +332,15 @@ mod tests {
     fn failed() -> SessionState {
         SessionState::Idle(Some(Outcome::Failed {
             reason: "429".into(),
+            retry_at: None,
+        }))
+    }
+
+    /// Has reached a limit that ends at minute 60. The tests look at minute 50.
+    fn limited() -> SessionState {
+        SessionState::Idle(Some(Outcome::Failed {
+            reason: "Usage limit reached".into(),
+            retry_at: Some(at(60)),
         }))
     }
 
@@ -353,7 +371,7 @@ mod tests {
             };
             works.into_iter().map(ids).collect()
         }
-        let overview = workbench.overview(bot.map(id));
+        let overview = workbench.overview(bot.map(id), at(50));
         Listed {
             needs_you: overview
                 .needs_you
@@ -455,6 +473,30 @@ mod tests {
     }
 
     #[test]
+    fn what_has_reached_a_limit_with_a_known_end_is_waiting() {
+        let mut workbench = Workbench {
+            items: vec![item(1, 1)],
+            sessions: vec![
+                worker(11, 1, Some(1), limited()),
+                session(12, Role::Direct, limited()),
+                session(13, Role::Home(id(1)), limited()),
+            ],
+            ..Default::default()
+        };
+        let mut expected = Listed {
+            waiting: vec![(-13, vec![]), (-12, vec![]), (1, vec![-11])],
+            ..Default::default()
+        };
+        assert_eq!(listed(&workbench, None), expected);
+
+        let second = worker(14, 1, Some(1), SessionState::Working);
+        workbench.sessions.push(second);
+        expected.in_progress = vec![(1, vec![-14])];
+        expected.waiting = vec![(-13, vec![]), (-12, vec![]), (-11, vec![])];
+        assert_eq!(listed(&workbench, None), expected);
+    }
+
+    #[test]
     fn a_worker_still_running_is_listed_by_itself_while_its_item_needs_the_user() {
         let mut merge = item(1, 1);
         merge.ask(decision(), at(1)).unwrap();
@@ -523,10 +565,11 @@ mod tests {
             bots: vec![bot(1)],
             ..Default::default()
         };
-        let eyes = |workbench: &Workbench| workbench.eyes(&workbench.bots[0]);
+        let eyes = |workbench: &Workbench| workbench.eyes(&workbench.bots[0], at(50));
         assert_eq!(eyes(&workbench), Eyes::Idle);
         for (state, expected) in [
             (SessionState::Stopped { interrupted: false }, Eyes::Idle),
+            (limited(), Eyes::Idle),
             (SessionState::Unknown, Eyes::Unknown),
             (SessionState::Working, Eyes::Working),
             (failed(), Eyes::Failed),

@@ -8,18 +8,21 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+dirs.workspace = true
 gpui-kit.workspace = true
 mia-bridge.workspace = true
+mia-domain.workspace = true
+mia-store.workspace = true
 mia-ui.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 jiff.workspace = true
 mia-agents.workspace = true
-mia-domain.workspace = true
+mia-terminal.workspace = true
 mock-api.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true
