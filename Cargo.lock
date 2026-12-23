@@ -4318,6 +4318,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mia-domain"
+version = "0.1.0"
+dependencies = [
+ "jiff 0.2.46",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "uuid",
+]
+
+[[package]]
 name = "mia-ui"
 version = "0.1.0"
 dependencies = [
