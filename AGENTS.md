@@ -1,5 +1,7 @@
 # mia
 
+Before deciding what to build, or how it looks or behaves, read `docs/requirements.md`.
+
 ## Communication
 
 Chat replies use Chinese (简体中文).
@@ -11,6 +13,12 @@ All coding tasks load the `ponytail` skill.
 ## TDD
 
 All coding tasks follow TDD.
+
+## Running code
+
+Before any compile, test, dev run or debug session, read `LOCAL.dev` at the repo root and follow it: it sets where code runs. The file is untracked and per-developer, so a clone may not have one.
+
+Before writing or running a test, or touching the test containers or the mock API server, read `docs/testing.md`.
 
 ## Conventions
 
