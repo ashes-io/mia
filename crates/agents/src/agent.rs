@@ -2,12 +2,12 @@ use std::{io, path::Path, path::PathBuf, sync::Arc};
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentId, Crash, InputId, InquiryId, Mode, ModelSpec, PermissionMode, Response, Selection,
+    Crash, InputId, InquiryId, ModelSpec, PermissionMode, Profile, Response, Selection,
     TrustedFolder, Update,
 };
 use mia_terminal::{Command, Terminal};
 
-use crate::{Cli, Version};
+use crate::Cli;
 
 /// An agent CLI as the rest of mia sees it. Everything peculiar to one CLI stays behind this.
 pub trait Agent: Send + Sync {
@@ -64,43 +64,6 @@ pub trait Connection: Send + Sync {
     /// Passes on what one of the agent's hooks told the bridge, whether it waits or not. The
     /// adapter has set these hooks up, so it knows them apart and what each is to be answered.
     fn hook(&self, input: HookInput, responder: Responder<HookOutput>);
-}
-
-/// What there is to know about an agent before it runs.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Profile {
-    pub id: AgentId,
-    pub name: String,
-    /// The name of its program.
-    pub program: String,
-    /// The oldest version that works.
-    pub needs: Version,
-    pub chat: Option<Capabilities>,
-    pub terminal: Option<Capabilities>,
-}
-
-impl Profile {
-    /// `None` if the agent does not have the mode.
-    pub fn capabilities(&self, mode: Mode) -> Option<&Capabilities> {
-        match mode {
-            Mode::Chat => self.chat.as_ref(),
-            Mode::Terminal => self.terminal.as_ref(),
-        }
-    }
-}
-
-/// What an agent can do in one mode.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Capabilities {
-    pub permissions: Vec<PermissionMode>,
-    /// Input reaches the agent without disturbing what the user has typed but not sent.
-    pub keeps_drafts: bool,
-    /// New settings count without starting the agent again.
-    pub takes_settings: bool,
-    /// The agent says how many tokens it used.
-    pub reports_usage: bool,
-    /// mia's tools are there from the first turn, and not only from the second.
-    pub tools_from_the_start: bool,
 }
 
 /// What an agent starts with. An agent that resumes needs all of it again.

@@ -2,6 +2,7 @@
 
 extern crate gpui_kit as gpui;
 
+mod agents;
 mod conversation;
 mod parts;
 mod recorded;

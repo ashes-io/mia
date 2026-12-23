@@ -10,8 +10,11 @@ use std::{
 
 use gpui_kit::{App, Task, WeakEntity};
 use jiff::Timestamp;
-use mia_domain::{Command, Event, Refused, SessionId, Workbench};
-use mia_engine::{Engine, Position, StartError, World};
+use mia_domain::{
+    AgentId, Command, Event, Installation, ModelSpec, Obstacle, Profile, Refused, SessionId,
+    Workbench,
+};
+use mia_engine::{Answer, Engine, Position, StartError, World};
 use mia_ui::{Assets, Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
 
 /// How many entries of a transcript are fetched with each step back.
@@ -54,6 +57,34 @@ impl Host for Behind {
             }
         })
     }
+
+    fn agents(&self) -> Vec<Profile> {
+        let engine = self.0.engine.borrow();
+        engine
+            .as_ref()
+            .map(|engine| engine.agents().to_vec())
+            .unwrap_or_default()
+    }
+
+    fn find(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Installation, Obstacle>> {
+        let found = self.0.ask(|engine| engine.find(agent.clone()));
+        cx.spawn(async move |_| {
+            answer(found).await.map_err(|refused| match refused {
+                Refused::Agent(obstacle) => obstacle,
+                refused => Obstacle::Failed(refused.to_string()),
+            })
+        })
+    }
+
+    fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
+        let models = self.0.ask(|engine| engine.models(agent.clone()));
+        cx.spawn(async move |_| answer(models).await)
+    }
+}
+
+/// The answer to a question, or that there is nobody to answer it.
+async fn answer<T>(answer: Option<Answer<T>>) -> Result<T, Refused> {
+    answer.ok_or(Refused::Quitting)?.get().await
 }
 
 /// Runs mia until the user closes its window and every agent has ended.
@@ -123,6 +154,11 @@ impl Mia {
         })
     }
 
+    /// Asks the engine something, unless the data cannot be used.
+    fn ask<T>(&self, question: impl FnOnce(&Engine) -> Answer<T>) -> Option<Answer<T>> {
+        self.engine.borrow().as_ref().map(question)
+    }
+
     /// Part of a transcript, with the way to what is before it.
     fn excerpt(
         self: &Rc<Self>,
@@ -133,12 +169,10 @@ impl Mia {
         let earlier = before.map(|before| -> Earlier {
             let mia = self.clone();
             Box::new(move |cx| {
-                let engine = mia.engine.borrow();
-                let page = (engine.as_ref()).map(|engine| engine.earlier(session, before, PAGE));
-                drop(engine);
+                let page = mia.ask(|engine| engine.earlier(session, before, PAGE));
                 let mia = mia.clone();
                 cx.spawn(async move |_| {
-                    let page = page.ok_or(Refused::Quitting)?.get().await?;
+                    let page = answer(page).await?;
                     Ok(mia.excerpt(session, page.events, page.earlier))
                 })
             })

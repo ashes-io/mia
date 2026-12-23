@@ -60,11 +60,8 @@ mod program;
 mod reporter;
 mod terminal;
 
-pub use agent::{
-    Agent, Author, Capabilities, Connection, Input, Mia, OpenError, Profile, Settings, Setup,
-    Updates, View,
-};
-pub use cli::{Cli, CliError, Version};
+pub use agent::{Agent, Author, Connection, Input, Mia, OpenError, Settings, Setup, Updates, View};
+pub use cli::{Cli, CliError};
 
 /// Every agent mia has an adapter for.
 pub fn agents() -> Vec<Box<dyn Agent>> {

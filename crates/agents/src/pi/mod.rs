@@ -13,13 +13,13 @@ use std::{
 };
 
 use mia_domain::{
-    AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue, PermissionMode,
+    AgentId, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
+    PermissionMode, Profile, Version,
 };
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Capabilities, Cli, Connection, OpenError, Profile, Settings, Setup, Updates, Version,
-    View, reporter::Reporter,
+    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View, reporter::Reporter,
 };
 
 pub struct Pi;
@@ -54,6 +54,7 @@ impl Agent for Pi {
             name: "Pi".into(),
             program: "pi".into(),
             needs: Version(1, 11, 0),
+            guide: "https://pi.dev".into(),
             chat: Some(capabilities.clone()),
             terminal: Some(capabilities),
         }

@@ -3,8 +3,12 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{App, Task, WeakEntity};
-use mia_domain::{Command, Event, Live, Refused, SessionId};
+use mia_domain::{
+    AgentId, Command, Event, Installation, Live, ModelSpec, Obstacle, Profile, Refused, SessionId,
+};
 use mia_ui::{Closeup, Earlier, Excerpt, Host, News};
+
+use super::{Cast, cast};
 
 /// How many entries of a transcript are known at first, and how many come with each step back.
 pub const PAGE: usize = 100;
@@ -20,13 +24,26 @@ pub struct Talk {
 }
 
 /// Tells the window what goes on in the sessions, and notes what the user wants done.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Backstage {
     pub sent: Rc<RefCell<Vec<Command>>>,
     /// Why nothing is done that the user wants, unless it is.
     pub refuses: Rc<RefCell<Option<Refused>>>,
+    pub agents: Rc<RefCell<Vec<Cast>>>,
     talks: Rc<RefCell<HashMap<SessionId, Talk>>>,
     watched: Rc<RefCell<HashMap<SessionId, WeakEntity<Closeup>>>>,
+}
+
+impl Default for Backstage {
+    fn default() -> Self {
+        Self {
+            sent: Rc::default(),
+            refuses: Rc::default(),
+            agents: Rc::new(RefCell::new(cast())),
+            talks: Rc::default(),
+            watched: Rc::default(),
+        }
+    }
 }
 
 impl Backstage {
@@ -64,6 +81,23 @@ impl Host for Backstage {
     fn send(&self, command: Command, _: &mut App) -> Task<Result<(), Refused>> {
         self.sent.borrow_mut().push(command);
         Task::ready(self.refuses.borrow().clone().map_or(Ok(()), Err))
+    }
+
+    fn agents(&self) -> Vec<Profile> {
+        let agents = self.agents.borrow();
+        agents.iter().map(|it| it.profile.clone()).collect()
+    }
+
+    fn find(&self, agent: &AgentId, _: &mut App) -> Task<Result<Installation, Obstacle>> {
+        let agents = self.agents.borrow();
+        let known = agents.iter().find(|it| it.profile.id == *agent);
+        Task::ready(known.expect("mia knows the agent").found.clone())
+    }
+
+    fn models(&self, agent: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
+        let agents = self.agents.borrow();
+        let known = agents.iter().find(|it| it.profile.id == *agent);
+        Task::ready(known.expect("mia knows the agent").models.clone())
     }
 
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {

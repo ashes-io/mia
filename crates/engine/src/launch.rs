@@ -8,14 +8,17 @@ use mia_agents::{
 };
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentId, AgentPreferences, AgentSettings, Bot, Cancel, Mode, ModelSpec, Obstacle, Refused,
-    Role, Session, SessionId, TrustedFolder, Worktree,
+    AgentId, AgentPreferences, AgentSettings, Bot, Cancel, Installation, Mode, ModelSpec, Obstacle,
+    Refused, Role, Session, SessionId, TrustedFolder, Worktree,
 };
 use mia_git::{Git, Loss};
 use mia_store::BotFolder;
 use mia_terminal::{Palette, Size, Terminal};
 
 use crate::{core::Core, instructions};
+
+/// Takes the answer to a question that somebody has asked the engine.
+type Sender<T> = async_channel::Sender<Result<T, Refused>>;
 
 /// Everything an agent needs to start, so that it can do so on another thread.
 pub struct Launch {
@@ -153,10 +156,29 @@ impl Core {
     }
 
     /// Asks an agent for its models.
-    pub fn ask_for_models(
+    pub fn ask_for_models(&mut self, id: &AgentId, answer: Sender<Vec<ModelSpec>>) {
+        let folder = self.private.join("nobody");
+        self.with_agent(id, answer, move |agent, cli| {
+            mia_store::create_folder(&folder).map_err(failed)?;
+            agent.models(&cli, &folder).map_err(obstacle)
+        });
+    }
+
+    pub fn find_agent(&mut self, id: &AgentId, answer: Sender<Installation>) {
+        self.with_agent(id, answer, |_, cli| {
+            Ok(Installation {
+                program: cli.program,
+                version: cli.version,
+            })
+        });
+    }
+
+    /// Finds the user's installation of an agent, and has something done with it.
+    fn with_agent<T: Send + 'static>(
         &mut self,
         id: &AgentId,
-        answer: async_channel::Sender<Result<Vec<ModelSpec>, Refused>>,
+        answer: Sender<T>,
+        work: impl FnOnce(&dyn Agent, Cli) -> Result<T, Obstacle> + Send + 'static,
     ) {
         let Some((agent, _)) = self.agent(id) else {
             let _ = answer.try_send(Err(Obstacle::UnknownAgent(id.0.clone()).into()));
@@ -165,14 +187,9 @@ impl Core {
         let agent = agent.clone();
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
         let installation = agents.agents.remove(id).unwrap_or_default();
-        let folder = self.private.join("nobody");
-        let ask = move || {
-            let cli = find(&*agent, installation)?;
-            mia_store::create_folder(&folder).map_err(failed)?;
-            agent.models(&cli, &folder).map_err(obstacle)
-        };
-        self.in_background(ask, move |_, models| {
-            let _ = answer.try_send(models.map_err(Refused::Agent));
+        let work = move || work(&*agent, find(&*agent, installation)?);
+        self.in_background(work, move |_, outcome| {
+            let _ = answer.try_send(outcome.map_err(Refused::Agent));
         });
     }
 }

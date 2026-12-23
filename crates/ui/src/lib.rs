@@ -2,6 +2,7 @@
 
 extern crate gpui_kit as gpui;
 
+mod agents;
 mod asking;
 mod assets;
 mod closeup;
@@ -16,6 +17,7 @@ mod thread;
 mod views;
 mod window;
 
+pub use agents::Agents;
 pub use assets::{Assets, MONO, SANS};
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use controls::*;

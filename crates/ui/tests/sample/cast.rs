@@ -1,0 +1,97 @@
+//! The agents that mia can run, as the window hears of them.
+
+use mia_domain::*;
+
+#[derive(Clone)]
+pub struct Cast {
+    pub profile: Profile,
+    pub found: Result<Installation, Obstacle>,
+    pub models: Result<Vec<ModelSpec>, Refused>,
+}
+
+/// Two agents that the user has, and one that is missing.
+pub fn cast() -> Vec<Cast> {
+    let agent = |id: &str, name: &str, version, terminal: bool, models| {
+        let all = Capabilities {
+            permissions: vec![
+                PermissionMode::Ask,
+                PermissionMode::AcceptEdits,
+                PermissionMode::FullAccess,
+            ],
+            keeps_drafts: true,
+            takes_settings: true,
+            reports_usage: true,
+            tools_from_the_start: true,
+        };
+        Cast {
+            profile: Profile {
+                id: AgentId(id.into()),
+                name: name.into(),
+                program: id.into(),
+                needs: Version(0, 1, 0),
+                guide: format!("https://example.com/{id}"),
+                terminal: terminal.then(|| all.clone()),
+                chat: Some(all),
+            },
+            found: Ok(Installation {
+                program: format!("/usr/bin/{id}").into(),
+                version,
+            }),
+            models: Ok(models),
+        }
+    };
+    let effort = |levels: &[&str]| OptionSpec {
+        id: "effort".into(),
+        label: "Effort".into(),
+        kind: OptionKind::Choice(levels.iter().map(|level| choice(level)).collect()),
+        default: None,
+    };
+    let fast = OptionSpec {
+        id: "fast".into(),
+        label: "Fast mode".into(),
+        kind: OptionKind::Switch,
+        default: None,
+    };
+    let levels = effort(&["low", "medium", "high", "max"]);
+    let mut pi = agent("pi", "Pi", Version(1, 11, 0), false, Vec::new());
+    pi.found = Err(Obstacle::NotInstalled("pi".into()));
+    pi.models = Err(Obstacle::NotInstalled("pi".into()).into());
+    vec![
+        agent(
+            "claude",
+            "Claude Code",
+            Version(2, 1, 357),
+            true,
+            vec![
+                model("opus", "Opus", vec![levels.clone(), fast]),
+                model("sonnet", "Sonnet", vec![levels]),
+                model("haiku", "Haiku", vec![]),
+            ],
+        ),
+        agent(
+            "codex",
+            "Codex",
+            Version(0, 180, 0),
+            true,
+            vec![model("gpt", "GPT", vec![effort(&["low", "high"])])],
+        ),
+        pi,
+    ]
+}
+
+fn choice(level: &str) -> Choice {
+    Choice {
+        value: level.into(),
+        label: level.into(),
+    }
+}
+
+fn model(id: &str, name: &str, options: Vec<OptionSpec>) -> ModelSpec {
+    ModelSpec {
+        id: id.into(),
+        name: name.into(),
+        context_window: None,
+        output_limit: None,
+        options: Some(options),
+    }
+}

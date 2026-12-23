@@ -7,15 +7,15 @@ mod wire;
 
 use std::path::Path;
 
-use mia_domain::{AgentId, Choice, Mode, ModelSpec, OptionKind, OptionSpec, PermissionMode};
+use mia_domain::{
+    AgentId, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, PermissionMode,
+    Profile, Version,
+};
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{
-    Agent, Capabilities, Cli, Connection, OpenError, Profile, Setup, Updates, Version, View,
-    reporter::Reporter,
-};
+use crate::{Agent, Cli, Connection, OpenError, Setup, Updates, View, reporter::Reporter};
 
 pub struct Claude;
 
@@ -50,6 +50,7 @@ impl Agent for Claude {
             name: "Claude Code".into(),
             program: "claude".into(),
             needs: Version(2, 1, 357),
+            guide: "https://code.claude.com/docs/en/setup".into(),
             terminal: Some(Capabilities {
                 takes_settings: false,
                 reports_usage: false,

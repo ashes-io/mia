@@ -3,6 +3,7 @@
 //! Nothing here touches files, the network or a clock. Callers pass in the time and new
 //! identifiers, so every rule can be checked with plain values.
 
+mod agent;
 mod bot;
 mod cancel;
 mod chain;
@@ -23,6 +24,7 @@ mod transcript;
 mod workbench;
 mod worktree;
 
+pub use agent::{Capabilities, Installation, Profile, Version};
 pub use bot::{
     AgentChoice, AgentId, Automation, Bot, Mode, PermissionMode, Project, Run, RunIn, RunResult,
     TrustedFolder,
