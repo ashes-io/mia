@@ -84,10 +84,14 @@ impl<'a> User<'a> {
                 matches!(it.role(), Some(Role::Label | Role::Heading | Role::Group))
             };
             // The name of a group of controls may be that of one of them.
-            let mut controls = window.find_all_by_label(name);
-            controls.retain(|it| !is_text(it));
-            match &controls[..] {
-                [control] => control.clone(),
+            let (texts, controls): (Vec<_>, Vec<_>) = window
+                .find_all_by_label(name)
+                .into_iter()
+                .partition(is_text);
+            let group = texts.iter().find(|it| it.role() == Some(Role::Group));
+            match (&controls[..], group) {
+                ([control], _) => control.clone(),
+                ([], Some(group)) => group.clone(),
                 _ => window.find_by_label(name),
             }
         })

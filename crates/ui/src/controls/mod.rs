@@ -23,7 +23,7 @@ pub use diff::{count_lines, diff, line_counts};
 pub use empty::empty_state;
 pub use field::{select, text_field};
 pub use find::{Find, FindBar};
-pub use form::{FormLine, LiveText, form, form_name, problem_note, switch};
+pub use form::{FormLine, LiveLines, LiveText, form, form_name, problem_note, switch};
 pub use model::model_control;
 pub use options::option_control;
 pub use reply::{Replied, Reply};

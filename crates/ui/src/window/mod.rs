@@ -8,7 +8,7 @@ mod news;
 mod palette;
 mod rail;
 mod refusal;
-mod search;
+pub(crate) mod search;
 mod side;
 mod stage;
 mod title_bar;

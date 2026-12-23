@@ -3,7 +3,7 @@
 mod common;
 
 use std::{
-    io::{BufRead as _, BufReader, Read as _, Write as _},
+    io::{BufRead as _, BufReader, Write as _},
     net::{Shutdown, TcpListener, TcpStream},
     num::NonZeroU32,
     sync::mpsc,
@@ -14,7 +14,9 @@ use std::{
 use common::{
     PROMPT, PROTOCOLS, ask, ask_with, choices, chosen,
     desktop::{run_in, this_program},
-    option, provider, provider_at, text,
+    option, provider, provider_at,
+    server::{answer_once, read_request},
+    text,
 };
 use mia_domain::{OptionError, OptionKind, OptionValue};
 use mia_models::{
@@ -361,22 +363,6 @@ fn an_option_the_provider_objects_to_is_named() {
 
 // Failures
 
-/// A server that gives this one answer, which the mock server would word differently.
-fn answer_once(status: &str, headers: &str, body: &str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let answer = format!(
-        "HTTP/1.1 {status}\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        read_request(&stream);
-        (&stream).write_all(answer.as_bytes()).unwrap();
-    });
-    url
-}
-
 fn speaks_no_http() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -388,23 +374,6 @@ fn speaks_no_http() -> String {
             .unwrap();
     });
     url
-}
-
-/// Reads up to the end of the request, because hanging up earlier would reset the connection.
-fn read_request(stream: &TcpStream) {
-    let mut reader = BufReader::new(stream);
-    let mut length = 0;
-    loop {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-            length = value.trim().parse().unwrap();
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    reader.read_exact(&mut vec![0; length]).unwrap();
 }
 
 #[test]

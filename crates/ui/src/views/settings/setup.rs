@@ -1,6 +1,8 @@
+use std::{collections::BTreeMap, time::Duration};
+
 use gpui_kit::{prelude::*, *};
 use mia_domain::ProviderId;
-use mia_models::{CallError, Field, KeySource, Provider, Settings};
+use mia_models::{CallError, Cancel, Field, Helper, KeySource, Model, Provider, Runner, Settings};
 use serde::Deserialize as _;
 use serde_json::Value;
 
@@ -19,6 +21,29 @@ pub struct Setup {
     draft: Option<Provider>,
     /// A provider that was removed although its key could not be, and why.
     left_behind: Option<(SharedString, CallError)>,
+    listing: Option<Call<Vec<Model>>>,
+    /// The model that is or was tried last, by its number.
+    trial: Option<(usize, Call<Duration>)>,
+}
+
+/// A real call to a provider, and what came of it. It hangs up when it is dropped.
+pub struct Call<T> {
+    provider: ProviderId,
+    /// `None` until there is an answer.
+    pub outcome: Option<Result<T, CallError>>,
+    cancel: Cancel,
+}
+
+impl<T> Drop for Call<T> {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+impl<T> Call<T> {
+    fn error(&self) -> Option<&CallError> {
+        self.outcome.as_ref()?.as_ref().err()
+    }
 }
 
 impl Setup {
@@ -31,6 +56,8 @@ impl Setup {
             unreadable: None,
             draft: None,
             left_behind: None,
+            listing: None,
+            trial: None,
         };
         setup.read(cx);
         setup
@@ -95,6 +122,7 @@ impl Setup {
         if changed == *provider {
             return Ok(());
         }
+        self.end_calls(id, cx);
         match self.settings.providers.iter_mut().find(|it| it.id == id) {
             Some(provider) => {
                 *provider = changed;
@@ -140,6 +168,7 @@ impl Setup {
             return;
         };
         let provider = all.remove(at);
+        self.end_calls(id, cx);
         self.left_behind = None;
         self.keep(cx);
         if provider.key != KeySource::Keyring {
@@ -161,5 +190,209 @@ impl Setup {
 
     pub fn left_behind(&self) -> Option<&(SharedString, CallError)> {
         self.left_behind.as_ref()
+    }
+
+    // Models
+
+    /// A model by its number, with its provider.
+    pub fn model(&self, provider: ProviderId, nth: usize) -> Option<(&Provider, &Model)> {
+        let provider = self.provider(provider)?;
+        Some((provider, provider.models.get(nth)?))
+    }
+
+    /// Adds a model unless the provider has it already.
+    pub fn add_model(&mut self, provider: ProviderId, model: Model, cx: &mut Context<Self>) {
+        self.change_models(provider, cx, |models| {
+            if models.iter().all(|known| known.id != model.id) {
+                models.push(model);
+            }
+        });
+    }
+
+    pub fn change_model(
+        &mut self,
+        provider: ProviderId,
+        nth: usize,
+        change: impl FnOnce(&mut Model),
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, model)) = self.model(provider, nth) else {
+            return;
+        };
+        let (old, mut changed) = (model.id.clone(), model.clone());
+        change(&mut changed);
+        if changed == *model {
+            return;
+        }
+        // Whoever uses the model finds it by its id.
+        for helper in Helper::ALL {
+            let mut runner = self.settings.helpers.runner(helper);
+            if let Runner::Model {
+                provider: of,
+                model,
+                ..
+            } = &mut runner
+                && (*of, &*model) == (provider, &old)
+            {
+                model.clone_from(&changed.id);
+                self.settings.helpers.set(helper, runner);
+            }
+        }
+        self.trial = None;
+        self.change_models(provider, cx, |models| models[nth] = changed);
+    }
+
+    pub fn remove_model(&mut self, provider: ProviderId, nth: usize, cx: &mut Context<Self>) {
+        // The trial goes by the number of its model.
+        self.trial = None;
+        self.change_models(provider, cx, |models| {
+            if nth < models.len() {
+                models.remove(nth);
+            }
+        });
+    }
+
+    fn change_models(
+        &mut self,
+        provider: ProviderId,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Vec<Model>),
+    ) {
+        let mut all = self.settings.providers.iter_mut();
+        if let Some(provider) = all.find(|it| it.id == provider) {
+            change(&mut provider.models);
+            self.keep(cx);
+        }
+    }
+
+    // Calls
+
+    /// Asks the provider for its models.
+    pub fn list_models(&mut self, provider: ProviderId, cx: &mut Context<Self>) {
+        self.listing = self.call(
+            provider,
+            Provider::list_models,
+            |setup| setup.listing.as_mut(),
+            cx,
+        );
+    }
+
+    pub fn listing(&self, provider: ProviderId) -> Option<&Call<Vec<Model>>> {
+        self.listing
+            .as_ref()
+            .filter(|call| call.provider == provider)
+    }
+
+    /// Tries a model with one short call.
+    pub fn try_model(&mut self, provider: ProviderId, nth: usize, cx: &mut Context<Self>) {
+        let Some((_, model)) = self.model(provider, nth) else {
+            return;
+        };
+        let model = model.clone();
+        let test = move |provider: &Provider, cancel: &Cancel| {
+            provider.test(&model, &BTreeMap::new(), cancel)
+        };
+        fn place(setup: &mut Setup) -> Option<&mut Call<Duration>> {
+            setup.trial.as_mut().map(|(_, call)| call)
+        }
+        let call = self.call(provider, test, place, cx);
+        self.trial = call.map(|call| (nth, call));
+    }
+
+    /// How it goes with the model with this number, if it was the last to be tried.
+    pub fn trial(&self, provider: ProviderId, nth: usize) -> Option<&Call<Duration>> {
+        let (tried, call) = self.trial.as_ref()?;
+        (*tried == nth && call.provider == provider).then_some(call)
+    }
+
+    pub fn end_trial(&mut self, cx: &mut Context<Self>) {
+        self.trial = None;
+        cx.notify();
+    }
+
+    /// Hangs up, and forgets what calls to this provider have shown, because it has changed.
+    pub fn end_calls(&mut self, provider: ProviderId, cx: &mut Context<Self>) {
+        self.listing.take_if(|call| call.provider == provider);
+        self.trial.take_if(|(_, call)| call.provider == provider);
+        cx.notify();
+    }
+
+    /// Calls the provider on a thread of its own. `place` is where the call is kept.
+    fn call<T: Send + 'static>(
+        &mut self,
+        provider: ProviderId,
+        work: impl FnOnce(&Provider, &Cancel) -> Result<T, CallError> + Send + 'static,
+        place: fn(&mut Self) -> Option<&mut Call<T>>,
+        cx: &mut Context<Self>,
+    ) -> Option<Call<T>> {
+        let known = self.provider(provider)?.clone();
+        let cancel = Cancel::new();
+        let call = Call {
+            provider,
+            outcome: None,
+            cancel: cancel.clone(),
+        };
+        let work = {
+            let cancel = cancel.clone();
+            on_a_thread(move || work(&known, &cancel))
+        };
+        cx.spawn(async move |setup, cx| {
+            let outcome = work.await;
+            let tell = |setup: &mut Self, cx: &mut Context<Self>| {
+                // Another call may have taken its place.
+                if !cancel.is_canceled()
+                    && let Some(call) = place(setup)
+                {
+                    call.outcome = outcome;
+                    cx.notify();
+                }
+            };
+            setup.update(cx, tell).ok();
+        })
+        .detach();
+        cx.notify();
+        Some(call)
+    }
+
+    // What calls have shown to be wrong
+
+    fn troubles(&self, provider: ProviderId) -> impl Iterator<Item = &CallError> {
+        let listing = self.listing(provider).and_then(Call::error);
+        let trial = self.trial.as_ref().map(|(_, call)| call);
+        let trial = trial.filter(|call| call.provider == provider);
+        trial.and_then(Call::error).into_iter().chain(listing)
+    }
+
+    pub fn trouble_at(&self, provider: ProviderId, field: &Field) -> Option<&CallError> {
+        let mut all = self.troubles(provider);
+        all.find(|error| error.field().as_ref() == Some(field))
+    }
+
+    /// What is wrong at a field of a model.
+    pub fn trouble_of_model(
+        &self,
+        provider: ProviderId,
+        nth: usize,
+        field: &Field,
+    ) -> Option<&CallError> {
+        let error = self.trial(provider, nth)?.error()?;
+        (error.field().as_ref() == Some(field)).then_some(error)
+    }
+
+    /// What is wrong at a field of the provider itself.
+    pub fn trouble_of_provider(&self, provider: ProviderId) -> Option<&CallError> {
+        self.troubles(provider).find(|error| {
+            matches!(
+                error.field(),
+                Some(
+                    Field::Protocol
+                        | Field::Address
+                        | Field::Key
+                        | Field::Header(_)
+                        | Field::Timeout
+                        | Field::Proxy
+                )
+            )
+        })
     }
 }

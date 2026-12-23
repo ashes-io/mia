@@ -1,8 +1,8 @@
 //! The states a picture is taken of, each reached the way a user reaches it.
 
 use gpui_kit::{
-    App, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, Window,
-    point, px, test::TestWindowExt as _,
+    App, ElementId, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
+    ScrollDelta, ScrollEvent, Window, point, px, test::TestWindowExt as _,
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
@@ -199,6 +199,43 @@ pub const SCENES: &[Scene] = &[
         state: usual,
         memory: || set_at(json!("NewProvider")),
         acts: &[|window, cx| window.click(("preset", 0_usize), cx)],
+    },
+    Scene {
+        name: "models",
+        state: with_models,
+        memory: || set_at(json!("Models")),
+        acts: &[],
+    },
+    Scene {
+        name: "no-models",
+        state: usual,
+        memory: || set_at(json!("Models")),
+        acts: &[],
+    },
+    Scene {
+        name: "model",
+        state: with_models,
+        memory: || set_at(json!({ "Model": [Uuid::from_u128(2), 1] })),
+        acts: &[],
+    },
+    Scene {
+        name: "option",
+        state: with_models,
+        memory: || set_at(json!({ "Model": [Uuid::from_u128(2), 1] })),
+        acts: &[
+            |window, cx| go_on(500., window, cx),
+            |window, cx| {
+                let edit = cx.language().pick("Edit", "编辑");
+                click("window", &format!("{edit} Reasoning effort"), window, cx);
+            },
+            |window, cx| go_on(400., window, cx),
+        ],
+    },
+    Scene {
+        name: "add-models",
+        state: with_models,
+        memory: || set_at(json!({ "AddModels": Uuid::from_u128(5) })),
+        acts: &[|window, cx| window.input("llama-5", cx)],
     },
     Scene {
         name: "missing",
@@ -477,9 +514,21 @@ fn go_back(window: &mut Window, cx: &mut App) {
     window.scroll("conversation", up, cx);
 }
 
+/// Turns the wheel towards the end of the page in the middle of the window.
+fn go_on(by: f32, window: &mut Window, cx: &mut App) {
+    let turn = ScrollEvent {
+        position: window.viewport_size().center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-by))),
+        ..Default::default()
+    };
+    window.dispatch_event(turn.to_platform_input(), cx);
+}
+
 /// Presses the control of this name in a part of the window.
 fn click(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
-    let control = window.within(part).find_by_label(name);
+    let found = window.within(part).find_all_by_label(name);
+    // A control comes after the group that has its name.
+    let control = found.last().expect("it is on screen");
     let place = control.bounds().center();
     let button = MouseButton::Left;
     let down = MouseDownEvent {

@@ -77,7 +77,7 @@ impl Model {
     /// Everything about the options that cannot work.
     pub fn problems(&self) -> Vec<CallError> {
         let check = |option: &ModelOption| match &option.spec.default {
-            Some(default) => option.fill(default).err(),
+            Some(default) => option.piece(default).err(),
             None => option.check().err(),
         };
         self.options.iter().filter_map(check).collect()
@@ -96,7 +96,7 @@ impl Model {
         for option in &self.options {
             let id = &option.spec.id;
             if let Some(value) = chosen.get(id).or(option.spec.default.as_ref())
-                && let Some(json) = option.fill(value)?
+                && let Some(json) = option.piece(value)?
             {
                 pieces.push(Piece { option: id, json });
             }
@@ -132,7 +132,7 @@ impl Piece<'_> {
 
 impl ModelOption {
     /// The piece of the request with the value in its place, or `None` if nothing is to be sent.
-    fn fill(&self, value: &OptionValue) -> Result<Option<Value>, CallError> {
+    pub fn piece(&self, value: &OptionValue) -> Result<Option<Value>, CallError> {
         self.check()?;
         self.spec
             .check(value)
