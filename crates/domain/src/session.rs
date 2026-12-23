@@ -219,6 +219,11 @@ pub enum Obstacle {
         found: String,
         needed: String,
     },
+    #[error("the keyring has no value for the variable `{0}`")]
+    NoSecret(String),
+    /// In the system's words.
+    #[error("the keyring cannot be used: {0}")]
+    NoKeyring(String),
     /// In git's words.
     #[error("there is no worktree for the job: {0}")]
     NoWorktree(String),

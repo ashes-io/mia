@@ -120,6 +120,23 @@ fn settings_that_make_no_sense_are_refused() {
 }
 
 #[test]
+fn a_session_takes_the_usual_model_of_its_agent_unless_it_has_its_own() {
+    let bench = Bench::new();
+    let project = bench.project("work", true);
+    bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!({"agents": {SCRIPTED: {"selection": {"model": "large"}}}}),
+    });
+    for (own, expected) in [(None, "large"), (Some("small"), "small")] {
+        let mut new = bench.new_session(project);
+        new.agent.selection.model = own.map(Into::into);
+        bench.does(SessionCommand::Start(new));
+        let model = bench.stage.enter().setup.settings.selection.model;
+        assert_eq!(model.as_deref(), Some(expected));
+    }
+}
+
+#[test]
 fn a_change_of_model_or_permission_reaches_the_running_agent_and_the_next_one() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

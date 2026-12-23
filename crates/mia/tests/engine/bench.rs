@@ -1,6 +1,7 @@
 //! mia as it is installed, but without a window.
 
 use std::{
+    collections::BTreeMap,
     env, fs,
     path::PathBuf,
     sync::{
@@ -39,14 +40,21 @@ impl Bench {
         fs::create_dir(&home).unwrap();
         let mock = MockApi::start();
         let bench = Self::open(mock, root);
-        let environment = json!({
-            "HOME": home,
-            "ANTHROPIC_BASE_URL": bench.mock.url(),
-            "ANTHROPIC_API_KEY": "dummy",
-            "CLAUDE_CODE_MAX_RETRIES": "1",
-            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-            "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
-        });
+        let environment = [
+            ("HOME", home.display().to_string()),
+            ("ANTHROPIC_BASE_URL", bench.mock.url()),
+            ("ANTHROPIC_API_KEY", "dummy".into()),
+            ("CLAUDE_CODE_MAX_RETRIES", "1".into()),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+            (
+                "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+                "1".into(),
+            ),
+        ];
+        let environment: BTreeMap<_, _> = environment
+            .into_iter()
+            .map(|(name, value)| (name, Variable::Text(value)))
+            .collect();
         bench.does(Command::Set {
             name: AgentSettings::NAME.into(),
             value: json!({"agents": {"claude": {"environment": environment}}}),
