@@ -1,0 +1,8 @@
+{"ms":8117,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":75359,"scenario":"shell","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":75360,"scenario":"shell","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":83510,"scenario":"shell","isToolResult":true,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":83629,"scenario":"shell","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":84798,"scenario":"ask","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":93804,"scenario":"ask","isToolResult":true,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":94952,"scenario":"slow","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}

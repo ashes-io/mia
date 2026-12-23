@@ -1,0 +1,10 @@
+{"ms":7482,"scenario":"none","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":7491,"scenario":"none","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":9136,"scenario":"text","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":11235,"scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":16303,"scenario":"shell","isToolResult":true,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":18092,"scenario":"slow","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":22280,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":22482,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":22685,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":22875,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}

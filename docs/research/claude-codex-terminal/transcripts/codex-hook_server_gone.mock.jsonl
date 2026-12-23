@@ -1,0 +1,4 @@
+{"ms":12702,"scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":12711,"scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":12730,"scenario":"shell","isToolResult":true,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":15787,"scenario":"shell","isToolResult":true,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}

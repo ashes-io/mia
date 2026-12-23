@@ -1,0 +1,86 @@
+{"ms":2642,"launch":["codex","-c","hooks={SessionStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],UserPromptSubmit=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PermissionRequest=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Stop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Interrupt=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],SubagentStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SubagentStop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SessionEnd=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],state={\"/<session-flags>/config.toml:pre_tool_use:0:0\"={trusted_hash=\"sha256:9353b19f780ab3d08a582d74340354a9730faee74ad599af6ad3ef588ce1bdd9\"},\"/<session-flags>/config.toml:permission_request:0:0\"={trusted_hash=\"sha256:256cb47258cac9a6bddfc789b4d276e93ea1d499433d50ec1232a3f4cdd91e8a\"},\"/<session-flags>/config.toml:post_tool_use:0:0\"={trusted_hash=\"sha256:727d57adc64563850cce4b9b4aabff3124441f008ad09450bd9be951ed6b3da8\"},\"/<session-flags>/config.toml:pre_compact:0:0\"={trusted_hash=\"sha256:f8b5e175ec4241aad15ba8bec64450f85c36ab34ec27a08fd40e061538380b29\"},\"/<session-flags>/config.toml:post_compact:0:0\"={trusted_hash=\"sha256:e0127980f46de0f14b0452bdb33cf6c89975ce0d3e5e796f96db16b9b010cc16\"},\"/<session-flags>/config.toml:session_start:0:0\"={trusted_hash=\"sha256:9ace38b0030c894d5b11aa434e5c0e70dcf71d9afc51ce5d617c4db7a1a7ba16\"},\"/<session-flags>/config.toml:session_end:0:0\"={trusted_hash=\"sha256:32d7776be5c32674d280adbb4e9753d98bf9c8496dfa44f273dcb70edea60b9d\"},\"/<session-flags>/config.toml:user_prompt_submit:0:0\"={trusted_hash=\"sha256:a2d24d183eec5378c46931a6e18b0bbe915ece0ccc0d85605afec738572cfbe8\"},\"/<session-flags>/config.toml:subagent_start:0:0\"={trusted_hash=\"sha256:cdb62b080da42ed070802f1942f9a60eded81a39474a2901f1e5837ef952482e\"},\"/<session-flags>/config.toml:subagent_stop:0:0\"={trusted_hash=\"sha256:e8b5da5210857526ef0e35531543f91651941446444d460b53f7d397904e70e0\"},\"/<session-flags>/config.toml:stop:0:0\"={trusted_hash=\"sha256:120f2cd34e83d5551b7b0396d5caeb088fe66b24b24d81a874061f373d16a4c1\"},\"/<session-flags>/config.toml:interrupt:0:0\"={trusted_hash=\"sha256:3b28fa9b37907a5192d59f8ce7478e25426c12e12f3c30ccfda18e3b1f2e7d28\"}}}","-a","on-request","-s","workspace-write","-c","features.default_mode_request_user_input=true","-c","notify=[\"sh\",\"-c\",\"curl -s --data-binary \\\"$1\\\" \\\"${MIA_HOOK_URL}notify\\\"\",\"notify\"]","-c","tui.notifications=true","-c","tui.notification_method=\"osc9\"","-c","tui.notification_condition=\"always\""],"env":{"MOCK_API_KEY":"dummy"},"cwd":"/work","name":""}
+{"ms":2735,"osc":0,"title":"work","name":""}
+{"ms":2737,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":2744,"osc":0,"title":"⠋ work","name":""}
+{"ms":2753,"osc":0,"title":"work","name":""}
+{"ms":4234,"note":"--- plain reply"}
+{"ms":4235,"typed":"\u001b[200~MOCK:none\u001b[201~","name":""}
+{"ms":4386,"typed":"\r","name":""}
+{"ms":4387,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":4948,"osc":0,"title":"⠹ work","name":""}
+{"ms":4972,"hook":"SessionStart","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"SessionStart","model":"gpt-6.1-sol","permission_mode":"default","source":"startup"}}
+{"ms":4983,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-e9e9-7793-a3de-9791a5c18724","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:none"}}
+{"ms":4988,"osc":0,"title":"⠹ MOCK:none | work","name":""}
+{"ms":5053,"hook":"Stop","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-e9e9-7793-a3de-9791a5c18724","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"ok"}}
+{"ms":5056,"hook":"/notify","body":{"type":"agent-turn-complete","thread-id":"01a2a399-ec46-7733-85ef-abcc2f74b9f6","turn-id":"01a2a399-ec4b-78c0-b566-7f26425afac3","cwd":"/work","client":"codex-tui","input-messages":["Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\nMOCK:none"],"last-assistant-message":"ok"}}
+{"ms":5064,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":5066,"hook":"/notify","body":{"type":"agent-turn-complete","thread-id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn-id":"01a2a399-e9e9-7793-a3de-9791a5c18724","cwd":"/work","client":"codex-tui","input-messages":["MOCK:none"],"last-assistant-message":"ok"}}
+{"ms":5071,"osc":9,"text":"ok","name":""}
+{"ms":5071,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":6056,"note":"--- approval"}
+{"ms":6056,"typed":"\u001b[200~MOCK:shell\u001b[201~","name":""}
+{"ms":6058,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":6207,"typed":"\r","name":""}
+{"ms":6209,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":6220,"osc":0,"title":"⠼ MOCK:none | work","name":""}
+{"ms":6231,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-f108-7ae3-869c-a21690ef1f1d","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:shell"}}
+{"ms":6266,"hook":"PreToolUse","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-f108-7ae3-869c-a21690ef1f1d","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch /work/approved.txt"},"tool_use_id":"exec-3f048b00-9391-4633-95e0-0ae9d0c71f09"}}
+{"ms":6280,"hook":"PermissionRequest","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-f108-7ae3-869c-a21690ef1f1d","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"PermissionRequest","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch /work/approved.txt","description":"test","sandbox_permissions":"require_escalated"}}}
+{"ms":6293,"osc":9,"text":"Approval requested: touch /work/approved.txt","name":""}
+{"ms":6294,"osc":7501,"status":{"state":"blocked","app":"codex","kind":"permission"},"name":""}
+{"ms":7218,"osc":0,"title":"[ ! ] Action Required | MOCK:none | work","name":""}
+{"ms":14281,"typed":"\r","name":""}
+{"ms":14284,"osc":0,"title":"⠴ MOCK:none | work","name":""}
+{"ms":14284,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":14305,"hook":"PostToolUse","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-f108-7ae3-869c-a21690ef1f1d","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch /work/approved.txt"},"tool_response":"","tool_use_id":"exec-3f048b00-9391-4633-95e0-0ae9d0c71f09"}}
+{"ms":14421,"hook":"Stop","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a399-f108-7ae3-869c-a21690ef1f1d","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":14431,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":14432,"osc":9,"text":"Tool result received.","name":""}
+{"ms":14432,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":14432,"hook":"/notify","body":{"type":"agent-turn-complete","thread-id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn-id":"01a2a399-f108-7ae3-869c-a21690ef1f1d","cwd":"/work","client":"codex-tui","input-messages":["MOCK:none","MOCK:shell"],"last-assistant-message":"Tool result received."}}
+{"ms":15424,"note":"--- question"}
+{"ms":15424,"typed":"\u001b[200~MOCK:ask\u001b[201~","name":""}
+{"ms":15425,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":15575,"typed":"\r","name":""}
+{"ms":15576,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":15585,"osc":0,"title":"⠇ MOCK:none | work","name":""}
+{"ms":15596,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-159f-7db0-8130-00ba0d07ec55","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:ask"}}
+{"ms":15622,"hook":"PreToolUse","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-159f-7db0-8130-00ba0d07ec55","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"request_user_input","tool_input":{"questions":[{"id":"colour","header":"Colour","question":"Which colour?","options":[{"label":"Red (Recommended)","description":"Warm"},{"label":"Blue","description":"Cool"}]}]},"tool_use_id":"call_mock_516c0515b404"}}
+{"ms":15625,"osc":9,"text":"Plan mode prompt: Colour","name":""}
+{"ms":15625,"osc":7501,"status":{"state":"blocked","app":"codex","kind":"question"},"name":""}
+{"ms":16577,"osc":0,"title":"[ . ] Action Required | MOCK:none | work","name":""}
+{"ms":24576,"typed":"\r","name":""}
+{"ms":24577,"osc":0,"title":"⠇ MOCK:none | work","name":""}
+{"ms":24577,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":24587,"hook":"PostToolUse","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-159f-7db0-8130-00ba0d07ec55","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"request_user_input","tool_input":{"questions":[{"id":"colour","header":"Colour","question":"Which colour?","options":[{"label":"Red (Recommended)","description":"Warm"},{"label":"Blue","description":"Cool"}]}]},"tool_response":"{\"answers\":{\"colour\":{\"answers\":[\"Red (Recommended)\"]}}}","tool_use_id":"call_mock_516c0515b404"}}
+{"ms":24700,"hook":"Stop","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-159f-7db0-8130-00ba0d07ec55","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":24710,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":24711,"hook":"/notify","body":{"type":"agent-turn-complete","thread-id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn-id":"01a2a39a-159f-7db0-8130-00ba0d07ec55","cwd":"/work","client":"codex-tui","input-messages":["MOCK:none","MOCK:shell","MOCK:ask"],"last-assistant-message":"Tool result received."}}
+{"ms":24719,"osc":9,"text":"Tool result received.","name":""}
+{"ms":24719,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":25576,"note":"--- interrupted"}
+{"ms":25576,"typed":"\u001b[200~MOCK:slow\u001b[201~","name":""}
+{"ms":25578,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":25727,"typed":"\r","name":""}
+{"ms":25730,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":25743,"osc":0,"title":"⠋ MOCK:none | work","name":""}
+{"ms":25754,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-3d48-7863-8ccf-c58ac9971827","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:slow"}}
+{"ms":28227,"typed":"\u001b","name":""}
+{"ms":28265,"hook":"Interrupt","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-3d48-7863-8ccf-c58ac9971827","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"Interrupt","model":"gpt-6.1-sol","permission_mode":"default"}}
+{"ms":28269,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":28277,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":29268,"note":"--- API error"}
+{"ms":29268,"typed":"\u001b[200~MOCK:e500\u001b[201~","name":""}
+{"ms":29419,"typed":"\r","name":""}
+{"ms":29421,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":29429,"osc":0,"title":"⠦ MOCK:none | work","name":""}
+{"ms":29439,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","turn_id":"01a2a39a-4bb3-7af1-bf7a-3a34ed378552","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:e500"}}
+{"ms":30084,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":30085,"osc":7501,"status":{"state":"error","app":"codex"},"name":""}
+{"ms":39291,"typed":"\u001b[200~/quit\u001b[201~","name":""}
+{"ms":39292,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":39894,"typed":"\r","name":""}
+{"ms":39908,"hook":"SessionEnd","body":{"session_id":"01a2a399-e376-72c2-b3b0-90c3d3ebfa04","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-41-01a2a399-e376-72c2-b3b0-90c3d3ebfa04.jsonl","cwd":"/work","hook_event_name":"SessionEnd","reason":"other"}}
+{"ms":39914,"osc":0,"title":"","name":""}
+{"ms":39916,"osc":7501,"status":{"state":"clear"},"name":""}
+{"ms":39948,"exit":"exit 0","name":""}

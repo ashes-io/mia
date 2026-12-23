@@ -1,0 +1,15 @@
+{"ms":15654,"scenario":"slow","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":15662,"scenario":"slow","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":32162,"scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":41629,"scenario":"shell","isToolResult":true,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":42722,"scenario":"shell","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":46471,"scenario":"ask","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":55871,"scenario":"ask","isToolResult":true,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":57767,"scenario":"askasync","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":57799,"scenario":"askasync","isToolResult":true,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":62206,"scenario":"slow","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":66797,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":67006,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":67204,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":67423,"scenario":"e500","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":83733,"scenario":"none","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}

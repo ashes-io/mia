@@ -1,0 +1,87 @@
+{"ms":2282,"launch":["codex","-c","hooks={SessionStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],UserPromptSubmit=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PermissionRequest=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Stop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Interrupt=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],SubagentStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SubagentStop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SessionEnd=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],state={\"/<session-flags>/config.toml:pre_tool_use:0:0\"={trusted_hash=\"sha256:9353b19f780ab3d08a582d74340354a9730faee74ad599af6ad3ef588ce1bdd9\"},\"/<session-flags>/config.toml:permission_request:0:0\"={trusted_hash=\"sha256:256cb47258cac9a6bddfc789b4d276e93ea1d499433d50ec1232a3f4cdd91e8a\"},\"/<session-flags>/config.toml:post_tool_use:0:0\"={trusted_hash=\"sha256:727d57adc64563850cce4b9b4aabff3124441f008ad09450bd9be951ed6b3da8\"},\"/<session-flags>/config.toml:pre_compact:0:0\"={trusted_hash=\"sha256:f8b5e175ec4241aad15ba8bec64450f85c36ab34ec27a08fd40e061538380b29\"},\"/<session-flags>/config.toml:post_compact:0:0\"={trusted_hash=\"sha256:e0127980f46de0f14b0452bdb33cf6c89975ce0d3e5e796f96db16b9b010cc16\"},\"/<session-flags>/config.toml:session_start:0:0\"={trusted_hash=\"sha256:9ace38b0030c894d5b11aa434e5c0e70dcf71d9afc51ce5d617c4db7a1a7ba16\"},\"/<session-flags>/config.toml:session_end:0:0\"={trusted_hash=\"sha256:32d7776be5c32674d280adbb4e9753d98bf9c8496dfa44f273dcb70edea60b9d\"},\"/<session-flags>/config.toml:user_prompt_submit:0:0\"={trusted_hash=\"sha256:a2d24d183eec5378c46931a6e18b0bbe915ece0ccc0d85605afec738572cfbe8\"},\"/<session-flags>/config.toml:subagent_start:0:0\"={trusted_hash=\"sha256:cdb62b080da42ed070802f1942f9a60eded81a39474a2901f1e5837ef952482e\"},\"/<session-flags>/config.toml:subagent_stop:0:0\"={trusted_hash=\"sha256:e8b5da5210857526ef0e35531543f91651941446444d460b53f7d397904e70e0\"},\"/<session-flags>/config.toml:stop:0:0\"={trusted_hash=\"sha256:120f2cd34e83d5551b7b0396d5caeb088fe66b24b24d81a874061f373d16a4c1\"},\"/<session-flags>/config.toml:interrupt:0:0\"={trusted_hash=\"sha256:3b28fa9b37907a5192d59f8ce7478e25426c12e12f3c30ccfda18e3b1f2e7d28\"}}}","-a","on-request","-s","workspace-write"],"env":{"MOCK_API_KEY":"dummy"},"cwd":"/work","name":""}
+{"ms":2410,"osc":0,"title":"work","name":""}
+{"ms":2420,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":2424,"osc":0,"title":"⠋ work","name":""}
+{"ms":2433,"osc":0,"title":"work","name":""}
+{"ms":3866,"typed":"\u001b[200~MOCK:none\u001b[201~","name":""}
+{"ms":4017,"typed":"\r","name":""}
+{"ms":4019,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":4409,"osc":0,"title":"⠋ work","name":""}
+{"ms":4439,"hook":"SessionStart","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"SessionStart","model":"gpt-6.1-sol","permission_mode":"default","source":"startup"}}
+{"ms":4441,"transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","exists":true}
+{"ms":4451,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-bd3d-7870-9d61-3358eb74a689","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:none"}}
+{"ms":4458,"osc":0,"title":"⠋ MOCK:none | work","name":""}
+{"ms":4491,"transcript":["session_meta","event_msg task_started","response_item additional_tools developer","response_item message developer","response_item message developer","response_item message developer","response_item message developer","response_item message user","world_state","turn_context","event_msg thread_settings_applied","response_item message user","event_msg item_completed"]}
+{"ms":4522,"hook":"Stop","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-bd3d-7870-9d61-3358eb74a689","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"ok"}}
+{"ms":4529,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":4530,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":4541,"transcript":["event_msg item_completed","response_item message assistant","token_usage_record","event_msg token_count","event_msg task_complete"]}
+{"ms":5941,"note":"--- plain reply"}
+{"ms":5941,"typed":"\u001b[200~MOCK:text\u001b[201~","name":""}
+{"ms":5943,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":6092,"typed":"\r","name":""}
+{"ms":6094,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":6103,"osc":0,"title":"⠦ MOCK:none | work","name":""}
+{"ms":6104,"transcript":["event_msg thread_settings_applied","event_msg task_started","turn_context"]}
+{"ms":6114,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-c558-7681-8dd3-bf73c25d8158","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:text"}}
+{"ms":6155,"transcript":["response_item message user","event_msg item_completed","event_msg item_completed","response_item reasoning"]}
+{"ms":6540,"hook":"Stop","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-c558-7681-8dd3-bf73c25d8158","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"This reply is streamed by the mock server one word at a time "}}
+{"ms":6548,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":6549,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":6556,"transcript":["event_msg item_completed","response_item message assistant","token_usage_record","event_msg token_count","event_msg task_complete"]}
+{"ms":8040,"note":"--- approval open for 5 s"}
+{"ms":8041,"typed":"\u001b[200~MOCK:shell\u001b[201~","name":""}
+{"ms":8042,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":8191,"typed":"\r","name":""}
+{"ms":8193,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":8202,"osc":0,"title":"⠧ MOCK:none | work","name":""}
+{"ms":8213,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-cd8b-7b63-8b9b-0928a8132622","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:shell"}}
+{"ms":8219,"transcript":["event_msg thread_settings_applied","event_msg task_started","turn_context","response_item message user","event_msg item_completed"]}
+{"ms":8246,"hook":"PreToolUse","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-cd8b-7b63-8b9b-0928a8132622","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch /work/approved.txt"},"tool_use_id":"exec-6abc2070-1cbf-4bb4-a5ef-18be312d8d17"}}
+{"ms":8262,"hook":"PermissionRequest","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-cd8b-7b63-8b9b-0928a8132622","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"PermissionRequest","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch /work/approved.txt","description":"test","sandbox_permissions":"require_escalated"}}}
+{"ms":8269,"transcript":["response_item custom_tool_call","token_usage_record"]}
+{"ms":8275,"osc":7501,"status":{"state":"blocked","app":"codex","kind":"permission"},"name":""}
+{"ms":9199,"osc":0,"title":"[ ! ] Action Required | MOCK:none | work","name":""}
+{"ms":13263,"note":"now allowed"}
+{"ms":13263,"typed":"\r","name":""}
+{"ms":13264,"osc":0,"title":"⠇ MOCK:none | work","name":""}
+{"ms":13264,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":13285,"hook":"PostToolUse","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-cd8b-7b63-8b9b-0928a8132622","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch /work/approved.txt"},"tool_response":"","tool_use_id":"exec-6abc2070-1cbf-4bb4-a5ef-18be312d8d17"}}
+{"ms":13314,"transcript":["event_msg item_completed","response_item custom_tool_call_output","event_msg token_count"]}
+{"ms":13401,"hook":"Stop","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-cd8b-7b63-8b9b-0928a8132622","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":13407,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":13410,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":13414,"transcript":["event_msg item_completed","response_item message assistant","token_usage_record","event_msg token_count","event_msg task_complete"]}
+{"ms":14901,"note":"--- interrupted"}
+{"ms":14901,"typed":"\u001b[200~MOCK:slow\u001b[201~","name":""}
+{"ms":14903,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":15052,"typed":"\r","name":""}
+{"ms":15054,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":15062,"osc":0,"title":"⠦ MOCK:none | work","name":""}
+{"ms":15072,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-e859-7871-928f-5aa92925adcc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:slow"}}
+{"ms":15074,"transcript":["event_msg thread_settings_applied","event_msg task_started","turn_context","response_item message user"]}
+{"ms":15124,"transcript":["event_msg item_completed","event_msg item_completed","response_item reasoning"]}
+{"ms":17552,"typed":"\u001b","name":""}
+{"ms":17586,"hook":"Interrupt","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-e859-7871-928f-5aa92925adcc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"Interrupt","model":"gpt-6.1-sol","permission_mode":"default"}}
+{"ms":17589,"transcript":["event_msg token_count","response_item message developer","event_msg turn_aborted interrupted"]}
+{"ms":17589,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":17592,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":19087,"note":"--- API error"}
+{"ms":19087,"typed":"\u001b[200~MOCK:e500\u001b[201~","name":""}
+{"ms":19237,"typed":"\r","name":""}
+{"ms":19239,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":19247,"osc":0,"title":"⠇ MOCK:none | work","name":""}
+{"ms":19250,"transcript":["event_msg thread_settings_applied","event_msg task_started","turn_context"]}
+{"ms":19258,"hook":"UserPromptSubmit","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","turn_id":"01a2a399-f8b1-7222-a177-cf5089427aa9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"default","prompt":"MOCK:e500"}}
+{"ms":19300,"transcript":["response_item message user","event_msg item_completed"]}
+{"ms":19869,"osc":0,"title":"MOCK:none | work","name":""}
+{"ms":19869,"osc":7501,"status":{"state":"error","app":"codex"},"name":""}
+{"ms":19903,"transcript":["event_msg task_complete"]}
+{"ms":26587,"note":"--- quit"}
+{"ms":26587,"typed":"\u001b[200~/quit\u001b[201~","name":""}
+{"ms":26588,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":27188,"typed":"\r","name":""}
+{"ms":27200,"hook":"SessionEnd","body":{"session_id":"01a2a399-b6f5-7690-a79b-384694843270","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-51-29-01a2a399-b6f5-7690-a79b-384694843270.jsonl","cwd":"/work","hook_event_name":"SessionEnd","reason":"other"}}
+{"ms":27205,"osc":0,"title":"","name":""}
+{"ms":27207,"osc":7501,"status":{"state":"clear"},"name":""}
+{"ms":27271,"exit":"exit 0","name":""}

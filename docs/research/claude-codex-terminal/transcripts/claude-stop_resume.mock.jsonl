@@ -1,0 +1,45 @@
+{"ms":6578,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":6580,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":7072,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":7739,"scenario":"slow","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":14981,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-reply-terminal","item":"7/7","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-reply-terminal MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":18196,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":18196,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":18687,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":19357,"scenario":"slow","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":26584,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-reply-sigterm","item":"7/7","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-reply-sigterm MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":29759,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":29760,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":30250,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":30923,"scenario":"slow","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":37315,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-reply-sigkill","item":"7/7","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-reply-sigkill MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":40420,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":40422,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":40917,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":41596,"scenario":"nap_61","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":48339,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-tool-terminal","item":"9/9","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-tool-terminal MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":51561,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":51561,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":52059,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":52731,"scenario":"nap_61","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":59843,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-tool-sigterm","item":"9/9","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-tool-sigterm MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":63124,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":63125,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":63621,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":64289,"scenario":"nap_61","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":70542,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-tool-sigkill","item":"9/9","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-tool-sigkill MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":73617,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":73617,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":74110,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":74779,"scenario":"shell","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":81292,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-approval-terminal","item":"9/9","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-approval-terminal MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":84371,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":84371,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":84866,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":85534,"scenario":"shell","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":92454,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-approval-sigterm","item":"9/9","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-approval-sigterm MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}
+{"ms":96043,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":96043,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":96531,"scenario":"text","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":97202,"scenario":"shell","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[]}
+{"ms":103463,"scenario":"none","isToolResult":false,"model":"claude-opus-5-6","effort":"medium","marks":[{"mark":"MARK-after-approval-sigkill","item":"9/9","role":"user","around":"{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"After resume MARK-after-approval-sigkill MOCK:none\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"}]}

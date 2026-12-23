@@ -1,0 +1,3 @@
+{"ms":19571,"scenario":"slow","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":19579,"scenario":"slow","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[]}
+{"ms":22156,"scenario":"none","isToolResult":false,"model":"gpt-6.1-sol","effort":"low","verbosity":"low","marks":[{"mark":"MARK-streaming","item":"10/10","role":"user","around":"{\"type\":\"message\",\"id\":\"msg_01a2a39c-521c-7fd3-8c64-026c0995a757\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"From: reviewer bot (not the user). Please check the tests. MARK-streaming MOCK:none\"}]}"}]}

@@ -1,0 +1,37 @@
+===== idle, half-typed text in the box: delivered
+
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /work
+
+
+● Message from another bot, through mia
+
+● ok
+
+✻ Sautéed for 0s · done 4:13 PM
+
+❯ MOCK:text
+
+  Thought for 1s
+
+● This reply is streamed by the mock server one word at a time
+
+✻ Cogitated for 0s · done 4:13 PM
+
+● Message from another bot, through mia
+
+● ok
+
+✻ Cooked for 0s · done 4:13 PM
+
+● Message from another bot, through mia
+
+● ok
+
+✻ Crunched for 0s · done 4:13 PM
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ half a thought
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on

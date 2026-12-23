@@ -1,0 +1,626 @@
+{"ms":3656,"launch":["codex","-c","hooks={SessionStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],UserPromptSubmit=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PermissionRequest=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Stop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Interrupt=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],SubagentStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SubagentStop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SessionEnd=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],state={\"/<session-flags>/config.toml:pre_tool_use:0:0\"={trusted_hash=\"sha256:9353b19f780ab3d08a582d74340354a9730faee74ad599af6ad3ef588ce1bdd9\"},\"/<session-flags>/config.toml:permission_request:0:0\"={trusted_hash=\"sha256:256cb47258cac9a6bddfc789b4d276e93ea1d499433d50ec1232a3f4cdd91e8a\"},\"/<session-flags>/config.toml:post_tool_use:0:0\"={trusted_hash=\"sha256:727d57adc64563850cce4b9b4aabff3124441f008ad09450bd9be951ed6b3da8\"},\"/<session-flags>/config.toml:pre_compact:0:0\"={trusted_hash=\"sha256:f8b5e175ec4241aad15ba8bec64450f85c36ab34ec27a08fd40e061538380b29\"},\"/<session-flags>/config.toml:post_compact:0:0\"={trusted_hash=\"sha256:e0127980f46de0f14b0452bdb33cf6c89975ce0d3e5e796f96db16b9b010cc16\"},\"/<session-flags>/config.toml:session_start:0:0\"={trusted_hash=\"sha256:9ace38b0030c894d5b11aa434e5c0e70dcf71d9afc51ce5d617c4db7a1a7ba16\"},\"/<session-flags>/config.toml:session_end:0:0\"={trusted_hash=\"sha256:32d7776be5c32674d280adbb4e9753d98bf9c8496dfa44f273dcb70edea60b9d\"},\"/<session-flags>/config.toml:user_prompt_submit:0:0\"={trusted_hash=\"sha256:a2d24d183eec5378c46931a6e18b0bbe915ece0ccc0d85605afec738572cfbe8\"},\"/<session-flags>/config.toml:subagent_start:0:0\"={trusted_hash=\"sha256:cdb62b080da42ed070802f1942f9a60eded81a39474a2901f1e5837ef952482e\"},\"/<session-flags>/config.toml:subagent_stop:0:0\"={trusted_hash=\"sha256:e8b5da5210857526ef0e35531543f91651941446444d460b53f7d397904e70e0\"},\"/<session-flags>/config.toml:stop:0:0\"={trusted_hash=\"sha256:120f2cd34e83d5551b7b0396d5caeb088fe66b24b24d81a874061f373d16a4c1\"},\"/<session-flags>/config.toml:interrupt:0:0\"={trusted_hash=\"sha256:3b28fa9b37907a5192d59f8ce7478e25426c12e12f3c30ccfda18e3b1f2e7d28\"}}}","-a","never","-s","danger-full-access"],"env":{"MOCK_API_KEY":"dummy"},"cwd":"/work","name":""}
+{"ms":3767,"osc":0,"title":"work","name":""}
+{"ms":3776,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":3778,"osc":0,"title":"⠋ work","name":""}
+{"ms":3788,"osc":0,"title":"work","name":""}
+{"ms":5246,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":5397,"typed":"\r","name":""}
+{"ms":5401,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":6222,"osc":0,"title":"⠼ work","name":""}
+{"ms":6237,"hook":"SessionStart","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"SessionStart","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","source":"startup"}}
+{"ms":6248,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b2e1-75c0-b5cb-305a6f361306","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":6253,"osc":0,"title":"⠼ MOCK:nap_0 | work","name":""}
+{"ms":6297,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b2e1-75c0-b5cb-305a6f361306","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-12d9e014-b94b-4495-a046-3cff6763d950"}}
+{"ms":6326,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b2e1-75c0-b5cb-305a6f361306","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-12d9e014-b94b-4495-a046-3cff6763d950"}}
+{"ms":6438,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b2e1-75c0-b5cb-305a6f361306","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":6445,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":6447,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":6748,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":6750,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":6899,"typed":"\r","name":""}
+{"ms":6900,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":6911,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":6927,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b8bc-73d1-918e-9c9ea94d002a","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":6956,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b8bc-73d1-918e-9c9ea94d002a","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-a445f43d-76a0-43b2-86c8-36d5c981b190"}}
+{"ms":6977,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b8bc-73d1-918e-9c9ea94d002a","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-a445f43d-76a0-43b2-86c8-36d5c981b190"}}
+{"ms":7093,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-b8bc-73d1-918e-9c9ea94d002a","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":7100,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":7102,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":7404,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":7406,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":7555,"typed":"\r","name":""}
+{"ms":7557,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":7567,"osc":0,"title":"⠇ MOCK:nap_0 | work","name":""}
+{"ms":7577,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bb4c-7ea2-8ae2-dce5bab8c6b8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":7603,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bb4c-7ea2-8ae2-dce5bab8c6b8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-0a6390f0-9ce2-4547-b152-7df22a41d985"}}
+{"ms":7625,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bb4c-7ea2-8ae2-dce5bab8c6b8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-0a6390f0-9ce2-4547-b152-7df22a41d985"}}
+{"ms":7738,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bb4c-7ea2-8ae2-dce5bab8c6b8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":7745,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":7748,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":8049,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":8051,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":8200,"typed":"\r","name":""}
+{"ms":8202,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":8211,"osc":0,"title":"⠼ MOCK:nap_0 | work","name":""}
+{"ms":8222,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bdd2-7072-a3e2-9e644753b0af","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":8248,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bdd2-7072-a3e2-9e644753b0af","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-7cbf0902-f8ed-4e48-ba6c-38a14583cee3"}}
+{"ms":8268,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bdd2-7072-a3e2-9e644753b0af","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-7cbf0902-f8ed-4e48-ba6c-38a14583cee3"}}
+{"ms":8379,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-bdd2-7072-a3e2-9e644753b0af","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":8385,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":8390,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":8691,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":8693,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":8842,"typed":"\r","name":""}
+{"ms":8844,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":8853,"osc":0,"title":"⠋ MOCK:nap_0 | work","name":""}
+{"ms":8863,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c054-78c2-be2f-8787b47b827b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":8891,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c054-78c2-be2f-8787b47b827b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-34b3232e-4254-45d4-9af4-50c9552b8a25"}}
+{"ms":8914,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c054-78c2-be2f-8787b47b827b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-34b3232e-4254-45d4-9af4-50c9552b8a25"}}
+{"ms":9030,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c054-78c2-be2f-8787b47b827b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":9036,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":9038,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":9340,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":9342,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":9491,"typed":"\r","name":""}
+{"ms":9493,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":9502,"osc":0,"title":"⠧ MOCK:nap_0 | work","name":""}
+{"ms":9514,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c2dc-7d12-9b14-fa1085312012","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":9542,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c2dc-7d12-9b14-fa1085312012","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-cb2f7897-a3fd-45a8-ad14-c2b104478cb6"}}
+{"ms":9563,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c2dc-7d12-9b14-fa1085312012","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-cb2f7897-a3fd-45a8-ad14-c2b104478cb6"}}
+{"ms":9678,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c2dc-7d12-9b14-fa1085312012","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":9684,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":9687,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":9988,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":9989,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":10139,"typed":"\r","name":""}
+{"ms":10140,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":10148,"osc":0,"title":"⠸ MOCK:nap_0 | work","name":""}
+{"ms":10158,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c564-72f1-8cbf-031710915cf9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":10183,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c564-72f1-8cbf-031710915cf9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-cf54a6cf-fbb3-40ac-980b-cd2f5a0eed03"}}
+{"ms":10203,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c564-72f1-8cbf-031710915cf9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-cf54a6cf-fbb3-40ac-980b-cd2f5a0eed03"}}
+{"ms":10318,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c564-72f1-8cbf-031710915cf9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":10325,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":10329,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":10630,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":10631,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":10781,"typed":"\r","name":""}
+{"ms":10783,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":10789,"osc":0,"title":"⠋ MOCK:nap_0 | work","name":""}
+{"ms":10799,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c7e6-7b52-a1bd-5e8f1dd70b78","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":10824,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c7e6-7b52-a1bd-5e8f1dd70b78","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-3902755c-0e75-48ba-9c03-433249962070"}}
+{"ms":10842,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c7e6-7b52-a1bd-5e8f1dd70b78","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-3902755c-0e75-48ba-9c03-433249962070"}}
+{"ms":10957,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-c7e6-7b52-a1bd-5e8f1dd70b78","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":10963,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":10964,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":11266,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":11268,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":11417,"typed":"\r","name":""}
+{"ms":11419,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":11427,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":11438,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-ca63-7dd3-be7f-9074e8c193d9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":11465,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-ca63-7dd3-be7f-9074e8c193d9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-9c1ad77b-80ed-482d-acf9-0ff03c5ebfdb"}}
+{"ms":11483,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-ca63-7dd3-be7f-9074e8c193d9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-9c1ad77b-80ed-482d-acf9-0ff03c5ebfdb"}}
+{"ms":11595,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-ca63-7dd3-be7f-9074e8c193d9","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":11603,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":11612,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":11913,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":11915,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":12064,"typed":"\r","name":""}
+{"ms":12065,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":12073,"osc":0,"title":"⠸ MOCK:nap_0 | work","name":""}
+{"ms":12358,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-cce8-7362-bf26-93fb60ba7905","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":12416,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-cce8-7362-bf26-93fb60ba7905","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-e03607d6-f66f-45da-ab69-27df8b9b70c8"}}
+{"ms":12436,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-cce8-7362-bf26-93fb60ba7905","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-e03607d6-f66f-45da-ab69-27df8b9b70c8"}}
+{"ms":12550,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-cce8-7362-bf26-93fb60ba7905","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":12556,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":12559,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":12861,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":12863,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":13012,"typed":"\r","name":""}
+{"ms":13014,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":13021,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":13031,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d09d-7580-b533-28bb339fb7cc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":13057,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d09d-7580-b533-28bb339fb7cc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-c7cecd95-7def-4509-be24-4a104476a947"}}
+{"ms":13077,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d09d-7580-b533-28bb339fb7cc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-c7cecd95-7def-4509-be24-4a104476a947"}}
+{"ms":13188,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d09d-7580-b533-28bb339fb7cc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":13194,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":13199,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":13501,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":13502,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":13652,"typed":"\r","name":""}
+{"ms":13654,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":13660,"osc":0,"title":"⠇ MOCK:nap_0 | work","name":""}
+{"ms":13669,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d31d-7a52-98bb-807b2b1c39fc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":13699,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d31d-7a52-98bb-807b2b1c39fc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-5ced0c63-2277-4393-b327-02ecea43c762"}}
+{"ms":13718,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d31d-7a52-98bb-807b2b1c39fc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-5ced0c63-2277-4393-b327-02ecea43c762"}}
+{"ms":13830,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d31d-7a52-98bb-807b2b1c39fc","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":13835,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":13838,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":14139,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":14141,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":14290,"typed":"\r","name":""}
+{"ms":14292,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":14301,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":14313,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d59b-7b20-8f75-487c99cc5f62","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":14344,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d59b-7b20-8f75-487c99cc5f62","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-290f0aad-1489-44cf-801e-fa55914d69e9"}}
+{"ms":14365,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d59b-7b20-8f75-487c99cc5f62","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-290f0aad-1489-44cf-801e-fa55914d69e9"}}
+{"ms":14478,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d59b-7b20-8f75-487c99cc5f62","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":14486,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":14495,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":14796,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":14798,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":14947,"typed":"\r","name":""}
+{"ms":14948,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":14959,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":14974,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d82c-7b63-9c3d-b5b895f66197","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":15025,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d82c-7b63-9c3d-b5b895f66197","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-817a1856-34fd-40eb-9610-8a53fc4a5035"}}
+{"ms":15052,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d82c-7b63-9c3d-b5b895f66197","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-817a1856-34fd-40eb-9610-8a53fc4a5035"}}
+{"ms":15162,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-d82c-7b63-9c3d-b5b895f66197","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":15168,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":15172,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":15474,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":15476,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":15624,"typed":"\r","name":""}
+{"ms":15626,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":15633,"osc":0,"title":"⠇ MOCK:nap_0 | work","name":""}
+{"ms":15642,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dad1-7c20-8743-4cfc2ca7540b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":15667,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dad1-7c20-8743-4cfc2ca7540b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-4bc4719a-d6ca-4342-a71e-ef751e420364"}}
+{"ms":15687,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dad1-7c20-8743-4cfc2ca7540b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-4bc4719a-d6ca-4342-a71e-ef751e420364"}}
+{"ms":15799,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dad1-7c20-8743-4cfc2ca7540b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":15805,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":15809,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":16111,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":16113,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":16262,"typed":"\r","name":""}
+{"ms":16265,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":16272,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":16283,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dd50-7e73-898d-1a65dfa3deab","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":16311,"hook":"PreToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dd50-7e73-898d-1a65dfa3deab","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-a81ee4e9-8b65-4888-b85c-4f304c446f82"}}
+{"ms":16331,"hook":"PostToolUse","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dd50-7e73-898d-1a65dfa3deab","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-a81ee4e9-8b65-4888-b85c-4f304c446f82"}}
+{"ms":16444,"hook":"Stop","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","turn_id":"01a2a39b-dd50-7e73-898d-1a65dfa3deab","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":16449,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":16455,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":16756,"note":"all hooks: median 191 ms from working to done, slowest 495 ms, 15 turns"}
+{"ms":16802,"typed":"\u001b[200~/quit\u001b[201~","name":""}
+{"ms":16804,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":17403,"typed":"\r","name":""}
+{"ms":17547,"hook":"SessionEnd","body":{"session_id":"01a2a39b-ac7f-7b00-8c8b-49295a972f09","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-53-38-01a2a39b-ac7f-7b00-8c8b-49295a972f09.jsonl","cwd":"/work","hook_event_name":"SessionEnd","reason":"other"}}
+{"ms":17551,"osc":0,"title":"","name":""}
+{"ms":17552,"osc":7501,"status":{"state":"clear"},"name":""}
+{"ms":17626,"exit":"exit 0","name":""}
+{"ms":17628,"launch":["codex","-a","never","-s","danger-full-access"],"env":{"MOCK_API_KEY":"dummy"},"cwd":"/work","name":""}
+{"ms":19214,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":19365,"typed":"\r","name":""}
+{"ms":24132,"osc":0,"title":"work","name":""}
+{"ms":24133,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":24142,"osc":0,"title":"⠋ work","name":""}
+{"ms":24146,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":24173,"osc":0,"title":"⠋ MOCK:nap_0 | work","name":""}
+{"ms":24333,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":24336,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":24639,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":24641,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":24790,"typed":"\r","name":""}
+{"ms":24792,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":24800,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":24938,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":24943,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":25244,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":25246,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":25395,"typed":"\r","name":""}
+{"ms":25397,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":25404,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":26648,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":26655,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":26956,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":26958,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":27107,"typed":"\r","name":""}
+{"ms":27109,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":27121,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":27588,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":27591,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":27892,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":27894,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":28043,"typed":"\r","name":""}
+{"ms":28045,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":28053,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":28195,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":28199,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":28499,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":28500,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":28650,"typed":"\r","name":""}
+{"ms":28652,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":28659,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":28800,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":28803,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":29104,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":29105,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":29255,"typed":"\r","name":""}
+{"ms":29257,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":29267,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":29404,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":29410,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":29711,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":29713,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":29862,"typed":"\r","name":""}
+{"ms":29864,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":29873,"osc":0,"title":"⠧ MOCK:nap_0 | work","name":""}
+{"ms":30372,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":30374,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":30676,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":30677,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":30827,"typed":"\r","name":""}
+{"ms":30829,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":30839,"osc":0,"title":"⠧ MOCK:nap_0 | work","name":""}
+{"ms":30982,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":30983,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":31285,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":31287,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":31436,"typed":"\r","name":""}
+{"ms":31438,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":31445,"osc":0,"title":"⠸ MOCK:nap_0 | work","name":""}
+{"ms":31588,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":31592,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":31892,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":31895,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":32043,"typed":"\r","name":""}
+{"ms":32045,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":32052,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":32193,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":32198,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":32500,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":32502,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":32650,"typed":"\r","name":""}
+{"ms":32652,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":32661,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":32796,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":32801,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":33103,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":33104,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":33254,"typed":"\r","name":""}
+{"ms":33256,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":33264,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":33401,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":33405,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":33706,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":33708,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":33857,"typed":"\r","name":""}
+{"ms":33858,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":33866,"osc":0,"title":"⠧ MOCK:nap_0 | work","name":""}
+{"ms":34268,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":34271,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":34575,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":34577,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":34726,"typed":"\r","name":""}
+{"ms":34728,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":34739,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":34879,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":34883,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":35184,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":35186,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":35335,"typed":"\r","name":""}
+{"ms":35337,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":35344,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":35517,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":35518,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":35819,"note":"no hooks: median 154 ms from working to done, slowest 1258 ms, 15 turns"}
+{"ms":35819,"typed":"\u001b[200~/quit\u001b[201~","name":""}
+{"ms":35821,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":36422,"typed":"\r","name":""}
+{"ms":36424,"osc":0,"title":"","name":""}
+{"ms":36426,"osc":7501,"status":{"state":"clear"},"name":""}
+{"ms":36431,"exit":"exit 0","name":""}
+{"ms":36479,"launch":["codex","-c","hooks={SessionStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],UserPromptSubmit=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PermissionRequest=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostToolUse=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Stop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],Interrupt=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],SubagentStart=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SubagentStop=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PreCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],PostCompact=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\"}]}],SessionEnd=[{hooks=[{type=\"command\",command=\"curl -s -m 600 -H \\\"x-inbox: $CLAUDE_CODE_MESSAGING_SOCKET\\\" -H \\\"x-inbox-token: $CLAUDE_CODE_MESSAGING_TOKEN\\\" --data-binary @- \\\"$MIA_HOOK_URL\\\"\",timeout=3}]}],state={\"/<session-flags>/config.toml:pre_tool_use:0:0\"={trusted_hash=\"sha256:9353b19f780ab3d08a582d74340354a9730faee74ad599af6ad3ef588ce1bdd9\"},\"/<session-flags>/config.toml:permission_request:0:0\"={trusted_hash=\"sha256:256cb47258cac9a6bddfc789b4d276e93ea1d499433d50ec1232a3f4cdd91e8a\"},\"/<session-flags>/config.toml:post_tool_use:0:0\"={trusted_hash=\"sha256:727d57adc64563850cce4b9b4aabff3124441f008ad09450bd9be951ed6b3da8\"},\"/<session-flags>/config.toml:pre_compact:0:0\"={trusted_hash=\"sha256:f8b5e175ec4241aad15ba8bec64450f85c36ab34ec27a08fd40e061538380b29\"},\"/<session-flags>/config.toml:post_compact:0:0\"={trusted_hash=\"sha256:e0127980f46de0f14b0452bdb33cf6c89975ce0d3e5e796f96db16b9b010cc16\"},\"/<session-flags>/config.toml:session_start:0:0\"={trusted_hash=\"sha256:9ace38b0030c894d5b11aa434e5c0e70dcf71d9afc51ce5d617c4db7a1a7ba16\"},\"/<session-flags>/config.toml:session_end:0:0\"={trusted_hash=\"sha256:32d7776be5c32674d280adbb4e9753d98bf9c8496dfa44f273dcb70edea60b9d\"},\"/<session-flags>/config.toml:user_prompt_submit:0:0\"={trusted_hash=\"sha256:a2d24d183eec5378c46931a6e18b0bbe915ece0ccc0d85605afec738572cfbe8\"},\"/<session-flags>/config.toml:subagent_start:0:0\"={trusted_hash=\"sha256:cdb62b080da42ed070802f1942f9a60eded81a39474a2901f1e5837ef952482e\"},\"/<session-flags>/config.toml:subagent_stop:0:0\"={trusted_hash=\"sha256:e8b5da5210857526ef0e35531543f91651941446444d460b53f7d397904e70e0\"},\"/<session-flags>/config.toml:stop:0:0\"={trusted_hash=\"sha256:120f2cd34e83d5551b7b0396d5caeb088fe66b24b24d81a874061f373d16a4c1\"},\"/<session-flags>/config.toml:interrupt:0:0\"={trusted_hash=\"sha256:3b28fa9b37907a5192d59f8ce7478e25426c12e12f3c30ccfda18e3b1f2e7d28\"}}}","-a","never","-s","danger-full-access"],"env":{"MOCK_API_KEY":"dummy"},"cwd":"/work","name":""}
+{"ms":36571,"osc":0,"title":"work","name":""}
+{"ms":36575,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":36580,"osc":0,"title":"⠋ work","name":""}
+{"ms":36590,"osc":0,"title":"work","name":""}
+{"ms":38063,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":38214,"typed":"\r","name":""}
+{"ms":38215,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":38223,"osc":0,"title":"⠦ work","name":""}
+{"ms":38240,"hook":"SessionStart","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"SessionStart","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","source":"startup"}}
+{"ms":38247,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-330f-7b71-a909-279e7b41a32f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":38252,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":38282,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-330f-7b71-a909-279e7b41a32f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-7e9955df-65f7-45e5-b129-1e3a6a74b248"}}
+{"ms":38317,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-330f-7b71-a909-279e7b41a32f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-7e9955df-65f7-45e5-b129-1e3a6a74b248"}}
+{"ms":38431,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-330f-7b71-a909-279e7b41a32f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":38437,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":38438,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":38739,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":38741,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":38890,"typed":"\r","name":""}
+{"ms":38892,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":38900,"osc":0,"title":"⠸ MOCK:nap_0 | work","name":""}
+{"ms":38910,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-35b3-70a0-841a-50c605ec3049","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":38936,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-35b3-70a0-841a-50c605ec3049","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-eed5dcaa-7dad-47f5-9d80-3acfc1c50c56"}}
+{"ms":38956,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-35b3-70a0-841a-50c605ec3049","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-eed5dcaa-7dad-47f5-9d80-3acfc1c50c56"}}
+{"ms":39068,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-35b3-70a0-841a-50c605ec3049","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":39075,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":39077,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":39378,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":39379,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":39529,"typed":"\r","name":""}
+{"ms":39531,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":39540,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":39550,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3832-7ba3-b494-7105c9732b33","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":39576,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3832-7ba3-b494-7105c9732b33","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-0376190c-ea24-4650-bbf0-09e35584939e"}}
+{"ms":39594,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3832-7ba3-b494-7105c9732b33","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-0376190c-ea24-4650-bbf0-09e35584939e"}}
+{"ms":39705,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3832-7ba3-b494-7105c9732b33","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":39712,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":39714,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":40016,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":40018,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":40167,"typed":"\r","name":""}
+{"ms":40169,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":40179,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":40189,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3ab1-7e23-8e20-1e1ed93813f5","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":40216,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3ab1-7e23-8e20-1e1ed93813f5","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-ded5722d-0e31-48b9-80c3-f7811f1d7c4c"}}
+{"ms":40234,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3ab1-7e23-8e20-1e1ed93813f5","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-ded5722d-0e31-48b9-80c3-f7811f1d7c4c"}}
+{"ms":40349,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3ab1-7e23-8e20-1e1ed93813f5","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":40355,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":40358,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":40658,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":40660,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":40809,"typed":"\r","name":""}
+{"ms":40811,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":40821,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":40831,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3d33-7e01-9ce2-948fd8a52c02","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":40858,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3d33-7e01-9ce2-948fd8a52c02","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-ce4a5ad5-ad0f-4526-88b9-775139939d3d"}}
+{"ms":40876,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3d33-7e01-9ce2-948fd8a52c02","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-ce4a5ad5-ad0f-4526-88b9-775139939d3d"}}
+{"ms":40991,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3d33-7e01-9ce2-948fd8a52c02","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":40997,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":40998,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":41300,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":41302,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":41451,"typed":"\r","name":""}
+{"ms":41453,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":41462,"osc":0,"title":"⠇ MOCK:nap_0 | work","name":""}
+{"ms":41472,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3fb5-7053-90b1-f8a4258f5de0","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":41496,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3fb5-7053-90b1-f8a4258f5de0","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-48e4d700-ea93-4d0d-9c84-d317c94e79ae"}}
+{"ms":41515,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3fb5-7053-90b1-f8a4258f5de0","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-48e4d700-ea93-4d0d-9c84-d317c94e79ae"}}
+{"ms":41626,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-3fb5-7053-90b1-f8a4258f5de0","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":41632,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":41636,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":41937,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":41939,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":42088,"typed":"\r","name":""}
+{"ms":42089,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":42096,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":42106,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4231-7510-8f43-9adf524786f8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":42135,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4231-7510-8f43-9adf524786f8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-2887f812-3e8b-4c86-b38d-aba1156f9b87"}}
+{"ms":42155,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4231-7510-8f43-9adf524786f8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-2887f812-3e8b-4c86-b38d-aba1156f9b87"}}
+{"ms":42268,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4231-7510-8f43-9adf524786f8","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":42274,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":42277,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":42578,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":42580,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":42729,"typed":"\r","name":""}
+{"ms":42731,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":42738,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":42747,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-44b2-7050-9884-c6210170bf10","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":42775,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-44b2-7050-9884-c6210170bf10","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-27de5510-8293-4d10-9b3f-8ae9fd026c26"}}
+{"ms":42794,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-44b2-7050-9884-c6210170bf10","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-27de5510-8293-4d10-9b3f-8ae9fd026c26"}}
+{"ms":42907,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-44b2-7050-9884-c6210170bf10","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":42914,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":42918,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":43219,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":43221,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":43370,"typed":"\r","name":""}
+{"ms":43372,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":43524,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":43536,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4733-7f80-bd55-5ea54db724cb","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":43563,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4733-7f80-bd55-5ea54db724cb","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-ed6a3a1f-1de4-4992-a7d3-b05dd15fbd47"}}
+{"ms":43582,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4733-7f80-bd55-5ea54db724cb","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-ed6a3a1f-1de4-4992-a7d3-b05dd15fbd47"}}
+{"ms":43695,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4733-7f80-bd55-5ea54db724cb","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":43702,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":43703,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":44005,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":44007,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":44156,"typed":"\r","name":""}
+{"ms":44159,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":44167,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":44176,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4a46-77a0-be2a-62610c106b9f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":44200,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4a46-77a0-be2a-62610c106b9f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-31c40099-d62b-4255-8db0-36d3207b975e"}}
+{"ms":44220,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4a46-77a0-be2a-62610c106b9f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-31c40099-d62b-4255-8db0-36d3207b975e"}}
+{"ms":44332,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4a46-77a0-be2a-62610c106b9f","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":44338,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":44343,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":44643,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":44645,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":44794,"typed":"\r","name":""}
+{"ms":44796,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":44804,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":44814,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4cc3-7a43-9ce9-7173ec04f334","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":44840,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4cc3-7a43-9ce9-7173ec04f334","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-1385f21d-c32d-48f6-a21c-e3597dfa7a0d"}}
+{"ms":44861,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4cc3-7a43-9ce9-7173ec04f334","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-1385f21d-c32d-48f6-a21c-e3597dfa7a0d"}}
+{"ms":44976,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4cc3-7a43-9ce9-7173ec04f334","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":44983,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":44984,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":45286,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":45287,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":45437,"typed":"\r","name":""}
+{"ms":45438,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":45446,"osc":0,"title":"⠇ MOCK:nap_0 | work","name":""}
+{"ms":45457,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4f46-71f1-9c0f-f3a6a406a64e","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":45492,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4f46-71f1-9c0f-f3a6a406a64e","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-28f62257-6ce0-479c-86fb-f4d52811e00f"}}
+{"ms":45518,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4f46-71f1-9c0f-f3a6a406a64e","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-28f62257-6ce0-479c-86fb-f4d52811e00f"}}
+{"ms":45634,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-4f46-71f1-9c0f-f3a6a406a64e","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":45642,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":45642,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":45944,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":45946,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":46095,"typed":"\r","name":""}
+{"ms":46096,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":46105,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":46116,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-51d8-7f80-b97d-cd94a2c39f26","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":46145,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-51d8-7f80-b97d-cd94a2c39f26","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-fbc2a58e-93b4-46ce-a111-ef11f9981e4d"}}
+{"ms":46168,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-51d8-7f80-b97d-cd94a2c39f26","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-fbc2a58e-93b4-46ce-a111-ef11f9981e4d"}}
+{"ms":46283,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-51d8-7f80-b97d-cd94a2c39f26","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":46291,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":46293,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":46594,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":46596,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":46745,"typed":"\r","name":""}
+{"ms":46747,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":46755,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":46767,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5462-7f30-b3b6-64db6ebce011","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":46798,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5462-7f30-b3b6-64db6ebce011","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-4c46fef1-faca-44de-b0e2-cf276a8402f8"}}
+{"ms":46819,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5462-7f30-b3b6-64db6ebce011","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-4c46fef1-faca-44de-b0e2-cf276a8402f8"}}
+{"ms":47083,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5462-7f30-b3b6-64db6ebce011","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":47089,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":47096,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":47398,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":47400,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":47549,"typed":"\r","name":""}
+{"ms":47551,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":47559,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":47569,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5786-7480-b18b-ad1e21c963e1","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":47602,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5786-7480-b18b-ad1e21c963e1","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-41787b25-70d1-4b11-90e9-9dd5299cefb5"}}
+{"ms":47625,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5786-7480-b18b-ad1e21c963e1","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-41787b25-70d1-4b11-90e9-9dd5299cefb5"}}
+{"ms":47741,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5786-7480-b18b-ad1e21c963e1","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":47747,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":47749,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":48051,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":48053,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":48202,"typed":"\r","name":""}
+{"ms":48204,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":48212,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":48226,"hook":"UserPromptSubmit","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5a13-7ad0-b7ac-9c96ff82a480","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"UserPromptSubmit","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","prompt":"MOCK:nap_0"}}
+{"ms":48262,"hook":"PreToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5a13-7ad0-b7ac-9c96ff82a480","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PreToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_use_id":"exec-3947d010-3f83-42c2-add1-b647f5a64466"}}
+{"ms":48287,"hook":"PostToolUse","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5a13-7ad0-b7ac-9c96ff82a480","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"PostToolUse","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"sleep 0"},"tool_response":"","tool_use_id":"exec-3947d010-3f83-42c2-add1-b647f5a64466"}}
+{"ms":48409,"hook":"Stop","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","turn_id":"01a2a39c-5a13-7ad0-b7ac-9c96ff82a480","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"Stop","model":"gpt-6.1-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"last_assistant_message":"Tool result received."}}
+{"ms":48417,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":48423,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":48724,"note":"all hooks: median 188 ms from working to done, slowest 350 ms, 15 turns"}
+{"ms":48724,"typed":"\u001b[200~/quit\u001b[201~","name":""}
+{"ms":48726,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":49327,"typed":"\r","name":""}
+{"ms":49343,"hook":"SessionEnd","body":{"session_id":"01a2a39c-2ca4-7d40-a028-cd19900a214b","transcript_path":"/home/node/.codex/sessions/2026/12/23/rollout-2026-12-23T15-54-10-01a2a39c-2ca4-7d40-a028-cd19900a214b.jsonl","cwd":"/work","hook_event_name":"SessionEnd","reason":"other"}}
+{"ms":49348,"osc":0,"title":"","name":""}
+{"ms":49350,"osc":7501,"status":{"state":"clear"},"name":""}
+{"ms":49363,"exit":"exit 0","name":""}
+{"ms":49364,"launch":["codex","-a","never","-s","danger-full-access"],"env":{"MOCK_API_KEY":"dummy"},"cwd":"/work","name":""}
+{"ms":49463,"osc":0,"title":"work","name":""}
+{"ms":49470,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":49482,"osc":0,"title":"⠋ work","name":""}
+{"ms":49492,"osc":0,"title":"work","name":""}
+{"ms":50951,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":51102,"typed":"\r","name":""}
+{"ms":51104,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":51111,"osc":0,"title":"⠦ work","name":""}
+{"ms":51121,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":51263,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":51272,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":51573,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":51575,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":51724,"typed":"\r","name":""}
+{"ms":51726,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":51733,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":51879,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":51882,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":52184,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":52186,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":52335,"typed":"\r","name":""}
+{"ms":52337,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":52453,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":52671,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":52674,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":52976,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":52978,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":53127,"typed":"\r","name":""}
+{"ms":53129,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":53137,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":53286,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":53287,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":53589,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":53591,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":53740,"typed":"\r","name":""}
+{"ms":53741,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":53750,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":53935,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":53938,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":54239,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":54241,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":54390,"typed":"\r","name":""}
+{"ms":54392,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":54401,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":54549,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":54552,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":54853,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":54855,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":55004,"typed":"\r","name":""}
+{"ms":55005,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":55014,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":55155,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":55157,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":55459,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":55461,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":55610,"typed":"\r","name":""}
+{"ms":55613,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":55622,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":55764,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":55766,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":56067,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":56069,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":56219,"typed":"\r","name":""}
+{"ms":56220,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":56228,"osc":0,"title":"⠧ MOCK:nap_0 | work","name":""}
+{"ms":56368,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":56370,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":56672,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":56672,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":56822,"typed":"\r","name":""}
+{"ms":56824,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":56831,"osc":0,"title":"⠸ MOCK:nap_0 | work","name":""}
+{"ms":56973,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":56974,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":57276,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":57277,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":57427,"typed":"\r","name":""}
+{"ms":57429,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":57436,"osc":0,"title":"⠏ MOCK:nap_0 | work","name":""}
+{"ms":57578,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":57579,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":57881,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":57883,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":58032,"typed":"\r","name":""}
+{"ms":58033,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":58041,"osc":0,"title":"⠴ MOCK:nap_0 | work","name":""}
+{"ms":58179,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":58182,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":58483,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":58485,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":58634,"typed":"\r","name":""}
+{"ms":58637,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":58647,"osc":0,"title":"⠙ MOCK:nap_0 | work","name":""}
+{"ms":59003,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":59004,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":59306,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":59308,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":59457,"typed":"\r","name":""}
+{"ms":59459,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":59470,"osc":0,"title":"⠋ MOCK:nap_0 | work","name":""}
+{"ms":59613,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":59615,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":59916,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":59917,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":60066,"typed":"\r","name":""}
+{"ms":60068,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":60078,"osc":0,"title":"⠦ MOCK:nap_0 | work","name":""}
+{"ms":60219,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":60221,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":60523,"typed":"\u001b[200~MOCK:nap_0\u001b[201~","name":""}
+{"ms":60525,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":60675,"typed":"\r","name":""}
+{"ms":60677,"osc":7501,"status":{"state":"working","app":"codex"},"name":""}
+{"ms":60687,"osc":0,"title":"⠹ MOCK:nap_0 | work","name":""}
+{"ms":60828,"osc":0,"title":"MOCK:nap_0 | work","name":""}
+{"ms":60831,"osc":7501,"status":{"state":"done","app":"codex"},"name":""}
+{"ms":61133,"note":"no hooks: median 155 ms from working to done, slowest 367 ms, 15 turns"}
+{"ms":61133,"typed":"\u001b[200~/quit\u001b[201~","name":""}
+{"ms":61136,"osc":7501,"status":{"state":"idle","app":"codex"},"name":""}
+{"ms":61736,"typed":"\r","name":""}
+{"ms":61739,"osc":0,"title":"","name":""}
+{"ms":61742,"osc":7501,"status":{"state":"clear"},"name":""}
+{"ms":61748,"exit":"exit 0","name":""}
