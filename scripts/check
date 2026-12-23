@@ -10,7 +10,7 @@ declare -A checks=(
     [isolation]='test "$(ls /sys/class/net)" = lo'
     [format]='cargo fmt --all --check'
     [lint]='CARGO_TARGET_DIR=/target/lint cargo clippy --offline --locked --workspace --all-targets -- --deny warnings'
-    [test]='CARGO_TARGET_DIR=/target/test cargo test --offline --locked --workspace'
+    [test]='CARGO_TARGET_DIR=/target/test cargo test --offline --locked --workspace --no-fail-fast'
     [input-method]='CARGO_TARGET_DIR=/target/test scripts/desktop crates/ui/tests/input-method.sh'
 )
 declare -A running

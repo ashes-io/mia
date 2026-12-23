@@ -2,8 +2,8 @@
 # Runs a command in the test image, cut off from every network. scripts/setup builds the image.
 # `--online` first gives it one; only setup needs that.
 # Each checkout has its own build cache, named after its folder.
-# Docker's own filter of system calls is off, because it forbids the namespaces of which the agents
-# build their sandboxes. The command still runs as an ordinary user without any capabilities.
+# docker/seccomp.json is Docker's own filter of system calls, and lets through the five of which
+# agents and browsers build their sandboxes.
 # Temporary files stay in memory. Agents wait for the disk many times while they set up a new home,
 # which takes a minute when builds keep it busy.
 set -euo pipefail
@@ -18,7 +18,7 @@ tty=()
 if [[ -t 0 && -t 1 ]]; then tty=(--interactive --tty); fi
 
 exec docker run --rm --init --pull never "${tty[@]}" --network "$network" \
-    --security-opt seccomp=unconfined \
+    --security-opt seccomp=docker/seccomp.json \
     --tmpfs /tmp:exec,mode=1777 \
     --volume "$PWD:/mia" \
     --volume mia-cargo:/usr/local/cargo/registry \
