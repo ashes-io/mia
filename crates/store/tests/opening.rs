@@ -73,6 +73,7 @@ fn a_database_in_the_first_format_still_opens() {
     assert_eq!(state.bots[0].mode, Some(Mode::Terminal));
     let failed = Outcome::Failed {
         reason: "429".into(),
+        retry_at: None,
     };
     assert_eq!(state.sessions[0].state, SessionState::Idle(Some(failed)));
     assert!(matches!(state.items[0].state(), ItemState::NeedsYou(_)));

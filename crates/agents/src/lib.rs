@@ -24,6 +24,29 @@
 //! else in mia changes. A `Reporter` stands between every adapter and the rest: tell it what the
 //! agent said, and it sees to the rules that updates follow. `Program` runs a CLI that speaks in
 //! lines, and `describe` puts tools into words.
+//!
+//! # On a terminal
+//!
+//! There the agent shows its own interface and keeps its own transcript. An adapter tells mia only
+//! what it needs to know beside that:
+//!
+//! - every `Signal`, from what the agent declares: hooks, a protocol, or OSC 7501;
+//! - the `NativeId`, also when the user goes to another conversation there;
+//! - what was `Taken` of the input;
+//! - `Asking` and `Withdrawn`, so that the user learns what the agent wants without looking there.
+//!   The subject is `Elsewhere`, unless the agent takes the answer from mia as well;
+//! - the `Permission`, when the user changes it there;
+//! - the `Context`, and the usage with an `Entry::Ended`, if the agent declares them.
+//!
+//! A `Reporter` leaves out the rest, so an adapter may tell more. `Pane` does all of it for agents
+//! that use OSC 7501, and gives them their input without disturbing the user:
+//!
+//! - Nothing is given to an agent before it rests. What came during a turn that the user stopped
+//!   is dropped, so that nothing starts right after it.
+//! - Work that ends without being declared done or failed was stopped by the user.
+//! - The user's words are typed, and wait while the user may have something half-typed. Any other
+//!   input has to reach the agent by a way that leaves the keyboard alone, and is marked as not
+//!   being the user's.
 
 mod agent;
 mod claude;
@@ -31,6 +54,7 @@ mod cli;
 mod describe;
 mod program;
 mod reporter;
+mod terminal;
 
 pub use agent::{
     Agent, Author, Capabilities, Connection, Input, Mia, OpenError, Profile, Settings, Setup,

@@ -1,19 +1,24 @@
 //! What the tests of all adapters need: an agent among stand-ins for the rest of the world.
 
 use std::{
+    cell::OnceCell,
     fs,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        Arc, Mutex, Weak,
+        mpsc::{self, Receiver},
+    },
     time::{Duration, Instant},
 };
 
 use mia_agents::{
     Agent, Author, Cli, Connection, Input, Mia, OpenError, Settings, Setup, View, agents,
 };
-use mia_bridge::{Ask, Bridge, Request};
+use mia_bridge::{Ask, Bridge, Call, HookInput, HookOutput, Responder, ToolResult};
 use mia_domain::{
-    Entry, InputId, Inquiry, Outcome, Passage, Role, Selection, Signal, TrustedFolder, Update,
+    Entry, InputId, Inquiry, Mode, Outcome, Passage, Role, Selection, Signal, TrustedFolder, Update,
 };
+use mia_terminal::{Command, Key, Palette, Size, Terminal};
 use mock_api::{Message, MockApi};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -44,6 +49,20 @@ pub struct Subject {
     pub selections: [fn() -> Selection; 2],
     /// What a request says about the options of a selection.
     pub options: fn(&mock_api::Request) -> Value,
+    pub terminal: Option<OwnInterface>,
+}
+
+/// What a user of the CLI's own interface does and sees.
+pub struct OwnInterface {
+    /// Leaves in this home folder what is there once the user has set the CLI up and has trusted
+    /// the other folder, so that it asks nothing when it starts there.
+    pub set_up: fn(home: &Path, folder: &Path),
+    /// Allows the tool that the CLI asks about, or takes the first answer to its question.
+    pub accept: Key,
+    /// The command with which the user begins another conversation.
+    pub begin_again: &'static str,
+    /// The command with which the user leaves.
+    pub leave: &'static str,
 }
 
 /// An agent that is installed but not running, with a session's folder and tools.
@@ -56,7 +75,8 @@ pub struct Bench {
     /// Where the agent works.
     pub folder: PathBuf,
     bridge: Bridge,
-    requests: Receiver<Request>,
+    hooks: Arc<Mutex<Hooks>>,
+    calls: Receiver<(Call, Responder<ToolResult>)>,
     root: TempDir,
 }
 
@@ -73,12 +93,22 @@ impl Bench {
             .into_iter()
             .find(|agent| agent.profile().id.0 == subject.agent)
             .expect("the agent is listed");
+        if let Some(own) = &subject.terminal {
+            (own.set_up)(&home, &folder);
+        }
         let mut environment = (subject.prepare)(&mock.url(), &home);
         environment.push(("HOME".into(), home.to_str().unwrap().into()));
         let cli = Cli::find(&agent.profile(), None, environment).unwrap();
-        let (sender, requests) = mpsc::channel();
-        let bridge = Bridge::open(&root.path().join("run"), move |request| {
-            let _ = sender.send(request);
+        let hooks = Arc::new(Mutex::new(Hooks::Early(Vec::new())));
+        let (sender, calls) = mpsc::channel();
+        let reported = hooks.clone();
+        let bridge = Bridge::open(&root.path().join("run"), move |request| match request.ask {
+            Ask::Call(call, responder) => {
+                let _ = sender.send((call, responder));
+            }
+            Ask::Hook(input, responder) | Ask::WaitingHook(input, responder) => {
+                reported.lock().unwrap().pass_on(input, responder);
+            }
         });
         Self {
             mock,
@@ -87,7 +117,8 @@ impl Bench {
             home,
             folder,
             bridge: bridge.unwrap(),
-            requests,
+            hooks,
+            calls,
             root,
         }
     }
@@ -112,32 +143,48 @@ impl Bench {
         self.root.path().join("private")
     }
 
-    pub fn try_open(&self, setup: Setup) -> Result<Session, OpenError> {
+    pub fn try_open(&self, mode: Mode, setup: Setup) -> Result<Session, OpenError> {
+        *self.hooks.lock().unwrap() = Hooks::Early(Vec::new());
         let (sender, updates) = mpsc::channel();
         let hand_on = move |update| {
             let _ = sender.send(update);
         };
+        let terminal = OnceCell::new();
+        let start = |command: Command| {
+            let started = Terminal::spawn(&command, Size::default(), Palette::dark())?;
+            Ok(terminal.get_or_init(|| Arc::new(started)).clone())
+        };
+        let view = match mode {
+            Mode::Chat => View::Chat,
+            Mode::Terminal => View::Terminal(&start),
+        };
         let connection = self
             .agent
-            .open(&self.cli, setup, View::Chat, Box::new(hand_on))?;
+            .open(&self.cli, setup, view, Box::new(hand_on))?
+            .into();
+        self.hooks.lock().unwrap().connect(&connection);
         Ok(Session {
             connection: Some(connection),
             updates,
+            terminal: terminal.into_inner(),
         })
     }
 
     pub fn open(&self, setup: Setup) -> Session {
-        let mut session = self.try_open(setup).expect("the agent starts");
+        self.open_in(Mode::Chat, setup)
+    }
+
+    pub fn open_in(&self, mode: Mode, setup: Setup) -> Session {
+        let mut session = self.try_open(mode, setup).expect("the agent starts");
         session.until(|update| *update == Update::Signal(Signal::Ready));
         session
     }
 
-    /// The next thing the agent asks of mia itself.
-    pub fn asked(&self) -> Ask {
-        self.requests
+    /// The next of mia's own tools that the agent calls.
+    pub fn called(&self) -> (Call, Responder<ToolResult>) {
+        self.calls
             .recv_timeout(PATIENCE)
-            .expect("the agent asks something of mia")
-            .ask
+            .expect("the agent calls a tool of mia's")
     }
 
     /// Kills the agent's program, without giving it time for anything.
@@ -156,10 +203,42 @@ impl Bench {
     }
 }
 
+type Report = (HookInput, Responder<HookOutput>);
+
+/// The way from the agent's hooks to its connection.
+enum Hooks {
+    /// What they said before there was a connection.
+    Early(Vec<Report>),
+    Connected(Weak<dyn Connection>),
+}
+
+impl Hooks {
+    fn pass_on(&mut self, input: HookInput, responder: Responder<HookOutput>) {
+        match self {
+            Self::Early(reports) => reports.push((input, responder)),
+            Self::Connected(connection) => {
+                if let Some(connection) = connection.upgrade() {
+                    connection.hook(input, responder);
+                }
+            }
+        }
+    }
+
+    fn connect(&mut self, connection: &Arc<dyn Connection>) {
+        let next = Self::Connected(Arc::downgrade(connection));
+        if let Self::Early(reports) = std::mem::replace(self, next) {
+            for (input, responder) in reports {
+                connection.hook(input, responder);
+            }
+        }
+    }
+}
+
 /// A running agent.
 pub struct Session {
-    connection: Option<Box<dyn Connection>>,
+    connection: Option<Arc<dyn Connection>>,
     updates: Receiver<Update>,
+    terminal: Option<Arc<Terminal>>,
 }
 
 impl Session {
@@ -181,6 +260,39 @@ impl Session {
         id
     }
 
+    /// The terminal on which the agent shows its own interface.
+    pub fn terminal(&self) -> &Terminal {
+        self.terminal.as_ref().expect("the agent has a terminal")
+    }
+
+    /// The user types this into the agent's own interface and presses Enter.
+    pub fn enter(&self, text: &str) {
+        self.terminal().paste(text);
+        self.press(Key::Enter);
+    }
+
+    pub fn press(&self, key: Key) {
+        self.terminal().press(&key.into());
+    }
+
+    /// Presses the key until the agent reacts, because it can miss keys that come faster than
+    /// any person is.
+    #[track_caller]
+    pub fn insist(&mut self, key: Key, has_reacted: impl Fn(&Update) -> bool) {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end {
+            self.press(key);
+            let update = self.updates.recv_timeout(Duration::from_millis(300));
+            if update.is_ok_and(|update| has_reacted(&update)) {
+                return;
+            }
+        }
+        panic!(
+            "the agent does not react to {key:?}\n{}",
+            shown(self.terminal())
+        );
+    }
+
     /// Hangs up, and waits for the last update.
     pub fn close(mut self) -> Vec<Update> {
         self.connection = None;
@@ -196,7 +308,11 @@ impl Session {
             let left = end.saturating_duration_since(Instant::now());
             match self.updates.recv_timeout(left) {
                 Ok(update) => updates.push(update),
-                Err(error) => panic!("{error}, after {updates:#?}"),
+                Err(error) => {
+                    let screen = self.terminal.as_ref().map(|terminal| shown(terminal));
+                    let screen = screen.unwrap_or_default();
+                    panic!("{error}, after {updates:#?}\n{screen}");
+                }
             }
             if is_last(&updates[updates.len() - 1]) {
                 return updates;
@@ -219,6 +335,21 @@ impl Session {
         };
         (updates, inquiry)
     }
+}
+
+/// What is on the screen, to be read when a test has failed.
+fn shown(terminal: &Terminal) -> String {
+    let screen = terminal.screen();
+    let mut lines = vec![String::new(); screen.lines];
+    for cell in &screen.cells {
+        let line = &mut lines[cell.line];
+        line.extend(std::iter::repeat_n(
+            ' ',
+            cell.column.saturating_sub(line.chars().count()),
+        ));
+        line.push(cell.character);
+    }
+    lines.join("\n")
 }
 
 /// What goes into the transcript.

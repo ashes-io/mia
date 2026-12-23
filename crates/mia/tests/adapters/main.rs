@@ -2,8 +2,10 @@
 //! models are played by the mock API, and mia's tools come from the real program.
 //!
 //! A new adapter gets a module here. It describes its CLI as a [`Subject`](bench::Subject) and
-//! has [`every_scenario!`] run against it; what only it can do is tested beside that.
+//! has [`every_scenario!`] and [`every_scenario_on_a_terminal!`] run against it; what only it can
+//! do is tested beside that.
 
 mod bench;
 mod claude;
+mod on_terminal;
 mod scenarios;

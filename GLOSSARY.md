@@ -83,7 +83,7 @@ The state of an **Item** or **Session** that cannot go on until the user decides
 _Avoid_: Blocked, pending
 
 **Waiting**:
-The state of an **Item** that depends on something outside mia, and so interrupts nobody.
+The state of an **Item** or **Session** that depends on something outside mia, such as a usage limit that will end, and so interrupts nobody.
 _Avoid_: Blocked, paused
 
 **Approval**:

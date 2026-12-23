@@ -3,13 +3,14 @@
 use std::fs;
 
 use mia_agents::{Author, OpenError, Settings};
-use mia_bridge::{Ask, Call, ToolResult};
+use mia_bridge::{Call, ToolResult};
 use mia_domain::{
-    ChangeKind, Dialog, Effect, Entry, Inquiry, Line, Notice, Outcome, Passage, PermissionMode,
-    Response, Signal, Subject as About, ToolEnd, ToolKind, Update, Usage,
+    ChangeKind, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice, Outcome, Passage,
+    PermissionMode, Response, Signal, Subject as About, ToolEnd, ToolKind, Update, Usage,
 };
 use mock_api::{Answer, Failure, Message};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::bench::*;
 
@@ -17,7 +18,7 @@ use crate::bench::*;
 #[macro_export]
 macro_rules! every_scenario {
     ($subject:expr) => {
-        $crate::every_scenario! { $subject =>
+        $crate::every_scenario! { $subject, scenarios =>
             an_answer_is_streamed_and_then_recorded
             a_file_the_agent_writes_is_shown_as_a_change
             an_allowed_tool_runs
@@ -42,10 +43,10 @@ macro_rules! every_scenario {
             the_models_on_offer_take_the_options_they_list
         }
     };
-    ($subject:expr => $($scenario:ident)*) => {
+    ($subject:expr, $module:ident => $($scenario:ident)*) => {
         $(#[test]
         fn $scenario() {
-            $crate::scenarios::$scenario(&$subject);
+            $crate::$module::$scenario(&$subject);
         })*
     };
 }
@@ -405,7 +406,7 @@ pub fn a_conversation_goes_on_in_another_program(subject: &Subject) {
 
     setup.resume = Some(name.clone());
     setup.instructions = "You are the second.".into();
-    let again = bench.try_open(setup.clone()).err();
+    let again = bench.try_open(Mode::Chat, setup.clone()).err();
     assert!(matches!(again, Some(OpenError::StillOpen)), "{again:?}");
     session.close();
 
@@ -425,8 +426,8 @@ pub fn a_conversation_goes_on_in_another_program(subject: &Subject) {
 pub fn a_conversation_that_does_not_exist_cannot_be_resumed(subject: &Subject) {
     let bench = Bench::new(subject);
     let mut setup = bench.setup();
-    setup.resume = Some("6187b2f3-6ad4-4e2e-ac96-b2067595a8e2".into());
-    let error = bench.try_open(setup).err();
+    setup.resume = Some(Uuid::new_v4().into());
+    let error = bench.try_open(Mode::Chat, setup).err();
     assert!(
         matches!(error, Some(OpenError::ConversationLost)),
         "{error:?}"
@@ -502,7 +503,7 @@ pub fn a_server_that_fails_ends_the_turn_but_not_the_session(subject: &Subject) 
 
     session.say("Say hello");
     let updates = session.turn();
-    let Outcome::Failed { reason } = outcome(&updates) else {
+    let Outcome::Failed { reason, .. } = outcome(&updates) else {
         panic!("{updates:#?}");
     };
     assert!(reason.contains("Out of order"), "{reason}");
@@ -603,9 +604,7 @@ pub fn the_tools_of_mia_can_be_used_at_once_and_without_approval(subject: &Subje
     let mut session = bench.open(bench.setup());
 
     session.say("Track it");
-    let Ask::Call(call, responder) = bench.asked() else {
-        panic!("not a call");
-    };
+    let (call, responder) = bench.called();
     let expected = Call::CreateItem {
         title: "Fix it".into(),
         done_means: "Tests pass".into(),

@@ -1,3 +1,4 @@
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{Outcome, SessionState};
@@ -93,15 +94,16 @@ impl Eyes {
         Self::Failed,
         Self::NeedsYou,
     ];
-}
 
-impl From<&SessionState> for Eyes {
-    fn from(state: &SessionState) -> Self {
+    /// What a session in this state tells. One that only has to wait rests meanwhile.
+    pub fn of(state: &SessionState, now: Timestamp) -> Self {
         match state {
             SessionState::Unknown => Self::Unknown,
             SessionState::Working => Self::Working,
             SessionState::Asking(_) => Self::NeedsYou,
-            SessionState::Idle(Some(Outcome::Failed { .. })) => Self::Failed,
+            SessionState::Idle(Some(Outcome::Failed { .. })) if state.needs_user(now) => {
+                Self::Failed
+            }
             SessionState::Idle(_) | SessionState::Stopped { .. } => Self::Idle,
         }
     }
@@ -110,6 +112,8 @@ impl From<&SessionState> for Eyes {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+
+    use jiff::SignedDuration;
 
     use super::*;
     use crate::Dialog;
@@ -153,20 +157,26 @@ mod tests {
 
     #[test]
     fn eyes_show_what_the_session_declared() {
-        let failed = Outcome::Failed {
-            reason: "429".into(),
+        let now = Timestamp::UNIX_EPOCH;
+        let failed = |retry_at| {
+            SessionState::Idle(Some(Outcome::Failed {
+                reason: "429".into(),
+                retry_at,
+            }))
         };
         for (state, eyes) in [
             (SessionState::Unknown, Eyes::Unknown),
             (SessionState::Working, Eyes::Working),
             (SessionState::Asking(Dialog::Approval), Eyes::NeedsYou),
             (SessionState::Asking(Dialog::Question), Eyes::NeedsYou),
-            (SessionState::Idle(Some(failed)), Eyes::Failed),
+            (failed(None), Eyes::Failed),
+            (failed(Some(now)), Eyes::Failed),
+            (failed(Some(now + SignedDuration::from_mins(5))), Eyes::Idle),
             (SessionState::Idle(Some(Outcome::Completed)), Eyes::Idle),
             (SessionState::Idle(None), Eyes::Idle),
             (SessionState::Stopped { interrupted: true }, Eyes::Idle),
         ] {
-            assert_eq!(Eyes::from(&state), eyes, "{state:?}");
+            assert_eq!(Eyes::of(&state, now), eyes, "{state:?}");
         }
     }
 }

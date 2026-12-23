@@ -12,6 +12,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
+use jiff::Timestamp;
 use mia_domain::{BotId, Command, Eyes, ItemId, Need, SessionId, Workbench};
 
 use super::{
@@ -164,7 +165,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
     let workbench = state.workbench();
     let query = query.trim();
     if query.is_empty() {
-        let needs = workbench.overview(None).needs_you;
+        let needs = workbench.overview(None, Timestamp::now()).needs_you;
         let mut entries: Vec<_> = needs
             .iter()
             .map(|need| match need {
@@ -422,7 +423,7 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
         Goal::Go(Place::Bot(id)) | Goal::Tell(id, _) => {
             let eyes = workbench
                 .bot(*id)
-                .map_or(Eyes::Idle, |bot| workbench.eyes(bot));
+                .map_or(Eyes::Idle, |bot| workbench.eyes(bot, Timestamp::now()));
             return owner(*id, eyes, workbench).into_any_element();
         }
         Goal::Session(id) => {

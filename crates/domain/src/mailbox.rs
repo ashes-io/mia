@@ -70,6 +70,7 @@ mod tests {
         use SessionState::*;
         let failed = Outcome::Failed {
             reason: "500".into(),
+            retry_at: None,
         };
         let cases = [
             (Idle(None), Step::Deliver),

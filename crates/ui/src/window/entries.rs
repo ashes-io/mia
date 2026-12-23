@@ -65,7 +65,7 @@ pub fn dialog(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Decis
             l.pick("Answer it", "去回答"),
             None,
         ),
-        SessionState::Idle(Some(Outcome::Failed { reason })) => (
+        SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
             l.pick("The last turn failed", "上一回合失败了"),
             l.pick("Look at it", "去看看"),
             Some(reason.clone()),
@@ -123,7 +123,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     let eyes = match item.state() {
         ItemState::InProgress | ItemState::Waiting { .. } => workbench
             .workers(item.id)
-            .map(|worker| Eyes::from(&worker.state))
+            .map(|worker| Eyes::of(&worker.state, Timestamp::now()))
             .max(),
         _ => None,
     };
@@ -202,7 +202,7 @@ pub fn owner(bot: BotId, eyes: Eyes, workbench: &Workbench) -> impl IntoElement 
 /// The face of the bot a session belongs to, or for a session without one a sign of its mode.
 pub fn portrait(session: &Session, workbench: &Workbench, size: Pixels, cx: &App) -> AnyElement {
     if let Some(bot) = session.bot().and_then(|bot| workbench.bot(bot)) {
-        let eyes = Eyes::from(&session.state);
+        let eyes = Eyes::of(&session.state, Timestamp::now());
         return BotFace::new("face", bot.face, eyes, size).into_any_element();
     }
     let icon = match session.mode {

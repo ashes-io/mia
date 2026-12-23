@@ -21,7 +21,7 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let l = cx.language();
     let p = cx.palette();
     let state = desk.read(cx);
-    let closed = state.workbench().overview(None).closed;
+    let closed = state.workbench().overview(None, Timestamp::now()).closed;
     let unseen = closed
         .first()
         .is_some_and(|item| item.since() > state.news_seen());

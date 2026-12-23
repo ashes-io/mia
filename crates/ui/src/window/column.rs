@@ -9,6 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
+use jiff::Timestamp;
 use mia_domain::{Bot, BotId, Command, ItemId, Need, SessionId, Work};
 
 use super::{desk::Desk, entries};
@@ -101,7 +102,7 @@ impl Column {
 
     fn lines_for(&self, bot: Option<BotId>, cx: &App) -> Vec<Line> {
         let workbench = self.desk.read(cx).workbench();
-        let overview = workbench.overview(bot);
+        let overview = workbench.overview(bot, Timestamp::now());
         let mut lines = vec![match bot {
             Some(bot) => Line::Bot(bot),
             None => Line::Inbox {
@@ -206,7 +207,7 @@ impl Column {
     fn bot_head(&self, bot: &Bot, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let eyes = self.desk.read(cx).workbench().eyes(bot);
+        let eyes = self.desk.read(cx).workbench().eyes(bot, Timestamp::now());
         let (id, paused) = (bot.id, bot.paused);
         let (icon, name) = match paused {
             true => (IconName::Play, l.pick("Let it go on", "让它继续")),

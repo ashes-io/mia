@@ -46,7 +46,7 @@ impl Language {
             }
             SessionState::Idle(Some(Outcome::Interrupted))
             | SessionState::Stopped { interrupted: true } => self.pick("Interrupted", "已中断"),
-            SessionState::Idle(Some(Outcome::Failed { reason })) => {
+            SessionState::Idle(Some(Outcome::Failed { reason, .. })) => {
                 return match self {
                     Self::English => format!("Failed: {reason}"),
                     Self::Chinese => format!("失败：{reason}"),
