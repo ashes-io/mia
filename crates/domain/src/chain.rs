@@ -68,6 +68,14 @@ pub enum Refusal {
     Repeated,
 }
 
+/// What the work in a session follows from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cause {
+    pub chain: ChainId,
+    /// The hop of the messages that the session sends now.
+    pub hop: u32,
+}
+
 /// Counts what has happened since the user last spoke.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chain {
@@ -114,9 +122,11 @@ impl Chain {
         }
         let now = message.sent_at;
         let age = |sent: &Sent| now.duration_since(sent.at);
-        if self.recent.iter().any(|sent| {
-            sent.to == message.to && sent.text == message.text && age(sent) < limits.repeat_window
-        }) {
+        let is_repeated = |sent: &Sent| {
+            (sent.from, sent.to) == (message.from, message.to) && sent.text == message.text
+        };
+        let mut recent = self.recent.iter();
+        if recent.any(|sent| is_repeated(sent) && age(sent) < limits.repeat_window) {
             return Err(Refusal::Repeated);
         }
 
@@ -266,9 +276,12 @@ mod tests {
     }
 
     #[test]
-    fn the_same_text_is_refused_for_half_a_minute() {
+    fn the_same_text_from_the_same_sender_is_refused_for_half_a_minute() {
         let (mut chain, limits) = (chain(), Limits::default());
         chain.admit(&question(0, 1, "same"), &limits).unwrap();
+        let mut other = question(1, 1, "same");
+        other.from = bot(3);
+        assert_eq!(chain.admit(&other, &limits), Ok(Admission::Deliver));
         assert_eq!(
             chain.admit(&question(29, 1, "same"), &limits),
             Err(Refusal::Repeated)

@@ -2,8 +2,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChoice, AutomationId, BotId, Crash, ItemId, Mode, Party, PermissionMode, ProjectId, Queue,
-    SessionId,
+    AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Mode, Party, PermissionMode, ProjectId,
+    Queue, SessionId, Verdict, Worktree,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -24,6 +24,16 @@ pub struct Session {
     pub since: Timestamp,
     #[serde(default)]
     pub queue: Queue,
+    /// Nothing while the user's own words are all that the agent has worked on.
+    #[serde(default)]
+    pub cause: Option<Cause>,
+    /// What came of a worker's job. Nothing until the job is over.
+    #[serde(default)]
+    pub verdict: Option<Verdict>,
+    /// Where a worker does its job, once it has begun. While nobody works there, it may be gone
+    /// from the disk, if there was nothing in it to lose.
+    #[serde(default)]
+    pub worktree: Option<Worktree>,
 }
 
 impl Session {
@@ -41,6 +51,9 @@ impl Session {
             state: SessionState::Stopped { interrupted: false },
             since: now,
             queue: Queue::default(),
+            cause: None,
+            verdict: None,
+            worktree: None,
         }
     }
 
@@ -85,12 +98,21 @@ impl Session {
         }
     }
 
+    pub fn is_worker(&self) -> bool {
+        matches!(self.role, Role::Worker { .. })
+    }
+
     /// The item that is worked on here.
     pub fn item(&self) -> Option<ItemId> {
         match self.role {
             Role::Worker { item, .. } => item,
             _ => None,
         }
+    }
+
+    /// Whether a worker still owes its bot a report.
+    pub fn has_open_job(&self) -> bool {
+        self.is_worker() && self.verdict.is_none()
     }
 
     /// Whose messages arrive here. A bot has its own delivered to its Home.
@@ -197,6 +219,9 @@ pub enum Obstacle {
         found: String,
         needed: String,
     },
+    /// In git's words.
+    #[error("there is no worktree for the job: {0}")]
+    NoWorktree(String),
     #[error("the agent no longer has the conversation")]
     ConversationLost,
     /// In the agent's words.
@@ -235,6 +260,11 @@ impl SessionState {
             self,
             Self::Starting | Self::Unknown | Self::Working | Self::Asking(_)
         )
+    }
+
+    /// Whether the agent's program is there, as far as mia knows.
+    pub fn has_program(&self) -> bool {
+        !matches!(self, Self::Stopped { .. } | Self::CannotStart(_))
     }
 
     /// Whether the session cannot go on until the user acts.

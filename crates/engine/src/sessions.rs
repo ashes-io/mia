@@ -1,14 +1,17 @@
 //! What the user does with sessions, and what sessions do next.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use mia_domain::{
-    AgentId, AgentSettings, BotId, InputId, Limits, Mode, NewSession, Nudge, Obstacle, Outcome,
-    PermissionMode, Refused, Role, Session, SessionCommand, SessionId, SessionState, Signal,
+    self as domain, AgentId, AgentSettings, BotId, InputId, Limits, MessageId, Mode, NewSession,
+    NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Session,
+    SessionCommand, SessionId, SessionState, Signal,
 };
 
 use crate::{
     core::{Core, new_id},
+    launch::clear_away,
+    mail::Waiting,
     programs::Program,
 };
 
@@ -16,15 +19,21 @@ use crate::{
 struct Next {
     session: SessionId,
     step: Step,
-    /// The user has asked for it, so it does not wait for other sessions to finish.
-    by_user: bool,
+    /// What begins by itself waits until fewer sessions are at work, in the order in which it was
+    /// sent. What the user has asked for does not wait.
+    since: Option<MessageId>,
 }
 
 enum Step {
     Start,
     Prompt(InputId),
+    Mail(Vec<MessageId>),
     Nudge(Nudge),
-    Restart,
+    /// The worker will not report any more.
+    GiveUp,
+    End {
+        restart: bool,
+    },
 }
 
 impl Core {
@@ -53,6 +62,7 @@ impl Core {
             Interrupt(session) => self.interrupt(session),
             Stop(session) => {
                 self.known(session)?;
+                self.give_up(session, NoReport::StoppedByUser, "The user stopped it.");
                 self.end_program(session, false);
                 Ok(())
             }
@@ -122,15 +132,22 @@ impl Core {
             return Err(Refused::Empty);
         }
         self.require_active_bot(id)?;
+        let prompt = self.add_prompt(id, text)?;
+        if steer {
+            self.steer(id, prompt);
+        }
+        Ok(())
+    }
+
+    /// Puts the user's words into the queue of a session.
+    pub fn add_prompt(&mut self, id: SessionId, text: String) -> Result<InputId, Refused> {
         let prompt = new_id();
         let session = self.existing(id)?;
         session.name_after(&text);
         session.queue.add(prompt, text);
         self.try_again(id);
-        if steer {
-            self.steer(id, prompt);
-        }
-        Ok(())
+        self.stirred = true;
+        Ok(prompt)
     }
 
     /// Gives the agent a prompt at once, in the middle of its turn or although it has reached a
@@ -207,11 +224,18 @@ impl Core {
     }
 
     pub fn delete_session(&mut self, id: SessionId) {
+        self.give_up(id, NoReport::StoppedByUser, "The user deleted it.");
+        let session = self.ledger.workbench().session(id);
+        let worktree = session.and_then(|session| self.trusted_worktree(session));
         self.ledger.delete_session(id);
-        if self.programs.contains_key(&id) {
+        if let Some(program) = self.programs.get_mut(&id) {
+            program.orphan = worktree;
             self.end_program(id, false);
         } else {
             self.forget(id);
+            if let Some(worktree) = worktree {
+                self.in_background(move || clear_away(&worktree), |_, ()| {});
+            }
         }
     }
 
@@ -265,67 +289,104 @@ impl Core {
         if self.quitting {
             return;
         }
-        let limit = self.setting::<Limits>(Limits::NAME).sessions;
         let workbench = self.ledger.workbench();
-        let paused: HashSet<BotId> = workbench
-            .bots
-            .iter()
-            .filter(|bot| bot.paused)
-            .map(|bot| bot.id)
-            .collect();
+        let bots = workbench.bots.iter();
+        let paused: HashSet<BotId> = bots.filter(|bot| bot.paused).map(|bot| bot.id).collect();
+        let mail = self.waiting_mail();
         let sessions = workbench.sessions.iter();
-        let next: Vec<_> = sessions
+        let mut next: Vec<_> = sessions
             .filter(|session| session.bot().is_none_or(|bot| !paused.contains(&bot)))
-            .filter_map(|session| self.next(session))
+            .filter_map(|session| self.next(session, &mail))
             .collect();
+        next.sort_by_key(|next| next.since);
+
+        let limit = self.setting::<Limits>(Limits::NAME).sessions;
         for Next {
             session,
             step,
-            by_user,
+            since,
         } in next
         {
-            if !by_user && self.sessions_at_work() >= limit {
-                continue;
+            if since.is_some() && self.sessions_at_work() >= limit {
+                break;
             }
             match step {
                 Step::Start => self.start_program(session, None),
                 Step::Prompt(prompt) => self.send_prompt(session, prompt),
-                Step::Nudge(nudge) => {
-                    if let Some(program) = self.programs.get_mut(&session) {
-                        program.nudge = None;
-                    }
-                    self.send_nudge(session, nudge);
+                Step::Mail(messages) => self.deliver(session, messages),
+                Step::Nudge(nudge) => self.send_nudge(session, nudge),
+                Step::GiveUp => {
+                    let why = "mia asked it for the report, and it ended its turn without one.";
+                    self.give_up(session, NoReport::Withheld, why);
+                    self.end_program(session, false);
                 }
-                Step::Restart => self.end_program(session, true),
+                Step::End { restart } => self.end_program(session, restart),
             }
         }
     }
 
     /// What a session can do now, if anything.
-    fn next(&self, session: &Session) -> Option<Next> {
-        let now = self.now();
-        let next = |step, by_user| {
+    fn next(&self, session: &Session, mail: &HashMap<Party, Waiting>) -> Option<Next> {
+        let id = session.id;
+        let at_once = |step| {
             Some(Next {
-                session: session.id,
+                session: id,
                 step,
-                by_user,
+                since: None,
             })
         };
-        let prompt = session.queue.next();
-        match (&session.state, self.programs.get(&session.id)) {
-            (SessionState::Stopped { .. }, None) => prompt.and_then(|_| next(Step::Start, true)),
-            (state @ SessionState::Idle(_), Some(program))
-                if can_be_sent_something(program) && state.waits_until(now).is_none() =>
-            {
-                if program.outdated {
-                    next(Step::Restart, true)
-                } else if let Some(nudge) = program.nudge {
-                    next(Step::Nudge(nudge), nudge == Nudge::GoOn)
-                } else {
-                    prompt.and_then(|prompt| next(Step::Prompt(prompt), true))
-                }
+        let program = self.programs.get(&id);
+        let is_free = match (&session.state, program) {
+            (SessionState::Stopped { .. }, None) => true,
+            (state @ SessionState::Idle(_), Some(program)) => {
+                can_be_sent_something(program) && state.waits_until(self.now()).is_none()
             }
-            _ => None,
+            _ => false,
+        };
+        if !is_free {
+            return None;
+        }
+        if let Some(program) = program {
+            // Starting again would cost the user what they have half-typed there.
+            if program.outdated && !program.has_draft() {
+                return at_once(Step::End { restart: true });
+            }
+            if let Some(nudge) = program.nudge {
+                return at_once(Step::Nudge(nudge));
+            }
+        }
+        if let Some(prompt) = session.queue.next() {
+            return at_once(match program {
+                Some(_) => Step::Prompt(prompt),
+                None => Step::Start,
+            });
+        }
+        if let Some(mail) = session.receives_for().and_then(|party| mail.get(&party)) {
+            let step = match self.next_mail_step(session, mail) {
+                domain::Step::Deliver => Some(Step::Mail(mail.messages.clone())),
+                domain::Step::Resume => Some(Step::Start),
+                domain::Step::Hold(_) => None,
+            };
+            if let Some(step) = step {
+                return Some(Next {
+                    session: id,
+                    step,
+                    since: mail.messages.first().copied(),
+                });
+            }
+        }
+        // Nobody has anything for the agent. A worker may still owe something itself.
+        let program = program?;
+        if program.is_done {
+            return at_once(Step::End { restart: false });
+        }
+        let has_ended_its_turn = session.state == SessionState::Idle(Some(Outcome::Completed));
+        if !session.has_open_job() || !has_ended_its_turn || self.is_awaiting_something(session) {
+            None
+        } else if program.is_reminded {
+            at_once(Step::GiveUp)
+        } else {
+            at_once(Step::Nudge(Nudge::ReportMissing))
         }
     }
 

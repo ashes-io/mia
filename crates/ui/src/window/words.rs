@@ -97,6 +97,10 @@ impl Language {
                 format!("{program} {found} is too old, mia needs {needed}"),
                 format!("{program} {found} 太旧，mia 需要 {needed}"),
             ),
+            Obstacle::NoWorktree(reason) => (
+                format!("No worktree could be made for it: {reason}"),
+                format!("无法为它创建 worktree：{reason}"),
+            ),
             Obstacle::ConversationLost => (
                 "The agent no longer has the conversation".into(),
                 "agent 已经没有这段对话了".into(),

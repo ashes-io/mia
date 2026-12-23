@@ -2,4 +2,7 @@
 //! finds mia's tools through the real program.
 
 mod bench;
+#[path = "../processes/mod.rs"]
+mod processes;
 mod sessions;
+mod workers;

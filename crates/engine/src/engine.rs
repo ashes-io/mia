@@ -124,6 +124,7 @@ impl Engine {
             bridge: Arc::new(bridge),
             program: world.program,
             private: world.data.join("sessions"),
+            worktrees: world.data.join("worktrees"),
             programs: Default::default(),
             lives: Default::default(),
             leaving: Vec::new(),

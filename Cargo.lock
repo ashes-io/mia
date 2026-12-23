@@ -4501,6 +4501,7 @@ dependencies = [
  "mia-agents",
  "mia-bridge",
  "mia-domain",
+ "mia-git",
  "mia-store",
  "mia-terminal",
  "serde",

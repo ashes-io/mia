@@ -1,0 +1,266 @@
+//! Workers: sessions that do one job for a bot and end it with a report.
+
+use mia_domain::{
+    BotId, Delivery, Entry, Item, ItemId, ItemState, Kind, NoReport, Outcome, Party, Passage,
+    Project, Role, Session, SessionId, SessionState, Verdict, Workbench,
+};
+
+use crate::{
+    bots::is_same_name,
+    core::{Core, new_id},
+    tools::Told,
+};
+
+/// How much of a transcript a bot gets to read of its worker, in entries.
+const LATEST: u32 = 40;
+
+impl Core {
+    /// Hands a job to a new worker. It begins as soon as there is a place for it.
+    pub fn start_worker(
+        &mut self,
+        sender: SessionId,
+        bot: BotId,
+        project: &str,
+        task: String,
+        item: Option<u32>,
+    ) -> Told {
+        let known = self.ledger.workbench();
+        let project = project_named(known, project)?;
+        if project.folder().is_none() {
+            return Err(format!(
+                "Nothing was started: the user has not trusted the project `{}`, and only they \
+                 can do that, in mia's list of projects. Tell them, and go on when they have.",
+                project.name
+            ));
+        }
+        let project = project.id;
+        let item = item.map(|number| self.open_item(bot, number)).transpose()?;
+        let employer = known.bot(bot).ok_or("this bot was deleted")?.clone();
+        let mode = self.mode(&employer.agent.agent, employer.mode);
+        let mut worker = Session {
+            project: Some(project),
+            mode: mode.map_err(|obstacle| obstacle.to_string())?,
+            permission: employer.permission,
+            ..Session::new(
+                new_id(),
+                Role::Worker { bot, item },
+                employer.agent,
+                self.now(),
+            )
+        };
+        worker.name_after(&task);
+        worker.title = self.unused_name(bot, &worker.title);
+        let (id, name) = (worker.id, worker.title.clone());
+        self.post(sender, Party::Worker(id), Kind::Job, task, item)
+            .map_err(|refusal| format!("Nothing was started: {refusal}."))?;
+        self.ledger.add(worker);
+        if let Some(item) = item
+            && let Some(item) = self.ledger.edit::<Item>(item)
+        {
+            let _ = item.proceed((self.clock)());
+        }
+        Ok(format!(
+            "The worker `{name}` has the job. Its report will come to you as a message, so end \
+             your turn unless you have something else to do."
+        ))
+    }
+
+    /// Agents name workers by their titles, so no two of a bot's workers share one.
+    fn unused_name(&self, bot: BotId, title: &str) -> String {
+        let workers: Vec<_> = workers_of(self.ledger.workbench(), bot).collect();
+        let is_used = |name: &str| workers.iter().any(|it| is_same_name(&it.title, name));
+        let numbered = (2..).map(|n| format!("{title} ({n})"));
+        let mut names = std::iter::once(title.to_owned()).chain(numbered);
+        names.find(|name| !is_used(name)).unwrap_or_default()
+    }
+
+    /// The worker says that its job is over. This is the only way to end one well.
+    pub fn report(&mut self, worker: SessionId, succeeded: bool, text: String) -> Told {
+        let session = self.known(worker).map_err(|error| error.to_string())?;
+        let Role::Worker { bot, item } = session.role else {
+            return Err("Only a worker has a job to report on.".into());
+        };
+        // A report that comes after mia has given up on it is still worth more than none.
+        if matches!(session.verdict, Some(Verdict::Succeeded | Verdict::Failed)) {
+            return Err(
+                "Your bot already has your report, and the job is over. Nothing more \
+                        was sent. End your turn."
+                    .into(),
+            );
+        }
+        let verdict = if succeeded {
+            Verdict::Succeeded
+        } else {
+            Verdict::Failed
+        };
+        self.post(worker, Party::Bot(bot), Kind::Report(verdict), text, item)
+            .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;
+        self.set_verdict(worker, verdict);
+        if let Some(program) = self.programs.get_mut(&worker) {
+            program.is_done = true;
+        }
+        Ok("Your bot has the report, and the job is over. End your turn now.".into())
+    }
+
+    /// Ends the job of a worker that will not report any more, so that its bot does not wait for
+    /// ever. `why` is for the bot to read.
+    pub fn give_up(&mut self, worker: SessionId, reason: NoReport, why: &str) {
+        let Ok(session) = self.known(worker) else {
+            return;
+        };
+        let Role::Worker { bot, item } = session.role else {
+            return;
+        };
+        if !session.has_open_job() {
+            return;
+        }
+        let verdict = Verdict::Missing(reason);
+        let text = format!(
+            "This worker did not report. {why}\n\nWhat it has done so far is still there: see \
+             `read_worker`."
+        );
+        let sent = self.post(worker, Party::Bot(bot), Kind::Report(verdict), text, item);
+        self.set_verdict(worker, verdict);
+        if let Ok(message) = sent
+            && reason == NoReport::StoppedByBot
+        {
+            // The bot knows. It is told all the same, so that every job ends with a report.
+            self.advance(&[message], Delivery::HandedOver);
+            self.advance(&[message], Delivery::Delivered);
+        }
+    }
+
+    fn set_verdict(&mut self, worker: SessionId, verdict: Verdict) {
+        if let Some(session) = self.ledger.edit::<Session>(worker) {
+            session.verdict = Some(verdict);
+        }
+    }
+
+    pub fn stop_worker(&mut self, bot: BotId, name: &str) -> Told {
+        let worker = worker_named(self.ledger.workbench(), bot, name)?;
+        let (id, name) = (worker.id, worker.title.clone());
+        if !worker.has_open_job() {
+            return Err(format!("The job of `{name}` is over already."));
+        }
+        self.give_up(id, NoReport::StoppedByBot, "You stopped it.");
+        self.end_program(id, false);
+        Ok(format!(
+            "The worker `{name}` is stopped. No report will come."
+        ))
+    }
+
+    /// What a worker has said and done lately, for its bot to read.
+    pub fn read_worker(&self, bot: BotId, name: &str) -> Told {
+        let worker = worker_named(self.ledger.workbench(), bot, name)?;
+        let page = self.page(worker.id, None, LATEST);
+        let page = page.map_err(|error| error.to_string())?;
+        let mut text = format!("`{}`: {}\n", worker.title, describe(worker));
+        for event in page.events {
+            if let Some(line) = self.retell(&event.entry) {
+                text += &format!("\n[{}] {line}\n", event.at.strftime("%H:%M"));
+            }
+        }
+        Ok(text)
+    }
+
+    /// An entry of a transcript in words, if it says anything about the work.
+    fn retell(&self, entry: &Entry) -> Option<String> {
+        let shorten = |text: &str| {
+            let mut short: String = text.chars().take(600).collect();
+            if short.len() < text.len() {
+                short += " …";
+            }
+            short
+        };
+        Some(match entry {
+            Entry::User(text) => format!("The user: {}", shorten(text)),
+            Entry::Passage(Passage::Text(text)) => shorten(text),
+            Entry::Tool { call, end, .. } => format!("{end:?}: {}", shorten(&call.title)),
+            Entry::Ended { outcome, .. } => match outcome {
+                Outcome::Completed => "Its turn ended.".into(),
+                Outcome::Interrupted => "Its turn was cut off.".into(),
+                Outcome::Failed { reason, .. } => format!("Its turn failed: {}", shorten(reason)),
+            },
+            Entry::Messages(_)
+            | Entry::Passage(Passage::Reasoning(_))
+            | Entry::Answered { .. }
+            | Entry::Notice(_) => return None,
+        })
+    }
+
+    /// Whether a worker that does nothing has a good reason to.
+    pub fn is_awaiting_something(&self, worker: &Session) -> bool {
+        let workbench = self.ledger.workbench();
+        let own = Party::Worker(worker.id);
+        let is_replied = |question| {
+            let mut messages = workbench.messages.iter();
+            messages.any(|it| matches!(it.kind, Kind::Reply { to, .. } if to == question))
+        };
+        let asks_the_user = |item: &Item| {
+            item.asker == Some(worker.id) && matches!(item.state(), ItemState::NeedsYou(_))
+        };
+        !worker.queue.is_empty()
+            || workbench.items.iter().any(asks_the_user)
+            || workbench.messages.iter().any(|message| {
+                let is_open = matches!(message.delivery, Delivery::Waiting | Delivery::HandedOver);
+                message.to == own && message.kind.wakes() && is_open
+                    || message.from == own
+                        && message.kind == Kind::Question
+                        && message.delivery != Delivery::Canceled
+                        && !is_replied(message.id)
+            })
+    }
+}
+
+/// The state of a worker in words.
+pub fn describe(worker: &Session) -> String {
+    let state = match &worker.state {
+        SessionState::Starting | SessionState::Working => "working",
+        SessionState::Asking(_) => "waiting for the user to answer it",
+        SessionState::Unknown => "running, but it does not say what it is doing",
+        SessionState::CannotStart(_) => "could not be started",
+        SessionState::Idle(Some(Outcome::Failed { .. })) => "stuck, because its last turn failed",
+        SessionState::Idle(_) => "idle",
+        SessionState::Stopped { interrupted: true } => "cut off in the middle of its work",
+        SessionState::Stopped { interrupted: false } => "waiting for a place to work",
+    };
+    match worker.verdict {
+        None => state.into(),
+        Some(Verdict::Succeeded) => "has reported success".into(),
+        Some(Verdict::Failed) => "has reported a failure".into(),
+        Some(Verdict::Missing(_)) => "is over without a report".into(),
+    }
+}
+
+pub fn workers_of(workbench: &Workbench, bot: BotId) -> impl Iterator<Item = &Session> {
+    let is_worker = move |session: &&Session| session.bot() == Some(bot) && session.is_worker();
+    workbench.sessions.iter().filter(is_worker)
+}
+
+fn worker_named<'a>(
+    workbench: &'a Workbench,
+    bot: BotId,
+    name: &str,
+) -> Result<&'a Session, String> {
+    let mut workers = workers_of(workbench, bot);
+    let worker = workers.find(|worker| is_same_name(&worker.title, name));
+    worker.ok_or_else(|| format!("You have no worker `{name}`. `overview` lists them."))
+}
+
+fn project_named<'a>(workbench: &'a Workbench, name: &str) -> Result<&'a Project, String> {
+    let mut projects = workbench.projects.iter();
+    let project = projects.find(|project| is_same_name(&project.name, name));
+    project.ok_or_else(|| {
+        let names: Vec<_> = workbench.projects.iter().map(|it| &*it.name).collect();
+        match &names[..] {
+            [] => "There is no project yet. Ask the user to add one in mia.".into(),
+            names => format!("There is no project `{name}`, only: {}.", names.join(", ")),
+        }
+    })
+}
+
+/// How many workers of an item have not reported yet.
+pub fn open_jobs(workbench: &Workbench, item: ItemId) -> usize {
+    let workers = workbench.workers(item);
+    workers.filter(|worker| worker.has_open_job()).count()
+}

@@ -116,7 +116,7 @@ fn settings_that_make_no_sense_are_refused() {
         value: json!({"sessions": "many"}),
     });
     assert!(matches!(wrong, Err(Refused::WrongSetting(_))), "{wrong:?}");
-    assert!(bench.sees(|_| true).settings.is_empty());
+    assert!(bench.now().settings.is_empty());
 }
 
 #[test]
@@ -167,6 +167,37 @@ fn an_agent_on_a_terminal_starts_again_to_change_its_settings() {
     agent.leaves();
     let settings = bench.stage.enter().setup.settings;
     assert_eq!(settings.permission, PermissionMode::AcceptEdits);
+}
+
+#[test]
+fn what_the_user_has_half_typed_on_a_terminal_is_not_lost_for_new_settings() {
+    let bench = Bench::new();
+    let mut new = bench.new_session(bench.project("work", true));
+    let session = new.id;
+    new.mode = Some(Mode::Terminal);
+    bench.does(SessionCommand::Start(new));
+    let agent = bench.stage.enter();
+    let shown = follow(bench.engine.session(session));
+    let terminal = loop {
+        if let Some(terminal) = shown.recv_timeout(PATIENCE).unwrap().terminal {
+            break terminal;
+        }
+    };
+    terminal.type_text("Wait, I am just");
+    bench.does(SessionCommand::Change {
+        session,
+        selection: Selection::default(),
+        permission: PermissionMode::AcceptEdits,
+    });
+    assert!(matches!(agent.is_asked(), Asked::Change(_)));
+    a_while();
+    assert!(agent.is_left_alone());
+
+    // The user sends it.
+    agent.tell(Update::Signal(Signal::Working));
+    agent.ends(Outcome::Completed);
+    agent.leaves();
+    drop(bench.stage.enter());
 }
 
 #[test]

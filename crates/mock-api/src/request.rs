@@ -29,6 +29,19 @@ pub struct Request {
     pub http: HttpRequest,
 }
 
+impl Request {
+    /// Whether anyone says these words in the conversation, the system and the tools included.
+    pub fn mentions(&self, words: &str) -> bool {
+        self.messages.iter().any(|message| match message {
+            Message::System(text)
+            | Message::User(text)
+            | Message::Assistant(text)
+            | Message::Result(text) => text.contains(words),
+            Message::Call { .. } => false,
+        })
+    }
+}
+
 /// One part of the conversation. Parts without a common form, such as images and earlier reasoning,
 /// are only in the raw body.
 #[derive(Clone, Debug, PartialEq, Serialize)]

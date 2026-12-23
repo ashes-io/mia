@@ -109,8 +109,18 @@ impl Script {
     /// Adds a reply. Requests take the replies in order, one each, and a CLI that tries again takes
     /// the next one.
     pub fn push(&self, reply: impl Into<Reply>) {
+        self.add(None, reply.into());
+    }
+
+    /// Adds a reply that waits for a request whose conversation [mentions](Request::mentions)
+    /// these words, and lets others pass. So agents that work side by side each get their own.
+    pub fn push_for(&self, words: impl Into<String>, reply: impl Into<Reply>) {
+        self.add(Some(words.into()), reply.into());
+    }
+
+    fn add(&self, words: Option<String>, reply: Reply) {
         self.shared
-            .change(|state| state.queue(self.kind).next.push_back(reply.into()));
+            .change(|state| state.queue(self.kind).next.push_back((words, reply)));
     }
 
     /// Gives this reply to every request that finds none in the queue.
@@ -143,8 +153,20 @@ enum Kind {
 }
 
 struct Queue {
-    next: VecDeque<Reply>,
+    /// With the words that a request has to mention to get the reply.
+    next: VecDeque<(Option<String>, Reply)>,
     always: Reply,
+}
+
+impl Queue {
+    fn take(&mut self, request: &Request) -> Reply {
+        let fits = |(words, _): &(Option<String>, Reply)| {
+            words.as_ref().is_none_or(|words| request.mentions(words))
+        };
+        let next = self.next.iter().position(fits);
+        let next = next.and_then(|next| self.next.remove(next));
+        next.map_or_else(|| self.always.clone(), |(_, reply)| reply)
+    }
 }
 
 struct State {
@@ -254,17 +276,14 @@ impl Shared {
     /// Records the request and takes its reply in one go, so that both are in the same order.
     fn take_reply(&self, request: Request) -> Reply {
         self.change(|state| {
-            let (kind, received) = if request.tools.is_empty() {
-                (Kind::Plain, Received::Plain(request))
+            let (kind, received): (_, fn(Request) -> Received) = if request.tools.is_empty() {
+                (Kind::Plain, Received::Plain)
             } else {
-                (Kind::Agent, Received::Agent(request))
+                (Kind::Agent, Received::Agent)
             };
-            state.received.push(received);
-            let queue = state.queue(kind);
-            queue
-                .next
-                .pop_front()
-                .unwrap_or_else(|| queue.always.clone())
+            let reply = state.queue(kind).take(&request);
+            state.received.push(received(request));
+            reply
         })
     }
 

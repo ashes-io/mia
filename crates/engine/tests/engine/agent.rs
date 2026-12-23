@@ -1,7 +1,9 @@
 //! An agent whose part is played by the test.
 
 use std::{
-    io, mem,
+    io::{self, BufRead as _, BufReader, Write as _},
+    mem,
+    os::unix::net::UnixStream,
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -20,6 +22,7 @@ use mia_domain::{
     Response, Signal, Update,
 };
 use mia_terminal::{Command, Terminal};
+use serde_json::{Value, json};
 
 /// Far more than anything here takes, even on a busy machine.
 pub const PATIENCE: Duration = Duration::from_secs(60);
@@ -322,6 +325,33 @@ impl Actor {
     /// Ends, whether it was asked to or not.
     pub fn exits(self) {
         self.tell(Update::Signal(Signal::Exited));
+    }
+
+    /// Calls one of mia's tools, as the agent's MCP client does. An error is what the model reads.
+    #[track_caller]
+    pub fn calls(&self, tool: &str, arguments: Value) -> Result<String, String> {
+        let [(_, socket), (_, token)] = &self.setup.mia.access;
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let hello = json!({"token": token, "purpose": "Mcp"});
+        let params = json!({"name": tool, "arguments": arguments});
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params});
+        write!(stream, "{hello}\n{call}\n").unwrap();
+        let mut lines = BufReader::new(stream).lines();
+        let welcome = lines.next().expect("mia lets the agent in").unwrap();
+        assert_eq!(welcome, "null");
+        let answer = lines.next().expect("mia answers").unwrap();
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        if let Some(message) = answer["error"]["message"].as_str() {
+            return Err(message.into());
+        }
+        let result = &answer["result"];
+        let text = result["content"][0]["text"].as_str().unwrap().to_owned();
+        if result["isError"] == true {
+            Err(text)
+        } else {
+            Ok(text)
+        }
     }
 
     pub fn tell(&self, update: Update) {

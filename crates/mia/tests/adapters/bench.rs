@@ -21,10 +21,12 @@ use mia_domain::{
     TrustedFolder, Update,
 };
 use mia_terminal::{Command, Key, Palette, Size, Terminal};
-use mock_api::{Message, MockApi};
+use mock_api::MockApi;
 use serde_json::Value;
 use tempfile::TempDir;
 use uuid::Uuid;
+
+use crate::processes::kill_all_in;
 
 /// Far more than anything here takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -192,17 +194,7 @@ impl Bench {
 
     /// Kills the agent's program, without giving it time for anything.
     pub fn kill_agent(&self) {
-        let mut killed = 0;
-        for process in fs::read_dir("/proc").unwrap().flatten() {
-            let is_agent =
-                fs::read_link(process.path().join("cwd")).is_ok_and(|folder| folder == self.folder);
-            if is_agent {
-                let id = process.file_name().into_string().unwrap();
-                let mut kill = std::process::Command::new("kill");
-                killed += i32::from(kill.args(["-9", &id]).status().unwrap().success());
-            }
-        }
-        assert!(killed > 0, "no agent is running");
+        kill_all_in(&self.folder);
     }
 }
 
@@ -396,11 +388,5 @@ pub fn taken(updates: &[Update], id: InputId) -> Option<usize> {
 
 /// Whether the model was told this, by anyone.
 pub fn mentions(request: &mock_api::Request, words: &str) -> bool {
-    request.messages.iter().any(|message| match message {
-        Message::System(text)
-        | Message::User(text)
-        | Message::Assistant(text)
-        | Message::Result(text) => text.contains(words),
-        Message::Call { .. } => false,
-    })
+    request.mentions(words)
 }

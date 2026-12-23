@@ -132,6 +132,15 @@ impl Ledger {
         T::list(Arc::make_mut(&mut self.workbench)).push(record);
     }
 
+    /// A number for a new item, as the user sees it.
+    pub fn next_item_number(&mut self) -> u32 {
+        self.store.next_item_number()
+    }
+
+    pub fn next_message_id(&mut self) -> MessageId {
+        self.store.next_message_id()
+    }
+
     pub fn delete_project(&mut self, id: ProjectId) {
         self.delete::<Project>(id, Change::DeleteProject(id));
     }

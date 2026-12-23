@@ -28,7 +28,7 @@ pub use bot::{
     TrustedFolder,
 };
 pub use cancel::Cancel;
-pub use chain::{Admission, Chain, Limit, Limits, Refusal};
+pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal};
 pub use command::{
     BotCommand, Command, ItemCommand, NewSession, ProjectCommand, Refused, SessionCommand,
 };
@@ -38,7 +38,7 @@ pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState};
 pub use live::{Context, Live, Retry, Running, Update};
 pub use mailbox::{Hold, Receiver, Step};
-pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, Party};
+pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use queue::{Prompt, PromptState, Queue};
 pub use schedule::{Cron, CronError, Due, Schedule};

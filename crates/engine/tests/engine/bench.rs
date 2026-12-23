@@ -17,7 +17,7 @@ use mia_engine::{Engine, Follower, News, World};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::agent::{PATIENCE, SCRIPTED, Stage, agents};
+use crate::agent::{Actor, PATIENCE, SCRIPTED, Stage, agents};
 
 pub struct Bench {
     // It goes first, because the engine waits until every agent has left.
@@ -103,6 +103,12 @@ impl Bench {
         self.engine.send(command).wait()
     }
 
+    /// The workbench after everything that has been asked for so far.
+    pub fn now(&self) -> Arc<Workbench> {
+        let workbench = self.engine.workbench().next_blocking();
+        workbench.expect("the engine runs")
+    }
+
     /// The workbench as soon as it is as described.
     #[track_caller]
     pub fn sees(&self, description: impl Fn(&Workbench) -> bool) -> Arc<Workbench> {
@@ -130,7 +136,7 @@ impl Bench {
     /// A folder that the user has added, trusted or not.
     pub fn project(&self, name: &str, trusted: bool) -> ProjectId {
         let path = self.folder.path().join(name);
-        fs::create_dir(&path).unwrap();
+        fs::create_dir_all(&path).unwrap();
         self.does(ProjectCommand::Add(path));
         let workbench = self.sees(|it| it.projects.iter().any(|project| project.name == name));
         let known = |project: &&Project| project.name == name;
@@ -139,6 +145,18 @@ impl Bench {
             self.does(ProjectCommand::Trust { project, trusted });
         }
         project
+    }
+
+    /// A project that the user trusts, with one commit, in which there is a `README.md`.
+    pub fn repository(&self, name: &str) -> ProjectId {
+        let path = self.folder.path().join(name);
+        fs::create_dir(&path).unwrap();
+        let begin = "echo '# Decoder' > README.md && git init -q -b main && git add . && \
+            git -c user.name=Lin -c user.email=lin@example.com commit -q -m Begin";
+        let mut shell = std::process::Command::new("sh");
+        let begun = shell.current_dir(&path).args(["-c", begin]).status();
+        assert!(begun.unwrap().success());
+        self.project(name, true)
     }
 
     /// A session of the user's own, which is not started yet.
@@ -153,7 +171,7 @@ impl Bench {
     }
 
     /// A session of the user's own in a trusted project, with its agent ready.
-    pub fn session(&self) -> (SessionId, crate::agent::Actor) {
+    pub fn session(&self) -> (SessionId, Actor) {
         let new = self.new_session(self.project("work", true));
         let session = new.id;
         self.does(SessionCommand::Start(new));
@@ -179,6 +197,32 @@ impl Bench {
     pub fn home(&self, bot: BotId) -> SessionId {
         let workbench = self.sees(|workbench| workbench.home(bot).is_some());
         workbench.home(bot).unwrap().id
+    }
+
+    /// A bot that has begun a turn in its Home.
+    pub fn busy_bot(&self, name: &str) -> (BotId, Actor) {
+        let bot = self.bot(name);
+        self.tell(bot, "Begin");
+        let home = self.stage.enter();
+        home.begins();
+        (bot, home)
+    }
+
+    /// The worker with this name.
+    #[track_caller]
+    pub fn worker(&self, name: &str) -> SessionId {
+        let named = |session: &&Session| {
+            session.title == name && matches!(session.role, Role::Worker { .. })
+        };
+        let workbench = self.sees(|it| it.sessions.iter().any(|session| named(&session)));
+        workbench.sessions.iter().find(named).unwrap().id
+    }
+
+    /// The verdict on a worker, as soon as there is one.
+    #[track_caller]
+    pub fn sees_verdict(&self, worker: SessionId) -> Verdict {
+        let verdict = |it: &Workbench| it.session(worker).and_then(|session| session.verdict);
+        verdict(&self.sees(|workbench| verdict(workbench).is_some())).unwrap()
     }
 
     pub fn say(&self, session: SessionId, text: &str) {
@@ -291,6 +335,16 @@ fn copy(from: &Path, to: &Path) {
         } else if kind.is_file() {
             fs::copy(entry.path(), to).unwrap();
         }
+    }
+}
+
+/// Waits for something on the disk, about which nobody is told.
+#[track_caller]
+pub fn wait_until(is_so: impl Fn() -> bool) {
+    let end = Instant::now() + PATIENCE;
+    while !is_so() {
+        assert!(Instant::now() < end, "it did not happen");
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

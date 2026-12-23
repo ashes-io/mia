@@ -1,13 +1,149 @@
 //! Work that is tracked, and what the user has to decide about it.
 
-use mia_domain::{ItemCommand, Refused};
+use mia_bridge::{ItemChange, ItemUpdate, UserQuestion};
+use mia_domain::{BotId, Item, ItemCommand, ItemError, ItemId, ItemState, Refused, SessionId};
 
-use crate::core::Core;
+use crate::{
+    core::{Core, new_id},
+    tools::Told,
+    workers::open_jobs,
+};
 
 impl Core {
     pub fn item_command(&mut self, command: ItemCommand) -> Result<(), Refused> {
         match command {
-            ItemCommand::Answer { .. } => Err(Refused::Gone),
+            ItemCommand::Answer { item, text } => self.answer(item, &text),
+            ItemCommand::Finish(item) => {
+                self.change_item(item, |item, jobs, now| item.finish(jobs, now))
+            }
+            ItemCommand::Cancel(item) => {
+                self.change_item(item, |item, jobs, now| item.cancel(jobs, now))
+            }
+            ItemCommand::Reopen(item) => self.change_item(item, |item, _, now| {
+                item.reopen(now);
+                Ok(())
+            }),
         }
+    }
+
+    /// Changes an item, knowing how many of its workers are still at their job.
+    fn change_item(
+        &mut self,
+        id: ItemId,
+        change: impl FnOnce(&mut Item, usize, jiff::Timestamp) -> Result<(), ItemError>,
+    ) -> Result<(), Refused> {
+        let now = self.now();
+        let jobs = open_jobs(self.ledger.workbench(), id);
+        let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
+        Ok(change(item, jobs, now)?)
+    }
+
+    /// The user has decided. Whoever asked hears it as the user's own words.
+    fn answer(&mut self, id: ItemId, text: &str) -> Result<(), Refused> {
+        if text.trim().is_empty() {
+            return Err(Refused::Empty);
+        }
+        let now = self.now();
+        let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
+        let decision = item.decide(now)?;
+        let (owner, number, asker) = (item.owner, item.number, item.asker);
+        let asker = asker.filter(|asker| {
+            let session = self.ledger.workbench().session(*asker);
+            session.is_some_and(|it| it.has_open_job() || !it.is_worker())
+        });
+        let session = match asker {
+            Some(session) => session,
+            None => self.home(owner)?,
+        };
+        let question = decision.question.replace('\n', "\n> ");
+        let words = format!("> {question}\n> (#{number})\n\n{text}");
+        self.add_prompt(session, words)?;
+        Ok(())
+    }
+
+    pub fn create_item(&mut self, bot: BotId, title: String, done_means: String) -> Told {
+        let item = self.add_item(bot, title, done_means);
+        Ok(format!("This is item #{}.", item.number))
+    }
+
+    fn add_item(&mut self, owner: BotId, title: String, done_means: String) -> Item {
+        let number = self.ledger.next_item_number();
+        let item = Item::new(new_id(), number, title, done_means, owner, self.now());
+        self.ledger.add(item.clone());
+        item
+    }
+
+    pub fn update_item(&mut self, bot: BotId, update: ItemUpdate) -> Told {
+        let ItemUpdate { item, change } = update;
+        let id = self.own_item(bot, item)?;
+        let outcome = self.change_item(id, |item, jobs, now| match change {
+            ItemChange::Proceed => {
+                item.reopen(now);
+                item.proceed(now)
+            }
+            ItemChange::Wait { on } => item.wait(on, now),
+            ItemChange::Finish => item.finish(jobs, now),
+            ItemChange::Cancel => item.cancel(jobs, now),
+        });
+        match outcome {
+            Ok(()) => Ok(format!("#{item} is up to date.")),
+            Err(Refused::Item(ItemError::WorkersRunning(_))) => Err(format!(
+                "Nothing was changed: a worker on #{item} has not reported yet. Wait for its \
+                 report, or stop it."
+            )),
+            Err(refused) => Err(format!("Nothing was changed: {refused}.")),
+        }
+    }
+
+    /// Puts a question to the user, on the item that cannot go on without the answer.
+    pub fn ask_user(&mut self, asker: SessionId, question: UserQuestion) -> Told {
+        let UserQuestion { decision, item } = question;
+        let session = self.known(asker).map_err(|error| error.to_string())?;
+        let bot = session.bot().ok_or("only bots and workers have items")?;
+        let id = match (item, session.item()) {
+            // A worker sees no other items than its own.
+            (Some(number), None) => self.open_item(bot, number)?,
+            (_, Some(own)) => own,
+            (None, None) => {
+                let done = "The question is answered and dealt with.".into();
+                self.add_item(bot, decision.question.clone(), done).id
+            }
+        };
+        let now = self.now();
+        let item = self.ledger.edit::<Item>(id).ok_or("the item is gone")?;
+        let number = item.number;
+        if let ItemState::NeedsYou(open) = item.state() {
+            return Err(format!(
+                "Nothing was asked, because #{number} already waits for the answer to \"{}\". \
+                 Ask again when that is there.",
+                open.question
+            ));
+        }
+        item.ask(decision, now)
+            .map_err(|error| format!("Nothing was asked: {error}."))?;
+        item.asker = Some(asker);
+        Ok(format!(
+            "The user sees the question, with item #{number}. The answer will come to you as a \
+             message from them. Go on with what does not depend on it, or end your turn."
+        ))
+    }
+
+    /// An item of a bot's own by the number that everyone sees.
+    fn own_item(&self, bot: BotId, number: u32) -> Result<ItemId, String> {
+        let mut items = self.ledger.workbench().items.iter();
+        let item = items.find(|item| item.number == number && item.owner == bot);
+        item.map(|item| item.id)
+            .ok_or_else(|| format!("You have no item #{number}. `overview` lists yours."))
+    }
+
+    pub fn open_item(&self, bot: BotId, number: u32) -> Result<ItemId, String> {
+        let id = self.own_item(bot, number)?;
+        let item = self.ledger.workbench().item(id);
+        if item.is_some_and(Item::is_closed) {
+            return Err(format!(
+                "Item #{number} is closed. To take it up again, set it to `in_progress` first."
+            ));
+        }
+        Ok(id)
     }
 }

@@ -43,9 +43,9 @@ fn a_restart_in_the_middle_of_a_turn_costs_that_turn_and_nothing_else() {
     });
     let requests = bench.mock.agent.requests();
     let went_on = &requests[2];
-    assert!(mentions(went_on, "Write two files"), "{went_on:#?}");
+    assert!(went_on.mentions("Write two files"), "{went_on:#?}");
     assert!(
-        mentions(went_on, "ended in the middle of your last turn"),
+        went_on.mentions("ended in the middle of your last turn"),
         "{went_on:#?}"
     );
     let said: Vec<_> = bench
@@ -55,11 +55,11 @@ fn a_restart_in_the_middle_of_a_turn_costs_that_turn_and_nothing_else() {
         .collect();
     let expected = [
         Entry::User("Write two files".into()),
-        text("The first is "),
+        text_entry("The first is "),
         Entry::Notice(Notice::Nudged(Nudge::GoOn)),
-        text("Both are there."),
+        text_entry("Both are there."),
         Entry::User("Then commit them".into()),
-        text("Committed."),
+        text_entry("Committed."),
     ];
     assert_eq!(said, expected);
 }
@@ -89,6 +89,6 @@ fn a_conversation_goes_on_in_the_other_mode_and_back_again() {
     let requests = bench.mock.agent.requests();
     let last = requests.last().unwrap();
     for words in ["First", "In Chat.", "Second", "On the terminal.", "Third"] {
-        assert!(mentions(last, words), "{words} is missing in {last:#?}");
+        assert!(last.mentions(words), "{words} is missing in {last:#?}");
     }
 }

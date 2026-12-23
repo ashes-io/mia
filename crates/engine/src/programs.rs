@@ -1,22 +1,19 @@
-//! The agents' programs: how they are started, listened to and ended.
+//! The agents' programs: what goes on from their start until they are gone.
 
-use std::{collections::HashMap, fs, io, mem, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, fs, mem, sync::Arc};
 
-use mia_agents::{
-    Agent, Author, Cli, CliError, Connection, Input, Mia, OpenError, Settings, Setup, View,
-};
-use mia_bridge::{Bridge, HookInput, HookOutput, Responder};
+use mia_agents::{Author, Connection, Input, Settings};
+use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentId, AgentPreferences, AgentSettings, Bot, Crash, Entry, Event, InputId, Mode, ModelSpec,
-    Notice, Nudge, Obstacle, Outcome, Refused, Role, Session, SessionId, SessionState, Signal,
-    TrustedFolder, Update,
+    Cancel, Crash, Delivery, Entry, Event, InputId, MessageId, NoReport, Notice, Nudge, Obstacle,
+    Outcome, Session, SessionId, SessionState, Signal, Update, Worktree,
 };
-use mia_store::BotFolder;
-use mia_terminal::{Exit, Palette, Size, Terminal};
+use mia_terminal::{Exit, Terminal, Typed};
 
 use crate::{
     core::{Core, new_id},
     instructions,
+    launch::{Launch, clear_away, settings},
 };
 
 /// The program behind a session.
@@ -35,6 +32,17 @@ pub struct Program {
     pub interrupt_soon: bool,
     /// The program was started with something that has changed since.
     pub outdated: bool,
+    /// A worker has reported, so that its program ends with this turn.
+    pub is_done: bool,
+    /// A worker was asked for its report, and has heard nothing else since.
+    pub is_reminded: bool,
+    /// What the user had typed into the terminal when the agent last began a turn.
+    typed: Typed,
+    crash: Option<Crash>,
+    /// Stops what is done for the program before it runs.
+    cancel: Cancel,
+    /// Where a worker did its job whose session was deleted meanwhile.
+    pub orphan: Option<Worktree>,
 }
 
 enum ProgramState {
@@ -50,9 +58,10 @@ enum ProgramState {
 #[derive(Clone, Copy, PartialEq)]
 struct Life(InputId);
 
-#[derive(Clone, Copy)]
-enum Sent {
+/// Something that was given to an agent.
+pub enum Sent {
     Prompt,
+    Mail(Vec<MessageId>),
     Nudge(Nudge),
 }
 
@@ -66,21 +75,28 @@ impl Program {
         matches!(self.state, ProgramState::Open(_))
     }
 
+    /// Whether the user has typed something in the terminal since the agent last began a turn.
+    pub fn has_draft(&self) -> bool {
+        let terminal = self.terminal.as_ref();
+        terminal.is_some_and(|terminal| terminal.typed_since(self.typed))
+    }
+
     pub fn is_ending(&self) -> bool {
         matches!(self.state, ProgramState::Ending { .. })
     }
 
-    /// What a program that has ended on a terminal left there.
+    /// What a program that has ended by itself had to say, or left on its terminal.
     fn last_words(&self) -> Crash {
-        let Some(terminal) = &self.terminal else {
-            return Crash::default();
-        };
-        Crash {
-            code: match terminal.exit() {
-                Some(Exit::Code(code)) => Some(code),
-                _ => None,
+        match (&self.crash, &self.terminal) {
+            (Some(crash), _) => crash.clone(),
+            (None, Some(terminal)) => Crash {
+                code: match terminal.exit() {
+                    Some(Exit::Code(code)) => Some(code),
+                    _ => None,
+                },
+                words: terminal.screen().text(),
             },
-            words: terminal.screen().text(),
+            (None, None) => Crash::default(),
         }
     }
 }
@@ -97,6 +113,7 @@ impl Core {
             Err(obstacle) => return self.cannot_start(id, obstacle),
         };
         let life = Life(new_id());
+        let cancel = launch.cancel.clone();
         let program = Program {
             life,
             state: ProgramState::Starting(Vec::new()),
@@ -106,12 +123,35 @@ impl Core {
             nudge,
             interrupt_soon: false,
             outdated: false,
+            is_done: false,
+            is_reminded: false,
+            typed: Typed::default(),
+            crash: None,
+            cancel,
+            orphan: None,
         };
         self.programs.insert(id, program);
         if let Some(session) = self.ledger.edit::<Session>(id) {
             session.enter(SessionState::Starting, now);
         }
 
+        if session.is_worker() && session.worktree.is_none() {
+            let plan = move || launch.plan(&session.title);
+            self.in_background(plan, move |core, planned| match planned {
+                Ok((launch, worktree)) => {
+                    if let Some(session) = core.ledger.edit::<Session>(id) {
+                        session.worktree = Some(worktree);
+                    }
+                    core.open(id, life, launch);
+                }
+                Err(obstacle) => core.opened(id, life, Err(obstacle)),
+            });
+        } else {
+            self.open(id, life, launch);
+        }
+    }
+
+    fn open(&mut self, id: SessionId, life: Life, launch: Launch) {
         let inbox = self.inbox.clone();
         let hear = move |update| inbox.put(move |core| core.hear(id, life, update));
         let inbox = self.inbox.clone();
@@ -122,57 +162,10 @@ impl Core {
         );
     }
 
-    /// Gathers what the agent of a session needs to start.
-    fn launch(&self, session: &Session) -> Result<Launch, Obstacle> {
-        let id = &session.agent.agent;
-        let (agent, profile) = self
-            .agent(id)
-            .ok_or_else(|| Obstacle::UnknownAgent(id.0.clone()))?;
-        if profile.capabilities(session.mode).is_none() {
-            return Err(Obstacle::NoSuchMode);
-        }
-        let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
-        let bot = session
-            .bot()
-            .and_then(|bot| self.ledger.workbench().bot(bot))
-            .map(|bot| Ok((bot.clone(), self.ledger.bot_folder(bot.id)?)))
-            .transpose()
-            .map_err(failed)?;
-        Ok(Launch {
-            agent: agent.clone(),
-            installation: agents.agents.remove(id).unwrap_or_default(),
-            folder: self.folder(session)?,
-            bot,
-            session: session.id,
-            role: session.role,
-            mode: session.mode,
-            private: self.private.join(session.id.to_string()),
-            resume: session.native_id.clone(),
-            settings: settings(session),
-            bridge: self.bridge.clone(),
-            program: self.program.clone(),
-        })
-    }
-
-    /// Where the agent of a session works. Only a project that the user trusts has a folder.
-    fn folder(&self, session: &Session) -> Result<TrustedFolder, Obstacle> {
-        match session.role {
-            Role::Home(bot) | Role::Run { bot, .. } => {
-                let folder = self.ledger.bot_folder(bot).map_err(failed)?;
-                Ok(TrustedFolder::made_by_mia(folder.path()))
-            }
-            Role::Direct | Role::Worker { .. } => {
-                let project = session
-                    .project
-                    .and_then(|project| self.ledger.workbench().project(project))
-                    .ok_or(Obstacle::NoProject)?;
-                project.folder().ok_or(Obstacle::NotTrusted)
-            }
-        }
-    }
-
     fn cannot_start(&mut self, id: SessionId, obstacle: Obstacle) {
         let now = self.now();
+        let why = format!("It could not be started: {obstacle}.");
+        self.give_up(id, NoReport::NotStarted, &why);
         if let Some(session) = self.ledger.edit::<Session>(id) {
             session.enter(SessionState::CannotStart(obstacle), now);
         }
@@ -208,16 +201,7 @@ impl Core {
                 self.apply_settings(id);
             }
             (Ok(_), _) => {}
-            (Err(obstacle), state) => {
-                let unwanted = matches!(state, ProgramState::Ending { .. });
-                self.programs.remove(&id);
-                self.bridge.revoke(id);
-                if unwanted {
-                    self.program_is_gone(id);
-                } else {
-                    self.cannot_start(id, obstacle);
-                }
-            }
+            (Err(obstacle), _) => self.ended(id, Some(obstacle)),
         }
         self.stirred = true;
     }
@@ -252,8 +236,10 @@ impl Core {
             Update::Signal(Signal::Exited) => self.exited(id),
             Update::Signal(signal) => {
                 self.stirred = true;
-                if let Signal::Ended(outcome) = &signal {
-                    self.turn_ended(id, outcome);
+                match &signal {
+                    Signal::Ended(outcome) => self.turn_ended(id, outcome),
+                    Signal::Working => self.turn_goes_on(id),
+                    _ => {}
                 }
                 if let Some(session) = self.ledger.edit::<Session>(id) {
                     session.hear(signal, now);
@@ -265,7 +251,6 @@ impl Core {
                 }
             }
             Update::Taken(input) => self.taken(id, input),
-            Update::Entry(entry) => self.ledger.record(id, Event { at: now, entry }),
             Update::Permission(permission) => {
                 if let Some(program) = self.programs.get_mut(&id) {
                     program.settings.permission = permission;
@@ -273,6 +258,14 @@ impl Core {
                 if let Some(session) = self.ledger.edit::<Session>(id) {
                     session.permission = permission;
                 }
+            }
+            Update::Entry(entry) => {
+                if let Entry::Notice(Notice::Crashed(crash)) = &entry
+                    && let Some(program) = self.programs.get_mut(&id)
+                {
+                    program.crash = Some(crash.clone());
+                }
+                self.ledger.record(id, Event { at: now, entry });
             }
             // The rest is only about this moment.
             _ => {}
@@ -288,6 +281,7 @@ impl Core {
         let Some(sent) = program.sent.remove(&input) else {
             return;
         };
+        program.is_reminded = matches!(sent, Sent::Nudge(Nudge::ReportMissing));
         if mem::take(&mut program.interrupt_soon)
             && let Some(connection) = self.connection(id)
         {
@@ -300,43 +294,114 @@ impl Core {
             session.hear(Signal::Working, now);
         }
         let entry = match sent {
-            Sent::Prompt => session.queue.take(input).map(Entry::User),
-            Sent::Nudge(nudge) => Some(Entry::Notice(Notice::Nudged(nudge))),
+            Sent::Prompt => {
+                let Some(text) = session.queue.take(input) else {
+                    return;
+                };
+                self.user_spoke(id);
+                Entry::User(text)
+            }
+            Sent::Mail(messages) => return self.delivered(id, messages),
+            Sent::Nudge(nudge) => Entry::Notice(Notice::Nudged(nudge)),
         };
-        if let Some(entry) = entry {
-            self.ledger.record(id, Event { at: now, entry });
+        self.ledger.record(id, Event { at: now, entry });
+    }
+
+    fn turn_goes_on(&mut self, id: SessionId) {
+        if let Some(program) = self.programs.get_mut(&id)
+            && let Some(terminal) = &program.terminal
+        {
+            program.typed = terminal.typed();
         }
     }
 
     fn turn_ended(&mut self, id: SessionId, outcome: &Outcome) {
-        if *outcome == Outcome::Interrupted
-            && let Some(program) = self.programs.get_mut(&id)
-        {
-            program.sent.clear();
+        // An agent that is interrupted drops what it had not begun with.
+        if *outcome == Outcome::Interrupted {
+            self.take_back_mail(id, Delivery::Waiting);
         }
         if let Some(session) = self.ledger.edit::<Session>(id) {
             session.queue.turn_ended(outcome);
         }
     }
 
+    /// Nothing that was sent will be taken any more.
+    fn take_back_mail(&mut self, id: SessionId, to: Delivery) {
+        let program = self.programs.get_mut(&id);
+        let sent = program.map(|program| mem::take(&mut program.sent));
+        for sent in sent.into_iter().flat_map(HashMap::into_values) {
+            if let Sent::Mail(messages) = sent {
+                self.advance(&messages, to);
+            }
+        }
+    }
+
     fn exited(&mut self, id: SessionId) {
+        let session = self.ledger.workbench().session(id);
+        let was_ready = session.is_none_or(|session| session.state != SessionState::Starting);
+        let program = self.programs.get(&id).filter(|_| !was_ready);
+        self.ended(id, program.map(|it| Obstacle::Crashed(it.last_words())));
+    }
+
+    /// The program of a session is gone, or something kept it from ever running.
+    fn ended(&mut self, id: SessionId, obstacle: Option<Obstacle>) {
+        self.bridge.revoke(id);
+        self.take_back_mail(id, Delivery::Unconfirmed);
+        let Some(program) = self.programs.get(&id) else {
+            return;
+        };
+        let last_words = program.last_words().words;
+        let was_wanted = !program.is_ending();
+        match obstacle {
+            Some(obstacle) if was_wanted => self.cannot_start(id, obstacle),
+            _ => self.program_is_gone(id),
+        }
+        if was_wanted {
+            let why = format!("Its program ended by itself. {last_words}");
+            self.give_up(id, NoReport::ProgramEnded, why.trim());
+            self.end_program(id, false);
+        }
+        match self.spare_worktree(id) {
+            // Until it is gone, the session cannot begin anew in it.
+            Some(worktree) => self.in_background(
+                move || clear_away(&worktree),
+                move |core, ()| core.is_over(id),
+            ),
+            None => self.is_over(id),
+        }
+    }
+
+    /// A program is gone with all that it leaves behind.
+    fn is_over(&mut self, id: SessionId) {
+        self.stirred = true;
         let Some(program) = self.programs.remove(&id) else {
             return;
         };
-        self.bridge.revoke(id);
-        let session = self.ledger.workbench().session(id);
-        let was_ready = session.is_none_or(|session| session.state != SessionState::Starting);
-        if was_ready || program.is_ending() {
-            self.program_is_gone(id);
-        } else {
-            self.cannot_start(id, Obstacle::Crashed(program.last_words()));
-        }
         if self.quitting {
             self.leaving.extend(program.terminal);
         } else if matches!(program.state, ProgramState::Ending { restart: true }) {
             // Its bot may have been paused in the meantime.
             let _ = self.resume(id);
         }
+    }
+
+    /// The worktree of a session that nobody will work in any more.
+    fn spare_worktree(&mut self, id: SessionId) -> Option<Worktree> {
+        if self.quitting {
+            return None;
+        }
+        match self.ledger.workbench().session(id) {
+            Some(session) if session.has_open_job() => None,
+            Some(session) => self.trusted_worktree(session),
+            None => self.programs.get_mut(&id)?.orphan.take(),
+        }
+    }
+
+    /// The worktree of a session, unless git must not run there: it runs what the project has
+    /// set up.
+    pub fn trusted_worktree(&self, session: &Session) -> Option<Worktree> {
+        let project = self.ledger.workbench().project(session.project?)?;
+        project.folder().and(session.worktree.clone())
     }
 
     /// Takes note that a session has no program any more.
@@ -352,6 +417,7 @@ impl Core {
     /// Asks the program of a session to end, and starts it again afterwards if that is wanted.
     pub fn end_program(&mut self, id: SessionId, restart: bool) {
         if let Some(program) = self.programs.get_mut(&id) {
+            program.cancel.cancel();
             // Dropping the connection is what ends it.
             program.state = ProgramState::Ending { restart };
         }
@@ -378,11 +444,22 @@ impl Core {
     }
 
     pub fn send_nudge(&mut self, id: SessionId, nudge: Nudge) {
+        if let Some(program) = self.programs.get_mut(&id) {
+            program.nudge = None;
+        }
         let text = instructions::nudge(nudge).to_owned();
         self.send(id, Sent::Nudge(nudge), new_id(), text, Author::Other);
     }
 
-    fn send(&mut self, id: SessionId, sent: Sent, input: InputId, text: String, author: Author) {
+    /// Gives the agent something to read, if it is there.
+    pub fn send(
+        &mut self,
+        id: SessionId,
+        sent: Sent,
+        input: InputId,
+        text: String,
+        author: Author,
+    ) {
         let Some(program) = self.programs.get_mut(&id) else {
             return;
         };
@@ -408,31 +485,6 @@ impl Core {
         }
     }
 
-    /// Asks an agent for its models.
-    pub fn ask_for_models(
-        &mut self,
-        id: &AgentId,
-        answer: async_channel::Sender<Result<Vec<ModelSpec>, Refused>>,
-    ) {
-        let Some((agent, _)) = self.agent(id) else {
-            let _ = answer.try_send(Err(Obstacle::UnknownAgent(id.0.clone()).into()));
-            return;
-        };
-        let agent = agent.clone();
-        let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
-        let installation = agents.agents.remove(id).unwrap_or_default();
-        let folder = self.private.join("nobody");
-        let ask = move || {
-            let cli = find(&*agent, installation)?;
-            mia_store::create_folder(&folder).map_err(failed)?;
-            agent.models(&cli, &folder).map_err(obstacle)
-        };
-        self.in_background(ask, move |_, models| {
-            let _ = answer.try_send(models.map_err(Refused::Agent));
-        });
-    }
-
-    /// Clears away what is left of a session that was deleted.
     pub fn forget(&mut self, id: SessionId) {
         self.lives.remove(&id);
         let folder = self.private.join(id.to_string());
@@ -442,110 +494,4 @@ impl Core {
             |_, ()| {},
         );
     }
-}
-
-/// Everything an agent needs to start, so that it can do so on another thread.
-struct Launch {
-    agent: Arc<dyn Agent>,
-    installation: AgentPreferences,
-    folder: TrustedFolder,
-    /// The bot that works or talks here.
-    bot: Option<(Bot, BotFolder)>,
-    session: SessionId,
-    role: Role,
-    mode: Mode,
-    private: PathBuf,
-    resume: Option<String>,
-    settings: Settings,
-    bridge: Arc<Bridge>,
-    program: PathBuf,
-}
-
-impl Launch {
-    fn open(
-        self,
-        updates: mia_agents::Updates,
-        show: &dyn Fn(Arc<Terminal>),
-    ) -> Result<Box<dyn Connection>, Obstacle> {
-        let cli = find(&*self.agent, self.installation)?;
-        mia_store::create_folder(&self.private).map_err(failed)?;
-        let bot = self.bot.as_ref().map(|(bot, folder)| (bot, folder));
-        let setup = Setup {
-            instructions: instructions::of(self.role, bot)
-                .map_err(|error| Obstacle::Failed(error.to_string()))?,
-            folder: self.folder,
-            private: self.private,
-            resume: self.resume,
-            settings: self.settings,
-            mia: Mia {
-                program: self.program,
-                access: self.bridge.grant(self.session, self.role),
-            },
-        };
-        let start = |command: mia_terminal::Command| {
-            // Whoever shows the terminal gives it their own size and colours.
-            let terminal = Terminal::spawn(&command, Size::default(), Palette::dark())?;
-            let terminal = Arc::new(terminal);
-            show(terminal.clone());
-            Ok(terminal)
-        };
-        let view = match self.mode {
-            Mode::Chat => View::Chat,
-            Mode::Terminal => View::Terminal(&start),
-        };
-        let opened = self.agent.open(&cli, setup, view, updates);
-        opened.map_err(obstacle)
-    }
-}
-
-fn obstacle(error: OpenError) -> Obstacle {
-    match error {
-        OpenError::NoSuchMode => Obstacle::NoSuchMode,
-        OpenError::ConversationLost => Obstacle::ConversationLost,
-        OpenError::Refused(words) => Obstacle::Refused(words),
-        OpenError::Crashed(crash) => Obstacle::Crashed(crash),
-        OpenError::TimedOut => Obstacle::TimedOut,
-        OpenError::StillOpen | OpenError::Io(_) => Obstacle::Failed(error.to_string()),
-    }
-}
-
-/// Finds the user's installation of an agent. This runs its program.
-fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Obstacle> {
-    let AgentPreferences {
-        program,
-        environment,
-        ..
-    } = installation;
-    let cli = Cli::find(
-        &agent.profile(),
-        program.as_deref(),
-        environment.into_iter().collect(),
-    );
-    cli.map_err(|error| match error {
-        CliError::Missing(program) => Obstacle::NotInstalled(program),
-        CliError::Broken { program, reason } => Obstacle::Broken {
-            program: program.display().to_string(),
-            reason,
-        },
-        CliError::TooOld {
-            program,
-            found,
-            needed,
-        } => Obstacle::TooOld {
-            program: program.display().to_string(),
-            found: found.to_string(),
-            needed: needed.to_string(),
-        },
-    })
-}
-
-fn settings(session: &Session) -> Settings {
-    Settings {
-        selection: session.agent.selection.clone(),
-        permission: session.permission,
-    }
-}
-
-fn failed(error: io::Error) -> Obstacle {
-    Obstacle::Failed(error.to_string())
 }
