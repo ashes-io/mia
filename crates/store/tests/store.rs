@@ -160,6 +160,15 @@ fn mission(n: u128) -> Mission {
         formation: Formation::Orchestrator,
         limits: MissionLimits::default(),
         duties: vec![translate],
+        team: Some(Team {
+            id: id(1),
+            name: "Every day".into(),
+            rows: vec![TeamRow {
+                duty: Duty::Custom(id(1)),
+                entries: vec![Who::Agent(claude()).into(), Who::AsTheBot.into()],
+                elsewhere: false,
+            }],
+        }),
     };
     let worktree = session(1, SessionState::Unknown).worktree.unwrap();
     let mut mission = Mission::new(id(n), space(), terms, worktree, began);

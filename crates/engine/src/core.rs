@@ -15,7 +15,7 @@ use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live,
     MissionSettings, NoReport, NoticeSettings, Profile, Refused, SessionId, SessionState,
-    UserSettings, Workbench,
+    TeamSettings, UserSettings, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -295,6 +295,7 @@ impl Core {
             BrowserSettings::NAME => check::<BrowserSettings>(&value)?,
             MissionSettings::NAME => check::<MissionSettings>(&value)?,
             NoticeSettings::NAME => check::<NoticeSettings>(&value)?,
+            TeamSettings::NAME => check::<TeamSettings>(&value)?,
             UserSettings::NAME => check::<UserSettings>(&value)?,
             _ => {}
         }

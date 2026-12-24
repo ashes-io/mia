@@ -2,8 +2,8 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CustomDuty, Duty, Formation, ItemId, Manner, MissionId, SessionId, Space, Usage, Workbench,
-    Worktree,
+    CustomDuty, Duty, Formation, ItemId, Manner, MissionId, SessionId, Space, Team, Usage,
+    Workbench, Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -27,7 +27,7 @@ pub struct Mission {
 }
 
 /// What a mission is to reach, how, and how far it may go before it asks the user.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terms {
     /// The goal, and how one can tell that it is reached.
     pub goal: ItemId,
@@ -35,6 +35,9 @@ pub struct Terms {
     pub limits: MissionLimits,
     /// The duties that the user has added, as they were when it began.
     pub duties: Vec<CustomDuty>,
+    /// Who does them. A copy, so that nothing changes for the mission when the user changes the
+    /// team. `None` if they had set up none.
+    pub team: Option<Team>,
 }
 
 /// A worker that takes part in a mission. Its name is the title of its session.
@@ -335,6 +338,7 @@ mod tests {
             formation: Formation::Orchestrator,
             limits,
             duties: Vec::new(),
+            team: None,
         };
         Mission::new(id(n), space(n), terms, worktree, at(0))
     }
