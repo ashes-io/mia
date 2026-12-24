@@ -3,6 +3,7 @@
 What the user has asked mia to be. Changing any of these is the user's decision.
 
 - mia is a desktop workbench for coding agents, in the spirit of Orca and Mira. Their **bot** feature is the core of the product; everything else supports it.
+- **What mia is there for is agents that work together.** It brings the patterns of Antigravity to the workbench: **teamwork**, **swarm**, **workflow** and the standard **orchestrator** pattern. Bots lead and take part in them, with every agent that mia supports. For each duty in a team the user configures which agent does it, with which model and how hard it thinks.
 - It is written in Rust with a natively rendered GUI: GPUI or a comparable framework, never a web UI or webview.
 - It supports the mainstream agents: Codex, Claude Code, Pi and Antigravity CLI (`agy`), with room to add more. Every kind of agent has an adapter of its own, and all adapters fit one interface; nothing outside of them knows which agent it deals with.
 - A session has one of two modes, as in Orca. **Chat** is mia's own conversation view over the agent's structured interface. **Terminal** is the agent CLI's own interface, embedded unchanged. The user chooses per agent, with a global default. Bots, work items, messages and status work the same in both.
