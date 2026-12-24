@@ -778,7 +778,7 @@ impl Gallery {
                 l.pick("Failed", "失败"),
             ),
         ];
-        let banners = banners.map(|banner| div().w(pt(360.)).pt(pt(24.)).child(banner));
+        let banners = banners.map(|banner| div().w(pt(360.)).child(banner));
         div()
             .v_flex()
             .gap(pt(12.))

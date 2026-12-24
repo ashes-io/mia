@@ -60,8 +60,6 @@ impl Who<'_> {
         let portrait = div()
             .v_flex()
             .gap(pt(12.))
-            // The head leans out over the banner.
-            .pt(pt(30.))
             .child(Banner::new(self.portrait.tones(), pt(112.), Stands::Right))
             .child(portrait_picker(self.portrait, on_portrait, cx));
         if wide {

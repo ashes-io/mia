@@ -103,8 +103,8 @@ impl DecisionCard {
         }
     }
 
-    /// Who asks and about what. A bot has its banner above the card and leans out over it. Left
-    /// out where the card stands in the asker's own session.
+    /// Who asks and about what. A bot has its banner at the top of the card. Left out where the card
+    /// stands in the asker's own session.
     pub fn asker(
         mut self,
         portrait: Option<Portrait>,
@@ -194,13 +194,6 @@ impl RenderOnce for DecisionCard {
                 })
             }
         };
-        let is_leaning = matches!(
-            self.head,
-            Some(Head::Asker {
-                portrait: Some(_),
-                ..
-            })
-        );
         let head = self.head.map(|head| head.drawn(self.on_open, cx));
         let detail = self
             .detail
@@ -278,7 +271,6 @@ impl RenderOnce for DecisionCard {
             .v_flex()
             .card(cx)
             .text_color(p.ink)
-            .when(is_leaning, |card| card.mt(LEANS))
             .children(head)
             .child(body)
             .with_animation(
@@ -291,9 +283,6 @@ impl RenderOnce for DecisionCard {
             )
     }
 }
-
-/// So far leans a bot out over the banner of its card.
-const LEANS: Rems = pt(18.);
 
 impl Head {
     fn drawn(self, on_open: Option<OnOpen>, cx: &App) -> AnyElement {

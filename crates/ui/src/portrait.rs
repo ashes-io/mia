@@ -219,8 +219,8 @@ pub enum Stands {
     Right,
 }
 
-/// A surface in the colours of a bot. Its bust stands on the lower edge and leans out over the
-/// upper one, for which there has to be room. What is said about the bot stands beside it.
+/// A surface in the colours of a bot, whose bust is as high as it. What is said about the bot
+/// stands beside it.
 #[derive(IntoElement)]
 pub struct Banner {
     character: Character,
@@ -260,10 +260,8 @@ impl RenderOnce for Banner {
         const ASIDE: Rems = pt(7.);
 
         let tones = Tones::of(self.character, cx.palette());
-        // Its head leans out over the edge. Above that the drawing has nothing.
-        let size = self.height * 1.1 + pt(19.);
-        let bust = bust(self.character, size).absolute().bottom_0();
-        let beside = ASIDE + size + pt(4.);
+        let bust = bust(self.character, self.height).absolute().bottom_0();
+        let beside = ASIDE + self.height + pt(4.);
         let words = div().relative().flex_1().min_w_0().h_flex().gap(pt(8.));
         let (bust, words) = match self.stands {
             Stands::Left => (bust.left(ASIDE), words.pl(beside).pr(pt(12.))),
