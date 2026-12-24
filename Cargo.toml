@@ -26,6 +26,7 @@ raw-window-handle = "0.6"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = "1.1"
 schemars = "1"
+smithay = { version = "=0.7.1", default-features = false, features = ["wayland_frontend"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 shlex = "2"
