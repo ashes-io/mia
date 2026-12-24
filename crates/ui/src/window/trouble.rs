@@ -1,34 +1,14 @@
 //! What the user sees instead of everything else while mia cannot work with its data.
 
-use std::{path::PathBuf, rc::Rc};
+use std::rc::Rc;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::Command;
+use mia_domain::{Command, DataError, Trouble};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Language, TextSize as _, button, main_button,
     mark, pt, spoken,
 };
-
-/// mia cannot work with its data.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Trouble {
-    pub cause: Cause,
-    /// Where the data is.
-    pub folder: PathBuf,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Cause {
-    /// Another mia uses it.
-    InUse,
-    /// A newer mia has written it.
-    Newer,
-    /// It cannot be understood, for this reason.
-    Damaged(String),
-    /// It cannot be read or written, for this reason.
-    Unreachable(String),
-}
 
 pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
@@ -88,9 +68,9 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
 
 impl Language {
     /// What is wrong, the reason if there is one, and what to do now.
-    fn trouble(self, cause: &Cause) -> (&'static str, Option<String>, &'static str) {
+    fn trouble(self, cause: &DataError) -> (&'static str, Option<String>, &'static str) {
         match cause {
-            Cause::InUse => (
+            DataError::InUse => (
                 self.pick("mia is already running", "mia 已经在运行"),
                 None,
                 self.pick(
@@ -99,7 +79,7 @@ impl Language {
                     "请在已经打开的窗口里继续。如果没有窗口，先结束另一个 mia，再试一次。",
                 ),
             ),
-            Cause::Newer => (
+            DataError::Newer => (
                 self.pick("This mia is too old for its data", "这个 mia 比它的数据旧"),
                 None,
                 self.pick(
@@ -108,7 +88,7 @@ impl Language {
                     "这里的数据由更新的 mia 写成。请安装最新版本再打开。数据没有被改动。",
                 ),
             ),
-            Cause::Damaged(reason) => (
+            DataError::Damaged(reason) => (
                 self.pick("mia's data is damaged", "mia 的数据损坏了"),
                 Some(reason.clone()),
                 self.pick(
@@ -118,7 +98,7 @@ impl Language {
                      数据没有被改动。",
                 ),
             ),
-            Cause::Unreachable(reason) => (
+            DataError::Unreachable(reason) => (
                 self.pick("mia cannot reach its data", "mia 读写不了自己的数据"),
                 Some(reason.clone()),
                 self.pick(

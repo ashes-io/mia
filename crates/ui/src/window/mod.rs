@@ -30,7 +30,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{ProjectCommand, Workbench};
+use mia_domain::{ProjectCommand, Trouble, Workbench};
 
 use self::{
     column::Column,
@@ -44,12 +44,7 @@ use crate::{
     TextSize as _, Zoom, height, pt, terminal::FindText, views::Pages,
 };
 
-pub use self::{
-    notices::Notices,
-    palette::Goal,
-    trouble::{Cause, Trouble},
-    warning::Warning,
-};
+pub use self::{notices::Notices, palette::Goal, warning::Warning};
 
 actions!(
     mia,

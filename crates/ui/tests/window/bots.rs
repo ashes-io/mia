@@ -2,7 +2,7 @@
 
 use gpui_kit::TestAppContext;
 use mia_domain::*;
-use mia_ui::{Language, Trouble};
+use mia_ui::Language;
 
 use crate::{
     sample::{self, id},

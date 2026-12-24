@@ -17,6 +17,7 @@ use mia_domain::{
 use mia_models::{Draft, Helper};
 use mia_store::{BotFolder, Error, Position, Store};
 use mia_terminal::Terminal;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     core::{Clock, Core, Inbox, LookersOn, all_agents},
@@ -72,6 +73,12 @@ pub struct Engine {
 pub struct Answer<T>(async_channel::Receiver<Result<T, Refused>>);
 
 impl<T> Answer<T> {
+    /// One that comes through the sender. If that is dropped, mia is about to end.
+    pub fn later() -> (Sender<T>, Self) {
+        let (sender, receiver) = async_channel::bounded(1);
+        (sender, Self(receiver))
+    }
+
     pub async fn get(self) -> Result<T, Refused> {
         self.0.recv().await.unwrap_or(Err(Refused::Quitting))
     }
@@ -85,9 +92,9 @@ impl<T> Answer<T> {
 impl<T> From<Result<T, Refused>> for Answer<T> {
     /// An answer that is known already.
     fn from(result: Result<T, Refused>) -> Self {
-        let (sender, receiver) = async_channel::bounded(1);
+        let (sender, answer) = Self::later();
         let _ = sender.try_send(result);
-        Self(receiver)
+        answer
     }
 }
 
@@ -104,7 +111,7 @@ pub struct News {
 }
 
 /// Part of a transcript, oldest entry first.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Page {
     pub events: Vec<Event>,
     /// Where the page before this one ends, if there is one.
@@ -181,9 +188,9 @@ impl Engine {
     /// everyone who follows.
     pub fn send(&self, command: impl Into<Command>) -> Answer<()> {
         let command = command.into();
-        let (sender, receiver) = async_channel::bounded(1);
+        let (sender, answer) = Answer::later();
         self.inbox.put(move |core| core.command(command, sender));
-        Answer(receiver)
+        answer
     }
 
     /// Follows everything mia knows.
@@ -299,20 +306,20 @@ impl Engine {
         &self,
         question: impl FnOnce(&mut Core, Sender<T>) + Send + 'static,
     ) -> Answer<T> {
-        let (sender, receiver) = async_channel::bounded(1);
+        let (sender, answer) = Answer::later();
         self.inbox.put(move |core| question(core, sender));
-        Answer(receiver)
+        answer
     }
 
     fn ask<T: Send + 'static>(
         &self,
         question: impl FnOnce(&Core) -> Result<T, Refused> + Send + 'static,
     ) -> Answer<T> {
-        let (sender, receiver) = async_channel::bounded(1);
+        let (sender, answer) = Answer::later();
         self.inbox.put(move |core| {
             let _ = sender.try_send(question(core));
         });
-        Answer(receiver)
+        answer
     }
 }
 

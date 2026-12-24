@@ -46,7 +46,7 @@ pub enum OptionValue {
     Text(String),
 }
 
-#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, thiserror::Error)]
 pub enum OptionError {
     #[error("the model has no such option")]
     NoSuchOption,

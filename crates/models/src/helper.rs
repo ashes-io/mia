@@ -87,7 +87,7 @@ pub struct Job<'a> {
 }
 
 /// What a helper wrote.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
     /// Empty when the rule leaves the text to the user.
     pub text: String,
@@ -95,14 +95,14 @@ pub struct Draft {
     pub fallback: Option<Fallback>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fallback {
     pub error: HelperError,
     /// Until then the helper follows the rule. `None` if it was only cancelled.
     pub paused_until: Option<Timestamp>,
 }
 
-#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, thiserror::Error)]
 pub enum HelperError {
     #[error(transparent)]
     Call(CallError),

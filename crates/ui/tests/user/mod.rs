@@ -11,7 +11,7 @@ use gpui_kit::{
     ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
-use mia_domain::{Command, Workbench};
+use mia_domain::{Command, Trouble, Workbench};
 use mia_ui::*;
 use serde_json::{Value, json};
 
