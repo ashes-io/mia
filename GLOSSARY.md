@@ -27,7 +27,7 @@ A lasting teammate with a name, a job, an identity, a memory and a chosen **Agen
 _Avoid_: Assistant, persona, agent
 
 **Portrait**:
-The picture by which the user knows a **Bot**: a drawn character from the set of people or of animals, or a picture of the user's own. A **Worker** has that of its bot.
+The picture by which the user knows a **Bot**: a drawn character from the set of people or of animals, or a picture of the user's own. A **Worker** has that of its bot, and a **Member** one of its own.
 _Avoid_: Face, avatar, icon, emblem
 
 **Presence**:
@@ -73,7 +73,7 @@ The one ongoing **Session** in which a **Bot** and the user talk.
 _Avoid_: Main chat
 
 **Worker**:
-A **Session** a **Bot** starts for one job, in a git worktree of its own.
+A **Session** a **Bot** or the **Lead** of a **Team** starts for one job, in a git worktree of its own.
 _Avoid_: Subagent, child
 
 **Worktree**:
@@ -81,7 +81,7 @@ The folder and branch a **Worker** has to itself, apart from the user's own chec
 _Avoid_: Checkout, sandbox
 
 **Target**:
-The branch a **Worktree** was started from, and into which its work is merged.
+The branch a **Worktree** was started from, and into which its work is merged. For a **Member** it is the branch of the **Team**.
 _Avoid_: Base, parent
 
 **Changes**:
@@ -89,7 +89,7 @@ What a **Worker** did in its **Worktree**, committed or not.
 _Avoid_: Diff, patch
 
 **Landing**:
-What becomes of a **Worker**'s **Changes** once its job is over: merged into the **Target**, put into a pull request, sent back to the **Worker**, put off or discarded. Only the user decides it.
+What becomes of the **Changes** of a **Worker** or a **Team** once the work is over: merged into the **Target**, put into a pull request, sent back to the **Worker**, put off or discarded. Only the user decides it.
 _Avoid_: Delivery, integration
 
 **Mode**:
@@ -127,6 +127,60 @@ _Avoid_: Lock, focus
 **Permit**:
 What the user has allowed the **Agent** of one **Session** in the **Browser** beyond what all may do: to open **Pages** of a host in a private network, or to give files to a site.
 _Avoid_: Approval, exception
+
+### Working together
+
+**Team**:
+The **Bot**, its **Members** and a goal they reach together, on a branch that belongs to them. It ends when the goal is reached, given up or canceled.
+_Avoid_: Crew, fleet, group
+
+**Formation**:
+How a **Team** is arranged: who leads, who talks to whom, and who judges. There are Orchestrator, Swarm, Teamwork and Workflow.
+_Avoid_: Mode, pattern, strategy
+
+**Lead**:
+Whoever divides the goal, hands out the parts and says when it is reached: the **Bot**, a **Member** with that duty, or the script of a **Workflow**.
+_Avoid_: Coordinator, manager, sentinel
+
+**Member**:
+A **Worker** in a **Team**, with a name, a **Duty** and an **Agent** of its own.
+_Avoid_: Subagent, teammate
+
+**Duty**:
+What a **Member** is there to do: to lead, explore, build, review, challenge or audit, or something the user has added.
+_Avoid_: Role, job, function
+
+**Lineup**:
+Who does which **Duty**: for each an **Agent** with its **Model** and **Options**, or several in order. The user can have more than one, each with a name.
+_Avoid_: Roster, preset, profile
+
+**Board**:
+Where a whole **Team** writes and reads. A post on it is a **Message** to everybody and wakes only those it names.
+_Avoid_: Channel, room, feed
+
+**Gate**:
+What others have to say about an **Item** of a **Team** before its **Changes** are joined to the team's branch.
+_Avoid_: Check, verification, sign-off
+
+**Judgement**:
+What one **Member** says at a **Gate** about work that is not its own: passed, or sent back with what is wrong. It holds for exactly the **Changes** it has seen.
+_Avoid_: Verdict, approval, review
+
+**Brief**:
+What a **Team** is to reach, how one can tell for each part, and what it must not do. In Teamwork the user approves it before anything begins.
+_Avoid_: Spec, prompt, plan
+
+**Milestone**:
+A part of the goal that is built, joined and judged as a whole before the next one begins.
+_Avoid_: Stage, sprint, phase
+
+**Workflow**:
+A script that leads a **Team**: which **Agents** work, in what order or at the same time, and in what form each gives its result. It can be kept and run again.
+_Avoid_: Pipeline, recipe, macro
+
+**Phase**:
+A named part of a **Workflow**, under which the user sees who works in it.
+_Avoid_: Stage, step, milestone
 
 ### Keeping track
 
