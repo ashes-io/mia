@@ -95,7 +95,7 @@ async fn a_schedule_can_be_described_without_cron(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn an_interval_is_a_number_and_a_unit(cx: &mut TestAppContext) {
     let mut user = about_to_create(cx).await;
-    user.click("At intervals");
+    user.click("Interval");
     user.fill("Every", "0");
     user.click("Create it");
     assert!(user.sees("This has to be a number above zero"));
@@ -122,7 +122,7 @@ async fn whoever_knows_cron_can_write_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_bot_can_wait_for_something_on_github(cx: &mut TestAppContext) {
     let mut user = about_to_create(cx).await;
-    user.click("On GitHub");
+    user.click("GitHub");
     user.click("Create it");
     assert!(user.sees("Choose what it waits for"));
     user.click("Pull request: Reviewed");

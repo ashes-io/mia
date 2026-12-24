@@ -22,7 +22,7 @@ impl Work {
     /// mia goes on without its window.
     pub fn on(desktop: &Desktop) -> Self {
         let work = Self::without_environment(desktop);
-        let environment = work.environment();
+        let environment = Self::environment(&work.mock);
         let agent = AgentPreferences {
             environment: environment
                 .map(|(name, value)| (name.into(), Variable::Text(value)))
@@ -41,9 +41,9 @@ impl Work {
     }
 
     /// What tells Claude Code where the mock API is.
-    pub fn environment(&self) -> [(&'static str, String); 5] {
+    pub fn environment(mock: &MockApi) -> [(&'static str, String); 5] {
         [
-            ("ANTHROPIC_BASE_URL", self.mock.url()),
+            ("ANTHROPIC_BASE_URL", mock.url()),
             ("ANTHROPIC_API_KEY", "dummy".into()),
             ("CLAUDE_CODE_MAX_RETRIES", "1".into()),
             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),

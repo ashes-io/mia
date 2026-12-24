@@ -14,7 +14,7 @@ fn start(desktop: &mut Desktop, shell: &str, profile: &str) -> Mia {
 
 /// A profile that sets up all that Claude Code needs.
 fn profile(work: &Work) -> String {
-    let variables = work.environment();
+    let variables = Work::environment(&work.mock);
     let exports = variables.map(|(name, value)| format!("export {name}='{value}'\n"));
     format!(
         "export PATH=/usr/local/bin:/usr/bin:/bin\n{}",

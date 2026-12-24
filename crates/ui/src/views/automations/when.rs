@@ -500,10 +500,10 @@ impl When {
 impl Language {
     fn occasion(self, kind: Kind) -> &'static str {
         match kind {
-            Kind::Days => self.pick("On days", "按天"),
-            Kind::Every => self.pick("At intervals", "每隔"),
+            Kind::Days => self.pick("Days", "按天"),
+            Kind::Every => self.pick("Interval", "每隔"),
             Kind::Once => self.pick("Once", "一次"),
-            Kind::Event => self.pick("On GitHub", "GitHub 上"),
+            Kind::Event => self.pick("GitHub", "GitHub 上"),
             Kind::Cron => "Cron",
         }
     }

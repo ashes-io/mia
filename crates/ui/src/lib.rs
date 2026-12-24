@@ -30,7 +30,7 @@ pub use host::Host;
 pub use language::{ActiveLanguage, Language, choose_language};
 pub use terminal::{TerminalPane, TerminalPaneEvent, TerminalTheme};
 pub use theme::{ActivePalette, KeyboardRing, Palette, TextSize, choose_appearance};
-pub use window::{Cause, MainWindow, Trouble};
+pub use window::{Cause, Goal, MainWindow, Notices, Trouble};
 
 /// Prepares the component library and mia's look, both following the system until the user
 /// chooses otherwise. Call it once, before opening a window.

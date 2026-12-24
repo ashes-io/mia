@@ -5,7 +5,8 @@ use std::{cell::RefCell, io, process::ExitCode, rc::Rc, thread, time::Duration};
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{
-    App, AsyncApp, Entity, GraphicalEnvironment, QuitMode, Result, Window, WindowingRequest,
+    App, AsyncApp, Entity, GraphicalEnvironment, QuitMode, Result, SharedString, Window,
+    WindowingRequest,
 };
 use jiff::Timestamp;
 use mia_ui::{Assets, MainWindow};
@@ -29,6 +30,8 @@ pub enum Happening {
     Visit(Visit),
     /// Someone has used the icon in the tray.
     Tray(Wish, Desktop),
+    /// Someone has clicked on the notice with this tag.
+    Notice(SharedString),
     WindowClosed,
 }
 
@@ -85,6 +88,10 @@ fn live(places: Places, call: Call) -> Result<()> {
                 let _ = closed.try_send(Happening::WindowClosed);
             })
             .detach();
+            let clicked = life.happens.clone();
+            cx.on_system_notification_response(move |response, _| {
+                let _ = clicked.try_send(Happening::Notice(response.tag));
+            });
             cx.spawn(
                 async move |cx| match life.answer(call.wish, call.desktop, cx).await {
                     Ok(()) => life.go_on(coming, cx).await,
@@ -138,6 +145,11 @@ impl Life {
                         eprintln!("mia: {error:#}");
                     }
                 }
+                Happening::Notice(tag) => {
+                    if let Err(error) = self.follow(&tag, cx).await {
+                        eprintln!("mia: {error:#}");
+                    }
+                }
                 Happening::WindowClosed => self.step_back(cx).await,
             }
         }
@@ -159,6 +171,28 @@ impl Life {
                 content.update(cx, |content, cx| content.quit(window, cx));
             }),
         }
+        Ok(())
+    }
+
+    /// Brings the window to the front with what a notice is about.
+    async fn follow(&self, tag: &str, cx: &mut AsyncApp) -> Result<()> {
+        let notices = self.mia.notices.borrow().clone();
+        let goal = notices.and_then(|it| it.read_with(cx, |it, _| it.goal(tag).cloned()));
+        let environment = cx.update(|cx| cx.graphical_environment());
+        let (Some(goal), Some(environment)) = (goal, environment) else {
+            return Ok(());
+        };
+        let desktop = Desktop {
+            environment: GraphicalEnvironment {
+                activation_token: None,
+                ..environment
+            },
+            startup_id: None,
+        };
+        let content = self.show_window(desktop, cx).await?;
+        with_window(&content, cx, |window, cx| {
+            content.update(cx, |content, cx| content.follow(goal, window, cx));
+        });
         Ok(())
     }
 

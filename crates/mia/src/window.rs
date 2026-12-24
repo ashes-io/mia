@@ -3,14 +3,14 @@
 
 use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Task, WeakEntity};
+use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Event, Installation, ModelSpec,
     Obstacle, Profile, Refused, Run, SessionId, Workbench,
 };
 use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
-use mia_ui::{Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
+use mia_ui::{Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Notices, Trouble};
 
 use crate::{Places, tray::Tray};
 
@@ -27,6 +27,8 @@ pub struct Mia {
     pub window: RefCell<Option<WeakEntity<MainWindow>>>,
     /// Stands for the window while that is closed.
     pub tray: RefCell<Option<Tray>>,
+    /// Calls the user while they do not look. `None` as long as nothing is known.
+    pub notices: RefCell<Option<Entity<Notices>>>,
 }
 
 /// The mia that the window sees.
@@ -118,6 +120,7 @@ impl Mia {
             known: RefCell::default(),
             window: RefCell::default(),
             tray: RefCell::default(),
+            notices: RefCell::default(),
         }
     }
 
@@ -136,6 +139,8 @@ impl Mia {
         let engine = engine.map_err(|cause| self.trouble(cause))?;
         let known = engine.workbench().next_blocking().unwrap_or_default();
         self.known.replace(known.clone());
+        let notices = cx.new(|_| Notices::new(known.clone()));
+        self.notices.replace(Some(notices));
         let news = engine.workbench();
         self.engine.replace(Some(engine));
         self.follow(news, cx);
@@ -191,7 +196,7 @@ impl Mia {
         Excerpt { events, earlier }
     }
 
-    /// Keeps the window and the tray up to date.
+    /// Keeps the window, the tray and the notices up to date.
     fn follow(self: &Rc<Self>, mut news: Follower<Arc<Workbench>>, cx: &mut App) {
         let mia = self.clone();
         cx.spawn(async move |cx| {
@@ -200,6 +205,9 @@ impl Mia {
                 cx.update(|cx| {
                     if let Some(tray) = &*mia.tray.borrow() {
                         tray.show(&workbench, cx);
+                    }
+                    if let Some(notices) = &*mia.notices.borrow() {
+                        notices.update(cx, |it, cx| it.show(workbench.clone(), cx));
                     }
                     mia.show(Ok(workbench), cx);
                 });

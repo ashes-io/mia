@@ -111,7 +111,8 @@ fn decide(
 }
 
 impl Language {
-    fn what_becomes(self, worker: &Session) -> &'static str {
+    /// What mia asks once the job of a worker is over.
+    pub fn what_becomes(self, worker: &Session) -> &'static str {
         match worker.verdict {
             Some(Verdict::Succeeded) => self.pick(
                 "The work is done. What becomes of the changes?",
