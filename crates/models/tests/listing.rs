@@ -17,6 +17,7 @@ fn list(mock: &MockApi, protocol: Protocol) -> Result<Vec<Model>, CallError> {
 fn effort(levels: &[&str], request: serde_json::Value) -> ModelOption {
     let mut effort = option("effort", choices(levels), request);
     effort.spec.label = "Reasoning effort".into();
+    effort.spec.sets_effort = true;
     effort
 }
 

@@ -10,7 +10,7 @@ mod who;
 pub use self::{
     files::Files,
     paper::Paper,
-    setup::{Setup, below_agent, look_again, model_part, obstacle_note, setup_lines, way_lines},
+    setup::{Setup, look_again, model_part, models_or_note, obstacle_note, setup_lines, way_lines},
     templates::{TEMPLATES, free_portraits},
     who::Who,
 };

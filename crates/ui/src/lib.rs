@@ -26,6 +26,7 @@ mod portrait;
 mod setup;
 mod sign;
 mod standing;
+mod team;
 mod terminal;
 mod theme;
 mod thread;

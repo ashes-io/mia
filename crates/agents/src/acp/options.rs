@@ -169,6 +169,7 @@ impl ConfigOption {
                 ConfigKind::Boolean { .. } => OptionKind::Switch,
             },
             default: Some(self.current()),
+            sets_effort: self.category.as_deref() == Some("thought_level"),
         }
     }
 

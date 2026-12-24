@@ -2,7 +2,8 @@ use std::rc::Rc;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{
-    AgentChoice, AgentId, AgentSettings, Bot, Mode, Obstacle, PermissionMode, Profile, Selection,
+    AgentChoice, AgentId, AgentSettings, Bot, Mode, ModelSpec, Obstacle, PermissionMode, Profile,
+    Selection,
 };
 
 use crate::{
@@ -139,7 +140,7 @@ pub fn setup_lines(
     let Some(profile) = chosen.cloned() else {
         return vec![FormLine::new("Agent", agent)];
     };
-    let below = below_agent(
+    let below = model_part(
         "model",
         desk,
         setup,
@@ -290,26 +291,6 @@ fn agent_control(
     )
 }
 
-/// The model of the chosen agent with its options, or what keeps the user from choosing one.
-pub fn below_agent(
-    id: impl Into<ElementId>,
-    desk: &Entity<Desk>,
-    setup: &Setup,
-    profile: &Profile,
-    on_change: OnChange,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let agents = desk.read(cx).agents().clone();
-    let found = agents.update(cx, |agents, cx| {
-        agents.installation(&profile.id, cx).cloned()
-    });
-    match found {
-        Some(Err(obstacle)) => obstacle_note(profile, &obstacle, &agents, cx).into_any_element(),
-        _ => model_part(id, desk, setup, profile, on_change, window, cx),
-    }
-}
-
 /// Has mia find out about all agents anew.
 pub fn look_again(name: &'static str, agents: &Entity<Agents>) -> impl IntoElement + use<> {
     let agents = agents.clone();
@@ -348,7 +329,7 @@ pub fn obstacle_note(
         )
 }
 
-/// The control for the model of an agent that the user has, once it has said which there are.
+/// The model of the chosen agent with its options, or what keeps the user from choosing one.
 pub fn model_part(
     id: impl Into<ElementId>,
     desk: &Entity<Desk>,
@@ -358,45 +339,57 @@ pub fn model_part(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let models = match models_or_note(desk, profile, cx) {
+        Ok(models) => models,
+        Err(note) => return note,
+    };
+    let selection = setup.agent.selection.clone();
+    let setup = setup.clone();
+    let on_change = move |selection, window: &mut Window, cx: &mut App| {
+        let mut setup = setup.clone();
+        setup.agent.selection = selection;
+        on_change(setup, window, cx);
+    };
+    let control = model_control(id.into(), &models, &selection, on_change, window, cx);
+    div().w_full().pt(pt(4.)).child(control).into_any_element()
+}
+
+/// The models to choose from. Where there are none, or none yet, it is what stands in their place.
+pub fn models_or_note(
+    desk: &Entity<Desk>,
+    profile: &Profile,
+    cx: &mut App,
+) -> Result<Vec<ModelSpec>, AnyElement> {
     let l = cx.language();
-    let p = cx.palette();
     let agents = desk.read(cx).agents().clone();
-    let models = agents.update(cx, |agents, cx| agents.models(&profile.id, cx).cloned());
+    let (found, models) = agents.update(cx, |agents, cx| {
+        let found = agents.installation(&profile.id, cx).cloned();
+        let is_missing = matches!(found, Some(Err(_)));
+        let models = (!is_missing).then(|| agents.models(&profile.id, cx).cloned());
+        (found, models.flatten())
+    });
+    if let Some(Err(obstacle)) = found {
+        return Err(obstacle_note(profile, &obstacle, &agents, cx).into_any_element());
+    }
     match models {
-        Some(Ok(models)) if models.is_empty() => div().into_any_element(),
-        Some(Ok(models)) => {
-            let selection = setup.agent.selection.clone();
-            let setup = setup.clone();
-            let control = model_control(
-                id.into(),
-                &models,
-                &selection,
-                move |selection, window, cx| {
-                    let mut setup = setup.clone();
-                    setup.agent.selection = selection;
-                    on_change(setup, window, cx);
-                },
-                window,
-                cx,
-            );
-            div().w_full().pt(pt(4.)).child(control).into_any_element()
-        }
-        Some(Err(refused)) => div()
+        Some(Ok(models)) if models.is_empty() => Err(div().into_any_element()),
+        Some(Ok(models)) => Ok(models),
+        Some(Err(refused)) => Err(div()
             .v_flex()
             .items_start()
             .gap(pt(6.))
             .child(problem_note(l.no_models(&refused), cx))
             .child(look_again(l.try_again(), &agents))
-            .into_any_element(),
-        None => spoken(l.asking_for_models(&profile.name))
+            .into_any_element()),
+        None => Err(spoken(l.asking_for_models(&profile.name))
             .list()
-            .text_color(p.faint)
-            .into_any_element(),
+            .text_color(cx.palette().faint)
+            .into_any_element()),
     }
 }
 
 impl Language {
-    fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
+    pub fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
         match obstacle {
             Obstacle::NotInstalled(_) => self.not_installed(),
             Obstacle::TooOld { .. } => self.agent_is_too_old(),

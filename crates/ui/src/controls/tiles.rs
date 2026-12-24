@@ -2,7 +2,37 @@ use std::rc::Rc;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
-use crate::{ActivePalette as _, KeyboardRing as _, STRONG, TextSize as _, pt, radius};
+use crate::{
+    ActivePalette as _, KeyboardRing as _, STRONG, Surfaces as _, TextSize as _, pt, radius,
+};
+
+/// One of several cards, of which one is chosen. What is on it comes from the caller.
+pub fn choice_card(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    is_chosen: bool,
+    cx: &App,
+) -> base::Button {
+    let p = cx.palette();
+    let card = base::Button::new(id)
+        .accessibility_label(name)
+        .aria_selected(is_chosen)
+        .keyboard_ring(cx)
+        .v_flex()
+        .items_start()
+        .justify_center()
+        .min_w_0()
+        .h(pt(48.))
+        .px(pt(12.))
+        .card(cx)
+        .border_1();
+    match is_chosen {
+        true => card.border_color(p.blue.sign),
+        false => card
+            .border_color(transparent_black())
+            .hover(|card| card.bg(p.card.blend(p.hover))),
+    }
+}
 
 /// One of several things to choose from, with a line that explains it.
 pub struct Tile {

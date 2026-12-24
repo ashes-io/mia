@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use mia_domain::{ModelSpec, OptionSpec, Selection};
 
-use super::{option_control, select};
+use super::{effort, option_control, select};
 use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, pt};
 
 type Report = Rc<dyn Fn(Selection, &mut Window, &mut App)>;
@@ -26,6 +26,15 @@ enum Unchosen {
     Default,
     /// The user has to choose one.
     Missing,
+}
+
+/// Where the names of the parts of a control stand.
+#[derive(Clone, Copy, PartialEq)]
+enum Names {
+    /// At the left.
+    Beside,
+    /// Each above its part, which has the whole width.
+    Above,
 }
 
 /// As [`model_control`], where there is no model unless the user chooses one.
@@ -44,7 +53,7 @@ where
     let on_change = Rc::new(on_change);
     control(
         id.into(),
-        Unchosen::Missing,
+        (Unchosen::Missing, Names::Beside),
         models,
         selection,
         on_change,
@@ -74,7 +83,33 @@ where
     let on_change = Rc::new(on_change);
     control(
         id.into(),
-        Unchosen::Default,
+        (Unchosen::Default, Names::Beside),
+        models,
+        selection,
+        on_change,
+        window,
+        cx,
+    )
+}
+
+/// As [`model_control`], with each name above its part, for where the control has a surface of its
+/// own. How hard the model thinks is seen at a glance.
+pub fn tall_model_control<Id, OnChange>(
+    id: Id,
+    models: &[ModelSpec],
+    selection: &Selection,
+    on_change: OnChange,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<Id, OnChange>
+where
+    Id: Into<ElementId>,
+    OnChange: Fn(Selection, &mut Window, &mut App) + 'static,
+{
+    let on_change = Rc::new(on_change);
+    control(
+        id.into(),
+        (Unchosen::Default, Names::Above),
         models,
         selection,
         on_change,
@@ -85,7 +120,7 @@ where
 
 fn control(
     id: ElementId,
-    unchosen: Unchosen,
+    (unchosen, names): (Unchosen, Names),
     models: &[ModelSpec],
     selection: &Selection,
     on_change: Report,
@@ -120,8 +155,13 @@ fn control(
             // What is typed for an option of one control is not for that of another.
             let id = ElementId::from((id.clone(), SharedString::from(&spec.id)));
             let value = selection.options.get(&spec.id);
-            let control = option_control(id, spec, value, on_change, window, cx);
-            line(spec.label.clone(), control, cx)
+            let control = match effort::levels(spec).filter(|_| names == Names::Above) {
+                Some(levels) => {
+                    effort::effort_choice(spec, levels, value, on_change, cx).into_any_element()
+                }
+                None => option_control(id, spec, value, on_change, window, cx).into_any_element(),
+            };
+            line(spec.label.clone(), control, names, cx)
         })
         .collect();
     let chosen = models
@@ -136,27 +176,51 @@ fn control(
         .id(id)
         .v_flex()
         .w_full()
-        .gap(pt(6.))
-        .child(line(name, model, cx))
+        .gap(match names {
+            Names::Beside => pt(6.),
+            Names::Above => pt(10.),
+        })
+        .child(line(name, model, names, cx))
         .children(options)
         .children(unknown)
 }
 
-/// A name with the control beside it.
-fn line(name: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+/// A part of the control with its name.
+fn line(
+    name: impl Into<SharedString>,
+    control: impl IntoElement,
+    names: Names,
+    cx: &App,
+) -> AnyElement {
+    let p = cx.palette();
+    match names {
+        Names::Beside => div()
+            .h_flex()
+            .w_full()
+            .gap(pt(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .list()
+                    .text_color(p.soft)
+                    .child(name.into()),
+            )
+            .child(div().flex_none().w(relative(0.64)).child(control))
+            .into_any_element(),
+        Names::Above => under(name, control, cx).into_any_element(),
+    }
+}
+
+/// A control under its name.
+pub fn under(name: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+    let above = div().px(pt(2.)).label().text_color(cx.palette().faint);
     div()
-        .h_flex()
+        .v_flex()
         .w_full()
-        .gap(pt(8.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .list()
-                .text_color(cx.palette().soft)
-                .child(name.into()),
-        )
-        .child(div().flex_none().w(relative(0.64)).child(control))
+        .gap(pt(4.))
+        .child(above.child(name.into()))
+        .child(control)
 }
 
 /// The options of a model, or without one those that all models take whose options are known.

@@ -89,6 +89,17 @@ pub fn main_icon_button(
     icon_button(id, icon, name).primary()
 }
 
+/// A button that shows what is chosen with a picture and more than a word. What is in it comes from
+/// the caller, so its name has to be said here.
+pub fn picture_button(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Button {
+    shaped(Button::new(id).accessibility_label(name))
+        .h(height::CONTROL)
+        .max_w_full()
+        .pl(pt(6.))
+        .pr(pt(7.))
+        .font_weight(PLAIN)
+}
+
 /// Sending alone is a circle.
 pub fn circle(button: Button) -> Button {
     let size = pt(28.);

@@ -120,7 +120,7 @@ pub(crate) fn openrouter_effort(levels: Vec<&str>) -> ModelOption {
 fn effort(mut levels: Vec<&str>, request: Value) -> ModelOption {
     let rank = |level: &&str| EFFORTS.iter().position(|known| known == level);
     levels.sort_by_key(|level| rank(level).unwrap_or(usize::MAX));
-    choice("effort", "Reasoning effort", &levels, request)
+    sets_effort(choice("effort", "Reasoning effort", &levels, request))
 }
 
 fn choice(id: &str, label: &str, values: &[&str], request: Value) -> ModelOption {
@@ -138,7 +138,12 @@ fn thinking_budget(min: f64, request: Value) -> ModelOption {
         max: 32768.0,
         step: 1.0,
     };
-    option("thinking_budget", "Thinking budget", kind, request)
+    sets_effort(option("thinking_budget", "Thinking budget", kind, request))
+}
+
+fn sets_effort(mut option: ModelOption) -> ModelOption {
+    option.spec.sets_effort = true;
+    option
 }
 
 fn temperature() -> ModelOption {
@@ -158,6 +163,7 @@ fn option(id: &str, label: &str, kind: OptionKind, request: Value) -> ModelOptio
             label: label.into(),
             kind,
             default: None,
+            sets_effort: false,
         },
         request,
     }

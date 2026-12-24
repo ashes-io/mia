@@ -407,6 +407,7 @@ fn option(kind: OptionKind, default: Option<OptionValue>) -> OptionSpec {
         label: "Effort".into(),
         kind,
         default,
+        sets_effort: false,
     }
 }
 
@@ -543,6 +544,7 @@ fn models() -> Vec<ModelSpec> {
         label: "Fast".into(),
         kind: OptionKind::Switch,
         default: None,
+        sets_effort: false,
     };
     let model = |id: &str, name: &str, options| ModelSpec {
         id: id.into(),

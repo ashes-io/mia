@@ -6,8 +6,8 @@ use image::{Rgb, RgbImage};
 use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
-    ChangeKind, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice, Outcome, Passage,
-    PermissionMode, Response, Signal, Subject as About, ToolEnd, ToolKind, Update, Usage,
+    ChangeKind, Choice, Dialog, Effect, Entry, Inquiry, Line, Mode, Notice, OptionKind, Outcome,
+    Passage, PermissionMode, Response, Signal, Subject as About, ToolEnd, ToolKind, Update, Usage,
 };
 use mock_api::{Answer, Failure, Message};
 use serde_json::json;
@@ -749,5 +749,25 @@ pub fn the_models_on_offer_take_the_options_they_list(subject: &Subject) {
         let model = model.unwrap_or_else(|| panic!("no {chosen} in {models:#?}"));
         assert!(model.options.is_some());
         assert_eq!(selection.problems(model), []);
+
+        let options = model.options.as_ref().unwrap();
+        let mut efforts = options.iter().filter(|option| option.sets_effort);
+        let effort = efforts
+            .next()
+            .expect("the user can choose how hard it thinks");
+        assert!(efforts.next().is_none());
+        assert!(selection.options.contains_key(&effort.id), "{effort:?}");
+        let OptionKind::Choice(levels) = &effort.kind else {
+            panic!("no levels in {effort:?}");
+        };
+        let rank = |level: &Choice| LEVELS.iter().position(|known| *known == level.value);
+        let ranks: Option<Vec<_>> = levels.iter().map(rank).collect();
+        let ranks = ranks.unwrap_or_else(|| panic!("an unknown level in {levels:?}"));
+        assert!(ranks.is_sorted(), "{levels:?}");
     }
 }
+
+/// What the makers of models call the levels of effort, from the least to the most.
+const LEVELS: [&str; 8] = [
+    "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+];

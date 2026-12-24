@@ -4,7 +4,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChoice, AgentId, AgentSettings, Bot, BotId, Duty, ModelSpec, Obstacle, Selection, TeamId,
+    AgentChoice, AgentId, AgentSettings, Bot, BotId, Duty, DutyId, Installation, ModelSpec,
+    Obstacle, Profile, Selection, TeamId,
 };
 
 /// Who does which duty. A duty without a row is done by whoever does it
@@ -77,11 +78,70 @@ impl TeamSettings {
         let own = self.bots.get(&bot).and_then(known);
         own.or_else(|| self.usual.as_ref().and_then(known))
     }
+
+    /// The first team is the usual one.
+    pub fn add(&mut self, team: Team) {
+        self.usual.get_or_insert(team.id);
+        self.teams.push(team);
+    }
+
+    /// Bots that have used it go on with the usual one.
+    pub fn remove(&mut self, id: TeamId) {
+        self.teams.retain(|team| team.id != id);
+        self.bots.retain(|_, team| *team != id);
+        self.usual.take_if(|usual| *usual == id);
+        self.usual = self.usual.or(self.teams.first().map(|team| team.id));
+    }
+
+    pub fn make_usual(&mut self, id: TeamId) {
+        self.usual = Some(id);
+        self.bots.retain(|_, team| *team != id);
+    }
+
+    /// The missions of a bot use this team from now on. Without one it is the usual one, whichever
+    /// that will be.
+    pub fn choose(&mut self, bot: BotId, id: Option<TeamId>) {
+        match id.filter(|id| self.usual != Some(*id)) {
+            Some(id) => self.bots.insert(bot, id),
+            None => self.bots.remove(&bot),
+        };
+    }
+
+    /// The user has given up a duty of their own.
+    pub fn forget_duty(&mut self, id: DutyId) {
+        for team in &mut self.teams {
+            team.rows.retain(|row| row.duty != Duty::Custom(id));
+        }
+    }
 }
 
 impl Team {
     pub fn row(&self, duty: &Duty) -> Option<&TeamRow> {
         self.rows.iter().find(|row| row.duty == *duty)
+    }
+
+    /// Says who can do a duty. If that is nobody, whoever is like the bot does. What is as usual
+    /// anyway needs no row.
+    pub fn set_row(&mut self, mut row: TeamRow) {
+        self.rows.retain(|it| it.duty != row.duty);
+        let usual = TeamRow::as_the_bot(row.duty.clone());
+        if row.entries.is_empty() {
+            row.entries.clone_from(&usual.entries);
+        }
+        if row != usual {
+            self.rows.push(row);
+        }
+    }
+}
+
+impl TeamRow {
+    /// Where nothing is set up: the bot's own agent, or rather another one if this duty judges.
+    pub fn as_the_bot(duty: Duty) -> Self {
+        Self {
+            duty,
+            entries: vec![Who::AsTheBot.into()],
+            elsewhere: true,
+        }
     }
 }
 
@@ -106,6 +166,25 @@ pub struct AgentNow {
     pub models: Option<Vec<ModelSpec>>,
     /// When its usage limit ends, if it has reached one.
     pub limited_until: Option<Timestamp>,
+}
+
+impl AgentNow {
+    /// As far as anybody has found out. An agent that nobody has looked for yet may well work.
+    pub fn new(
+        profile: &Profile,
+        found: Option<&Result<Installation, Obstacle>>,
+        models: Option<Vec<ModelSpec>>,
+        limited_until: Option<Timestamp>,
+    ) -> Self {
+        let mut modes = [&profile.chat, &profile.terminal].into_iter().flatten();
+        Self {
+            id: profile.id.clone(),
+            obstacle: found.and_then(|it| it.as_ref().err()).cloned(),
+            has_tools: modes.any(|mode| mode.has_tools),
+            models,
+            limited_until,
+        }
+    }
 }
 
 /// Who does a duty.
@@ -299,8 +378,8 @@ mod tests {
 
     use super::{InCommon::*, WhyNot::*, *};
     use crate::{
-        AgentPreferences, Choice, Mode, OptionKind, OptionSpec, OptionValue, PermissionMode,
-        Portrait,
+        AgentPreferences, AgentTile, Capabilities, Choice, Mode, OptionKind, OptionSpec,
+        OptionValue, PermissionMode, Portrait, TileColor,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -353,6 +432,7 @@ mod tests {
             label: "Effort".into(),
             kind: OptionKind::Choice(vec![level("low"), level("high")]),
             default: None,
+            sets_effort: true,
         };
         let models = models.iter().map(|model| ModelSpec {
             id: model.to_string(),
@@ -616,6 +696,107 @@ mod tests {
         // The team of the last one is no longer there.
         assert_eq!(teams, [Some(id(1)), Some(id(2)), Some(id(1))]);
         assert_eq!(TeamSettings::default().team(id(10)), None);
+    }
+
+    #[test]
+    fn there_is_a_usual_team_as_long_as_there_is_any() {
+        let team = |n| Team {
+            id: id(n),
+            name: n.to_string(),
+            rows: Vec::new(),
+        };
+        let mut settings = TeamSettings::default();
+        settings.add(team(1));
+        settings.add(team(2));
+        assert_eq!(settings.usual, Some(id(1)));
+
+        settings.choose(id(11), Some(id(2)));
+        settings.choose(id(12), Some(id(1)));
+        assert_eq!(
+            settings.bots,
+            [(id(11), id(2))].into(),
+            "it is the usual one"
+        );
+        settings.make_usual(id(2));
+        assert_eq!(settings.bots, [].into());
+
+        settings.choose(id(11), Some(id(1)));
+        settings.choose(id(11), None);
+        assert_eq!(settings.bots, [].into());
+        settings.choose(id(11), Some(id(1)));
+        settings.remove(id(1));
+        assert_eq!((settings.usual, settings.bots.len()), (Some(id(2)), 0));
+        settings.add(team(3));
+        settings.remove(id(2));
+        assert_eq!(settings.usual, Some(id(3)));
+        settings.remove(id(3));
+        assert_eq!(settings, TeamSettings::default());
+    }
+
+    #[test]
+    fn a_team_keeps_only_what_is_not_as_usual() {
+        let translate = Duty::Custom(id(5));
+        let mut team = Team {
+            id: id(1),
+            name: "Every day".into(),
+            rows: Vec::new(),
+        };
+        for duty in [Duty::Build, translate] {
+            let entries = vec![agent("codex").into()];
+            team.set_row(TeamRow {
+                duty,
+                entries,
+                elsewhere: true,
+            });
+        }
+        assert_eq!(team.rows.len(), 2);
+        team.set_row(TeamRow::as_the_bot(Duty::Build));
+        assert_eq!(team.row(&Duty::Build), None);
+        let nobody = |elsewhere| TeamRow {
+            duty: Duty::Review,
+            entries: Vec::new(),
+            elsewhere,
+        };
+        team.set_row(nobody(false));
+        let row = team.row(&Duty::Review).unwrap();
+        assert_eq!(row.entries, [Who::AsTheBot.into()]);
+        team.set_row(nobody(true));
+        assert_eq!(team.row(&Duty::Review), None);
+
+        let mut settings = TeamSettings::default();
+        settings.add(team);
+        settings.forget_duty(id(5));
+        assert_eq!(settings.teams[0].rows, []);
+    }
+
+    #[test]
+    fn what_is_known_of_an_agent_decides_whether_it_can_work() {
+        let capabilities = |has_tools| Capabilities {
+            permissions: Vec::new(),
+            keeps_drafts: true,
+            takes_settings: true,
+            reports_usage: true,
+            has_tools,
+            takes_pictures: false,
+        };
+        let profile = |has_tools| Profile {
+            id: AgentId("pi".into()),
+            name: "Pi".into(),
+            tile: AgentTile {
+                letter: 'P',
+                color: TileColor::Violet,
+            },
+            program: "pi".into(),
+            needs: None,
+            guide: None,
+            chat: Some(capabilities(has_tools)),
+            terminal: None,
+        };
+        let missing = Obstacle::NotInstalled("pi".into());
+        let known = AgentNow::new(&profile(true), None, None, None);
+        assert_eq!((known.obstacle, known.has_tools), (None, true));
+        let known = AgentNow::new(&profile(false), Some(&Err(missing.clone())), None, None);
+        assert_eq!((known.obstacle, known.has_tools), (Some(missing), false));
     }
 
     #[test]

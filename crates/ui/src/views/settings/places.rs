@@ -1,7 +1,7 @@
 //! Everything in the settings that goes by a name, so that it can be found by it.
 
 use gpui_kit::*;
-use mia_domain::Profile;
+use mia_domain::{CustomDuty, Duty, Profile, TeamSettings};
 use mia_models::{Helper, Settings};
 
 use super::{Part, limits::Bound, notices::Call};
@@ -21,7 +21,13 @@ pub struct Setting {
 }
 
 /// All settings, from the first part to the last.
-pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
+pub fn all(
+    models: &Settings,
+    agents: &[Profile],
+    teams: &TeamSettings,
+    own_duties: &[CustomDuty],
+    l: Language,
+) -> Vec<Setting> {
     let settings = l.settings();
     let mut all = Vec::new();
     for part in Part::GROUPS.iter().copied().flatten().copied() {
@@ -108,6 +114,21 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                         "agent program path environment variable model permission install 路径 \
                          环境变量 模型 权限 安装",
                     )
+                }));
+            }
+            Part::Teams => {
+                let also = "team duty mission member model effort 团队 职责 任务 成员 模型 强度";
+                let names = teams.teams.iter().map(|team| team.name.clone().into());
+                let duties = Duty::OWN.iter().map(|duty| l.duty(duty, &[]));
+                // Their table is not there without a team.
+                let duties = duties.filter(|_| !teams.teams.is_empty());
+                let all_of_them = names.chain(duties).map(|name| (Spot::Teams, name));
+                let own = own_duties.iter();
+                let own = own.map(|duty| (Spot::Duty(duty.id), duty.name.clone().into()));
+                let new = (Spot::NewDuty, l.add_a_duty().into());
+                let places = all_of_them.chain(own).chain([new]);
+                all.extend(places.map(|(spot, name): (Spot, SharedString)| {
+                    setting(spot, &name, within.clone(), also)
                 }));
             }
             Part::Browser => {
@@ -210,6 +231,7 @@ impl Part {
             Self::Notices => "notices alert desktop 提醒 桌面",
             Self::Keys => "keyboard terminal 键盘 按键 终端",
             Self::Agents => "agent cli install mode permission environment 安装 模式 权限 环境变量",
+            Self::Teams => "team duty mission agent model effort 团队 职责 任务 模型 思考 强度",
             Self::Browser => "browser chrome chromium web pages 浏览器 网页",
             Self::Providers => {
                 "api key keyring address header proxy timeout retry 密钥 密钥环 地址 请求头 代理 \

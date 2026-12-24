@@ -60,8 +60,8 @@ pub fn panel_tabs(
         .gap(pt(2.))
 }
 
-/// What both have in common: names, colours, keys and reports.
-fn tabs<Look: Fn(base::Tab, bool) -> base::Tab>(
+/// What all of them have in common: names, colours, keys and reports.
+pub(super) fn tabs<Look: Fn(base::Tab, bool) -> base::Tab>(
     id: impl Into<ElementId>,
     tabs: impl Iterator<Item = (SharedString, Look, Div)>,
     selected: usize,

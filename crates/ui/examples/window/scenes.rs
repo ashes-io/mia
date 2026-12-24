@@ -502,6 +502,56 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "settings-teams",
+        state: |l| with_own_duty(with_teams(four_teams(l), l), l),
+        memory: || set_at(json!("Teams")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-no-teams",
+        state: usual,
+        memory: || set_at(json!("Teams")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-team-entry",
+        state: |l| with_teams(four_teams(l), l),
+        memory: || set_at(json!("Teams")),
+        acts: &[|window, cx| {
+            let l = cx.language();
+            click(
+                l.duty_build(),
+                &l.row(&["GPT", "medium", l.pick("simple parts", "常规任务")]),
+                window,
+                cx,
+            );
+        }],
+    },
+    Scene {
+        name: "settings-team-trouble",
+        state: a_team_in_trouble,
+        memory: || set_at(json!("Teams")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-team-one-agent",
+        state: |l| {
+            let state = with_teams(four_teams(l).split_off(3), l);
+            let mut agents = sample::cast();
+            agents.truncate(1);
+            state.backstage.agents.replace(agents);
+            state
+        },
+        memory: || set_at(json!("Teams")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-team-own-duty",
+        state: |l| with_own_duty(with_teams(four_teams(l), l), l),
+        memory: || set_at(json!({ "Duty": Uuid::from_u128(1) })),
+        acts: &[],
+    },
+    Scene {
         name: "settings-limits",
         state: usual,
         memory: || set_at(json!("Limits")),
@@ -737,6 +787,12 @@ pub const SCENES: &[Scene] = &[
         name: "profile",
         state: at_home,
         memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
+        acts: &[],
+    },
+    Scene {
+        name: "profile-team",
+        state: |l| with_teams(four_teams(l), l),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(ROWAN) } }),
         acts: &[],
     },
     Scene {
@@ -1852,6 +1908,206 @@ fn with_agents(l: Language) -> State {
         workbench
             .settings
             .insert(AgentSettings::NAME.into(), settings);
+    }
+    state
+}
+
+/// With all agents that mia knows, and these teams.
+fn with_teams(teams: Vec<Team>, l: Language) -> State {
+    let mut state = usual(l);
+    let settings = TeamSettings {
+        usual: Some(teams[0].id),
+        bots: [(id(ROWAN), teams[1 % teams.len()].id)].into(),
+        teams,
+    };
+    if let Ok(workbench) = &mut state.workbench {
+        let settings = serde_json::to_value(settings).unwrap();
+        workbench
+            .settings
+            .insert(TeamSettings::NAME.into(), settings);
+    }
+    let mut agents = sample::cast();
+    let version = Version(1, 11, 0);
+    let levels = |levels: &[&str], model: &mut ModelSpec| {
+        let choice = |it: &&str| Choice {
+            value: (*it).into(),
+            label: (*it).into(),
+        };
+        let effort = &mut model.options.as_mut().unwrap()[0];
+        effort.kind = OptionKind::Choice(levels.iter().map(choice).collect());
+    };
+    let mut others = [
+        (
+            "pi",
+            "Pi",
+            TileColor::Violet,
+            'π',
+            "qwen-coder",
+            &["low", "medium", "high"][..],
+        ),
+        (
+            "agy",
+            "Antigravity",
+            TileColor::Sky,
+            'A',
+            "Gemini Neon",
+            &["low", "high"],
+        ),
+    ]
+    .map(|(id, name, color, letter, model, all)| {
+        let mut other = agents[1].clone();
+        other.profile.id = AgentId(id.into());
+        other.profile.name = name.into();
+        other.profile.tile = AgentTile { letter, color };
+        other.found = Ok(Installation {
+            program: format!("/usr/bin/{id}").into(),
+            version: Some(version),
+        });
+        let models = other.models.as_mut().unwrap();
+        models[0].id = model.to_lowercase();
+        models[0].name = model.into();
+        levels(all, &mut models[0]);
+        other
+    });
+    agents.truncate(2);
+    let codex = agents[1].models.as_mut().unwrap();
+    levels(&["low", "medium", "high", "xhigh"], &mut codex[0]);
+    others.reverse();
+    agents.extend(others);
+    state.backstage.agents.replace(agents);
+    state
+}
+
+/// With a duty that the user has added.
+fn with_own_duty(mut state: State, l: Language) -> State {
+    let duty = CustomDuty {
+        id: id(1),
+        name: l.pick("Translate", "翻译").into(),
+        text: l
+            .pick(
+                "Translate every new text into the languages that the product speaks.",
+                "把新增的文案翻译成产品支持的所有语言。",
+            )
+            .into(),
+        manner: Manner::Changes,
+    };
+    let settings = MissionSettings {
+        duties: vec![duty],
+        ..MissionSettings::default()
+    };
+    if let Ok(workbench) = &mut state.workbench {
+        let settings = serde_json::to_value(settings).unwrap();
+        (workbench.settings).insert(MissionSettings::NAME.into(), settings);
+    }
+    state
+}
+
+/// Somebody with a model and an effort, and what that is good for.
+fn does(agent: &str, model: &str, effort: &str, good_for: &str) -> TeamEntry {
+    TeamEntry {
+        who: Who::Agent(sample::agent(agent, model, effort)),
+        good_for: good_for.into(),
+    }
+}
+
+fn row(duty: Duty, entries: Vec<TeamEntry>) -> TeamRow {
+    TeamRow {
+        duty,
+        entries,
+        elsewhere: true,
+    }
+}
+
+fn four_teams(l: Language) -> Vec<Team> {
+    let team = |n, name: &str, rows| Team {
+        id: id(n),
+        name: name.into(),
+        rows,
+    };
+    let everyday = vec![
+        row(
+            Duty::Explore,
+            vec![
+                does("pi", "qwen-coder", "low", ""),
+                does("agy", "gemini neon", "low", ""),
+            ],
+        ),
+        row(
+            Duty::Build,
+            vec![
+                does("codex", "gpt", "medium", l.pick("simple parts", "常规任务")),
+                does("claude", "opus", "high", l.pick("hard parts", "复杂任务")),
+                does("claude", "sonnet", "high", ""),
+            ],
+        ),
+        row(
+            Duty::Review,
+            vec![
+                does("agy", "gemini neon", "high", ""),
+                does("claude", "opus", "high", ""),
+            ],
+        ),
+        row(Duty::Challenge, vec![does("claude", "opus", "max", "")]),
+        row(
+            Duty::Audit,
+            vec![does("codex", "gpt", "high", ""), Who::Bot(id(ROWAN)).into()],
+        ),
+    ];
+    let careful = vec![
+        row(Duty::Build, vec![does("claude", "opus", "max", "")]),
+        row(Duty::Review, vec![does("codex", "gpt", "xhigh", "")]),
+    ];
+    let frugal = vec![row(Duty::Build, vec![does("pi", "qwen-coder", "low", "")])];
+    vec![
+        team(1, l.pick("Balanced", "均衡"), everyday),
+        team(2, l.pick("Careful", "严谨"), careful),
+        team(3, l.pick("Frugal", "节省"), frugal),
+        team(4, l.pick("Alone", "单一"), Vec::new()),
+    ]
+}
+
+/// Where hardly anybody can work.
+fn a_team_in_trouble(l: Language) -> State {
+    let rows = vec![
+        row(
+            Duty::Explore,
+            vec![
+                does("pi", "qwen-coder", "low", ""),
+                does("gone", "", "", ""),
+                Who::AsTheBot.into(),
+            ],
+        ),
+        row(
+            Duty::Build,
+            vec![
+                does("codex", "gpt", "high", ""),
+                does("claude", "opus-3", "high", ""),
+                does("claude", "sonnet", "high", ""),
+            ],
+        ),
+        row(
+            Duty::Review,
+            vec![Who::Bot(id(sample::OTTO)).into(), Who::Bot(id(99)).into()],
+        ),
+    ];
+    let name = l.pick("Balanced", "均衡").into();
+    let team = Team {
+        id: id(1),
+        name,
+        rows,
+    };
+    let mut state = with_teams(vec![team], l);
+    // Pi is missing there.
+    state.backstage.agents.replace(sample::cast());
+    if let Ok(workbench) = &mut state.workbench {
+        let limited = SessionState::Idle(Some(Outcome::Failed {
+            reason: "Usage limit reached".into(),
+            retry_at: Some(sample::ago(-95)),
+        }));
+        let title = l.pick("Export as CSV", "导出为CSV");
+        let mut limited = sample::session(90, Role::Direct, title, limited, 5);
+        limited.agent.agent = AgentId("codex".into());
+        workbench.sessions.push(limited);
     }
     state
 }

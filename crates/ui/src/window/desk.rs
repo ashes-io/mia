@@ -15,9 +15,9 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, NewSession,
-    PageId, ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState, Space,
-    UserSettings, Words, Workbench,
+    Command, Decision, Deed, DutyId, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode,
+    NewSession, PageId, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
+    SessionState, Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -89,6 +89,11 @@ pub enum Spot {
     Agents,
     Agent(AgentId),
     NewAgent,
+    /// Who does which duty in a mission.
+    Teams,
+    NewDuty,
+    /// One that the user has added.
+    Duty(DutyId),
 }
 
 /// What the side panel can show about the current session.

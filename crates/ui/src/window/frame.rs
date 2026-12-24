@@ -15,7 +15,8 @@ use crate::{
 
 /// The window is moved by this part of it, and a double click makes it as large as the screen.
 pub fn moves_window(content: impl IntoElement, height: Rems) -> impl IntoElement {
-    let content = div().flex_1().min_w_0().h_full().child(content);
+    // Lying above the bar, it cannot make that wider than the window.
+    let content = div().absolute().inset_0().child(content);
     bare()
         .window_controls(false)
         .w_full()

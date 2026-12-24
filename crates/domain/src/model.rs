@@ -22,6 +22,10 @@ pub struct OptionSpec {
     pub kind: OptionKind,
     /// What applies when nothing is chosen, where that is known.
     pub default: Option<OptionValue>,
+    /// It says how hard the model thinks. The values of a choice then go from the least to the
+    /// most.
+    #[serde(default)]
+    pub sets_effort: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -146,6 +150,7 @@ mod tests {
             label: "Effort".into(),
             kind: OptionKind::Choice(levels.iter().map(choice).collect()),
             default: None,
+            sets_effort: true,
         }
     }
 
@@ -159,6 +164,7 @@ mod tests {
                 step: 1024.0,
             },
             default: None,
+            sets_effort: true,
         }
     }
 

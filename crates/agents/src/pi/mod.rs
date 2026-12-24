@@ -47,7 +47,7 @@ impl Agent for Pi {
             keeps_drafts: true,
             takes_settings: true,
             reports_usage: true,
-            tools_from_the_start: true,
+            has_tools: true,
             takes_pictures: true,
         };
         Profile {
@@ -215,6 +215,7 @@ fn model(model: wire::Model) -> ModelSpec {
         label: "Thinking".into(),
         kind: OptionKind::Choice(model.levels.into_iter().map(level).collect()),
         default: None,
+        sets_effort: true,
     });
     ModelSpec {
         id: model.id,

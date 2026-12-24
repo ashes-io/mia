@@ -13,8 +13,9 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter, Mode, Need,
-    PageId, Party, Presence, Said, SessionId, Space, Workbench,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter,
+    MissionSettings, Mode, Need, PageId, Party, Presence, Said, SessionId, Space, TeamSettings,
+    Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
@@ -422,7 +423,10 @@ fn grouped(entries: impl IntoIterator<Item = Entry>) -> Vec<(Group, Vec<Entry>)>
 fn settings(desk: &Desk, l: Language, cx: &App) -> impl Iterator<Item = Entry> {
     let models = desk.setting(Settings::NAME).map(Settings::deserialize);
     let models = models.and_then(Result::ok).unwrap_or_default();
-    places::all(&models, desk.agents().read(cx).profiles(), l)
+    let teams = desk.part(TeamSettings::NAME);
+    let own: MissionSettings = desk.part(MissionSettings::NAME);
+    let agents = desk.agents().read(cx);
+    places::all(&models, agents.profiles(), &teams, &own.duties, l)
         .into_iter()
         .map(|it| Entry::new(Goal::Setting(it.spot), it.name, it.about).also(it.also))
 }
