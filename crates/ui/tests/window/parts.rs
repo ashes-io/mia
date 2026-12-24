@@ -520,6 +520,38 @@ async fn the_palette_passes_a_word_on_to_a_bot(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn enter_means_what_is_typed_also_before_the_palette_shows_it(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.press("ctrl-k");
+    // All of this comes before the window is drawn again.
+    user.act(|window, cx| {
+        for key in "celia, look at it".chars() {
+            window.input(&key.to_string(), cx);
+        }
+        window.press("enter", cx);
+    });
+    let tell = BotCommand::Tell {
+        bot: id(CELIA),
+        text: "look at it".into(),
+    };
+    assert_eq!(user.asked(), [tell.into()]);
+}
+
+#[gpui_kit::test]
+async fn enter_does_nothing_to_words_that_lead_nowhere(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.press("ctrl-k");
+    user.type_in("zzz");
+    assert!(user.names(Role::ListBoxOption).is_empty());
+    user.press("enter");
+    assert_eq!(user.asked(), []);
+    // The words are still there, and the user can go on with them.
+    assert!(user.names(Role::ListBoxOption).is_empty());
+    user.press("backspace backspace backspace");
+    assert!(!user.names(Role::ListBoxOption).is_empty());
+}
+
+#[gpui_kit::test]
 async fn escape_empties_the_palette_and_then_leaves_it(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.click("Review pull request 214, #14  ·  Rowan, 6 min");

@@ -179,6 +179,17 @@ async fn nobody_is_called_who_looks_at_mia_or_for_what_is_over(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+async fn a_question_that_comes_just_as_the_user_turns_away_calls_them(cx: &mut TestAppContext) {
+    let mut called = Called::by(quiet(), cx).await;
+    called.looks_at_mia();
+    called.show(asking(1));
+    called.looks_elsewhere();
+    called.wait(10);
+    let expected = notice("Waits for your approval", "Celia  ·  Job 1");
+    assert_eq!(called.told(), [expected]);
+}
+
+#[gpui_kit::test]
 async fn what_goes_well_is_no_reason_to_call(cx: &mut TestAppContext) {
     let mut called = Called::by(quiet(), cx).await;
     let mut later = quiet();

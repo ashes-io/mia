@@ -13,6 +13,9 @@ use crate::{ActiveLanguage as _, Language};
 /// What begins to need the user within this time is told at once.
 const TOGETHER: Duration = Duration::from_secs(2);
 
+/// What a window in front has shown for this long, the user has seen.
+const GLANCE: Duration = Duration::from_secs(2);
+
 /// How long after a notice there is no other.
 const PAUSE: Duration = Duration::from_secs(30);
 
@@ -26,6 +29,7 @@ pub struct Notices {
     known: Vec<(Goal, Timestamp)>,
     /// Where each notice leads. Its place here is its tag.
     goals: Vec<Goal>,
+    seeing: Option<Task<()>>,
     telling: Option<Task<()>>,
 }
 
@@ -36,6 +40,7 @@ impl Notices {
             known: needs(&workbench),
             workbench,
             goals: Vec::new(),
+            seeing: None,
             telling: None,
         }
     }
@@ -53,11 +58,14 @@ impl Notices {
 
     fn look(&mut self, cx: &mut Context<Self>) {
         let needs = needs(&self.workbench);
-        if cx.active_window().is_some() {
-            self.known = needs;
+        if needs.iter().all(|need| self.known.contains(need)) {
             return;
         }
-        if self.telling.is_some() || needs.iter().all(|need| self.known.contains(need)) {
+        if cx.active_window().is_some() {
+            self.see(needs, cx);
+            return;
+        }
+        if self.telling.is_some() {
             return;
         }
         self.telling = Some(cx.spawn(async move |notices, cx| {
@@ -69,6 +77,25 @@ impl Notices {
             notices
                 .update(cx, |notices, cx| {
                     notices.telling = None;
+                    notices.look(cx);
+                })
+                .ok();
+        }));
+    }
+
+    /// The user has mia before them, but may just be turning away.
+    fn see(&mut self, needs: Vec<(Goal, Timestamp)>, cx: &mut Context<Self>) {
+        if self.seeing.is_some() {
+            return;
+        }
+        self.seeing = Some(cx.spawn(async move |notices, cx| {
+            cx.background_executor().timer(GLANCE).await;
+            notices
+                .update(cx, |notices, cx| {
+                    notices.seeing = None;
+                    if cx.active_window().is_some() {
+                        notices.known = needs;
+                    }
                     notices.look(cx);
                 })
                 .ok();

@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        StyledExt as _,
+        StyledExt as _, WindowExt as _,
         input::{InputEvent, InputState, TextareaState},
     },
     prelude::*,
@@ -203,19 +203,20 @@ impl NewBot {
             return;
         };
         let draft = self.draft();
+        let bot = Bot {
+            id: self.id,
+            name,
+            job: draft.job.read(cx).value().trim().to_owned(),
+            portrait: self.portrait(cx),
+            agent: setup.agent,
+            mode: setup.mode,
+            permission: setup.permission,
+            paused: false,
+            browser: true,
+        };
         let command = BotCommand::Create {
             identity: draft.identity.read(cx).text(cx).trim().to_owned(),
-            bot: Bot {
-                id: self.id,
-                name,
-                job: draft.job.read(cx).value().trim().to_owned(),
-                portrait: self.portrait(cx),
-                agent: setup.agent,
-                mode: setup.mode,
-                permission: setup.permission,
-                paused: false,
-                browser: true,
-            },
+            bot: bot.clone(),
         };
         let habit = self.habit(cx).filter(|_| draft.has_habit);
         let habit = habit.map(|plan| AutomationCommand::Create {
@@ -225,6 +226,7 @@ impl NewBot {
         });
         let host = self.desk.read(cx).host().clone();
         let created = host.send(command.into(), cx);
+        self.desk.update(cx, |desk, _| desk.await_bot(Some(bot)));
         self.creating = Some(cx.spawn_in(window, async move |this, cx| {
             let created = created.await;
             this.update_in(cx, |this, window, cx| {
@@ -236,9 +238,13 @@ impl NewBot {
                     });
                 };
                 this.creating = None;
+                this.desk.update(cx, |desk, _| desk.await_bot(None));
                 if refused == Refused::NameTaken {
                     this.problem = Some(refused);
-                    this.name.update(cx, |name, cx| name.focus(window, cx));
+                    // By now the user may be typing somewhere else.
+                    if !window.has_active_dialog(cx) {
+                        this.name.update(cx, |name, cx| name.focus(window, cx));
+                    }
                     cx.notify();
                 } else {
                     this.desk.update(cx, |desk, cx| desk.refuse(refused, cx));

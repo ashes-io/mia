@@ -529,6 +529,21 @@ pub const SCENES: &[Scene] = &[
         acts: &[|window, cx| window.input(cx.language().pick("Juniper", "小满"), cx)],
     },
     Scene {
+        name: "new-bot-told",
+        state: nothing_yet,
+        memory: || json!({ "place": { "Page": "NewBot" } }),
+        acts: &[
+            |window, cx| window.input(cx.language().pick("Juniper", "小满"), cx),
+            // From here on it is about to be there.
+            |window, cx| window.press("enter", cx),
+            |window, cx| window.press("ctrl-k", cx),
+            |window, cx| {
+                let words = ("Juniper, prepare the release", "小满，准备发布");
+                window.input(cx.language().pick(words.0, words.1), cx)
+            },
+        ],
+    },
+    Scene {
         name: "new-bot-missing",
         state: nothing_yet,
         memory: || json!({ "place": { "Page": "NewBot" } }),

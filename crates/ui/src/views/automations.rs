@@ -231,7 +231,7 @@ pub fn row(
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
     );
     let row = row
-        .icon(entries::owner(automation.bot, workbench))
+        .icon(entries::owner(workbench.bot(automation.bot)))
         .sign(Sign::of(presence));
     let row = row.detail(detail);
     match next {

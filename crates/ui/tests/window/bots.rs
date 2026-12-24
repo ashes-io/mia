@@ -1,6 +1,6 @@
 //! Creating bots, and changing them.
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
 use mia_ui::Language;
 
@@ -46,6 +46,63 @@ async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
     user.show(with(bot));
     assert!(user.sees("Celia"));
     assert!(user.sees("Talk with Celia, Waits for your first word, now"));
+}
+
+#[gpui_kit::test]
+async fn a_bot_can_be_told_something_before_it_is_ready(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("Create a bot");
+    user.type_in("Celia");
+    user.press("enter ctrl-k");
+    user.type_in("Celia, prepare the release");
+    user.press("enter");
+    let (create, tell) = (user.asked()[0].clone(), user.asked()[1..].to_vec());
+    let Command::Bot(BotCommand::Create { bot, .. }) = create else {
+        panic!("a bot is created first, and not {create:#?}");
+    };
+    let text = "prepare the release".into();
+    assert_eq!(tell, [BotCommand::Tell { bot: bot.id, text }.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_bot_that_cannot_be_created_leaves_the_keyboard_to_the_palette(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("Create a bot");
+    user.type_in("Celia");
+    user.backstage.refuses.replace(Some(Refused::NameTaken));
+    // The answer comes when the palette is open already.
+    user.act(|window, cx| {
+        window.press("enter", cx);
+        window.press("ctrl-k", cx);
+    });
+    assert!(!user.names(gpui_kit::Role::ListBoxOption).is_empty());
+    user.type_in("zzz");
+    assert!(user.names(gpui_kit::Role::ListBoxOption).is_empty());
+}
+
+#[gpui_kit::test]
+async fn a_bot_that_is_ready_late_does_not_take_the_keyboard_from_the_palette(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("Create a bot");
+    user.type_in("Celia");
+    user.press("enter ctrl-k");
+    user.type_in("Celia, prepare");
+    let (celia, _) = created(&user);
+    let id = celia.id;
+    user.show(with(celia));
+    user.type_in(" the release");
+    user.press("enter");
+    let text = "prepare the release".into();
+    assert_eq!(
+        user.asked()[1..],
+        [BotCommand::Tell { bot: id, text }.into()]
+    );
+
+    // Then it is the turn of the conversation.
+    user.type_in("And tell everybody");
+    assert_eq!(user.find("Message").value(), Some("And tell everybody"));
 }
 
 #[gpui_kit::test]

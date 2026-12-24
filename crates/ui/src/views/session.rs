@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    component::{ActiveTheme as _, StyledExt as _},
+    component::{ActiveTheme as _, StyledExt as _, WindowExt as _},
     prelude::*,
     *,
 };
@@ -151,7 +151,10 @@ impl Render for SessionView {
         };
         let shown = speaks.as_ref().map(|(content, _)| *content);
         let is_new = std::mem::replace(&mut self.shown, shown) != shown;
-        if let Some((_, focus)) = speaks {
+        // What the user types belongs to the dialog that is open. This waits until it is closed.
+        if let Some((_, focus)) = speaks
+            && !window.has_active_dialog(cx)
+        {
             // Whatever the user has pressed here keeps the keyboard for as long as it is there.
             let wants_focus = std::mem::take(&mut self.wants_focus);
             if has_focus && is_new || !has_focus && wants_focus {

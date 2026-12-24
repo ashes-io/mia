@@ -41,11 +41,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
         let mut printed = 0;
         loop {
-            let received = mock.wait_for(printed + 1);
-            for request in &received[printed..] {
-                print(&Event::Received(request))?;
+            for request in mock.after(printed) {
+                print(&Event::Received(&request))?;
+                printed += 1;
             }
-            printed = received.len();
         }
     })
 }
