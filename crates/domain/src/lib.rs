@@ -65,5 +65,5 @@ pub use transcript::{
     ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,
     ToolEnd, ToolKind, Usage,
 };
-pub use workbench::{Need, Overview, Work, Workbench};
+pub use workbench::{Need, Overview, UnderWay, Work, Workbench};
 pub use worktree::{CommitId, Worktree};

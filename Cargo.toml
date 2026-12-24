@@ -16,23 +16,30 @@ async-channel = "2.5"
 base64 = "0.22"
 dirs = "6"
 jiff = { version = "1", features = ["serde"] }
+ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
 # included. This compiles that level out.
 log = { version = "0.4", features = ["max_level_debug"] }
 oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
 percent-encoding = "2"
+raw-window-handle = "0.6"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = "1.1"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 shlex = "2"
+signal-hook = "0.4"
 similar = "2.7"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
 ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
+x11rb = "0.13"
+# The one that the tray speaks through.
+zbus = "5"
+gpui-fast-linux = { version = "=0.1.24", default-features = false, features = ["wayland"] }
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "syntect", "x11"] }
 mia-agents = { path = "crates/agents" }
 mia-bridge = { path = "crates/bridge" }
@@ -53,8 +60,10 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = "warn"
 
-# Chinese input dies on X11 when a text field has focus at startup; `scripts/setup` applies the fix.
-# Remove once a release reports the caret only after the input method's handshake.
+# Chinese input dies on X11 when a text field has focus at startup, and on Wayland a window that is
+# open cannot come to the front with the token of the program that wants it there. `scripts/setup`
+# applies the fixes. Remove once a release reports the caret only after the input method's handshake
+# and takes such a token.
 [patch.crates-io]
 gpui-fast-linux = { path = "vendor/gpui-fast-linux-0.1.24" }
 

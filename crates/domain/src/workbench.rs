@@ -84,6 +84,23 @@ pub enum Work<'a> {
     Session(&'a Session),
 }
 
+/// What goes on without the user, and so needs mia to go on too.
+#[derive(Debug, Default, PartialEq)]
+pub struct UnderWay<'a> {
+    /// The sessions in which an agent is in the middle of something. The end of mia cuts it off.
+    pub at_work: Vec<&'a Session>,
+    /// Those that go on when a limit ends.
+    pub waiting: Vec<&'a Session>,
+    /// The automations that will wake a bot.
+    pub planned: Vec<&'a Automation>,
+}
+
+impl UnderWay<'_> {
+    pub fn is_nothing(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl Need<'_> {
     pub fn since(&self) -> Timestamp {
         match self {
@@ -225,6 +242,23 @@ impl Workbench {
             .iter()
             .filter(|message| message.to == party && message.delivery == Delivery::Waiting)
             .count()
+    }
+
+    /// What goes on by itself, now or later.
+    pub fn under_way(&self, now: Timestamp) -> UnderWay<'_> {
+        let those = |which: &dyn Fn(&Session) -> bool| -> Vec<_> {
+            let sessions = self.sessions.iter();
+            sessions.filter(|session| which(session)).collect()
+        };
+        let is_active = |bot| self.bot(bot).is_some_and(|bot| !bot.paused);
+        let automations = self.automations.iter();
+        UnderWay {
+            at_work: those(&|session| session.state.is_running()),
+            waiting: those(&|session| session.state.waits_until(now).is_some()),
+            planned: automations
+                .filter(|it| it.may_run() && is_active(it.bot))
+                .collect(),
+        }
     }
 
     /// What everyone, or one bot, needs the user for beside what a single session or item says.
@@ -391,7 +425,7 @@ mod tests {
     use super::*;
     use crate::{
         AgentChoice, AgentId, Dialog, Face, Failure, Kind, Limits, MessageId, Party,
-        PermissionMode, Plan, Planner, RunIn, Schedule, Verdict, Wake,
+        PermissionMode, Plan, Planner, RunIn, Schedule, Verdict, Wake, Watch,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -525,6 +559,77 @@ mod tests {
             quiet: overview.quiet.into_iter().map(session).collect(),
             closed: overview.closed.into_iter().map(item).collect(),
         }
+    }
+
+    #[test]
+    fn only_what_goes_on_without_the_user_is_under_way() {
+        let automation = |n: u128, bot: u128, wake: Wake| {
+            let plan = Plan {
+                name: String::new(),
+                wake,
+                instructions: String::new(),
+                run_in: Default::default(),
+                precheck: None,
+            };
+            Automation::new(id(n), id(bot), plan, Planner::User, at(40))
+        };
+        let at_times = |schedule| Wake::At {
+            schedule,
+            grace: Default::default(),
+        };
+        let hourly = || at_times(Schedule::Every { minutes: 60 });
+        let mut paused = automation(20, 1, hourly());
+        paused.pause(true, at(40));
+        let over = automation(21, 1, at_times(Schedule::Once(at(30))));
+        let of_a_resting_bot = automation(22, 2, hourly());
+        let resting = Bot {
+            paused: true,
+            ..bot(2)
+        };
+        let stopped = SessionState::Stopped { interrupted: true };
+        let mut workbench = Workbench {
+            bots: vec![bot(1), resting],
+            sessions: vec![
+                session(10, Role::Direct, SessionState::Idle(None)),
+                session(11, Role::Direct, stopped),
+                session(12, Role::Direct, failed()),
+            ],
+            automations: vec![paused, over, of_a_resting_bot],
+            ..Default::default()
+        };
+        assert!(workbench.under_way(at(50)).is_nothing());
+
+        for (n, state) in [
+            (13, SessionState::Working),
+            (14, asking()),
+            (15, SessionState::Starting),
+            (16, SessionState::Unknown),
+            (17, limited()),
+        ] {
+            workbench.sessions.push(session(n, Role::Direct, state));
+        }
+        let watch = Watch {
+            project: id(1),
+            events: Default::default(),
+            label: None,
+            number: None,
+        };
+        workbench.automations.extend([
+            automation(23, 1, hourly()),
+            automation(24, 1, at_times(Schedule::Once(at(60)))),
+            automation(25, 1, Wake::On(watch)),
+        ]);
+        let under_way = workbench.under_way(at(50));
+        let ids = |sessions: Vec<&Session>| -> Vec<_> {
+            sessions
+                .iter()
+                .map(|it| Uuid::from(it.id).as_u128())
+                .collect()
+        };
+        let planned: Vec<_> = under_way.planned.iter().map(|it| it.id).collect();
+        assert_eq!(ids(under_way.at_work), [13, 14, 15, 16]);
+        assert_eq!(ids(under_way.waiting), [17]);
+        assert_eq!(planned, [id(23), id(24), id(25)]);
     }
 
     #[test]

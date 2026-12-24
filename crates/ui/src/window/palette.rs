@@ -21,6 +21,7 @@ use mia_models::Settings;
 use serde::Deserialize as _;
 
 use super::{
+    Quit,
     desk::{Desk, Page, Panel, Place, Spot},
     entries::{PICTURE, owner, portrait},
     search::fit,
@@ -69,6 +70,7 @@ enum Deed {
     Appearance(Option<ThemeMode>),
     Speak(Option<Language>),
     Pause(BotId, bool),
+    Quit,
 }
 
 /// A goal as it is found and shown.
@@ -179,6 +181,7 @@ fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
+            Deed::Quit => window.dispatch_action(Box::new(Quit), cx),
         }),
     }
 }
@@ -515,6 +518,11 @@ impl Language {
                 "language chinese english 语言",
             ));
         }
+        deeds.push(deed(
+            Deed::Quit,
+            self.pick("Quit mia", "退出 mia").into(),
+            "quit exit end leave 退出 结束",
+        ));
         deeds
     }
 
@@ -600,6 +608,7 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
             Deed::Speak(_) => IconName::Languages,
             Deed::Pause(_, true) => IconName::Pause,
             Deed::Pause(_, false) => IconName::Play,
+            Deed::Quit => IconName::Power,
         },
     };
     div()

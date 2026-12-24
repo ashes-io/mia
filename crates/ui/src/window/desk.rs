@@ -127,6 +127,8 @@ struct Memory {
     side_width: f32,
     /// What finished before this moment is no news.
     news_seen: Timestamp,
+    /// The user has been told that mia goes on without its window.
+    knows_mia_goes_on: bool,
     /// The height of letters in a terminal, in pixels.
     terminal_font: u32,
     /// Whether mia's short keys work in a terminal, too.
@@ -151,6 +153,7 @@ impl Default for Memory {
             column_width: 310.,
             side_width: 400.,
             news_seen: Timestamp::UNIX_EPOCH,
+            knows_mia_goes_on: false,
             terminal_font: TerminalTheme::FONT_SIZE,
             takes_keys: false,
             drafts: HashMap::new(),
@@ -906,6 +909,15 @@ impl Desk {
 
     pub fn see_news(&mut self, now: Timestamp, cx: &mut Context<Self>) {
         self.memory.news_seen = now;
+        self.changed(cx);
+    }
+
+    pub fn knows_mia_goes_on(&self) -> bool {
+        self.memory.knows_mia_goes_on
+    }
+
+    pub fn learn_that_mia_goes_on(&mut self, cx: &mut Context<Self>) {
+        self.memory.knows_mia_goes_on = true;
         self.changed(cx);
     }
 

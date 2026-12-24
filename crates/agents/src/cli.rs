@@ -7,6 +7,8 @@ use std::{
 
 use mia_domain::{Profile, Version};
 
+use crate::Setup;
+
 /// The user's installation of an agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cli {
@@ -68,9 +70,21 @@ impl Cli {
             .envs(self.environment.iter().cloned())
     }
 
-    /// The program in this folder, with nothing on its standard input and output yet.
+    /// The program in this folder, to be asked something and then to end.
     pub(crate) fn command(&self, folder: &Path) -> Command {
-        let mut command = Command::new(&self.program);
+        self.prepare(Command::new(&self.program), folder)
+    }
+
+    /// The program for a session. It ends with mia, even if that is killed.
+    pub(crate) fn session_command(&self, setup: &Setup) -> Command {
+        let mut command = Command::new(&setup.mia.program);
+        command.arg("keep").arg(&self.program);
+        let mut command = self.prepare(command, setup.folder.path());
+        command.envs(setup.mia.access.clone());
+        command
+    }
+
+    fn prepare(&self, mut command: Command, folder: &Path) -> Command {
         command
             .current_dir(folder)
             .envs(self.environment.iter().cloned());

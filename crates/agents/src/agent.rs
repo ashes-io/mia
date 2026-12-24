@@ -93,7 +93,7 @@ pub struct Settings {
 /// How the agent's programs reach mia.
 #[derive(Clone, Debug)]
 pub struct Mia {
-    /// The program that has the commands `mcp` and `hook`.
+    /// The program that has the commands `mcp`, `hook` and `keep`.
     pub program: PathBuf,
     /// The variables from [`Bridge::grant`](mia_bridge::Bridge::grant).
     pub access: [(&'static str, String); 2],

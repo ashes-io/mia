@@ -10,6 +10,7 @@ use mia_agents::{Agent, Cli, CliError, Mia, OpenError, Settings, Setup, View, ag
 use mia_domain::{Cancel, Crash, Profile, TrustedFolder, Version};
 
 const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/agent.sh");
+const MIA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mia.sh");
 
 /// An agent of which mia needs version 2.1.0.
 fn profile() -> Profile {
@@ -90,7 +91,7 @@ fn why_not(agent: &dyn Agent, script: &str, cancel: &Cancel) -> OpenError {
         settings: Settings::default(),
         instructions: String::new(),
         mia: Mia {
-            program: "mia".into(),
+            program: MIA.into(),
             access: [("A", String::new()), ("B", String::new())],
         },
         cancel: cancel.clone(),

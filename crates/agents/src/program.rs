@@ -62,13 +62,26 @@ pub enum Said {
 impl Program {
     /// Runs the command until it ends by itself, is dropped or canceled.
     pub fn start(mut command: Command, cancel: &Cancel) -> io::Result<(Self, Output)> {
-        let mut child = command
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()?;
-        let pid = Pid::from_child(&child);
+            .process_group(0);
+        let (bear, born) = mpsc::sync_channel(1);
+        // What `mia keep` becomes ends with the thread that has started it.
+        let warden = thread::spawn(move || {
+            let child = command.spawn();
+            let pid = child.as_ref().ok().map(Pid::from_child);
+            let _ = bear.send(child);
+            let Some(pid) = pid else { return };
+            // The program stays a zombie after this, so its group cannot be anyone else's.
+            let _ = waitid(
+                WaitId::Pid(pid),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            );
+            let _ = kill_process_group(pid, Signal::KILL);
+        });
+        let mut child = born.recv().expect("the thread always says")?;
         let mut stdin = child.stdin.take().expect("it is piped");
         let output = child.stdout.take().expect("it is piped");
         let errors = child.stderr.take().expect("it is piped");
@@ -82,14 +95,6 @@ impl Program {
         thread::spawn(move || {
             // A program that is gone does not hear it.
             messages.iter().try_for_each(|line| stdin.write_all(&line))
-        });
-        let warden = thread::spawn(move || {
-            // The program stays a zombie after this, so its group cannot be anyone else's.
-            let _ = waitid(
-                WaitId::Pid(pid),
-                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
-            );
-            let _ = kill_process_group(pid, Signal::KILL);
         });
         let words = thread::spawn(move || last_words(errors));
         let (sender, lines) = mpsc::sync_channel(PENDING);

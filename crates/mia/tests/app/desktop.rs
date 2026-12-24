@@ -1,0 +1,282 @@
+//! A desktop with nothing on it but mia: a display, a window manager, a session bus and a home.
+
+use std::{
+    ffi::OsStr,
+    fs,
+    io::{BufRead as _, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use tempfile::TempDir;
+
+/// Far more than anything here takes, even on a busy machine.
+pub const PATIENCE: Duration = Duration::from_secs(300);
+
+/// How long something that must not happen is given to happen.
+const A_WHILE: Duration = Duration::from_secs(2);
+
+/// How long the desktop has to show what comes of something.
+const MOMENT: Duration = Duration::from_millis(500);
+
+pub struct Desktop {
+    root: TempDir,
+    display: String,
+    bus: String,
+    /// What the user's session has set besides.
+    variables: Vec<(String, String)>,
+    session: Vec<Child>,
+}
+
+impl Desktop {
+    pub fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        for folder in ["home", "run"] {
+            fs::create_dir(root.path().join(folder)).unwrap();
+        }
+        let screen = ["-screen", "0", "1440x900x24", "-nolisten", "tcp"];
+        let (screen, number) =
+            announcing(Command::new("Xvfb").args(["-displayfd", "1"]).args(screen));
+        let bus = ["--session", "--nofork", "--print-address=1"];
+        let (daemon, bus) = announcing(Command::new("dbus-daemon").args(bus));
+        let mut desktop = Self {
+            root,
+            display: format!(":{number}"),
+            bus,
+            variables: Vec::new(),
+            session: vec![screen, daemon],
+        };
+        // It says early that it is there, and then misses the windows that open while it starts.
+        let ready = desktop.root.path().join("ready");
+        let when_ready = format!("touch {}", ready.display());
+        let mut manager = desktop.command("openbox");
+        let manager = manager.args(["--sm-disable", "--startup", &when_ready]);
+        desktop.session.push(manager.spawn().unwrap());
+        desktop.wait_until("a window manager", |_| ready.exists());
+        desktop
+    }
+
+    /// Sets a variable that all programs of the session have from now on.
+    pub fn set(&mut self, name: &str, value: &str) {
+        self.variables.retain(|(it, _)| it != name);
+        self.variables.push((name.into(), value.into()));
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.root.path().join("home")
+    }
+
+    pub fn data(&self) -> PathBuf {
+        self.home().join(".local/share/mia")
+    }
+
+    /// The address of the session bus.
+    pub fn bus(&self) -> &str {
+        &self.bus
+    }
+
+    /// A folder in the user's home.
+    pub fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.home().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
+        let mut command = Command::new(program);
+        command
+            .env_clear()
+            .env("HOME", self.home())
+            .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+            .env("LANG", "C.UTF-8")
+            .env("DISPLAY", &self.display)
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.bus)
+            .env("XDG_RUNTIME_DIR", self.root.path().join("run"))
+            .envs(self.variables.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command
+    }
+
+    /// Starts mia as a launcher does it: with no terminal around it.
+    pub fn start(&self, arguments: &[&str]) -> Mia {
+        let mut mia = self.command(env!("CARGO_BIN_EXE_mia"));
+        // What it complains about shows when a test fails.
+        mia.args(arguments).stderr(Stdio::inherit());
+        Mia(mia.spawn().unwrap())
+    }
+
+    /// Starts mia and waits for its window.
+    pub fn open(&self) -> (Mia, String) {
+        let mia = self.start(&[]);
+        (mia, self.sees_window())
+    }
+
+    fn asks(&self, program: &str, arguments: &[&str]) -> String {
+        let mut asked = self.command(program);
+        let Output { stdout, .. } = asked
+            .args(arguments)
+            .stdout(Stdio::piped())
+            .output()
+            .unwrap();
+        String::from_utf8(stdout).unwrap().trim().into()
+    }
+
+    /// The windows of mia that are on the screen.
+    pub fn windows(&self) -> Vec<String> {
+        let found = self.asks("xdotool", &["search", "--onlyvisible", "--class", "^mia$"]);
+        found.lines().map(str::to_owned).collect()
+    }
+
+    #[track_caller]
+    pub fn sees_window(&self) -> String {
+        self.wait_until("a window", |desktop| !desktop.windows().is_empty());
+        self.windows().remove(0)
+    }
+
+    #[track_caller]
+    pub fn sees_no_window(&self) {
+        self.wait_until("no window", |desktop| desktop.windows().is_empty());
+    }
+
+    pub fn is_in_front(&self, window: &str) -> bool {
+        self.asks("xdotool", &["getactivewindow"]) == window
+    }
+
+    /// Opens the window of another program, which then is in front.
+    pub fn open_another(&mut self) {
+        let another = self.command("xev").args(["-name", "another"]).spawn();
+        self.session.push(another.unwrap());
+        self.wait_until("another window", |desktop| {
+            let active = desktop.asks("xdotool", &["getactivewindow", "getwindowname"]);
+            active == "another"
+        });
+    }
+
+    /// Closes a window as its button does, and waits until it is gone.
+    #[track_caller]
+    pub fn close(&self, window: &str) {
+        self.wait_until("the window to close", |desktop| {
+            desktop.press(window, &["alt+F4"]);
+            !desktop.windows().iter().any(|it| it == window)
+        });
+    }
+
+    /// Quits mia although it says that something is at work.
+    #[track_caller]
+    pub fn quit(&self, mia: &mut Mia) {
+        self.wait_until("mia to end", |desktop| {
+            assert!(desktop.start(&["quit"]).ends().success());
+            thread::sleep(MOMENT);
+            // The question begins at the button that keeps mia running.
+            if let [window] = &desktop.windows()[..] {
+                desktop.press(window, &["Tab", "Return"]);
+            }
+            !mia.is_running()
+        });
+    }
+
+    /// A window that is just coming to the front does not get all keys.
+    fn press(&self, window: &str, keys: &[&str]) {
+        self.asks("xdotool", &["windowactivate", window]);
+        self.asks("xdotool", &[&["key"], keys].concat());
+        thread::sleep(MOMENT);
+    }
+
+    /// The end of the user's session, in which the display goes first.
+    pub fn end_display(&mut self) {
+        kill(&mut self.session[0]);
+    }
+
+    #[track_caller]
+    pub fn wait_until(&self, what: &str, mut is_so: impl FnMut(&Self) -> bool) {
+        let end = Instant::now() + PATIENCE;
+        while !is_so(self) {
+            if Instant::now() > end {
+                let picture = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{what}.png"));
+                self.asks("import", &["-window", "root", text(&picture)]);
+                panic!("gave up waiting for {what}, see {}", picture.display());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        self.session.iter_mut().rev().for_each(kill);
+    }
+}
+
+/// Starts a program and waits for the first line it says.
+fn announcing(command: &mut Command) -> (Child, String) {
+    let command = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command.spawn().unwrap();
+    let mut line = String::new();
+    let said = child.stdout.take().unwrap();
+    BufReader::new(said).read_line(&mut line).unwrap();
+    (child, line.trim().into())
+}
+
+fn kill(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// A mia that was started. It is gone at the latest when the test is over.
+pub struct Mia(Child);
+
+impl Mia {
+    #[track_caller]
+    pub fn ends(&mut self) -> ExitStatus {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < end, "mia does not end");
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        self.0.try_wait().unwrap().is_none()
+    }
+
+    pub fn has_ended_soon(&mut self) -> bool {
+        thread::sleep(A_WHILE);
+        !self.is_running()
+    }
+
+    #[track_caller]
+    pub fn goes_on(&mut self) {
+        assert!(!self.has_ended_soon(), "mia has ended");
+    }
+
+    pub fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    /// `name` is that of a signal, such as `TERM`.
+    pub fn signal(&self, name: &str) {
+        let id = self.id().to_string();
+        let sent = Command::new("kill").args(["-s", name, &id]).status();
+        assert!(sent.unwrap().success());
+    }
+}
+
+impl Drop for Mia {
+    fn drop(&mut self) {
+        kill(&mut self.0);
+    }
+}
+
+pub fn text(path: &Path) -> &str {
+    path.to_str().unwrap()
+}

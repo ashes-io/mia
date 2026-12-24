@@ -265,6 +265,13 @@ impl Automation {
         }
     }
 
+    /// Whether it has a run that is not over, or may begin one by itself.
+    pub fn may_run(&self) -> bool {
+        let waits_for_events = matches!(self.plan.wake, Wake::On(_)) && !self.paused;
+        // Whether there is a next time is the same in every zone.
+        self.is_running() || waits_for_events || self.next_run(&TimeZone::UTC).is_some()
+    }
+
     /// Which of these events wake the bot now. None of them will do so again.
     ///
     /// `until` is the time at GitHub when it was asked for everything since `settled`.

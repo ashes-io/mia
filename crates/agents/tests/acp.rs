@@ -27,6 +27,8 @@ use uuid::Uuid;
 /// Far more than anything here takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+const MIA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mia.sh");
+
 /// Connects its standard input and output with the test.
 const SCRIPT: &str = r#"cat "$PIPES/says" & exec cat > "$PIPES/hears""#;
 
@@ -154,7 +156,7 @@ impl Bench {
             settings: Settings::default(),
             instructions: String::new(),
             mia: Mia {
-                program: "/bin/mia".into(),
+                program: MIA.into(),
                 access: [("MIA_SOCKET", "/run/mia".into()), ("MIA_TOKEN", "t".into())],
             },
             cancel: Cancel::new(),
@@ -311,7 +313,7 @@ fn a_conversation_begins_with_a_greeting() {
     assert_eq!(hello["params"]["clientCapabilities"], capabilities);
     let server = json!({
         "name": "mia",
-        "command": "/bin/mia",
+        "command": MIA,
         "args": ["mcp"],
         "env": [
             {"name": "MIA_SOCKET", "value": "/run/mia"},

@@ -1,36 +1,36 @@
-//! mia with its window: the engine works, the window shows what it knows and tells it what the
-//! user wants.
+//! What is behind the window: the engine works, the window shows what it knows and tells it what
+//! the user wants.
 
-use std::{
-    cell::{OnceCell, RefCell},
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    rc::Rc,
-    sync::Arc,
-};
+use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
 
-use gpui_kit::{App, AppContext as _, Task, WeakEntity};
+use gpui_kit::{App, AppContext as _, AsyncApp, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Event, Installation, ModelSpec,
     Obstacle, Profile, Refused, Run, SessionId, Workbench,
 };
-use mia_engine::{Answer, Engine, Position, StartError, World};
-use mia_ui::{Assets, Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
+use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
+use mia_ui::{Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
+
+use crate::{Places, tray::Tray};
 
 /// How many entries of a transcript are fetched with each step back.
 const PAGE: u32 = 100;
 
-struct Mia {
-    /// Where its data is.
-    folder: PathBuf,
+/// Everything there is while mia runs. All of it belongs to the thread that draws.
+pub struct Mia {
+    places: Places,
     /// `None` while the data cannot be used.
-    engine: RefCell<Option<Engine>>,
-    window: OnceCell<WeakEntity<MainWindow>>,
+    pub engine: RefCell<Option<Engine>>,
+    /// What the engine last knew.
+    pub known: RefCell<Arc<Workbench>>,
+    pub window: RefCell<Option<WeakEntity<MainWindow>>>,
+    /// Stands for the window while that is closed.
+    pub tray: RefCell<Option<Tray>>,
 }
 
 /// The mia that the window sees.
-struct Behind(Rc<Mia>);
+pub struct Behind(pub Rc<Mia>);
 
 impl Host for Behind {
     fn send(&self, command: Command, cx: &mut App) -> Task<Result<(), Refused>> {
@@ -60,7 +60,7 @@ impl Host for Behind {
     }
 
     fn folder(&self) -> &Path {
-        &self.0.folder
+        &self.0.places.data
     }
 
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
@@ -110,45 +110,35 @@ async fn answer<T>(answer: Option<Answer<T>>) -> Result<T, Refused> {
     answer.ok_or(Refused::Quitting)?.get().await
 }
 
-/// Runs mia until the user closes its window and every agent has ended.
-pub fn run(folder: PathBuf) {
-    let mia = Rc::new(Mia {
-        folder,
-        engine: RefCell::default(),
-        window: OnceCell::new(),
-    });
-    let running = mia.clone();
-    gpui_kit::application()
-        .with_assets(Assets)
-        .run(move |cx| running.open_window(cx));
-    // Ending the agents can take longer than an application has while it closes.
-    mia.engine.take();
-}
-
 impl Mia {
-    fn open_window(self: Rc<Self>, cx: &mut App) {
-        mia_ui::init(cx);
-        let state = self.start();
-        let opening = MainWindow::open(state, Behind(self.clone()), cx);
-        cx.spawn(async move |cx| match opening.await {
-            Ok(window) => cx.update(|cx| {
-                self.window.get_or_init(|| window.downgrade());
-                self.keep_window_up_to_date(cx);
-            }),
-            Err(error) => {
-                eprintln!("mia cannot open its window: {error:#}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
+    pub fn new(places: Places) -> Self {
+        Self {
+            places,
+            engine: RefCell::default(),
+            known: RefCell::default(),
+            window: RefCell::default(),
+            tray: RefCell::default(),
+        }
+    }
+
+    /// What a window has to show. The engine is started if it does not run yet.
+    pub async fn state(self: &Rc<Self>, cx: &mut AsyncApp) -> Result<Arc<Workbench>, Trouble> {
+        let news = self.engine.borrow().as_ref().map(Engine::workbench);
+        match news {
+            Some(mut news) => Ok(news.next().await.unwrap_or_default()),
+            None => cx.update(|cx| self.start(cx)),
+        }
     }
 
     /// Starts the engine and says what it knows.
-    fn start(&self) -> Result<Arc<Workbench>, Trouble> {
-        let engine = Engine::start(world(&self.folder)).map_err(cause);
+    fn start(self: &Rc<Self>, cx: &mut App) -> Result<Arc<Workbench>, Trouble> {
+        let engine = Engine::start(world(&self.places)).map_err(cause);
         let engine = engine.map_err(|cause| self.trouble(cause))?;
         let known = engine.workbench().next_blocking().unwrap_or_default();
+        self.known.replace(known.clone());
+        let news = engine.workbench();
         self.engine.replace(Some(engine));
+        self.follow(news, cx);
         Ok(known)
     }
 
@@ -159,10 +149,8 @@ impl Mia {
         drop(engine);
         let Some(answer) = answer else {
             if is_retry {
-                match self.start() {
-                    Ok(_) => self.keep_window_up_to_date(cx),
-                    Err(trouble) => self.show(Err(trouble), cx),
-                }
+                let state = self.start(cx);
+                self.show(state, cx);
             }
             return Task::ready(Ok(()));
         };
@@ -203,36 +191,41 @@ impl Mia {
         Excerpt { events, earlier }
     }
 
-    fn keep_window_up_to_date(self: &Rc<Self>, cx: &mut App) {
-        let Some(mut news) = self.engine.borrow().as_ref().map(Engine::workbench) else {
-            return;
-        };
+    /// Keeps the window and the tray up to date.
+    fn follow(self: &Rc<Self>, mut news: Follower<Arc<Workbench>>, cx: &mut App) {
         let mia = self.clone();
         cx.spawn(async move |cx| {
             while let Some(workbench) = news.next().await {
-                cx.update(|cx| mia.show(Ok(workbench), cx));
+                mia.known.replace(workbench.clone());
+                cx.update(|cx| {
+                    if let Some(tray) = &*mia.tray.borrow() {
+                        tray.show(&workbench, cx);
+                    }
+                    mia.show(Ok(workbench), cx);
+                });
             }
         })
         .detach();
     }
 
     fn show(&self, state: Result<Arc<Workbench>, Trouble>, cx: &mut App) {
-        if let Some(window) = self.window.get() {
+        let window = self.window.borrow().clone();
+        if let Some(window) = window {
             // What comes last arrives when the window is gone.
             window.update(cx, |window, cx| window.show(state, cx)).ok();
         }
     }
 
     fn trouble(&self, cause: Cause) -> Trouble {
-        let folder = self.folder.clone();
+        let folder = self.places.data.clone();
         Trouble { cause, folder }
     }
 }
 
-fn world(folder: &Path) -> World {
+fn world(places: &Places) -> World {
     World {
-        data: folder.into(),
-        run: dirs::runtime_dir().map_or_else(|| folder.join("run"), |run| run.join("mia")),
+        data: places.data.clone(),
+        run: places.run.clone(),
         program: std::env::current_exe().unwrap_or_else(|_| "mia".into()),
         agents: mia_agents::agents(),
         environment: std::env::vars_os().collect(),
