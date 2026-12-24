@@ -36,6 +36,7 @@ mod session;
 mod settings;
 mod shared_list;
 mod space;
+mod team;
 mod transcript;
 mod trouble;
 mod user;
@@ -63,7 +64,7 @@ pub use formation::{Arrangement, Formation, Leads, NeedsApproval, TalksWith};
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
     AutomationId, BotId, ChainId, DutyId, InputId, ItemId, MissionId, PictureId, ProjectId,
-    ProviderId, SessionId,
+    ProviderId, SessionId, TeamId,
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
@@ -91,6 +92,10 @@ pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
 pub use space::Space;
+pub use team::{
+    AgentNow, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow, TeamSettings, Who,
+    WhyNot,
+};
 pub use transcript::{
     Act, ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, PageAct, Passage,
     ToolCall, ToolEnd, ToolKind, Usage,

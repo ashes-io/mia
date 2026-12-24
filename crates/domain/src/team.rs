@@ -1,0 +1,652 @@
+use std::collections::BTreeMap;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    AgentChoice, AgentId, AgentSettings, Bot, BotId, Duty, ModelSpec, Obstacle, Selection, TeamId,
+};
+
+/// Who does which duty. A duty without a row is done by whoever does it
+/// [as usual](Staff::usual_row).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Team {
+    pub id: TeamId,
+    pub name: String,
+    pub rows: Vec<TeamRow>,
+}
+
+/// Who can do one duty.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TeamRow {
+    pub duty: Duty,
+    /// The first that can work does.
+    pub entries: Vec<TeamEntry>,
+    /// Whoever judges rather runs on another agent than the work it judges, or at least on another
+    /// model. Without a meaning for a duty that does not judge.
+    #[serde(default = "yes")]
+    pub elsewhere: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TeamEntry {
+    pub who: Who,
+    /// What it is good for, in a few words. Whoever leads can ask for it by them.
+    #[serde(default)]
+    pub good_for: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Who {
+    /// Runs like the bot whose mission it is.
+    AsTheBot,
+    Agent(AgentChoice),
+    /// A bot of the user, with its own identity and agent.
+    Bot(BotId),
+}
+
+impl From<Who> for TeamEntry {
+    fn from(who: Who) -> Self {
+        let good_for = String::new();
+        Self { who, good_for }
+    }
+}
+
+/// The teams that the user has, in the form they are stored in: as JSON under
+/// [`TeamSettings::NAME`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TeamSettings {
+    pub teams: Vec<Team>,
+    /// The one of every bot for which no other is chosen.
+    pub usual: Option<TeamId>,
+    pub bots: BTreeMap<BotId, TeamId>,
+}
+
+impl TeamSettings {
+    /// The part of the settings that holds this.
+    pub const NAME: &str = "teams";
+
+    /// The team that the missions of a bot use. `None` if the user has set up none.
+    pub fn team(&self, bot: BotId) -> Option<&Team> {
+        let known = |id: &TeamId| self.teams.iter().find(|team| team.id == *id);
+        let own = self.bots.get(&bot).and_then(known);
+        own.or_else(|| self.usual.as_ref().and_then(known))
+    }
+}
+
+impl Team {
+    pub fn row(&self, duty: &Duty) -> Option<&TeamRow> {
+        self.rows.iter().find(|row| row.duty == *duty)
+    }
+}
+
+/// Everybody who could do a duty, as things stand.
+#[derive(Clone, Copy, Debug)]
+pub struct Staff<'a> {
+    pub bots: &'a [Bot],
+    /// All agents there are.
+    pub agents: &'a [AgentNow],
+    pub settings: &'a AgentSettings,
+}
+
+/// What decides whether an agent can work now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentNow {
+    pub id: AgentId,
+    /// Why it cannot start.
+    pub obstacle: Option<Obstacle>,
+    /// It has mia's tools. Without them it could not even report.
+    pub has_tools: bool,
+    /// The one it uses by itself comes first. `None` if it has not said which there are.
+    pub models: Option<Vec<ModelSpec>>,
+    /// When its usage limit ends, if it has reached one.
+    pub limited_until: Option<Timestamp>,
+}
+
+/// Who does a duty.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chosen {
+    /// Its place in the row.
+    pub entry: usize,
+    /// Takes part itself, with its identity.
+    pub bot: Option<BotId>,
+    /// Without options that the model no longer takes.
+    pub runs: AgentChoice,
+    /// What it has in common with the work that it judges, if there was nobody better.
+    pub shares: Option<InCommon>,
+    /// Those before it in the row.
+    pub passed_over: Vec<PassedOver>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassedOver {
+    pub entry: usize,
+    pub why: WhyNot,
+}
+
+/// Why an entry does not do the duty.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WhyNot {
+    CannotStart(Obstacle),
+    NoTools,
+    /// The agent does not offer this model any more.
+    NoSuchModel(String),
+    Limited(Timestamp),
+    BotGone,
+    BotPaused,
+    /// Somebody else has less in common with the work to judge.
+    Shares(InCommon),
+}
+
+/// What two of them have in common. The more it is, the more likely both overlook the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum InCommon {
+    Agent,
+    AgentAndModel,
+}
+
+impl Staff<'_> {
+    /// Who does a duty for `bot` if nothing is set up for it: whoever runs like the bot. For whoever
+    /// `judges`, the other agents stand behind that.
+    pub fn usual_row(&self, bot: &Bot, duty: Duty, judges: bool) -> TeamRow {
+        let others = self.agents.iter().map(|agent| agent.id.clone());
+        let others = others.filter(|agent| judges && *agent != bot.agent.agent);
+        let others = others.map(|agent| {
+            let selection = Selection::default();
+            Who::Agent(AgentChoice { agent, selection })
+        });
+        TeamRow {
+            duty,
+            entries: [Who::AsTheBot]
+                .into_iter()
+                .chain(others)
+                .map(Into::into)
+                .collect(),
+            elsewhere: true,
+        }
+    }
+
+    /// Who of a row works now for `bot`. `judged` is what has done the work, if this is a duty that
+    /// judges. Tells why not for every entry if none can work.
+    pub fn choose(
+        &self,
+        bot: &Bot,
+        row: &TeamRow,
+        judged: Option<&AgentChoice>,
+    ) -> Result<Chosen, Vec<PassedOver>> {
+        let mut able = Vec::new();
+        let mut passed_over = Vec::new();
+        for (entry, it) in row.entries.iter().enumerate() {
+            let choice = self.choice(&it.who);
+            let runs = choice.and_then(|it| self.able(it.unwrap_or_else(|| bot.agent.clone())));
+            match runs {
+                Ok(runs) => {
+                    let shares = judged.and_then(|judged| self.shared(&runs, judged));
+                    able.push((entry, runs, shares));
+                }
+                Err(why) => passed_over.push(PassedOver { entry, why }),
+            }
+        }
+        let least = |(_, _, shares): &&(_, _, Option<InCommon>)| shares.filter(|_| row.elsewhere);
+        // Of equal ones it is the first.
+        let Some((entry, runs, shares)) = able.iter().min_by_key(least).cloned() else {
+            return Err(passed_over);
+        };
+        let others = able.into_iter().filter_map(|(entry, _, shares)| {
+            let why = WhyNot::Shares(shares?);
+            Some(PassedOver { entry, why })
+        });
+        passed_over.extend(others);
+        passed_over.retain(|it| it.entry < entry);
+        passed_over.sort_by_key(|it| it.entry);
+        let bot = match row.entries[entry].who {
+            Who::Bot(bot) => Some(bot),
+            Who::AsTheBot | Who::Agent(_) => None,
+        };
+        Ok(Chosen {
+            entry,
+            bot,
+            runs,
+            shares,
+            passed_over,
+        })
+    }
+
+    /// Why somebody cannot work now. Nothing is known about whoever runs [as the bot](Who::AsTheBot)
+    /// before there is one.
+    pub fn why_not(&self, who: &Who) -> Option<WhyNot> {
+        match self.choice(who) {
+            Ok(None) => None,
+            Ok(Some(choice)) => self.able(choice).err(),
+            Err(why) => Some(why),
+        }
+    }
+
+    /// What somebody runs. `None` if that is up to the bot whose mission it is.
+    fn choice(&self, who: &Who) -> Result<Option<AgentChoice>, WhyNot> {
+        match who {
+            Who::AsTheBot => Ok(None),
+            Who::Agent(choice) => Ok(Some(choice.clone())),
+            Who::Bot(id) => {
+                let bot = self.bots.iter().find(|bot| bot.id == *id);
+                let bot = bot.ok_or(WhyNot::BotGone)?;
+                match bot.paused {
+                    true => Err(WhyNot::BotPaused),
+                    false => Ok(Some(bot.agent.clone())),
+                }
+            }
+        }
+    }
+
+    /// With what this would run now, or why it cannot.
+    fn able(&self, mut choice: AgentChoice) -> Result<AgentChoice, WhyNot> {
+        let agent = self.agent(&choice.agent).ok_or_else(|| {
+            let id = choice.agent.0.clone();
+            WhyNot::CannotStart(Obstacle::UnknownAgent(id))
+        })?;
+        if let Some(obstacle) = &agent.obstacle {
+            return Err(WhyNot::CannotStart(obstacle.clone()));
+        }
+        if !agent.has_tools {
+            return Err(WhyNot::NoTools);
+        }
+        if let (Some(id), Some(models)) = (self.model(&choice), &agent.models) {
+            let model = models.iter().find(|model| model.id == id);
+            choice.selection.fit(model.ok_or(WhyNot::NoSuchModel(id))?);
+        }
+        match agent.limited_until {
+            Some(until) => Err(WhyNot::Limited(until)),
+            None => Ok(choice),
+        }
+    }
+
+    fn shared(&self, one: &AgentChoice, other: &AgentChoice) -> Option<InCommon> {
+        (one.agent == other.agent).then(|| match self.model(one) == self.model(other) {
+            true => InCommon::AgentAndModel,
+            false => InCommon::Agent,
+        })
+    }
+
+    /// The model that a choice comes to, as far as that is known.
+    fn model(&self, choice: &AgentChoice) -> Option<String> {
+        let first = || {
+            Some(
+                self.agent(&choice.agent)?
+                    .models
+                    .as_ref()?
+                    .first()?
+                    .id
+                    .clone(),
+            )
+        };
+        self.settings.selection(choice).model.or_else(first)
+    }
+
+    fn agent(&self, id: &AgentId) -> Option<&AgentNow> {
+        self.agents.iter().find(|agent| agent.id == *id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{InCommon::*, WhyNot::*, *};
+    use crate::{
+        AgentPreferences, Choice, Mode, OptionKind, OptionSpec, OptionValue, PermissionMode,
+        Portrait,
+    };
+
+    fn id<T: From<Uuid>>(n: u128) -> T {
+        Uuid::from_u128(n).into()
+    }
+
+    /// An agent with a model of its own, such as `claude/opus`, and an effort.
+    fn runs(name: &str, effort: Option<&str>) -> AgentChoice {
+        let (agent, model) = name
+            .split_once('/')
+            .map_or((name, None), |(a, m)| (a, Some(m)));
+        let effort = effort.map(|it| ("effort".into(), OptionValue::Text(it.into())));
+        AgentChoice {
+            agent: AgentId(agent.into()),
+            selection: Selection {
+                model: model.map(Into::into),
+                options: effort.into_iter().collect(),
+            },
+        }
+    }
+
+    fn agent(name: &str) -> Who {
+        Who::Agent(runs(name, None))
+    }
+
+    fn bot(n: u128, agent: &str) -> Bot {
+        Bot {
+            id: id(n),
+            name: "Ada".into(),
+            position: String::new(),
+            job: String::new(),
+            portrait: Portrait::for_new_bot(None, &[]),
+            agent: runs(agent, None),
+            mode: Some(Mode::Chat),
+            permission: PermissionMode::Ask,
+            paused: false,
+            paused_in: Default::default(),
+            browser: true,
+        }
+    }
+
+    /// Offers these models, each with two levels of effort.
+    fn agent_now(name: &str, models: &[&str]) -> AgentNow {
+        let level = |it: &str| Choice {
+            value: it.into(),
+            label: it.into(),
+        };
+        let effort = OptionSpec {
+            id: "effort".into(),
+            label: "Effort".into(),
+            kind: OptionKind::Choice(vec![level("low"), level("high")]),
+            default: None,
+        };
+        let models = models.iter().map(|model| ModelSpec {
+            id: model.to_string(),
+            name: model.to_string(),
+            context_window: None,
+            output_limit: None,
+            options: Some(vec![effort.clone()]),
+        });
+        AgentNow {
+            id: AgentId(name.into()),
+            obstacle: None,
+            has_tools: true,
+            models: Some(models.collect()),
+            limited_until: None,
+        }
+    }
+
+    /// The place of who does a duty, and what it shares.
+    type Does = (usize, Option<InCommon>);
+
+    /// A bot on Claude with a paused colleague on Codex, and what those agents are up to.
+    struct House {
+        bots: Vec<Bot>,
+        agents: Vec<AgentNow>,
+        settings: AgentSettings,
+    }
+
+    impl House {
+        fn new() -> Self {
+            let mut paused = bot(2, "codex");
+            paused.paused = true;
+            Self {
+                bots: vec![bot(1, "claude"), paused, bot(3, "codex/small")],
+                agents: vec![
+                    agent_now("claude", &["opus", "haiku"]),
+                    agent_now("codex", &["large", "small"]),
+                    AgentNow {
+                        obstacle: Some(Obstacle::NotInstalled("pi".into())),
+                        ..agent_now("pi", &[])
+                    },
+                    AgentNow {
+                        has_tools: false,
+                        ..agent_now("own", &[])
+                    },
+                ],
+                settings: AgentSettings::default(),
+            }
+        }
+
+        fn staff(&self) -> Staff<'_> {
+            Staff {
+                bots: &self.bots,
+                agents: &self.agents,
+                settings: &self.settings,
+            }
+        }
+
+        /// Who does it, and why nobody before it does.
+        fn choose(
+            &self,
+            entries: Vec<Who>,
+            judged: Option<&str>,
+        ) -> (Option<Does>, Vec<(usize, WhyNot)>) {
+            let row = TeamRow {
+                duty: Duty::Build,
+                entries: entries.into_iter().map(Into::into).collect(),
+                elsewhere: true,
+            };
+            let judged = judged.map(|name| runs(name, None));
+            let chosen = self.staff().choose(&self.bots[0], &row, judged.as_ref());
+            let (chosen, passed_over) = match chosen {
+                Ok(it) => (Some((it.entry, it.shares)), it.passed_over),
+                Err(passed_over) => (None, passed_over),
+            };
+            let passed_over = passed_over.into_iter().map(|it| (it.entry, it.why));
+            (chosen, passed_over.collect())
+        }
+    }
+
+    #[test]
+    fn the_first_that_can_work_does() {
+        let mut house = House::new();
+        let until = Timestamp::UNIX_EPOCH;
+        let limited = AgentNow {
+            limited_until: Some(until),
+            ..agent_now("tired", &["any"])
+        };
+        house.agents.push(limited);
+        let missing = CannotStart(Obstacle::NotInstalled("pi".into()));
+        let unknown = CannotStart(Obstacle::UnknownAgent("gone".into()));
+        let first = |entry| Some((entry, None));
+        let cases = [
+            (vec![Who::AsTheBot, agent("codex")], first(0), vec![]),
+            (
+                vec![agent("pi"), agent("own"), agent("tired"), Who::Bot(id(3))],
+                first(3),
+                vec![(0, missing.clone()), (1, NoTools), (2, Limited(until))],
+            ),
+            (
+                vec![
+                    agent("claude/sonnet"),
+                    agent("gone"),
+                    Who::Bot(id(2)),
+                    Who::Bot(id(9)),
+                    agent("claude/haiku"),
+                ],
+                first(4),
+                vec![
+                    (0, NoSuchModel("sonnet".into())),
+                    (1, unknown),
+                    (2, BotPaused),
+                    (3, BotGone),
+                ],
+            ),
+            (
+                vec![agent("pi"), agent("tired")],
+                None,
+                vec![(0, missing), (1, Limited(until))],
+            ),
+            (vec![], None, vec![]),
+        ];
+        for (entries, expected, passed_over) in cases {
+            let chosen = house.choose(entries.clone(), None);
+            assert_eq!(chosen, (expected, passed_over), "{entries:?}");
+        }
+    }
+
+    #[test]
+    fn who_cannot_work_is_known_before_there_is_a_mission() {
+        let house = House::new();
+        let missing = CannotStart(Obstacle::NotInstalled("pi".into()));
+        let cases = [
+            (Who::AsTheBot, None),
+            (agent("claude"), None),
+            (agent("pi"), Some(missing)),
+            (Who::Bot(id(2)), Some(BotPaused)),
+            (Who::Bot(id(3)), None),
+        ];
+        for (who, expected) in cases {
+            assert_eq!(house.staff().why_not(&who), expected, "{who:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_judges_rather_runs_elsewhere() {
+        let house = House::new();
+        let row = || vec![agent("claude"), agent("claude/haiku"), agent("codex")];
+        let shares = |entry, shared| (entry, Shares(shared));
+        let cases = [
+            // The first model is the one that Claude uses by itself.
+            (
+                row(),
+                "claude/opus",
+                Some((2, None)),
+                vec![shares(0, AgentAndModel), shares(1, Agent)],
+            ),
+            (row(), "codex", Some((0, None)), vec![]),
+            (
+                vec![agent("claude"), agent("claude/haiku"), agent("pi")],
+                "claude",
+                Some((1, Some(Agent))),
+                vec![shares(0, AgentAndModel)],
+            ),
+            (
+                vec![Who::AsTheBot],
+                "claude",
+                Some((0, Some(AgentAndModel))),
+                vec![],
+            ),
+        ];
+        for (entries, judged, expected, passed_over) in cases {
+            let chosen = house.choose(entries.clone(), Some(judged));
+            assert_eq!(chosen, (expected, passed_over), "{entries:?}");
+        }
+
+        // The user can want the first one all the same, and is told what that means.
+        let (ada, staff) = (&house.bots[0], house.staff());
+        let row = TeamRow {
+            elsewhere: false,
+            entries: row().into_iter().map(Into::into).collect(),
+            duty: Duty::Review,
+        };
+        let chosen = staff
+            .choose(ada, &row, Some(&runs("claude", None)))
+            .unwrap();
+        assert_eq!((chosen.entry, chosen.shares), (0, Some(AgentAndModel)));
+    }
+
+    #[test]
+    fn without_any_setup_all_are_as_the_bot_and_judges_run_elsewhere() {
+        let house = House::new();
+        let (ada, staff) = (&house.bots[0], house.staff());
+        let build = staff.usual_row(ada, Duty::Build, false);
+        let built = staff.choose(ada, &build, None).unwrap();
+        assert_eq!(built.runs, runs("claude", None));
+        let review = staff.usual_row(ada, Duty::Review, true);
+        let reviewed = staff.choose(ada, &review, Some(&built.runs)).unwrap();
+        assert_eq!(reviewed.runs, runs("codex", None));
+
+        // There is no other agent.
+        let mut alone = House::new();
+        alone.agents.truncate(1);
+        let (ada, staff) = (&alone.bots[0], alone.staff());
+        let review = staff.usual_row(ada, Duty::Review, true);
+        let reviewed = staff.choose(ada, &review, Some(&built.runs)).unwrap();
+        assert_eq!(reviewed.runs, runs("claude", None));
+        assert_eq!(reviewed.shares, Some(AgentAndModel));
+    }
+
+    #[test]
+    fn whoever_is_chosen_runs_as_its_entry_says() {
+        let mut house = House::new();
+        let preferences = AgentPreferences {
+            selection: runs("codex/small", Some("low")).selection,
+            ..AgentPreferences::default()
+        };
+        let codex = AgentId("codex".into());
+        house.settings.agents.insert(codex, preferences);
+        let (ada, staff) = (&house.bots[0], house.staff());
+        let run = |who: Who| {
+            let row = TeamRow {
+                duty: Duty::Explore,
+                entries: vec![who.into()],
+                elsewhere: true,
+            };
+            let chosen = staff.choose(ada, &row, None).unwrap();
+            (chosen.bot, chosen.runs)
+        };
+        let high = runs("claude/haiku", Some("high"));
+        assert_eq!(run(Who::Agent(high.clone())), (None, high));
+        // The model has never had this level, or has lost it.
+        let max = runs("claude/haiku", Some("max"));
+        let without = runs("claude/haiku", None);
+        assert_eq!(run(Who::Agent(max)), (None, without));
+        assert_eq!(
+            run(Who::Bot(id(3))),
+            (Some(id(3)), runs("codex/small", None))
+        );
+
+        // What it leaves open is as usual for the agent, which counts for whoever judges it, too.
+        let small = runs("codex/small", None);
+        assert_eq!(
+            staff.shared(&runs("codex", None), &small),
+            Some(AgentAndModel)
+        );
+    }
+
+    #[test]
+    fn a_bot_has_a_team_of_its_own_or_the_usual_one() {
+        let team = |n| Team {
+            id: id(n),
+            name: n.to_string(),
+            rows: Vec::new(),
+        };
+        let settings = TeamSettings {
+            teams: vec![team(1), team(2)],
+            usual: Some(id(1)),
+            bots: [(id(11), id(2)), (id(12), id(9))].into(),
+        };
+        let teams = [10, 11, 12].map(|bot| settings.team(id(bot)).map(|team| team.id));
+        // The team of the last one is no longer there.
+        assert_eq!(teams, [Some(id(1)), Some(id(2)), Some(id(1))]);
+        assert_eq!(TeamSettings::default().team(id(10)), None);
+    }
+
+    #[test]
+    fn a_team_is_stored_as_plain_json() {
+        let stored = json!({
+            "id": id::<TeamId>(1),
+            "name": "Every day",
+            "rows": [{
+                "duty": "Explore",
+                "entries": [
+                    {"who": {"Agent": {"agent": "codex"}}, "good_for": "simple and repetitive"},
+                    {"who": "AsTheBot"},
+                ],
+            }],
+        });
+        let team: Team = serde_json::from_value(stored).unwrap();
+        let row = team.row(&Duty::Explore).unwrap();
+        let expected = TeamRow {
+            duty: Duty::Explore,
+            entries: vec![
+                TeamEntry {
+                    who: agent("codex"),
+                    good_for: "simple and repetitive".into(),
+                },
+                Who::AsTheBot.into(),
+            ],
+            elsewhere: true,
+        };
+        assert_eq!(*row, expected);
+        assert_eq!(team.row(&Duty::Build), None);
+        let again = serde_json::to_value(&team).unwrap();
+        assert_eq!(serde_json::from_value::<Team>(again).unwrap(), team);
+    }
+}

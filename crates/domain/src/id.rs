@@ -45,4 +45,5 @@ ids! {
     /// An AI API that mia itself can call.
     ProviderId,
     SessionId,
+    TeamId,
 }
