@@ -15,6 +15,8 @@ mod panes;
 #[path = "../../../git/tests/common/script.rs"]
 mod script;
 mod starting;
+mod terminal;
+mod tools;
 mod tray;
 mod wayland;
 mod work;

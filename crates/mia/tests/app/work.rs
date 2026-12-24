@@ -83,6 +83,8 @@ impl Work {
         let config = json!({
             "hasCompletedOnboarding": true,
             "customApiKeyResponses": {"approved": ["dummy"]},
+            // Its own interface asks about this one first.
+            "projects": {folder.to_str().unwrap(): {"hasTrustDialogAccepted": true}},
         });
         fs::write(desktop.home().join(".claude.json"), config.to_string()).unwrap();
 
@@ -118,6 +120,15 @@ impl Work {
             session: id,
             folder,
         }
+    }
+
+    /// The agent works in its own interface.
+    pub fn on_a_terminal(self, desktop: &Desktop) -> Self {
+        let (mut store, workbench) = Store::open(&desktop.data()).unwrap();
+        let mut session = workbench.session(self.session).unwrap().clone();
+        session.mode = Mode::Terminal;
+        store.save(&[Change::Session(&session)]).unwrap();
+        self
     }
 
     /// Waits until the agent is in the middle of it.
