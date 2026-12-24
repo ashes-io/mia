@@ -2,6 +2,7 @@ use alacritty_terminal::{
     term::color::Colors,
     vte::ansi::{Color, NamedColor},
 };
+use serde::{Deserialize, Serialize};
 
 pub use alacritty_terminal::vte::ansi::Rgb;
 
@@ -10,7 +11,7 @@ const READABLE: f64 = 4.5;
 
 /// The colours a program gets when it does not choose its own.
 /// It can also ask for them, for example to find out whether the background is dark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Palette {
     pub foreground: Rgb,
     pub background: Rgb,

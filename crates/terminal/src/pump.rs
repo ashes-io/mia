@@ -8,26 +8,23 @@ use std::{
     time::{Duration, Instant},
 };
 
-use alacritty_terminal::{
-    event::Event as Report,
-    tty::Pty,
-    vte::{self, ansi::Processor},
-};
+use alacritty_terminal::tty::Pty;
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
     process::{Pid, PidfdFlags, WaitId, WaitIdOptions, pidfd_open, waitid},
     time::Timespec,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     events::Event,
+    relay::Said,
     session::{Process, Session},
-    status::{Observer, Signal, Status},
     terminal::{Shared, lock},
 };
 
 /// How a program ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Exit {
     /// By itself, with this exit code.
     Code(i32),
@@ -94,13 +91,7 @@ pub(crate) struct Pump {
     stream: File,
     child: OwnedFd,
     shared: Arc<Shared>,
-    /// What the emulator reported while reading output.
-    reports: mpsc::Receiver<Report>,
     requested: Requested,
-    emulator: Processor,
-    /// Reads the same output as the emulator, for the signals the emulator does not know.
-    observing: vte::Parser,
-    observer: Observer,
     unsent: VecDeque<u8>,
     session: Session,
     /// The processes that have been asked to end.
@@ -112,12 +103,7 @@ pub(crate) struct Pump {
 }
 
 impl Pump {
-    pub fn start(
-        pty: Pty,
-        shared: Arc<Shared>,
-        reports: mpsc::Receiver<Report>,
-        requested: Requested,
-    ) -> io::Result<()> {
+    pub fn start(pty: Pty, shared: Arc<Shared>, requested: Requested) -> io::Result<()> {
         let leader = Pid::from_child(pty.child());
         let child = pidfd_open(leader, PidfdFlags::empty())?;
         let pump = Self {
@@ -125,11 +111,7 @@ impl Pump {
             pty,
             child,
             shared,
-            reports,
             requested,
-            emulator: Processor::new(),
-            observing: vte::Parser::new(),
-            observer: Observer::default(),
             unsent: VecDeque::new(),
             session: Session::new(leader),
             asked: Vec::new(),
@@ -160,9 +142,13 @@ impl Pump {
                 break;
             }
         }
-        self.emulator.stop_sync(&mut *self.shared.term.lock());
-        self.end_ongoing_status();
-        let _ = self.shared.exit.set(exit);
+        {
+            let mut reader = lock(&self.shared.reader);
+            reader.flush(&self.shared);
+            self.shared.end_ongoing_status();
+            let _ = self.shared.exit.set(exit);
+            reader.relays.tell(Said::Exited(exit));
+        }
         self.shared.followers.tell(Event::Screen);
         self.shared.followers.tell(Event::Exited(exit));
         self.end_leftovers();
@@ -174,7 +160,7 @@ impl Pump {
     /// Sleeps until there is something to do.
     fn wait(&self) {
         let now = Instant::now();
-        let synchronised = self.emulator.sync_timeout().sync_timeout();
+        let synchronised = lock(&self.shared.reader).is_due_at();
         let reopen = self.hung_up.then(|| now + REOPEN_CHECK);
         let timeout = [synchronised, reopen, self.kill_at]
             .into_iter()
@@ -266,97 +252,18 @@ impl Pump {
         }
 
         let output = &buffer[..filled];
-        let synchronised = self.emulator.sync_timeout().sync_timeout();
-        if !output.is_empty() {
-            self.observing.advance(&mut self.observer, output);
-            self.handle_signals();
-            self.emulator.advance(&mut *self.shared.term.lock(), output);
-            // What the program draws as one update is shown once it is complete.
-            if self.emulator.sync_bytes_count() < filled {
-                self.shared.followers.tell(Event::Screen);
-            }
-        } else if synchronised.is_some_and(|until| until <= Instant::now()) {
-            self.emulator.stop_sync(&mut *self.shared.term.lock());
-            self.shared.followers.tell(Event::Screen);
-        }
-        self.handle_reports();
-        !output.is_empty()
-    }
-
-    fn handle_signals(&mut self) {
-        for signal in std::mem::take(&mut self.observer.signals) {
-            match signal {
-                Signal::StatusQuery { bell } => {
-                    let end = if bell { "\x07" } else { "\x1b\\" };
-                    self.unsent.extend(format!("\x1b]7501;?{end}").into_bytes());
-                }
-                Signal::Status(status) => {
-                    let typed = lock(&self.shared.input).typed;
-                    self.set_status(status.map(|status| Status { typed, ..status }));
-                }
-                Signal::Notification { title, body } => {
-                    self.shared
-                        .followers
-                        .tell(Event::Notification { title, body });
-                }
-                Signal::Prompt => self.end_ongoing_status(),
-                Signal::Reset => self.set_status(None),
-            }
-        }
-    }
-
-    fn set_status(&self, status: Option<Status>) {
-        *lock(&self.shared.status) = status.clone();
-        self.shared.followers.tell(Event::Status(status));
-    }
-
-    fn end_ongoing_status(&self) {
-        let ongoing = lock(&self.shared.status)
-            .as_ref()
-            .is_some_and(Status::is_ongoing);
-        if ongoing {
-            self.set_status(None);
-        }
-    }
-
-    fn set_title(&self, title: Option<String>) {
-        *lock(&self.shared.title) = title;
-        self.shared.followers.tell(Event::Title);
-    }
-
-    /// Answers and passes on what the emulator reported.
-    fn handle_reports(&mut self) {
-        while let Ok(report) = self.reports.try_recv() {
-            let answer = match report {
-                Report::PtyWrite(answer) => answer,
-                Report::Title(title) => {
-                    self.set_title(Some(title));
-                    continue;
-                }
-                Report::ResetTitle => {
-                    self.set_title(None);
-                    continue;
-                }
-                Report::Bell => {
-                    self.shared.followers.tell(Event::Bell);
-                    continue;
-                }
-                Report::ClipboardStore(_, text) => {
-                    self.shared.followers.tell(Event::Copy(text));
-                    continue;
-                }
-                Report::ColorRequest(index, format) => {
-                    let palette = *lock(&self.shared.palette);
-                    format(palette.entry(index, self.shared.term.lock().colors()))
-                }
-                Report::TextAreaSizeRequest(format) => {
-                    format(lock(&self.shared.size).window_size())
-                }
-                _ => continue,
-            };
-            self.unsent.extend(answer.into_bytes());
-        }
+        let mut reader = lock(&self.shared.reader);
+        let answers = if !output.is_empty() {
+            reader.read(&self.shared, output)
+        } else if reader.is_due_at().is_some_and(|at| at <= Instant::now()) {
+            reader.flush(&self.shared)
+        } else {
+            Vec::new()
+        };
+        drop(reader);
+        self.unsent.extend(answers);
         self.write_input();
+        !output.is_empty()
     }
 
     /// How the program ended, if it has. Its process id stays reserved until the PTY is dropped.

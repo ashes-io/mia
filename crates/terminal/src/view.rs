@@ -18,8 +18,9 @@ use crate::{
     input::{MouseAction, Position},
     keys::{Key, KeyPress, Modifiers},
     palette::Palette,
+    relay::Act,
     screen::Screen,
-    terminal::{Listener, Size, Terminal, lock},
+    terminal::{Listener, Program, Size, Terminal, lock},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,31 +81,41 @@ impl Terminal {
         *lock(&self.shared.size)
     }
 
-    /// Changes the size of the terminal and tells the program.
+    /// Changes the size of the terminal and tells the program. If that runs in another process,
+    /// the size changes once that has done so.
     pub fn resize(&self, size: Size) {
         let size = size.at_least_one_character();
-        let mut current = lock(&self.shared.size);
-        if *current == size {
-            return;
+        match &self.shared.program {
+            Program::Here { pty, .. } if size != self.size() => {
+                let mut reader = lock(&self.shared.reader);
+                self.shared.resize(&mut reader, size);
+                // Fails only once the program has ended.
+                let _ = tcsetwinsize(
+                    pty,
+                    Winsize {
+                        ws_row: size.lines,
+                        ws_col: size.columns,
+                        ws_xpixel: size.columns.saturating_mul(size.cell_width),
+                        ws_ypixel: size.lines.saturating_mul(size.cell_height),
+                    },
+                );
+            }
+            Program::Here { .. } => {}
+            // Others may look at it in another size, so asking again and again would never end.
+            Program::Elsewhere { act, wanted } => {
+                if lock(wanted).replace(size) != Some(size) {
+                    act(Act::Resize(size));
+                }
+            }
         }
-        *current = size;
-        self.shared.term.lock().resize(size);
-        // Fails only once the program has ended.
-        let _ = tcsetwinsize(
-            &self.shared.window,
-            Winsize {
-                ws_row: size.lines,
-                ws_col: size.columns,
-                ws_xpixel: size.columns.saturating_mul(size.cell_width),
-                ws_ypixel: size.lines.saturating_mul(size.cell_height),
-            },
-        );
-        self.shared.followers.tell(Event::Screen);
     }
 
     pub fn set_palette(&self, palette: Palette) {
         *lock(&self.shared.palette) = palette;
         self.shared.followers.tell(Event::Screen);
+        self.shared
+            .program
+            .is_elsewhere(|| Act::SetPalette(palette));
     }
 
     pub fn scroll(&self, scroll: Scroll) {

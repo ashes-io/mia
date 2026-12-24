@@ -1,28 +1,30 @@
 use std::{error::Error, fmt, sync::Arc};
 
 use alacritty_terminal::{grid::Scroll, term::TermMode};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     keys::{Key, KeyPress, Modifiers, encode_text},
     pump::Request,
-    terminal::{Shared, Terminal, lock},
+    relay::Act,
+    terminal::{Program, Shared, Terminal, lock},
 };
 
 /// A cell in view, counted from the top left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Position {
     pub line: usize,
     pub column: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MouseButton {
     Left,
     Middle,
     Right,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MouseAction {
     Press(MouseButton),
     Release(MouseButton),
@@ -89,21 +91,23 @@ impl Terminal {
         let Some(bytes) = press.encode(self.shared.mode()) else {
             return false;
         };
-        self.user_types(bytes.into_bytes());
+        self.user_types(|| Act::Press(press.clone()), bytes);
         true
     }
 
     /// Sends text the user typed or composed.
     pub fn type_text(&self, text: &str) {
         let encoded = encode_text(text, self.shared.mode());
-        self.user_types(encoded.unwrap_or_else(|| text.to_owned()).into_bytes());
+        let text = || text.to_owned();
+        self.user_types(|| Act::Type(text()), encoded.unwrap_or_else(text));
     }
 
     /// Pastes text for the user. A program that does not tell pastes from typing gets it as if
     /// it was typed.
     pub fn paste(&self, text: &str) {
         let bracketed = self.shared.mode().contains(TermMode::BRACKETED_PASTE);
-        self.user_types(encode_paste(text, bracketed).into_bytes());
+        let encoded = encode_paste(text, bracketed);
+        self.user_types(|| Act::Paste(text.to_owned()), encoded);
     }
 
     /// Passes on what the mouse does at a cell. Returns whether the mouse belongs to the program;
@@ -122,7 +126,9 @@ impl Terminal {
         let mut input = lock(&self.shared.input);
         let stayed = moves && input.pointer == Some(at);
         input.pointer = Some(at);
-        if mode.intersects(wanted) && !stayed {
+        let is_wanted = mode.intersects(wanted) && !stayed;
+        let act = || Act::Mouse(action, at, modifiers);
+        if is_wanted && !self.shared.program.is_elsewhere(act) {
             if matches!(action, MouseAction::Press(_)) {
                 input.typed.0 += 1;
             }
@@ -132,24 +138,33 @@ impl Terminal {
         true
     }
 
-    /// Tells the program whether the user is looking at it, if it wants to know.
+    /// Tells the program whether the user is looking at it, if it wants to know. Where the user
+    /// looks at it last decides about its size.
     pub fn focus(&self, focused: bool) {
-        if self.shared.mode().contains(TermMode::FOCUS_IN_OUT) {
+        if let Program::Elsewhere { act, wanted } = &self.shared.program {
+            if let Some(size) = lock(wanted).filter(|_| focused) {
+                act(Act::Resize(size));
+            }
+            act(Act::Focus(focused));
+        } else if self.shared.mode().contains(TermMode::FOCUS_IN_OUT) {
             let report = if focused { b"\x1b[I" } else { b"\x1b[O" };
             self.shared
                 .send(&mut lock(&self.shared.input), report.to_vec());
         }
     }
 
-    pub(crate) fn user_types(&self, bytes: Vec<u8>) {
+    /// Types `text` after whatever goes on, or has it done where the program is.
+    fn user_types(&self, act: impl FnOnce() -> Act, text: String) {
         {
             let mut term = self.shared.term.lock();
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
         }
-        let mut input = lock(&self.shared.input);
-        input.typed.0 += 1;
-        self.shared.send(&mut input, bytes);
+        if !self.shared.program.is_elsewhere(act) {
+            let mut input = lock(&self.shared.input);
+            input.typed.0 += 1;
+            self.shared.send(&mut input, text.into_bytes());
+        }
     }
 
     /// The present moment in the user's typing. Keys, text, pastes and clicks count;
@@ -195,7 +210,7 @@ impl Hold {
     }
 
     fn write(&self, text: String) {
-        self.shared.requests.send(Request::Write(text.into_bytes()));
+        self.shared.program.ask(Request::Write(text.into_bytes()));
     }
 }
 
@@ -222,7 +237,7 @@ impl Shared {
         match &mut input.held {
             Some(held) => held.extend(bytes),
             None if bytes.is_empty() => {}
-            None => self.requests.send(Request::Write(bytes)),
+            None => self.program.ask(Request::Write(bytes)),
         }
     }
 }
