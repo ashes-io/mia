@@ -16,4 +16,4 @@ What the user has asked mia to be. Changing any of these is the user's decision.
 - mia has a built-in browser, based on Chromium and shown inside its window. Every agent can use it through tools that mia injects into the session. It is the one place where web content is rendered; mia's own interface stays native.
 - mia itself offers an MCP interface for debugging: through it, an agent or any other MCP client sees what mia shows and holds, and uses it as a user would. It and the browser tools are one set: the same server, the same way to look at something and to act on it.
 - mia is properly internationalised. Its texts, plural forms, numbers, dates and times come from the language and region of the user, and a further language is added without touching code.
-- mia has a front and a back. The back does the work and goes on when the interface is closed or breaks; the interface is a client of it.
+- mia has a front and a back. The back does the work and goes on when the interface is closed or breaks; the interface is a client of it. The two talk over WebSocket, so that the user can later use mia from another computer, also over the internet.
