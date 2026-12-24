@@ -20,6 +20,7 @@ mod mailbox;
 mod message;
 mod model;
 mod outline;
+mod portrait;
 mod queue;
 mod review;
 mod schedule;
@@ -46,7 +47,9 @@ pub use command::{
 pub use conversation::{Conversation, Said};
 pub use face::{Eyes, Face, Hue, Shape};
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
-pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
+pub use id::{
+    AutomationId, BotId, ChainId, InputId, ItemId, PictureId, ProjectId, ProviderId, SessionId,
+};
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Context, Live, Retry, Running, Update};
@@ -54,6 +57,7 @@ pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use outline::{Outline, Thing};
+pub use portrait::{Animal, Character, Person, Portrait};
 pub use queue::{Prompt, PromptState, Queue};
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,
