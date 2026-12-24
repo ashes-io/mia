@@ -77,7 +77,7 @@ def pages(g):
         return frame(column(kids(0,'',sub_(ic("flow","filled"),"逐文件审查","6 分",True))),f'<div class="stage" style="grid-template-columns:minmax(0,1fr) 352px"><div class="pane" style="{own("a")}">{top("逐文件审查","阿青负责 · 工作流 · billing-api","work","5 / 8")}{stand(5,8,"210K / 1M token",21,"6 分","并行 3").replace("完成 5 / 8","已审 5 / 8")}<div style="flex:1;min-height:0;overflow:hidden;padding:4px 16px 0">{a}</div></div>{pn}</div>')
     ROWS=(('lead','拆解、分派、决策',('bot',),'',1),('explore','只读，调研',('P','qwen-coder','low',1),'',2),('build','编码与测试',('X','gpt-codex','medium',2),('C','Sonnet','high',3),3),('review','检查改动',('A','Gemini Neon','high',3),('C','Opus','high',3),1),('challenge','寻找反例与漏洞',('C','Opus','max',4),'',1),('audit','核实证据',('X','gpt-codex','high',3),'',1))
     def begin():
-        F=(('orch','统筹','由阿青分派，成员向阿青汇报','适合可拆解的单个目标'),('swarm','蜂群','成员在公共留言板上协作','适合可并行的多项任务'),('team','攻坚','按里程碑推进，逐关验收','适合数小时到数天的项目'),('flow','工作流','按脚本执行，结果结构化','适合批量与重复的任务'))
+        F=(('orch','统筹','由阿青分派，成员向阿青汇报','适合可拆解的单个目标'),('swarm','蜂群','成员在公共留言板上协作','适合可并行的多个事项'),('team','攻坚','按里程碑推进，逐关验收','适合数小时到数天的项目'),('flow','工作流','按脚本执行，结果结构化','适合批量与重复的工作'))
         fm_=''.join(f'<div class="fm {"on" if i==1 else ""}"><div class="r">{fm(k,42,i==1)}<span class="sp"></span>{gl("done",15).replace("var(--grn)","var(--ink)") if i==1 else ""}</div><div class="b" style="font-size:13px;margin-top:7px">{t}</div><div class="x soft" style="line-height:17px">{d}</div><div class="xx faint" style="margin-top:2px">{x}</div></div>' for i,(k,t,d,x) in enumerate(F))
         def line(d,what,first,second,n):
             if first[0]=='bot': e=f'<span class="ent">{mk("a",14)}阿青<span class="faint">主会话</span></span>'
@@ -93,7 +93,7 @@ def pages(g):
 <div class="r" style="margin:16px 2px 6px"><span class="m">团队</span><span class="sp"></span><span class="bt" style="height:26px;padding:0 9px">均衡{chev}</span></div>
 <div class="wel" style="background:var(--raise);box-shadow:var(--e1)">{rows}</div>
 <div class="r g6" style="margin-top:13px">{lim("people","并行","4")}{lim("coin_multiple","用量","2M")}{lim("timer","时长","3 小时")}<span class="sp"></span><span class="bt">稍后</span><span class="bt p">{ic("play","filled","width:13px;height:13px")}开始</span></div></div>'''
-        t=f'<div class="talk"><div class="col"><div class="me">给结算页加上优惠券，满减、折扣都要，后台也要能发</div><div style="height:12px"></div><div class="tx">可以拆成五项互不依赖的任务，三人实现，一人审查。方案如下。</div><div style="height:12px"></div>{c}</div></div>'
+        t=f'<div class="talk"><div class="col"><div class="me">给结算页加上优惠券，满减、折扣都要，后台也要能发</div><div style="height:12px"></div><div class="tx">可以拆成五个互不依赖的事项，三人实现，一人审查。方案如下。</div><div style="height:12px"></div>{c}</div></div>'
         bx=box("或者直接说你的想法","Claude Code · Opus · high",False,'',(("folder","shop-web"),("branch","main")))
         i=bx.index('<span class="sp"></span>'); bx=bx[:i]+f'<span class="pick" style="color:var(--ink)">{fm("swarm",22,True)}蜂群{ic("chevron_down","regular","width:12px;height:12px")}</span>'+bx[i:]
         h=f'<div class="top">{mk("a",17)}<span class="t ttl">{nm_("a")}</span><span class="t x faint" style="flex:1">shop-web</span>{g["sm"]}<span class="ib">{ic("panel_right")}</span><span class="ib">{ic("split_vertical")}</span>{WINB}</div>'
