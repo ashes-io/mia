@@ -72,11 +72,15 @@ impl Core {
         let now = self.now();
         let jobs = open_jobs(self.ledger.workbench(), id);
         let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
-        Ok(change(item, jobs, now)?)
+        change(item, jobs, now)?;
+        if item.is_closed() {
+            self.forget_proposals(|proposal| proposal.terms.goal == id);
+        }
+        Ok(())
     }
 
     /// The owner hears of the item as the user's own words.
-    fn begin_item(&mut self, id: ItemId) -> Result<(), Refused> {
+    pub fn begin_item(&mut self, id: ItemId) -> Result<(), Refused> {
         let item = self.ledger.workbench().item(id).ok_or(Refused::Gone)?;
         if item.is_closed() {
             return Err(ItemError::Closed.into());

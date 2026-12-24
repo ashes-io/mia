@@ -1,7 +1,9 @@
 use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
-use mia_domain::{Answer, Cron, Decision, EventKind, MessageId, Role, Schedule};
+use mia_domain::{
+    Answer, Cron, Decision, EventKind, Formation, MessageId, Requirement, Role, Schedule,
+};
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
     transform::RecursiveTransform,
@@ -123,11 +125,9 @@ pub enum Call {
     /// Begin a mission: several agents, each with a duty, work at one goal, you lead them, and the
     /// user decides once, at the end, on all that has come of it. For a goal in this project with
     /// parts that belong into one change. It costs several times as much as one worker, so give a
-    /// single job to a worker.
-    BeginMission {
-        /// The number of the item that says what the goal is and when it is reached.
-        item: u32,
-    },
+    /// single job to a worker. If the user has chosen a formation or has a text to approve, they
+    /// see it first and may change it or want something else; you hear from them.
+    BeginMission(NewMission),
 
     /// Add a part to the mission that you lead: an item that one member can finish, and that can
     /// be checked. Returns its number.
@@ -187,6 +187,66 @@ pub enum Call {
 pub enum SendKind {
     Question,
     Note,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewMission {
+    /// The number of the item that says what the goal is and when it is reached.
+    pub item: u32,
+    /// How it is arranged: `orchestrator`, where you divide the goal and judge the parts; `swarm`,
+    /// where the members also talk to each other and every part is reviewed; `teamwork`, for a long
+    /// goal, where a member leads and others judge; `workflow`, where a script hands out the jobs.
+    /// Usually `orchestrator`.
+    #[serde(default)]
+    #[schemars(with = "FormationName")]
+    pub formation: Option<FormationName>,
+    /// For `teamwork`: all that must be true at the end. The user approves it before the mission
+    /// begins.
+    #[serde(default)]
+    pub requirements: Vec<NewRequirement>,
+    /// For `teamwork`: what must not be done or touched.
+    #[serde(default)]
+    pub off_limits: Vec<String>,
+    /// For `workflow`: the script. The user approves it before the mission begins.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    pub script: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewRequirement {
+    /// What must be true, in one sentence.
+    pub text: String,
+    /// How anybody can tell that it is, such as a command and what has to come out.
+    pub check: String,
+}
+
+impl From<NewRequirement> for Requirement {
+    fn from(NewRequirement { text, check }: NewRequirement) -> Self {
+        Self { text, check }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FormationName {
+    Orchestrator,
+    Swarm,
+    Teamwork,
+    Workflow,
+}
+
+impl From<FormationName> for Formation {
+    fn from(name: FormationName) -> Self {
+        match name {
+            FormationName::Orchestrator => Self::Orchestrator,
+            FormationName::Swarm => Self::Swarm,
+            FormationName::Teamwork => Self::Teamwork,
+            FormationName::Workflow => Self::Workflow,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]

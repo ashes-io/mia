@@ -200,6 +200,9 @@ pub enum Hurdle {
     NotInstalled(String),
     #[error("the GitHub CLI is not signed in")]
     SignedOut,
+    /// Git does not know in whose name to commit.
+    #[error("git has no name and email address for commits")]
+    NoAuthor,
     /// In the program's words, which are meant for the user.
     #[error("{0}")]
     Failed(String),

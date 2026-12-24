@@ -149,9 +149,9 @@ impl DecisionCard {
         self
     }
 
-    /// What helps to decide, in words.
+    /// What helps to decide, in words, if there are any.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
-        self.detail = Some(detail.into());
+        self.detail = Some(detail.into()).filter(|it| !it.trim().is_empty());
         self
     }
 

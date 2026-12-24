@@ -178,6 +178,10 @@ fn about_one(need: &Need, l: Language, workbench: &Workbench) -> (String, String
             l.stopped_mission(mission, workbench),
             l.party(Party::Bot(mission.space), workbench),
         ),
+        Need::Proposal(proposal) => (
+            l.proposal(proposal, workbench),
+            l.party(Party::Bot(proposal.space), workbench),
+        ),
         Need::Unconfirmed { to, messages } => {
             let to = l.party(*to, workbench);
             let about = l.bots_in(messages[0].chain, workbench);

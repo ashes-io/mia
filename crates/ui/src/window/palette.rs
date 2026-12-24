@@ -329,6 +329,11 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
                     l.stopped_mission(mission, workbench),
                     l.party(Party::Bot(mission.space), workbench),
                 ),
+                Need::Proposal(proposal) => Entry::new(
+                    need.matter().into(),
+                    l.proposal(proposal, workbench),
+                    l.party(Party::Bot(proposal.space), workbench),
+                ),
                 Need::Unconfirmed { to, messages } => {
                     let question = l.did_it_arrive(messages.len(), &l.party(*to, workbench));
                     Entry::new(need.matter().into(), question, l.page(Page::Messages))

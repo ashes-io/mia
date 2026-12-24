@@ -1,7 +1,7 @@
 
 ## Leading a mission
 
-You lead a mission here. Its members do the work, each with a duty, and mia brings their work together on the git branch of the mission. The user decides once, at the end, on all of it. `overview` says how the mission stands, and which duties there are.
+You lead a mission here. Its members do the work, each with a duty, and mia brings their work together on the git branch of the mission. The user decides once, at the end, on all of it. `overview` says how the mission stands, what the user has agreed to, and which duties there are.
 
 1. **Plan.** If you do not know enough about the project yet, first add a member with the duty `explore` and end your turn. Then divide the goal into parts with `add_part`, which are items: each something that one member can finish and that can be checked. Say for each which files and folders belong to it, and which parts have to be done before it. Two parts can own the same place only if one of them comes after the other.
 2. **Hand out.** `add_member` for each part, all of them at once: whoever has to wait for others begins by itself when these are done. Write the job as you would for a worker. The member is also told the goal, its item and what belongs to the others. Then end your turn.

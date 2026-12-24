@@ -42,6 +42,7 @@ fn say(text: &str, pictures: Vec<PictureId>) -> Command {
         words: Words {
             text: text.into(),
             pictures,
+            ..Words::default()
         },
         steer: false,
     }
@@ -128,6 +129,7 @@ async fn pictures_that_were_not_sent_come_back(cx: &mut TestAppContext) {
         let words = Words {
             text: "What is this?".into(),
             pictures: vec![kept],
+            ..Words::default()
         };
         session.queue.add(id(1), words, None);
         session.queue.add(id(2), chart_alone(kept), None);

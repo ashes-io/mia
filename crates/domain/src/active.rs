@@ -48,6 +48,7 @@ impl Workbench {
                 Need::Changes { worker, .. } => vec![*worker],
                 Need::Session(session) | Need::Page { session, .. } => vec![*session],
                 Need::Mission { mission, .. } => self.home(mission.space).into_iter().collect(),
+                Need::Proposal(proposal) => self.session(proposal.session).into_iter().collect(),
                 Need::CutOff(workers) => {
                     let one = |worker| Active::NeedsYou {
                         session: worker,

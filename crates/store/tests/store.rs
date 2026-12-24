@@ -133,6 +133,10 @@ fn session(n: u128, state: SessionState) -> Session {
         }),
         spent,
         page_requests,
+        wish: Some(WishedMission {
+            formation: Formation::Swarm,
+            team: Some(id(1)),
+        }),
     }
 }
 
@@ -169,6 +173,8 @@ fn mission(n: u128) -> Mission {
                 elsewhere: false,
             }],
         }),
+        brief: None,
+        script: None,
     };
     let worktree = session(1, SessionState::Unknown).worktree.unwrap();
     let mut mission = Mission::new(id(n), space(), terms, worktree, began);
@@ -183,6 +189,29 @@ fn mission(n: u128) -> Mission {
     mission.fall_silent(began);
     mission.stop(at("2026-12-23T10:05:00Z"));
     mission
+}
+
+fn proposal(n: u128) -> Proposal {
+    let terms = Terms {
+        formation: Formation::Workflow,
+        brief: Some(Brief {
+            requirements: vec![Requirement {
+                text: "Quick".into(),
+                check: "`bench`".into(),
+            }],
+            off_limits: vec!["The API".into()],
+        }),
+        script: Some("print(\"\u{0}✓\")".into()),
+        ..mission(n).terms
+    };
+    Proposal {
+        id: id(n),
+        space: space(),
+        session: id(1),
+        terms,
+        hurdle: Some(Hurdle::NoAuthor),
+        since: at("2026-12-23T10:00:00.123456789Z"),
+    }
 }
 
 fn message(n: u64) -> Message {
@@ -297,6 +326,7 @@ fn everything_saved_is_there_after_a_restart() {
         messages: vec![message(8), message(9)].into(),
         automations: vec![automation(), watching()],
         missions: vec![mission(1), mission(2)],
+        proposals: vec![proposal(1), proposal(2)],
         settings: [
             ("limits".into(), json!({ "hops": 12 })),
             ("theme".into(), json!("dark")),
@@ -313,6 +343,7 @@ fn everything_saved_is_there_after_a_restart() {
     changes.extend(state.messages.iter().map(Change::Message));
     changes.extend(state.automations.iter().map(Change::Automation));
     changes.extend(state.missions.iter().map(Change::Mission));
+    changes.extend(state.proposals.iter().map(Change::Proposal));
     changes.extend(
         state
             .settings
@@ -370,6 +401,8 @@ fn what_is_deleted_takes_only_its_own_history_along() {
             Change::Automation(&other),
             Change::Mission(&mission(1)),
             Change::Mission(&mission(2)),
+            Change::Proposal(&proposal(1)),
+            Change::Proposal(&proposal(2)),
             Change::Run(&run(id(1))),
             Change::Run(&run(id(2))),
         ])
@@ -381,6 +414,7 @@ fn what_is_deleted_takes_only_its_own_history_along() {
             Change::DeleteSession(id(1)),
             Change::DeleteAutomation(id(1)),
             Change::DeleteMission(id(1)),
+            Change::DeleteProposal(id(1)),
         ])
         .unwrap();
 
@@ -396,6 +430,7 @@ fn what_is_deleted_takes_only_its_own_history_along() {
         sessions: vec![kept],
         automations: vec![other],
         missions: vec![mission(2)],
+        proposals: vec![proposal(2)],
         ..Workbench::default()
     };
     assert_eq!(load(folder.path()), expected);

@@ -8,6 +8,7 @@ did-hand-over = 把{ $item }转交给{ $who }
 did-report = 向{ $who }交了报告
 did-tell = 告诉了{ $who }一件事
 did-stop = 让{ $worker }停下了
+did-propose-mission = 为{ $item }提议任务
 did-begin-mission = 为{ $item }开始任务
 did-end-mission = 结束{ $item }的任务
 did-create = 新建了{ $item }

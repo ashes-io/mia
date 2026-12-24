@@ -424,6 +424,7 @@ impl Core {
                 let Some(prompt) = session.queue.take(input) else {
                     return;
                 };
+                session.wish = prompt.words.wish;
                 let text = prompt.words.text.clone();
                 self.user_spoke(id, prompt.chain, Some(text).filter(|it| !it.is_empty()));
                 Entry::User(prompt.words)

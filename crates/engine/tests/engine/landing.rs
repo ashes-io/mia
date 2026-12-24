@@ -83,6 +83,7 @@ impl Bench {
             Need::Automation { .. } => "automation",
             Need::Chain { .. } => "chain",
             Need::Mission { .. } => "mission",
+            Need::Proposal(_) => "proposal",
             Need::Unconfirmed { .. } => "unconfirmed",
             Need::CutOff(_) => "cut off",
             Need::Page { .. } => "page",

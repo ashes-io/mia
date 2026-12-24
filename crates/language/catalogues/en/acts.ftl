@@ -10,6 +10,7 @@ did-hand-over = Handed { $item } over to { $who }
 did-report = Reported to { $who }
 did-tell = Told { $who } something
 did-stop = Stopped { $worker }
+did-propose-mission = Proposed a mission for { $item }
 did-begin-mission = Began a mission for { $item }
 did-end-mission = Ended the mission for { $item }
 did-create = Created { $item }

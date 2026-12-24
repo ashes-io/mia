@@ -27,6 +27,6 @@ pub use pages::{PageCall, PageNumber, Wait};
 pub use program::{debug, hook, mcp};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
 pub use tools::{
-    Call, ItemChange, ItemUpdate, NewAutomation, NewMember, NewPart, NewWake, SendKind,
-    UserQuestion,
+    Call, FormationName, ItemChange, ItemUpdate, NewAutomation, NewMember, NewMission, NewPart,
+    NewRequirement, NewWake, SendKind, UserQuestion,
 };

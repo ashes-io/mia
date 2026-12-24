@@ -11,8 +11,8 @@ use gpui_kit::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     BotCommand, ChainCommand, Command, DataError, ItemCommand, ItemState, MessageCommand,
-    MessageId, MissionCommand, Mode, Obstacle, Outcome, PageId, ProjectCommand, Refused,
-    SessionCommand, SessionState, Space, Trouble, Wish, Workbench,
+    MessageId, MissionCommand, Mode, Obstacle, Outcome, PageId, ProjectCommand, ProposalCommand,
+    Refused, SessionCommand, SessionState, Space, Trouble, Wish, Words, Workbench,
 };
 use mia_ui::*;
 use serde_json::json;
@@ -160,6 +160,40 @@ async fn a_mission_that_has_stopped_goes_on_or_ends_as_the_user_says(cx: &mut Te
         MissionCommand::Cancel(id(15)).into(),
     ];
     assert_eq!(user.asked(), commands);
+}
+
+#[gpui_kit::test]
+async fn a_mission_begins_or_not_as_the_user_says(cx: &mut TestAppContext) {
+    let workbench = sample::proposed(Language::English);
+    let terms = workbench.proposals[0].terms.clone();
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1240., 1600.);
+    assert!(user.sees("Begin a mission for “Sort out the error types”?"));
+    assert!(user.sees(
+        "Before it can begin: git does not know your name and email address, so set user.name and \
+         user.email with git config."
+    ));
+    user.click("Begin");
+    user.click("Not like this");
+    let proposal = id(15);
+    let [begun, dismissed] = &user.asked()[..] else {
+        panic!("{:?}", user.asked());
+    };
+    let Command::Proposal(ProposalCommand::Begin {
+        title, terms: with, ..
+    }) = begun
+    else {
+        panic!("{begun:?}");
+    };
+    assert_eq!(
+        (title.as_str(), &**with),
+        ("Sort out the error types", &terms)
+    );
+    let words = Words::default();
+    assert_eq!(
+        *dismissed,
+        ProposalCommand::Dismiss { proposal, words }.into()
+    );
 }
 
 #[gpui_kit::test]

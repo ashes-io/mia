@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::PictureId;
+use crate::{PictureId, WishedMission};
 
 /// What the user says to an agent in one go: a text, pictures, or both.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -9,6 +9,9 @@ pub struct Words {
     /// mia keeps them with the session in which this is said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<PictureId>,
+    /// How to work on it, if the user has chosen that. A bot is told, and proposes such a mission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wish: Option<WishedMission>,
 }
 
 impl Words {
@@ -22,7 +25,7 @@ impl From<String> for Words {
     fn from(text: String) -> Self {
         Self {
             text,
-            pictures: Vec::new(),
+            ..Self::default()
         }
     }
 }

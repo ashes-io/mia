@@ -4,8 +4,8 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CustomDuty, Duty, Formation, Item, ItemId, Manner, Message, MissionId, Party, Portrait, Role,
-    Session, SessionId, Space, Team, Usage, Workbench, Worktree,
+    Brief, CustomDuty, Duty, Formation, Item, ItemId, Manner, Message, MissionId, NeedsApproval,
+    Party, Portrait, Role, Session, SessionId, Space, Team, Usage, Workbench, Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -39,6 +39,10 @@ pub struct Terms {
     /// Who does them. A copy, so that nothing changes for the mission when the user changes the
     /// team. `None` if they had set up none.
     pub team: Option<Team>,
+    /// What the user has agreed to, if the formation needs one.
+    pub brief: Option<Brief>,
+    /// The same for a formation that a script leads.
+    pub script: Option<String>,
 }
 
 /// A worker that takes part in a mission. Its name is the title of its session.
@@ -76,6 +80,20 @@ pub enum Ending {
     GivenUp,
     /// The user does not want it any more.
     Canceled,
+}
+
+impl Terms {
+    /// Whether there is what the user has to approve, if the formation needs that.
+    pub fn are_complete(&self) -> bool {
+        match self.formation.arrangement().needs_approval {
+            Some(NeedsApproval::Brief) => self.brief.as_ref().is_some_and(Brief::is_complete),
+            Some(NeedsApproval::Script) => {
+                let script = self.script.as_deref().unwrap_or_default();
+                !script.trim().is_empty()
+            }
+            None => true,
+        }
+    }
 }
 
 impl Mission {
@@ -337,7 +355,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Bot, CommitId, Need, PermissionMode, Portrait, SessionState,
+        AgentChoice, AgentId, Bot, CommitId, Need, PermissionMode, Portrait, Requirement,
+        SessionState,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -377,12 +396,45 @@ mod tests {
             limits,
             duties: Vec::new(),
             team: None,
+            brief: None,
+            script: None,
         };
         Mission::new(id(n), space(n), terms, worktree, at(0))
     }
 
     fn begun(mission: &mut Mission, minute: i64) -> usize {
         (0..9).filter(|_| mission.begin_turn(at(minute))).count()
+    }
+
+    #[test]
+    fn what_the_user_has_to_approve_must_be_there() {
+        let requirement = |check: &str| Requirement {
+            text: "It is fast.".into(),
+            check: check.into(),
+        };
+        let brief = |requirements| Brief {
+            requirements,
+            off_limits: vec!["The API".into()],
+        };
+        let whole = brief(vec![requirement("The benchmark takes a second.")]);
+        let vague = brief(vec![requirement("It is fast."), requirement(" ")]);
+        let with = |formation, brief: Option<&Brief>, script: Option<&str>| {
+            let terms = Terms {
+                formation,
+                brief: brief.cloned(),
+                script: script.map(Into::into),
+                ..mission(1).terms
+            };
+            terms.are_complete()
+        };
+        use Formation::*;
+        assert!(with(Orchestrator, None, None) && with(Swarm, None, None));
+        assert!(with(Teamwork, Some(&whole), None));
+        for wrong in [None, Some(&brief(Vec::new())), Some(&vague)] {
+            assert!(!with(Teamwork, wrong, Some("print()")));
+        }
+        assert!(with(Workflow, None, Some("print()")));
+        assert!(!with(Workflow, Some(&whole), None) && !with(Workflow, None, Some(" \n")));
     }
 
     #[test]

@@ -247,6 +247,9 @@ impl Teller<'_> {
                 let worker = self.session(Party::Worker(*worker));
                 self.say(vec![worker], |l, at| l.did_stop(at[0]))
             }
+            Act::Proposed(_, goal) => {
+                self.say(vec![self.item(*goal)], |l, at| l.did_propose_mission(at[0]))
+            }
             Act::Began(id) => self.say(vec![self.goal(*id)], |l, at| l.did_begin_mission(at[0])),
             Act::Ended(id) => self.say(vec![self.goal(*id)], |l, at| l.did_end_mission(at[0])),
             Act::Planned(id) => {
