@@ -86,6 +86,16 @@ pub fn session(n: u128, role: Role, title: &str, state: SessionState, minutes: i
     }
 }
 
+/// Takes a bot into a project, where its Home has been in this state for some minutes.
+pub fn joins(workbench: &mut Workbench, bot: u128, project: u128, state: SessionState) {
+    let role = Role::Home(Space::in_project(id(bot), id(project)));
+    let home = session(1000 + 10 * bot + project, role, "", state, 3);
+    workbench.sessions.push(Session {
+        project: Some(id(project)),
+        ..home
+    });
+}
+
 pub fn worker(bot: u128, item: u128) -> Role {
     Role::Worker {
         space: space(bot),
@@ -119,30 +129,35 @@ pub fn decision(question: &str, answers: &[&str]) -> Decision {
 
 pub fn workbench(l: Language) -> Workbench {
     let mut bots = Vec::<Bot>::new();
-    for (n, name, job) in [
+    for (n, name, position, job) in [
         (
             CELIA,
             l.pick("Celia", "阿青"),
+            l.pick("Engineer", "工程师"),
             l.pick("Builds features and fixes bugs", "实现功能、修复问题"),
         ),
         (
             ROWAN,
             l.pick("Rowan", "老白"),
+            l.pick("Reviewer", "审查员"),
             l.pick("Reviews every pull request", "审查全部 pull request"),
         ),
         (
             IRIS,
             l.pick("Iris", "小雨"),
+            l.pick("Release manager", "发布经理"),
             l.pick("Prepares releases", "准备版本发布"),
         ),
         (
             DOCS,
             l.pick("Docs", "文档员"),
+            "",
             l.pick("Keeps the documentation right", "保持文档准确"),
         ),
         (
             OTTO,
             l.pick("Otto", "阿木"),
+            l.pick("Engineer", "工程师"),
             l.pick("Tidies up old code", "清理旧代码"),
         ),
     ] {
@@ -150,7 +165,7 @@ pub fn workbench(l: Language) -> Workbench {
         bots.push(Bot {
             id: id(n),
             name: name.into(),
-            position: String::new(),
+            position: position.into(),
             job: job.into(),
             portrait: Portrait::for_new_bot(None, &portraits),
             agent: agent("claude", "opus", "high"),

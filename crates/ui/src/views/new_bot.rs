@@ -55,6 +55,7 @@ struct NewBot {
 struct Draft {
     /// Whether it gets the habit of the template.
     has_habit: bool,
+    position: Entity<InputState>,
     job: Entity<TextareaState>,
     identity: Entity<Paper>,
 }
@@ -84,10 +85,23 @@ impl NewBot {
 
         let drafts = std::array::from_fn(|nth| {
             let template = TEMPLATES.get(nth);
+            let position = template.map_or("", |template| template.name(l));
+            let position = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(l.example_of_a_position())
+                    .default_value(position)
+            });
+            cx.subscribe_in(&position, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.create(window, cx);
+                }
+            })
+            .detach();
             let job = template.map_or("", |template| template.job(l));
             let identity = template.map_or("", |template| template.identity(l));
             Draft {
                 has_habit: false,
+                position,
                 job: cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .auto_grow(1, 4)
@@ -199,7 +213,7 @@ impl NewBot {
         let bot = Bot {
             id: self.id,
             name,
-            position: String::new(),
+            position: draft.position.read(cx).value().trim().to_owned(),
             job: draft.job.read(cx).value().trim().to_owned(),
             portrait: self.portrait(cx),
             agent: setup.agent,
@@ -272,6 +286,7 @@ impl NewBot {
             portrait: self.portrait(cx),
             name: &self.name,
             problem: self.problem.as_ref(),
+            position: &self.draft().position,
             job: &self.draft().job,
         };
         who.show(

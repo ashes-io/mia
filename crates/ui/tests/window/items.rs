@@ -95,7 +95,7 @@ async fn an_item_without_a_worker_opens_beside_the_home_of_its_bot(cx: &mut Test
 #[gpui_kit::test]
 async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     user.click("New item");
     user.type_in("Speed up the tests");
     user.click("Done when");
@@ -127,7 +127,7 @@ async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     user.backstage.refuses.replace(Some(Refused::Quitting));
     // The keyboard is in the field already.
     user.type_in("Merge it tomorrow");
@@ -147,7 +147,7 @@ async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut Test
 #[gpui_kit::test]
 async fn an_item_for_a_paused_bot_is_only_noted(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Otto, Paused");
+    user.click("Otto (Engineer), Paused");
     user.click("New item");
     user.type_in("Remove the old parser");
     assert!(!user.sees("Begin now"));

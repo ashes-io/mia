@@ -16,8 +16,8 @@ use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Decision, Deed, DutyId, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode,
-    NewSession, PageId, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
-    SessionState, Space, UserSettings, Words, Workbench,
+    NewSession, PageId, Presence, ProviderId, Refused, Response, Session, SessionCommand,
+    SessionId, SessionState, Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -891,10 +891,22 @@ impl Desk {
         }
     }
 
+    /// Of the Homes of a bot, the one to which the user goes with it: where it waits for them, or
+    /// else where something has happened last.
+    pub fn home_of(&self, bot: BotId) -> Option<SessionId> {
+        let now = Timestamp::now();
+        let spaces = self.workbench.spaces_of(bot);
+        let homes = spaces.filter_map(|space| {
+            let needs_user = self.workbench.presence_in(space, now) == Presence::NeedsYou;
+            let home = self.workbench.home(space)?;
+            Some(((needs_user, home.since), home.id))
+        });
+        homes.max_by_key(|(order, _)| *order).map(|(_, home)| home)
+    }
+
     /// Goes to the Home of a bot, or puts it into a pane beside the others.
     pub fn pick(&mut self, bot: BotId, beside: bool, cx: &mut Context<Self>) {
-        let homes = |space| self.workbench.home(space).map(|home| home.id);
-        let Some(home) = self.workbench.spaces_of(bot).find_map(homes) else {
+        let Some(home) = self.home_of(bot) else {
             return self.go(Page::Profile(bot), cx);
         };
         match beside {

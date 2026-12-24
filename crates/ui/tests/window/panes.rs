@@ -71,8 +71,8 @@ fn grip(user: &mut User, name: &str) -> Point<Pixels> {
 #[gpui_kit::test]
 async fn a_click_replaces_what_is_there_and_ctrl_puts_it_beside(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia, Needs you");
-    assert_eq!(panes(&mut user), ["Celia"]);
+    user.click("Celia (Engineer), Needs you");
+    assert_eq!(panes(&mut user), ["Celia (Engineer)"]);
     user.click(DECODER);
     assert_eq!(panes(&mut user), ["Fix the stream decoder"]);
     user.click(EMOJI);
@@ -216,7 +216,7 @@ async fn a_session_is_dragged_from_the_column(cx: &mut TestAppContext) {
     assert_eq!(panes(&mut user), names);
 
     // Outside of the content area it goes nowhere.
-    let from = user.find("Rowan, Working").bounds().center();
+    let from = user.find("Rowan (Reviewer), Working").bounds().center();
     user.hold(from, from + point(px(0.), px(60.)));
     user.drop_at(from + point(px(0.), px(60.)));
     assert_eq!(panes(&mut user), names);
@@ -225,7 +225,10 @@ async fn a_session_is_dragged_from_the_column(cx: &mut TestAppContext) {
     let right = point(pane.right() - px(40.), pane.center().y);
     user.hold(from, right);
     user.drop_at(right);
-    assert_eq!(panes(&mut user), [&names[..], &["Rowan"]].concat());
+    assert_eq!(
+        panes(&mut user),
+        [&names[..], &["Rowan (Reviewer)"]].concat()
+    );
 }
 
 #[gpui_kit::test]

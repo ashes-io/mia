@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    BotCommand, ChainCommand, Command, DataError, ItemCommand, ItemState, MessageCommand,
+    BotCommand, ChainCommand, Command, DataError, Dialog, ItemCommand, ItemState, MessageCommand,
     MessageId, MissionCommand, Mode, Obstacle, Outcome, PageId, ProjectCommand, ProposalCommand,
     Refused, SessionCommand, SessionState, Space, Trouble, Wish, Words, Workbench,
 };
@@ -259,11 +259,11 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
             "Messages",
             "Automations",
             "New bot",
-            "Celia, Needs you",
-            "Rowan, Working",
-            "Iris, Idle",
+            "Celia (Engineer), Needs you",
+            "Rowan (Reviewer), Working",
+            "Iris (Release manager), Idle",
             "Docs, Needs you",
-            "Otto, Paused",
+            "Otto (Engineer), Paused",
             "New session",
             "shop-web",
             "Try out the new parser, Finished its turn, 3 h",
@@ -287,41 +287,95 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
         names[3..8],
         ["等你，2 件事等你决定", "总览", "消息", "自动化", "新建 bot"]
     );
-    assert_eq!(names[8], "Celia, 等你");
+    assert_eq!(names[8], "Celia（Engineer）, 等你");
 }
 
 #[gpui_kit::test]
 async fn picking_a_bot_shows_its_sessions_and_leads_to_its_home(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia, Needs you");
-    assert_eq!(open(&mut user), ["Celia"]);
+    user.click("Celia (Engineer), Needs you");
+    assert_eq!(open(&mut user), ["Celia (Engineer)"]);
     assert_eq!(place(&mut user), None);
     let sessions = |user: &mut User| {
         let names = column(user);
         let from = names
             .iter()
-            .position(|it| it == "Celia, Needs you")
+            .position(|it| it == "Celia (Engineer), Needs you")
             .unwrap();
-        let to = names.iter().position(|it| it == "Rowan, Working").unwrap();
+        let to = names
+            .iter()
+            .position(|it| it == "Rowan (Reviewer), Working")
+            .unwrap();
         names[from + 1..to].to_vec()
     };
     assert_eq!(
         sessions(&mut user),
         [
-            "Home, Finished its turn, 30 min",
+            "No project, Finished its turn, 30 min",
             "Fix the stream decoder, Finished its turn, 12 min",
             "Test four-byte emoji, Working, 4 min",
             "Name the errors of the reader, Working, 9 min",
             "Name the errors of the writer, The agent gives no signal, 2 min",
+            "Add to a project",
         ]
     );
     user.click("Test four-byte emoji, Working, 4 min");
     assert_eq!(open(&mut user), ["Test four-byte emoji"]);
-    user.click("Rowan, Working");
-    assert_eq!(open(&mut user), ["Rowan"]);
+    user.click("Rowan (Reviewer), Working");
+    assert_eq!(open(&mut user), ["Rowan (Reviewer)"]);
     assert_eq!(sessions(&mut user), [""; 0]);
-    user.click_holding(Modifiers::control(), "Celia, Needs you");
-    assert_eq!(open(&mut user), ["Rowan", "Celia"]);
+    user.click_holding(Modifiers::control(), "Celia (Engineer), Needs you");
+    assert_eq!(open(&mut user), ["Rowan (Reviewer)", "Celia (Engineer)"]);
+}
+
+#[gpui_kit::test]
+async fn a_bot_is_shown_with_each_project_it_works_in(cx: &mut TestAppContext) {
+    let mut workbench = english();
+    workbench.items.clear();
+    sample::joins(&mut workbench, CELIA, 1, SessionState::Working);
+    sample::joins(
+        &mut workbench,
+        CELIA,
+        2,
+        SessionState::Asking(Dialog::Approval),
+    );
+    let mut user = User::of(workbench.clone(), cx).await;
+    assert!(user.sees("Celia (Engineer)  ·  stream-kit"));
+
+    // The user is needed there, whatever else goes on.
+    user.click("Celia (Engineer), Needs you");
+    assert_eq!(place(&mut user), None);
+    let names = column(&mut user);
+    let shown = |name: &str| names.iter().position(|it| it.starts_with(name));
+    let (shop, kit) = (shown("shop-web, Working"), shown("stream-kit, "));
+    let own = shown("No project, ");
+    assert!(shop.is_some() && shop < kit && kit < own, "{names:?}");
+    assert!(shown("Add to a project").is_none(), "there is no other");
+    let open = |user: &mut User| {
+        user.see(|window| {
+            let rows = window.within("column").find_all_by_role(Role::Button);
+            let row = rows.iter().find(|it| it.selected() == Some(true))?;
+            row.label().map(str::to_owned)
+        })
+    };
+    assert!(open(&mut user).unwrap().starts_with("stream-kit, "));
+
+    user.click("shop-web, Working, 3 min");
+    assert!(open(&mut user).unwrap().starts_with("shop-web, "));
+    user.click_in("side", "New item");
+    assert!(user.sees("New item for Celia in shop-web"));
+    user.press("escape");
+    user.click_in("side", "Pause in shop-web");
+    let space = Space::in_project(id(CELIA), id(1));
+    let paused = true;
+    assert_eq!(user.asked(), [BotCommand::PauseIn { space, paused }.into()]);
+
+    let mut bots = workbench.bots.iter_mut();
+    let celia = bots.find(|it| it.id == space.bot).unwrap();
+    celia.paused_in.insert(space.project);
+    user.show(Ok(workbench));
+    assert!(user.sees("shop-web, Paused, 3 min"));
+    user.click_in("side", "Go on in shop-web");
 }
 
 #[gpui_kit::test]
@@ -351,7 +405,7 @@ async fn one_button_lets_every_bot_pause_and_go_on(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_panel_of_a_bot_says_what_waits_and_lets_the_bot_pause(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     assert_eq!(chosen(&mut user, "panels").unwrap(), "Items");
     assert!(user.sees("Merge"));
     user.click_in("side", "Pause");
@@ -360,7 +414,7 @@ async fn the_panel_of_a_bot_says_what_waits_and_lets_the_bot_pause(cx: &mut Test
         paused: true,
     };
 
-    user.click("Otto, Paused");
+    user.click("Otto (Engineer), Paused");
     assert!(!user.sees("Merge"), "that is for another bot");
     user.click_in("side", "Let it go on");
     let go_on = BotCommand::Pause {
@@ -496,8 +550,8 @@ async fn a_narrow_window_puts_the_side_panel_and_the_column_over_the_session(
     user.press("escape");
     assert!(!has_column(&mut user));
     user.click("Side column");
-    user.click("Rowan, Working");
-    assert_eq!(open(&mut user), ["Rowan"]);
+    user.click("Rowan (Reviewer), Working");
+    assert_eq!(open(&mut user), ["Rowan (Reviewer)"]);
     assert!(!has_column(&mut user), "it goes once something is picked");
 }
 
@@ -548,7 +602,7 @@ async fn the_name_of_mia_leads_back_to_the_panes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn whatever_is_over_is_folded_until_it_is_asked_for(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     let closed = "Speed up the start, #9, 1 h";
     assert!(!user.sees(closed));
     assert_eq!(user.find("Closed, 1").expanded(), Some(false));
@@ -576,7 +630,7 @@ async fn the_palette_finds_a_session_by_a_part_of_its_chinese_name(cx: &mut Test
 async fn the_palette_goes_everywhere_and_does_what_the_window_can(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.open("rowan");
-    assert_eq!(open(&mut user), ["Rowan"]);
+    assert_eq!(open(&mut user), ["Rowan (Reviewer)"]);
 
     user.open("214");
     assert_eq!(open(&mut user), ["Review pull request 214"]);
@@ -853,7 +907,7 @@ async fn what_covers_the_session_has_the_keyboard_until_it_is_put_away(cx: &mut 
         user.press("tab");
     }
     user.press("escape");
-    assert!(!user.sees("Celia, Needs you"));
+    assert!(!user.sees("Celia (Engineer), Needs you"));
 
     user.press("ctrl-shift-b");
     for _ in 0..12 {
@@ -959,7 +1013,7 @@ async fn of_very_many_items_only_those_in_sight_are_drawn(cx: &mut TestAppContex
         workbench.items.push(item);
     }
     let mut user = User::of(workbench, cx).await;
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     let rows = user.see(|window| window.within("side").find_all_by_role(Role::Button).len());
     assert!((10..80).contains(&rows), "{rows} rows");
     assert!(user.names(Role::Button).len() < 140);

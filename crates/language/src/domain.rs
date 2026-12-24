@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use mia_domain::{
     Bot, ChainId, Contents, Dialog, Failure, Fate, Halt, Hurdle, ItemError, Landing, LandingState,
     Mission, MissionLimit, Mode, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit,
-    Proposal, Refused, Role, Session, SessionState, Verdict, Wish, Words, Workbench,
+    Proposal, Refused, Role, Session, SessionState, Space, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -41,6 +41,21 @@ impl Language {
         } else {
             bot.name.clone()
         }
+    }
+
+    /// The position of a bot as it stands right behind its name, or nothing if it has none.
+    pub fn behind_name(self, bot: &Bot) -> String {
+        match bot.position.trim() {
+            "" => String::new(),
+            position => self.in_brackets(position),
+        }
+    }
+
+    /// One of the spaces of a bot, where all of them stand side by side.
+    pub fn space(self, space: Space, workbench: &Workbench) -> String {
+        let bot = workbench.bot(space.bot).map(|bot| self.bot(bot));
+        let project = workbench.project_name(space.project);
+        joined([bot, project].into_iter().flatten())
     }
 
     /// What there is in some spaces that goes with them.

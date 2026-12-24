@@ -18,8 +18,8 @@ use mia_domain::{Answer, Decision, Portrait};
 
 use super::{button, button::tall_button, icon_button, reply::Question, reply::Reply, spoken};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Icon, KeyboardRing as _, PLAIN, Sign, Stands,
-    Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, Icon, KeyboardRing as _, PLAIN, Sign,
+    Stands, Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
 };
 
 /// What an answer would mean is told in so many characters where answers stand side by side.
@@ -51,7 +51,7 @@ enum Head {
     /// Who asks and about what, in the colours of a bot if it is one.
     Asker {
         portrait: Option<Portrait>,
-        name: SharedString,
+        name: Called,
         about: Option<SharedString>,
     },
     /// What it is about, where it is clear who asks.
@@ -112,7 +112,7 @@ impl DecisionCard {
     pub fn asker(
         mut self,
         portrait: Option<Portrait>,
-        name: impl Into<SharedString>,
+        name: impl Into<Called>,
         about: Option<SharedString>,
     ) -> Self {
         let name = name.into();
@@ -347,29 +347,17 @@ impl Head {
                 name,
                 about,
             } => {
+                let who = name.spoken();
                 let spoken = match &about {
-                    Some(about) => format!("{name}  ·  {about}").into(),
-                    None => name.clone(),
+                    Some(about) => format!("{who}  ·  {about}").into(),
+                    None => who,
                 };
                 let words = |soft: Rgba| {
                     let about = about.map(|about| {
-                        let about = div().min_w_0().truncate().detail().child(about);
-                        about.text_color(soft)
+                        let about = div().min_w_0().ml(pt(8.)).truncate().child(about);
+                        about.detail().font_weight(PLAIN).text_color(soft)
                     });
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_flex()
-                        .gap(pt(8.))
-                        .child(
-                            div()
-                                .flex_none()
-                                .max_w_full()
-                                .truncate()
-                                .title()
-                                .child(name),
-                        )
-                        .children(about)
+                    name.drawn(soft).flex_1().title().children(about)
                 };
                 let drawn = match portrait {
                     Some(portrait) => {

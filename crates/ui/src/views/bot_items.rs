@@ -16,12 +16,14 @@ use mia_domain::{
 
 use super::{automations, new_item};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, DecisionCard, Icon, KeyboardRing as _,
-    Language, STRONG, Stands, TextSize as _, Tones, empty_state, height, icon_button, pt, radius,
-    section_label,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, DecisionCard, Icon, KeyboardRing as _,
+    Language, STRONG, Stands, TextSize as _, Tones,
+    bot::pause_in,
+    empty_state, height, icon_button, pt, radius, section_label,
     window::{
         desk::{Desk, Page, Shown},
         entries, landing,
+        words::joined,
     },
 };
 
@@ -248,11 +250,9 @@ impl BotItems {
     fn head(&self, bot: &Bot, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let tones = Tones::of(bot.portrait.tones(), cx.palette());
-        let (id, paused) = (bot.id, bot.paused);
-        let (icon, name) = match paused {
-            true => (Icon::Play, l.let_it_go_on()),
-            false => (Icon::Pause, l.pause()),
-        };
+        let soft = tones.soft_on_banner();
+        let (id, paused, space) = (bot.id, bot.paused, self.space);
+        let project = self.desk.read(cx).workbench().project_name(space.project);
         let profile = {
             let desk = self.desk.clone();
             base::Button::new("profile")
@@ -262,28 +262,36 @@ impl BotItems {
                     desk.update(cx, |desk, cx| desk.go(Page::Profile(id), cx));
                 })
                 .min_w_0()
-                .child(div().truncate().title().child(l.bot(bot)))
+                .child(Called::bot(bot, l).drawn(soft).title())
         };
         let new_item = {
-            let (desk, space) = (self.desk.clone(), self.space);
+            let desk = self.desk.clone();
             icon_button("new-item", Icon::Add, l.new_item())
                 .on_click(move |_, window, cx| new_item::open(space, &desk, window, cx))
         };
-        let pause = {
-            let desk = self.desk.clone();
-            icon_button("pause", icon, name).on_click(move |_, _, cx| {
-                let paused = !paused;
-                desk.update(cx, |desk, cx| {
-                    desk.send(BotCommand::Pause { bot: id, paused }, cx);
-                });
-            })
+        let pause = match space.project {
+            // Only what the bot does there.
+            Some(_) if !paused => pause_in(space, &self.desk, cx),
+            _ => {
+                let desk = self.desk.clone();
+                let (icon, name) = match paused {
+                    true => (Icon::Play, l.let_it_go_on()),
+                    false => (Icon::Pause, l.pause()),
+                };
+                icon_button("pause", icon, name).on_click(move |_, _, cx| {
+                    let paused = !paused;
+                    desk.update(cx, |desk, cx| {
+                        desk.send(BotCommand::Pause { bot: id, paused }, cx);
+                    });
+                })
+            }
         };
         let actions = [new_item, pause].map(|it| it.text_color(tones.on_banner));
         let job = div()
             .truncate()
             .second()
-            .text_color(tones.soft_on_banner())
-            .child(bot.job.clone());
+            .text_color(soft)
+            .child(joined(project.into_iter().chain([bot.job.clone()])));
         let words = div()
             .v_flex()
             .flex_1()

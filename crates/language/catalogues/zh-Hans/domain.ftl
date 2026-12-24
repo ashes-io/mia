@@ -1,5 +1,6 @@
 untitled-session = 未命名会话
 unnamed-bot = 未命名bot
+in-brackets = （{ $words }）
 changes-wait-for-you = 改动等你决定
 changes-put-off = 改动已搁置
 in-a-pull-request = 已提PR

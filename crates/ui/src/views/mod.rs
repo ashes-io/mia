@@ -32,7 +32,7 @@ use mia_domain::{BotId, Session, SessionId};
 use uuid::Uuid;
 
 use crate::{
-    ActivePalette as _, Measures as _, pt,
+    ActivePalette as _, Measures as _, form_name, pt,
     window::{
         MEDIUM, PageHeader,
         desk::{Desk, Page, Panel},
@@ -184,6 +184,24 @@ fn head(
     desk: &Entity<Desk>,
 ) -> PageHeader {
     PageHeader::new(desk, name).about(how)
+}
+
+/// A part of a page: its name and what it is about, with what can be done there at the end.
+fn section(
+    name: impl Into<SharedString>,
+    about: &'static str,
+    buttons: Option<impl IntoElement>,
+    cx: &App,
+) -> Div {
+    let name = form_name(name, Some(about), cx);
+    let head = div()
+        .flex()
+        .flex_wrap()
+        .items_end()
+        .gap(pt(8.))
+        .child(name.flex_basis(pt(184.)).flex_grow(1.).min_w_0())
+        .children(buttons);
+    div().v_flex().gap(pt(8.)).child(head)
 }
 
 /// Cards beside each other, all of the same width: as many as fit, but never more than `most`.

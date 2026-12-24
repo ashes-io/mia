@@ -16,7 +16,7 @@ use super::{
     rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,
     album::small_picture, button, closeup::Place, portrait, pt, radius, spoken, standing::clock,
     window::words::joined,
 };
@@ -193,15 +193,20 @@ impl Conversation {
             Some(bot) => portrait(bot.portrait, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
-        let name = l.party(message.from, &workbench);
+        let from = Called::party(message.from, &workbench, l);
         let how = l.message(message);
-        let head = said_by(&name, how, message.sent_at, cx);
+        let head = said_by(from, how, message.sent_at, cx);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
         let words = div().reading().child(prose(&state, Flow::Still, cx));
-        speaker(("message", id.0), format!("{name} {how}"), picture, head)
-            .child(words)
-            .child(self.floating_bar(&message.text, cx))
-            .into_any_element()
+        speaker(
+            ("message", id.0),
+            format!("{} {how}", l.party(message.from, &workbench)),
+            picture,
+            head,
+        )
+        .child(words)
+        .child(self.floating_bar(&message.text, cx))
+        .into_any_element()
     }
 
     /// The bar over the upper right corner of something without a ground of its own.
@@ -248,8 +253,9 @@ impl Conversation {
         let id = ("woken", place.unsigned_abs());
         let how = l.wakes_the_bot();
         let picture = pictured(Icon::Automations, cx);
-        let head = said_by(&automation, how, at, cx);
-        speaker(id, format!("{automation} {how}"), picture, head)
+        let words = format!("{automation} {how}");
+        let head = said_by(automation, how, at, cx);
+        speaker(id, words, picture, head)
             .child(div().reading().child(prose(&state, Flow::Still, cx)))
             .children(events)
             .into_any_element()
@@ -345,12 +351,12 @@ pub fn speaker<Id: Into<ElementId>>(
 }
 
 /// The name of somebody who speaks, what this is, and when it came.
-fn said_by(name: &str, how: &str, at: Timestamp, cx: &App) -> Div {
+fn said_by(name: impl Into<Called>, how: &str, at: Timestamp, cx: &App) -> Div {
+    let p = cx.palette();
     let clock = clock(at, Timestamp::now());
-    let about = div().flex_none().second().text_color(cx.palette().faint);
-    let name = div().min_w_0().truncate().child(name.to_owned());
+    let about = div().flex_none().second().text_color(p.faint);
     div()
-        .child(name.font_weight(STRONG))
+        .child(name.into().drawn(p.soft).font_weight(STRONG))
         .child(about.child(joined([how, &clock])))
 }
 

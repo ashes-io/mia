@@ -1,5 +1,7 @@
 untitled-session = Untitled session
 unnamed-bot = Unnamed bot
+# The position of a bot, right behind its name.
+in-brackets = {" "}({ $words })
 changes-wait-for-you = Changes wait for you
 changes-put-off = Changes put off
 in-a-pull-request = In a pull request

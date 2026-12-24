@@ -30,8 +30,8 @@ pub struct Editor {
     before: Option<Plan>,
     filled_in: Option<Fields>,
     /// Whom it wakes. That cannot be changed later.
-    bot: Option<BotId>,
-    bots: Entity<SelectState<Vec<Named<BotId>>>>,
+    space: Option<Space>,
+    spaces: Entity<SelectState<Vec<Named<Space>>>>,
     name: Entity<InputState>,
     when: Entity<When>,
     instructions: Entity<TextareaState>,
@@ -77,17 +77,20 @@ impl Editor {
     ) -> Self {
         let l = cx.language();
         let plan = automation.map(|it| it.plan.clone());
-        let bot = automation.map(|it| it.space.bot).or(bot);
+        let space = automation.map(|it| it.space);
+        let space = space.or(bot.map(Space::without_project));
 
-        let known = &desk.read(cx).workbench().bots;
-        let at = known.iter().position(|it| Some(it.id) == bot);
-        let names: Vec<_> = known
-            .iter()
-            .map(|it| Named(it.id, l.bot(it).into()))
+        let workbench = desk.read(cx).workbench();
+        let known = workbench.bots.iter();
+        let known: Vec<_> = known.flat_map(|bot| workbench.spaces_of(bot.id)).collect();
+        let at = known.iter().position(|it| Some(*it) == space);
+        let names = known.into_iter();
+        let names: Vec<_> = names
+            .map(|it| Named(it, l.space(it, workbench).into()))
             .collect();
-        let bots = cx.new(|cx| SelectState::new(names, at.map(IndexPath::new), window, cx));
-        cx.subscribe(&bots, |this, _, SelectEvent::Confirm(bot), cx| {
-            this.bot = *bot;
+        let spaces = cx.new(|cx| SelectState::new(names, at.map(IndexPath::new), window, cx));
+        cx.subscribe(&spaces, |this, _, SelectEvent::Confirm(space), cx| {
+            this.space = *space;
             this.change(cx);
         })
         .detach();
@@ -132,8 +135,8 @@ impl Editor {
         let mut editor = Self {
             desk: desk.clone(),
             automation: automation.map(|it| it.id),
-            bot,
-            bots,
+            space,
+            spaces,
             name,
             when,
             instructions,
@@ -187,7 +190,7 @@ impl Editor {
             return;
         }
         let fields = self.fields(cx);
-        let (Ok(plan), Some(bot)) = (fields.plan(), self.bot) else {
+        let (Ok(plan), Some(space)) = (fields.plan(), self.space) else {
             self.told = true;
             return cx.notify();
         };
@@ -200,7 +203,7 @@ impl Editor {
             },
             None => AutomationCommand::Create {
                 id,
-                space: Space::without_project(bot),
+                space,
                 plan: plan.clone(),
             },
         };
@@ -349,7 +352,7 @@ impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let gap = match self.bot {
+        let gap = match self.space {
             _ if !self.told => None,
             None => Some(Gap::Bot),
             Some(_) => self.fields(cx).plan().err(),
@@ -366,10 +369,10 @@ impl Render for Editor {
         let whom = l.whom_it_wakes();
         let task = l.what_it_is_to_do();
         let bot = self.automation.is_none().then(|| {
-            let bots = select(&self.bots, whom, cx)
+            let spaces = select(&self.spaces, whom, cx)
                 .placeholder(l.choose_a_bot())
                 .w_full();
-            FormLine::new(whom, bots).problem(gap(&[Gap::Bot]))
+            FormLine::new(whom, spaces).problem(gap(&[Gap::Bot]))
         });
         let refused = self.refused.as_ref();
         let named = FormLine::new(name, text_field(&self.name, name, cx).w_full())

@@ -63,8 +63,8 @@ pub struct Backstage {
     pub drafts: Rc<RefCell<BTreeMap<Helper, Draft>>>,
     /// What comes of any agent that the user has added.
     pub added: Rc<RefCell<Findings>>,
-    /// The files of the bots.
-    pub files: Rc<RefCell<HashMap<BotId, BTreeMap<BotFile, String>>>>,
+    /// The files of the bots, as seen from each of their spaces.
+    pub files: Rc<RefCell<HashMap<Space, BTreeMap<BotFile, String>>>>,
     /// What came of the automations, the newest first.
     pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
     /// What was kept, in the order in which it came.
@@ -202,7 +202,7 @@ impl Host for Backstage {
             return Task::ready(Ok(()));
         };
         let mut files = self.files.borrow_mut();
-        let files = files.entry(space.bot).or_default();
+        let files = files.entry(space).or_default();
         if files.get(&file) != seen.as_ref() {
             return Task::ready(Err(Refused::Changed));
         }
@@ -315,7 +315,7 @@ impl Host for Backstage {
         space: Space,
         _: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
-        let files = self.files.borrow().get(&space.bot).cloned();
+        let files = self.files.borrow().get(&space).cloned();
         let written = |(file, text)| {
             let changed_at = Some(ago(125));
             (file, Written { text, changed_at })

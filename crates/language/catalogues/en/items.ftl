@@ -28,6 +28,7 @@ still-at-it = { $workers ->
    *[other] { $workers } workers are still at it and will be stopped. What they have changed so far stays in their worktrees.
 }
 new-item-for = New item for { $bot }
+new-item-in = New item for { $bot } in { $project }
 
 items-in-progress = In progress
 items-planned = Planned

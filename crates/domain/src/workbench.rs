@@ -238,6 +238,11 @@ impl Workbench {
         self.projects.iter().find(|project| project.id == id)
     }
 
+    /// What the project of a session, of a space or of what is in one is called.
+    pub fn project_name(&self, project: Option<ProjectId>) -> Option<String> {
+        Some(self.project(project?)?.name.clone())
+    }
+
     pub fn bot(&self, id: BotId) -> Option<&Bot> {
         self.bots.iter().find(|bot| bot.id == id)
     }

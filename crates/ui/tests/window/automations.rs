@@ -314,6 +314,6 @@ async fn the_user_decides_whether_what_fails_goes_on(cx: &mut TestAppContext) {
     user.show(Ok(failing(true)));
     user.click("Run it now");
     assert_eq!(user.asked().len(), 2, "it tries again already");
-    user.click("Iris  ·  Watch the release branch");
+    user.click("Iris (Release manager)  ·  Watch the release branch");
     assert!(user.sees("Delete…"));
 }

@@ -31,10 +31,16 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
         answers.collect(),
         decide(desk, session, landing, choices),
     );
-    let card = asked_by(card, session.bot(), l.session(session, workbench), state, l)
-        .detail(l.extent(&landing.extent))
-        .since(landing.since)
-        .on_open(move |_, cx| opened.update(cx, |desk, cx| desk.open(worker, cx)));
+    let card = asked_by(
+        card,
+        session.space(),
+        l.session(session, workbench),
+        state,
+        l,
+    )
+    .detail(l.extent(&landing.extent))
+    .since(landing.since)
+    .on_open(move |_, cx| opened.update(cx, |desk, cx| desk.open(worker, cx)));
     Some(card)
 }
 

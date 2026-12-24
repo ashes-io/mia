@@ -10,8 +10,8 @@ use mia_domain::{Portrait, Refused};
 
 use super::looks::looks;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Stands, TextSize as _, height, problem_note,
-    pt, radius, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Banner, Stands, TextSize, height, problem_note, pt,
+    radius, text_field, window::desk::Desk,
 };
 
 /// Who a bot is.
@@ -23,6 +23,7 @@ pub struct Who<'a> {
     pub name: &'a Entity<InputState>,
     /// What is wrong with the name.
     pub problem: Option<&'a Refused>,
+    pub position: &'a Entity<InputState>,
     pub job: &'a Entity<TextareaState>,
 }
 
@@ -50,6 +51,13 @@ impl Who<'_> {
             .bg(transparent_black())
             .px(pt(10.))
             .heading();
+        let position = text_field(self.position, l.position(), cx).appearance(false);
+        let position = Styled::h(position, height::SMALL)
+            .bg(transparent_black())
+            .px(pt(10.))
+            .text_color(p.soft);
+        // The library has a list of its own for a field.
+        let position = TextSize::list(position);
         let job = Textarea::new(self.job)
             .aria_label(job)
             .appearance(false)
@@ -65,6 +73,7 @@ impl Who<'_> {
             .gap(pt(2.))
             .child(editable().child(name))
             .children(problem.map(|problem| problem_note(problem, cx)))
+            .child(editable().child(position))
             .child(editable().child(job))
             .child(
                 div()

@@ -12,8 +12,8 @@ use mia_domain::{Active, ItemState, Mode, Need, Presence, Role, SessionId, Workb
 
 use super::{beside_each_other, head, new_session, page};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Closeup, HEADING, KeyboardRing as _, Language,
-    Stands, Surfaces as _, TextSize as _, Tones, banner_pill, button, choice,
+    ActiveLanguage as _, ActivePalette as _, Banner, Called, Closeup, HEADING, KeyboardRing as _,
+    Language, Stands, Surfaces as _, TextSize as _, Tones, banner_pill, button, choice,
     conversation::{Flow, prose},
     declared::steps_line,
     empty_state, main_button, pt, spoken,
@@ -177,22 +177,14 @@ impl Overview {
         let steps = matches!(active, Active::AtWork(_))
             .then(|| steps_line(&closeup.read(cx).live().steps, tones, cx))
             .flatten();
-        let who = div()
-            .second()
-            .truncate()
-            .text_color(tones.map_or(p.faint, |tones| tones.soft_on_banner()))
-            .child(who);
+        let soft = tones.map_or(p.faint, |tones| tones.soft_on_banner());
+        let who = div().second().truncate().text_color(soft).child(who);
+        let spoken_title = title.spoken();
         let names = div()
             .v_flex()
             .flex_1()
             .min_w_0()
-            .child(
-                div()
-                    .list()
-                    .font_weight(HEADING)
-                    .truncate()
-                    .child(title.clone()),
-            )
+            .child(title.drawn(soft).list().font_weight(HEADING))
             .child(who);
         let stands = banner_pill(presence, stands, cx);
         let head = match bot {
@@ -215,7 +207,7 @@ impl Overview {
         div()
             .id(ElementId::Uuid(id.into()))
             .role(gpui_kit::Role::Article)
-            .aria_label(title.clone())
+            .aria_label(spoken_title)
             .test_support()
             .v_flex()
             .min_h(HEIGHT)
@@ -301,7 +293,7 @@ impl Render for Overview {
 
 impl Language {
     /// What goes on in a session, and who is at it.
-    fn card(self, active: &Active, workbench: &Workbench) -> (String, String) {
+    fn card(self, active: &Active, workbench: &Workbench) -> (Called, String) {
         let session = active.session();
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
         let name = bot.map(|bot| self.bot(bot));
@@ -313,19 +305,21 @@ impl Language {
             _ => session.item().and_then(|item| workbench.item(item)),
         };
         let waits = matches!(item.map(|it| it.state()), Some(ItemState::Waiting { .. }));
-        let title = match (item, session.role) {
-            (Some(item), Role::Home(_)) => item.title.clone(),
-            (Some(item), _) if waits => item.title.clone(),
-            _ => self.session(session, workbench),
+        let of_item = item.filter(|_| waits || matches!(session.role, Role::Home(_)));
+        let title = match of_item {
+            Some(item) => item.title.clone().into(),
+            None => Called::session(session, workbench, self),
         };
         let who = match session.role {
             Role::Direct => Some(self.your_session().into()),
             Role::Worker { .. } => name.map(|name| self.worker_of(&name)),
-            Role::Home(_) | Role::Run { .. } => name.filter(|name| *name != title),
+            Role::Home(_) if of_item.is_none() => None,
+            Role::Home(_) | Role::Run { .. } => {
+                bot.map(|bot| Called::bot(bot, self).spoken().into())
+            }
         };
         let job = bot.map(|bot| bot.job.clone());
-        let project = session.project.and_then(|it| workbench.project(it));
-        let project = project.map(|it| it.name.clone());
+        let project = workbench.project_name(session.project);
         let terminal = (session.mode == Mode::Terminal).then(|| self.mode(Mode::Terminal).into());
         let who = who.or(job);
         (

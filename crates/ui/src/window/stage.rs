@@ -348,7 +348,7 @@ impl Stage {
                 is_last: is_at_top && !has_side && self.area.right() - place.right() < px(1.),
             }
         };
-        let title = pane::title_of(shows, self.desk.read(cx), cx);
+        let title = pane::title_of(shows, self.desk.read(cx), cx).spoken();
         let is_alone = self.desk.read(cx).panes().is_alone();
         let header = pane::header(&self.desk, pane, seat, cx)
             .id("header")

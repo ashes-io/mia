@@ -1,7 +1,15 @@
 //! The side column: mia's name, the search, the places, the bots with their sessions, the
 //! projects with the user's own sessions, what has been used today, and the user.
 
-use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
+use gpui_kit::{
+    base,
+    component::{
+        StyledExt as _,
+        button::{Button, ButtonVariants as _},
+    },
+    prelude::*,
+    *,
+};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Bot, BotCommand, BotId, Item, Need, Presence, Project, Role as SessionRole, Session, SessionId,
@@ -18,8 +26,9 @@ use super::{
     pane::{Ghost, Held},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, STRONG, Sign,
-    Surfaces as _, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
+    Sign, Surfaces as _, TextSize as _,
+    bot::{join, spaces},
     colors::agent_color,
     count_badge, height, icon_button, mark, portrait, pt, radius, sign, spoken, user_picture,
     views::{new_session, settings},
@@ -192,11 +201,12 @@ impl Column {
         for bot in &workbench.bots {
             rows.push(self.bot(bot, &needs, cx));
             if open == Some(bot.id) {
-                let spaces = workbench.spaces_of(bot.id).map(|space| {
+                let spaces = spaces(bot.id, workbench).into_iter().map(|space| {
                     let workers = workers_of(space, workbench, now);
                     self.group(workbench.home(space), workers, cx)
                 });
                 let spaces = div().v_flex().flex_none().children(spaces);
+                let spaces = spaces.children(self.join(bot.id, cx));
                 rows.push(spaces.pt(pt(2.)).pb(pt(6.)).into_any_element());
             }
         }
@@ -217,11 +227,10 @@ impl Column {
         let need = needs.iter().find(|need| need.concerns(bot.id, workbench));
         let (line, since) = l.what_it_is_at(bot, need, workbench, now);
         let time = since.map(|since| l.elapsed(now.duration_since(since)));
-        let name = l.bot(bot);
-        let spoken = format!("{name}, {}", l.presence(presence));
+        let called = Called::bot(bot, l);
+        let spoken = format!("{}, {}", called.spoken(), l.presence(presence));
         let is_asked = presence == Presence::NeedsYou;
-        let homes = |space| workbench.home(space).map(|home| home.id);
-        let home = workbench.spaces_of(bot.id).find_map(homes);
+        let home = state.home_of(bot.id);
         let row = base::Button::new(ElementId::Uuid(bot.id.into()))
             .accessibility_label(spoken)
             .on_click({
@@ -246,15 +255,7 @@ impl Column {
                     .flex_1()
                     .min_w_0()
                     .items_start()
-                    .child(
-                        div()
-                            .w_full()
-                            .truncate()
-                            .text_left()
-                            .list()
-                            .font_weight(STRONG)
-                            .child(name),
-                    )
+                    .child(called.drawn(p.soft).w_full().list().font_weight(STRONG))
                     .child(
                         div()
                             .w_full()
@@ -285,6 +286,29 @@ impl Column {
         move |_, grip, _, cx| Ghost::new(&desk, Some(session.into()), None, grip.x, cx)
     }
 
+    /// What takes a bot into another project, as faint as what is not there yet.
+    fn join(&self, bot: BotId, cx: &App) -> Option<impl IntoElement + use<>> {
+        let p = cx.palette();
+        let name = div().list().child(cx.language().add_to_a_project());
+        let row = Button::new("join")
+            .ghost()
+            .accessibility_label(cx.language().add_to_a_project())
+            .w_full()
+            .h(height::ROW)
+            .px(pt(9.))
+            .child(
+                div()
+                    .h_flex()
+                    .w_full()
+                    .gap(pt(9.))
+                    .text_color(p.faint)
+                    .child(Icon::Add.regular())
+                    .child(name),
+            );
+        let row = join(bot, Styled::rounded(row, radius::CONTROL), &self.desk, cx)?;
+        Some(div().flex_none().w_full().pl(pt(29.)).child(row))
+    }
+
     /// What a bot has in one space, below the Home that stands for it.
     fn group<'a>(
         &self,
@@ -310,10 +334,9 @@ impl Column {
         let of_state = |presence| Sign::of(presence).map(|it| sign(it, pt(14.), cx));
         let (picture, name, stands) = match session.role {
             SessionRole::Home(space) => {
-                let project = space.project.and_then(|it| workbench.project(it));
-                let (icon, name) = match project {
-                    Some(project) => (Icon::Projects, project.name.clone()),
-                    None => (Icon::Home, l.home_session().into()),
+                let (icon, name) = match workbench.project_name(space.project) {
+                    Some(project) => (Icon::Projects, project),
+                    None => (Icon::Home, l.no_project().into()),
                 };
                 let icon = icon.when_on(is_open).into_any_element();
                 (icon, name, of_state(workbench.presence_in(space, now)))
@@ -328,7 +351,11 @@ impl Column {
             }
         };
         let time = l.elapsed(now.duration_since(session.since));
-        let spoken = format!("{name}, {}, {time}", l.progress(session, now));
+        let how = match session.role {
+            SessionRole::Home(space) if workbench.is_paused(space) => l.paused().into(),
+            _ => l.progress(session, now),
+        };
+        let spoken = format!("{name}, {how}, {time}");
         let id = session.id;
         let row = base::Button::new(ElementId::Uuid(id.into()))
             .accessibility_label(spoken)

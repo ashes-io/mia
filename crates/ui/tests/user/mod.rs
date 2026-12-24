@@ -167,6 +167,17 @@ impl<'a> User<'a> {
         self.click_at(MouseButton::Left, place);
     }
 
+    /// Takes the entry of this name in the menu that is open.
+    pub fn choose(&mut self, name: &str) {
+        let place = self.see(|window| {
+            let entries = window.find_all_by_role(Role::MenuItem);
+            let entry = entries.iter().find(|it| it.label() == Some(name));
+            entry.map(|entry| entry.bounds().center())
+        });
+        let place = place.unwrap_or_else(|| panic!("the menu has no {name}"));
+        self.click_at(MouseButton::Left, place);
+    }
+
     /// The middle of the control of this name in one part of the window.
     pub fn place_in(&mut self, part: &'static str, name: &str) -> Point<Pixels> {
         self.see(|window| {

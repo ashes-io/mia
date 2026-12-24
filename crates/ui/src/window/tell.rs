@@ -5,7 +5,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{ChainCommand, ChainId, Party};
+use mia_domain::{ChainCommand, ChainId, Party, Workbench};
 
 use super::desk::Desk;
 use crate::{ActiveLanguage as _, TextSize as _};
@@ -64,13 +64,19 @@ impl Tell {
         !self.words.read(cx).value().trim().is_empty()
     }
 
+    /// Whether nobody would hear the words, because the bot is paused there.
+    fn is_paused(&self, workbench: &Workbench) -> bool {
+        let space = workbench.space_of(self.to);
+        space.is_some_and(|space| workbench.is_paused(space))
+    }
+
     /// Says in the empty field what it is for now.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
         let bot = workbench.bot_of(self.to).and_then(|bot| workbench.bot(bot));
         let hint: SharedString = match bot {
-            Some(bot) if bot.paused => l.is_paused(&l.bot(bot)).into(),
+            Some(bot) if self.is_paused(workbench) => l.is_paused(&l.bot(bot)).into(),
             Some(_) => l.tell_something(&l.party(self.to, workbench)).into(),
             None => return,
         };
@@ -111,9 +117,7 @@ impl Tell {
 
 impl Render for Tell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let workbench = self.desk.read(cx).workbench();
-        let bot = workbench.bot_of(self.to).and_then(|bot| workbench.bot(bot));
-        let is_paused = bot.is_some_and(|it| it.paused);
+        let is_paused = self.is_paused(self.desk.read(cx).workbench());
         // It lies in a card.
         Textarea::new(&self.words)
             .aria_label(self.hint.clone())
