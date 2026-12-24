@@ -203,7 +203,7 @@ impl Bench {
                 id,
                 name: name.into(),
                 job: "Keeps the decoder fast.".into(),
-                face: Face::default(),
+                portrait: Portrait::for_new_bot(None, &[]),
                 agent,
                 mode: Some(mode),
                 permission: PermissionMode::FullAccess,

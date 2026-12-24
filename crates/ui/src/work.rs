@@ -4,7 +4,7 @@
 use gpui_kit::{component::Icon as Drawing, *};
 use mia_domain::ToolKind;
 
-use crate::{ActivePalette as _, Icon, Palette, Tone, pt};
+use crate::{ActivePalette as _, Icon, Palette, Tone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Work {
@@ -52,7 +52,7 @@ impl Work {
             Self::Other => Icon::Tool,
             Self::Thinking => Icon::Thought,
             Self::Item => Icon::Plan,
-            Self::HandingOver => Icon::Agent,
+            Self::HandingOver => Icon::People,
             Self::Automation => Icon::Automations,
             Self::Asking => Icon::Question,
         }
@@ -66,7 +66,7 @@ impl Work {
             Self::Running => p.green,
             Self::HandingOver => p.teal,
             Self::Asking => p.coral,
-            Self::Other | Self::Thinking => p.quiet,
+            Self::Other | Self::Thinking => p.plain,
         }
     }
 }
@@ -89,22 +89,4 @@ pub fn work_icon(work: impl Into<Work>, cx: &App) -> Drawing {
     let work = work.into();
     let color = work.tone(cx.palette()).sign;
     work.icon().filled().text_color(color)
-}
-
-/// A white icon on a tile in a full colour: 18 points in the settings, 32 on the start and on
-/// templates.
-pub fn icon_tile(icon: Icon, tone: Tone, size: Rems) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(size)
-        .rounded(size * 0.31)
-        .bg(tone.tile)
-        .child(
-            icon.filled()
-                .size(Rems((size.0 * 0.7).min(pt(16.).0)))
-                .text_color(white()),
-        )
 }

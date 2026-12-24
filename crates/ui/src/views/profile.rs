@@ -291,11 +291,6 @@ impl Profile {
     fn who(&self, bot: &Bot, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let (id, paused) = (bot.id, bot.paused);
-        let presence = self
-            .desk
-            .read(cx)
-            .workbench()
-            .presence(bot, Timestamp::now());
         let pause = {
             let desk = self.desk.clone();
             let (icon, name) = match paused {
@@ -324,8 +319,7 @@ impl Profile {
             .child(delete);
         let this = cx.weak_entity();
         let who = Who {
-            face: bot.face,
-            presence,
+            portrait: bot.portrait,
             name: &self.name,
             problem: self.problem.as_ref(),
             job: &self.job,
@@ -333,9 +327,11 @@ impl Profile {
         who.show(
             [buttons.into_any_element()],
             wide,
-            move |face, _, cx| {
-                this.update(cx, |this, cx| this.change(cx, |bot| bot.face = face))
-                    .ok();
+            move |portrait, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.change(cx, |bot| bot.portrait = portrait);
+                })
+                .ok();
             },
             cx,
         )
@@ -415,8 +411,7 @@ impl Profile {
             ),
             false => l.pick("What wakes it without you.", "不用你开口，它也会被唤醒。"),
         };
-        let list =
-            (!rows.is_empty()).then(|| div().v_flex().p(pt(4.)).group_card(cx).children(rows));
+        let list = (!rows.is_empty()).then(|| div().v_flex().p(pt(4.)).card(cx).children(rows));
         div()
             .v_flex()
             .gap(pt(8.))
@@ -445,7 +440,7 @@ impl Profile {
         if topics.is_empty() {
             return None;
         }
-        let mut list = div().v_flex().group_card(cx);
+        let mut list = div().v_flex().card(cx);
         for (nth, topic) in topics.into_iter().enumerate() {
             if nth > 0 {
                 list = list.child(div().h(pt(1.)).bg(p.line));
@@ -509,7 +504,7 @@ impl Profile {
 }
 
 fn sheet(text: Stateful<Div>, cx: &App) -> Stateful<Div> {
-    text.px(pt(14.)).py(pt(12.)).group_card(cx)
+    text.px(pt(14.)).py(pt(12.)).card(cx)
 }
 
 impl Render for Profile {

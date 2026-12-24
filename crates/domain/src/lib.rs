@@ -11,7 +11,6 @@ mod cancel;
 mod chain;
 mod command;
 mod conversation;
-mod face;
 mod github;
 mod id;
 mod inquiry;
@@ -49,7 +48,6 @@ pub use command::{
     NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
-pub use face::{Face, Hue, Shape};
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
     AutomationId, BotId, ChainId, InputId, ItemId, PictureId, ProjectId, ProviderId, SessionId,

@@ -9,7 +9,7 @@ pub fn heading(text: impl Into<SharedString>) -> impl Styled + IntoElement {
 
 /// The name of a place or panel, over what is in it.
 pub fn small_heading(text: impl Into<SharedString>) -> impl Styled + IntoElement {
-    read_out(Role::Heading, text.into()).place()
+    read_out(Role::Heading, text.into()).title()
 }
 
 /// Text that stands for itself, and that screen readers find. Text inside a control needs none

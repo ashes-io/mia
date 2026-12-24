@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gpui_kit::{
     component::{
         Disableable as _, StyledExt as _,
+        button::Button,
         input::{InputEvent, MoveDown, MoveUp, Textarea, TextareaState},
     },
     prelude::*,
@@ -19,7 +20,7 @@ pub use self::queue::queue;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, Surfaces as _, TextSize as _,
-    button, closeup::Place, icon_button, main_icon_button, pt, radius, spoken, window::desk::Desk,
+    button, closeup::Place, icon_button, main_icon_button, pt, spoken, window::desk::Desk,
 };
 
 /// How many lines the field shows before it scrolls.
@@ -275,7 +276,8 @@ impl Composer {
                 true => main_icon_button("stop", icon, name),
                 false => icon_button("stop", icon, name),
             };
-            stop.accessibility_label(l.stop_the_turn())
+            round(stop)
+                .accessibility_label(l.stop_the_turn())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let now = (!is_empty && (in_turn || is_limited)).then(|| {
@@ -285,7 +287,7 @@ impl Composer {
         });
         // While there is nothing to send, all that can be done is to stop.
         let send = (!is_empty || !in_turn).then(|| {
-            main_icon_button("send", Icon::Send.filled(), l.send())
+            round(main_icon_button("send", Icon::Send.filled(), l.send()))
                 .disabled(is_empty)
                 .on_click(cx.listener(|this, _, window, cx| this.say(false, window, cx)))
         });
@@ -342,12 +344,17 @@ impl Render for Composer {
         div()
             .v_flex()
             .overflow_hidden()
-            .card(cx)
-            .rounded(radius::CARD)
+            .field_card(cx)
             .children(queue)
             .child(self.field(cx))
             .child(self.foot(&session, cx))
     }
+}
+
+/// Sending alone is a circle.
+fn round(button: Button) -> Button {
+    let size = pt(28.);
+    Styled::rounded(button.size(size), size / 2.)
 }
 
 impl Language {

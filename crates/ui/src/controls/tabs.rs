@@ -20,7 +20,7 @@ pub fn choice(
     let options = options.into_iter().map(|option| {
         let option: SharedString = option.into();
         let look = move |tab: base::Tab, chosen| {
-            let tab = tab.h(pt(20.)).px(pt(8.)).rounded(pt(5.)).second();
+            let tab = tab.h(pt(22.)).px(pt(9.)).rounded(pt(5.)).second();
             match chosen {
                 true => tab.thumb(cx),
                 false => tab,
@@ -33,11 +33,11 @@ pub fn choice(
         .h(height::SMALL)
         .p(pt(2.))
         .rounded(radius::CONTROL)
-        .bg(p.selected)
+        .bg(p.quiet)
 }
 
-/// Tabs that say what a panel shows. They are 36 points high, like the head of the panel, and
-/// draw its lower edge. Their text starts 5 points in.
+/// Tabs that say what a panel shows, in its header. Their text starts 5 points in, so that all of
+/// them have room in a narrow panel. In a narrower one their names are cut off.
 pub fn panel_tabs(
     id: impl Into<ElementId>,
     names: impl IntoIterator<Item = &'static str>,
@@ -48,19 +48,17 @@ pub fn panel_tabs(
     let p = cx.palette();
     let names = names.into_iter().map(|name| {
         let look = move |tab: base::Tab, selected| {
-            let tab = tab.h(height::SMALL).px(pt(5.)).rounded(radius::CONTROL);
+            let tab = (tab.min_w_0().h(height::SMALL).px(pt(5.))).rounded(radius::CONTROL);
             match selected {
-                true => tab.bg(p.selected),
+                true => tab.bg(p.quiet),
                 false => tab.hover(|tab| tab.bg(p.hover)),
             }
         };
-        (name.into(), look, div().child(name))
+        (name.into(), look, div().truncate().child(name))
     });
     tabs(id, names, selected, on_select, cx)
-        .h(height::HEAD)
-        .gap(pt(3.))
-        .border_b_1()
-        .border_color(p.line)
+        .h(height::HEADER)
+        .gap(pt(2.))
 }
 
 /// An open session in [`session_tabs`].
@@ -111,7 +109,7 @@ pub fn session_tabs(
                         }
                     });
                 match selected {
-                    true => tab.bg(p.selected),
+                    true => tab.bg(p.quiet),
                     false => tab.hover(|tab| tab.bg(p.hover)),
                 }
             }

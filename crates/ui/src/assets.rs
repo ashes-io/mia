@@ -1,17 +1,17 @@
-//! What mia brings along: its fonts, its icons, the faces of bots and the signs of states.
+//! What mia brings along: its fonts, its icons, the signs of states and the dots of banners.
 
 use std::borrow::Cow;
 
 use gpui_kit::{assets::Assets as LibraryAssets, *};
 
-use crate::icon;
+use crate::{icon, portrait};
 
 /// The font of the interface.
 pub const SANS: &str = "Figtree";
 /// The font of code and terminals.
 pub const MONO: &str = "JetBrains Mono";
 
-/// Where faces and icons come from. Give it to `Application::with_assets`.
+/// Where icons and signs come from. Give it to `Application::with_assets`.
 pub struct Assets;
 
 macro_rules! drawings {
@@ -23,23 +23,19 @@ macro_rules! drawings {
     };
 }
 
-const FACES: [(&str, &[u8]); 5] = drawings![
-    "faces": "pointed", "round", "tall", "folded", "eyes",
-];
-
-const SIGNS: [(&str, &[u8]); 8] = drawings![
+const SIGNS: [(&str, &[u8]); 9] = drawings![
     "signs": "at-work", "needs-you", "waiting", "planned", "done", "failed", "stopped", "unknown",
+    "ring",
 ];
 
-const MARK: [(&str, &[u8]); 1] = [("mark.svg", include_bytes!("../assets/mark.svg"))];
+const MARK: [(&str, &[u8]); 3] = drawings!["mark": "left", "right", "both"];
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        let own = FACES
-            .iter()
-            .chain(&SIGNS)
-            .chain(&MARK)
-            .find(|(name, _)| *name == path);
+        let own = SIGNS.iter().chain(&MARK).find(|(name, _)| *name == path);
+        if let Some(dots) = portrait::dots(path) {
+            return Ok(Some(Cow::Owned(dots.into_bytes())));
+        }
         match own.map(|(_, svg)| *svg).or_else(|| icon::load(path)) {
             Some(svg) => Ok(Some(Cow::Borrowed(svg))),
             // What the component library draws itself and mia has nothing for.

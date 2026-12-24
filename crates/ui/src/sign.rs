@@ -6,7 +6,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use mia_domain::{ItemState, Presence, ToolEnd};
 
-use crate::{ActivePalette as _, Palette};
+use crate::{ActivePalette as _, Language, Palette};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sign {
@@ -54,7 +54,7 @@ impl Sign {
             Self::Waiting => p.blue,
             Self::Done => p.green,
             Self::Failed => p.red,
-            Self::Planned | Self::Stopped | Self::Unknown => p.quiet,
+            Self::Planned | Self::Stopped | Self::Unknown => p.plain,
         }
         .sign
     }
@@ -69,6 +69,22 @@ impl Sign {
             Self::Failed => "signs/failed.svg",
             Self::Stopped => "signs/stopped.svg",
             Self::Unknown => "signs/unknown.svg",
+        }
+    }
+}
+
+impl Language {
+    /// What somebody is doing, in a word, for where a sign alone would not be heard or
+    /// understood.
+    pub fn presence(self, presence: Presence) -> &'static str {
+        match presence {
+            Presence::Working => self.pick("Working", "进行中"),
+            Presence::Idle => self.pick("Idle", "空闲"),
+            Presence::Waiting => self.pick("Waiting", "等待中"),
+            Presence::NeedsYou => self.pick("Needs you", "等你决定"),
+            Presence::Failed => self.pick("Failed", "失败"),
+            Presence::Paused => self.pick("Paused", "已暂停"),
+            Presence::Unknown => self.pick("State unknown", "状态未知"),
         }
     }
 }
@@ -104,20 +120,26 @@ const ROUND: Duration = Duration::from_millis(1600);
 /// A sign, usually 14 points wide. A word beside it says the same. The window turns that for
 /// work by itself, all of them together and without drawing anything anew.
 pub fn sign(sign: impl Into<Sign>, size: Rems, cx: &App) -> AnyElement {
-    let sign = sign.into();
-    let drawing = svg()
-        .path(sign.drawing())
-        .flex_none()
-        .size(size)
-        .text_color(sign.color(cx.palette()));
+    let (sign, p) = (sign.into(), cx.palette());
+    let drawing =
+        |path: &'static str, color: Rgba| svg().path(path).flex_none().size(size).text_color(color);
+    let picture = drawing(sign.drawing(), sign.color(p));
     match sign {
-        Sign::AtWork => drawing
-            .with_timed_transformation(
+        Sign::AtWork => {
+            let arc = picture.absolute().with_timed_transformation(
                 TimedTransformation::new(ROUND)
                     .to(Transformation::rotate(percentage(1.)))
                     .with_max_fps(60.),
-            )
-            .into_any_element(),
-        _ => drawing.into_any_element(),
+            );
+            let ring = drawing("signs/ring.svg", p.track);
+            div()
+                .relative()
+                .flex_none()
+                .size(size)
+                .child(ring.absolute())
+                .child(arc)
+                .into_any_element()
+        }
+        _ => picture.into_any_element(),
     }
 }

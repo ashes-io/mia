@@ -1,21 +1,5 @@
 # A bot, what it is made of, and its files.
 
-# Its face.
-shape-of-the-ears = 耳朵
-pointed-ears = 尖耳朵
-round-ears = 圆耳朵
-tall-ears = 长耳朵
-folded-ears = 垂耳朵
-colour = 颜色
-celadon = 青瓷
-amber = 琥珀
-periwinkle = 长春花
-lilac = 丁香
-moss = 苔藓
-lagoon = 湖水
-sand = 沙土
-pebble = 卵石
-
 # The files that the user and the bot both write.
 identity = 身份
 memory = 记忆

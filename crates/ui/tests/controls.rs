@@ -7,12 +7,11 @@ use gpui_kit::{
     Role, ScrollHandle, Styled as _, TestAppContext, VisualTestContext, Window, WindowHandle,
     component::{Root, input::InputState},
     div, px,
-    test::{TestQueryExt as _, TestWindowExt as _},
+    test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    Answer, Choice, Decision, Face, ModelSpec, OptionKind, OptionSpec, OptionValue, Presence,
-    Selection,
+    Answer, Choice, Decision, ModelSpec, OptionKind, OptionSpec, OptionValue, Portrait, Selection,
 };
 use mia_ui::*;
 
@@ -74,8 +73,8 @@ fn click(window: WindowHandle<Root>, cx: &mut TestAppContext, name: &str) {
     cx.simulate_click(place.expect("it was found"), Modifiers::none());
 }
 
-fn face() -> Face {
-    Face::for_new_bot(&[])
+fn celia() -> Option<Portrait> {
+    Some(Portrait::for_new_bot(None, &[]))
 }
 
 #[gpui_kit::test]
@@ -123,7 +122,7 @@ async fn a_row_reads_out_all_it_shows_and_opens(cx: &mut TestAppContext) {
             Some("Review PR 214, Reading src/stream.rs, 6 min")
         );
         assert_eq!(row.selected(), Some(true));
-        assert_eq!(row.bounds().size.height, gpui_kit::px(42.));
+        assert_eq!(row.bounds().size.height, gpui_kit::px(44.));
         window.click("review", cx);
         window.press("tab", cx);
         window.press("enter", cx);
@@ -161,7 +160,7 @@ async fn a_choice_reports_the_option_picked_by_mouse_or_arrow_keys(cx: &mut Test
 async fn session_tabs_report_the_session_to_show_or_to_close(cx: &mut TestAppContext) {
     let (window, reports) = show(cx, |report, _, cx| {
         let tab = |title: &'static str| SessionTab {
-            picture: BotFace::new("face", face(), Presence::Working, pt(15.)).into_any_element(),
+            picture: Icon::Chat.regular().into_any_element(),
             title: title.into(),
         };
         let tabs = [tab("Fix the decoder"), tab("Review PR 214")];
@@ -218,10 +217,7 @@ async fn a_choice_is_made_on_the_spot(cx: &mut TestAppContext) {
             answers.clone(),
             move |nth, _, _| report(nth.to_string()),
         )
-        .asker(
-            BotFace::new("face", face(), Presence::NeedsYou, pt(26.)),
-            "Celia",
-        )
+        .asker(celia(), "Celia", Some("The parser".into()))
     });
     act(window, cx, |window, _| {
         let card = window.find_all_by_label("Merge into main now?");
@@ -236,6 +232,78 @@ async fn a_choice_is_made_on_the_spot(cx: &mut TestAppContext) {
         window.press("enter", cx);
     });
     assert_eq!(*reports.borrow(), ["1", "0", "1"]);
+}
+
+#[gpui_kit::test]
+async fn a_card_shows_who_asks_and_all_that_helps_to_decide(cx: &mut TestAppContext) {
+    let (window, reports) = show(cx, |report, _, _| {
+        let says = |what: &'static str| {
+            let report = report.clone();
+            move |_: &mut Window, _: &mut App| report(what.into())
+        };
+        let (open, publish, delete) = (says("open"), says("publish"), says("delete"));
+        let answers = |text| vec![answer(text, None, false)];
+        DecisionCard::choice(
+            "decision",
+            "Publish it now?",
+            answers("Publish"),
+            move |_, window, cx| publish(window, cx),
+        )
+        .asker(celia(), "Celia", Some("The parser".into()))
+        .detail("Nothing is uploaded yet.")
+        .command("npm publish --dry-run")
+        .evidence(spoken("release/0.9"))
+        .also(
+            "Its branch is still there.",
+            answers("Delete it"),
+            move |_, window, cx| delete(window, cx),
+        )
+        .on_open(open)
+    });
+    act(window, cx, |window, _| {
+        let from_top_to_bottom = [
+            "Celia  ·  The parser",
+            "Nothing is uploaded yet.",
+            "npm publish --dry-run",
+            "release/0.9",
+            "Publish",
+            "Its branch is still there.",
+            "Delete it",
+        ];
+        let tops = from_top_to_bottom.map(|it| window.find_by_label(it).bounds().top());
+        assert!(tops.is_sorted_by(|a, b| a < b), "{tops:?}");
+        let question = window.find_all_by_label("Publish it now?");
+        let between =
+            |it: &ElementSnapshot| tops[0] < it.bounds().top() && it.bounds().top() < tops[1];
+        assert!(question.iter().any(between));
+    });
+    for name in ["Celia  ·  The parser", "Publish", "Delete it"] {
+        click(window, cx, name);
+    }
+    assert_eq!(*reports.borrow(), ["open", "publish", "delete"]);
+}
+
+#[gpui_kit::test]
+async fn a_card_says_what_it_is_about_also_where_nothing_opens(cx: &mut TestAppContext) {
+    type Head = fn(DecisionCard) -> DecisionCard;
+    let heads: [(&str, Head); 3] = [
+        ("Celia  ·  The parser", |card| {
+            card.asker(celia(), "Celia", Some("The parser".into()))
+        }),
+        ("Clean up", |card| card.asker(None, "Clean up", None)),
+        ("The parser", |card| card.about("The parser")),
+    ];
+    for (name, head) in heads {
+        let (window, _) = show(cx, move |_, _, _| {
+            head(DecisionCard::choice(
+                "decision",
+                "Go on?",
+                Vec::new(),
+                |_, _, _| {},
+            ))
+        });
+        assert!(sees(window, cx, name), "{name}");
+    }
 }
 
 /// Opens a window with questions, and reports each answer that is given.

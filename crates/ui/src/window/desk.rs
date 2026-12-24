@@ -1089,8 +1089,8 @@ mod tests {
 
     use gpui_kit::{TestAppContext, WeakEntity};
     use mia_domain::{
-        AgentChoice, AgentId, BotFile, ChangedFile, Face, Installation, Item, Loss, ModelSpec,
-        Obstacle, PermissionMode, Profile, Role, Run,
+        AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
+        PermissionMode, Portrait, Profile, Role, Run,
     };
     use mia_models::{Draft, Helper};
     use uuid::Uuid;
@@ -1136,7 +1136,7 @@ mod tests {
                 id: id(1),
                 name: "Celia".into(),
                 job: String::new(),
-                face: Face::default(),
+                portrait: Portrait::for_new_bot(None, &[]),
                 agent: agent(),
                 mode: None,
                 permission: PermissionMode::Ask,

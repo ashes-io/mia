@@ -14,18 +14,18 @@ use gpui_kit::{
 use super::spoken;
 use crate::{ActivePalette as _, Icon, STRONG, Surfaces as _, TextSize as _, height, pt};
 
-/// Lines that belong together on one sheet, with hairlines between them. Any other element can
+/// Lines that belong together on one card, with hairlines between them. Any other element can
 /// be a line too.
 pub fn form<E: IntoElement>(lines: impl IntoIterator<Item = E>, cx: &App) -> Div {
     let p = cx.palette();
-    let mut sheet = div().v_flex().w_full().group_card(cx);
+    let mut card = div().v_flex().w_full().card(cx);
     for (nth, line) in lines.into_iter().enumerate() {
         if nth > 0 {
-            sheet = sheet.child(div().h(pt(1.)).bg(p.line));
+            card = card.child(div().h(pt(1.)).mx(pt(14.)).bg(p.line));
         }
-        sheet = sheet.child(line);
+        card = card.child(line);
     }
-    sheet
+    card
 }
 
 /// The name over a [`form`], with a sentence about it if the name does not say enough.
@@ -35,7 +35,7 @@ pub fn form_name(name: impl Into<SharedString>, about: Option<&'static str>, cx:
         .v_flex()
         .gap(pt(2.))
         .pt(pt(10.))
-        .child(spoken(name).title())
+        .child(spoken(name).list().font_weight(STRONG))
         .children(about.map(|about| spoken(about).list().text_color(p.soft)))
 }
 

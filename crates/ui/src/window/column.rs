@@ -20,8 +20,8 @@ use super::{
     tell::{Tell, To},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Icon, KeyboardRing as _,
-    Language, STRONG, TextSize as _, empty_state, height, icon_button, pt, radius, section_label,
+    ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, KeyboardRing as _, Language,
+    STRONG, TextSize as _, empty_state, height, icon_button, portrait, pt, radius, section_label,
     small_heading, spoken,
     views::{new_item, new_session},
 };
@@ -263,7 +263,6 @@ impl Column {
         let l = cx.language();
         let p = cx.palette();
         let desk = self.desk.clone();
-        let presence = desk.read(cx).workbench().presence(bot, Timestamp::now());
         let (id, paused) = (bot.id, bot.paused);
         let (icon, name) = match paused {
             true => (Icon::Play, l.pick("Let it go on", "让它继续")),
@@ -305,7 +304,7 @@ impl Column {
                     .h_flex()
                     .items_start()
                     .gap(pt(8.))
-                    .child(BotFace::new("bot", bot.face, presence, pt(28.)).on(p.ground))
+                    .child(portrait(bot.portrait, pt(28.)))
                     .child(
                         div()
                             .v_flex()

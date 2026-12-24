@@ -1,11 +1,13 @@
 use jiff::civil::Time;
-use mia_domain::{Plan, RunIn, Schedule, Wake, Weekly};
+use mia_domain::{Bot, Character, Person, Plan, Portrait, RunIn, Schedule, Wake, Weekly};
 use mia_language::Language as Words;
 
 use crate::Language;
 
 /// A bot to begin with. Everything about it can be changed.
 pub struct Template {
+    /// Who it is, unless another bot is that already.
+    looks: Person,
     name: Text,
     /// What it is for, in one sentence.
     job: Text,
@@ -27,12 +29,14 @@ type Text = fn(Words) -> &'static str;
 /// What developers need most often, the most useful one first.
 pub const TEMPLATES: [Template; 5] = [
     Template {
+        looks: Person::Headphones,
         name: Words::builder,
         job: Words::builder_job,
         identity: Words::builder_identity,
         habit: None,
     },
     Template {
+        looks: Person::Elder,
         name: Words::reviewer,
         job: Words::reviewer_job,
         identity: Words::reviewer_identity,
@@ -43,6 +47,7 @@ pub const TEMPLATES: [Template; 5] = [
         }),
     },
     Template {
+        looks: Person::Pencil,
         name: Words::docs_keeper,
         job: Words::docs_keeper_job,
         identity: Words::docs_keeper_identity,
@@ -53,12 +58,14 @@ pub const TEMPLATES: [Template; 5] = [
         }),
     },
     Template {
+        looks: Person::Raincoat,
         name: Words::release_manager,
         job: Words::release_manager_job,
         identity: Words::release_manager_identity,
         habit: None,
     },
     Template {
+        looks: Person::StrawHat,
         name: Words::issue_sorter,
         job: Words::issue_sorter_job,
         identity: Words::issue_sorter_identity,
@@ -106,4 +113,14 @@ impl Habit {
             precheck: None,
         })
     }
+}
+
+/// Portraits that none of these bots has, one for each template and at last one for none.
+pub fn free_portraits(bots: &[Bot]) -> Vec<Portrait> {
+    let mut taken: Vec<_> = bots.iter().map(|bot| bot.portrait).collect();
+    let looks = TEMPLATES.iter().map(|it| Some(Character::Person(it.looks)));
+    for wanted in looks.chain([None]) {
+        taken.push(Portrait::for_new_bot(wanted, &taken));
+    }
+    taken.split_off(bots.len())
 }

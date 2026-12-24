@@ -21,14 +21,14 @@ use gpui_kit::{
 };
 use jiff::SignedDuration;
 use mia_domain::{
-    AgentTile, Answer, Choice, Face, ModelSpec, OptionKind, OptionSpec, OptionValue, Presence,
-    Selection, TileColor,
+    AgentTile, Animal, Answer, Character, Choice, ModelSpec, OptionKind, OptionSpec, OptionValue,
+    Person, Portrait, Presence, Selection, TileColor,
 };
 use mia_ui::*;
 
 actions!(gallery, [Ask, AcceptEdits, FullAccess]);
 
-const PAGE: Size<Pixels> = size(px(1100.), px(1400.));
+const PAGE: Size<Pixels> = size(px(1100.), px(2050.));
 const OVERLAY: Size<Pixels> = size(px(1100.), px(460.));
 
 struct Gallery {
@@ -126,7 +126,6 @@ impl Gallery {
     /// The column that shows what needs the user, as the window will have it.
     fn inbox(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let p = cx.palette();
         let answer = |text: &str, recommended| Answer {
             text: text.into(),
             recommended,
@@ -147,13 +146,14 @@ impl Gallery {
             answer(l.pick("Deny", "拒绝"), false),
         ];
         let select = Self::set(cx, |gallery| &mut gallery.row);
-        let faces = faces(4);
+        let bots = portraits(4);
         let minutes = |minutes| l.elapsed(SignedDuration::from_mins(minutes));
         let row =
-            |nth: usize, face: usize, presence, title: &'static str, detail: &'static str, time| {
+            |nth: usize, bot: usize, presence, title: &'static str, detail: &'static str, time| {
                 let select = select.clone();
                 Row::new(("row", nth), title, move |_, _, cx| select(nth, cx))
-                    .icon(BotFace::new("face", faces[face], presence, pt(22.)).on(p.ground))
+                    .icon(portrait(bots[bot], pt(26.)))
+                    .sign(Sign::of(presence))
                     .detail(detail)
                     .time(minutes(time))
                     .selected(self.row == nth)
@@ -175,10 +175,13 @@ impl Gallery {
                     .v_flex()
                     .gap(pt(6.))
                     .child(
-                        DecisionCard::choice("merge", merge, merge_answers, |_, _, _| {}).asker(
-                            BotFace::new("face", faces[0], Presence::NeedsYou, pt(22.)).on(p.card),
-                            l.pick("Celia · Fix the stream decoder", "阿青 · 修复流式解码器"),
-                        ),
+                        DecisionCard::choice("merge", merge, merge_answers, |_, _, _| {})
+                            .asker(
+                                Some(bots[0]),
+                                l.pick("Celia", "阿青"),
+                                Some(l.pick("Fix the stream decoder", "修复流式解码器").into()),
+                            )
+                            .on_open(|_, _| {}),
                     )
                     .child(
                         DecisionCard::choice("publish", publish, publish_answers, |_, _, _| {})
@@ -256,7 +259,7 @@ impl Gallery {
             ("red", p.red),
             ("violet", p.violet),
             ("teal", p.teal),
-            ("quiet", p.quiet),
+            ("plain", p.plain),
         ];
         let tones = tones.map(|(name, tone)| {
             let disc = |color: Rgba| div().size(pt(12.)).rounded_full().bg(color);
@@ -264,19 +267,19 @@ impl Gallery {
                 .h_flex()
                 .gap(pt(6.))
                 .child(disc(tone.sign))
-                .child(disc(tone.tile))
                 .child(div().list().text_color(tone.text).child(name))
         });
         let surfaces = [
             swatch("ground", p.ground, p.ink),
-            swatch("on_ground", p.on_ground, p.ink),
-            swatch("sheet", p.pane, p.ink),
-            swatch("raised", p.card, p.ink),
+            swatch("tile", p.tile, p.ink),
+            swatch("pane", p.pane, p.ink),
+            swatch("card", p.card, p.ink),
             swatch("well", p.well, p.ink),
             swatch("said", p.said, p.ink),
             swatch("hover", p.hover, p.ink),
-            swatch("selected", p.selected, p.ink),
+            swatch("quiet", p.quiet, p.ink),
             swatch("pressed", p.pressed, p.ink),
+            swatch("place", p.place, p.ink),
             swatch("track", p.track, p.ink),
             swatch("line", p.line, p.ink),
             swatch("strong_line", p.strong_line, p.ink),
@@ -284,7 +287,7 @@ impl Gallery {
             swatch("soft", p.soft, p.pane),
             swatch("faint", p.faint, p.pane),
             swatch("main", p.main.ground, p.main.on),
-            swatch("answer", p.answer.ground, p.answer.on),
+            swatch("waits", p.waits.ground, p.waits.on),
             swatch("added_line", p.added_line, p.green.text),
             swatch("removed_line", p.removed_line, p.red.text),
         ];
@@ -306,13 +309,13 @@ impl Gallery {
             .gap(pt(16.))
             .p(pt(4.))
             .child(sample("pane").pane(cx))
-            .child(sample("group").group_card(cx))
             .child(sample("well").well(cx))
             .child(sample("card").card(cx))
+            .child(sample("field_card").field_card(cx))
             .child(sample("floating").floating(cx))
     }
 
-    /// Every icon, thin and filled, and those of the places in their own size.
+    /// Every icon, thin and filled.
     fn icons(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
         let icons = Icon::ALL.iter().map(|icon| {
@@ -323,21 +326,12 @@ impl Gallery {
                 .child(icon.regular())
                 .child(icon.filled().text_color(p.ink))
         });
-        let places = [Icon::Home, Icon::Inbox, Icon::Overview, Icon::Messages];
-        let places = places.map(|icon| {
-            div()
-                .h_flex()
-                .gap(pt(4.))
-                .child(icon.place(false).text_color(p.soft))
-                .child(icon.place(true).text_color(p.blue.sign))
-        });
         div()
             .flex()
             .flex_wrap()
             .gap_x(pt(16.))
             .gap_y(pt(10.))
             .children(icons)
-            .children(places)
     }
 
     /// How things stand, what is being done, and who or what is known by a picture.
@@ -382,15 +376,6 @@ impl Gallery {
                 "fix/decoder",
                 cx,
             ));
-        let tiles = [
-            (Icon::Color, p.violet),
-            (Icon::News, p.amber),
-            (Icon::Keyboard, p.blue),
-            (Icon::Agent, p.teal),
-            (Icon::Limits, p.green),
-            (Icon::Problem, p.red),
-        ];
-        let tiles = tiles.map(|(icon, tone)| icon_tile(icon, tone, pt(18.)));
         let agents = [
             CLAUDE,
             AgentTile {
@@ -406,32 +391,20 @@ impl Gallery {
                 color: TileColor::Sky,
             },
         ];
-        let agents = [16., 28.].map(|size| {
+        let agents = [16., 30.].map(|size| {
             let agents = agents.map(|tile| agent_tile(tile, pt(size)));
             div().h_flex().gap(pt(6.)).children(agents)
-        });
-        let everyone = faces(Presence::ALL.len());
-        let states = Presence::ALL.into_iter().zip(everyone).map(|(it, face)| {
-            let id = ElementId::named_usize("state", it as usize);
-            line(
-                BotFace::new(id, face, it, pt(28.)).into_any_element(),
-                l.presence(it),
-            )
         });
         div()
             .v_flex()
             .gap(pt(12.))
             .child(row().children(signs))
             .child(row().children(works).child(pills))
-            .child(row().children(states))
             .child(
                 row()
                     .child(mark(pt(28.)))
-                    .child(user_picture(l.pick("Lin", "林"), pt(28.)))
-                    .children(agents)
-                    .child(project_tile("shop-web", pt(16.)))
-                    .children(tiles)
-                    .child(icon_tile(Icon::Chat, p.blue, pt(32.))),
+                    .child(user_picture(l.pick("Lin", "林"), pt(28.), cx))
+                    .children(agents),
             )
     }
 
@@ -476,13 +449,16 @@ impl Gallery {
                 TextSize::heading,
                 l.pick("One thing needs you", "1 件事等你决定"),
             ))
-            .child(line(TextSize::place, l.pick("Work", "工作 Work")))
             .child(line(
                 TextSize::title,
                 l.pick(
                     "All tests pass. Merge into main now?",
                     "测试都过了，现在合并到 main 吗？",
                 ),
+            ))
+            .child(line(
+                TextSize::pane_title,
+                l.pick("Test four-byte emoji", "补四字节表情的测试"),
             ))
             .child(line(TextSize::reading, reading))
             .child(line(
@@ -580,14 +556,17 @@ impl Gallery {
         let options = self.options(window, cx).into_any_element();
         let l = cx.language();
         let p = cx.palette();
-        let faces = faces(2);
+        let bots = portraits(2);
         let mode = Self::set(cx, |gallery| &mut gallery.mode);
         let panel = Self::set(cx, |gallery| &mut gallery.panel);
         let session = Self::set(cx, |gallery| &mut gallery.session);
         let notify = Self::set(cx, |gallery| &mut gallery.notify);
         let row = || div().h_flex().gap(pt(6.));
-        let tab = |face, presence, title: &'static str| SessionTab {
-            picture: BotFace::new("face", face, presence, pt(12.)).into_any_element(),
+        let tab = |bot, presence, title: &'static str| SessionTab {
+            picture: match Sign::of(presence) {
+                Some(state) => sign(state, pt(14.), cx),
+                None => portrait(bot, pt(17.)).into_any_element(),
+            },
             title: title.into(),
         };
 
@@ -602,7 +581,6 @@ impl Gallery {
                     ))
                     .child(button("open-pr", l.pick("Open a PR", "开 PR")))
                     .child(discard_button(l))
-                    .child(coral_button(button("answer", l.pick("Merge", "合并")), cx))
                     .child(small_button("small", l.pick("How to install", "怎样安装")))
                     .child(button("busy", l.pick("Fetching", "正在获取")).loading(true))
                     .child(component::Disableable::disabled(
@@ -692,12 +670,12 @@ impl Gallery {
                 "sessions",
                 [
                     tab(
-                        faces[0],
+                        bots[0],
                         Presence::Working,
                         l.pick("Test four-byte emoji", "补四字节表情的测试"),
                     ),
                     tab(
-                        faces[1],
+                        bots[1],
                         Presence::Idle,
                         l.pick("Fix the stream decoder", "修复流式解码器"),
                     ),
@@ -740,13 +718,88 @@ const CLAUDE: AgentTile = AgentTile {
     color: TileColor::Orange,
 };
 
-/// The first faces that new bots get.
-fn faces(count: usize) -> Vec<Face> {
-    let mut faces = Vec::new();
-    for _ in 0..count {
-        faces.push(Face::for_new_bot(&faces));
+impl Gallery {
+    /// Everybody, the sizes in which they are shown, and their banners.
+    fn portraits(&self, cx: &App) -> impl IntoElement {
+        let l = cx.language();
+        let row = || div().flex().flex_wrap().items_end().gap(pt(8.));
+        let sizes = [17., 20., 24., 26., 30., 32., 33., 40., 52.];
+        let in_sizes = |character: Character| {
+            row().children(sizes.map(|size| portrait(Portrait::Drawn(character), pt(size))))
+        };
+        let words = |name: &'static str, about: &'static str, cx: &App| {
+            let soft = Tones::of(Character::Person(Person::Headphones), cx.palette());
+            let about = div()
+                .second()
+                .text_color(soft.soft_on_banner())
+                .child(about);
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().title().child(name))
+                .child(about)
+        };
+        let banner = |character, height: f32, stands, state, says: &'static str| {
+            Banner::new(character, pt(height), stands)
+                .child(words(
+                    l.pick("Celia", "阿青"),
+                    l.pick("Fix the stream decoder", "修复流式解码器"),
+                    cx,
+                ))
+                .child(banner_pill(state, says, cx))
+        };
+        let banners = [
+            banner(
+                Character::Person(Person::Headphones),
+                48.,
+                Stands::Left,
+                Presence::NeedsYou,
+                l.pick("Needs you", "等你"),
+            ),
+            banner(
+                Character::Animal(Animal::Fox),
+                50.,
+                Stands::Left,
+                Presence::Working,
+                l.pick("At work", "进行中"),
+            ),
+            banner(
+                Character::Person(Person::Witch),
+                74.,
+                Stands::Right,
+                Presence::Waiting,
+                l.pick("Waits", "在等"),
+            ),
+            banner(
+                Character::Animal(Animal::Dragon),
+                82.,
+                Stands::Right,
+                Presence::Failed,
+                l.pick("Failed", "失败"),
+            ),
+        ];
+        let banners = banners.map(|banner| div().w(pt(360.)).pt(pt(24.)).child(banner));
+        div()
+            .v_flex()
+            .gap(pt(12.))
+            .child(
+                row().children(Character::all().map(|it| portrait(Portrait::Drawn(it), pt(52.)))),
+            )
+            .child(
+                row().children(Character::all().map(|it| portrait(Portrait::Drawn(it), pt(24.)))),
+            )
+            .child(in_sizes(Character::Person(Person::Pencil)))
+            .child(in_sizes(Character::Animal(Animal::Tiger)))
+            .child(row().children(banners))
     }
-    faces
+}
+
+fn portraits(count: usize) -> Vec<Portrait> {
+    let mut portraits = Vec::new();
+    for _ in 0..count {
+        portraits.push(Portrait::for_new_bot(None, &portraits));
+    }
+    portraits
 }
 
 fn discard_button(l: Language) -> Button {
@@ -811,7 +864,7 @@ impl Render for Gallery {
             .w(pt(284.))
             .flex_none()
             .gap(pt(6.))
-            .child(pane(cx).bg(p.ground).p(pt(6.)).child(inbox))
+            .child(pane(cx).p(pt(6.)).child(inbox))
             .child(pane(cx).flex_1().justify_center().child(nothing));
         let sections = [
             (
@@ -821,6 +874,10 @@ impl Render for Gallery {
             (
                 l.pick("Signs and pictures", "标志和图片"),
                 self.signs(cx).into_any_element(),
+            ),
+            (
+                l.pick("Portraits", "头像"),
+                self.portraits(cx).into_any_element(),
             ),
             (l.pick("Icons", "图标"), self.icons(cx).into_any_element()),
             (
@@ -901,7 +958,13 @@ fn take_pictures(directory: &Path) {
                 choose_appearance(Some(mode), cx);
                 choose_language(Some(language), cx);
             });
-            for (scene, size) in [("page", PAGE), ("menu", OVERLAY), ("dialog", OVERLAY)] {
+            // Screens have one pixel for each point, or two.
+            for (scene, size, scale) in [
+                ("page", PAGE, 2.),
+                ("page-plain", PAGE, 1.),
+                ("menu", OVERLAY, 2.),
+                ("dialog", OVERLAY, 2.),
+            ] {
                 let window = cx
                     .open_window(size, |window, cx| {
                         let gallery = cx.new(|cx| Gallery {
@@ -913,6 +976,7 @@ fn take_pictures(directory: &Path) {
                     })
                     .expect("a window opens")
                     .into();
+                cx.simulate_window_scale_factor_change(window, scale);
                 settle(window, &mut cx);
                 cx.update_window(window, |_, window, cx| match scene {
                     "menu" => window.click("permission", cx),

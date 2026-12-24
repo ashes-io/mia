@@ -441,7 +441,7 @@ impl Parts {
         let l = cx.language();
         let p = cx.palette();
         let state = self.desk.read(cx);
-        let column = self.part(COLUMN).pane(cx).bg(p.ground).overflow_hidden();
+        let column = self.part(COLUMN).pane(cx).overflow_hidden();
         let column = column.child(self.column.clone());
         let main = div().relative().flex().size_full();
         if covers.column && state.current().is_none() {
@@ -486,7 +486,7 @@ impl Parts {
                 .max_w_full()
                 .occlude()
                 .floating(cx)
-                .bg(if part == COLUMN { p.ground } else { p.pane })
+                .bg(p.pane)
                 .overflow_hidden()
                 .child(content.focus_trap("covering", &self.focus[part]))
         };
@@ -549,7 +549,7 @@ impl Render for MainWindow {
                 .size_full()
                 .child(
                     TitleBar::new()
-                        .h(height::HEAD)
+                        .h(height::HEADER)
                         .bg(p.ground)
                         .children(title_bar::debugged(&*self.host, cx)),
                 )

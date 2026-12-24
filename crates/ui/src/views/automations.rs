@@ -13,10 +13,10 @@ use mia_domain::{
 use self::editor::Editor;
 use super::{has_room_for_both, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, Language, Row, Surfaces as _,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, Sign, Surfaces as _,
     TextSize as _, button, empty_state, form_name, heading, height, icon_button,
     language::amid,
-    main_button, problem_note, pt, section_label, spoken,
+    main_button, portrait, problem_note, pt, section_label, spoken,
     window::{
         desk::{Desk, Page, Place, Subject},
         entries,
@@ -230,7 +230,9 @@ pub fn row(
         automation.plan.name.clone(),
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
     );
-    let row = row.icon(entries::owner(automation.bot, presence, workbench));
+    let row = row
+        .icon(entries::owner(automation.bot, workbench))
+        .sign(Sign::of(presence));
     let row = row.detail(detail);
     match next {
         Some(next) => row.time(next),
@@ -355,10 +357,7 @@ impl Detail {
         let workbench = self.desk.read(cx).workbench();
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let bot = workbench.bot(automation.bot);
-        let face = bot.map(|bot| {
-            let presence = workbench.presence(bot, now);
-            BotFace::new("face", bot.face, presence, pt(30.))
-        });
+        let picture = bot.map(|bot| portrait(bot.portrait, pt(30.)));
         let name = bot.map(|bot| l.bot(bot)).unwrap_or_default();
         let whose = match automation.planned_by {
             Planner::User => name.clone(),
@@ -419,7 +418,7 @@ impl Detail {
             .v_flex()
             .gap(pt(12.))
             .child(
-                div().h_flex().gap(pt(10.)).children(face).child(
+                div().h_flex().gap(pt(10.)).children(picture).child(
                     div()
                         .v_flex()
                         .flex_1()
@@ -549,7 +548,7 @@ impl Detail {
                         .aria_label(l.pick("History", "经过"))
                         .test_support()
                         .v_flex()
-                        .group_card(cx)
+                        .card(cx)
                         .children(runs),
                 ),
         )

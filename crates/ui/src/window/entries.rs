@@ -15,8 +15,8 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Icon, Language, Row, asking,
-    language::amid, pt,
+    ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, Language, Row, Sign, asking,
+    language::amid, portrait, pt, sign,
 };
 
 /// How large the picture before an entry is.
@@ -47,16 +47,10 @@ pub fn decision(
         return Some(card.wide());
     }
     let state = desk.read(cx);
-    let workbench = state.workbench();
-    let bot = workbench.bot(item.owner).filter(|_| state.bot().is_none());
-    let bot = bot.map(|bot| cx.language().bot(bot));
-    let about = joined(bot.into_iter().chain([item.title.clone()]));
-    let picture = owner(item.owner, Presence::NeedsYou, workbench);
+    let title = item.title.clone();
+    let card = asked_by(card, Some(item.owner), title, state, cx.language());
     let desk = desk.clone();
-    Some(
-        card.asker(picture, about)
-            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx))),
-    )
+    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx))))
 }
 
 /// What a session needs the user for.
@@ -75,15 +69,13 @@ pub fn dialog(
         move |cx: &mut App| desk.update(cx, |desk, cx| desk.open(id, cx))
     };
     let title = l.session(session, &workbench);
-    let bot = bot_beside(&title, session, desk.read(cx), l);
-    let about = joined(bot.into_iter().chain([title]));
-    let picture = portrait(session, &workbench, PICTURE, cx);
+    let asked = |card, cx: &App| asked_by(card, session.bot(), title, desk.read(cx), l);
 
     let closeup = desk.read(cx).close_look(id);
     let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first().cloned());
     if let Some(inquiry) = inquiry {
         let card = asking::card(desk, id, &inquiry, Shown::InList, window, cx);
-        let card = card.since(session.since).asker(picture, about);
+        let card = asked(card.since(session.since), cx);
         return Some(card.on_open(move |_, cx| open(cx)));
     }
     let who = desk.read(cx).who(session, cx);
@@ -111,8 +103,8 @@ pub fn dialog(
         move |_, _, cx| open(cx)
     })
     .since(session.since)
-    .asker(picture, about)
     .on_open(move |_, cx| open(cx));
+    let card = asked(card, cx);
     Some(match detail {
         Some(detail) => card.detail(detail),
         None => card,
@@ -127,10 +119,6 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
     let setback = automation.complaint()?;
     let l = cx.language();
     let id = automation.id;
-    let bot = workbench.bot(automation.bot);
-    let bot = bot.filter(|_| state.bot().is_none()).map(|bot| l.bot(bot));
-    let name = automation.plan.name.clone();
-    let about = joined(bot.into_iter().chain([name]));
     let answers = answers(&[l.pick("Run it now", "现在运行"), l.pick("Pause", "暂停")]);
     let on_answer = {
         let desk = desk.clone();
@@ -155,10 +143,11 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
         true => l.pick("It tries again now.", "正在重试。").into(),
         false => l.tried(setback, Timestamp::now(), &TimeZone::system()),
     };
+    let name = automation.plan.name.clone();
+    let card = asked_by(card, Some(automation.bot), name, state, l);
     let desk = desk.clone();
     Some(
         card.since(setback.since)
-            .asker(owner(automation.bot, Presence::Failed, workbench), about)
             .detail(detail)
             .disabled(automation.is_running())
             .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx))),
@@ -210,12 +199,13 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
     if shown == Shown::InPlace {
         return Some(card);
     }
-    let picture = workbench.bots_in(id).first().copied();
-    let picture = picture.map(|bot| owner(bot, Presence::NeedsYou, workbench));
-    Some(
-        card.asker(div().children(picture), l.bots_in(id, workbench))
-            .on_open(to_chain(desk, id)),
-    )
+    let first = workbench.bots_in(id).first().copied();
+    let all = l.bots_in(id, workbench);
+    let card = match first.and_then(|bot| workbench.bot(bot)) {
+        Some(bot) if state.bot().is_none() => card.asker(Some(bot.portrait), all, None),
+        _ => card.about(all),
+    };
+    Some(card.on_open(to_chain(desk, id)))
 }
 
 /// Whether to send messages again that may or may not have reached someone.
@@ -251,18 +241,14 @@ pub fn unconfirmed(
             desk.update(cx, |desk, cx| desk.send(command, cx));
         }
     };
-    let bot = workbench.bot_of(to)?;
-    Some(
-        DecisionCard::choice(
-            ElementId::NamedInteger("unconfirmed".into(), first.id.0),
-            l.did_it_arrive(messages.len(), &receiver),
-            answers,
-            on_answer,
-        )
-        .asker(owner(bot, Presence::NeedsYou, workbench), receiver)
-        .detail(detail)
-        .on_open(to_chain(desk, first.chain)),
-    )
+    let card = DecisionCard::choice(
+        ElementId::NamedInteger("unconfirmed".into(), first.id.0),
+        l.did_it_arrive(messages.len(), &receiver),
+        answers,
+        on_answer,
+    );
+    let card = asked_by(card, workbench.bot_of(to), receiver, state, l);
+    Some(card.detail(detail).on_open(to_chain(desk, first.chain)))
 }
 
 fn to_chain(desk: &Entity<Desk>, chain: ChainId) -> impl Fn(&mut Window, &mut App) + use<> {
@@ -296,13 +282,10 @@ pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<D
     };
     let question = l.cut_off(workers.len(), &l.session(first, workbench));
     let id = first.id;
-    let picture = owner(first.bot()?, Presence::NeedsYou, workbench);
+    let card = DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer);
+    let card = asked_by(card, first.bot(), joined(titles), state, l);
     let desk = desk.clone();
-    Some(
-        DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer)
-            .asker(picture, joined(titles))
-            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
-    )
+    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))))
 }
 
 /// What an agent needs the user for in the browser.
@@ -343,24 +326,64 @@ pub fn page(
             desk.update(cx, |desk, cx| desk.send(commands[nth].clone(), cx));
         }
     };
+    let card = DecisionCard::choice(
+        ElementId::Name(format!("{id:?} {wish:?}").into()),
+        l.wish(wish),
+        answers,
+        on_answer,
+    );
     let title = l.session(session, workbench);
-    let bot = bot_beside(&title, session, state, l);
+    let card = asked_by(card, session.bot(), title, state, l);
     let desk = desk.clone();
     Some(
-        DecisionCard::choice(
-            ElementId::Name(format!("{id:?} {wish:?}").into()),
-            l.wish(wish),
-            answers,
-            on_answer,
-        )
-        .since(since)
-        .asker(
-            portrait(session, workbench, PICTURE, cx),
-            joined(bot.into_iter().chain([title])),
-        )
-        .detail(l.about_wish(wish))
-        .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
+        card.since(since)
+            .detail(l.about_wish(wish))
+            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
     )
+}
+
+/// Says on a card who asks and about what. Where everything around belongs to one bot, what it is
+/// about is enough.
+pub fn asked_by(
+    card: DecisionCard,
+    bot: Option<BotId>,
+    about: impl Into<SharedString>,
+    desk: &Desk,
+    l: Language,
+) -> DecisionCard {
+    let about = about.into();
+    if desk.bot().is_some() {
+        return card.about(about);
+    }
+    match bot.and_then(|bot| desk.workbench().bot(bot)) {
+        Some(bot) => {
+            let name = l.bot(bot);
+            // The Home of a bot has the name of the bot.
+            let about = (about != *name).then_some(about);
+            card.asker(Some(bot.portrait), name, about)
+        }
+        None => card.asker(None, about, None),
+    }
+}
+
+/// Begins a row with the portrait of its bot and ends it with how it stands. Where everything
+/// around belongs to one bot, how it stands takes the place of the portrait.
+fn pictured(row: Row, picture: AnyElement, state: Option<Sign>, desk: &Desk, cx: &App) -> Row {
+    match state {
+        Some(state) if desk.bot().is_some() => row.icon(before(sign(state, pt(14.), cx))),
+        _ => row.icon(picture).sign(state),
+    }
+}
+
+/// Something small in the place before an entry.
+fn before(picture: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(PICTURE)
+        .child(picture)
 }
 
 /// Answers to choose from. mia itself would take the first.
@@ -391,26 +414,29 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     };
     let number = format!("#{}", item.number);
     let details = [Some(number), bot.map(|bot| l.bot(bot)), news];
-    let presence = match item.state() {
+    // What its workers do says more than that it goes on.
+    let workers = match item.state() {
         ItemState::InProgress | ItemState::Waiting { .. } => workbench
             .workers(item.id)
             .map(|worker| Presence::of(&worker.state, Timestamp::now()))
             .max(),
         _ => None,
     };
-    let picture = owner(item.owner, presence.unwrap_or(Presence::Idle), workbench);
+    let stands = workers.and_then(Sign::of).unwrap_or(item.state().into());
     let id = item.id;
-    let desk = desk.clone();
+    let row = {
+        let desk = desk.clone();
+        let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            desk.update(cx, |desk, cx| desk.open_item(id, cx));
+        };
+        Row::new(ElementId::Uuid(id.into()), item.title.clone(), open)
+    };
+    let picture = owner(item.owner, workbench).into_any_element();
     Some(
-        Row::new(
-            ElementId::Uuid(id.into()),
-            item.title.clone(),
-            move |_, _, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx)),
-        )
-        .icon(picture)
-        .detail(joined(details.into_iter().flatten()))
-        .time(l.elapsed(Timestamp::now().duration_since(item.since())))
-        .selected(worker.is_some_and(|worker| state.is_current(worker.id))),
+        pictured(row, picture, Some(stands), state, cx)
+            .detail(joined(details.into_iter().flatten()))
+            .time(l.elapsed(Timestamp::now().duration_since(item.since())))
+            .selected(worker.is_some_and(|worker| state.is_current(worker.id))),
     )
 }
 
@@ -430,15 +456,19 @@ pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row>
         Some(l.progress(session, Timestamp::now())),
     ];
     let id = session.id;
-    let desk = desk.clone();
-    Some(
+    let row = {
+        let desk = desk.clone();
         Row::new(ElementId::Uuid(id.into()), title, move |_, _, cx| {
-            desk.update(cx, |desk, cx| desk.open(id, cx))
+            desk.update(cx, |desk, cx| desk.open(id, cx));
         })
-        .icon(portrait(session, workbench, PICTURE, cx))
-        .detail(joined(details.into_iter().flatten()))
-        .time(l.elapsed(Timestamp::now().duration_since(session.since)))
-        .selected(state.is_current(id)),
+    };
+    let picture = picture(session, workbench, PICTURE, cx);
+    let stands = Sign::of(Presence::of(&session.state, Timestamp::now()));
+    Some(
+        pictured(row, picture, stands, state, cx)
+            .detail(joined(details.into_iter().flatten()))
+            .time(l.elapsed(Timestamp::now().duration_since(session.since)))
+            .selected(state.is_current(id)),
     )
 }
 
@@ -469,18 +499,18 @@ fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Optio
     (desk.bot().is_none() && name != title).then_some(name)
 }
 
-/// The face of whoever owns something.
-pub fn owner(bot: BotId, presence: Presence, workbench: &Workbench) -> impl IntoElement + use<> {
-    let face = |bot: &Bot| BotFace::new("face", bot.face, presence, PICTURE);
-    let face = workbench.bot(bot).map(face);
-    div().flex_none().size(PICTURE).children(face)
+/// The portrait of whoever owns something.
+pub fn owner(bot: BotId, workbench: &Workbench) -> impl IntoElement + use<> {
+    let portrait = |bot: &Bot| portrait(bot.portrait, PICTURE);
+    let portrait = workbench.bot(bot).map(portrait);
+    div().flex_none().size(PICTURE).children(portrait)
 }
 
-/// The face of the bot a session belongs to, or for a session without one a sign of its mode.
-pub fn portrait(session: &Session, workbench: &Workbench, size: Rems, cx: &App) -> AnyElement {
+/// The portrait of the bot a session belongs to, or for a session without one an icon for its
+/// mode.
+pub fn picture(session: &Session, workbench: &Workbench, size: Rems, cx: &App) -> AnyElement {
     if let Some(bot) = session.bot().and_then(|bot| workbench.bot(bot)) {
-        let presence = Presence::of(&session.state, Timestamp::now());
-        return BotFace::new("face", bot.face, presence, size).into_any_element();
+        return portrait(bot.portrait, size).into_any_element();
     }
     let icon = match session.mode {
         Mode::Chat => Icon::Chat,

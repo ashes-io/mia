@@ -46,6 +46,6 @@ fn measured<T: Styled>(field: T, cx: &App) -> T {
     Styled::h(field, height::CONTROL)
         .py_0()
         .rounded(radius::CONTROL)
-        .bg(cx.palette().card)
+        .bg(cx.palette().quiet)
         .list()
 }

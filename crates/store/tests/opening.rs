@@ -73,6 +73,12 @@ fn a_database_in_the_first_format_still_opens() {
     let (mut store, state) = Store::open(folder.path()).unwrap();
     assert_eq!(state.projects[0].name, "解码器");
     assert_eq!(state.bots[0].mode, Some(Mode::Terminal));
+    let portraits: Vec<_> = state.bots.iter().map(|bot| bot.portrait).collect();
+    let person = |person| Portrait::Drawn(Character::Person(person));
+    assert_eq!(
+        portraits,
+        [person(Person::Headphones), person(Person::Star)]
+    );
     let failed = Outcome::Failed {
         reason: "429".into(),
         retry_at: None,

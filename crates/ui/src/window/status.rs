@@ -4,7 +4,7 @@
 use gpui_kit::{
     component::{
         StyledExt as _,
-        button::Button,
+        button::{Button, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenuItem},
         popover::Popover,
         tooltip::Tooltip,
@@ -19,8 +19,8 @@ use mia_domain::{
 
 use super::{desk::Desk, words::joined};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Filled, Icon, Language, TextSize as _, button, chip,
-    closeup::Change, filled_button, height, model_control, pt, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, TextSize as _, button, chip,
+    closeup::Change, height, model_control, pt, spoken,
 };
 
 /// From here on it matters how full the agent's context is, because soon it has to sum up what
@@ -230,16 +230,8 @@ impl Status {
                 l.permission(chosen)
             ));
         let trigger: Button = match chosen {
-            PermissionMode::FullAccess => {
-                let p = cx.palette();
-                let inverted = Filled {
-                    ground: p.ink,
-                    hover: p.soft,
-                    pressed: p.soft,
-                    on: p.pane,
-                };
-                filled_button(trigger, inverted, cx)
-            }
+            // Seen at a glance.
+            PermissionMode::FullAccess => trigger.primary(),
             _ => trigger,
         };
         let status = cx.entity();

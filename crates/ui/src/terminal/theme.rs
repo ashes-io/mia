@@ -54,10 +54,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_terminal_is_ink_in_a_well() {
+    fn a_terminal_is_ink_on_a_pane() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let look = crate::Palette::of(mode);
-            let [pane, ink] = [look.well, look.ink].map(|color| {
+            let [pane, ink] = [look.pane, look.ink].map(|color| {
                 let [r, g, b] = [color.r, color.g, color.b].map(|c| (c * 255.).round() as u8);
                 Rgb { r, g, b }
             });

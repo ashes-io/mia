@@ -143,7 +143,7 @@ fn initial(name: &str, cx: &App) -> impl IntoElement {
         .justify_center()
         .size(pt(22.))
         .rounded(radius::CONTROL)
-        .bg(p.selected)
+        .bg(p.quiet)
         .text_color(p.blue.text)
         .list()
         .font_weight(STRONG)
@@ -285,10 +285,10 @@ impl NewProvider {
                     .min_w_0()
                     .h(pt(48.))
                     .px(pt(12.))
-                    .rounded(radius::WELL)
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .map(|card| match chosen {
-                        true => card.border_color(p.blue.sign).bg(p.selected),
+                        true => card.border_color(p.blue.sign).bg(p.quiet),
                         false => card
                             .border_color(p.strong_line)
                             .bg(p.card)

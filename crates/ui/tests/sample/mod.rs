@@ -110,12 +110,12 @@ pub fn workbench(l: Language) -> Workbench {
             l.pick("Tidies up old code", "清理旧代码"),
         ),
     ] {
-        let faces: Vec<_> = bots.iter().map(|bot| bot.face).collect();
+        let portraits: Vec<_> = bots.iter().map(|bot| bot.portrait).collect();
         bots.push(Bot {
             id: id(n),
             name: name.into(),
             job: job.into(),
-            face: Face::for_new_bot(&faces),
+            portrait: Portrait::for_new_bot(None, &portraits),
             agent: agent("claude", "opus", "high"),
             mode: None,
             permission: PermissionMode::Ask,

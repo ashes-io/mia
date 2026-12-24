@@ -434,8 +434,9 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Dialog, Face, Failure, Kind, Limits, MessageId, PageId, Party,
-        PermissionMode, Permit, Plan, Planner, RunIn, Schedule, Verdict, Wake, Watch, Wish,
+        AgentChoice, AgentId, Dialog, Failure, Kind, Limits, MessageId, PageId, Party,
+        PermissionMode, Permit, Plan, Planner, Portrait, RunIn, Schedule, Verdict, Wake, Watch,
+        Wish,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -458,7 +459,7 @@ mod tests {
             id: id(n),
             name: format!("Bot {n}"),
             job: String::new(),
-            face: Face::default(),
+            portrait: Portrait::for_new_bot(None, &[]),
             agent: agent(),
             mode: None,
             permission: PermissionMode::Ask,

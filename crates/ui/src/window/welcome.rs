@@ -29,7 +29,7 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
             .label()
             .font_weight(STRONG);
         let sign = match done {
-            true => (sign.bg(p.selected).text_color(p.blue.text)).child(Icon::Done.regular()),
+            true => (sign.bg(p.quiet).text_color(p.blue.text)).child(Icon::Done.regular()),
             false => sign.bg(p.track).text_color(p.soft).child(nth.to_string()),
         };
         div()
@@ -108,7 +108,7 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                         .v_flex()
                         .w_full()
                         .mt(pt(20.))
-                        .group_card(cx)
+                        .card(cx)
                         .child(project)
                         .child(div().h(pt(1.)).bg(p.line))
                         .child(bot),

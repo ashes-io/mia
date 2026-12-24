@@ -339,7 +339,7 @@ pub fn new_bot(name: &str) -> Bot {
         id: new_id(),
         name: name.into(),
         job: "Keeps the decoder fast.".into(),
-        face: Face::default(),
+        portrait: Portrait::for_new_bot(None, &[]),
         agent: agent_of(SCRIPTED),
         mode: None,
         permission: PermissionMode::Ask,

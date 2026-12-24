@@ -344,7 +344,7 @@ impl When {
                 .cursor_pointer()
                 .list()
                 .map(|it| match is_chosen {
-                    true => it.bg(p.selected).border_color(p.blue.sign),
+                    true => it.bg(p.quiet).border_color(p.blue.sign),
                     false => it.bg(p.card).border_color(p.strong_line).text_color(p.soft),
                 })
                 .child(short)

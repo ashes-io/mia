@@ -2,8 +2,8 @@
 
 use super::desk::{Desk, Page, Place};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, KeyboardRing as _, Language,
-    Measures as _, count_badge, pt, radius,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Measures as _,
+    Sign, count_badge, portrait, pt, radius, sign,
 };
 use gpui_kit::{
     base,
@@ -43,10 +43,16 @@ pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
         let waits = needs.iter().any(|need| need.concerns(bot.id, workbench));
         let presence = workbench.presence(bot, now);
         let name = format!("{}, {}", l.bot(bot), l.presence(presence));
-        let face = BotFace::new("face", bot.face, presence, pt(30.));
-        let face = face.on(cx.palette().ground).into_any_element();
-        stop(Place::Bot(bot.id), name.into(), face)
-            .size(pt(40.))
+        // The sign stands beside the portrait and never on it.
+        let state = Sign::of(presence).map(|it| sign(it, pt(11.), cx));
+        let picture = div()
+            .h_flex()
+            .gap(pt(3.))
+            .child(portrait(bot.portrait, pt(26.)))
+            .child(div().w(pt(11.)).children(state));
+        stop(Place::Bot(bot.id), name.into(), picture.into_any_element())
+            .w(pt(46.))
+            .h(pt(38.))
             .children((waits && presence != Presence::NeedsYou).then(|| dot(cx)))
     });
     base::Tabs::new("rail")
@@ -118,7 +124,7 @@ fn stop(
         .rounded(radius::CARD)
         .text_color(if selected { p.ink } else { p.soft })
         .map(|stop| match selected {
-            true => stop.bg(p.selected),
+            true => stop.bg(p.card),
             false => stop.hover(|stop| stop.bg(p.hover)),
         })
         .child(content)

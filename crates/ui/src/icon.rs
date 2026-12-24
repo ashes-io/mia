@@ -1,5 +1,5 @@
 //! mia's icons, by what they mean: thin as a rule, filled for what is selected or switched on
-//! and on a filled button. Each size has a drawing of its own, so none is ever scaled.
+//! and on a filled button. They are drawn for 16 points and only scaled with the whole of mia.
 
 use gpui_kit::{
     component::{Icon as Drawing, set_icon_resolver},
@@ -18,12 +18,10 @@ macro_rules! icons {
         impl Icon {
             pub const ALL: &[Self] = &[$(Self::$meaning,)*];
 
-            /// Its drawings, each with its path: 20 thin and filled, 16 thin and filled.
-            fn drawings(self) -> [(&'static str, &'static [u8]); 4] {
+            /// Its two drawings, thin and filled, each with its path.
+            fn drawings(self) -> [(&'static str, &'static [u8]); 2] {
                 match self {
                     $(Self::$meaning => [
-                        icons!(@ $file, "_20_regular.svg"),
-                        icons!(@ $file, "_20_filled.svg"),
                         icons!(@ $file, "_16_regular.svg"),
                         icons!(@ $file, "_16_filled.svg"),
                     ],)*
@@ -136,24 +134,18 @@ icons! {
 }
 
 impl Icon {
-    /// 16 points, as nearly everywhere.
     pub fn regular(self) -> Drawing {
-        drawing(self.drawings()[2].0, 16.)
+        drawing(self.drawings()[0].0)
     }
 
     /// The same, filled: for what is switched on, on filled buttons and for kinds of work.
     pub fn filled(self) -> Drawing {
-        drawing(self.drawings()[3].0, 16.)
+        drawing(self.drawings()[1].0)
     }
 
     /// Filled where the switch it stands for is `on`.
     pub fn when_on(self, on: bool) -> Drawing {
         if on { self.filled() } else { self.regular() }
-    }
-
-    /// 20 points, for a place in the rail. Filled where that is the open one.
-    pub fn place(self, open: bool) -> Drawing {
-        drawing(self.drawings()[usize::from(open)].0, 20.)
     }
 }
 
@@ -163,8 +155,8 @@ impl From<Icon> for Drawing {
     }
 }
 
-fn drawing(path: &'static str, size: f32) -> Drawing {
-    Drawing::default().path(path).size(pt(size))
+fn drawing(path: &'static str) -> Drawing {
+    Drawing::default().path(path).size(pt(16.))
 }
 
 /// The bundled drawing at a path.
@@ -176,7 +168,7 @@ pub(crate) fn load(path: &str) -> Option<&'static [u8]> {
 /// Lets the component library draw these icons inside its own controls too.
 pub(crate) fn init(cx: &mut App) {
     set_icon_resolver(cx, |path, _| {
-        in_place_of(path).map(|icon| icon.drawings()[2].0.into())
+        in_place_of(path).map(|icon| icon.drawings()[0].0.into())
     });
 }
 
@@ -207,12 +199,10 @@ mod tests {
     use super::Icon;
 
     #[test]
-    fn every_icon_has_a_drawing_made_for_its_size() {
-        for icon in Icon::ALL {
-            for ((path, svg), size) in icon.drawings().into_iter().zip([20, 20, 16, 16]) {
-                let view = format!(r#"viewBox="0 0 {size} {size}""#);
-                assert!(str::from_utf8(svg).unwrap().contains(&view), "{path}");
-            }
+    fn every_icon_is_drawn_for_its_size() {
+        for (path, svg) in Icon::ALL.iter().flat_map(|icon| icon.drawings()) {
+            let svg = str::from_utf8(svg).unwrap();
+            assert!(svg.contains(r#"viewBox="0 0 16 16""#), "{path}");
         }
     }
 }
