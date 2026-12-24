@@ -474,7 +474,7 @@ impl Talk {
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
         let how = l.message(message);
-        let party = |id: &'static str, party: Party, name: &SharedString| {
+        let party = |id: &'static str, party: Party, name: &str| {
             let bot = workbench.bot_of(party).and_then(|bot| workbench.bot(bot));
             let face = bot.map(|bot| BotFace::new("face", bot.face, Presence::Idle, pt(16.)));
             div()
@@ -488,7 +488,7 @@ impl Talk {
                         .min_w_0()
                         .truncate()
                         .font_weight(STRONG)
-                        .child(name.clone()),
+                        .child(name.to_owned()),
                 )
         };
         let arrow = Icon::Arrow.regular().flex_none().text_color(p.faint);
@@ -676,28 +676,28 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
 }
 
 impl Language {
-    fn conversation(self, standing: Standing) -> Option<SharedString> {
+    fn conversation(self, standing: Standing) -> Option<String> {
         Some(match standing {
             Standing::Unconfirmed => self.pick("Perhaps not received", "可能没收到").into(),
             Standing::AtLimit => self.pick("Waits for you", "等你决定").into(),
             Standing::Stopped => self.pick("Stopped", "已停下").into(),
             Standing::Unread(count) => match self {
-                Self::English => format!("{count} not read yet").into(),
-                Self::Chinese => format!("{count} 条还没读").into(),
+                Self::English => format!("{count} not read yet"),
+                Self::Chinese => format!("{count} 条还没读"),
             },
             Standing::AwaitsAnswer => self.pick("Waits for an answer", "在等回复").into(),
             Standing::Over => return None,
         })
     }
 
-    fn ago(self, at: Timestamp) -> SharedString {
-        self.elapsed(Timestamp::now().duration_since(at)).into()
+    fn ago(self, at: Timestamp) -> String {
+        self.elapsed(Timestamp::now().duration_since(at))
     }
 
-    fn you_to(self, to: &str) -> SharedString {
+    fn you_to(self, to: &str) -> String {
         match self {
-            Self::English => format!("You to {to}").into(),
-            Self::Chinese => format!("你对{}说", amid(to)).into(),
+            Self::English => format!("You to {to}"),
+            Self::Chinese => format!("你对{}说", amid(to)),
         }
     }
 

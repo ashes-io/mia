@@ -128,7 +128,7 @@ impl Conversation {
         let face = sender.map(|bot| BotFace::new("sender", bot.face, Presence::Idle, pt(18.)));
         let how = l.message(message);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
-        framed(("message", id.0), face, name, how, cx)
+        framed(("message", id.0), face, name.into(), how, cx)
             .child(div().reading().child(prose(&state, Flow::Still, cx)))
             .into_any_element()
     }

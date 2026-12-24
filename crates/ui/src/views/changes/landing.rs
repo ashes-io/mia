@@ -170,7 +170,7 @@ impl Review {
         let draft = match draft {
             Ok(draft) => draft,
             Err(refused) => {
-                form.note = Some(l.refused(&refused));
+                form.note = Some(l.refused(&refused).into());
                 cx.notify();
                 return;
             }
@@ -686,6 +686,6 @@ impl Language {
             Self::Chinese => format!("PR #{}：{state}", it.number),
         };
         let parts = [Some(state), checks, review.map(str::to_owned)];
-        joined(parts.into_iter().flatten())
+        joined(parts.into_iter().flatten()).into()
     }
 }

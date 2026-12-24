@@ -232,7 +232,7 @@ fn offers(settings: &Settings) -> Vec<Offer> {
             model: model.id.clone(),
             spec: ModelSpec {
                 id: format!("{}/{}", provider.name, model.id),
-                name: joined([&model.name, &provider.name]).into(),
+                name: joined([&model.name, &provider.name]),
                 ..model.spec()
             },
         };

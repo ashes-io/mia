@@ -213,7 +213,7 @@ pub fn row(
     let complaint = automation.complaint();
     let detail = match complaint {
         Some(setback) => l.failure(&setback.failure),
-        None => l.wake(&automation.plan.wake, now, zone).into(),
+        None => l.wake(&automation.plan.wake, now, zone),
     };
     let presence = match (complaint, automation.is_running()) {
         (Some(_), _) => Presence::Failed,
@@ -485,7 +485,7 @@ impl Detail {
                 let what = l.event(event.kind);
                 joined([&format!("#{} {}", event.number, event.title), what])
             });
-            let about = by_hand.map(SharedString::from).into_iter().chain(events);
+            let about = by_hand.into_iter().chain(events);
             let about = about.map(|it| spoken(it).label().text_color(p.faint).truncate());
             let open = session.map(|session| {
                 let desk = self.desk.clone();
@@ -608,21 +608,19 @@ fn editor(
 }
 
 impl Language {
-    fn planned_itself(self, bot: &str) -> SharedString {
+    fn planned_itself(self, bot: &str) -> String {
         match self {
             Self::English => format!("Set by {bot}"),
             Self::Chinese => format!("{}自己定的", amid(bot).trim_start()),
         }
-        .into()
     }
 
-    fn next_time(self, at: Timestamp, now: Timestamp, zone: &TimeZone) -> SharedString {
+    fn next_time(self, at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
         let moment = self.moment(at, now, zone);
         match self {
             Self::English => format!("Next: {moment}"),
             Self::Chinese => format!("下一次：{moment}"),
         }
-        .into()
     }
 
     fn delete_automation(self, name: &str) -> String {

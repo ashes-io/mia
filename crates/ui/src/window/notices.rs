@@ -91,7 +91,7 @@ impl Notices {
         };
         cx.show_system_notification(SystemNotification {
             tag: self.goals.len().to_string().into(),
-            title,
+            title: title.into(),
             body: plain(&about).into(),
             actions: Vec::new(),
         });
@@ -115,7 +115,7 @@ fn plain(text: &str) -> String {
 
 impl Language {
     /// What one thing needs the user for, and what it belongs to.
-    fn notice(self, need: &Need, workbench: &Workbench) -> (SharedString, SharedString) {
+    fn notice(self, need: &Need, workbench: &Workbench) -> (String, String) {
         let bot = |bot: BotId| workbench.bot(bot).map(|bot| self.bot(bot));
         let whose = |session: &Session| {
             let title = self.session(session, workbench);
@@ -125,8 +125,8 @@ impl Language {
         match need {
             Need::Decision { item, decision } => {
                 let title = format!("#{} {}", item.number, item.title);
-                let about = joined(bot(item.owner).into_iter().chain([title.into()]));
-                (decision.question.clone().into(), about)
+                let about = joined(bot(item.owner).into_iter().chain([title]));
+                (decision.question.clone(), about)
             }
             Need::Changes { worker, .. } => (self.what_becomes(worker).into(), whose(worker)),
             Need::Session(session) => {
@@ -136,7 +136,7 @@ impl Language {
                 automation,
                 setback,
             } => {
-                let name = automation.plan.name.clone().into();
+                let name = automation.plan.name.clone();
                 let about = joined(bot(automation.bot).into_iter().chain([name]));
                 (self.failure(&setback.failure), about)
             }
@@ -146,11 +146,11 @@ impl Language {
             Need::Unconfirmed { to, messages } => {
                 let to = self.party(*to, workbench);
                 let about = self.bots_in(messages[0].chain, workbench);
-                (self.unconfirmed(&to, messages.len()), about)
+                (self.did_it_arrive(messages.len(), &to), about)
             }
             Need::CutOff(workers) => {
                 let titles = workers.iter().map(|it| self.session(it, workbench));
-                let what = self.cut_off(&workers[0].title, workers.len());
+                let what = self.cut_off(workers.len(), &workers[0].title);
                 (what, joined(titles.take(NAMED)))
             }
             Need::Page { session, request } => (self.wish(&request.wish), whose(session)),
@@ -158,22 +158,14 @@ impl Language {
     }
 
     /// How many things need the user, and what the first of them belong to.
-    fn notices(self, needs: &[Need], workbench: &Workbench) -> (SharedString, SharedString) {
+    fn notices(self, needs: &[Need], workbench: &Workbench) -> (String, String) {
         let count = needs.len();
-        let title = match self {
-            Self::English => format!("{count} things need you"),
-            Self::Chinese => format!("有 {count} 件事需要你"),
-        };
+        let title = self.several_need_you(count);
         let named = needs.iter().take(NAMED);
-        let mut lines: Vec<_> = named
-            .map(|need| self.notice(need, workbench).1.to_string())
-            .collect();
+        let mut lines: Vec<_> = named.map(|need| self.notice(need, workbench).1).collect();
         if let Some(more) = count.checked_sub(NAMED).filter(|more| *more > 0) {
-            lines.push(match self {
-                Self::English => format!("and {more} more"),
-                Self::Chinese => format!("还有 {more} 件"),
-            });
+            lines.push(self.and_more(more));
         }
-        (title.into(), lines.join("\n").into())
+        (title, lines.join("\n"))
     }
 }

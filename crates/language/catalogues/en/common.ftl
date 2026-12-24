@@ -23,3 +23,6 @@ just-now = now
 minutes = { NUMBER($count) } min
 hours = { NUMBER($count) } h
 days = { NUMBER($count) } d
+
+# Between things that stand in a row.
+between-things = ,{" "}

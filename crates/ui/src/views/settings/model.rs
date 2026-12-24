@@ -422,7 +422,7 @@ fn suggestions(provider: &Provider, model: &Model) -> Vec<(SharedString, ModelOp
             }
             // Servers that speak the same protocol may still want the same thing elsewhere.
             let name = match several {
-                true => joined([option.spec.label.as_str(), preset.name]),
+                true => joined([option.spec.label.as_str(), preset.name]).into(),
                 false => option.spec.label.clone().into(),
             };
             found.push((name, option));

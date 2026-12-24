@@ -23,7 +23,12 @@
 //!   is never used do not get through the checks.
 
 mod catalogue;
+mod domain;
 mod spacing;
+
+pub use domain::joined;
+
+use std::borrow::Borrow;
 
 use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};
@@ -70,6 +75,11 @@ impl Language {
             Self::English => english,
             Self::Chinese => chinese,
         }
+    }
+
+    /// Things in a row, without a sentence around them.
+    pub fn row(self, things: &[impl Borrow<str>]) -> String {
+        things.join(self.between_things())
     }
 
     /// How long ago something happened, or has been going on, in its largest unit.

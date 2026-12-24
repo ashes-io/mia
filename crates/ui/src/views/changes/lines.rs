@@ -531,7 +531,7 @@ impl Review {
                 .into_any_element()
         };
         let body = match &self.lines.state {
-            State::Failed(refused) => note(l.refused(refused)),
+            State::Failed(refused) => note(l.refused(refused).into()),
             // That takes a moment, and the lines of before stay until then.
             State::Reading if self.lines.text.files.is_empty() => div().flex_1().into_any_element(),
             State::Read if self.lines.text.files.is_empty() => note(l.no_lines(file)),

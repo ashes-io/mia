@@ -10,3 +10,5 @@ just-now = 刚刚
 minutes = { $count }分
 hours = { $count }小时
 days = { $count }天
+
+between-things = 、

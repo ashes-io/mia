@@ -50,7 +50,7 @@ pub fn decision(
     let workbench = state.workbench();
     let bot = workbench.bot(item.owner).filter(|_| state.bot().is_none());
     let bot = bot.map(|bot| cx.language().bot(bot));
-    let about = joined(bot.into_iter().chain([item.title.clone().into()]));
+    let about = joined(bot.into_iter().chain([item.title.clone()]));
     let picture = owner(item.owner, Presence::NeedsYou, workbench);
     let desk = desk.clone();
     Some(
@@ -97,7 +97,7 @@ pub fn dialog(
         SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
             l.pick("The last turn failed", "上一回合失败了").into(),
             l.pick("Look at it", "去看看"),
-            Some(reason.clone().into()),
+            Some(reason.clone()),
         ),
         SessionState::CannotStart(obstacle) => (
             l.pick("The agent cannot start", "agent 启动不了").into(),
@@ -129,7 +129,7 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
     let id = automation.id;
     let bot = workbench.bot(automation.bot);
     let bot = bot.filter(|_| state.bot().is_none()).map(|bot| l.bot(bot));
-    let name = automation.plan.name.clone().into();
+    let name = automation.plan.name.clone();
     let about = joined(bot.into_iter().chain([name]));
     let answers = answers(&[l.pick("Run it now", "现在运行"), l.pick("Pause", "暂停")]);
     let on_answer = {
@@ -255,7 +255,7 @@ pub fn unconfirmed(
     Some(
         DecisionCard::choice(
             ElementId::NamedInteger("unconfirmed".into(), first.id.0),
-            l.unconfirmed(&receiver, messages.len()),
+            l.did_it_arrive(messages.len(), &receiver),
             answers,
             on_answer,
         )
@@ -294,7 +294,7 @@ pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<D
             });
         }
     };
-    let question = l.cut_off(&l.session(first, workbench), workers.len());
+    let question = l.cut_off(workers.len(), &l.session(first, workbench));
     let id = first.id;
     let picture = owner(first.bot()?, Presence::NeedsYou, workbench);
     let desk = desk.clone();
@@ -389,7 +389,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
         (ItemState::Canceled, _) => Some(l.pick("Canceled", "已取消").into()),
         _ => None,
     };
-    let number = SharedString::from(format!("#{}", item.number));
+    let number = format!("#{}", item.number);
     let details = [Some(number), bot.map(|bot| l.bot(bot)), news];
     let presence = match item.state() {
         ItemState::InProgress | ItemState::Waiting { .. } => workbench
@@ -426,7 +426,7 @@ pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row>
         .and_then(|project| workbench.project(project));
     let details = [
         bot,
-        project.map(|project| project.name.clone().into()),
+        project.map(|project| project.name.clone()),
         Some(l.progress(session, Timestamp::now())),
     ];
     let id = session.id;
@@ -463,7 +463,7 @@ pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
 }
 
 /// The bot of a session, unless what is around says already which one it is.
-fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Option<SharedString> {
+fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Option<String> {
     let bot = desk.workbench().bot(session.bot()?)?;
     let name = l.bot(bot);
     (desk.bot().is_none() && name != title).then_some(name)
@@ -520,11 +520,10 @@ impl Language {
         }
     }
 
-    pub fn waiting_for(self, event: &str) -> SharedString {
+    pub fn waiting_for(self, event: &str) -> String {
         match self {
             Self::English => format!("Waits for {event}"),
             Self::Chinese => format!("等 {event}"),
         }
-        .into()
     }
 }

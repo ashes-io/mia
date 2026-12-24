@@ -25,7 +25,7 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
     let settings = l.pick("Settings", "设置");
     let mut all = Vec::new();
     for part in Part::ALL {
-        let within = joined([settings, l.part(part)]);
+        let within = SharedString::from(joined([settings, l.part(part)]));
         let setting = |spot, name: &str, about, also| Setting {
             spot,
             name: name.to_owned().into(),
@@ -117,7 +117,7 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                     "add new provider api 添加 新建 服务商",
                 ));
                 all.extend(models.providers.iter().map(|provider| {
-                    let about = joined([&*within, &provider.base_url]);
+                    let about = joined([&*within, &provider.base_url]).into();
                     let spot = Spot::Provider(provider.id);
                     setting(
                         spot,
@@ -131,7 +131,7 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                 for provider in &models.providers {
                     let within = joined([&*within, &provider.name]);
                     all.extend(provider.models.iter().enumerate().map(|(nth, model)| {
-                        let about = joined([&*within, &model.id]);
+                        let about = joined([&*within, &model.id]).into();
                         setting(
                             Spot::Model(provider.id, nth),
                             &model.name,

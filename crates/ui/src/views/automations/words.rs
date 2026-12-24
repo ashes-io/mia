@@ -230,7 +230,7 @@ impl Language {
                     "不需要：前置检查没有通过",
                 )
                 .into(),
-            RunResult::Failed(failure) => self.failure(failure).into(),
+            RunResult::Failed(failure) => self.failure(failure),
         }
     }
 }

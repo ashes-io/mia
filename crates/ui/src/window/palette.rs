@@ -224,25 +224,27 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 Need::Chain { chain, .. } => Entry {
                     goal: Goal::of(need),
                     name: l.at_limit().into(),
-                    about: l.bots_in(chain.id, workbench),
+                    about: l.bots_in(chain.id, workbench).into(),
                     also: "",
                 },
                 Need::Unconfirmed { to, messages } => Entry {
                     goal: Goal::of(need),
-                    name: l.unconfirmed(&l.party(*to, workbench), messages.len()),
+                    name: l
+                        .did_it_arrive(messages.len(), &l.party(*to, workbench))
+                        .into(),
                     about: l.page(Page::Messages).into(),
                     also: "",
                 },
                 Need::CutOff(workers) => Entry {
                     goal: Goal::of(need),
-                    name: l.cut_off(&workers[0].title, workers.len()),
+                    name: l.cut_off(workers.len(), &workers[0].title).into(),
                     about: l.pick("Session", "会话").into(),
                     also: "",
                 },
                 Need::Page { session, request } => Entry {
                     goal: Goal::of(need),
-                    name: l.wish(&request.wish),
-                    about: l.session(session, workbench),
+                    name: l.wish(&request.wish).into(),
+                    about: l.session(session, workbench).into(),
                     also: "",
                 },
             })
@@ -281,14 +283,17 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 .iter()
                 .map(|conversation| l.conversation_entry(conversation, workbench)),
         )
-        .chain(workbench.projects.iter().map(|project| Entry {
-            goal: Goal::Go(Place::Page(Page::Projects)),
-            name: project.name.clone().into(),
-            about: joined([
-                l.pick("Project", "项目"),
-                &project.path.display().to_string(),
-            ]),
-            also: "",
+        .chain(workbench.projects.iter().map(|project| {
+            Entry {
+                goal: Goal::Go(Place::Page(Page::Projects)),
+                name: project.name.clone().into(),
+                about: joined([
+                    l.pick("Project", "项目"),
+                    &project.path.display().to_string(),
+                ])
+                .into(),
+                also: "",
+            }
         }))
         .chain(l.deed_entries(state))
         .chain(settings(state, l, cx))
@@ -352,8 +357,8 @@ impl Language {
     fn bot_entries(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
         workbench.bots.iter().map(move |bot| Entry {
             goal: Goal::Go(Place::Bot(bot.id)),
-            name: self.bot(bot),
-            about: joined(["Bot", &bot.job]),
+            name: self.bot(bot).into(),
+            about: joined(["Bot", &bot.job]).into(),
             also: "",
         })
     }
@@ -383,12 +388,12 @@ impl Language {
     }
 
     fn item_entry(self, item: &mia_domain::Item, workbench: &Workbench) -> Entry {
-        let number = SharedString::from(format!("#{}", item.number));
+        let number = format!("#{}", item.number);
         let owner = workbench.bot(item.owner).map(|bot| self.bot(bot));
         Entry {
             goal: Goal::Item(item.id),
             name: item.title.clone().into(),
-            about: joined([number].into_iter().chain(owner)),
+            about: joined([number].into_iter().chain(owner)).into(),
             also: "",
         }
     }
@@ -399,34 +404,34 @@ impl Language {
         let about = [
             Some(self.pick("Session", "会话").into()),
             bot.map(|bot| self.bot(bot)),
-            project.map(|project| project.name.clone().into()),
+            project.map(|project| project.name.clone()),
         ];
         Entry {
             goal: Goal::Session(session.id),
-            name: self.session(session, workbench),
-            about: joined(about.into_iter().flatten()),
+            name: self.session(session, workbench).into(),
+            about: joined(about.into_iter().flatten()).into(),
             also: "",
         }
     }
 
     fn automation_entry(self, automation: &Automation, workbench: &Workbench) -> Entry {
         let bot = workbench.bot(automation.bot).map(|bot| self.bot(bot));
-        let what = SharedString::from(self.pick("Automation", "自动化"));
+        let what = self.pick("Automation", "自动化").to_owned();
         Entry {
             goal: Goal::Automation(automation.id),
             name: automation.plan.name.clone().into(),
-            about: joined([what].into_iter().chain(bot)),
+            about: joined([what].into_iter().chain(bot)).into(),
             also: "",
         }
     }
 
     fn conversation_entry(self, conversation: &Conversation, workbench: &Workbench) -> Entry {
         let id = conversation.chain.id;
-        let what = SharedString::from(self.pick("Messages", "消息"));
+        let what = self.pick("Messages", "消息").to_owned();
         Entry {
             goal: Goal::Chain(id),
             name: subject(conversation),
-            about: joined([what, self.bots_in(id, workbench)]),
+            about: joined([what, self.bots_in(id, workbench)]).into(),
             also: "",
         }
     }

@@ -4813,6 +4813,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-syntax",
  "jiff 1.1.1",
+ "mia-domain",
  "serde",
  "sys-locale",
  "unic-langid",

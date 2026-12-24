@@ -81,7 +81,10 @@ impl Editor {
 
         let known = &desk.read(cx).workbench().bots;
         let at = known.iter().position(|it| Some(it.id) == bot);
-        let names: Vec<_> = known.iter().map(|it| Named(it.id, l.bot(it))).collect();
+        let names: Vec<_> = known
+            .iter()
+            .map(|it| Named(it.id, l.bot(it).into()))
+            .collect();
         let bots = cx.new(|cx| SelectState::new(names, at.map(IndexPath::new), window, cx));
         cx.subscribe(&bots, |this, _, SelectEvent::Confirm(bot), cx| {
             this.bot = *bot;

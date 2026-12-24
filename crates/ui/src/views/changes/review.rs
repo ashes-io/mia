@@ -294,7 +294,7 @@ impl Review {
             }
             _ => (
                 l.pick("The changes cannot be shown", "看不到改动"),
-                l.refused(refused),
+                l.refused(refused).into(),
             ),
         };
         empty_state(title, hint, cx).size_full()
@@ -516,12 +516,11 @@ impl Language {
         .into()
     }
 
-    fn seen(self, seen: usize, count: usize) -> SharedString {
+    fn seen(self, seen: usize, count: usize) -> String {
         match self {
             Self::English => format!("{seen} of {count} seen"),
             Self::Chinese => format!("已看 {seen}/{count}"),
         }
-        .into()
     }
 
     fn left_out(self, count: usize) -> SharedString {
