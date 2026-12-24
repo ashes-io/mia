@@ -182,7 +182,20 @@ impl Desktop {
     /// A window that is just coming to the front does not get all keys.
     fn press(&self, window: &str, keys: &[&str]) {
         self.asks("xdotool", &["windowactivate", window]);
-        self.asks("xdotool", &[&["key"], keys].concat());
+        self.keys(keys);
+    }
+
+    /// Presses keys, one after the other, in whatever is in front.
+    pub fn keys(&self, keys: &[&str]) {
+        for key in keys {
+            self.asks("xdotool", &["key", key]);
+            thread::sleep(MOMENT);
+        }
+    }
+
+    /// Types this in whatever is in front.
+    pub fn types(&self, text: &str) {
+        self.asks("xdotool", &["type", "--delay", "40", text]);
         thread::sleep(MOMENT);
     }
 

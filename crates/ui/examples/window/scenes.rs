@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     models,
-    sample::{self, Backstage, CELIA, Talk, id},
+    sample::{self, Backstage, CELIA, ROWAN, Talk, id},
 };
 
 pub struct Scene {
@@ -410,6 +410,37 @@ pub const SCENES: &[Scene] = &[
         ],
     },
     Scene {
+        name: "new-bot-habit",
+        state: usual,
+        memory: || json!({ "place": { "Page": "NewBot" } }),
+        acts: &[
+            |window, cx| {
+                let reviewer = cx.language().pick(
+                    "Reviewer, Reads every change before it goes in, and says what has to be \
+                     different.",
+                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。",
+                );
+                reveal("details", reviewer, window, cx)
+            },
+            |window, cx| {
+                let reviewer = cx.language().pick(
+                    "Reviewer, Reads every change before it goes in, and says what has to be \
+                     different.",
+                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。",
+                );
+                click("details", reviewer, window, cx)
+            },
+            |window, cx| {
+                let habit = cx.language().pick("Open pull requests", "看待审的 PR");
+                reveal("details", habit, window, cx)
+            },
+            |window, cx| {
+                let habit = cx.language().pick("Open pull requests", "看待审的 PR");
+                click("details", habit, window, cx)
+            },
+        ],
+    },
+    Scene {
         name: "new-bot-crowd",
         state: |l| {
             let mut state = usual(l);
@@ -424,6 +455,15 @@ pub const SCENES: &[Scene] = &[
         state: at_home,
         memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
         acts: &[],
+    },
+    Scene {
+        name: "profile-automations",
+        state: with_automations,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(ROWAN) } } }),
+        acts: &[|window, cx| {
+            let new = cx.language().pick("New automation", "新自动化");
+            reveal("details", new, window, cx)
+        }],
     },
     Scene {
         name: "profile-files",
@@ -647,11 +687,11 @@ pub const SCENES: &[Scene] = &[
             |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
             |window, cx| window.press("enter", cx),
             |window, cx| {
-                let github = cx.language().pick("On GitHub", "GitHub 上");
+                let github = cx.language().pick("GitHub", "GitHub 上");
                 reveal("details", github, window, cx)
             },
             |window, cx| {
-                let github = cx.language().pick("On GitHub", "GitHub 上");
+                let github = cx.language().pick("GitHub", "GitHub 上");
                 click("details", github, window, cx)
             },
             |window, cx| {

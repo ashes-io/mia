@@ -43,9 +43,9 @@ pub fn hint(l: Language) -> &'static str {
     )
 }
 
-/// Something the palette leads to.
+/// Something the palette or a notice leads to.
 #[derive(Clone, Debug, PartialEq)]
-enum Goal {
+pub enum Goal {
     Go(Place),
     Setting(Spot),
     Session(SessionId),
@@ -59,9 +59,26 @@ enum Goal {
     Do(Deed),
 }
 
+impl Goal {
+    /// Where the user can do something about a need.
+    pub fn of(need: &Need) -> Self {
+        match need {
+            Need::Decision { item, .. } => Self::Item(item.id),
+            Need::Changes {
+                worker: session, ..
+            }
+            | Need::Session(session) => Self::Session(session.id),
+            Need::Automation { automation, .. } => Self::Automation(automation.id),
+            Need::Chain { chain, .. } => Self::Chain(chain.id),
+            Need::Unconfirmed { messages, .. } => Self::Chain(messages[0].chain),
+            Need::CutOff(workers) => Self::Session(workers[0].id),
+        }
+    }
+}
+
 /// What the window itself can do.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Deed {
+pub enum Deed {
     ToggleSide,
     Panel(Panel),
     ToggleGrid,
@@ -154,7 +171,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
+pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     match goal {
         Goal::Go(place) => desk.update(cx, |desk, cx| desk.go(place, cx)),
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
@@ -204,19 +221,19 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 | Need::Session(session) => l.session_entry(session, workbench),
                 Need::Automation { automation, .. } => l.automation_entry(automation, workbench),
                 Need::Chain { chain, .. } => Entry {
-                    goal: Goal::Chain(chain.id),
+                    goal: Goal::of(need),
                     name: l.at_limit().into(),
                     about: l.bots_in(chain.id, workbench),
                     also: "",
                 },
                 Need::Unconfirmed { to, messages } => Entry {
-                    goal: Goal::Chain(messages[0].chain),
+                    goal: Goal::of(need),
                     name: l.unconfirmed(&l.party(*to, workbench), messages.len()),
                     about: l.page(Page::Messages).into(),
                     also: "",
                 },
                 Need::CutOff(workers) => Entry {
-                    goal: Goal::Session(workers[0].id),
+                    goal: Goal::of(need),
                     name: l.cut_off(&workers[0].title, workers.len()),
                     about: l.pick("Session", "会话").into(),
                     also: "",

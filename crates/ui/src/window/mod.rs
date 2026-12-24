@@ -7,6 +7,7 @@ pub mod entries;
 pub mod landing;
 mod leaving;
 mod news;
+mod notices;
 mod palette;
 mod rail;
 mod refusal;
@@ -41,7 +42,11 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, TextSize as _, terminal::FindText, views::Pages,
 };
 
-pub use self::trouble::{Cause, Trouble};
+pub use self::{
+    notices::Notices,
+    palette::Goal,
+    trouble::{Cause, Trouble},
+};
 
 actions!(
     mia,
@@ -86,6 +91,7 @@ const SIDE_WIDTHS: divider::Widths = 300. ..=720.;
 const STAGE_WIDTH: f32 = 480.;
 
 pub(crate) fn init(cx: &mut App) {
+    cx.set_app_identity("mia", "mia");
     let outside = Some(KEYS_OUTSIDE_TERMINALS);
     let short = Some(SHORT_KEYS);
     cx.bind_keys([
@@ -255,6 +261,13 @@ impl MainWindow {
             desk.send(ProjectCommand::Add(folder), cx);
             desk.go(Place::Page(Page::Projects), cx);
         });
+    }
+
+    /// Shows what the user has followed a notice for.
+    pub fn follow(&self, goal: Goal, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(desk) = self.desk() {
+            palette::pursue(goal, desk, window, cx);
+        }
     }
 
     /// Ends mia. If that cuts something off, the user is asked first.

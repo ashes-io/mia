@@ -12,6 +12,7 @@ mod items;
 mod leaving;
 mod messages;
 mod modes;
+mod notices;
 mod parts;
 mod recorded;
 #[path = "../sample/mod.rs"]

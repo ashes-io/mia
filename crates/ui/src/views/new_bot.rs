@@ -170,18 +170,24 @@ impl NewBot {
                 this.drafts[this.template.unwrap_or(TEMPLATES.len())].has_habit = *on;
                 cx.notify();
             }));
-        let control = div().flex().gap(px(10.)).child(toggle.flex_none()).child(
-            div()
-                .v_flex()
-                .min_w_0()
-                .gap(px(2.))
-                .child(div().name().child(joined([plan.name, when])))
-                .child(
-                    spoken(plan.instructions)
-                        .label()
-                        .text_color(cx.palette().soft),
-                ),
-        );
+        let control = div()
+            .flex()
+            .w_full()
+            .gap(px(10.))
+            .child(toggle.flex_none())
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(div().name().child(joined([plan.name, when])))
+                    .child(
+                        spoken(plan.instructions)
+                            .label()
+                            .text_color(cx.palette().soft),
+                    ),
+            );
         let hint = l.pick(
             "It is woken for this. You can change it under Automations.",
             "到时候会唤醒它，之后可以在“自动化”里改。",

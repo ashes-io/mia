@@ -81,6 +81,7 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 - **Waits for you** is what mia opens with when something does. Its heading says how many things there are; below it are the cards, and below those what is in progress, with the steps of its plan if the agent declares one.
 - **A card that asks** is raised, with an edge of one pixel in coral: emblem, name and item of who asks, the question in 14, below it what it is about in a well (a branch with its size, a command with the reason for it), and the answers. The one that is meant to be given is coral; the others are plain. They stand side by side and wrap, no wider than their words. What an answer applies to is said in its tooltip. Whoever wants to use their own words finds a small button at the end.
 - **It stands also where it stopped the work**: in the conversation if the agent itself has stopped, and in the panel of its bot, as the same card without its first line. Answering it in one place answers it everywhere. Only the answers that the agent offers are there.
+- **A notice of the desktop** calls the user while mia is not in front or has no window, only for what begins to need them. A click on it leads there. What comes within two seconds is one notice, and there is no other for half a minute.
 
 ## Coming and going
 
