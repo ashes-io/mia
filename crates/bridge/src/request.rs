@@ -1,3 +1,4 @@
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use mia_domain::SessionId;
 use serde::{Deserialize, Serialize};
 
@@ -42,14 +43,29 @@ pub struct HookOutput {
 /// What a tool tells the model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolResult {
-    pub(crate) text: String,
+    pub(crate) content: Content,
     pub(crate) is_error: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Content {
+    Text(String),
+    /// A PNG file in Base64.
+    Picture(String),
 }
 
 impl ToolResult {
     pub fn ok(text: impl Into<String>) -> Self {
         Self {
-            text: text.into(),
+            content: Content::Text(text.into()),
+            is_error: false,
+        }
+    }
+
+    /// `png` is a file in that format.
+    pub fn picture(png: &[u8]) -> Self {
+        Self {
+            content: Content::Picture(BASE64_STANDARD.encode(png)),
             is_error: false,
         }
     }
@@ -57,7 +73,7 @@ impl ToolResult {
     /// The call had no effect. `text` says why, and how to do it right.
     pub fn error(text: impl Into<String>) -> Self {
         Self {
-            text: text.into(),
+            content: Content::Text(text.into()),
             is_error: true,
         }
     }

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::{
     Ask, Responder, ToolResult,
     bridge::Connection,
+    request::Content,
     tools,
     wire::{Lines, Sender},
 };
@@ -151,8 +152,9 @@ fn failure(id: Value, code: i32, message: &str) -> Value {
 }
 
 fn content(result: &ToolResult) -> Value {
-    json!({
-        "content": [{"type": "text", "text": result.text}],
-        "isError": result.is_error,
-    })
+    let content = match &result.content {
+        Content::Text(text) => json!({"type": "text", "text": text}),
+        Content::Picture(png) => json!({"type": "image", "data": png, "mimeType": "image/png"}),
+    };
+    json!({"content": [content], "isError": result.is_error})
 }

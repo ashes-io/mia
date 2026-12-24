@@ -19,6 +19,7 @@ mod live;
 mod mailbox;
 mod message;
 mod model;
+mod outline;
 mod queue;
 mod review;
 mod schedule;
@@ -52,6 +53,7 @@ pub use live::{Context, Live, Retry, Running, Update};
 pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
+pub use outline::{Outline, Thing};
 pub use queue::{Prompt, PromptState, Queue};
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,
