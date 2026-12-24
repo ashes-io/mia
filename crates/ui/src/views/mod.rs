@@ -8,7 +8,7 @@ mod automations;
 mod browser;
 mod changes;
 mod items;
-mod messages;
+pub mod messages;
 mod new_bot;
 pub mod new_item;
 pub mod new_session;
@@ -24,8 +24,11 @@ use mia_domain::{BotId, Session, SessionId, Workbench};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, Language, empty_state,
-    window::desk::{Desk, Page, Panel},
+    ActiveLanguage as _, ActivePalette as _, Language, empty_state,
+    window::{
+        MEDIUM,
+        desk::{Desk, Page, Panel},
+    },
 };
 
 /// Opens the pages. Each takes all the room beside the rail.
@@ -33,6 +36,10 @@ use crate::{
 pub struct Pages {
     /// The new bot that the user has begun to describe. It waits while they look elsewhere.
     new_bot: Option<(BotId, AnyView)>,
+    /// What the user has changed there and not saved yet waits too.
+    automations: Option<AnyView>,
+    /// So do words that they have not sent yet.
+    messages: Option<AnyView>,
 }
 
 impl Pages {
@@ -53,8 +60,14 @@ impl Pages {
                 };
                 self.new_bot.get_or_insert_with(begin).1.clone()
             }
-            Page::Messages => messages::open(desk, window, cx),
-            Page::Automations => automations::open(desk, window, cx),
+            Page::Messages => {
+                let open = || messages::open(desk, window, cx);
+                self.messages.get_or_insert_with(open).clone()
+            }
+            Page::Automations => {
+                let open = || automations::open(desk, window, cx);
+                self.automations.get_or_insert_with(open).clone()
+            }
             Page::Projects => projects::open(desk, window, cx),
             Page::Settings => settings::open(desk, window, cx),
             Page::Profile(bot) => profile::page(bot, desk, window, cx),
@@ -86,6 +99,36 @@ pub fn panel(panel: Panel, desk: &Entity<Desk>, window: &mut Window, cx: &mut Ap
 /// opens itself for it.
 pub fn panel_that_matters(workbench: &Workbench, session: &Session) -> Option<Panel> {
     items::matters(workbench, session).then_some(Panel::Items)
+}
+
+/// Whether there is room for a list and one entry of it side by side.
+fn has_room_for_both(window: &Window) -> bool {
+    window.viewport_size().width >= MEDIUM
+}
+
+/// A list with the entry of it that is open, or whichever of the two is there.
+fn side_by_side(
+    list: Option<impl IntoElement>,
+    entry: Option<impl IntoElement>,
+    cx: &App,
+) -> impl IntoElement {
+    let line = cx.palette().line;
+    let list = list.map(|list| {
+        let place = match &entry {
+            Some(_) => div()
+                .flex_none()
+                .w(px(330.))
+                .border_r_1()
+                .border_color(line),
+            None => div().flex_1().min_w_0(),
+        };
+        place.child(list)
+    });
+    div()
+        .flex()
+        .size_full()
+        .children(list)
+        .children(entry.map(|entry| div().flex_1().min_w_0().child(entry)))
 }
 
 /// Says that a part of mia is still missing.

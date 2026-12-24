@@ -269,7 +269,51 @@ pub const SCENES: &[Scene] = &[
         }],
     },
     Scene {
-        name: "missing",
+        name: "messages",
+        state: with_exchanges,
+        memory: || json!({ "place": { "Page": "Messages" } }),
+        acts: &[],
+    },
+    Scene {
+        name: "messages-one",
+        state: with_exchanges,
+        memory: || json!({ "place": { "Page": "Messages" } }),
+        acts: &[|window, cx| {
+            let release = cx.language().pick("Get 0.9 ready", "把 0.9");
+            open_row("conversations", release, window, cx)
+        }],
+    },
+    Scene {
+        name: "messages-limit",
+        state: with_exchanges,
+        memory: || json!({ "place": { "Page": "Messages" } }),
+        acts: &[|window, cx| {
+            let endless = cx.language().pick("Agree on one name", "给这些错误");
+            open_row("conversations", endless, window, cx)
+        }],
+    },
+    Scene {
+        name: "messages-lost",
+        state: with_exchanges,
+        memory: || json!({ "place": { "Page": "Messages" } }),
+        acts: &[|window, cx| {
+            let lost = cx
+                .language()
+                .pick("Are the API docs right?", "接口文档对吗");
+            open_row("conversations", lost, window, cx)
+        }],
+    },
+    Scene {
+        name: "messages-stopped",
+        state: with_exchanges,
+        memory: || json!({ "place": { "Page": "Messages" } }),
+        acts: &[|window, cx| {
+            let stopped = cx.language().pick("Tidy up", "清理旧的");
+            open_row("conversations", stopped, window, cx)
+        }],
+    },
+    Scene {
+        name: "no-messages",
         state: usual,
         memory: || json!({ "place": { "Page": "Messages" } }),
         acts: &[],
@@ -493,6 +537,103 @@ pub const SCENES: &[Scene] = &[
             |window, cx| window.input(cx.language().pick("New session", "新会话"), cx),
             |window, cx| window.press("enter", cx),
         ],
+    },
+    // What wakes the bots
+    Scene {
+        name: "automations",
+        state: with_automations,
+        memory: || json!({ "place": { "Page": "Automations" } }),
+        acts: &[open_first],
+    },
+    Scene {
+        name: "automation-history",
+        state: with_automations,
+        memory: || json!({ "place": { "Page": "Automations" } }),
+        acts: &[open_morning, |window, cx| {
+            let down = ScrollDelta::Pixels(point(px(0.), px(-9000.)));
+            window.scroll("details", down, cx);
+        }],
+    },
+    Scene {
+        name: "automation-changed",
+        state: with_automations,
+        memory: || json!({ "place": { "Page": "Automations" } }),
+        acts: &[
+            open_morning,
+            |window, cx| {
+                reveal(
+                    "details",
+                    cx.language().pick("Saturday", "周六"),
+                    window,
+                    cx,
+                )
+            },
+            |window, cx| {
+                let saturday = cx.language().pick("Saturday", "周六");
+                click("details", saturday, window, cx)
+            },
+        ],
+    },
+    Scene {
+        name: "automation-new",
+        state: with_automations,
+        memory: || opened(&[13]),
+        acts: &[
+            |window, cx| window.press("ctrl-k", cx),
+            |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
+            |window, cx| window.press("enter", cx),
+        ],
+    },
+    Scene {
+        name: "automation-github",
+        state: with_automations,
+        memory: || opened(&[13]),
+        acts: &[
+            |window, cx| window.press("ctrl-k", cx),
+            |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
+            |window, cx| window.press("enter", cx),
+            |window, cx| {
+                let github = cx.language().pick("On GitHub", "GitHub 上");
+                reveal("details", github, window, cx)
+            },
+            |window, cx| {
+                let github = cx.language().pick("On GitHub", "GitHub 上");
+                click("details", github, window, cx)
+            },
+            |window, cx| {
+                let create = cx.language().pick("Create it", "创建");
+                reveal("details", create, window, cx)
+            },
+            |window, cx| {
+                let create = cx.language().pick("Create it", "创建");
+                click("details", create, window, cx)
+            },
+        ],
+    },
+    Scene {
+        name: "automation-delete",
+        state: with_automations,
+        memory: || json!({ "place": { "Page": "Automations" } }),
+        acts: &[open_morning, |window, cx| {
+            click(
+                "details",
+                cx.language().pick("Delete…", "删除…"),
+                window,
+                cx,
+            )
+        }],
+    },
+    Scene {
+        name: "no-automations",
+        state: usual,
+        memory: || json!({ "place": { "Page": "Automations" } }),
+        acts: &[],
+    },
+    Scene {
+        name: "inbox-failing",
+        state: with_automations,
+        memory: || opened(&[13, 12]),
+        acts: &[],
     },
     // One session
     Scene {
@@ -776,6 +917,47 @@ fn usual(l: Language) -> State {
     State {
         workbench: Ok(sample::workbench(l)),
         backstage: Backstage::with(sample::talks(l)),
+    }
+}
+
+/// Something wakes the bots, and one of those fails.
+fn with_automations(l: Language) -> State {
+    let mut state = usual(l);
+    let (automations, runs) = sample::automations(l);
+    if let Ok(workbench) = &mut state.workbench {
+        workbench.automations = automations;
+    }
+    state.backstage.runs.replace(runs);
+    state
+}
+
+/// Opens the automation at the top of the list, where only the list is on screen.
+fn open_first(window: &mut Window, cx: &mut App) {
+    let failing = cx
+        .language()
+        .pick("Watch the release branch", "盯着发版分支");
+    open_row("automations", failing, window, cx);
+}
+
+fn open_morning(window: &mut Window, cx: &mut App) {
+    let morning = cx.language().pick("Morning look", "早上看一遍");
+    open_row("automations", morning, window, cx);
+}
+
+/// Opens the entry of a list whose name begins like this.
+fn open_row(list: &'static str, name: &str, window: &mut Window, cx: &mut App) {
+    let rows = window.within(list).find_all_by_role(gpui_kit::Role::Button);
+    let mut rows = rows.iter().filter_map(|row| row.label());
+    let row = rows.find(|row| row.starts_with(name));
+    let row = row.expect("it is in the list").to_owned();
+    click(list, &row, window, cx);
+}
+
+/// The bots have written to each other.
+fn with_exchanges(l: Language) -> State {
+    State {
+        workbench: Ok(sample::exchanges(l)),
+        ..usual(l)
     }
 }
 

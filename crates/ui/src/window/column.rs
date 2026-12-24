@@ -17,7 +17,7 @@ use mia_domain::{
 use super::{
     desk::{Desk, Page, Place, Shown},
     entries,
-    tell::Tell,
+    tell::{Tell, To},
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, KeyboardRing as _, Language,
@@ -219,10 +219,8 @@ impl Column {
                 card(entries::decision(desk, item, Shown::InList, window, cx)?)
             }
             Line::Dialog(session) => card(entries::dialog(desk, *session, window, cx)?),
-            Line::Automation(automation) => {
-                entries::automation(desk, *automation, cx)?.into_any_element()
-            }
-            Line::Chain(chain) => card(entries::chain(desk, *chain, cx)?),
+            Line::Automation(automation) => card(entries::automation(desk, *automation, cx)?),
+            Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
             Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
             Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),
             Line::Group(group, count) if group.folds() => {
@@ -281,7 +279,7 @@ impl Column {
             }
         });
         let tell = self.tells.entry(id);
-        let tell = tell.or_insert_with(|| cx.new(|cx| Tell::new(id, &desk, window, cx)));
+        let tell = tell.or_insert_with(|| cx.new(|cx| Tell::new(To::Home(id), &desk, window, cx)));
         div()
             .v_flex()
             .w_full()

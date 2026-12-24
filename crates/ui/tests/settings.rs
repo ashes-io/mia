@@ -5,7 +5,11 @@ extern crate gpui_kit as gpui;
 #[path = "../../models/tests/common/desktop.rs"]
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod desktop;
-#[allow(dead_code, reason = "each test program uses a part of this")]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "each test program uses a part of this"
+)]
 mod sample;
 #[path = "../../models/tests/common/server.rs"]
 mod server;

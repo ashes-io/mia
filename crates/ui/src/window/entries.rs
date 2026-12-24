@@ -2,15 +2,15 @@
 //! otherwise.
 
 use gpui_kit::{assets::IconName, component::Icon, prelude::*, *};
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Answer, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Eyes, Item, ItemId, ItemState,
-    Limit, MessageCommand, MessageId, Mode, Outcome, Party, Session, SessionCommand, SessionId,
-    SessionState, Workbench,
+    Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Eyes, Item,
+    ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Outcome, Party, Session,
+    SessionCommand, SessionId, SessionState, Workbench,
 };
 
 use super::{
-    desk::{Asked, Desk, Page, Place, Shown},
+    desk::{Asked, Desk, Shown},
     words::joined,
 };
 use crate::{
@@ -117,30 +117,54 @@ pub fn dialog(
     })
 }
 
-/// An automation that fails, and why.
-pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Option<Row> {
-    let workbench = desk.read(cx).workbench();
+/// Whether to go on with an automation that fails.
+pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
     let automation = workbench.automation(automation)?;
     let setback = automation.complaint()?;
     let l = cx.language();
-    let picture = owner(automation.bot, Eyes::Failed, workbench);
+    let id = automation.id;
+    let bot = workbench.bot(automation.bot);
+    let bot = bot.filter(|_| state.bot().is_none()).map(|bot| l.bot(bot));
+    let name = automation.plan.name.clone().into();
+    let about = joined(bot.into_iter().chain([name]));
+    let answers = answers(&[l.pick("Run it now", "现在运行"), l.pick("Pause", "暂停")]);
+    let on_answer = {
+        let desk = desk.clone();
+        move |nth, _: &mut Window, cx: &mut App| {
+            let command = match nth {
+                0 => AutomationCommand::RunNow(id),
+                _ => AutomationCommand::Pause {
+                    automation: id,
+                    paused: true,
+                },
+            };
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        }
+    };
+    let card = DecisionCard::choice(
+        ElementId::Uuid(id.into()),
+        l.failure(&setback.failure),
+        answers,
+        on_answer,
+    );
+    let detail = match automation.is_running() {
+        true => l.pick("It tries again now.", "正在重试。").into(),
+        false => l.tried(setback, Timestamp::now(), &TimeZone::system()),
+    };
     let desk = desk.clone();
     Some(
-        Row::new(
-            ElementId::Uuid(automation.id.into()),
-            automation.plan.name.clone(),
-            move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.go(Place::Page(Page::Automations), cx));
-            },
-        )
-        .icon(picture)
-        .detail(l.failure(&setback.failure))
-        .time(l.elapsed(Timestamp::now().duration_since(setback.since))),
+        card.since(setback.since)
+            .asker(owner(automation.bot, Eyes::Failed, workbench), about)
+            .detail(detail)
+            .disabled(automation.is_running())
+            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx))),
     )
 }
 
 /// Whether a chain that has reached a limit may go on.
-pub fn chain(desk: &Entity<Desk>, chain: ChainId, cx: &App) -> Option<DecisionCard> {
+pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Option<DecisionCard> {
     let state = desk.read(cx);
     let workbench = state.workbench();
     let chain = workbench.chains.iter().find(|it| it.id == chain)?;
@@ -164,8 +188,6 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, cx: &App) -> Option<DecisionCa
         ),
     };
     let id = chain.id;
-    let picture = workbench.bots_in(id).first().copied();
-    let picture = picture.map(|bot| owner(bot, Eyes::NeedsYou, workbench));
     let on_answer = {
         let desk = desk.clone();
         move |nth, _: &mut Window, cx: &mut App| {
@@ -176,17 +198,21 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, cx: &App) -> Option<DecisionCa
             desk.update(cx, |desk, cx| desk.send(command, cx));
         }
     };
+    let card = DecisionCard::choice(
+        ElementId::Uuid(id.into()),
+        l.at_limit(),
+        answers(&[l.pick("Continue", "继续"), l.pick("Stop", "停止")]),
+        on_answer,
+    );
+    let card = card.since(chain.since()).detail(detail);
+    if shown == Shown::InPlace {
+        return Some(card);
+    }
+    let picture = workbench.bots_in(id).first().copied();
+    let picture = picture.map(|bot| owner(bot, Eyes::NeedsYou, workbench));
     Some(
-        DecisionCard::choice(
-            ElementId::Uuid(id.into()),
-            l.at_limit(),
-            answers(&[l.pick("Continue", "继续"), l.pick("Stop", "停止")]),
-            on_answer,
-        )
-        .since(chain.since())
-        .asker(div().children(picture), l.bots_in(id, workbench))
-        .detail(detail)
-        .on_open(to_messages(desk)),
+        card.asker(div().children(picture), l.bots_in(id, workbench))
+            .on_open(to_chain(desk, id)),
     )
 }
 
@@ -207,10 +233,7 @@ pub fn unconfirmed(
         l.party(first.from, workbench),
         l.pick(": ", "："),
         first.text.lines().next().unwrap_or_default(),
-        l.pick(
-            "The agent ended before it confirmed. If it is sent again, something may be done twice.",
-            "agent 还没确认就退出了。再发一次，同一件事可能会做两遍。",
-        ),
+        l.risk_of_twice(),
     );
     let answers = answers(&[
         l.pick("Send again", "再发一次"),
@@ -236,13 +259,13 @@ pub fn unconfirmed(
         )
         .asker(owner(bot, Eyes::NeedsYou, workbench), receiver)
         .detail(detail)
-        .on_open(to_messages(desk)),
+        .on_open(to_chain(desk, first.chain)),
     )
 }
 
-fn to_messages(desk: &Entity<Desk>) -> impl Fn(&mut Window, &mut App) + use<> {
+fn to_chain(desk: &Entity<Desk>, chain: ChainId) -> impl Fn(&mut Window, &mut App) + use<> {
     let desk = desk.clone();
-    move |_, cx| desk.update(cx, |desk, cx| desk.go(Place::Page(Page::Messages), cx))
+    move |_, cx| desk.update(cx, |desk, cx| desk.open_chain(chain, cx))
 }
 
 /// Whether workers may go on that were cut off when mia ended.

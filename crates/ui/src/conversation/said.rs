@@ -229,19 +229,16 @@ impl Conversation {
     }
 }
 
-/// The frame around what does not come from the user, with who says it and how.
-fn framed<Id: Into<ElementId>, Picture: IntoElement>(
+/// Around what does not come from the user.
+pub fn frame<Id: Into<ElementId>>(
     id: Id,
-    picture: Option<Picture>,
-    name: SharedString,
-    how: &'static str,
+    name: String,
     cx: &App,
-) -> impl IntoElement + ParentElement + use<Id, Picture> {
-    let p = cx.palette();
+) -> impl IntoElement + ParentElement + use<Id> {
     div()
         .id(id)
         .role(Role::Group)
-        .aria_label(format!("{name} {how}"))
+        .aria_label(name)
         .test_support()
         .v_flex()
         .my(px(10.))
@@ -251,22 +248,32 @@ fn framed<Id: Into<ElementId>, Picture: IntoElement>(
         .gap(px(6.))
         .rounded(px(10.))
         .border_1()
-        .border_color(p.line)
-        .child(
-            div()
-                .h_flex()
-                .gap(px(8.))
-                .list()
-                .children(picture)
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(name),
-                )
-                .child(div().flex_none().text_color(p.faint).child(how)),
-        )
+        .border_color(cx.palette().line)
+}
+
+/// A frame that begins with who says it and how.
+fn framed<Id: Into<ElementId>, Picture: IntoElement>(
+    id: Id,
+    picture: Option<Picture>,
+    name: SharedString,
+    how: &'static str,
+    cx: &App,
+) -> impl IntoElement + ParentElement + use<Id, Picture> {
+    frame(id, format!("{name} {how}"), cx).child(
+        div()
+            .h_flex()
+            .gap(px(8.))
+            .list()
+            .children(picture)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(name),
+            )
+            .child(div().flex_none().text_color(cx.palette().faint).child(how)),
+    )
 }
 
 /// Text of several parts, which is read out as one.
@@ -295,7 +302,7 @@ impl Language {
     }
 
     /// What the sender does with a message.
-    fn message(self, message: &Message) -> &'static str {
+    pub fn message(self, message: &Message) -> &'static str {
         match message.kind {
             Kind::Job => self.pick("hands out a job", "交代任务"),
             Kind::Question => self.pick("asks", "问"),
@@ -311,7 +318,7 @@ impl Language {
             Kind::Report(Verdict::Missing(_)) => {
                 self.pick("has not reported, says mia", "没有交报告（mia 代为说明）")
             }
-            Kind::Note => self.pick("lets you know", "告知"),
+            Kind::Note => self.pick("mentions", "告知"),
         }
     }
 
@@ -331,9 +338,8 @@ impl Language {
         }
     }
 
-    /// What has happened, what came of it, and who did it.
-    fn happened(self, event: &GitHubEvent) -> String {
-        let kind = match event.kind {
+    pub fn event(self, kind: EventKind) -> &'static str {
+        match kind {
             EventKind::PullRequestOpened => self.pick("pull request opened", "新的 pull request"),
             EventKind::PullRequestReviewed => self.pick("reviewed", "有了审查意见"),
             EventKind::PullRequestCommented | EventKind::IssueCommented => {
@@ -344,7 +350,12 @@ impl Language {
             EventKind::IssueOpened => self.pick("issue opened", "新的 issue"),
             EventKind::IssueLabeled => self.pick("new label", "加了标签"),
             EventKind::IssueAssigned => self.pick("assigned to you", "分配给了你"),
-        };
+        }
+    }
+
+    /// What has happened, what came of it, and who did it.
+    fn happened(self, event: &GitHubEvent) -> String {
+        let kind = self.event(event.kind);
         let detail = event.detail.as_ref().map(|detail| self.detail(detail));
         let parts = [Some(kind), detail.as_deref(), event.by.as_deref()];
         parts

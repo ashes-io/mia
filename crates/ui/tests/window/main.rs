@@ -3,10 +3,12 @@
 extern crate gpui_kit as gpui;
 
 mod agents;
+mod automations;
 mod bots;
 mod composer;
 mod conversation;
 mod items;
+mod messages;
 mod modes;
 mod parts;
 mod recorded;

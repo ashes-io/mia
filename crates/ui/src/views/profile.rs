@@ -11,13 +11,16 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Workbench};
 
+use super::automations;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, TextSize as _,
     bot::{Files, Setup, Who, setup_lines},
-    button, empty_state, form, form_name, icon_button, problem_note, spoken,
+    button, empty_state, form, form_name, icon_button,
+    language::amid,
+    problem_note, spoken,
     window::desk::{Desk, Page, Place},
 };
 
@@ -373,6 +376,59 @@ impl Profile {
             }))
     }
 
+    /// What wakes the bot without the user.
+    fn automations(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let p = cx.palette();
+        let workbench = self.desk.read(cx).workbench().clone();
+        let (now, zone) = (Timestamp::now(), TimeZone::system());
+        let all = workbench.automations.iter();
+        let own = all.filter(|automation| automation.bot == self.bot);
+        let rows: Vec<_> = own
+            .map(|it| automations::row(it, &workbench, now, &zone, &self.desk, cx))
+            .collect();
+        let (desk, bot) = (self.desk.clone(), self.bot);
+        let new = button("new-automation", l.pick("New automation", "新自动化"));
+        let new = new.on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.begin_automation(Some(bot), cx));
+        });
+        let about = match rows.is_empty() {
+            true => l.pick(
+                "Nothing wakes it but you and other bots.",
+                "只有你和别的 bot 会叫它。",
+            ),
+            false => l.pick("What wakes it without you.", "不用你开口，它也会被唤醒。"),
+        };
+        let list = (!rows.is_empty()).then(|| {
+            div()
+                .v_flex()
+                .p(px(4.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(p.line)
+                .bg(p.raised)
+                .children(rows)
+        });
+        div()
+            .v_flex()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_end()
+                    .gap(px(10.))
+                    .child(
+                        form_name(l.pick("Automations", "自动化"), Some(about), cx)
+                            .flex_basis(px(220.))
+                            .flex_grow(1.)
+                            .min_w_0(),
+                    )
+                    .child(new),
+            )
+            .children(list)
+    }
+
     /// What the bot has noted about larger subjects, folded.
     fn topics(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let l = cx.language();
@@ -541,6 +597,7 @@ impl Render for Profile {
             .children(as_page)
             .child(form_name(l.pick("How it works", "怎么运行"), None, cx))
             .child(form(lines, cx))
+            .child(self.automations(cx))
             .children(problem.map(|problem| problem_note(problem, cx)))
             .child(identity)
             .child(memory)
@@ -568,7 +625,7 @@ impl Language {
     fn change_agent(self, bot: &str, agent: &str) -> String {
         match self {
             Self::English => format!("Run {bot} with {agent}?"),
-            Self::Chinese => format!("让{bot}改用 {agent}？"),
+            Self::Chinese => format!("让{}改用{}？", amid(bot), amid(agent).trim_end()),
         }
     }
 
@@ -588,28 +645,28 @@ impl Language {
     fn change_to(self, agent: &str) -> String {
         match self {
             Self::English => format!("Change to {agent}"),
-            Self::Chinese => format!("改用 {agent}"),
+            Self::Chinese => format!("改用{}", amid(agent).trim_end()),
         }
     }
 
     fn keep(self, name: &str) -> String {
         match self {
             Self::English => format!("Keep {name}"),
-            Self::Chinese => format!("保留 {name}"),
+            Self::Chinese => format!("保留{}", amid(name).trim_end()),
         }
     }
 
     fn delete(self, bot: &str) -> String {
         match self {
             Self::English => format!("Delete {bot}"),
-            Self::Chinese => format!("删除{bot}"),
+            Self::Chinese => format!("删除{}", amid(bot).trim_end()),
         }
     }
 
     fn delete_question(self, bot: &str) -> String {
         match self {
             Self::English => format!("Delete {bot}?"),
-            Self::Chinese => format!("删除{bot}？"),
+            Self::Chinese => format!("删除{}？", amid(bot).trim_end()),
         }
     }
 

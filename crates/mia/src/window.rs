@@ -12,8 +12,8 @@ use std::{
 use gpui_kit::{App, AppContext as _, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, BotFile, BotId, Command, Event, Installation, ModelSpec, Obstacle,
-    Profile, Refused, SessionId, Workbench,
+    AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Event, Installation, ModelSpec,
+    Obstacle, Profile, Refused, Run, SessionId, Workbench,
 };
 use mia_engine::{Answer, Engine, Position, StartError, World};
 use mia_ui::{Assets, Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Trouble};
@@ -80,6 +80,16 @@ impl Host for Behind {
     fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
         let models = self.0.ask(|engine| engine.models(agent.clone()));
         cx.spawn(async move |_| answer(models).await)
+    }
+
+    fn runs(
+        &self,
+        automation: AutomationId,
+        limit: u32,
+        cx: &mut App,
+    ) -> Task<Result<Vec<Run>, Refused>> {
+        let runs = self.0.ask(|engine| engine.runs(automation, limit));
+        cx.spawn(async move |_| answer(runs).await)
     }
 
     fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {

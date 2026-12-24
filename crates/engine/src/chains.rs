@@ -294,6 +294,6 @@ impl Core {
     }
 
     pub fn today(&self) -> Date {
-        self.now().to_zoned(TimeZone::system()).date()
+        self.now().to_zoned_datetime(TimeZone::system()).date()
     }
 }

@@ -1,7 +1,7 @@
 use gpui_kit::{
     component::{
         Disableable as _, IndexPath, StyledExt as _, WindowExt as _,
-        select::{SelectEvent, SelectItem, SelectState},
+        select::{SelectEvent, SelectState},
     },
     prelude::*,
     *,
@@ -10,7 +10,7 @@ use mia_domain::{NewSession, Project, ProjectCommand, ProjectId, SessionCommand}
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Named, TextSize as _,
     bot::{Setup, setup_lines},
     button, form, main_button, select, spoken,
     window::desk::{Desk, Page, Place},
@@ -27,27 +27,12 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
 
 struct Form {
     desk: Entity<Desk>,
-    projects: Entity<SelectState<Vec<ProjectItem>>>,
+    projects: Entity<SelectState<Vec<Named<ProjectId>>>>,
     /// Nothing while the user has not added any.
     project: Option<ProjectId>,
     /// `None` while the user has chosen nothing.
     setup: Option<Setup>,
     starting: Option<Task<()>>,
-}
-
-#[derive(Clone)]
-struct ProjectItem(ProjectId, SharedString);
-
-impl SelectItem for ProjectItem {
-    type Value = ProjectId;
-
-    fn title(&self) -> SharedString {
-        self.1.clone()
-    }
-
-    fn value(&self) -> &ProjectId {
-        &self.0
-    }
 }
 
 impl Form {
@@ -65,7 +50,7 @@ impl Form {
             trusted.or(known.first()).map(|project| project.id)
         });
         let at = known.iter().position(|project| Some(project.id) == likely);
-        let item = |project: &Project| ProjectItem(project.id, project.name.clone().into());
+        let item = |project: &Project| Named(project.id, project.name.clone().into());
         let items: Vec<_> = known.iter().map(item).collect();
         let projects = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
         cx.subscribe(&projects, |form: &mut Self, _, event, cx| {

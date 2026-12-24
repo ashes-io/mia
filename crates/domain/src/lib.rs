@@ -51,7 +51,7 @@ pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use queue::{Prompt, PromptState, Queue};
-pub use schedule::{Cron, CronError, Due, Schedule};
+pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
 pub use settings::{AgentPreferences, AgentSettings, Variable};
 pub use transcript::{

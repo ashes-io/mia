@@ -66,6 +66,29 @@ async fn a_bot_that_is_not_ready_waits_while_the_user_looks_elsewhere(cx: &mut T
 }
 
 #[gpui_kit::test]
+async fn a_new_bot_can_have_the_habit_of_its_template(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2400.);
+    user.click("Create a bot");
+    user.type_in("Paige");
+    user.click("Docs keeper, Keeps the documentation true, whatever changes in the code.");
+    user.click("Check the documentation");
+    user.click("Create Paige");
+    let asked = user.asked();
+    let [
+        Command::Bot(BotCommand::Create { bot, .. }),
+        Command::Automation(AutomationCommand::Create {
+            bot: whom, plan, ..
+        }),
+    ] = &asked[..]
+    else {
+        panic!("a bot is created with its automation, and not {asked:#?}");
+    };
+    assert_eq!(*whom, bot.id);
+    assert_eq!(plan.wake, sample::at(sample::cron("0 9 * * 1")));
+}
+
+#[gpui_kit::test]
 async fn a_bot_without_a_name_is_not_created(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.click("Create a bot");

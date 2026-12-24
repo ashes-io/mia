@@ -82,6 +82,9 @@ Chat and Terminal cannot be exchanged in the middle of a turn. The choice is dim
 - **A word to a bot** can be said in its column. The words stay in the field until the bot has got them, and then its Home comes on the stage, because the answer will be there.
 - **An item** is shown in the side panel, beside the session where it is worked on, or else beside the Home of its bot: how it stands and what it is, when it counts as done, its question if it has one, what the user can do about it, its sessions with what came of them, and what has happened so far, the newest first. Whatever ends it while workers are at it asks first.
 - **A session of the user's own** begins with a dialog that has the same lines as a bot: agent, model, mode and permission, below the project.
+- **Automations and messages** are pages with a list at the left and one entry of it at the right. Below 860 pixels there is one of the two, with a way back. What the user has changed or written there waits while they look elsewhere.
+- **An automation** says when it runs in words, with its next three times below, so that nobody has to know cron, though those who do can write it. Its plan is saved with a button, because half a plan must not run. Its history says what came of each run, and why one was left out. In the list, those that fail come first.
+- **Messages** are one conversation for all that follows from one word of the user, or one run of an automation. Each says who told whom, and as long as it has not arrived, what is open and what the user can do about it. The user's own words stand at the right, as in a session, and can be said to anyone who still listens.
 
 ## Colour
 

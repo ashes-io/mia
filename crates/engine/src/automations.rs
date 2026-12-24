@@ -312,7 +312,7 @@ impl Core {
             return false;
         }
         let now = self.now();
-        let tomorrow = now.to_zoned(TimeZone::system()).tomorrow();
+        let tomorrow = now.to_zoned_datetime(TimeZone::system()).tomorrow();
         let tomorrow = tomorrow.and_then(|day| day.start_of_day()).ok();
         if let Ok(automation) = self.edit(id) {
             let retry_at = tomorrow.map(|day| day.timestamp());
@@ -555,7 +555,7 @@ pub fn describe(automation: &Automation) -> String {
             format!("wakes you when GitHub has this: {}", events.join(", "))
         }
         (Wake::At { .. }, Some(next)) => {
-            let next = next.to_zoned(zone).strftime("%A, %F %H:%M");
+            let next = next.to_zoned_datetime(zone).strftime("%A, %F %H:%M");
             format!("wakes you next on {next} in the user's time")
         }
         (Wake::At { .. }, None) => "has had its time and does not come again".into(),

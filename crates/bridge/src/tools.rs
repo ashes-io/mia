@@ -363,7 +363,11 @@ impl TryFrom<NewAutomationArguments> for NewAutomation {
 fn moment(text: &str) -> Option<Timestamp> {
     text.parse().ok().or_else(|| {
         let local: DateTime = text.parse().ok()?;
-        local.to_zoned(TimeZone::system()).ok()?.timestamp().into()
+        local
+            .to_zoned_datetime(TimeZone::system())
+            .ok()?
+            .timestamp()
+            .into()
     })
 }
 

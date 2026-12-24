@@ -22,7 +22,7 @@ pub use button::{button, chip, icon_button, main_button, main_icon_button};
 pub use decision::DecisionCard;
 pub use diff::{count_lines, diff, line_counts};
 pub use empty::empty_state;
-pub use field::{select, text_field};
+pub use field::{Named, select, text_field};
 pub use find::{Find, FindBar};
 pub use form::{FormLine, LiveLines, LiveText, form, form_name, problem_note, switch};
 pub use model::{model_choice, model_control};

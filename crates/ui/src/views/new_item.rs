@@ -10,8 +10,8 @@ use mia_domain::{BotId, ItemCommand, NewItem};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, main_button,
-    text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, language::amid,
+    main_button, text_field, window::desk::Desk,
 };
 
 /// Lets the user write down some work for a bot, and have it begun now or later.
@@ -154,7 +154,7 @@ impl Language {
     pub fn new_item_for(self, bot: &str) -> String {
         match self {
             Self::English => format!("New item for {bot}"),
-            Self::Chinese => format!("交给{bot}的新事项"),
+            Self::Chinese => format!("交给{}的新事项", amid(bot)),
         }
     }
 }

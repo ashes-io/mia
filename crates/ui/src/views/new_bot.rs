@@ -6,15 +6,20 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Bot, BotCommand, BotId, Eyes, Face, Refused};
+use jiff::{Timestamp, tz::TimeZone};
+use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Eyes, Face, Plan, Refused};
+use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Language, TextSize as _, Tile,
+    ActiveLanguage as _, ActivePalette as _, BotFace, FormLine, Language, TextSize as _, Tile,
     bot::{Paper, Setup, TEMPLATES, Who, setup_lines},
     button,
     face::sleeper,
-    form, form_name, heading, main_button, spoken, tiles,
-    window::desk::{Desk, Page, Place},
+    form, form_name, heading, main_button, spoken, switch, tiles,
+    window::{
+        desk::{Desk, Page, Place},
+        words::joined,
+    },
 };
 
 /// Below this width everything stands in one column.
@@ -47,6 +52,8 @@ struct NewBot {
 
 /// What a template says, and what the user has made of it.
 struct Draft {
+    /// Whether it gets the habit of the template.
+    has_habit: bool,
     job: Entity<TextareaState>,
     identity: Entity<Paper>,
 }
@@ -81,6 +88,7 @@ impl NewBot {
             let job = template.map_or("", |template| template.job(l));
             let identity = template.map_or("", |template| template.identity(l));
             Draft {
+                has_habit: false,
                 job: cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .auto_grow(1, 4)
@@ -146,6 +154,41 @@ impl NewBot {
         self.face.unwrap_or_else(of_template)
     }
 
+    /// What the bot could do without being told, if there is an idea.
+    fn habit(&self, cx: &App) -> Option<Plan> {
+        let habit = TEMPLATES[self.template?].habit()?;
+        habit.plan(cx.language())
+    }
+
+    fn habit_line(&self, cx: &mut Context<Self>) -> Option<FormLine> {
+        let l = cx.language();
+        let plan = self.habit(cx)?;
+        let when = l.wake(&plan.wake, Timestamp::now(), &TimeZone::system());
+        let is_on = self.draft().has_habit;
+        let toggle =
+            switch("habit", plan.name.clone(), is_on).on_change(cx.listener(|this, on, _, cx| {
+                this.drafts[this.template.unwrap_or(TEMPLATES.len())].has_habit = *on;
+                cx.notify();
+            }));
+        let control = div().flex().gap(px(10.)).child(toggle.flex_none()).child(
+            div()
+                .v_flex()
+                .min_w_0()
+                .gap(px(2.))
+                .child(div().name().child(joined([plan.name, when])))
+                .child(
+                    spoken(plan.instructions)
+                        .label()
+                        .text_color(cx.palette().soft),
+                ),
+        );
+        let hint = l.pick(
+            "It is woken for this. You can change it under Automations.",
+            "到时候会唤醒它，之后可以在“自动化”里改。",
+        );
+        Some(FormLine::new(l.pick("By itself", "自己做"), control).hint(hint))
+    }
+
     fn setup(&self, cx: &mut App) -> Option<Setup> {
         self.setup.clone().or_else(|| Setup::usual(&self.desk, cx))
     }
@@ -177,12 +220,24 @@ impl NewBot {
                 paused: false,
             },
         };
+        let habit = self.habit(cx).filter(|_| draft.has_habit);
+        let habit = habit.map(|plan| AutomationCommand::Create {
+            id: Uuid::now_v7().into(),
+            bot: self.id,
+            plan,
+        });
         let host = self.desk.read(cx).host().clone();
         let created = host.send(command.into(), cx);
         self.creating = Some(cx.spawn_in(window, async move |this, cx| {
-            // Once it is there, the user is taken to it.
-            let Err(refused) = created.await else { return };
+            let created = created.await;
             this.update_in(cx, |this, window, cx| {
+                let Err(refused) = created else {
+                    // Once the bot is there, the user is taken to it.
+                    let desk = &this.desk;
+                    return desk.update(cx, |desk, cx| {
+                        habit.into_iter().for_each(|habit| desk.send(habit, cx));
+                    });
+                };
                 this.creating = None;
                 if refused == Refused::NameTaken {
                     this.problem = Some(refused);
@@ -353,7 +408,7 @@ impl Render for NewBot {
         let (wide, narrow) = (room >= WIDE, room < NARROW);
         let setup = self.setup(cx).map(|setup| {
             let this = cx.weak_entity();
-            let lines = setup_lines(
+            let mut lines = setup_lines(
                 &self.desk,
                 &setup,
                 narrow,
@@ -367,6 +422,7 @@ impl Render for NewBot {
                 window,
                 cx,
             );
+            lines.extend(self.habit_line(cx));
             form(lines, cx)
         });
         let title = div()
