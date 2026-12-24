@@ -54,6 +54,9 @@ pub struct Decision {
     /// More than one answer may be picked.
     #[serde(default)]
     pub several: bool,
+    /// The worker whose changes it is about. What the user does with them answers it.
+    #[serde(default)]
+    pub changes_of: Option<SessionId>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -238,6 +241,7 @@ mod tests {
                 },
             ],
             several: false,
+            changes_of: None,
         }
     }
 

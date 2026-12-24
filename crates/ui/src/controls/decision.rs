@@ -39,6 +39,7 @@ pub struct DecisionCard {
     command: Option<SharedString>,
     detail: Option<SharedString>,
     evidence: Option<AnyElement>,
+    also: Vec<(SharedString, Vec<Answer>, OnAnswer)>,
     wide: bool,
     disabled: bool,
     slides_in: bool,
@@ -84,6 +85,7 @@ impl DecisionCard {
             command: None,
             detail: None,
             evidence: None,
+            also: Vec::new(),
             wide: false,
             disabled: false,
             slides_in: false,
@@ -118,6 +120,17 @@ impl DecisionCard {
     /// What helps to decide, to look at.
     pub fn evidence(mut self, evidence: impl IntoElement) -> Self {
         self.evidence = Some(evidence.into_any_element());
+        self
+    }
+
+    /// Something else that can be decided on the same occasion, with the only answers there are.
+    pub fn also(
+        mut self,
+        about: impl Into<SharedString>,
+        answers: Vec<Answer>,
+        on_answer: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.also.push((about.into(), answers, Rc::new(on_answer)));
         self
     }
 
@@ -209,6 +222,25 @@ impl RenderOnce for DecisionCard {
                 card.children(evidence).children(questions).children(send)
             }
         };
+        let also = self.also.into_iter().enumerate();
+        let card = card.children(also.map(|(nth, (about, answers, on_answer))| {
+            div()
+                .id(("also", nth))
+                .v_flex()
+                .gap(px(10.))
+                .pt(px(10.))
+                .border_t_1()
+                .border_color(p.line)
+                .child(spoken(about).list().text_color(p.soft))
+                .child(quick_answers(
+                    &answers,
+                    None,
+                    self.wide,
+                    self.disabled,
+                    on_answer,
+                    cx,
+                ))
+        }));
         card.with_animation(
             (id, "arrival"),
             Animation::new(MOVE).with_easing(ease_out_cubic),
@@ -298,7 +330,7 @@ fn question(
             })
     });
     let answers = match (decision.answers.is_empty(), quick) {
-        (true, _) => None,
+        (true, _) => write.map(|write| div().flex().child(write)),
         (false, true) => Some(quick_answers(
             &decision.answers,
             write,

@@ -1,27 +1,13 @@
 use std::path::PathBuf;
 
-use mia_domain::{CommitId, Worktree};
+use mia_domain::{CommitId, Snapshot, Standing, Worktree};
 
 use crate::{
-    Changes, Error, Git,
+    Error, Git, Look,
+    changes::Contents,
     git::{Place, commit_id, line, path_from, reference},
     status::overlap,
 };
-
-/// How the commits of a worktree relate to its target. What is not committed does not count.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Standing {
-    /// There are no commits yet.
-    Nothing,
-    /// Merging would change nothing: the target has all of it, no matter in which commits.
-    /// This is also how the work of a squash merge is found, as long as the target has not
-    /// changed the same places since.
-    Contained,
-    /// It can be merged.
-    Clean,
-    /// Both sides have changed these files.
-    Conflicts(Vec<PathBuf>),
-}
 
 /// What would become of the target.
 enum Outcome {
@@ -32,7 +18,8 @@ enum Outcome {
 }
 
 impl Git {
-    /// Commits everything that is in the worktree, as the user and with their hooks.
+    /// Commits everything that is in the worktree, as the user and with their hooks, and returns
+    /// its last commit. If all is committed already, there is no new one.
     ///
     /// `seen` is what the user agreed to. If anything is different by now, this fails with
     /// [`Error::Changed`]. Files that git left in conflict and nobody has settled fail with
@@ -43,7 +30,7 @@ impl Git {
     pub fn commit(
         &self,
         worktree: &Worktree,
-        seen: &Changes,
+        seen: &Snapshot,
         message: &str,
     ) -> Result<CommitId, Error> {
         let place = Place::Worktree(worktree);
@@ -51,69 +38,101 @@ impl Git {
         if !status.conflicts.is_empty() {
             return Err(Error::Conflicts(status.conflicts));
         }
-        if status.head != seen.snapshot.head {
+        if status.head != seen.head {
             return Err(Error::Changed);
         }
         self.stage(worktree, &status, |call| call)?;
         let staged = self.call(place, "write-tree").output()?;
-        if line(&staged) != seen.snapshot.tree.as_bytes() {
+        if line(&staged) != seen.tree.as_bytes() {
             return Err(Error::Changed);
         }
-        self.call_with_hooks(place, "commit")
-            .args(["--quiet", "--cleanup=whitespace", "--file=-"])
-            .input(message)
-            .output()?;
+        if !status.uncommitted.is_empty() {
+            self.call_with_hooks(place, "commit")
+                .args(["--quiet", "--cleanup=whitespace", "--file=-"])
+                .input(message)
+                .output()?;
+        }
         self.head(worktree)
     }
 
-    /// Whether the work is in its target, or can get there.
-    pub fn standing(&self, worktree: &Worktree) -> Result<Standing, Error> {
-        let (_, tip) = self.target_tip(worktree)?.ok_or(Error::NoTarget)?;
-        let head = self.head(worktree)?;
-        if head == worktree.start {
+    /// Whether changes are in their target, or can get there. What is not committed counts as if
+    /// it were.
+    pub fn standing(&self, worktree: &Worktree, look: &Look) -> Result<Standing, Error> {
+        let Some((_, tip)) = self.target_tip(worktree)? else {
+            return Ok(Standing::NoTarget);
+        };
+        let Some(head) = &look.snapshot.head else {
+            return Ok(Standing::Nothing);
+        };
+        let work = if look.uncommitted.is_empty() {
+            head.clone()
+        } else {
+            self.commit_aside(look, head)?
+        };
+        if work == worktree.start {
             return Ok(Standing::Nothing);
         }
-        Ok(match self.outcome(worktree, &tip, &head)? {
+        let contents = &look.contents;
+        Ok(match self.outcome(worktree, contents, &tip, &work)? {
             Outcome::Contained => Standing::Contained,
-            Outcome::Merged(_) => Standing::Clean,
+            Outcome::Merged(_) => Standing::Clean {
+                target_has_moved: !self.contains(contents, &work, &tip)?,
+            },
             Outcome::Conflicts(files) => Standing::Conflicts(files),
         })
     }
 
-    /// Merges what is committed into the target and returns the target's last commit. There is a
-    /// new commit with this `message` only if the target has moved on.
+    /// Makes a commit of all changes that nobody else gets to see.
+    fn commit_aside(&self, look: &Look, head: &CommitId) -> Result<CommitId, Error> {
+        let call = self
+            .call_about(&look.contents, "commit-tree")
+            .set("user.name", "mia")
+            .set("user.email", "mia@localhost")
+            .args(["-p", &head.0, "-m", "All changes", &look.snapshot.tree]);
+        Ok(commit_id(&call.output()?))
+    }
+
+    /// Merges a commit of the worktree into the target and returns the target's last commit.
+    /// There is a new commit with this `message` only if the target has moved on.
     ///
     /// Either all of it happens or nothing. [`Error::Conflicts`] names the files both sides have
     /// changed. If the target is checked out somewhere, the files there follow, and git decides
     /// whether changes in that folder allow it: [`Error::InTheWay`] names those that do not.
     /// No hooks run.
-    pub fn merge(&self, worktree: &Worktree, message: &str) -> Result<CommitId, Error> {
+    pub fn merge(
+        &self,
+        worktree: &Worktree,
+        commit: &CommitId,
+        message: &str,
+    ) -> Result<CommitId, Error> {
         let (target, tip) = self.target_tip(worktree)?.ok_or(Error::NoTarget)?;
-        let head = self.head(worktree)?;
-        let tree = match self.outcome(worktree, &tip, &head)? {
+        let contents = Contents::of(&worktree.repository);
+        let tree = match self.outcome(worktree, &contents, &tip, commit)? {
             Outcome::Contained => return Ok(tip),
             Outcome::Merged(tree) => tree,
             Outcome::Conflicts(files) => return Err(Error::Conflicts(files)),
         };
-        let merged = if self.contains(worktree, &head, &tip)? {
-            head
+        let merged = if self.contains(&contents, commit, &tip)? {
+            commit.clone()
         } else {
-            self.join(worktree, &tree, [&tip, &head], message)?
+            self.join(worktree, &tree, [&tip, commit], message)?
         };
-        self.advance(worktree, target, &tip, &merged)?;
+        // Stopping git between the files and the branch would leave a mess in the user's folder.
+        self.uncancelable()
+            .advance(worktree, target, &tip, &merged)?;
         Ok(merged)
     }
 
-    /// Pushes what is committed to the remote that the target is pushed to, and never
+    /// Pushes a commit of the worktree to the remote that the target is pushed to, and never
     /// overwrites anything there. Returns the name of the branch. The user's `pre-push` hook
     /// runs, so the same care is due as for [`commit`](Self::commit).
-    pub fn push(&self, worktree: &Worktree) -> Result<String, Error> {
+    pub fn push(&self, worktree: &Worktree, commit: &CommitId) -> Result<String, Error> {
         let place = Place::Worktree(worktree);
         let branch = self.branch(place)?.ok_or(Error::NoBranch)?;
         let remote = self.remote(worktree)?;
         self.call_with_hooks(place, "push")
             .args(["--quiet", "--", &remote])
-            .arg(format!("HEAD:{}", reference(&branch)))
+            .arg(format!("{commit}:{}", reference(&branch)))
             .output()?;
         Ok(branch)
     }
@@ -128,11 +147,11 @@ impl Git {
     /// Whether `commit` is part of the history of `later`.
     fn contains(
         &self,
-        worktree: &Worktree,
+        contents: &Contents,
         later: &CommitId,
         commit: &CommitId,
     ) -> Result<bool, Error> {
-        let call = self.call(Place::Repository(&worktree.repository), "merge-base");
+        let call = self.call_about(contents, "merge-base");
         let call = call.args(["--is-ancestor", &commit.0, &later.0]);
         Ok(call.answer()?.0)
     }
@@ -141,20 +160,21 @@ impl Git {
     fn outcome(
         &self,
         worktree: &Worktree,
+        contents: &Contents,
         tip: &CommitId,
-        head: &CommitId,
+        work: &CommitId,
     ) -> Result<Outcome, Error> {
-        if self.contains(worktree, tip, head)? {
+        if self.contains(contents, tip, work)? {
             return Ok(Outcome::Contained);
         }
         let place = Place::Worktree(worktree);
-        let call = self.call(place, "merge-tree").args([
+        let call = contents.see(self.call(place, "merge-tree")).args([
             "--write-tree",
             "-z",
             "--name-only",
             "--no-messages",
             &tip.0,
-            &head.0,
+            &work.0,
         ]);
         let (clean, output) = call.answer()?;
         let mut fields = output.split(|&byte| byte == 0);

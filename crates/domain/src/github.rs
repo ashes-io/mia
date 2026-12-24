@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::message::attribute;
+use crate::{CommitId, message::attribute};
 
 /// Something that has happened to an issue or pull request on GitHub.
 ///
@@ -30,6 +30,51 @@ pub struct GitHubEvent {
     pub detail: Option<Detail>,
     /// What was written. A long text is cut off.
     pub text: String,
+}
+
+/// A pull request at the moment it was asked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequest {
+    pub number: u64,
+    pub url: String,
+    /// The branch it is to be merged into.
+    pub base: String,
+    pub state: PullRequestState,
+    /// Its last commit. When the pull request is merged and this is also the last commit of a
+    /// worktree, all of that work is in the target, however it was merged.
+    pub head: CommitId,
+    pub checks: Checks,
+    pub review: Reviewed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PullRequestState {
+    Draft,
+    Open,
+    Merged,
+    /// Closed without being merged.
+    Closed,
+}
+
+/// All checks of the last commit taken together.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Checks {
+    /// There are none, or none has been announced yet.
+    None,
+    Running,
+    Passing,
+    /// The names of those that did not succeed. Others may still be running.
+    Failing(Vec<String>),
+}
+
+/// What the reviewers on GitHub have said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reviewed {
+    /// Nobody was asked, and the repository does not require one.
+    NotAsked,
+    Wanted,
+    Approved,
+    ChangesRequested,
 }
 
 /// What an automation can wait for.

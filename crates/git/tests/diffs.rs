@@ -4,12 +4,10 @@ mod common;
 
 use std::fs;
 
-use common::{User, write};
-use mia_git::{Hunk, Side};
+use common::{User, paths, write};
 
-/// The diff of the file `name` whose content changes from `before` to `after`, one string for
-/// each line: number before, number after, text. `⏎` marks a missing line end.
-fn diff(before: Option<&[u8]>, after: Option<&[u8]>) -> Vec<Vec<String>> {
+/// How the file `name` compares whose content changes from `before` to `after`.
+fn compare(before: Option<&[u8]>, after: Option<&[u8]>) -> String {
     let user = User::new();
     if let Some(before) = before {
         write(&user.project, "name", before);
@@ -21,100 +19,47 @@ fn diff(before: Option<&[u8]>, after: Option<&[u8]>) -> Vec<Vec<String>> {
         None => fs::remove_file(worktree.path.join("name")).unwrap(),
     }
     let git = user.mia();
-    let changes = git.changes(&worktree).unwrap();
-    assert_eq!(changes.files.len(), 1);
-    git.diff(&changes, &changes.files[0])
-        .unwrap()
-        .iter()
-        .map(shown)
-        .collect()
-}
-
-fn shown(hunk: &Hunk) -> Vec<String> {
-    let lines = hunk.lines.iter().map(|line| {
-        let place = match line.side {
-            Side::Both { before, after } => format!("{before} {after}"),
-            Side::Before(before) => format!("{before} -"),
-            Side::After(after) => format!("- {after}"),
-        };
-        let end = if line.ended { "" } else { "⏎" };
-        format!("{place} |{}{end}", line.text)
-    });
-    lines.collect()
+    let look = git.changes(&worktree).unwrap();
+    assert_eq!(look.files.len(), 1);
+    git.compare(&look, &look.files[0]).unwrap()
 }
 
 #[test]
-fn a_change_is_shown_with_three_lines_around_it() {
+fn a_changed_file_is_shown_with_all_of_its_lines() {
     let before: Vec<_> = (1..=30).map(|n| format!("line {n}\n")).collect();
     let mut after = before.clone();
     after[9] = "ten\n10\n".into();
     after.remove(28);
-    let hunks = diff(
+    let hunk = compare(
         Some(before.concat().as_bytes()),
         Some(after.concat().as_bytes()),
     );
-    assert_eq!(
-        hunks,
-        [
-            vec![
-                "7 7 |line 7",
-                "8 8 |line 8",
-                "9 9 |line 9",
-                "10 - |line 10",
-                "- 10 |ten",
-                "- 11 |10",
-                "11 12 |line 11",
-                "12 13 |line 12",
-                "13 14 |line 13",
-            ],
-            vec![
-                "26 27 |line 26",
-                "27 28 |line 27",
-                "28 29 |line 28",
-                "29 - |line 29",
-                "30 30 |line 30",
-            ],
-        ]
-    );
+    let lines: Vec<_> = hunk.lines().collect();
+    assert_eq!(lines.len(), 33);
+    assert_eq!(lines[..2], ["@@ -1,30 +1,30 @@", " line 1"]);
+    let changed = [" line 9", "-line 10", "+ten", "+10", " line 11"];
+    assert_eq!(lines[9..14], changed);
+    assert_eq!(lines[30..], [" line 28", "-line 29", " line 30"]);
 }
 
 #[test]
 fn new_and_deleted_files_are_shown_whole() {
     let content = Some("一\n\n三".as_bytes());
-    assert_eq!(diff(None, content), [["- 1 |一", "- 2 |", "- 3 |三⏎"]]);
-    assert_eq!(diff(content, None), [["1 - |一", "2 - |", "3 - |三⏎"]]);
-    assert_eq!(diff(None, Some(b"")), [[""; 0]; 0]);
-}
-
-#[test]
-fn a_missing_line_end_is_shown_on_the_side_that_lacks_it() {
-    assert_eq!(
-        diff(Some(b"a\nb"), Some(b"a\nb\n")),
-        [["1 1 |a", "2 - |b⏎", "- 2 |b"]]
-    );
-    assert_eq!(
-        diff(Some(b"a\nb"), Some(b"a\nc")),
-        [["1 1 |a", "2 - |b⏎", "- 2 |c⏎"]]
-    );
-    assert_eq!(
-        diff(Some(b"a\nb"), Some(b"x\nb")),
-        [["1 - |a", "- 1 |x", "2 2 |b⏎"]]
-    );
+    let end = "\n\\ No newline at end of file\n";
+    let new = format!("@@ -0,0 +1,3 @@\n+一\n+\n+三{end}");
+    assert_eq!(compare(None, content), new);
+    let deleted = format!("@@ -1,3 +0,0 @@\n-一\n-\n-三{end}");
+    assert_eq!(compare(content, None), deleted);
+    assert_eq!(compare(None, Some(b"")), "");
 }
 
 #[test]
 fn lines_that_look_like_a_diff_are_content() {
-    let before = b"--- a/x\n@@ -1 +1 @@\n\\ No newline at end of file\n";
-    let after = b"+++ b/x\n@@ -1 +1 @@\ndiff --git a/x b/x\n";
+    let before = b"--- a/x\n@@ -1 +1 @@\n";
+    let after = b"+++ b/x\n@@ -1 +1 @@\n";
     assert_eq!(
-        diff(Some(before), Some(after)),
-        [[
-            "1 - |--- a/x",
-            "- 1 |+++ b/x",
-            "2 2 |@@ -1 +1 @@",
-            "3 - |\\ No newline at end of file",
-            "- 3 |diff --git a/x b/x",
-        ]]
+        compare(Some(before), Some(after)),
+        "@@ -1,2 +1,2 @@\n---- a/x\n++++ b/x\n @@ -1 +1 @@\n"
     );
 }
 
@@ -122,8 +67,8 @@ fn lines_that_look_like_a_diff_are_content() {
 fn text_in_another_encoding_is_shown_as_far_as_possible() {
     // "Test" in GBK, and a line end of Windows.
     assert_eq!(
-        diff(Some(b"\xb2\xe2\xca\xd4\n"), Some(b"x\r\n")),
-        [["1 - |\u{fffd}\u{fffd}\u{fffd}\u{fffd}", "- 1 |x\r"]]
+        compare(Some(b"\xb2\xe2\xca\xd4\n"), Some(b"x\r\n")),
+        "@@ -1 +1 @@\n-\u{fffd}\u{fffd}\u{fffd}\u{fffd}\n+x\r\n"
     );
 }
 
@@ -134,13 +79,45 @@ fn a_file_that_makes_way_for_a_folder_shows_only_its_own_lines() {
     fs::remove_file(worktree.path.join("README.md")).unwrap();
     write(&worktree.path, "README.md/a", "inside\n");
     let git = user.mia();
-    let changes = git.changes(&worktree).unwrap();
-    let diffs: Vec<_> = changes
-        .files
-        .iter()
-        .map(|file| shown(&git.diff(&changes, file).unwrap()[0]))
+    let look = git.changes(&worktree).unwrap();
+    let files = look.files.iter();
+    let compared: Vec<_> = files
+        .map(|file| git.compare(&look, file).unwrap())
         .collect();
-    assert_eq!(diffs, [["1 - |# Decoder"], ["- 1 |inside"]]);
+    let expected = [
+        "@@ -1,1 +0,0 @@\n-# Decoder\n",
+        "@@ -0,0 +1,1 @@\n+inside\n",
+    ];
+    assert_eq!(compared, expected);
+}
+
+#[test]
+fn a_patch_and_the_messages_say_in_words_what_has_changed() {
+    let user = User::new();
+    let worktree = user.worktree();
+    write(&worktree.path, "*", "one\n");
+    let commit = user.commit_all(&worktree.path, "Add a star\n\nIt shines.");
+    write(&worktree.path, "*", "two\n");
+    write(&worktree.path, "b", "new\n");
+    let git = user.mia();
+    let look = git.changes(&worktree).unwrap();
+
+    let patch = git.patch(&look, &commit, &paths(["*"])).unwrap();
+    assert!(patch.ends_with("@@ -1 +1 @@\n-one\n+two\n"), "{patch}");
+    let all = [look.files[0].path.clone(), look.files[1].path.clone()];
+    let patch = git.patch(&look, &look.base, &all).unwrap();
+    assert!(
+        patch.contains("+two\n") && patch.contains("+new\n"),
+        "{patch}"
+    );
+    assert!(!patch.contains("one"), "{patch}");
+
+    let messages = |without| git.messages(&worktree, &commit, without).unwrap();
+    assert_eq!(messages(None).trim(), "Add a star\n\nIt shines.\n\nBegin");
+    assert_eq!(
+        messages(Some(&look.base)).trim(),
+        "Add a star\n\nIt shines."
+    );
 }
 
 #[test]
@@ -158,12 +135,12 @@ fn a_very_large_change_is_complete() {
     }
 
     let git = user.mia();
-    let changes = git.changes(&worktree).unwrap();
-    assert_eq!(changes.files.len(), 2_001);
+    let look = git.changes(&worktree).unwrap();
     // Even numbers stay, up to 99,998. All else goes or comes.
-    assert_eq!(changes.count(), (50_000 + 2_000, 50_000));
-    let numbers = changes.files.last().unwrap();
-    let hunks = git.diff(&changes, numbers).unwrap();
-    let lines: usize = hunks.iter().map(|hunk| hunk.lines.len()).sum();
-    assert_eq!(lines, 150_000);
+    let extent = look.extent();
+    assert_eq!(extent.files, 2_001);
+    assert_eq!((extent.added, extent.removed), (50_000 + 2_000, 50_000));
+    let numbers = look.files.last().unwrap();
+    let hunk = git.compare(&look, numbers).unwrap();
+    assert_eq!(hunk.lines().count(), 1 + 150_000);
 }

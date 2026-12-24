@@ -262,6 +262,7 @@ async fn one_question_is_answered_with_one_press_or_in_the_users_own_words(
         question: "Merge into main now?".into(),
         answers: vec![answer("Merge", None, true), answer("Not yet", None, false)],
         several: false,
+        changes_of: None,
     };
     let (window, reports) = ask(cx, vec![decision]);
     click(window, cx, "Not yet");
@@ -302,11 +303,13 @@ async fn questions_that_belong_together_are_answered_together(cx: &mut TestAppCo
             answer("Windows", None, false),
         ],
         several: true,
+        changes_of: None,
     };
     let version = Decision {
         question: "Which version?".into(),
         answers: vec![answer("0.9", None, true), answer("1.0", None, false)],
         several: false,
+        changes_of: None,
     };
     let (window, reports) = ask(cx, vec![platform, version]);
     act(window, cx, |window, _| {

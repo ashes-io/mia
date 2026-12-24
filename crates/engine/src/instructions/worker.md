@@ -34,3 +34,5 @@ The job ends with `report`, and only with it. Call it exactly once, as the last 
 - what is missing, what you had to assume and what you noticed on the way
 
 `succeeded` means that everything the job asked for is done and checked. If a part is missing, it is `false`: a true "no" helps more than a hopeful "yes".
+
+The user then looks at your changes, and may send you back to them with comments, in plain messages. The job is open again then: do what they ask, commit it, and end with another `report`.

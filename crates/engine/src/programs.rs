@@ -5,8 +5,8 @@ use std::{collections::HashMap, fs, mem, sync::Arc};
 use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Crash, Delivery, Entry, Event, InputId, MessageId, NoReport, Notice, Nudge, Obstacle,
-    Outcome, Session, SessionId, SessionState, Signal, Update, Word, Worktree,
+    Cancel, Crash, Delivery, Entry, Event, InputId, Loss, MessageId, NoReport, Notice, Nudge,
+    Obstacle, Outcome, Session, SessionId, SessionState, Signal, Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
 
@@ -263,8 +263,12 @@ impl Core {
                     Signal::Working => self.turn_goes_on(id),
                     _ => {}
                 }
+                let has_ended = matches!(signal, Signal::Ended(_));
                 if let Some(session) = self.ledger.edit::<Session>(id) {
                     session.hear(signal, now);
+                }
+                if has_ended {
+                    self.look_after_turn(id);
                 }
             }
             Update::NativeId(name) => {
@@ -287,6 +291,7 @@ impl Core {
                 {
                     program.crash = Some(crash.clone());
                 }
+                self.reviews.touch(id);
                 if let Entry::Ended {
                     usage: Some(usage), ..
                 } = &entry
@@ -426,10 +431,12 @@ impl Core {
             self.give_up(id, NoReport::ProgramEnded, why.trim());
             self.end_program(id, false);
         }
-        match self.spare_worktree(id) {
-            // Until it is gone, the session cannot begin anew in it.
-            Some(worktree) => self.clear_away(worktree, move |core| core.is_over(id)),
-            None => self.is_over(id),
+        let program = self.programs.get_mut(&id);
+        let orphan = program.and_then(|program| program.orphan.take());
+        self.is_over(id);
+        match orphan.filter(|_| !self.quitting) {
+            Some(worktree) => self.clear_away(id, worktree, |_| Ok(Loss::default())),
+            None => self.tidy_up(id),
         }
     }
 
@@ -444,18 +451,6 @@ impl Core {
         } else if matches!(program.state, ProgramState::Ending { restart: true }) {
             // Its bot may have been paused in the meantime.
             let _ = self.resume(id);
-        }
-    }
-
-    /// The worktree of a session that nobody will work in any more.
-    fn spare_worktree(&mut self, id: SessionId) -> Option<Worktree> {
-        if self.quitting {
-            return None;
-        }
-        match self.ledger.workbench().session(id) {
-            Some(session) if session.has_open_job() => None,
-            Some(session) => self.trusted_worktree(session),
-            None => self.programs.get_mut(&id)?.orphan.take(),
         }
     }
 

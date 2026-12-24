@@ -20,6 +20,7 @@ mod mailbox;
 mod message;
 mod model;
 mod queue;
+mod review;
 mod schedule;
 mod session;
 mod settings;
@@ -37,12 +38,12 @@ pub use bot::{
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
-    AutomationCommand, BotCommand, ChainCommand, Command, ItemCommand, MessageCommand, NewItem,
-    NewSession, ProjectCommand, Refused, SessionCommand,
+    AutomationCommand, BotCommand, ChainCommand, Command, Deed, ItemCommand, MessageCommand,
+    NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
 pub use face::{Eyes, Face, Hue, Shape};
-pub use github::{Detail, EventKind, GitHubEvent};
+pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{AutomationId, BotId, ChainId, InputId, ItemId, ProjectId, ProviderId, SessionId};
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState, Past};
@@ -51,6 +52,10 @@ pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use queue::{Prompt, PromptState, Queue};
+pub use review::{
+    ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,
+    Loss, Review, Snapshot, Standing,
+};
 pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
 pub use settings::{AgentPreferences, AgentSettings, Variable};

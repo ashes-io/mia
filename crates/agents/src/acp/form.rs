@@ -58,6 +58,7 @@ impl Form {
             },
             answers: field.answers(),
             several: matches!(field.kind, Kind::Several(_)),
+            changes_of: None,
         };
         self.fields.iter().map(decision).collect()
     }

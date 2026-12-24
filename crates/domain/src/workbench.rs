@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState,
-    Limit, Message, MessageId, Outcome, Party, Project, ProjectId, Role, Session, SessionId,
-    SessionState, Setback,
+    Landing, LandingState, Limit, Message, MessageId, Outcome, Party, Project, ProjectId, Role,
+    Session, SessionId, SessionState, Setback,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -50,6 +50,12 @@ pub enum Need<'a> {
         item: &'a Item,
         decision: &'a Decision,
     },
+    /// A worker's job is over, and its changes are neither where they belong nor discarded. While
+    /// its item waits for a decision, that stands for both.
+    Changes {
+        worker: &'a Session,
+        landing: &'a Landing,
+    },
     /// The agent has a dialog open, or its last turn failed.
     Session(&'a Session),
     /// It fails, maybe for the tenth time, and goes on trying.
@@ -84,6 +90,7 @@ impl Need<'_> {
     pub fn since(&self) -> Timestamp {
         match self {
             Self::Decision { item, .. } => item.since(),
+            Self::Changes { landing, .. } => landing.since,
             Self::Session(session) => session.since,
             Self::Automation { setback, .. } => setback.since,
             Self::Chain { chain, .. } => chain.since(),
@@ -96,6 +103,7 @@ impl Need<'_> {
     pub fn concerns(&self, bot: BotId, workbench: &Workbench) -> bool {
         match self {
             Self::Decision { item, .. } => item.owner == bot,
+            Self::Changes { worker, .. } => worker.bot() == Some(bot),
             Self::Session(session) => session.bot() == Some(bot),
             Self::Automation { automation, .. } => automation.bot == bot,
             Self::Chain { chain, .. } => workbench.bots_in(chain.id).contains(&bot),
@@ -181,6 +189,8 @@ impl Workbench {
             .items
             .iter()
             .any(|item| item.owner == bot.id && matches!(item.state(), ItemState::NeedsYou(_)));
+        let mut own = self.sessions.iter().filter(|it| it.bot() == Some(bot.id));
+        let asks = asks || own.any(Session::is_undecided);
         let mut automations = self.automations.iter().filter(|it| it.bot == bot.id);
         let fails = automations.any(|automation| automation.complaint().is_some());
         let sessions = self
@@ -265,9 +275,14 @@ impl Workbench {
     /// that works, because the user finds it at the bot.
     pub fn overview(&self, bot: Option<BotId>, now: Timestamp) -> Overview<'_> {
         let concerns = |other: Option<BotId>| bot.is_none() || other == bot;
+        let is_stuck =
+            |session: &Session| session.state.needs_user(now) && !self.is_failed_run(session);
         let needs_user = |session: &Session| {
-            session.state.needs_user(now) && !self.is_failed_run(session)
-                || self.is_cut_off(session)
+            is_stuck(session) || session.is_undecided() || self.is_cut_off(session)
+        };
+        let is_asked_about = |item: ItemId| {
+            let item = self.item(item);
+            item.is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_)))
         };
         let waits = |session: &Session| session.state.waits_until(now).is_some();
         let mut workers = HashMap::<ItemId, Vec<&Session>>::new();
@@ -323,8 +338,15 @@ impl Workbench {
         {
             let is_home = matches!(session.role, Role::Home(_));
             let has_its_place = listed.contains(&session.id) || is_home && bot.is_some();
-            if needs_user(session) {
+            if is_stuck(session) {
                 overview.needs_you.push(Need::Session(session));
+            } else if let Some(landing) = &session.landing
+                && landing.state == LandingState::Undecided
+            {
+                if !session.item().is_some_and(is_asked_about) {
+                    let worker = session;
+                    overview.needs_you.push(Need::Changes { worker, landing });
+                }
             } else if session.state.is_running() {
                 if !has_its_place {
                     overview.in_progress.push(Work::Session(session));
@@ -493,7 +515,7 @@ mod tests {
                 .iter()
                 .map(|need| match need {
                     Need::Decision { item: i, .. } => item(i),
-                    Need::Session(s) => session(s),
+                    Need::Changes { worker, .. } | Need::Session(worker) => session(worker),
                     Need::Automation { automation, .. } => {
                         1000 + Uuid::from(automation.id).as_u128() as i128
                     }
@@ -589,6 +611,56 @@ mod tests {
         workbench.sessions.push(second);
         expected.in_progress = vec![(1, vec![-12])];
         assert_eq!(listed(&workbench, None), expected);
+    }
+
+    /// A worker whose job is over since minute 40, with what became of its changes.
+    fn landed(n: u128, item: u128, state: LandingState) -> Session {
+        let stopped = SessionState::Stopped { interrupted: false };
+        Session {
+            verdict: Some(crate::Verdict::Succeeded),
+            landing: Some(Landing {
+                state,
+                ..Landing::new(crate::Extent::default(), at(40))
+            }),
+            ..worker(n, 1, Some(item), stopped)
+        }
+    }
+
+    #[test]
+    fn changes_need_the_user_until_they_are_decided_on() {
+        let mut workbench = Workbench {
+            bots: vec![bot(1)],
+            items: vec![item(1, 1)],
+            sessions: vec![landed(11, 1, LandingState::Undecided)],
+            ..Default::default()
+        };
+        let mut expected = Listed {
+            needs_you: vec![-11],
+            ..Default::default()
+        };
+        assert_eq!(listed(&workbench, None), expected);
+        assert_eq!(workbench.eyes(&bot(1), at(50)), Eyes::NeedsYou);
+        let overview = workbench.overview(None, at(50));
+        let need = &overview.needs_you[0];
+        assert!(matches!(need, Need::Changes { .. }));
+        assert_eq!(need.since(), at(40));
+
+        // The bot asks about the same item, and one card is enough for both.
+        workbench.items[0].ask(decision(), at(45)).unwrap();
+        expected.needs_you = vec![1];
+        assert_eq!(listed(&workbench, None), expected);
+
+        workbench.items = vec![item(1, 1)];
+        expected.needs_you = Vec::new();
+        expected.in_progress = vec![(1, vec![-11])];
+        for state in [
+            LandingState::WithBot,
+            LandingState::Decided(crate::Fate::PutOff),
+        ] {
+            workbench.sessions = vec![landed(11, 1, state)];
+            assert_eq!(listed(&workbench, None), expected);
+            assert_eq!(workbench.eyes(&bot(1), at(50)), Eyes::Idle);
+        }
     }
 
     #[test]

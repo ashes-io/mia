@@ -394,6 +394,7 @@ impl Reader {
             question,
             answers,
             several: false,
+            changes_of: None,
         };
         self.ask(
             id,
@@ -443,6 +444,7 @@ impl Reader {
                     question,
                     answers: answers.into_iter().map(answer).collect(),
                     several: false,
+                    changes_of: None,
                 };
                 let subject = Subject::Decisions(vec![decision]);
                 self.ask(InquiryId(id), Asker::Mia, subject);

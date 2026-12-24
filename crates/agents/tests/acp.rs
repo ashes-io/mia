@@ -696,6 +696,7 @@ fn a_form_is_filled_in_with_the_answers() {
         question: question.into(),
         answers,
         several,
+        changes_of: None,
     };
     let expected = [
         decision(

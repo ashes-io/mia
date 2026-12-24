@@ -41,6 +41,7 @@ pub fn claude() -> Vec<Event> {
                 question: "Which colour?".into(),
                 answers: vec![answer("Red", "Warm"), answer("Blue", "Cool")],
                 several: false,
+                changes_of: None,
             }]),
         },
         response: Response::Answers(vec![vec!["Blue".into()]]),

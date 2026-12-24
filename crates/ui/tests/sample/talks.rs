@@ -356,6 +356,7 @@ pub fn questions(l: Language) -> Inquiry {
                 ),
             ],
             several: false,
+            changes_of: None,
         },
         Decision {
             question: l
@@ -367,6 +368,7 @@ pub fn questions(l: Language) -> Inquiry {
                 answer("0.7", "", false),
             ],
             several: true,
+            changes_of: None,
         },
     ];
     Inquiry {

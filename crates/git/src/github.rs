@@ -1,5 +1,5 @@
 use jiff::Timestamp;
-use mia_domain::{CommitId, Worktree};
+use mia_domain::{Checks, CommitId, PullRequest, PullRequestState, Reviewed, Worktree};
 use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::{
@@ -9,8 +9,8 @@ use crate::{
 };
 
 /// What `gh` is asked for about a pull request: the fields of [`Answer`].
-const FIELDS: &str = "number,url,state,isDraft,headRefOid,reviewDecision,reviewRequests,\
-                      statusCheckRollup";
+const FIELDS: &str = "number,url,baseRefName,state,isDraft,headRefOid,reviewDecision,\
+                      reviewRequests,statusCheckRollup";
 
 /// The exit code with which `gh` asks for a sign-in.
 pub(crate) const SIGN_IN: i32 = 4;
@@ -21,61 +21,25 @@ pub struct GitHub {
     git: Git,
 }
 
-/// A pull request at the moment it was asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PullRequest {
-    pub number: u64,
-    pub url: String,
-    pub state: PullRequestState,
-    /// Its last commit. When the pull request is merged and this is also the last commit of a
-    /// worktree, all of that work is in the target, however it was merged.
-    pub head: CommitId,
-    pub checks: Checks,
-    pub review: Review,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PullRequestState {
-    Draft,
-    Open,
-    Merged,
-    /// Closed without being merged.
-    Closed,
-}
-
-/// All checks of the last commit taken together.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Checks {
-    /// There are none, or none has been announced yet.
-    None,
-    Running,
-    Passing,
-    /// The names of those that did not succeed. Others may still be running.
-    Failing(Vec<String>),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Review {
-    /// Nobody was asked, and the repository does not require one.
-    NotAsked,
-    Wanted,
-    Approved,
-    ChangesRequested,
-}
-
 impl GitHub {
     pub fn new(git: Git) -> Self {
         Self { git }
     }
 
-    /// Pushes what is committed and opens a pull request into the target, or into the
+    /// Pushes a commit of the worktree and opens a pull request into the target, or into the
     /// repository's default branch if there is no target. If there is an open one for the
     /// branch already, that is returned instead, with the new commits.
     ///
     /// Nothing is pushed if `gh` is missing, signed out or cannot reach GitHub. If only the last
     /// step fails, the branch is pushed, and trying again goes on from there. Pushing runs the
     /// user's hook, as described for [`Git::push`].
-    pub fn open(&self, worktree: &Worktree, title: &str, body: &str) -> Result<PullRequest, Error> {
+    pub fn open(
+        &self,
+        worktree: &Worktree,
+        commit: &CommitId,
+        title: &str,
+        body: &str,
+    ) -> Result<PullRequest, Error> {
         let place = Place::Worktree(worktree);
         let branch = self.git.branch(place)?.ok_or(Error::NoBranch)?;
         let call = self.call(place, ["pr", "list"]).args([
@@ -85,7 +49,7 @@ impl GitHub {
             &format!("--json={FIELDS}"),
         ]);
         let open: Vec<Answer> = json(call)?;
-        self.git.push(worktree)?;
+        self.git.push(worktree, commit)?;
         if let Some(pull_request) = open.into_iter().next() {
             return self.pull_request(&pull_request.url);
         }
@@ -137,6 +101,7 @@ fn json<T: DeserializeOwned>(call: Call) -> Result<T, Error> {
 struct Answer {
     number: u64,
     url: String,
+    base_ref_name: String,
     state: String,
     is_draft: bool,
     head_ref_oid: CommitId,
@@ -186,44 +151,44 @@ impl From<Answer> for PullRequest {
                 _ if answer.is_draft => PullRequestState::Draft,
                 _ => PullRequestState::Open,
             },
-            checks: Checks::sum(&answer.status_check_rollup.unwrap_or_default()),
+            checks: sum(&answer.status_check_rollup.unwrap_or_default()),
             review: match &*answer.review_decision {
-                "APPROVED" => Review::Approved,
-                "CHANGES_REQUESTED" => Review::ChangesRequested,
-                "" if answer.review_requests.is_empty() => Review::NotAsked,
-                _ => Review::Wanted,
+                "APPROVED" => Reviewed::Approved,
+                "CHANGES_REQUESTED" => Reviewed::ChangesRequested,
+                "" if answer.review_requests.is_empty() => Reviewed::NotAsked,
+                _ => Reviewed::Wanted,
             },
             number: answer.number,
             url: answer.url,
+            base: answer.base_ref_name,
             head: answer.head_ref_oid,
         }
     }
 }
 
-impl Checks {
-    pub(crate) fn sum(checks: &[Check]) -> Self {
-        if checks.is_empty() {
-            return Self::None;
+/// All checks of a commit taken together.
+pub(crate) fn sum(checks: &[Check]) -> Checks {
+    if checks.is_empty() {
+        return Checks::None;
+    }
+    let mut running = false;
+    let mut failing = Vec::new();
+    for check in checks {
+        let (name, result) = match check {
+            Check::CheckRun {
+                name, conclusion, ..
+            } => (name, conclusion.as_deref()),
+            Check::StatusContext { context, state, .. } => (context, Some(&**state)),
+        };
+        if !check.is_over() {
+            running = true;
+        } else if !matches!(result, Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) {
+            failing.push(name.clone());
         }
-        let mut running = false;
-        let mut failing = Vec::new();
-        for check in checks {
-            let (name, result) = match check {
-                Check::CheckRun {
-                    name, conclusion, ..
-                } => (name, conclusion.as_deref()),
-                Check::StatusContext { context, state, .. } => (context, Some(&**state)),
-            };
-            if !check.is_over() {
-                running = true;
-            } else if !matches!(result, Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) {
-                failing.push(name.clone());
-            }
-        }
-        match (failing.is_empty(), running) {
-            (false, _) => Self::Failing(failing),
-            (true, true) => Self::Running,
-            (true, false) => Self::Passing,
-        }
+    }
+    match (failing.is_empty(), running) {
+        (false, _) => Checks::Failing(failing),
+        (true, true) => Checks::Running,
+        (true, false) => Checks::Passing,
     }
 }

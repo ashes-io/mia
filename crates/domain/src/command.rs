@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::{
-    AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, InputId, InquiryId, ItemError, ItemId,
-    MessageId, Mode, Obstacle, Party, PermissionMode, Plan, ProjectId, Response, Selection,
-    SessionId,
+    AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
+    ItemId, Loss, MessageId, Mode, Obstacle, Party, PermissionMode, Plan, ProjectId, Response,
+    Selection, SessionId, Snapshot,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -15,6 +15,12 @@ pub enum Command {
     Session(SessionCommand),
     Bot(BotCommand),
     Item(ItemCommand),
+    /// Does something with what a worker has changed. It is answered when that is done, which can
+    /// take a while, and not before the worker's job is over.
+    Changes {
+        worker: SessionId,
+        deed: Deed,
+    },
     Chain(ChainCommand),
     Message(MessageCommand),
     Project(ProjectCommand),
@@ -135,6 +141,37 @@ pub enum ItemCommand {
     Cancel(ItemId),
     /// Takes a closed item up again.
     Reopen(ItemId),
+}
+
+/// What the user can do with a worker's changes. Those with a [`Snapshot`] commit first what is
+/// not committed yet, and fail with [`Hurdle::Changed`] if the user has not seen that.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Deed {
+    Commit {
+        seen: Snapshot,
+        message: String,
+    },
+    /// Merges them into their target. If all is committed, the message is for the commit that
+    /// joins both, should there be one.
+    Merge {
+        seen: Snapshot,
+        message: String,
+    },
+    /// Pushes them, and opens a pull request unless there is one.
+    Propose {
+        seen: Snapshot,
+        message: String,
+        title: String,
+        text: String,
+    },
+    PutOff,
+    /// Removes the worktree with its branch. Fails with [`Hurdle::Changed`] if by now more would
+    /// be lost than the user has agreed to.
+    Discard(Loss),
+    /// Has the worker go on with them, and report again. While it is at work it reads this next.
+    SendBack(String),
+    /// Tells the bot what the user thinks of them. It has the first word again.
+    Discuss(String),
 }
 
 /// What the user does about a conversation among bots and workers.
@@ -272,6 +309,8 @@ pub enum Refused {
     Agent(#[from] Obstacle),
     #[error(transparent)]
     Item(#[from] ItemError),
+    #[error(transparent)]
+    Landing(#[from] Hurdle),
     #[error("this time never comes")]
     NeverDue,
     #[error("the message is delivered already")]

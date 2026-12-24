@@ -98,6 +98,20 @@ fn session(n: u128, state: SessionState) -> Session {
             branch: "mia/fix-1".into(),
             start: CommitId("0199abc".into()),
             target: Some("main".into()),
+            left_out: 2,
+        }),
+        landing: Some(Landing {
+            state: LandingState::Decided(Fate::Proposed),
+            pull_request: Some(PullRequest {
+                number: 12,
+                url: "https://github.com/ashes/decoder/pull/12".into(),
+                base: "main".into(),
+                state: PullRequestState::Open,
+                head: CommitId("0199abc".into()),
+                checks: Checks::Failing(vec!["test".into()]),
+                review: Reviewed::Wanted,
+            }),
+            ..Landing::new(Extent::default(), at("2026-12-23T10:00:00Z"))
         }),
         spent,
     }
@@ -204,6 +218,7 @@ fn everything_saved_is_there_after_a_restart() {
             recommended: true,
         }],
         several: false,
+        changes_of: None,
     };
     asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
     asking.asker = Some(id(1));

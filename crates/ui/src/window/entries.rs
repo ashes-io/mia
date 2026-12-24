@@ -11,6 +11,7 @@ use mia_domain::{
 
 use super::{
     desk::{Asked, Desk, Shown},
+    landing,
     words::joined,
 };
 use crate::{
@@ -41,6 +42,7 @@ pub fn decision(
     let card = DecisionCard::questions(ElementId::Uuid(id.into()), &reply)
         .since(item.since())
         .disabled(is_answered);
+    let card = landing::with_changes(card, desk, item, cx);
     if shown == Shown::InPlace {
         return Some(card.wide());
     }

@@ -396,7 +396,12 @@ fn a_call_reaches_the_engine_as_what_it_means() {
         ),
         (
             "ask_user",
-            json!({"question": "Merge?", "answers": ["Yes", "No"], "recommended": "No"}),
+            json!({
+                "question": "Merge?",
+                "answers": ["Yes", "No"],
+                "recommended": "No",
+                "changes_of": "Fix it",
+            }),
             Call::AskUser(UserQuestion {
                 decision: Decision {
                     question: "Merge?".into(),
@@ -412,8 +417,10 @@ fn a_call_reaches_the_engine_as_what_it_means() {
                         },
                     ],
                     several: false,
+                    changes_of: None,
                 },
                 item: None,
+                changes_of: Some("Fix it".into()),
             }),
         ),
     ];

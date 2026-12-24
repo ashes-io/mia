@@ -1,14 +1,18 @@
-//! What automations see of GitHub. One look at a project serves all that watch it.
+//! What mia sees of GitHub: for automations, where one look at a project serves all that watch it,
+//! and of the pull requests that workers' changes are in.
 
 use std::collections::{BTreeSet, HashMap};
 
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Automation, AutomationId, EventKind, Failure, ProjectId, Run, Wake};
+use mia_domain::{
+    Automation, AutomationId, EventKind, Failure, Fate, LandingState, ProjectId, Run, SessionId,
+    Wake,
+};
 use mia_git::{Error, GitHub, News};
 
 use crate::{automations::Errand, core::Core};
 
-/// How long after one look at a project the next one begins.
+/// How long after one look at a project or a pull request the next one begins.
 const PAUSE: SignedDuration = SignedDuration::from_mins(1);
 
 pub enum Look {
@@ -71,6 +75,63 @@ impl Core {
                     let looks = &mut core.errands.looks;
                     looks.insert(project, Look::Pause(now + PAUSE));
                     core.looked(&automations, news);
+                },
+            );
+        }
+    }
+
+    /// The pull requests that are open as far as mia knows, by worker, and when to look at each.
+    /// `None` while that goes on.
+    fn open_pull_requests(&self) -> impl Iterator<Item = (SessionId, &str, Option<Timestamp>)> {
+        let sessions = self.ledger.workbench().sessions.iter();
+        sessions.filter_map(|session| {
+            let landing = session.landing.as_ref()?;
+            let is_open = landing.state == LandingState::Decided(Fate::Proposed);
+            let pull_request = landing.pull_request.as_ref().filter(|_| is_open)?;
+            let due = match self.errands.pull_requests.get(&session.id) {
+                Some(Look::UnderWay(_)) => None,
+                Some(Look::Pause(end)) => Some(*end),
+                None => Some(Timestamp::MIN),
+            };
+            Some((session.id, &*pull_request.url, due))
+        })
+    }
+
+    pub fn next_look_at_pull_requests(&self) -> Option<Timestamp> {
+        self.open_pull_requests().filter_map(|(.., due)| due).min()
+    }
+
+    /// Asks GitHub how every pull request is doing whose turn it is.
+    pub fn look_at_pull_requests(&mut self) {
+        if self.quitting {
+            return;
+        }
+        let now = self.now();
+        let due: Vec<_> = self
+            .open_pull_requests()
+            .filter(|(.., due)| due.is_some_and(|due| due <= now))
+            .map(|(worker, url, _)| (worker, url.to_owned()))
+            .collect();
+        for (worker, url) in due {
+            let errand = Errand::new(now);
+            let git = self.git(errand.cancel.clone());
+            let look = Look::UnderWay(errand);
+            self.errands.pull_requests.insert(worker, look);
+            self.in_background(
+                move || GitHub::new(git).pull_request(&url),
+                move |core, seen| {
+                    let end = match &seen {
+                        Err(Error::Limited { until }) => *until,
+                        _ => now + PAUSE,
+                    };
+                    let looks = &mut core.errands.pull_requests;
+                    looks.insert(worker, Look::Pause(end));
+                    // Whatever went wrong, the next look may tell.
+                    if let Ok(pull_request) = seen
+                        && !core.quitting
+                    {
+                        core.have_heard_of(worker, pull_request);
+                    }
                 },
             );
         }

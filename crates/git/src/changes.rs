@@ -2,11 +2,14 @@ use std::{
     collections::HashMap,
     fs::{self, File},
     io,
+    ops::Deref,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use mia_domain::{CommitId, Worktree};
+use mia_domain::{
+    ChangeKind, ChangedFile, Changes, CommitId, Content, FileKind, Snapshot, Worktree,
+};
 use tempfile::TempDir;
 
 use crate::{
@@ -17,81 +20,30 @@ use crate::{
 };
 
 /// The largest file whose lines are compared, in bytes.
-const LARGE: u64 = 2 * 1024 * 1024;
+const LARGE: u64 = 8 * 1024 * 1024;
 
-/// All that a worker did, committed or not, as it was at one moment.
+/// One look at a worktree. It keeps what is needed to compare the files, and does not change when
+/// the worker goes on.
 #[derive(Clone, Debug)]
-pub struct Changes {
-    /// What the files are compared with: the last commit that the work shares with its target,
-    /// so that what others did in the meantime is no part of it.
-    pub base: CommitId,
-    pub files: Vec<FileChange>,
-    /// Those files, and others, whose last changes are in no commit yet.
-    pub uncommitted: Vec<PathBuf>,
-    /// Folders with a repository of their own, for example a clone the agent made. Their content
-    /// is not shown, and no commit will hold it.
-    pub repositories: Vec<PathBuf>,
-    pub(crate) snapshot: Snapshot,
-    repository: PathBuf,
+pub struct Look {
+    pub changes: Arc<Changes>,
+    pub(crate) contents: Contents,
 }
 
-/// What happened to one file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileChange {
-    /// Where the file is, or was if it is deleted, starting from the worktree. Names can hold
-    /// anything but NUL, also line ends and bytes that are not UTF-8.
-    pub path: PathBuf,
-    pub kind: ChangeKind,
-    pub file: FileKind,
-    /// What it was before, if that was something else.
-    pub was: Option<FileKind>,
-    pub content: Content,
-    pub(crate) before: Option<String>,
-    pub(crate) after: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ChangeKind {
-    Added,
-    Modified,
-    Deleted,
-    /// The file may have been modified too.
-    Renamed {
-        from: PathBuf,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileKind {
-    File,
-    Executable,
-    /// A symbolic link. Its content is where it points, and nobody has followed it.
-    Link,
-    /// A submodule. Its content is the commit it is at.
-    Repository,
-}
-
-/// What there is to see of a changed file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Content {
-    /// The number of lines added and removed. Both are 0 if only the name or the kind of the
-    /// file changed. [`Git::diff`] has the lines.
-    Text { added: usize, removed: usize },
-    /// Sizes in bytes.
-    Binary { before: u64, after: u64 },
-    /// Text or not, it is too large to be compared. Sizes in bytes.
-    TooLarge { before: u64, after: u64 },
-    /// Another commit of a submodule.
-    Repository,
-}
-
-/// The files of a worktree at one moment, as git names them.
+/// Where the content of a worktree's files can be read.
 #[derive(Clone, Debug)]
-pub(crate) struct Snapshot {
-    pub head: Option<CommitId>,
-    pub tree: String,
-    /// `None` if everything is committed.
+pub(crate) struct Contents {
+    pub repository: PathBuf,
+    /// What is in no commit. `None` if everything is committed.
     aside: Option<Arc<Aside>>,
+}
+
+impl Deref for Look {
+    type Target = Changes;
+
+    fn deref(&self) -> &Changes {
+        &self.changes
+    }
 }
 
 /// A copy of a worktree's index, with room for the content of files that are not committed. So
@@ -99,37 +51,26 @@ pub(crate) struct Snapshot {
 #[derive(Debug)]
 struct Aside(TempDir);
 
-impl Changes {
-    /// How many lines were added and removed in all files.
-    pub fn count(&self) -> (usize, usize) {
-        let counts = self.files.iter().map(|file| match file.content {
-            Content::Text { added, removed } => (added, removed),
-            _ => (0, 0),
-        });
-        counts.fold((0, 0), |sum, file| (sum.0 + file.0, sum.1 + file.1))
-    }
-}
-
 impl Git {
     /// Finds out what a worker has changed. The answer does not change when the worker goes on.
     ///
     /// Runs the filters that the user's or the project's configuration sets up for files, such
     /// as Git LFS, but no hooks and no other programs that a repository can name.
-    pub fn changes(&self, worktree: &Worktree) -> Result<Changes, Error> {
+    pub fn changes(&self, worktree: &Worktree) -> Result<Look, Error> {
         let status = self.status(Place::Worktree(worktree))?;
-        let snapshot = self.snapshot(worktree, &status)?;
+        let (snapshot, contents) = self.snapshot(worktree, &status)?;
         let base = match &status.head {
             Some(head) => self.shared_commit(worktree, head)?,
             None => worktree.start.clone(),
         };
-        Ok(Changes {
-            files: self.compare(worktree, &base, &snapshot)?,
+        let changes = Arc::new(Changes {
+            files: self.changed_files(worktree, &base, &snapshot, &contents)?,
+            snapshot,
             base,
             uncommitted: status.uncommitted,
             repositories: status.repositories,
-            snapshot,
-            repository: worktree.repository.clone(),
-        })
+        });
+        Ok(Look { changes, contents })
     }
 
     /// The last commit that `head` has in common with its target or with where it started.
@@ -145,33 +86,37 @@ impl Git {
     }
 
     /// Records the files as they are. Neither the index nor the repository changes.
-    pub(crate) fn snapshot(&self, worktree: &Worktree, status: &Status) -> Result<Snapshot, Error> {
-        let mut snapshot = Snapshot {
-            head: status.head.clone(),
-            tree: String::new(),
-            aside: None,
-        };
+    pub(crate) fn snapshot(
+        &self,
+        worktree: &Worktree,
+        status: &Status,
+    ) -> Result<(Snapshot, Contents), Error> {
+        let mut contents = Contents::of(&worktree.repository);
         let tree = match &status.head {
             Some(head) if status.uncommitted.is_empty() => {
                 let call = self.call(Place::Repository(&worktree.repository), "rev-parse");
                 call.arg("--verify").arg(format!("{head}^{{tree}}"))
             }
             _ => {
-                snapshot.aside = Some(Arc::new(Aside::new(worktree)?));
-                self.stage(worktree, status, |call| snapshot.see(call))?;
-                snapshot.see(self.call(Place::Worktree(worktree), "write-tree"))
+                contents.aside = Some(Arc::new(Aside::new(worktree)?));
+                self.stage(worktree, status, |call| contents.see(call))?;
+                contents.see(self.call(Place::Worktree(worktree), "write-tree"))
             }
         };
-        snapshot.tree = String::from_utf8_lossy(line(&tree.output()?)).into_owned();
-        Ok(snapshot)
+        let snapshot = Snapshot {
+            head: status.head.clone(),
+            tree: String::from_utf8_lossy(line(&tree.output()?)).into_owned(),
+        };
+        Ok((snapshot, contents))
     }
 
-    fn compare(
+    fn changed_files(
         &self,
         worktree: &Worktree,
         base: &CommitId,
         snapshot: &Snapshot,
-    ) -> Result<Vec<FileChange>, Error> {
+        contents: &Contents,
+    ) -> Result<Vec<ChangedFile>, Error> {
         let call = self.call(Place::Worktree(worktree), "diff-tree").args([
             "-r",
             "-z",
@@ -184,23 +129,18 @@ impl Git {
             // Otherwise a file in the worktree could hide them.
             "--ignore-submodules=none",
         ]);
-        let output = snapshot
-            .see(call)
+        let output = contents
+            .see(without_large_files(call))
             .args([&base.0, &snapshot.tree])
             .output()?;
         let mut files = parse(&output).ok_or_else(unreadable)?;
-        self.measure(worktree, snapshot, &mut files)?;
+        self.measure(contents, &mut files)?;
         Ok(files)
     }
 
     /// Fills in the sizes of all files whose lines git has not compared. It calls them binary,
     /// also those that are only too large.
-    fn measure(
-        &self,
-        worktree: &Worktree,
-        snapshot: &Snapshot,
-        files: &mut [FileChange],
-    ) -> Result<(), Error> {
+    fn measure(&self, contents: &Contents, files: &mut [ChangedFile]) -> Result<(), Error> {
         let names: Vec<_> = files
             .iter()
             .filter(|file| matches!(file.content, Content::Binary { .. }))
@@ -211,9 +151,9 @@ impl Git {
         if names.is_empty() {
             return Ok(());
         }
-        let call = self.call(Place::Repository(&worktree.repository), "cat-file");
+        let call = self.call_about(contents, "cat-file");
         let call = call.arg("--batch-check=%(objectname) %(objectsize)");
-        let output = snapshot.see(call).input(names.join("\n")).output()?;
+        let output = call.input(names.join("\n")).output()?;
         let output = String::from_utf8_lossy(&output);
         let sizes: HashMap<_, u64> = output
             .lines()
@@ -237,22 +177,34 @@ impl Git {
         Ok(())
     }
 
-    /// Prepares a command about the content of files in `changes`.
-    pub(crate) fn call_about(&self, changes: &Changes, command: &str) -> Call {
-        let place = Place::Repository(&changes.repository);
-        changes.snapshot.see(self.call(place, command))
+    /// Prepares a command about the content of files.
+    pub(crate) fn call_about(&self, contents: &Contents, command: &str) -> Call {
+        let place = Place::Repository(&contents.repository);
+        contents.see(self.call(place, command))
     }
 }
 
-impl Snapshot {
-    /// Lets a command see the files as they were, and keeps it from comparing large ones.
-    fn see(&self, call: Call) -> Call {
-        let call = call.set("core.bigFileThreshold", &LARGE.to_string());
+impl Contents {
+    /// What is committed in a repository.
+    pub fn of(repository: &Path) -> Self {
+        Self {
+            repository: repository.into(),
+            aside: None,
+        }
+    }
+
+    /// Lets a command see the files as they were.
+    pub fn see(&self, call: Call) -> Call {
         match &self.aside {
             Some(aside) => aside.lead(call),
             None => call,
         }
     }
+}
+
+/// Keeps a command from comparing the lines of large files.
+pub(crate) fn without_large_files(call: Call) -> Call {
+    call.set("core.bigFileThreshold", &LARGE.to_string())
 }
 
 impl Aside {
@@ -299,7 +251,7 @@ fn copy_index(from: &Path, to: &Path) -> io::Result<()> {
 /// Reads what `git diff-tree --raw --numstat -z` says: first a line about each file as a whole,
 /// `:mode mode name name status`, then one with its numbers of lines, `added removed`, both with
 /// the paths, and in the same order.
-fn parse(output: &[u8]) -> Option<Vec<FileChange>> {
+fn parse(output: &[u8]) -> Option<Vec<ChangedFile>> {
     let mut fields = output.split(|&byte| byte == 0).peekable();
     let mut files = Vec::new();
     while let Some(about) = fields.next_if(|field| field.starts_with(b":")) {
@@ -308,16 +260,16 @@ fn parse(output: &[u8]) -> Option<Vec<FileChange>> {
             about.split(' ').collect::<Vec<_>>().try_into().ok()?;
         let first = path_from(fields.next()?);
         let (kind, path) = match status.as_bytes().first()? {
-            b'A' => (ChangeKind::Added, first),
+            b'A' => (ChangeKind::Created, first),
             b'D' => (ChangeKind::Deleted, first),
-            b'R' => (
-                ChangeKind::Renamed { from: first },
-                path_from(fields.next()?),
-            ),
-            _ => (ChangeKind::Modified, first),
+            b'R' => {
+                let from = first.to_string_lossy().into_owned();
+                (ChangeKind::Moved { from }, path_from(fields.next()?))
+            }
+            _ => (ChangeKind::Edited, first),
         };
         let (was, is) = (file_kind(mode_before), file_kind(mode_after));
-        files.push(FileChange {
+        files.push(ChangedFile {
             path,
             kind,
             file: is.or(was)?,

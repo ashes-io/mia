@@ -7,7 +7,7 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    Detail, Entry, EventKind, Eyes, GitHubEvent, Kind, Message, MessageId, Passage, Response,
+    Detail, Entry, EventKind, Eyes, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
     Subject, Verdict,
 };
 
@@ -318,6 +318,15 @@ impl Language {
             Kind::Report(Verdict::Missing(_)) => {
                 self.pick("has not reported, says mia", "没有交报告（mia 代为说明）")
             }
+            Kind::Landing(fate) => match fate {
+                Fate::PutOff => self.pick("changes put off", "改动先放着"),
+                Fate::SentBack => self.pick("sent back to work", "被退回继续改"),
+                Fate::Proposed => {
+                    self.pick("changes are in a pull request", "改动已提 PR")
+                }
+                Fate::Merged => self.pick("changes merged", "改动已合并"),
+                Fate::Discarded => self.pick("changes discarded", "改动已丢弃"),
+            },
             Kind::Note => self.pick("mentions", "告知"),
         }
     }

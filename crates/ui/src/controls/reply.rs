@@ -47,7 +47,8 @@ impl Reply {
                 _ => {}
             });
             Question {
-                is_writing: decision.answers.is_empty(),
+                // For changes there are always answers on the card, from mia.
+                is_writing: decision.answers.is_empty() && decision.changes_of.is_none(),
                 decision,
                 picked: BTreeSet::new(),
                 words,

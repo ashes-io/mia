@@ -11,7 +11,7 @@ use mia_domain::{
     AgentId, AgentPreferences, AgentSettings, Bot, Cancel, Installation, Mode, ModelSpec, Obstacle,
     Refused, Role, Session, SessionId, TrustedFolder, Variable, Worktree,
 };
-use mia_git::{Git, Loss};
+use mia_git::Git;
 use mia_keyring::Secret;
 use mia_store::BotFolder;
 use mia_terminal::{Palette, Size, Terminal};
@@ -19,7 +19,7 @@ use mia_terminal::{Palette, Size, Terminal};
 use crate::{core::Core, instructions};
 
 /// Takes the answer to a question that somebody has asked the engine.
-type Sender<T> = async_channel::Sender<Result<T, Refused>>;
+pub type Sender<T> = async_channel::Sender<Result<T, Refused>>;
 
 /// Everything an agent needs to start, so that it can do so on another thread.
 pub struct Launch {
@@ -150,21 +150,6 @@ impl Core {
     /// The user's git, for work that ends when it is canceled.
     pub fn git(&self, cancel: Cancel) -> Git {
         Git::new(self.environment.clone(), cancel)
-    }
-
-    /// Removes a worktree in the background if nothing is lost with it, and then goes on. A
-    /// session that needs it again gets it back.
-    pub fn clear_away(
-        &mut self,
-        worktree: Worktree,
-        then: impl FnOnce(&mut Self) + Send + 'static,
-    ) {
-        let git = self.git(Cancel::default());
-        self.in_background(
-            // Whatever is still in it is for the user to look at.
-            move || drop(git.remove(&worktree, &Loss::default())),
-            |core, ()| then(core),
-        );
     }
 
     /// Where the agent of a session works, unless it is a worker: that has a worktree of this

@@ -211,6 +211,8 @@ impl TryFrom<ItemUpdateArguments> for ItemUpdate {
 pub struct UserQuestion {
     pub decision: Decision,
     pub item: Option<u32>,
+    /// The name of a worker, as the agent wrote it.
+    pub changes_of: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -229,6 +231,12 @@ struct UserQuestionArguments {
     #[serde(default)]
     #[schemars(with = "u32")]
     item: Option<u32>,
+    /// The name of a worker that has reported, if you ask what is to become of its changes. mia
+    /// adds buttons to merge them, to open a pull request, to look at them and to decide later,
+    /// so `answers` needs none of these. You get a message when the user has decided.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    changes_of: Option<String>,
 }
 
 impl TryFrom<UserQuestionArguments> for UserQuestion {
@@ -240,6 +248,7 @@ impl TryFrom<UserQuestionArguments> for UserQuestion {
             answers,
             recommended,
             item,
+            changes_of,
         } = arguments;
         if recommended.as_ref().is_some_and(|it| !answers.contains(it)) {
             return Err("`recommended` has to be one of `answers`, word for word");
@@ -254,8 +263,10 @@ impl TryFrom<UserQuestionArguments> for UserQuestion {
                 question,
                 answers: answers.collect(),
                 several: false,
+                changes_of: None,
             },
             item,
+            changes_of,
         })
     }
 }

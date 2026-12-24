@@ -10,8 +10,8 @@ use std::{
 };
 
 use common::{User, paths, project, read, session, write};
-use mia_domain::Cancel;
-use mia_git::{Error, Git, Loss};
+use mia_domain::{Cancel, Loss};
+use mia_git::{Error, Git};
 
 /// Waits until a script has written its process id, and returns that.
 fn started(trace: &Path) -> String {
@@ -83,14 +83,15 @@ fn only_a_commit_runs_hooks() {
     let worktree = user.worktree();
     write(&worktree.path, "a", "");
     let changes = git.changes(&worktree).unwrap();
+    git.standing(&worktree, &changes).unwrap();
     silent();
-    git.commit(&worktree, &changes, "Work").unwrap();
+    let commit = git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     assert!(read(&user.folder, "trace").contains("pre-commit\n"));
 
     write(&user.project, "b", "");
     user.commit_all(&user.project, "Theirs");
     fs::remove_file(&trace).unwrap();
-    git.merge(&worktree, "Merge").unwrap();
+    git.merge(&worktree, &commit, "Merge").unwrap();
     git.remove(&worktree, &Loss::default()).unwrap();
     silent();
 }
@@ -105,7 +106,7 @@ fn a_program_a_hook_leaves_behind_holds_nobody_up() {
     write(&worktree.path, "a", "");
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
-    git.commit(&worktree, &changes, "Work").unwrap();
+    git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     let process = started(&trace);
     assert!(is_running(&process));
     let killed = std::process::Command::new("kill").arg(process).status();
@@ -137,7 +138,7 @@ fn what_mia_was_started_with_does_not_lead_git_astray() {
     assert_eq!(repository.path, worktree.repository);
     let changes = git.changes(&worktree).unwrap();
     assert_eq!(changes.uncommitted, paths(["a"]));
-    git.commit(&worktree, &changes, "Work").unwrap();
+    git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     let author = user.git(&worktree.path, &["log", "-1", "--format=%an"]);
     assert_eq!(author, "白");
 }

@@ -42,7 +42,7 @@ fn issue(number: u64, time: &str) -> Value {
 
 impl Bench {
     /// What `gh` does from now on, as a shell script.
-    fn gh(&self, script: &str) {
+    pub fn gh(&self, script: &str) {
         let folder = self.folder.path();
         fs::write(folder.join("next"), script).unwrap();
         fs::rename(folder.join("next"), folder.join("gh")).unwrap();

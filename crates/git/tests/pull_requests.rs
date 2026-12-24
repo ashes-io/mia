@@ -9,12 +9,12 @@ use common::{
     github::{Server, checks},
     write,
 };
-use mia_domain::{Cancel, CommitId, Worktree};
-use mia_git::{Checks, Error, Git, GitHub, PullRequest, PullRequestState, Review};
+use mia_domain::{Cancel, Checks, CommitId, PullRequest, PullRequestState, Reviewed, Worktree};
+use mia_git::{Error, Git, GitHub};
 use serde_json::{Value, json};
 
 /// A user whose project is on GitHub, with a worktree that has one commit.
-fn begin() -> (User, Server, Worktree) {
+fn begin() -> (User, Server, Worktree, CommitId) {
     let user = User::new();
     let origin = user.folder.join("origin.git");
     let origin = origin.to_str().unwrap();
@@ -24,8 +24,8 @@ fn begin() -> (User, Server, Worktree) {
     user.git(&user.project, &["config", "remote.origin.pushUrl", origin]);
     let worktree = user.worktree();
     write(&worktree.path, "a", "");
-    user.commit_all(&worktree.path, "Work");
-    (user, Server::start(), worktree)
+    let commit = user.commit_all(&worktree.path, "Work");
+    (user, Server::start(), worktree, commit)
 }
 
 fn pushed(user: &User) -> Option<CommitId> {
@@ -40,7 +40,7 @@ fn github(environment: Vec<(std::ffi::OsString, std::ffi::OsString)>) -> GitHub 
 
 #[test]
 fn a_pull_request_is_opened_once_and_then_updated() {
-    let (user, server, worktree) = begin();
+    let (user, server, worktree, commit) = begin();
     let mut environment = server.sign_in(&user);
     // Left over from whatever terminal mia was started in.
     for (name, value) in [
@@ -52,18 +52,19 @@ fn a_pull_request_is_opened_once_and_then_updated() {
     }
     let github = github(environment);
     let opened = github
-        .open(&worktree, "--修复超时", "Why:\n\n- `x`")
+        .open(&worktree, &commit, "--修复超时", "Why:\n\n- `x`")
         .unwrap();
     let expected = PullRequest {
         number: 12,
         url: "http://github.localhost/ashes/decoder/pull/12".into(),
+        base: "main".into(),
         state: PullRequestState::Open,
         head: CommitId("0123456789012345678901234567890123456789".into()),
         checks: Checks::None,
-        review: Review::NotAsked,
+        review: Reviewed::NotAsked,
     };
     assert_eq!(opened, expected);
-    assert_eq!(pushed(&user), Some(user.commit(&worktree.path, "HEAD")));
+    assert_eq!(pushed(&user).as_ref(), Some(&commit));
     let [created] = &server.created()[..] else {
         panic!("one pull request is created");
     };
@@ -78,16 +79,19 @@ fn a_pull_request_is_opened_once_and_then_updated() {
 
     write(&worktree.path, "b", "");
     let more = user.commit_all(&worktree.path, "More");
-    assert_eq!(github.open(&worktree, "Title", "Body").unwrap(), expected);
+    assert_eq!(
+        github.open(&worktree, &more, "Title", "Body").unwrap(),
+        expected
+    );
     assert_eq!(pushed(&user), Some(more));
     assert_eq!(server.created().len(), 1);
 }
 
 #[test]
 fn a_pull_request_says_how_it_is_doing() {
-    let (user, server, worktree) = begin();
+    let (user, server, worktree, commit) = begin();
     let github = github(server.sign_in(&user));
-    let url = github.open(&worktree, "Title", "").unwrap().url;
+    let url = github.open(&worktree, &commit, "Title", "").unwrap().url;
     let look = |fields: Value| {
         server.change(fields);
         github.pull_request(&url).unwrap()
@@ -109,16 +113,16 @@ fn a_pull_request_says_how_it_is_doing() {
     for (fields, review) in [
         (
             json!({ "reviewRequests": { "nodes": [someone] } }),
-            Review::Wanted,
+            Reviewed::Wanted,
         ),
-        (json!({ "reviewDecision": "APPROVED" }), Review::Approved),
+        (json!({ "reviewDecision": "APPROVED" }), Reviewed::Approved),
         (
             json!({ "reviewDecision": "CHANGES_REQUESTED" }),
-            Review::ChangesRequested,
+            Reviewed::ChangesRequested,
         ),
         (
             json!({ "reviewDecision": "REVIEW_REQUIRED", "reviewRequests": { "nodes": [] } }),
-            Review::Wanted,
+            Reviewed::Wanted,
         ),
     ] {
         assert_eq!(look(fields).review, review);
@@ -171,10 +175,10 @@ fn a_pull_request_says_how_it_is_doing() {
 
 #[test]
 fn nothing_is_pushed_if_no_pull_request_can_follow() {
-    let (user, server, worktree) = begin();
+    let (user, server, worktree, commit) = begin();
     let refuse = |environment| {
         let refused = github(environment)
-            .open(&worktree, "Title", "")
+            .open(&worktree, &commit, "Title", "")
             .unwrap_err();
         assert_eq!(pushed(&user), None);
         refused
