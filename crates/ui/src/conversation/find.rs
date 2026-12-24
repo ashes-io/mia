@@ -202,7 +202,7 @@ impl Conversation {
             let start = self.start(steps, cx);
             self.open_work.insert(start);
             if hit.part != Part::Title {
-                self.open_steps.insert(step.clone());
+                self.opened.insert(step.clone(), true);
             }
         }
         let event = self.closeup.read(cx).event(hit.place);

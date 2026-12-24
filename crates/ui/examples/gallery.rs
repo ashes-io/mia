@@ -651,7 +651,7 @@ impl Gallery {
                         cx,
                     ))
                     .child(tag("worker", cx))
-                    .child(tag(l.pick("hands over work", "交代任务"), cx))
+                    .child(tag(l.pick("hands over work", "分派工作"), cx))
                     .child(count_badge(1, cx))
                     .child(count_badge(12, cx)),
             )

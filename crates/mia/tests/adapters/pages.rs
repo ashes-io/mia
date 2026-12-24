@@ -174,6 +174,7 @@ pub fn a_page_is_used_and_the_user_takes_it_over(subject: &'static Subject) {
         requests[0].mentions("browser_hand_over"),
         "it is told what to do with pages"
     );
+    wait_until(|| !browser.pages(shop.session).is_empty());
     let page = browser.pages(shop.session)[0].id;
 
     let (name, send) = (

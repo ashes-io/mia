@@ -1063,7 +1063,7 @@ pub const SCENES: &[Scene] = &[
         name: "talk-running",
         state: |l| talking(l, SessionState::Working, sample::emoji(l)),
         memory: || opened(SHOWN),
-        acts: &[|window, cx| window.within("9").click("line", cx)],
+        acts: &[],
     },
     Scene {
         name: "talk-writing",

@@ -113,7 +113,7 @@ pub fn dialog(
             (l.has_a_question(&who), l.pick("Answer it", "去回答"), None)
         }
         SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
-            l.pick("The last turn failed", "上一回合失败了").into(),
+            l.turn_has_failed().into(),
             l.pick("Look at it", "去看看"),
             Some(reason.clone()),
         ),
@@ -123,7 +123,7 @@ pub fn dialog(
             Some(l.it_may_be_asking().into()),
         ),
         SessionState::CannotStart(obstacle) => (
-            l.pick("The agent cannot start", "agent 启动不了").into(),
+            l.cannot_start().into(),
             l.pick("Look at it", "去看看"),
             Some(l.obstacle(obstacle)),
         ),

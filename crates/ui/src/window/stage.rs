@@ -20,7 +20,6 @@ use super::{
     keys::Shortcut,
     pane::{self, Content, Ghost, Held, Seen},
     panes::{Border, Layout, PaneId, Panes, Room, Target},
-    status::Status,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
@@ -43,7 +42,7 @@ const RING: Rems = pt(1.5);
 pub struct Stage {
     desk: Entity<Desk>,
     /// Kept while a session has a pane, so that it is found as it was left.
-    sessions: HashMap<SessionId, Shown>,
+    sessions: HashMap<SessionId, Entity<SessionView>>,
     pages: HashMap<(SessionId, PageId), Entity<PageView>>,
     panes: HashMap<PaneId, Frame>,
     /// The active pane with what it shows.
@@ -59,11 +58,6 @@ pub struct Stage {
     pointed: Option<PaneId>,
     /// The place all panes had when they were drawn last.
     area: Bounds<Pixels>,
-}
-
-struct Shown {
-    view: Entity<SessionView>,
-    status: Entity<Status>,
 }
 
 /// One pane on the screen.
@@ -169,9 +163,9 @@ impl Stage {
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) -> bool {
         let shown = self.active.1.map(|(content, _)| content);
         if let Some(Content::Session(session)) = shown
-            && let Some(shown) = self.sessions.get(&session)
+            && let Some(view) = self.sessions.get(&session)
         {
-            (shown.view).update(cx, |view, cx| view.take_focus(window, cx));
+            view.update(cx, |view, cx| view.take_focus(window, cx));
             return true;
         }
         if let Some(Content::Page(session, page)) = shown
@@ -188,18 +182,20 @@ impl Stage {
         frame.focus.contains_focused(window, cx)
     }
 
-    fn shown(&mut self, session: SessionId, window: &mut Window, cx: &mut App) -> &Shown {
-        let desk = &self.desk;
-        self.sessions.entry(session).or_insert_with(|| Shown {
-            view: views::session(session, desk, window, cx),
-            status: cx.new(|cx| Status::new(desk, session, cx)),
-        })
+    fn session(
+        &mut self,
+        session: SessionId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<SessionView> {
+        let open = || views::session(session, &self.desk, window, cx);
+        self.sessions.entry(session).or_insert_with(open).clone()
     }
 
     /// The view of something that has been drawn already.
     fn view(&self, content: Content) -> Option<AnyView> {
         Some(match content {
-            Content::Session(session) => self.sessions.get(&session)?.view.clone().into(),
+            Content::Session(session) => self.sessions.get(&session)?.clone().into(),
             Content::Page(session, page) => self.pages.get(&(session, page))?.clone().into(),
         })
     }
@@ -367,14 +363,8 @@ impl Stage {
         };
         let content = match shows {
             Some(Content::Session(session)) => {
-                let Shown { view, status } = self.shown(session, window, cx);
-                let view =
-                    AnyView::from(view.clone()).cached(StyleRefinement::default().size_full());
-                div()
-                    .v_flex()
-                    .size_full()
-                    .child(div().flex_1().min_h_0().child(view))
-                    .child(status.clone())
+                let view = AnyView::from(self.session(session, window, cx));
+                view.cached(StyleRefinement::default().size_full())
                     .into_any_element()
             }
             Some(Content::Page(session, page)) => {

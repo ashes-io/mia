@@ -1,6 +1,6 @@
 //! A turn that is over: one line, which opens to everything that was done in it.
 
-use gpui_kit::{base::TextSelection, prelude::*, *};
+use gpui_kit::{base::TextSelection, component::tooltip::Tooltip, prelude::*, *};
 use jiff::Timestamp;
 use mia_domain::Entry;
 
@@ -9,7 +9,7 @@ use super::{
     rows::Turn,
     steps::{Counted, capitalized, chevron, line},
 };
-use crate::{ActiveLanguage as _, closeup::Place};
+use crate::{ActiveLanguage as _, closeup::Place, pt};
 
 impl Conversation {
     /// Whether a turn that ends now may fold. Nothing moves under somebody who reads or selects.
@@ -37,10 +37,19 @@ impl Conversation {
             (Some(time), "") => l.turn_took(&time).into(),
             (Some(time), work) => l.turn_took_for(&time, work).into(),
         };
+        let used = match closeup.event(turn.end() + 1).map(|event| &event.entry) {
+            Some(Entry::Ended { usage, .. }) => *usage,
+            _ => None,
+        };
+        let used = used.map(|usage| l.tokens(usage.input + usage.output));
         line("turn", words.clone(), is_open, cx)
+            .mx(pt(-6.))
+            .when_some(used, |line, used| {
+                line.tooltip(move |window, cx| Tooltip::new(used.clone()).build(window, cx))
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_turn(nth, cx)))
-            .child(div().min_w_0().truncate().child(words))
             .child(chevron(is_open, cx))
+            .child(div().min_w_0().truncate().child(words))
             .into_any_element()
     }
 

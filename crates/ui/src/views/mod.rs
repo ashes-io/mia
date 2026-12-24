@@ -96,7 +96,7 @@ impl Pages {
     }
 }
 
-/// A session fills its part of the stage, between its tab and its status line.
+/// A session fills its part of the stage, below its tab.
 pub fn session(
     session: SessionId,
     desk: &Entity<Desk>,

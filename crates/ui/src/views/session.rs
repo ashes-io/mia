@@ -16,6 +16,7 @@ use crate::{
     conversation::Conversation,
     link::open_link,
     pt,
+    setup::Setup,
     standing::standing,
     terminal::FindText,
     window::desk::{Desk, Finds},
@@ -27,6 +28,8 @@ pub struct SessionView {
     closeup: Entity<Closeup>,
     /// Kept while the agent shows its own interface, so that it is found as it was left.
     conversation: Option<Entity<Conversation>>,
+    /// Below the agent's own interface.
+    setup: Entity<Setup>,
     /// For as long as the program runs whose interface it shows.
     pane: Option<Entity<TerminalPane>>,
     /// Which of the two is on screen.
@@ -71,6 +74,7 @@ impl SessionView {
         Self {
             desk: desk.clone(),
             session,
+            setup: cx.new(|cx| Setup::new(session, desk, &closeup, cx)),
             closeup,
             conversation: None,
             pane: None,
@@ -178,12 +182,14 @@ impl Render for SessionView {
             Mode::Terminal => queue(&self.desk, &session, None, cx),
         };
         let queue = queue.map(|it| div().border_t_1().border_color(line).child(it));
+        let setup = (session.mode == Mode::Terminal).then(|| self.setup.clone());
         div()
             .v_flex()
             .size_full()
             .track_focus(&self.focus)
             .child(div().flex_1().min_h_0().child(content))
             .children(queue)
+            .children(setup)
             .into_any_element()
     }
 }

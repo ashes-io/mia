@@ -1,23 +1,23 @@
 use gpui_kit::{base::SelectableText, component::StyledExt as _, prelude::*, *};
-use mia_domain::{ChangeKind, FileChange, Hunk, Line};
+use mia_domain::{ChangeKind, FileChange, Line};
 
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, Surfaces as _, TextSize as _, pt};
+use crate::{ActiveLanguage as _, ActivePalette as _, Language, Palette, TextSize as _, pt};
 
-/// What was done to files, or would be, line by line. Of more than `limit` lines only the first
-/// are shown.
+/// What was done to files, or would be, line by line, each below its name. Of more than `limit`
+/// lines only the first are shown. Whoever shows it gives it a ground.
 pub fn diff(changes: &[FileChange], limit: usize, cx: &App) -> Div {
     let mut left = limit;
     let files = changes.iter().enumerate().map(|(nth, change)| {
-        let hunks: Vec<_> = (change.hunks.iter())
-            .map_while(|hunk| {
-                let shown = &hunk.lines[..hunk.lines.len().min(left)];
-                left -= shown.len();
-                (!shown.is_empty()).then_some((hunk, shown))
-            })
-            .collect();
-        file(nth, change, &hunks, cx)
+        let lines = changed_lines(change, left, cx);
+        left = left.saturating_sub(count(change));
+        file(nth, change, lines, cx)
     });
     div().v_flex().w_full().gap(pt(6.)).children(files)
+}
+
+/// How many lines there are to show.
+fn count(change: &FileChange) -> usize {
+    change.hunks.iter().map(|hunk| hunk.lines.len()).sum()
 }
 
 /// How many lines were added and removed.
@@ -43,71 +43,25 @@ pub fn line_counts((added, removed): (usize, usize), cx: &App) -> Div {
         .h_flex()
         .flex_none()
         .gap(pt(6.))
-        .label()
+        .second()
         .children(count("+", added, p.green.text))
         .children(count("−", removed, p.red.text))
 }
 
-fn file(
-    nth: usize,
-    change: &FileChange,
-    hunks: &[(&Hunk, &[Line])],
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let l = cx.language();
+/// The changes of one file, whose name stands above them. `None` if nothing in it can be shown line
+/// by line.
+pub fn changed_lines(change: &FileChange, limit: usize, cx: &App) -> Option<Div> {
     let p = cx.palette();
-    let what = l.change(&change.kind);
-    let counts = count_lines(std::slice::from_ref(change));
-    let (added, removed) = counts;
-    let hunks = hunks.iter().enumerate().map(|(nth, (hunk, lines))| {
+    let mut left = limit;
+    let shown = change.hunks.iter().map_while(|hunk| {
+        let shown = &hunk.lines[..hunk.lines.len().min(left)];
+        left -= shown.len();
+        (!shown.is_empty()).then_some((hunk, shown))
+    });
+    let hunks = shown.enumerate().map(|(nth, (hunk, lines))| {
         let (mut before, mut after) = hunk.start.unzip();
-        let next = |number: &mut Option<u32>| {
-            let this = *number;
-            *number = this.map(|number| number + 1);
-            this
-        };
-        let rows = lines.iter().enumerate().map(|(nth, line)| {
-            let (sign, text, number, background) = match line {
-                Line::Same(text) => {
-                    next(&mut before);
-                    (" ", text, next(&mut after), None)
-                }
-                Line::Added(text) => ("+", text, next(&mut after), Some(p.added_line)),
-                Line::Removed(text) => ("−", text, next(&mut before), Some(p.removed_line)),
-            };
-            let color = match line {
-                Line::Same(_) => p.faint,
-                Line::Added(_) => p.green.text,
-                Line::Removed(_) => p.red.text,
-            };
-            div()
-                .id(nth)
-                .role(Role::Label)
-                .aria_label(format!("{sign} {text}"))
-                .test_support()
-                .flex()
-                .w_full()
-                .children(number.map(|number| {
-                    let number = div().child(number.to_string()).text_color(p.faint);
-                    number.flex_none().w(pt(28.)).text_right()
-                }))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(pt(18.))
-                        .text_center()
-                        .text_color(color)
-                        .child(sign),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .pr(pt(8.))
-                        .child(SelectableText::new("text", text.clone()).in_paint_order()),
-                )
-                .when_some(background, |row, color| row.bg(color))
-        });
+        let rows = lines.iter().enumerate();
+        let rows = rows.map(|(nth, line)| row(nth, line, &mut before, &mut after, p));
         div()
             .id(("hunk", nth))
             .v_flex()
@@ -116,7 +70,67 @@ fn file(
             })
             .children(rows)
     });
-    let has_lines = hunks.len() > 0;
+    let hunks: Vec<_> = hunks.collect();
+    (!hunks.is_empty()).then(|| div().v_flex().w_full().code().children(hunks))
+}
+
+/// One line with its number, which goes on from `before` or `after`.
+fn row(
+    nth: usize,
+    line: &Line,
+    before: &mut Option<u32>,
+    after: &mut Option<u32>,
+    p: &Palette,
+) -> impl IntoElement + use<> {
+    let next = |number: &mut Option<u32>| {
+        let this = *number;
+        *number = this.map(|number| number + 1);
+        this
+    };
+    let (sign, text, number, ground, color) = match line {
+        Line::Same(text) => {
+            next(before);
+            (" ", text, next(after), None, p.faint)
+        }
+        Line::Added(text) => ("+", text, next(after), Some(p.added_line), p.green.text),
+        Line::Removed(text) => ("−", text, next(before), Some(p.removed_line), p.red.text),
+    };
+    div()
+        .id(nth)
+        .role(Role::Label)
+        .aria_label(format!("{sign} {text}"))
+        .test_support()
+        .flex()
+        .w_full()
+        .children(number.map(|number| {
+            let number = div().child(number.to_string()).text_color(p.faint);
+            number.flex_none().w(pt(34.)).text_right()
+        }))
+        .child(
+            div()
+                .flex_none()
+                .w(pt(24.))
+                .text_center()
+                .text_color(color)
+                .child(sign),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pr(pt(12.))
+                .child(SelectableText::new("text", text.clone()).in_paint_order()),
+        )
+        .when_some(ground, |row, color| row.bg(color))
+}
+
+fn file(nth: usize, change: &FileChange, lines: Option<Div>, cx: &App) -> impl IntoElement + use<> {
+    let l = cx.language();
+    let p = cx.palette();
+    let what = l.change(&change.kind);
+    let counts = count_lines(std::slice::from_ref(change));
+    let (added, removed) = counts;
+    let name = SharedString::from(change.path.clone());
     div()
         .id(("file", nth))
         .role(Role::Group)
@@ -124,31 +138,20 @@ fn file(
         .test_support()
         .v_flex()
         .w_full()
-        .overflow_hidden()
-        .card(cx)
         .child(
             div()
                 .h_flex()
-                .gap(pt(6.))
-                .px(pt(8.))
+                .gap(pt(8.))
+                .px(pt(12.))
                 .py(pt(4.))
-                .bg(p.well)
-                .child(
-                    div()
-                        .min_w_0()
-                        .code()
-                        .truncate()
-                        .child(SharedString::from(change.path.clone())),
-                )
+                .child(div().min_w_0().code().truncate().child(name))
                 .children(
                     what.map(|what| div().flex_none().label().text_color(p.faint).child(what)),
                 )
                 .child(div().flex_1())
                 .child(line_counts(counts, cx)),
         )
-        .when(has_lines, |file| {
-            file.child(div().v_flex().py(pt(6.)).code().children(hunks))
-        })
+        .children(lines)
 }
 
 impl Language {

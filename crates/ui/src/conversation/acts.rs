@@ -7,7 +7,7 @@ use mia_domain::{
     Workbench,
 };
 
-use super::{Conversation, find::Part};
+use super::{Conversation, find::Part, steps::in_card};
 use crate::{
     ActivePalette as _, Icon, KeyboardRing as _, Language, Sign, TextSize as _, Work,
     closeup::Place, height, pill, pt, radius, sign, window::desk::Desk, work_icon,
@@ -38,7 +38,7 @@ impl Name {
 }
 
 /// Stand for the names, to find out where the language puts them.
-const MARKS: [&str; 2] = ["\u{E000}", "\u{E001}"];
+pub(super) const MARKS: [&str; 2] = ["\u{E000}", "\u{E001}"];
 
 /// What was done, with places for the names of what it was about.
 pub(super) struct Sentence {
@@ -172,7 +172,7 @@ impl Conversation {
             div().id(nth).h_flex().min_w_0().gap(pt(6.)).children(piece)
         };
         let pieces = acts.sentence.pieces().into_iter().enumerate();
-        div()
+        in_card(div())
             .id(("acts", acts.places[0].unsigned_abs()))
             .role(Role::Group)
             .aria_label(acts.sentence.text())
@@ -180,9 +180,7 @@ impl Conversation {
             .relative()
             .children(bring)
             .h_flex()
-            .h(height::CONTROL)
-            .px(pt(6.))
-            .gap(pt(6.))
+            .min_h(height::CONTROL)
             .rounded(radius::CONTROL)
             .detail()
             .text_color(p.soft)

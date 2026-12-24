@@ -16,7 +16,6 @@ mod refusal;
 pub(crate) mod search;
 mod side;
 mod stage;
-mod status;
 pub mod tell;
 mod title_bar;
 mod trouble;

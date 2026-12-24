@@ -17,12 +17,14 @@ use mia_domain::{
 
 use super::{has_room_for_both, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, STRONG, Sign, TextSize as _,
-    button, choice,
-    conversation::{Flow, frame, prose},
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, STRONG, Sign, Surfaces as _,
+    TextSize as _, Tones, button, choice, circle,
+    conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
     empty_state, heading, height, icon_button,
     language::amid,
-    portrait, pt, radius, spoken,
+    main_icon_button, portrait, pt, small_button, spoken,
+    standing::clock,
+    tag,
     window::{
         desk::{Desk, Shown},
         entries::{self, PICTURE},
@@ -480,42 +482,38 @@ impl Talk {
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
         let how = l.message(message);
-        let party = |id: &'static str, party: Party, name: &str| {
-            let bot = workbench.bot_of(party).and_then(|bot| workbench.bot(bot));
-            let picture = bot.map(|bot| portrait(bot.portrait, pt(17.)));
-            div()
-                .id(id)
-                .h_flex()
-                .min_w_0()
-                .gap(pt(6.))
-                .children(picture)
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(STRONG)
-                        .child(name.to_owned()),
-                )
+        let sender = workbench.bot_of(message.from);
+        let picture = match sender.and_then(|bot| workbench.bot(bot)) {
+            Some(bot) => portrait(bot.portrait, SPEAKS).into_any_element(),
+            None => pictured(Icon::Agent, cx),
         };
-        let arrow = Icon::Arrow.regular().flex_none().text_color(p.faint);
-        let faint = || div().flex_none().text_color(p.faint);
+        let name = |name: &str| div().min_w_0().truncate().child(name.to_owned());
+        let arrow = Icon::Arrow.regular().size(pt(12.)).flex_none();
+        let clock = clock(message.sent_at, Timestamp::now());
         let head = div()
-            .h_flex()
-            .gap(pt(6.))
-            .list()
-            .child(party("from", message.from, &from))
-            .child(arrow)
-            .child(party("to", message.to, &to))
-            .child(faint().child(how))
-            .child(div().flex_1())
-            .child(faint().label().child(l.ago(message.sent_at)));
-        frame(("message", message.id.0), l.said_to(&from, &to, how), cx)
-            .child(head)
+            .child(name(&from).font_weight(STRONG))
+            .child(arrow.text_color(p.faint))
+            .child(name(&to).text_color(p.soft))
+            .child(tag(how, cx))
+            .child(div().flex_none().second().text_color(p.faint).child(clock));
+        let words = div()
+            .max_w_full()
+            .px(pt(12.))
+            .py(pt(8.))
+            .card(cx)
+            .reading()
+            .when(is_canceled, |it| it.text_color(p.faint))
+            .child(prose(text, Flow::Still, cx));
+        let id = ("message", message.id.0);
+        speaker(id, l.said_to(&from, &to, how), picture, head)
+            // Only as wide as what is said.
+            .child(div().flex().child(words))
             .child(
                 div()
-                    .reading()
-                    .when(is_canceled, |it| it.text_color(p.faint))
-                    .child(prose(text, Flow::Still, cx)),
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .child(Bar::new(message.text.clone())),
             )
             .children(self.way(message.id, way, &to, cx))
     }
@@ -526,7 +524,7 @@ impl Talk {
         let p = cx.palette();
         let act = |name: &'static str, words, command: fn(Vec<MessageId>) -> MessageCommand| {
             let desk = self.desk.clone();
-            button(name, words).on_click(move |_, _, cx| {
+            small_button(name, words).on_click(move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.send(command(vec![id]), cx));
             })
         };
@@ -546,14 +544,13 @@ impl Talk {
             }
             _ => (p.faint, None, Vec::new()),
         };
-        let risk = risk.map(|risk| spoken(risk).w_full().list().text_color(p.soft));
+        let risk = risk.map(|risk| spoken(risk).w_full().second().text_color(p.soft));
         Some(
             div()
                 .h_flex()
                 .flex_wrap()
                 .gap(pt(6.))
-                .pt(pt(2.))
-                .child(spoken(l.delivery(way, to)).list().text_color(color))
+                .child(spoken(l.delivery(way, to)).second().text_color(color))
                 .children(risk)
                 .children(buttons),
         )
@@ -586,24 +583,26 @@ impl Talk {
                 .overflow_x_scroll()
                 .child(choice.aria_label(l.pick("Speak to", "对谁说")))
         });
+        let send = main_icon_button("send", Icon::Send.filled(), l.send());
+        let send = circle(send).on_click(move |_, window, cx| {
+            tell.update(cx, |tell, cx| tell.tell(window, cx));
+        });
+        let foot = div()
+            .h_flex()
+            .gap(pt(8.))
+            .pl(pt(8.))
+            .pr(pt(7.))
+            .pb(pt(7.))
+            .child(div().flex_1().min_w_0().children(choice))
+            .child(send);
+        let card = div().v_flex().overflow_hidden().field_card(cx);
+        let field = div().px(pt(5.)).pt(pt(5.)).child(self.tell.clone()?);
         Some(
             div()
-                .flex()
                 .flex_none()
-                .justify_center()
-                .px(pt(20.))
-                .py(pt(10.))
-                .border_t_1()
-                .border_color(cx.palette().line)
-                .child(
-                    div()
-                        .v_flex()
-                        .w_full()
-                        .max_w(pt(620.))
-                        .gap(pt(6.))
-                        .children(choice)
-                        .child(tell),
-                ),
+                .px(pt(10.))
+                .pb(pt(12.))
+                .child(card.child(field).child(foot)),
         )
     }
 }
@@ -617,13 +616,10 @@ impl Render for Talk {
                 let line = *talk.lines.get(nth)?;
                 talk.line(line, cx)
             });
-            // The list takes all the width there is, so that it can be scrolled everywhere.
             div()
-                .flex()
                 .w_full()
-                .justify_center()
-                .px(pt(20.))
-                .child(div().w_full().max_w(pt(620.)).children(line.ok().flatten()))
+                .px(pt(16.))
+                .children(line.ok().flatten())
                 .into_any_element()
         });
         div()
@@ -649,11 +645,15 @@ impl Render for Talk {
     }
 }
 
-/// What the user has said: at the right and on a ground of its own, like everywhere.
+/// What the user has said: at the right in the colour of whoever heard it, like everywhere.
 fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
     let p = cx.palette();
     let to = l.you_to(&l.party(word.to, workbench));
+    let hearer = workbench.bot_of(word.to);
+    let hearer = hearer.and_then(|bot| workbench.bot(bot));
+    let hearer = hearer.map(|bot| Tones::of(bot.portrait.tones(), p));
+    let clock = clock(word.at, Timestamp::now());
     div()
         .id(("word", nth))
         .role(Role::Group)
@@ -661,24 +661,10 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
         .test_support()
         .v_flex()
         .items_end()
-        .gap(pt(4.))
-        .py(pt(8.))
-        .child(
-            div()
-                .label()
-                .text_color(p.faint)
-                .child(joined([to, l.ago(word.at)])),
-        )
-        .child(
-            div()
-                .max_w(relative(0.86))
-                .px(pt(12.))
-                .py(pt(6.))
-                .rounded(radius::CARD)
-                .bg(p.quiet)
-                .reading()
-                .child(word.text.clone()),
-        )
+        .gap(pt(3.))
+        .py(pt(6.))
+        .child(bubble(hearer, cx).child(word.text.clone()))
+        .child(div().label().text_color(p.faint).child(joined([to, clock])))
 }
 
 impl Language {

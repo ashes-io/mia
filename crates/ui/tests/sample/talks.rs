@@ -230,7 +230,19 @@ pub fn decoder(l: Language) -> Talk {
 
 /// An agent in the middle of its work.
 pub fn emoji(l: Language) -> Talk {
+    let steps = [
+        (StepState::Done, "Read the decoder", "读懂解码器"),
+        (StepState::Done, "Look for a test", "找现有的测试"),
+        (StepState::Now, "Cut at every place", "在每个位置切开"),
+        (StepState::Ahead, "Mend what drops", "修好丢掉的字"),
+        (StepState::Ahead, "Report", "报告"),
+    ];
+    let steps = steps.map(|(state, english, chinese)| Step {
+        text: l.pick(english, chinese).into(),
+        state,
+    });
     let live = Live {
+        steps: steps.into(),
         writing: None,
         running: vec![Running {
             call: call(

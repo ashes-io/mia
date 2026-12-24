@@ -390,7 +390,7 @@ impl Language {
                 goal: Goal::NewItem(bot.id),
                 name: self.new_item_for(&name).into(),
                 about: self.pick("Command", "命令").into(),
-                also: "create add task todo 新建 添加 任务 待办",
+                also: "create add task todo 新建 添加 事项 待办",
             };
             [profile, item]
         })
