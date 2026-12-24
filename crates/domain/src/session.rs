@@ -138,14 +138,6 @@ impl Session {
         self.role.space()
     }
 
-    /// Where the bot is that has given a worker its job and hears what comes of it.
-    pub fn employer(&self) -> Option<Space> {
-        match self.role {
-            Role::Worker { space, .. } => Some(space),
-            _ => None,
-        }
-    }
-
     pub fn is_worker(&self) -> bool {
         matches!(self.role, Role::Worker { .. })
     }

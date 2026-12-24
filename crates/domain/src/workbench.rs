@@ -9,9 +9,9 @@ use serde_json::Value;
 
 use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
-    Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, Outcome,
-    PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId, Role, Session, SessionId,
-    SessionState, Setback, SharedList, Space, UserSettings, Wish,
+    Halt, Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission,
+    MissionState, Outcome, PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId,
+    Role, Session, SessionId, SessionState, Setback, SharedList, Space, UserSettings, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -66,6 +66,9 @@ pub enum Need<'a> {
     },
     /// A chain has reached a limit. Nothing in it moves until the user lets it go on or stops it.
     Chain { chain: &'a Chain, limit: Limit },
+    /// A mission has stopped by itself. Nobody in it begins anything until the user lets it go on
+    /// or cancels it.
+    Mission { mission: &'a Mission, halt: Halt },
     /// Nobody knows whether the agent has got these messages, so only the user sends them again.
     Unconfirmed {
         to: Party,
@@ -127,6 +130,7 @@ impl Need<'_> {
             Self::Session(session) => session.since,
             Self::Automation { setback, .. } => setback.since,
             Self::Chain { chain, .. } => chain.since(),
+            Self::Mission { mission, .. } => mission.since(),
             Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
             Self::CutOff(workers) => earliest(workers.iter().map(|worker| worker.since)),
             Self::Page { request, .. } => request.since,
@@ -147,6 +151,7 @@ impl Need<'_> {
             },
             Self::Automation { automation, .. } => Matter::Automation(automation.id),
             Self::Chain { chain, .. } => Matter::Chain(chain.id),
+            Self::Mission { mission, .. } => Matter::Item(mission.terms.goal),
             Self::Unconfirmed { messages, .. } => Matter::Chain(messages[0].chain),
             Self::CutOff(workers) => Matter::Session(workers[0].id),
         }
@@ -173,6 +178,7 @@ impl Need<'_> {
                         .any(|it| scope.has(it))
                 })
             }
+            Self::Mission { mission, .. } => scope.has(Some(mission.space)),
             Self::Unconfirmed { to, .. } => scope.has(workbench.space_of(*to)),
             Self::CutOff(workers) => workers.iter().any(|worker| scope.has(worker.space())),
         }
@@ -434,6 +440,12 @@ impl Workbench {
             let limit = chain.paused()?;
             Some(Need::Chain { chain, limit })
         });
+        let missions = self.missions.iter().filter_map(|mission| {
+            let MissionState::Stopped(halt) = mission.state() else {
+                return None;
+            };
+            (halt != Halt::User).then_some(Need::Mission { mission, halt })
+        });
         let unconfirmed = unconfirmed.into_iter();
         let unconfirmed = unconfirmed.map(|(to, messages)| Need::Unconfirmed { to, messages });
         let cut_off = self
@@ -446,13 +458,22 @@ impl Workbench {
             let requests = session.page_requests.open().iter();
             requests.map(move |request| Need::Page { session, request })
         });
-        let needs = chains.chain(unconfirmed).chain(cut_off).chain(pages);
+        let needs = chains.chain(missions).chain(unconfirmed);
+        let needs = needs.chain(cut_off).chain(pages);
         needs.filter(|need| need.is_in(scope, self)).collect()
     }
 
-    /// Whether a worker waits for the user to let it go on. That of a paused bot goes on with it.
+    /// Whether a worker, or a bot that leads a mission, waits for the user to let it go on. What
+    /// belongs to a paused bot goes on with it.
     fn is_cut_off(&self, session: &Session) -> bool {
-        session.is_cut_off() && session.space().is_some_and(|space| !self.is_paused(space))
+        let leads = |space| self.mission_in(space).is_some_and(Mission::is_at_work);
+        let is_cut_off = match session.role {
+            Role::Home(space) if leads(space) => {
+                session.state == SessionState::Stopped { interrupted: true }
+            }
+            _ => session.is_cut_off(),
+        };
+        is_cut_off && session.space().is_some_and(|space| !self.is_paused(space))
     }
 
     /// What goes on with everyone, or with one bot in all of its spaces. A bot's overview leaves

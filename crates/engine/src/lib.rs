@@ -57,6 +57,7 @@ mod launch;
 mod ledger;
 mod mail;
 mod messages;
+mod missions;
 mod pages;
 mod pictures;
 mod programs;

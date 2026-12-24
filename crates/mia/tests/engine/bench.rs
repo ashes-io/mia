@@ -178,7 +178,8 @@ impl Bench {
         let path = self.root.path().join(name);
         fs::create_dir(&path).unwrap();
         let begin = "git init -q -b main && \
-            git -c user.name=Lin -c user.email=lin@example.com commit -q --allow-empty -m Begin";
+            git config user.name Lin && git config user.email lin@example.com && \
+            git commit -q --allow-empty -m Begin";
         let mut shell = std::process::Command::new("sh");
         let begun = shell.current_dir(&path).args(["-c", begin]).status();
         assert!(begun.unwrap().success());

@@ -3,8 +3,8 @@
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use mia_domain::{
-    Act, AutomationId, ChainId, ItemId, ItemState, Kind, MessageId, PageAct, Party, SessionId,
-    Workbench,
+    Act, AutomationId, ChainId, ItemId, ItemState, Kind, MessageId, MissionId, PageAct, Party,
+    SessionId, Workbench,
 };
 
 use super::{Conversation, find::Part, steps::in_card};
@@ -247,6 +247,8 @@ impl Teller<'_> {
                 let worker = self.session(Party::Worker(*worker));
                 self.say(vec![worker], |l, at| l.did_stop(at[0]))
             }
+            Act::Began(id) => self.say(vec![self.goal(*id)], |l, at| l.did_begin_mission(at[0])),
+            Act::Ended(id) => self.say(vec![self.goal(*id)], |l, at| l.did_end_mission(at[0])),
             Act::Planned(id) => {
                 let name = self.automation(*id);
                 self.say(vec![name], |l, at| l.did_set_automation(at[0]))
@@ -298,7 +300,7 @@ impl Teller<'_> {
                 self.say(names, |l, at| l.did_hand_over(at[0], at[1]))
             }
             (Kind::Report(_), _) => self.say(vec![receiver], |l, at| l.did_report(at[0])),
-            (Kind::Handoff | Kind::Note | Kind::Landing(_), _) => {
+            (Kind::Handoff | Kind::Note | Kind::Landing(_) | Kind::SentBack, _) => {
                 self.say(vec![receiver], |l, at| l.did_tell(at[0]))
             }
         }
@@ -328,6 +330,14 @@ impl Teller<'_> {
         Name {
             text: format!("#{} {}", item.number, item.title).into(),
             goal: Some(Goal::Item(id)),
+        }
+    }
+
+    /// What a mission is to reach.
+    fn goal(&self, id: MissionId) -> Name {
+        match self.workbench.mission(id) {
+            Some(mission) => self.item(mission.terms.goal),
+            None => Name::plain(self.l.gone_item()),
         }
     }
 

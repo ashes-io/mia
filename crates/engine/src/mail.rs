@@ -7,7 +7,8 @@ use jiff::Timestamp;
 use mia_agents::{Author, Input};
 use mia_domain::{
     Admission, Cause, Chain, ChainId, Delivery, Entry, Event, ItemId, Kind, Limits, MailStep,
-    Message, MessageId, Mode, Outcome, Party, Receiver, Refusal, Session, SessionId, SessionState,
+    Message, MessageId, Mission, Mode, Outcome, Party, Receiver, Refusal, Session, SessionId,
+    SessionState,
 };
 use uuid::Uuid;
 
@@ -94,6 +95,11 @@ impl Core {
         let known = self.chain(cause.chain).cloned();
         let is_known = known.is_some();
         let mut chain = known.unwrap_or_else(|| Chain::new(cause.chain));
+        let mission = self.ledger.workbench().mission_about(&message);
+        if mission.is_some() && chain.paused().is_none() && !chain.is_stopped() {
+            // A mission has limits of its own.
+            chain.go_on();
+        }
         let admission = match chain.admit(&message, &limits) {
             // What mia itself has to say must arrive, whatever was sent before.
             Err(_) if kind.is_automatic() => Admission::Deliver,
@@ -126,9 +132,13 @@ impl Core {
             .filter(|chain| chain.paused().is_some())
             .map(|chain| chain.id)
             .collect();
+        let may_go_on = |message: &Message| {
+            let mission = workbench.mission_about(message);
+            !paused.contains(&message.chain) && mission.is_none_or(Mission::is_at_work)
+        };
         let mut mail = HashMap::<Party, Waiting>::new();
         for message in workbench.messages.iter() {
-            if message.delivery == Delivery::Waiting && !paused.contains(&message.chain) {
+            if message.delivery == Delivery::Waiting && may_go_on(message) {
                 let waiting = mail.entry(message.to).or_default();
                 waiting.messages.push(message.id);
                 waiting.since.get_or_insert(message.sent_at);
@@ -176,9 +186,11 @@ impl Core {
             .iter()
             .filter(|message| messages.contains(&message.id))
             .collect();
-        let Some(chain) = what_wakes(&letters).map(|message| message.chain) else {
+        let Some(waking) = what_wakes(&letters) else {
             return;
         };
+        let chain = waking.chain;
+        let mission = workbench.mission_about(waking).map(|mission| mission.id);
         let nonce = Uuid::new_v4().simple().to_string();
         let envelopes: Vec<_> = letters
             .iter()
@@ -193,9 +205,14 @@ impl Core {
         let bot = workbench.session(session).and_then(Session::bot);
         let tokens = bot.map_or(0, |bot| self.tokens_today(bot));
         let now = self.now();
-        if let Some(chain) = self.ledger.edit::<Chain>(chain)
-            && !chain.begin_turn(tokens, &limits, now)
-        {
+        let may_begin = if let Some(mission) = mission {
+            let mission = self.ledger.edit::<Mission>(mission);
+            mission.is_none_or(|mission| mission.begin_turn(now))
+        } else {
+            let chain = self.ledger.edit::<Chain>(chain);
+            chain.is_none_or(|chain| chain.begin_turn(tokens, &limits, now))
+        };
+        if !may_begin {
             // What else has come may still be delivered without the messages of this chain.
             self.stirred = true;
             return;

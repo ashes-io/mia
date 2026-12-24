@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    AutomationId, Bot, BotCommand, ChainId, ItemId, MessageId, Need, Party, SessionId, Space, Wish,
-    Work,
+    AutomationId, Bot, BotCommand, ChainId, ItemId, MessageId, MissionId, Need, Party, SessionId,
+    Space, Wish, Work,
 };
 
 use super::{automations, new_item};
@@ -49,6 +49,7 @@ enum Line {
     /// An automation that keeps failing.
     Failing(AutomationId),
     Chain(ChainId),
+    Mission(MissionId),
     Unconfirmed(Party, Vec<MessageId>),
     CutOff(Vec<SessionId>),
     Group(Group, usize),
@@ -131,6 +132,7 @@ impl BotItems {
             Need::Page { session, request } => Line::Page(session.id, request.wish.clone()),
             Need::Automation { automation, .. } => Line::Failing(automation.id),
             Need::Chain { chain, .. } => Line::Chain(chain.id),
+            Need::Mission { mission, .. } => Line::Mission(mission.id),
             Need::Unconfirmed { to, messages } => {
                 Line::Unconfirmed(*to, messages.iter().map(|message| message.id).collect())
             }
@@ -211,6 +213,7 @@ impl BotItems {
             Line::Page(session, wish) => card(entries::page(desk, *session, wish, cx)?),
             Line::Failing(automation) => card(entries::automation(desk, *automation, cx)?),
             Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
+            Line::Mission(mission) => card(entries::mission(desk, *mission, cx)?),
             Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
             Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),
             Line::Group(group, count) if group.folds() => {

@@ -9,6 +9,7 @@ mod antigravity;
 mod bench;
 mod claude;
 mod codex;
+mod missions;
 mod on_terminal;
 mod pages;
 mod pi;
@@ -20,3 +21,4 @@ mod script;
 #[path = "../../../browser/tests/common/site.rs"]
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod site;
+mod whole;

@@ -1,125 +1,71 @@
-//! What every agent has to do with a page in the browser, together with the user. All of mia is at
-//! work here, except for its window.
+//! What every agent has to do with a page in the browser, together with the user.
 
-use std::{
-    collections::BTreeMap,
-    env, fs,
-    sync::{Arc, mpsc},
-};
+use std::{fs, sync::mpsc};
 
-use jiff::Timestamp;
-use mia_browser::{Action, Answer as Seen, Browser, Input, Key, Size, Until};
+use mia_browser::{Action, Answer as Seen, Input, Key, Size, Until};
 use mia_domain::{
-    AgentChoice, AgentId, AgentSettings, Command, Entry, Mode, NewSession, Notice, Nudge, Outcome,
-    PageId, PageNews, PermissionMode, ProjectCommand, Selection, Session, SessionCommand,
-    SessionId, SessionState, ToolEnd, Variable, Wish,
+    Entry, Mode, NewSession, Notice, Nudge, Outcome, PageId, PageNews, PermissionMode, Session,
+    SessionCommand, SessionId, SessionState, ToolEnd, Wish,
 };
-use mia_engine::{Engine, World};
-use mock_api::{Answer, MockApi, Request};
+use mock_api::{Answer, Request};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use uuid::Uuid;
 
 use crate::{
     bench::{PATIENCE, Subject, wait_until},
     site::Site,
+    whole::Whole,
 };
 
 /// mia with one session of the user's own.
 struct Shop {
-    // It goes first, because the engine ends the agent.
-    engine: Engine,
-    mock: MockApi,
-    subject: &'static Subject,
+    mia: Whole,
     session: SessionId,
-    _root: TempDir,
 }
 
 impl Shop {
     fn open(subject: &'static Subject) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let [home, folder] = ["home", "work"].map(|name| {
-            let path = root.path().join(name);
-            fs::create_dir(&path).unwrap();
-            path.canonicalize().unwrap()
-        });
-        let engine = Engine::start(World {
-            data: root.path().join("data"),
-            run: root.path().join("run"),
-            program: env!("CARGO_BIN_EXE_mia").into(),
-            agents: mia_agents::agents(),
-            browser: Arc::new(Browser::new(root.path().join("browser"))),
-            environment: env::vars_os().collect(),
-            listens_in: false,
-            clock: Box::new(Timestamp::now),
-        });
-        let engine = engine.expect("the engine starts");
-        let does = |command: Command| engine.send(command).wait().expect("mia does it");
-
-        let mock = MockApi::start();
-        let mut environment = (subject.prepare)(&mock.url(), &home);
-        environment.push(("HOME".into(), home.to_str().unwrap().into()));
-        let environment: BTreeMap<_, _> = environment
-            .into_iter()
-            .map(|(name, value)| (name, Variable::Text(value)))
-            .collect();
-        does(Command::Set {
-            name: AgentSettings::NAME.into(),
-            value: json!({"agents": {subject.agent: {"environment": environment}}}),
-        });
-        does(ProjectCommand::Add(folder).into());
-        let workbench = engine.workbench().next_blocking().unwrap();
-        let project = workbench.projects[0].id;
-        let trusted = true;
-        does(ProjectCommand::Trust { project, trusted }.into());
+        let mia = Whole::open(subject);
         let session = Uuid::new_v4().into();
-        let new = NewSession {
+        mia.does(SessionCommand::Start(NewSession {
             id: session,
-            project,
-            agent: AgentChoice {
-                agent: AgentId(subject.agent.into()),
-                selection: Selection::default(),
-            },
+            project: mia.project,
+            agent: mia.agent(),
             mode: Some(Mode::Chat),
             permission: PermissionMode::Ask,
-        };
-        does(SessionCommand::Start(new).into());
-        Self {
-            engine,
-            mock,
-            subject,
-            session,
-            _root: root,
-        }
+        }));
+        Self { mia, session }
     }
 
     /// The next move of the model is to use one of mia's tools.
     fn next(&self, tool: &str, arguments: Value) {
-        let (tool, arguments) = (self.subject.tool_of_mia)(tool, arguments);
-        self.mock.agent.push(Answer::new().call(tool, arguments));
+        self.mia.mock.agent.push(self.mia.call(tool, arguments));
     }
 
     /// The model ends its turn with these words.
     fn last(&self, words: &str) {
-        self.mock.agent.push(Answer::new().text(words));
+        self.mia.mock.agent.push(Answer::new().text(words));
     }
 
     fn say(&self, text: &str) {
-        let command = SessionCommand::Say {
+        self.mia.does(SessionCommand::Say {
             session: self.session,
             words: text.into(),
             steer: false,
-        };
-        self.engine.send(command).wait().expect("mia does it");
+        });
     }
 
     fn known(&self) -> Session {
-        let workbench = self.engine.workbench().next_blocking().unwrap();
-        workbench.session(self.session).unwrap().clone()
+        self.mia.now().session(self.session).unwrap().clone()
     }
 
     fn transcript(&self) -> Vec<Entry> {
-        let news = self.engine.session(self.session).next_blocking().unwrap();
+        let news = self
+            .mia
+            .engine
+            .session(self.session)
+            .next_blocking()
+            .unwrap();
         news.events.into_iter().map(|event| event.entry).collect()
     }
 
@@ -129,14 +75,14 @@ impl Shop {
         let said = |entry: &Entry| *entry == crate::bench::text(words);
         let idle = SessionState::Idle(Some(Outcome::Completed));
         wait_until(|| self.known().state == idle && self.transcript().iter().any(said));
-        self.mock.agent.requests()
+        self.mia.mock.agent.requests()
     }
 
     /// Does something with the pages of the session beside its agent.
     #[track_caller]
     fn act(&self, action: Action) -> Value {
         let (sender, answer) = mpsc::channel();
-        let browser = self.engine.browser();
+        let browser = self.mia.engine.browser();
         browser.act(self.session, action, move |answer| {
             sender.send(answer).unwrap()
         });
@@ -165,7 +111,7 @@ impl Shop {
 
 pub fn a_page_is_used_and_the_user_takes_it_over(subject: &'static Subject) {
     let shop = Shop::open(subject);
-    let browser = shop.engine.browser();
+    let browser = shop.mia.engine.browser();
     let form = Site::shared().page("form");
     shop.next("browser_open", json!({"address": form}));
     shop.last("It is open.");

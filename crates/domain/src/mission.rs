@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
+
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CustomDuty, Duty, Formation, ItemId, Manner, MissionId, SessionId, Space, Team, Usage,
-    Workbench, Worktree,
+    CustomDuty, Duty, Formation, Item, ItemId, Manner, Message, MissionId, Party, Portrait, Role,
+    Session, SessionId, Space, Team, Usage, Workbench, Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -22,7 +24,6 @@ pub struct Mission {
     since: Timestamp,
     used: Used,
     /// Whoever leads was woken because everybody was silent, and nothing has come of it so far.
-    #[serde(default)]
     is_roused: bool,
 }
 
@@ -45,8 +46,9 @@ pub struct Terms {
 pub struct Member {
     pub session: SessionId,
     pub duty: Duty,
+    /// The one it got when it joined, so that it keeps it whoever comes after.
+    pub portrait: Portrait,
     /// The member whose worktree it has got, to go on with what is there.
-    #[serde(default)]
     pub takes_over: Option<SessionId>,
 }
 
@@ -147,8 +149,9 @@ impl Mission {
         self.is_at_work()
     }
 
-    pub fn use_tokens(&mut self, usage: &Usage) {
-        self.used.add(usage);
+    /// A member, or whoever leads, has used these tokens.
+    pub fn use_tokens(&mut self, by: SessionId, usage: &Usage) {
+        *self.used.tokens.entry(by).or_default() += usage.input + usage.output;
     }
 
     /// Something has come of it that whoever leads was woken.
@@ -157,14 +160,14 @@ impl Mission {
     }
 
     /// Everybody is silent, and nothing is to come by itself. `true` means that whoever leads is
-    /// to be woken. If that has not helped the last time, it stops, and the user is asked.
+    /// to be woken, which is a turn like any other. If that has not helped the last time, it stops,
+    /// and the user is asked.
     pub fn fall_silent(&mut self, now: Timestamp) -> bool {
-        if self.is_roused {
+        if self.is_roused && self.is_at_work() {
             self.enter(MissionState::Stopped(Halt::Silence), now);
-        } else if self.is_at_work() {
-            self.is_roused = true;
         }
-        self.is_at_work()
+        self.is_roused = true;
+        self.begin_turn(now)
     }
 
     /// The user stops it for now.
@@ -202,6 +205,34 @@ impl Workbench {
     pub fn mission_of(&self, session: SessionId) -> Option<&Mission> {
         let mut missions = self.missions.iter();
         missions.find(|mission| mission.member(session).is_some())
+    }
+
+    /// The mission that a message is about, as long as that is not over: one of its members has
+    /// sent it or is to get it.
+    pub fn mission_about(&self, message: &Message) -> Option<&Mission> {
+        let of = |party| match party {
+            Party::Worker(session) => self.mission_of(session),
+            Party::Bot(_) => None,
+        };
+        let mission = of(message.from).or_else(|| of(message.to));
+        mission.filter(|mission| !mission.is_over())
+    }
+
+    /// The mission that an item belongs to while that goes on, as its goal or as a part of it.
+    pub fn mission_with(&self, item: &Item) -> Option<&Mission> {
+        let part = item.part.as_ref();
+        let mut open = self.missions.iter().filter(|mission| !mission.is_over());
+        open.find(|it| it.terms.goal == item.id || part.is_some_and(|part| part.mission == it.id))
+    }
+
+    /// Whoever has given a worker its job and hears what comes of it. For a member that is who
+    /// leads the mission, whichever bot the member is.
+    pub fn superior(&self, worker: &Session) -> Option<Party> {
+        let Role::Worker { space, .. } = worker.role else {
+            return None;
+        };
+        let mission = self.mission_of(worker.id);
+        Some(Party::Bot(mission.map_or(space, |mission| mission.space)))
     }
 
     /// The mission that goes on in a space. There is never more than one.
@@ -260,29 +291,34 @@ pub enum MissionLimit {
 }
 
 /// What a mission has used since it began, or since the user last let it go on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Used {
     pub turns: u32,
-    pub tokens: u64,
     pub since: Timestamp,
+    /// The tokens of each member and of whoever leads.
+    tokens: BTreeMap<SessionId, u64>,
 }
 
 impl Used {
     pub fn nothing(now: Timestamp) -> Self {
         Self {
             turns: 0,
-            tokens: 0,
             since: now,
+            tokens: BTreeMap::new(),
         }
     }
 
-    pub fn add(&mut self, usage: &Usage) {
-        self.tokens += usage.input + usage.output;
+    pub fn tokens(&self) -> u64 {
+        self.tokens.values().sum()
+    }
+
+    pub fn tokens_of(&self, session: SessionId) -> u64 {
+        self.tokens.get(&session).copied().unwrap_or_default()
     }
 
     /// The limit that keeps another turn from beginning.
     pub fn reached(&self, limits: &MissionLimits, now: Timestamp) -> Option<MissionLimit> {
-        let is_over = |limit: u64| self.tokens >= limit;
+        let is_over = |limit: u64| self.tokens() >= limit;
         if self.turns >= limits.turns {
             Some(MissionLimit::Turns)
         } else if limits.tokens.is_some_and(is_over) {
@@ -300,7 +336,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::CommitId;
+    use crate::{
+        AgentChoice, AgentId, Bot, CommitId, Need, PermissionMode, Portrait, SessionState,
+    };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
         Uuid::from_u128(n).into()
@@ -365,19 +403,23 @@ mod tests {
     fn tokens_count_as_far_as_they_are_reported_and_not_from_a_cache() {
         let mut mission = mission(1);
         mission.terms.limits.tokens = Some(1000);
-        let mut uses = |input, output| {
+        let mut uses = |session, input, output| {
             let cached = 9000;
-            mission.use_tokens(&Usage {
+            let usage = Usage {
                 input,
                 cached,
                 output,
-            });
+            };
+            mission.use_tokens(id(session), &usage);
             mission.begin_turn(at(1))
         };
-        assert!(uses(600, 399));
-        assert!(!uses(1, 0));
+        assert!(uses(1, 600, 300));
+        assert!(uses(2, 90, 9));
+        assert!(!uses(1, 1, 0));
         let stopped = MissionState::Stopped(Halt::Limit(MissionLimit::Tokens));
         assert_eq!(mission.state(), stopped);
+        let used = [1, 2, 3].map(|session| mission.used().tokens_of(id(session)));
+        assert_eq!((used, mission.used().tokens()), ([901, 99, 0], 1000));
     }
 
     #[test]
@@ -404,6 +446,7 @@ mod tests {
         let stopped = MissionState::Stopped(Halt::Silence);
         assert_eq!((mission.state(), mission.since()), (stopped, at(3)));
         assert!(!mission.fall_silent(at(4)));
+        assert_eq!(mission.used().turns, 2);
         mission.go_on(at(5));
         assert!(mission.fall_silent(at(6)));
     }
@@ -414,6 +457,7 @@ mod tests {
         let member = |n| Member {
             session: id(n),
             duty: Duty::Build,
+            portrait: Portrait::for_new_bot(None, &[]),
             takes_over: None,
         };
         first.members = vec![member(11), member(12)];
@@ -429,6 +473,86 @@ mod tests {
         assert_eq!(within(&workbench), Some(id(1)));
         workbench.missions[0].end(Ending::Canceled, at(2));
         assert_eq!(within(&workbench), None);
+    }
+
+    #[test]
+    fn only_a_mission_that_has_stopped_by_itself_needs_the_user() {
+        let mut stopped = mission(1);
+        stopped.stop(at(1));
+        let mut silent = mission(2);
+        silent.fall_silent(at(2));
+        silent.fall_silent(at(3));
+        let workbench = Workbench {
+            missions: vec![stopped, silent, mission(3)],
+            ..Workbench::default()
+        };
+        let needs = |bot: Option<u128>| workbench.overview(bot.map(id), at(9)).needs_you;
+        let need = Need::Mission {
+            mission: &workbench.missions[1],
+            halt: Halt::Silence,
+        };
+        assert_eq!(need.since(), at(3));
+        assert_eq!(needs(None), [need]);
+        assert_eq!([1, 2, 3].map(|bot| needs(Some(bot)).len()), [0, 1, 0]);
+    }
+
+    #[test]
+    fn a_lead_that_was_cut_off_waits_for_the_user_like_a_worker() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let home = |n| Session {
+            state: SessionState::Stopped { interrupted: true },
+            ..Session::new(id(n), Role::Home(space(n)), agent.clone(), at(0))
+        };
+        let bots = [1, 2].map(|n| Bot {
+            id: id(n),
+            name: format!("Bot {n}"),
+            position: String::new(),
+            job: String::new(),
+            portrait: Portrait::for_new_bot(None, &[]),
+            agent: agent.clone(),
+            mode: None,
+            permission: PermissionMode::Ask,
+            paused: false,
+            paused_in: Default::default(),
+            browser: true,
+        });
+        let workbench = Workbench {
+            bots: bots.into(),
+            sessions: vec![home(1), home(2)],
+            missions: vec![mission(2)],
+            ..Workbench::default()
+        };
+        let needs = workbench.overview(None, at(9)).needs_you;
+        assert_eq!(needs, [Need::CutOff(vec![&workbench.sessions[1]])]);
+    }
+
+    #[test]
+    fn members_report_to_whoever_leads_whichever_bot_they_are() {
+        let worker = |n, bot| {
+            let agent = AgentChoice {
+                agent: AgentId("pi".into()),
+                selection: Default::default(),
+            };
+            let (space, item) = (space(bot), None);
+            Session::new(id(n), Role::Worker { space, item }, agent, at(0))
+        };
+        let mut mission = mission(1);
+        mission.members.push(Member {
+            session: id(11),
+            duty: Duty::Review,
+            portrait: Portrait::for_new_bot(None, &[]),
+            takes_over: None,
+        });
+        let workbench = Workbench {
+            missions: vec![mission],
+            ..Workbench::default()
+        };
+        let superior = |worker| workbench.superior(&worker);
+        assert_eq!(superior(worker(11, 2)), Some(Party::Bot(space(1))));
+        assert_eq!(superior(worker(12, 2)), Some(Party::Bot(space(2))));
     }
 
     #[test]

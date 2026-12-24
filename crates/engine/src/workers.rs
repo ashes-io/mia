@@ -3,8 +3,8 @@
 use jiff::Timestamp;
 use mia_domain::{
     Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
-    NoReport, Outcome, PageAct, Party, Passage, Project, Role, Session, SessionId, SessionState,
-    Space, Verdict, Workbench,
+    NoReport, Outcome, PageAct, Party, Passage, Project, ProjectId, Role, Session, SessionId,
+    SessionState, Space, Verdict, Workbench,
 };
 
 use crate::{
@@ -28,26 +28,11 @@ impl Core {
         task: String,
         item: Option<u32>,
     ) -> Told {
-        let known = self.ledger.workbench();
-        let project = trusted_project(known, space, project)?.id;
+        let project = trusted_project(self.ledger.workbench(), space, project)?.id;
         let item = item
             .map(|number| self.open_item(space, number))
             .transpose()?;
-        let employer = known.bot(space.bot).ok_or("this bot was deleted")?.clone();
-        let mode = self.mode(&employer.agent.agent, employer.mode);
-        let mut worker = Session {
-            project: Some(project),
-            mode: mode.map_err(|obstacle| obstacle.to_string())?,
-            permission: employer.permission,
-            ..Session::new(
-                new_id(),
-                Role::Worker { space, item },
-                employer.agent,
-                self.now(),
-            )
-        };
-        worker.name_after(&task);
-        worker.title = self.unused_name(space, &worker.title);
+        let worker = self.new_worker(space, project, &task, item)?;
         let (id, name) = (worker.id, worker.title.clone());
         let posted = self.post(sender, Party::Worker(id), Kind::Job, task, item);
         let posted = posted.map_err(|refusal| format!("Nothing was started: {refusal}."))?;
@@ -64,6 +49,29 @@ impl Core {
         Ok((Act::Sent(posted.id), told))
     }
 
+    /// A worker of a bot that has nothing to do yet. It is named after the beginning of a text.
+    pub fn new_worker(
+        &self,
+        space: Space,
+        project: ProjectId,
+        text: &str,
+        item: Option<ItemId>,
+    ) -> Result<Session, String> {
+        let bot = self.ledger.workbench().bot(space.bot);
+        let bot = bot.ok_or("this bot was deleted")?;
+        let mode = self.mode(&bot.agent.agent, bot.mode);
+        let (id, role) = (new_id(), Role::Worker { space, item });
+        let mut worker = Session {
+            project: Some(project),
+            mode: mode.map_err(|obstacle| obstacle.to_string())?,
+            permission: bot.permission,
+            ..Session::new(id, role, bot.agent.clone(), self.now())
+        };
+        worker.name_after(text);
+        worker.title = self.unused_name(space, &worker.title);
+        Ok(worker)
+    }
+
     /// Agents name workers by their titles, so no two in one space share one.
     fn unused_name(&self, space: Space, title: &str) -> String {
         let workers: Vec<_> = workers_in(self.ledger.workbench(), space).collect();
@@ -76,8 +84,8 @@ impl Core {
     /// The worker says that its job is over. This is the only way to end one well.
     pub fn report(&mut self, worker: SessionId, succeeded: bool, text: String) -> Told {
         let session = self.known(worker).map_err(|error| error.to_string())?;
-        let employer = session.employer();
-        let employer = employer.ok_or("Only a worker has a job to report on.")?;
+        let to = self.ledger.workbench().superior(session);
+        let to = to.ok_or("Only a worker has a job to report on.")?;
         // A report that comes after mia has given up on it is still worth more than none.
         if matches!(session.verdict, Some(Verdict::Succeeded | Verdict::Failed)) {
             return Err(
@@ -91,7 +99,7 @@ impl Core {
         } else {
             Verdict::Failed
         };
-        let (to, item) = (Party::Bot(employer), session.item());
+        let item = session.item();
         let posted = self
             .post(worker, to, Kind::Report(verdict), text, item)
             .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;
@@ -109,10 +117,11 @@ impl Core {
         let Ok(session) = self.known(worker) else {
             return;
         };
-        let Some(employer) = session.employer().filter(|_| session.has_open_job()) else {
+        let to = self.ledger.workbench().superior(session);
+        let Some(to) = to.filter(|_| session.has_open_job()) else {
             return;
         };
-        let (to, item) = (Party::Bot(employer), session.item());
+        let item = session.item();
         let verdict = Verdict::Missing(reason);
         let text = format!(
             "This worker did not report. {why}\n\nWhat it has done so far is still there: see \
@@ -148,6 +157,13 @@ impl Core {
         if worker.has_open_job() {
             return Err(format!(
                 "Nothing was asked, because `{name}` has not reported yet."
+            ));
+        }
+        let mission = workbench.mission_of(worker.id);
+        if mission.is_some_and(|mission| !mission.is_over()) {
+            return Err(format!(
+                "Nothing was asked: you decide on the work of `{name}`, because you lead the \
+                 mission. If it is good, set its item to `done`."
             ));
         }
         if worker.landing.as_ref().is_some_and(Landing::is_over) {
@@ -256,6 +272,7 @@ impl Core {
             let item = workbench.item(id)?;
             Some(format!("#{} {}", item.number, item.title))
         };
+        let goal = |id| item(workbench.mission(id)?.terms.goal);
         Some(match act {
             Act::Page(PageAct::Opened(address)) => format!("It opened {address} in the browser."),
             Act::LookedAround | Act::Read(_) | Act::Page(_) => return None,
@@ -272,6 +289,8 @@ impl Core {
             Act::Stopped(worker) => {
                 format!("It stopped `{}`.", self.name_of(Party::Worker(*worker)))
             }
+            Act::Began(id) => format!("It began a mission for {}.", goal(*id)?),
+            Act::Ended(id) => format!("It ended the mission for {}.", goal(*id)?),
             Act::Planned(id) => format!(
                 "It set the automation `{}`.",
                 workbench.automation(*id)?.plan.name

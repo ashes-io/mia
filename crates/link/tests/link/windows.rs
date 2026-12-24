@@ -59,6 +59,30 @@ fn a_window_does_and_sees_what_the_engine_does() {
 }
 
 #[test]
+fn a_window_sees_a_mission_and_can_end_it() {
+    let house = House::new();
+    let window = house.window();
+    let workbench = Sees::new(window.workbench());
+    let bench = &house.bench;
+    let space = bench.joins(bench.bot("Ada"), bench.repository("decoder"));
+    let home = bench.busy_in(space);
+    let goal = json!({"title": "Fast decoder", "done_means": "It takes half the time."});
+    home.calls("create_item", goal).unwrap();
+    home.calls("begin_mission", json!({"item": 1})).unwrap();
+    let begun = workbench.until(|it| !it.as_ref().unwrap().missions.is_empty());
+    let mission = begun.unwrap().missions[0].clone();
+    assert_eq!(mission, bench.now().missions[0]);
+
+    let cancel = MissionCommand::Cancel(mission.id);
+    window.send(cancel).wait().unwrap();
+    workbench
+        .until(|it| it.as_ref().unwrap().missions[0].is_over())
+        .unwrap();
+    let again = window.send(MissionCommand::Continue(mission.id)).wait();
+    assert_eq!(again, Err(Refused::Gone));
+}
+
+#[test]
 fn a_window_gives_the_service_a_picture_and_gets_it_back() {
     let house = House::new();
     let window = house.window();

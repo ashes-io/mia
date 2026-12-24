@@ -58,7 +58,7 @@ pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
     AutomationCommand, BotCommand, ChainCommand, Command, Deed, ItemCommand, MessageCommand,
-    NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
+    MissionCommand, NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};

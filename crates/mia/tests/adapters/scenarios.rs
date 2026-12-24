@@ -49,6 +49,9 @@ macro_rules! every_scenario {
         $crate::every_scenario! { $subject, pages =>
             a_page_is_used_and_the_user_takes_it_over
         }
+        $crate::every_scenario! { $subject, missions =>
+            a_goal_is_reached_with_a_member
+        }
     };
     ($subject:expr, $module:ident => $($scenario:ident)*) => {
         $(#[test]

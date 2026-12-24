@@ -264,6 +264,7 @@ impl Core {
                     return self.deal_with_changes(worker, deed, receipt);
                 }
                 Command::Chain(command) => self.chain_command(command),
+                Command::Mission(command) => return self.mission_command(command, receipt),
                 Command::Message(command) => self.message_command(command),
                 Command::Project(command) => self.project_command(command),
                 Command::Automation(command) => self.automation_command(command),
@@ -338,12 +339,7 @@ impl Core {
     pub fn asked(&mut self, Request { session, ask }: Request) {
         match ask {
             Ask::Call(Call::Page(call), responder) => self.use_browser(session, call, responder),
-            Ask::Call(call, responder) => {
-                let result = self.call(session, call);
-                self.after_saving(move || {
-                    let _ = responder.send(result);
-                });
-            }
+            Ask::Call(call, responder) => self.call(session, call, responder),
             Ask::Hook(input, responder) | Ask::WaitingHook(input, responder) => {
                 let HookInput { event, input: told } = &input;
                 let tap = self.tap(session);

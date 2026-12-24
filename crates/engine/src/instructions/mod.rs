@@ -2,7 +2,10 @@
 //! and written to be read: the texts beside this file, put together with what the user and the
 //! bot have written.
 
-use mia_domain::{Automation, Bot, BotFile, Nudge, PageNews, Planner, Project, Role, Run};
+use mia_domain::{
+    Automation, Bot, BotFile, Duty, Item, Manner, Mission, Nudge, PageNews, Part, Planner, Project,
+    Role, Run,
+};
 use mia_store::{BotFileError, SpaceFolder};
 
 /// How much of a bot's memory is part of its instructions, in lines. The rest stays in the file.
@@ -14,6 +17,85 @@ pub struct Who {
     pub folder: SpaceFolder,
     /// If the session belongs to a project: that, and what the bot remembers in all of them.
     pub project: Option<(Project, SpaceFolder)>,
+    /// If it is a member of a mission: what it has to know of that.
+    pub brief: Option<Brief>,
+    /// Whether it leads a mission.
+    pub leads: bool,
+}
+
+/// What a member of a mission has to know of it.
+pub struct Brief {
+    /// The name of the member.
+    pub member: String,
+    pub duty: Duty,
+    pub mission: Mission,
+    pub goal: Item,
+    /// The item that it works on.
+    pub part: Option<Item>,
+    /// The items of others that are not done yet.
+    pub others: Vec<Item>,
+}
+
+impl Brief {
+    fn text(&self) -> String {
+        let custom = &self.mission.terms.duties;
+        let duty = match &self.duty {
+            Duty::Lead => include_str!("duties/lead.md"),
+            Duty::Explore => include_str!("duties/explore.md"),
+            Duty::Build => include_str!("duties/build.md"),
+            Duty::Review => include_str!("duties/review.md"),
+            Duty::Challenge => include_str!("duties/challenge.md"),
+            Duty::Audit => include_str!("duties/audit.md"),
+            Duty::Custom(id) => {
+                let duty = custom.iter().find(|duty| duty.id == *id);
+                duty.map_or("", |duty| &duty.text)
+            }
+        };
+        let place = match (&self.part, self.duty.manner(custom)) {
+            (Some(item), Manner::Changes) => include_str!("member_changes.md")
+                .replace("{number}", &item.number.to_string())
+                .replace("{title}", item.title.trim())
+                .replace("{means}", item.done_means.trim())
+                .replace("{owned}", &self.owned()),
+            _ => include_str!("member_looks.md").into(),
+        };
+        let text = include_str!("member.md")
+            .replace("{member}", self.member.trim())
+            .replace("{goal}", self.goal.title.trim())
+            .replace("{goal_means}", self.goal.done_means.trim())
+            .replace("{branch}", &self.mission.worktree.branch)
+            .replace("{duty}", self.duty.name(custom))
+            .replace("{text}", duty.trim());
+        text + &place
+    }
+
+    /// Which paths belong to whom.
+    fn owned(&self) -> String {
+        let paths = |item: &Item| {
+            let owned = item.part.iter().flat_map(Part::owns);
+            let owned: Vec<_> = owned.map(|path| format!("`{}`", path.display())).collect();
+            owned.join(", ")
+        };
+        let own = self.part.as_ref().map(paths).unwrap_or_default();
+        let mut text = if own.is_empty() {
+            "No files or folders were set aside for you.".to_owned()
+        } else {
+            format!(
+                "These files and folders belong to you: {own}. Change others only if your part \
+                 cannot be done without that, and say so in your report."
+            )
+        };
+        let others = self.others.iter().map(|item| (item, paths(item)));
+        let others = others.filter(|(_, paths)| !paths.is_empty());
+        let others: Vec<_> = others
+            .map(|(item, paths)| format!("- {paths}: #{} {}", item.number, item.title.trim()))
+            .collect();
+        if !others.is_empty() {
+            text += " These belong to others, so leave them alone:\n\n";
+            text += &others.join("\n");
+        }
+        text
+    }
 }
 
 /// What an agent is told when it starts, with or without the tools for the browser. A session of
@@ -33,6 +115,8 @@ pub fn of(
         bot,
         folder,
         project,
+        brief,
+        leads,
     }) = who
     else {
         return Ok(pages.into());
@@ -43,10 +127,21 @@ pub fn of(
             .replace("{path}", &project.path.to_string_lossy()),
         None => include_str!("everywhere.md").into(),
     };
+    let lead = if *leads { include_str!("lead.md") } else { "" };
     let mut text = match role {
-        Role::Home(_) => [include_str!("bot.md"), &*place, include_str!("home.md")].concat(),
+        Role::Home(_) => [
+            include_str!("bot.md"),
+            lead,
+            &*place,
+            include_str!("home.md"),
+        ]
+        .concat(),
         Role::Run { .. } => [include_str!("bot.md"), &*place, include_str!("run.md")].concat(),
-        Role::Worker { .. } => include_str!("worker.md").into(),
+        Role::Worker { .. } => {
+            let job = brief.as_ref().map(Brief::text);
+            let job = job.unwrap_or_else(|| include_str!("job.md").into());
+            job + include_str!("worker.md")
+        }
         Role::Direct => String::new(),
     };
     let position = match bot.position.trim() {
@@ -96,7 +191,7 @@ fn memory(tag: &str, folder: &SpaceFolder) -> Result<String, BotFileError> {
 /// What mia says to an agent by itself, while that is running.
 pub fn nudge(nudge: &Nudge) -> String {
     match nudge {
-        Nudge::GoOn => "Your program ended in the middle of your last turn. See what has already \
+        Nudge::GoOn => "You were cut off in the middle of your last turn. See what has already \
              been done, then go on from there."
             .into(),
         Nudge::ReportMissing => "You ended your turn, but your bot has not got your report and is \
@@ -110,6 +205,11 @@ pub fn nudge(nudge: &Nudge) -> String {
              happened, end your turn again.",
             question.0
         ),
+        Nudge::Silence => "Nobody is at work in the mission that you lead, nothing is to come by \
+             itself, and the goal is not reached. See to it that it goes on: plan and give out \
+             what is left, judge what has been reported, or end the mission. If only the user can \
+             help, use `ask_user`. This is how things stand.\n\n"
+            .into(),
         Nudge::Pages(news) => news.iter().map(about_pages).collect::<Vec<_>>().join("\n"),
     }
 }

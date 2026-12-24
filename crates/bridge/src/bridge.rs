@@ -37,6 +37,8 @@ struct Entry {
     role: Role,
     /// Whether it has the tools of the browser too.
     browser: bool,
+    /// Whether it has those for leading a mission.
+    leads: bool,
     connections: Vec<Arc<Sender>>,
     /// Those of the connections that want to know when the tools change.
     listeners: Vec<Arc<Sender>>,
@@ -77,6 +79,7 @@ impl Bridge {
             token: token.clone(),
             role,
             browser: false,
+            leads: false,
             connections: Vec::new(),
             listeners: Vec::new(),
         };
@@ -94,12 +97,18 @@ impl Bridge {
         self.change_tools(session, |entry| entry.browser = offered);
     }
 
+    /// Lets a session lead a mission, and tells its agent.
+    pub fn offer_lead(&self, session: SessionId) {
+        self.change_tools(session, |entry| entry.leads = true);
+    }
+
     fn change_tools(&self, session: SessionId, change: impl FnOnce(&mut Entry)) {
         let listeners = match self.shared.sessions().get_mut(&session) {
             Some(entry) => {
-                let before = (entry.role, entry.browser);
+                let tools = |entry: &Entry| tools::names(entry.role, entry.browser, entry.leads);
+                let before = tools(entry);
                 change(entry);
-                if before == (entry.role, entry.browser) {
+                if before == tools(entry) {
                     return;
                 }
                 entry.listeners.clone()
@@ -193,7 +202,7 @@ impl mcp::Server for Connection<'_> {
     fn tools(&self) -> Option<Vec<&'static Value>> {
         let sessions = self.shared.sessions();
         let entry = sessions.get(&self.session)?;
-        let names = tools::names(entry.role, entry.browser);
+        let names = tools::names(entry.role, entry.browser, entry.leads);
         Some(tools::definitions(&names))
     }
 

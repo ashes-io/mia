@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, ChainId, InputId, Limits, Loss, MailStep, MessageId, Mode, NewSession,
-    NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run, Session,
-    SessionCommand, SessionId, SessionState, Signal, Words,
+    AgentId, AgentSettings, ChainId, InputId, Limits, Loss, MailStep, MessageId, MissionId, Mode,
+    NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
+    Session, SessionCommand, SessionId, SessionState, Signal, Words,
 };
 
 use crate::{
@@ -30,6 +30,8 @@ enum Step {
     Run(Run),
     Mail(Vec<MessageId>),
     Nudge(Nudge),
+    /// Whoever leads a mission hears that everybody in it is silent.
+    Rouse(MissionId),
     /// The worker will not report any more.
     GiveUp,
     End {
@@ -315,6 +317,7 @@ impl Core {
             return;
         }
         self.mind_the_mail();
+        self.join_what_has_passed();
         self.begin_what_can();
         self.ask_about_changes();
     }
@@ -350,7 +353,9 @@ impl Core {
             let last = self.turns.iter().position(|it| *it == project(next));
             (last, next.since)
         };
-        let (nth, _) = waiting.iter().enumerate().min_by_key(|(_, it)| turn(it))?;
+        let waiting_now = waiting.iter().enumerate();
+        let with_place = waiting_now.filter(|(_, next)| self.has_place(next.session));
+        let (nth, _) = with_place.min_by_key(|(_, it)| turn(it))?;
         let next = waiting.remove(nth);
         let project = project(&next);
         self.turns.retain(|it| *it != project);
@@ -366,6 +371,7 @@ impl Core {
         } = next;
         match step {
             Step::Start => {
+                self.begin_with_item(session);
                 self.start_program(session, None);
                 // One that comes back only for a question leaves again after the answer.
                 let is_over = |it: &Session| it.is_worker() && !it.has_open_job();
@@ -385,6 +391,7 @@ impl Core {
                 self.give_up(session, NoReport::Withheld, why);
                 self.end_program(session, false);
             }
+            Step::Rouse(mission) => self.rouse(session, mission),
             Step::End { restart } => self.end_program(session, restart),
         }
     }
@@ -432,6 +439,7 @@ impl Core {
                 None => Step::Start,
             });
         }
+        let is_held = self.is_held(session);
         if let Some(run) = self.waiting_run(id)
             && !self.receiver(session).is_typed_to()
         {
@@ -444,7 +452,7 @@ impl Core {
                 since: Some(run.at),
             });
         }
-        if let Some(mail) = session.receives_for().and_then(|party| mail.get(&party)) {
+        if !is_held && let Some(mail) = session.receives_for().and_then(|it| mail.get(&it)) {
             let step = match self.next_mail_step(session, mail) {
                 MailStep::Deliver => Some(Step::Mail(mail.messages.clone())),
                 MailStep::Resume => Some(Step::Start),
@@ -458,9 +466,13 @@ impl Core {
                 });
             }
         }
+        if let Some(mission) = self.silent_mission(session) {
+            return at_once(Step::Rouse(mission));
+        }
         // Nobody has anything for the agent. It may still owe something itself.
         let program = program?;
-        let has_ended_its_turn = session.state == SessionState::Idle(Some(Outcome::Completed));
+        let has_ended_its_turn =
+            !is_held && session.state == SessionState::Idle(Some(Outcome::Completed));
         if has_ended_its_turn
             && !self.receiver(session).is_typed_to()
             && let Some(question) = self.forgotten_question(session, &program.questions)
@@ -488,15 +500,22 @@ impl Core {
                 .is_ok_and(|session| is_in_turn(&session.state))
     }
 
-    /// How many sessions are in a turn, or about to begin one.
-    fn sessions_at_work(&self) -> usize {
-        let at_work = |(id, program): &(&SessionId, &Program)| {
-            let session = self.ledger.workbench().session(**id);
+    /// Whether a session is in a turn, or about to begin one.
+    pub fn is_at_work(&self, id: SessionId) -> bool {
+        self.programs.get(&id).is_some_and(|program| {
             program.is_starting()
                 || program.is_sent_something()
-                || session.is_some_and(|session| session.state.is_running())
-        };
-        self.programs.iter().filter(at_work).count()
+                || self
+                    .known(id)
+                    .is_ok_and(|session| session.state.is_running())
+        })
+    }
+
+    fn sessions_at_work(&self) -> usize {
+        self.programs
+            .keys()
+            .filter(|id| self.is_at_work(**id))
+            .count()
     }
 }
 

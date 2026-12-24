@@ -1,0 +1,900 @@
+//! Missions: several agents that work at one goal, on a branch of its own. A bot leads and hands
+//! out the parts. mia keeps the order in which they begin, joins what is through, and sees to it
+//! that it goes on until the goal is reached or the user is asked.
+
+use std::iter;
+
+use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
+use mia_domain::{
+    Act, Cancel, Cause, Delivery, Duty, Ending, Formation, Item, ItemId, ItemState, Kind, Loss,
+    Manner, Member, Mission, MissionCommand, MissionId, MissionSettings, MissionState, NoReport,
+    Nudge, Outcome, Part, Party, Portrait, Refused, Role, Session, SessionId, SessionState, Space,
+    TeamSettings, Terms, TrustedFolder, Usage, Verdict, Worktree,
+};
+use mia_git::{Error, Git};
+
+use crate::{
+    bots::is_same_name,
+    core::{Core, Receipt, new_id},
+    instructions::Brief,
+    messages::held,
+    tools::Told,
+    workers::{open_jobs, trusted_project, worker_named, workers_in},
+};
+
+impl Core {
+    /// Does what the user wants with a mission.
+    pub fn mission_command(&mut self, command: MissionCommand, receipt: Receipt) {
+        use MissionCommand::*;
+        let (Continue(id) | Stop(id) | Cancel(id)) = command;
+        let mission = self.ledger.workbench().mission(id);
+        if mission.is_none_or(Mission::is_over) {
+            return self.acknowledge(Err(Refused::Gone), receipt);
+        }
+        match command {
+            Continue(_) => self.let_mission_go_on(id),
+            Stop(_) => self.stop_mission(id),
+            Cancel(_) if self.is_joining(id) => {
+                return self.acknowledge(Err(Refused::AtWork), receipt);
+            }
+            Cancel(_) => {
+                self.stop_mission(id);
+                return self.close_mission(id, Ending::Canceled, move |core, _| {
+                    core.acknowledge(Ok(()), receipt);
+                });
+            }
+        }
+        self.acknowledge(Ok(()), receipt);
+    }
+
+    /// Interrupts all members, and lets nobody begin until the user wants it.
+    fn stop_mission(&mut self, id: MissionId) {
+        let now = self.now();
+        let Some(mission) = self.ledger.edit::<Mission>(id) else {
+            return;
+        };
+        mission.stop(now);
+        self.stirred = true;
+        for member in mission.members.clone() {
+            if self.is_in_turn_soon(member.session) {
+                let _ = self.interrupt(member.session);
+            }
+        }
+    }
+
+    /// The user has said something to a bot. If that leads a mission, this goes on with it,
+    /// whatever has kept it from that.
+    pub fn user_spoke_to_lead(&mut self, lead: Party) {
+        let workbench = self.ledger.workbench();
+        let mission = match lead {
+            Party::Bot(space) => workbench.mission_in(space),
+            Party::Worker(_) => None,
+        };
+        match mission.map(|mission| (mission.id, mission.is_at_work())) {
+            Some((id, false)) => self.let_mission_go_on(id),
+            Some((id, true)) => {
+                let _ = self.ledger.edit::<Mission>(id).map(Mission::stir);
+            }
+            None => {}
+        }
+    }
+
+    /// Whatever has kept a mission from going on, the user wants it to. Members that were
+    /// interrupted take up their jobs again.
+    pub fn let_mission_go_on(&mut self, id: MissionId) {
+        let now = self.now();
+        let Some(mission) = self.ledger.edit::<Mission>(id) else {
+            return;
+        };
+        mission.go_on(now);
+        self.stirred = true;
+        let was_interrupted = |session: &Session| {
+            session.has_open_job()
+                && session.state == SessionState::Idle(Some(Outcome::Interrupted))
+        };
+        for Member { session, .. } in mission.members.clone() {
+            if self.known(session).is_ok_and(was_interrupted) && self.connection(session).is_some()
+            {
+                self.send_nudge(session, Nudge::GoOn);
+            }
+        }
+    }
+
+    /// A bot wants to begin a mission that is to reach what an item says.
+    pub fn begin_mission(&mut self, lead: SessionId, item: u32, answer: Responder<ToolResult>) {
+        let (space, goal, folder) = match self.new_goal(lead, item) {
+            Ok(goal) => goal,
+            Err(why) => return self.answer_call(lead, Err(why), answer),
+        };
+        let MissionSettings { limits, duties } = self.setting(MissionSettings::NAME);
+        let teams: TeamSettings = self.setting(TeamSettings::NAME);
+        let terms = Terms {
+            goal: goal.id,
+            formation: Formation::Orchestrator,
+            limits,
+            duties,
+            team: teams.team(space.bot).cloned(),
+        };
+        self.found_mission(space, terms, goal.title, folder, move |core, begun| {
+            core.answer_call(lead, begun, answer);
+        });
+    }
+
+    /// Begins a mission. What comes of it is known once mia has chosen the branch.
+    fn found_mission(
+        &mut self,
+        space: Space,
+        terms: Terms,
+        title: String,
+        folder: TrustedFolder,
+        then: impl FnOnce(&mut Self, Told) + Send + 'static,
+    ) {
+        let id = new_id::<MissionId>();
+        let (git, root) = (self.git(Cancel::new()), self.worktrees.clone());
+        self.in_background(
+            move || git.plan(&folder, id, &title, &root),
+            move |core, planned| {
+                let begun = match planned {
+                    Ok(worktree) => core.add_mission(id, space, terms, worktree),
+                    Err(error) => Err(format!("Nothing was begun: {error}.")),
+                };
+                then(core, begun);
+            },
+        );
+    }
+
+    /// The item with this number and the project, if a mission can begin for it.
+    fn new_goal(
+        &self,
+        lead: SessionId,
+        number: u32,
+    ) -> Result<(Space, Item, TrustedFolder), String> {
+        let workbench = self.ledger.workbench();
+        let space = self.known(lead).ok().and_then(Session::space);
+        let space = space.ok_or("This session has no bot.")?;
+        self.require_no_mission(space)?;
+        let item = self.open_item(space, number)?;
+        let item = workbench.item(item).ok_or("The item is gone.")?;
+        let project = space.project.and_then(|project| workbench.project(project));
+        let project = project.ok_or(
+            "Nothing was begun: a mission belongs to a project, and here you work for none. Ask \
+             the user to talk to you about it in the project.",
+        )?;
+        let project = trusted_project(workbench, space, &project.name)?;
+        let folder = project.folder().ok_or("The project is not trusted.")?;
+        Ok((space, item.clone(), folder))
+    }
+
+    fn require_no_mission(&self, space: Space) -> Result<(), String> {
+        let workbench = self.ledger.workbench();
+        let Some(mission) = workbench.mission_in(space) else {
+            return Ok(());
+        };
+        let goal = workbench
+            .item(mission.terms.goal)
+            .map_or(0, |item| item.number);
+        Err(format!(
+            "Nothing was begun: you lead the mission for #{goal} here. End it with `end_mission` \
+             before you begin another."
+        ))
+    }
+
+    fn add_mission(
+        &mut self,
+        id: MissionId,
+        space: Space,
+        terms: Terms,
+        worktree: Worktree,
+    ) -> Told {
+        self.require_no_mission(space)?;
+        let now = self.now();
+        let goal = self
+            .ledger
+            .edit::<Item>(terms.goal)
+            .ok_or("The item is gone.")?;
+        let _ = goal.proceed(now);
+        let told = format!(
+            "The mission for #{} has begun, on the branch `{}`. End your turn now: mia wakes you at \
+             once, with the tools and the instructions for leading it.",
+            goal.number, worktree.branch
+        );
+        let mission = Mission::new(id, space, terms, worktree, now);
+        self.ledger.add(mission);
+        self.renew_lead(space);
+        Ok((Act::Began(id), told))
+    }
+
+    /// Whoever leads a mission has other tools and instructions than before and after that, so its
+    /// program starts again once it is idle.
+    fn renew_lead(&mut self, space: Space) {
+        self.stirred = true;
+        let home = self.ledger.workbench().home(space).map(|home| home.id);
+        if let Some(program) = home.and_then(|home| self.programs.get_mut(&home)) {
+            program.outdated = true;
+        }
+    }
+
+    /// The mission that is led from this space.
+    pub fn led_mission(&self, space: Space) -> Result<&Mission, String> {
+        let mission = self.ledger.workbench().mission_in(space);
+        mission.ok_or_else(|| {
+            "Nothing was done: you lead no mission here. `begin_mission` begins one.".into()
+        })
+    }
+
+    pub fn add_member(&mut self, lead: SessionId, space: Space, new: NewMember) -> Told {
+        let NewMember {
+            name,
+            duty,
+            task,
+            item,
+        } = new;
+        let mission = self.led_mission(space)?;
+        let duty = duty_named(mission, &duty)?;
+        let item = item.map(|number| self.open_item(space, number));
+        let item = item.transpose()?;
+        if duty.manner(&mission.terms.duties) == Manner::Changes {
+            self.require_free_part(mission, item)?;
+        }
+        let (id, project) = (mission.id, mission.space.project);
+        let project = project.ok_or("The project is gone.")?;
+        let worker = self.new_worker(space, project, &name, item)?;
+        let member = Member {
+            session: worker.id,
+            duty,
+            portrait: self.unused_portrait(mission),
+            takes_over: None,
+        };
+        self.join_mission(lead, id, member, worker, task)
+    }
+
+    /// A portrait for one more member, if possible one that neither a bot nor a member has.
+    fn unused_portrait(&self, mission: &Mission) -> Portrait {
+        let bots = self.ledger.workbench().bots.iter();
+        let bots = bots.map(|bot| bot.portrait);
+        let members = mission.members.iter().map(|member| member.portrait);
+        Portrait::for_new_bot(None, &bots.chain(members).collect::<Vec<_>>())
+    }
+
+    /// Whoever changes something does it for an item that nobody else works on.
+    fn require_free_part(&self, mission: &Mission, item: Option<ItemId>) -> Result<(), String> {
+        let item = item.and_then(|item| self.ledger.workbench().item(item));
+        let is_part = |item: &&Item| {
+            let part = item.part.as_ref();
+            part.is_some_and(|part| part.mission == mission.id)
+        };
+        let item = item.filter(is_part).ok_or(
+            "Nothing was done: whoever changes something needs an item of the mission. Create \
+             one with `add_part`, with the paths that belong to it, and give its number.",
+        )?;
+        match self.unjoined(item.id) {
+            Some(other) => Err(format!(
+                "Nothing was done: `{}` works on #{} already. To have somebody else go on with \
+                 that, use `replace_member`.",
+                other.title, item.number
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Adds a member with its job, which it begins as soon as it can.
+    fn join_mission(
+        &mut self,
+        lead: SessionId,
+        mission: MissionId,
+        member: Member,
+        worker: Session,
+        task: String,
+    ) -> Told {
+        let known = self.ledger.edit::<Mission>(mission);
+        let known = known.ok_or("The mission is gone.")?;
+        // What it is told is a message of the mission already.
+        known.members.push(member);
+        known.stir();
+        let (to, item) = (Party::Worker(worker.id), worker.item());
+        let posted = match self.post(lead, to, Kind::Job, task, item) {
+            Ok(posted) => posted,
+            Err(refusal) => {
+                if let Some(mission) = self.ledger.edit::<Mission>(mission) {
+                    mission.members.pop();
+                }
+                return Err(format!("Nothing was done: {refusal}."));
+            }
+        };
+        let name = worker.title.clone();
+        self.ledger.add(worker);
+        let workbench = self.ledger.workbench();
+        let item = item.and_then(|item| workbench.item(item));
+        let before: Vec<_> = item
+            .into_iter()
+            .flat_map(|item| workbench.still_before(item))
+            .map(|item| format!("#{}", item.number))
+            .collect();
+        let begins = if before.is_empty() {
+            "has the job".to_owned()
+        } else {
+            format!("begins as soon as this is done: {}", before.join(", "))
+        };
+        let told = format!(
+            "`{name}` {begins}. Its report will come to you as a message, so end your turn unless \
+             you have something else to do."
+        ) + held(posted.admission)
+            + self.waits_for_user(mission);
+        Ok((Act::Sent(posted.id), told))
+    }
+
+    /// What whoever leads has to know while the mission is stopped.
+    fn waits_for_user(&self, mission: MissionId) -> &'static str {
+        let mission = self.ledger.workbench().mission(mission);
+        match mission.map(Mission::state) {
+            Some(MissionState::Stopped(_)) => {
+                " For now everything waits: the mission is stopped until the user lets it go on. \
+                 End your turn."
+            }
+            _ => "",
+        }
+    }
+
+    /// Gives the work of a member to a fresh one, which finds everything as the other has left it.
+    pub fn replace_member(
+        &mut self,
+        lead: SessionId,
+        space: Space,
+        name: &str,
+        task: String,
+    ) -> Told {
+        let mission = self.led_mission(space)?;
+        let (id, project) = (mission.id, mission.space.project);
+        let project = project.ok_or("The project is gone.")?;
+        let old = worker_named(self.ledger.workbench(), space, name)?.clone();
+        let member = mission.member(old.id).ok_or_else(|| {
+            let name = &old.title;
+            format!("Nothing was done: `{name}` is no member of the mission.")
+        })?;
+        let item = old
+            .item()
+            .and_then(|item| self.ledger.workbench().item(item));
+        let part = item.and_then(|item| item.part.as_ref());
+        if self.deeds.contains_key(&old.id) || part.is_some_and(|part| part.is_passed) {
+            let name = &old.title;
+            return Err(format!(
+                "Nothing was done: mia is just joining the work of `{name}`."
+            ));
+        }
+        // One after the other has taken over from the first.
+        let before = |member: &&Member| mission.member(member.takes_over?);
+        let first = iter::successors(Some(member), before).last();
+        let first = first.and_then(|first| self.known(first.session).ok());
+        let name = first.map_or(&old.title, |first| &first.title).clone();
+        let duty = member.duty.clone();
+        if let Some(item) = item.filter(|item| item.is_closed()) {
+            return Err(format!("Nothing was done: #{} is closed.", item.number));
+        }
+        let fresh = Session {
+            worktree: old.worktree.clone(),
+            ..self.new_worker(space, project, &name, old.item())?
+        };
+        let member = Member {
+            session: fresh.id,
+            duty,
+            portrait: self.unused_portrait(mission),
+            takes_over: Some(old.id),
+        };
+        let name = fresh.title.clone();
+        let told = self.join_mission(lead, id, member, fresh, task)?;
+        let why = format!("Its work was given to `{name}`.");
+        self.give_up(old.id, NoReport::StoppedByBot, &why);
+        self.end_program(old.id, false);
+        if let Ok(old) = self.existing(old.id) {
+            old.worktree = None;
+        }
+        Ok(told)
+    }
+
+    /// Whether a member has to wait, whatever there is for it to read: for those who come before
+    /// it, for the one it takes over from, or for the user.
+    pub fn is_held(&self, session: &Session) -> bool {
+        let workbench = self.ledger.workbench();
+        let Some(mission) = workbench.mission_of(session.id) else {
+            return false;
+        };
+        let member = mission.member(session.id);
+        let other = member.and_then(|member| member.takes_over);
+        matches!(mission.state(), MissionState::Stopped(_))
+            || other.is_some_and(|other| self.programs.contains_key(&other))
+            || self.has_others_before(session)
+    }
+
+    /// Whether a member cannot begin before others are done.
+    fn has_others_before(&self, session: &Session) -> bool {
+        let workbench = self.ledger.workbench();
+        let has_begun = session.worktree.is_some() || !session.has_open_job();
+        let item = session.item().filter(|_| !has_begun);
+        let item = item.and_then(|item| workbench.item(item));
+        item.is_some_and(|item| workbench.still_before(item).next().is_some())
+    }
+
+    /// Whether the mission of a member lets one more work now.
+    pub fn has_place(&self, session: SessionId) -> bool {
+        let Some(mission) = self.ledger.workbench().mission_of(session) else {
+            return true;
+        };
+        let others = mission.members.iter().map(|member| member.session);
+        let at_work = others.filter(|other| *other != session && self.is_at_work(*other));
+        at_work.count() < mission.terms.limits.members
+    }
+
+    /// An agent has used these tokens. If it takes part in a mission or leads one, they count there.
+    pub fn use_tokens(&mut self, session: SessionId, usage: &Usage) {
+        let workbench = self.ledger.workbench();
+        let role = workbench.session(session).map(|session| session.role);
+        let mission = match role {
+            Some(Role::Home(space)) => workbench.mission_in(space),
+            _ => workbench.mission_of(session),
+        };
+        let mission = mission.map(|mission| mission.id);
+        if let Some(mission) = mission.and_then(|mission| self.ledger.edit::<Mission>(mission)) {
+            mission.use_tokens(session, usage);
+        }
+    }
+
+    /// Whoever leads, or the user, says that an item of a mission is good. If something has to be
+    /// joined first, this returns whose work that is, and the item is done after that.
+    pub fn pass(&mut self, id: ItemId) -> Result<Option<SessionId>, Refused> {
+        let now = self.now();
+        let jobs = open_jobs(self.ledger.workbench(), id);
+        let worker = self.unjoined(id).map(|worker| worker.id);
+        self.stirred = true;
+        let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
+        let passed = match (worker, &mut item.part) {
+            (Some(worker), Some(part)) if jobs == 0 => {
+                part.is_passed = true;
+                Some(worker)
+            }
+            _ => {
+                item.finish(jobs, now)?;
+                None
+            }
+        };
+        let mission = item.part.as_ref().map(|part| part.mission);
+        if let Some(mission) = mission.and_then(|it| self.ledger.edit::<Mission>(it)) {
+            mission.stir();
+        }
+        Ok(passed)
+    }
+
+    /// Whoever has changed something for an item of a mission that is not joined yet.
+    fn unjoined(&self, item: ItemId) -> Option<&Session> {
+        let workbench = self.ledger.workbench();
+        workbench.workers(item).find(|worker| {
+            let mission = workbench.mission_of(worker.id);
+            let manner = mission.and_then(|it| Some(it.manner(it.member(worker.id)?)));
+            manner == Some(Manner::Changes) && (worker.has_open_job() || worker.worktree.is_some())
+        })
+    }
+
+    pub fn add_part(&mut self, space: Space, new: NewPart) -> Told {
+        let mission = self.led_mission(space)?.id;
+        let after = new.after.iter().map(|number| self.own_item(space, *number));
+        let after = after.collect::<Result<_, _>>()?;
+        let id = new_id();
+        let part = Part::new(mission, after, new.owns).and_then(|part| {
+            self.ledger.workbench().check_part(id, &part)?;
+            Ok(part)
+        });
+        let part = part.map_err(|error| format!("Nothing was created: {error}."))?;
+        let number = self.add_item(id, space, new.title, new.done_means).number;
+        if let Some(item) = self.ledger.edit::<Item>(id) {
+            item.part = Some(part);
+        }
+        if let Some(mission) = self.ledger.edit::<Mission>(mission) {
+            mission.stir();
+        }
+        Ok((Act::Created(id), format!("This is item #{number}.")))
+    }
+
+    /// Joins what has passed to the branches of the missions, for each one after the other,
+    /// because each changes what the next is joined to.
+    pub fn join_what_has_passed(&mut self) {
+        let workbench = self.ledger.workbench();
+        let is_busy = |member: &Member| self.deeds.contains_key(&member.session);
+        let missions = workbench.missions.iter();
+        let ready = missions.filter(|it| it.is_at_work() && !it.members.iter().any(is_busy));
+        let passed = ready.filter_map(|mission| {
+            let mut parts = workbench.parts_of(mission.id);
+            parts.find(|item| {
+                let part = item.part.as_ref();
+                !item.is_closed() && part.is_some_and(|part| part.is_passed)
+            })
+        });
+        for item in passed.map(|item| item.id).collect::<Vec<_>>() {
+            match self.unjoined(item).map(|worker| worker.id) {
+                Some(worker) => self.join(item, worker),
+                None => {
+                    let now = self.now();
+                    if let Some(item) = self.ledger.edit::<Item>(item) {
+                        let _ = item.finish(0, now);
+                        // Should somebody open it again, that has to be judged, too.
+                        if let Some(part) = &mut item.part {
+                            part.is_passed = false;
+                        }
+                        self.stirred = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether something is on its way to the branch of a mission.
+    fn is_joining(&self, mission: MissionId) -> bool {
+        let mut parts = self.ledger.workbench().parts_of(mission);
+        parts.any(|item| {
+            let is_passed = item.part.as_ref().is_some_and(|part| part.is_passed);
+            let worker = self.unjoined(item.id).filter(|_| is_passed);
+            worker.is_some_and(|worker| self.deeds.contains_key(&worker.id))
+        })
+    }
+
+    fn join(&mut self, item: ItemId, worker: SessionId) {
+        // Its program may still be on its way out.
+        let Ok(worktree) = self.free_worktree(worker) else {
+            return;
+        };
+        let item = self.ledger.workbench().item(item);
+        let message = item.map_or(String::new(), |item| item.title.clone());
+        let cancel = Cancel::new();
+        let git = self.git(cancel.clone()).unattended();
+        self.hold_worktree(worker, cancel);
+        let place = worktree.clone();
+        self.in_background(
+            move || {
+                git.ensure(&place)?;
+                let seen = git.changes(&place)?.snapshot.clone();
+                git.commit_and_merge(&place, &seen, &message)
+            },
+            move |core, joined| {
+                core.release_worktree(worker);
+                match joined {
+                    Ok(_) => core.is_joined(worker, worktree),
+                    // It goes on with this when it starts again.
+                    Err(_) if core.quitting => {}
+                    Err(error) => core.send_back_to_job(worker, not_joined(&error, &worktree)),
+                }
+            },
+        );
+    }
+
+    /// All that a member has done is on the branch of the mission. Should there be more for it to
+    /// do, it begins from there.
+    fn is_joined(&mut self, worker: SessionId, worktree: Worktree) {
+        if let Ok(session) = self.existing(worker) {
+            session.worktree = None;
+        }
+        self.clear_away(worker, worktree, |_| Ok(Loss::default()));
+    }
+
+    /// The work of a member did not get through. Its job is open again, and it hears why.
+    fn send_back_to_job(&mut self, worker: SessionId, why: String) {
+        self.reopen_job(worker);
+        let workbench = self.ledger.workbench();
+        let Some(session) = workbench.session(worker) else {
+            return;
+        };
+        let (item, cause) = (session.item(), session.cause);
+        let cause = cause.unwrap_or_else(|| Cause::new(new_id()));
+        if let Some(from) = workbench.superior(session) {
+            let _ = self.store(
+                from,
+                Party::Worker(worker),
+                Kind::SentBack,
+                why,
+                item,
+                cause,
+            );
+        }
+    }
+
+    /// Ends the mission that is led from here. The agent gets its answer once mia knows what is
+    /// on the branch.
+    pub fn end_mission(&mut self, lead: SessionId, reached: bool, answer: Responder<ToolResult>) {
+        let id = match self.may_end(lead, reached) {
+            Ok(mission) => mission,
+            Err(why) => return self.answer_call(lead, Err(why), answer),
+        };
+        let ending = if reached {
+            Ending::Reached
+        } else {
+            Ending::GivenUp
+        };
+        self.close_mission(id, ending, move |core, handed_in| {
+            let told = match handed_in {
+                Ok(Some(name)) => Ok(format!(
+                    "The mission is over. All that was joined waits for the user as one change, \
+                     under the name `{name}`. When you end your turn, mia asks them what becomes \
+                     of it. Tell them in a few sentences what has come of the mission."
+                )),
+                Ok(None) => Ok("The mission is over. There is nothing on its branch.".into()),
+                Err(why) => Err(format!("The mission goes on: {why}.")),
+            };
+            core.answer_call(lead, told.map(|told| (Act::Ended(id), told)), answer);
+        });
+    }
+
+    fn may_end(&self, lead: SessionId, reached: bool) -> Result<MissionId, String> {
+        let space = self.known(lead).ok().and_then(Session::space);
+        let mission = self.led_mission(space.ok_or("This session has no bot.")?)?;
+        let parts = self.ledger.workbench().parts_of(mission.id);
+        let open = parts.filter(|item| !item.is_closed());
+        let open: Vec<_> = open.map(|item| format!("#{}", item.number)).collect();
+        if self.is_joining(mission.id) {
+            return Err(
+                "Nothing was ended, because mia is just joining the work of a member. Try again \
+                 in a moment."
+                    .into(),
+            );
+        }
+        if reached && !open.is_empty() {
+            return Err(format!(
+                "Nothing was ended, because this is still open: {}. Finish it or cancel it first.",
+                open.join(", ")
+            ));
+        }
+        Ok(mission.id)
+    }
+
+    /// Ends a mission once it is known what is on its branch. `then` gets the name of the worker
+    /// under which the user decides on that, if there is anything.
+    fn close_mission(
+        &mut self,
+        id: MissionId,
+        ending: Ending,
+        then: impl FnOnce(&mut Self, Result<Option<String>, String>) + Send + 'static,
+    ) {
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission(id);
+        let project = mission.and_then(|mission| workbench.project(mission.space.project?));
+        let Some(mission) = mission.filter(|_| project.is_some_and(|it| it.trusted)) else {
+            let ended = self.is_over_with(id, ending, false);
+            return then(self, Ok(ended));
+        };
+        let (git, worktree) = (self.git(Cancel::new()), mission.worktree.clone());
+        self.in_background(
+            move || has_changes(&git, &worktree),
+            move |core, has_changes| {
+                let ended = match has_changes {
+                    Err(error) if ending == Ending::Reached => Err(error.to_string()),
+                    has_changes => {
+                        Ok(core.is_over_with(id, ending, has_changes.unwrap_or_default()))
+                    }
+                };
+                then(core, ended);
+            },
+        );
+    }
+
+    /// Nobody goes on, and what was joined is for the user to decide on.
+    fn is_over_with(&mut self, id: MissionId, ending: Ending, has_changes: bool) -> Option<String> {
+        let now = self.now();
+        self.stirred = true;
+        let mission = self.ledger.edit::<Mission>(id)?;
+        mission.end(ending, now);
+        let mission = mission.clone();
+        self.renew_lead(mission.space);
+        let (reason, why) = match ending {
+            Ending::Canceled => (
+                NoReport::StoppedByUser,
+                "The user has canceled the mission.",
+            ),
+            Ending::Reached | Ending::GivenUp => (NoReport::StoppedByBot, "The mission is over."),
+        };
+        for member in &mission.members {
+            self.give_up(member.session, reason, why);
+            self.end_program(member.session, false);
+            if !self.programs.contains_key(&member.session) {
+                self.tidy_up(member.session);
+            }
+        }
+        let parts = self.ledger.workbench().parts_of(id);
+        for item in parts.map(|item| item.id).collect::<Vec<_>>() {
+            if let Some(item) = self.ledger.edit::<Item>(item) {
+                let _ = item.cancel(0, now);
+            }
+        }
+        if !has_changes {
+            return None;
+        }
+        let goal = self
+            .ledger
+            .workbench()
+            .item(mission.terms.goal)?
+            .title
+            .clone();
+        let space = mission.space;
+        let worker = self.new_worker(space, space.project?, &goal, Some(mission.terms.goal));
+        let worker = Session {
+            verdict: Some(Verdict::Succeeded),
+            worktree: Some(mission.worktree),
+            ..worker.ok()?
+        };
+        let (id, name) = (worker.id, worker.title.clone());
+        self.ledger.add(worker);
+        self.tidy_up(id);
+        Some(name)
+    }
+
+    /// The mission in which whoever is at home here has to be woken, because everybody is silent
+    /// and nothing is to come by itself.
+    pub fn silent_mission(&self, home: &Session) -> Option<MissionId> {
+        let Role::Home(space) = home.role else {
+            return None;
+        };
+        let is_at_rest = matches!(
+            home.state,
+            SessionState::Stopped { interrupted: false }
+                | SessionState::Idle(None | Some(Outcome::Completed))
+        );
+        if !is_at_rest || self.receiver(home).is_typed_to() {
+            return None;
+        }
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission_in(space).filter(|it| it.is_at_work())?;
+        let is_member = |party| matches!(party, Party::Worker(it) if mission.member(it).is_some());
+        let mut workers = workers_in(workbench, space);
+        let mut items = workbench.items.iter().filter(|item| item.owner == space);
+        let mut messages = workbench.messages.iter();
+        let mut questions = workbench.open_questions().into_iter();
+        let mut deeds = self.deeds.keys();
+        let is_anything_to_come = workers
+            .any(|worker| worker.has_open_job() && !self.has_others_before(worker))
+            || items.any(|item| {
+                let part = item.part.as_ref();
+                let is_joined_soon = part.is_some_and(|part| part.is_passed) && !item.is_closed();
+                is_joined_soon || matches!(item.state(), ItemState::NeedsYou(_))
+            })
+            || messages.any(|message| {
+                !matches!(message.delivery, Delivery::Delivered | Delivery::Canceled)
+                    && (is_member(message.from) || is_member(message.to))
+            })
+            || questions.any(|question| question.from == Party::Bot(space))
+            || deeds.any(|worker| mission.member(*worker).is_some())
+            || !home.page_requests.open().is_empty();
+        (!is_anything_to_come).then_some(mission.id)
+    }
+
+    /// Wakes whoever leads a mission in which everybody is silent. If that has not helped the last
+    /// time, the user is asked.
+    pub fn rouse(&mut self, lead: SessionId, mission: MissionId) {
+        let now = self.now();
+        let mission = self.ledger.edit::<Mission>(mission);
+        if !mission.is_some_and(|mission| mission.fall_silent(now)) {
+            self.stirred = true;
+        } else if self.programs.contains_key(&lead) {
+            self.send_nudge(lead, Nudge::Silence);
+        } else {
+            self.start_program(lead, Some(Nudge::Silence));
+        }
+    }
+
+    pub fn describe_mission(&self, mission: &Mission) -> String {
+        let goal = self.ledger.workbench().item(mission.terms.goal);
+        let goal = goal.map_or(String::new(), |goal| {
+            format!("#{} {}: ", goal.number, goal.title)
+        });
+        let state = match mission.state() {
+            MissionState::AtWork => "at work",
+            MissionState::Stopped(_) => "stopped until the user lets it go on",
+            MissionState::Over(_) => "over",
+        };
+        let duties: Vec<_> = mission.duties().collect();
+        let duties: Vec<_> = duties
+            .iter()
+            .map(|it| it.name(&mission.terms.duties))
+            .collect();
+        format!(
+            "{goal}{state}, on the branch `{}`, after {} turns. Its members can have these \
+             duties: {}",
+            mission.worktree.branch,
+            mission.used().turns,
+            duties.join(", ")
+        )
+    }
+
+    /// What a worker is there for in its mission, to be added to what else is said about it.
+    pub fn duty_of(&self, worker: &Session) -> Option<String> {
+        let mission = self.ledger.workbench().mission_of(worker.id)?;
+        let duty = &mission.member(worker.id)?.duty;
+        Some(format!(", there to {}", duty.name(&mission.terms.duties)))
+    }
+
+    /// What an item is in its mission, to be added to what else is said about it.
+    pub fn describe_part(&self, item: &Item) -> String {
+        let Some(part) = &item.part else {
+            return String::new();
+        };
+        let mut text = String::new();
+        if part.is_passed {
+            text += ", and its work is just being joined";
+        }
+        let before = self.ledger.workbench().still_before(item);
+        let before: Vec<_> = before.map(|item| format!("#{}", item.number)).collect();
+        if !before.is_empty() {
+            text += &format!(", comes after {}", before.join(", "));
+        }
+        let owns: Vec<_> = part
+            .owns()
+            .iter()
+            .map(|it| format!("`{}`", it.display()))
+            .collect();
+        if !owns.is_empty() {
+            text += &format!(", owns {}", owns.join(", "));
+        }
+        text
+    }
+
+    /// What a member has to know of its mission.
+    pub fn brief(&self, session: &Session) -> Option<Brief> {
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission_of(session.id)?;
+        let part = session.item().and_then(|item| workbench.item(item));
+        let others = workbench.parts_of(mission.id);
+        let others = others.filter(|item| !item.is_closed() && Some(item.id) != session.item());
+        Some(Brief {
+            member: session.title.clone(),
+            duty: mission.member(session.id)?.duty.clone(),
+            goal: workbench.item(mission.terms.goal)?.clone(),
+            part: part.cloned(),
+            others: others.cloned().collect(),
+            mission: mission.clone(),
+        })
+    }
+}
+
+/// Whether anything was joined to the branch of a mission. If so, it gets a folder in which the
+/// user can look at it.
+fn has_changes(git: &Git, worktree: &Worktree) -> Result<bool, Error> {
+    git.ensure_branch(worktree)?;
+    git.ensure(worktree)?;
+    let has_changes = !git.changes(worktree)?.files.is_empty();
+    if !has_changes {
+        git.remove(worktree, &Loss::default())?;
+    }
+    Ok(has_changes)
+}
+
+fn duty_named(mission: &Mission, name: &str) -> Result<Duty, String> {
+    let name_of = |duty: &Duty| duty.name(&mission.terms.duties);
+    let duty = mission
+        .duties()
+        .find(|duty| is_same_name(name_of(duty), name));
+    duty.ok_or_else(|| {
+        let names: Vec<_> = mission.duties().map(|duty| name_of(&duty)).collect();
+        format!(
+            "Nothing was done: there is no duty `{name}`, only: {}.",
+            names.join(", ")
+        )
+    })
+}
+
+/// Why the work of a member could not be joined, and what it is to do about it.
+fn not_joined(error: &Error, worktree: &Worktree) -> String {
+    let branch = worktree.target.as_deref().unwrap_or_default();
+    match error {
+        Error::Conflicts(files) => {
+            let files: Vec<_> = files
+                .iter()
+                .map(|it| format!("- {}", it.display()))
+                .collect();
+            format!(
+                "Your work cannot be joined to `{branch}`, the branch of the mission: others have \
+                 changed the same places meanwhile, in\n\n{}\n\nMerge that branch into yours, \
+                 keep what both sides need, check your work once more, commit it, and report \
+                 again. What the others have done has been accepted, so do not undo it.",
+                files.join("\n")
+            )
+        }
+        error => format!(
+            "mia could not join your work to `{branch}`, the branch of the mission: {error}. See \
+             to what is in the way in your worktree, and report again."
+        ),
+    }
+}

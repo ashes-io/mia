@@ -1,0 +1,570 @@
+//! Missions: a bot leads, its members work at one goal, and mia brings their work together.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use jiff::Timestamp;
+use mia_domain::*;
+use serde_json::{Value, json};
+
+use crate::{
+    agent::*,
+    bench::*,
+    landing::{git, write},
+};
+
+/// A bot that is in a turn in which it has begun a mission for the item #1.
+struct Led {
+    home: Actor,
+    /// The user's own folder.
+    project: PathBuf,
+}
+
+impl Bench {
+    fn led(&self) -> Led {
+        let project = self.repository("decoder");
+        let space = self.joins(self.bot("Ada"), project);
+        let home = self.busy_in(space);
+        let goal = json!({"title": "Fast decoder", "done_means": "It takes half the time."});
+        home.calls("create_item", goal).unwrap();
+        let told = home.calls("begin_mission", json!({"item": 1})).unwrap();
+        assert!(told.contains("`mia/fast-decoder-"), "{told}");
+        let home = self.renewed(home);
+        let told = home.begins();
+        assert!(told.contains("Nobody is at work"), "{told}");
+        Led {
+            home,
+            project: self.folder.path().join("decoder"),
+        }
+    }
+
+    /// Whoever has begun a mission or whose mission is over is started again after its turn.
+    fn renewed(&self, home: Actor) -> Actor {
+        home.ends(Outcome::Completed);
+        home.leaves();
+        self.stage.enter()
+    }
+
+    fn mission(&self) -> Mission {
+        self.now().missions[0].clone()
+    }
+
+    #[track_caller]
+    fn sees_mission_as(&self, state: MissionState) {
+        self.sees(|workbench| workbench.missions.iter().any(|it| it.state() == state));
+    }
+
+    fn item(&self, number: u32) -> Item {
+        let workbench = self.now();
+        let item = workbench.items.iter().find(|item| item.number == number);
+        item.unwrap().clone()
+    }
+
+    #[track_caller]
+    fn sees_done(&self, number: u32) {
+        let is_done =
+            |item: &Item| item.number == number && matches!(item.state(), ItemState::Done);
+        self.sees(|workbench| workbench.items.iter().any(is_done));
+    }
+
+    /// Changes the limits of the missions that begin from now on.
+    fn limit(&self, limits: Value) {
+        let name = MissionSettings::NAME.into();
+        let value = json!({ "limits": limits });
+        self.does(Command::Set { name, value });
+    }
+
+    /// The next member that begins, at its job already.
+    #[track_caller]
+    fn next_member(&self) -> (Actor, PathBuf) {
+        self.next_member_told("kind=\"job\"")
+    }
+
+    /// The next member that begins with these words.
+    #[track_caller]
+    fn next_member_told(&self, words: &str) -> (Actor, PathBuf) {
+        let actor = self.stage.enter();
+        let told = actor.begins();
+        assert!(told.contains(words), "{told}");
+        let folder = actor.setup.folder.path().to_owned();
+        (actor, folder)
+    }
+
+    fn asks_about(&self) -> Vec<String> {
+        let workbench = self.now();
+        let overview = workbench.overview(None, Timestamp::now());
+        let needs = overview.needs_you.iter().map(|need| match need {
+            Need::Mission { halt, .. } => format!("{halt:?}"),
+            Need::Changes { worker, .. } => worker.title.clone(),
+            other => format!("{other:?}"),
+        });
+        needs.collect()
+    }
+}
+
+impl Led {
+    fn plans(&self, title: &str, after: &[u32], owns: &[&str]) {
+        let item = json!({
+            "title": title,
+            "done_means": "Its tests pass.",
+            "after": after,
+            "owns": owns,
+        });
+        self.home.calls("add_part", item).unwrap();
+    }
+
+    fn adds(&self, name: &str, duty: &str, item: Option<u32>) -> Result<String, String> {
+        let mut member = json!({"name": name, "duty": duty, "task": format!("Do {name}")});
+        if let Some(item) = item {
+            member["item"] = item.into();
+        }
+        self.home.calls("add_member", member)
+    }
+
+    fn passes(&self, item: u32) -> Result<String, String> {
+        let done = json!({"item": item, "state": "done"});
+        self.home.calls("update_item", done)
+    }
+
+    /// Ends its turn and begins the next one with what has come.
+    #[track_caller]
+    fn reads(&self) -> String {
+        self.home.ends(Outcome::Completed);
+        self.home.begins()
+    }
+
+    fn branch(&self, bench: &Bench) -> String {
+        bench.mission().worktree.branch
+    }
+}
+
+impl Actor {
+    /// Ends its job and is gone.
+    fn finishes(self, succeeded: bool) {
+        let report = json!({"succeeded": succeeded, "text": "That is all."});
+        self.calls("report", report).unwrap();
+        self.ends(Outcome::Completed);
+        self.leaves();
+    }
+}
+
+fn files(project: &Path, commit: &str) -> Vec<String> {
+    let files = git(project, &["ls-tree", "-r", "--name-only", commit]);
+    files.lines().map(Into::into).collect()
+}
+
+#[test]
+fn members_reach_a_goal_on_one_branch_that_the_user_lands_once() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.plans("Tests", &[], &["tests.rs"]);
+    led.plans("Manual", &[2, 3], &["manual.md"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    led.adds("Tests", "build", Some(3)).unwrap();
+    let told = led.adds("Manual", "build", Some(4)).unwrap();
+    assert!(told.contains("#2, #3"), "{told}");
+    for file in ["codec.rs", "tests.rs"] {
+        let (member, folder) = bench.next_member();
+        write(&folder, &[(file, "")]);
+        member.finishes(true);
+    }
+    let mail = led.reads();
+    assert_eq!(mail.matches("kind=\"report\"").count(), 2, "{mail}");
+    a_while();
+    assert!(bench.stage.is_empty(), "nobody has said that it is good");
+
+    led.passes(2).unwrap();
+    led.passes(3).unwrap();
+    // The third one finds what the first two have done.
+    let (manual, folder) = bench.next_member();
+    assert!(folder.join("codec.rs").exists() && folder.join("tests.rs").exists());
+    write(&folder, &[("manual.md", "")]);
+    manual.finishes(true);
+    led.reads();
+    led.passes(4).unwrap();
+    bench.sees_done(4);
+    let all = ["README.md", "codec.rs", "manual.md", "tests.rs"];
+    assert_eq!(files(&led.project, &led.branch(&bench)), all);
+    assert_eq!(files(&led.project, "main"), ["README.md"]);
+
+    let told = led.home.calls("end_mission", json!({"reached": true}));
+    let told = told.unwrap();
+    assert!(told.contains("`Fast decoder`"), "{told}");
+    bench.sees_mission_as(MissionState::Over(Ending::Reached));
+    let home = bench.renewed(led.home);
+    let asked = |it: &Workbench| it.sessions.iter().any(Session::is_undecided);
+    let workbench = bench.sees(asked);
+    assert_eq!(bench.asks_about(), ["Fast decoder"]);
+    let worker = workbench.sessions.iter().find(|it| it.is_undecided());
+    let worker = worker.unwrap();
+    let landing = worker.landing.as_ref().unwrap();
+    assert_eq!(landing.extent.files, 3);
+    let deed = Deed::Merge {
+        seen: landing.extent.snapshot.clone(),
+        message: "Fast decoder".into(),
+    };
+    bench.does(Command::Changes {
+        worker: worker.id,
+        deed,
+    });
+    assert_eq!(files(&led.project, "main"), all);
+    let mail = home.begins();
+    assert!(mail.contains("changes=\"merged\""), "{mail}");
+}
+
+#[test]
+fn whoever_changes_the_same_line_later_gets_its_work_back_and_solves_it() {
+    let bench = Bench::new();
+    let led = bench.led();
+    for (item, name) in [(2, "Title"), (3, "Name")] {
+        led.plans(name, &[], &[]);
+        led.adds(name, "build", Some(item)).unwrap();
+        let (member, folder) = bench.next_member();
+        write(&folder, &[("README.md", &format!("# {name}\n"))]);
+        git(&folder, &["commit", "-q", "-a", "-m", name]);
+        member.finishes(true);
+    }
+    led.reads();
+    led.passes(2).unwrap();
+    bench.sees_done(2);
+    led.passes(3).unwrap();
+    let (member, folder) = bench.next_member_told("- README.md");
+    assert!(!bench.item(3).is_closed());
+
+    let branch = led.branch(&bench);
+    git(&folder, &["merge", "-q", "-X", "ours", &branch]);
+    write(&folder, &[("README.md", "# Title and name\n")]);
+    member.finishes(true);
+    led.reads();
+    led.passes(3).unwrap();
+    bench.sees_done(3);
+    let text = git(&led.project, &["show", &format!("{branch}:README.md")]);
+    assert_eq!(text, "# Title and name");
+}
+
+#[test]
+fn what_a_member_writes_that_only_looks_goes_nowhere() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.adds("Scout", "explore", None).unwrap();
+    let (scout, folder) = bench.next_member();
+    write(&folder, &[("notes.md", "")]);
+    git(&folder, &["add", "."]);
+    git(&folder, &["commit", "-q", "-m", "Notes"]);
+    scout.finishes(true);
+    wait_until(|| !folder.exists());
+    led.reads();
+    led.home
+        .calls("end_mission", json!({"reached": true}))
+        .unwrap();
+    led.home.ends(Outcome::Completed);
+    a_while();
+    assert_eq!(bench.asks_about(), [""; 0]);
+    assert_eq!(files(&led.project, "main"), ["README.md"]);
+}
+
+#[test]
+fn a_fresh_member_goes_on_where_the_other_has_left_off() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (first, folder) = bench.next_member();
+    first.says("The table is wrong.");
+    write(&folder, &[("codec.rs", "// half\n")]);
+    let again = json!({"member": "Codec", "task": "Finish it"});
+    let told = led.home.calls("replace_member", again).unwrap();
+    assert!(told.contains("`Codec (2)`"), "{told}");
+    a_while();
+    assert!(bench.stage.is_empty(), "the first one is still there");
+    first.leaves();
+
+    let (second, same) = bench.next_member();
+    assert_eq!(same, folder);
+    assert_eq!(
+        fs::read_to_string(folder.join("codec.rs")).unwrap(),
+        "// half\n"
+    );
+    write(&folder, &[("codec.rs", "// whole\n")]);
+    second.finishes(true);
+    led.reads();
+    led.passes(2).unwrap();
+    bench.sees_done(2);
+    let branch = led.branch(&bench);
+    assert_eq!(files(&led.project, &branch), ["README.md", "codec.rs"]);
+}
+
+#[test]
+fn a_member_that_fails_dies_or_says_nothing_is_heard_of_all_the_same() {
+    let bench = Bench::new();
+    let led = bench.led();
+    for name in ["One", "Two", "Three"] {
+        led.adds(name, "explore", None).unwrap();
+    }
+    let [(one, _), (two, _), (three, _)] = [(); 3].map(|()| bench.next_member());
+    one.finishes(false);
+    two.crashes(Crash::default());
+    three.ends(Outcome::Completed);
+    three.begins();
+    three.ends(Outcome::Completed);
+    three.leaves();
+    for name in ["One", "Two", "Three"] {
+        bench.sees_verdict(bench.worker(name));
+    }
+    let mail = led.reads();
+    assert_eq!(mail.matches("succeeded=\"false\"").count(), 3, "{mail}");
+}
+
+#[test]
+fn items_say_what_belongs_to_them_and_what_they_come_after() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["src/codec"]);
+    let plan = |after: &[u32], owns: &[&str]| {
+        let item = json!({"title": "X", "done_means": "Y", "after": after, "owns": owns});
+        led.home.calls("add_part", item).unwrap_err()
+    };
+    assert!(plan(&[], &["src"]).contains("belongs to #2"));
+    assert!(plan(&[], &["../other"]).contains("inside the project"));
+    assert!(plan(&[1], &[]).contains("others of its mission"));
+    assert!(plan(&[9], &[]).contains("#9"));
+    assert_eq!(bench.now().items.len(), 2);
+    led.plans("Tests of the codec", &[2], &["src/codec/tests.rs"]);
+
+    assert!(
+        led.adds("A", "build", None)
+            .unwrap_err()
+            .contains("needs an item")
+    );
+    assert!(
+        led.adds("A", "build", Some(1))
+            .unwrap_err()
+            .contains("needs an item")
+    );
+    assert!(
+        led.adds("A", "paint", Some(2))
+            .unwrap_err()
+            .contains("explore")
+    );
+    led.adds("A", "build", Some(2)).unwrap();
+    let refused = led.adds("B", "build", Some(2)).unwrap_err();
+    assert!(refused.contains("`A` works on #2"), "{refused}");
+    let early = led.home.calls("end_mission", json!({"reached": true}));
+    assert!(early.unwrap_err().contains("#2"));
+}
+
+#[test]
+fn only_whoever_leads_a_mission_is_told_how_and_has_the_tools() {
+    let bench = Bench::new();
+    let led = bench.led();
+    let is_told = |actor: &Actor| actor.setup.instructions.contains("Leading a mission");
+    assert!(is_told(&led.home));
+    led.home
+        .calls("begin_mission", json!({"item": 1}))
+        .unwrap_err();
+    led.adds("Scout", "explore", None).unwrap();
+    let (scout, _) = bench.next_member();
+    let member = json!({"name": "X", "duty": "explore", "task": "Y"});
+    let end = json!({"reached": true});
+    for (tool, arguments) in [
+        ("add_part", json!({"title": "X", "done_means": "Y"})),
+        ("add_member", member.clone()),
+        ("replace_member", json!({"member": "Scout", "task": "Y"})),
+        ("end_mission", end.clone()),
+        ("begin_mission", json!({"item": 1})),
+        ("update_item", json!({"item": 1, "state": "done"})),
+    ] {
+        scout.calls(tool, arguments).unwrap_err();
+    }
+    assert!(!is_told(&scout) && bench.mission().members.len() == 1);
+
+    led.home.calls("end_mission", end).unwrap();
+    let home = bench.renewed(led.home);
+    assert!(!is_told(&home));
+    home.calls("add_member", member).unwrap_err();
+}
+
+#[test]
+fn a_mission_belongs_to_a_project() {
+    let bench = Bench::new();
+    let (_, home) = bench.busy_bot("Grace");
+    let item = json!({"title": "X", "done_means": "Y"});
+    home.calls("create_item", item).unwrap();
+    home.calls("begin_mission", json!({"item": 1})).unwrap_err();
+    assert!(bench.now().missions.is_empty());
+}
+
+#[test]
+fn only_so_many_members_work_at_once() {
+    let bench = Bench::new();
+    bench.limit(json!({"members": 1}));
+    let led = bench.led();
+    led.adds("One", "explore", None).unwrap();
+    led.adds("Two", "explore", None).unwrap();
+    let (one, _) = bench.next_member();
+    a_while();
+    assert!(bench.stage.is_empty());
+    one.finishes(true);
+    bench.next_member();
+}
+
+#[test]
+fn a_mission_at_its_limit_stops_until_the_user_lets_it_go_on() {
+    let bench = Bench::new();
+    bench.limit(json!({"turns": 2}));
+    let led = bench.led();
+    led.adds("One", "explore", None).unwrap();
+    let (one, _) = bench.next_member();
+    led.adds("Two", "explore", None).unwrap();
+    let limit = MissionState::Stopped(Halt::Limit(MissionLimit::Turns));
+    bench.sees_mission_as(limit);
+    assert_eq!(bench.asks_about(), ["Limit(Turns)"]);
+    // Whoever is at it comes to an end, and nobody hears of it yet.
+    one.finishes(true);
+    led.home.ends(Outcome::Completed);
+    a_while();
+    assert!(led.home.is_left_alone());
+
+    let id = bench.mission().id;
+    bench.does(MissionCommand::Continue(id));
+    let told = led.home.begins();
+    assert!(told.contains("from=\"One\" kind=\"report\""), "{told}");
+    bench.next_member();
+    assert!(bench.mission().is_at_work());
+}
+
+#[test]
+fn a_mission_keeps_what_each_one_in_it_has_used_and_a_portrait_for_each_member() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.adds("One", "explore", None).unwrap();
+    led.adds("Two", "explore", None).unwrap();
+    let uses = |actor: &Actor, output| {
+        let usage = Usage {
+            output,
+            ..Usage::default()
+        };
+        actor.tell(Update::Entry(Entry::Ended {
+            outcome: Outcome::Completed,
+            usage: Some(usage),
+        }));
+    };
+    for (member, _) in [(); 2].map(|()| bench.next_member()) {
+        uses(&member, 20);
+    }
+    uses(&led.home, 300);
+    let has_used = |mission: &Mission| mission.used().tokens() == 340;
+    let workbench = bench.sees(|workbench| workbench.missions.iter().any(has_used));
+    let mission = &workbench.missions[0];
+    let used = |session| mission.used().tokens_of(session);
+    let home = workbench.home(mission.space).unwrap().id;
+    let [one, two] = &mission.members[..] else {
+        panic!("{:?}", mission.members);
+    };
+    assert_eq!([home, one.session, two.session].map(used), [300, 20, 20]);
+    let portraits = [workbench.bots[0].portrait, one.portrait, two.portrait];
+    let is_unique = |it| portraits.iter().filter(|other| **other == it).count() == 1;
+    assert!(portraits.into_iter().all(is_unique), "{portraits:?}");
+}
+
+#[test]
+fn whoever_leads_is_woken_from_a_silence_once_and_then_the_user_is_asked() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    let told = led.reads();
+    assert!(told.contains("#2 Codec"), "{told}");
+    led.home.ends(Outcome::Completed);
+    bench.sees_mission_as(MissionState::Stopped(Halt::Silence));
+    assert_eq!(bench.asks_about(), ["Silence"]);
+    a_while();
+    assert!(led.home.is_left_alone());
+
+    bench.does(MissionCommand::Continue(bench.mission().id));
+    led.home.begins();
+    // As long as the user has something to answer, nobody else has to be woken.
+    let question = json!({"question": "Which codec?", "item": 2});
+    led.home.calls("ask_user", question).unwrap();
+    led.home.ends(Outcome::Completed);
+    a_while();
+    assert!(led.home.is_left_alone() && bench.mission().is_at_work());
+}
+
+#[test]
+fn what_has_passed_is_joined_also_if_mia_ends_before_that() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (codec, folder) = bench.next_member();
+    write(&folder, &[("codec.rs", "")]);
+    let report = json!({"succeeded": true, "text": "That is all."});
+    codec.calls("report", report).unwrap();
+    led.reads();
+    // It cannot be joined as long as the agent is there.
+    led.passes(2).unwrap();
+    assert!(!bench.item(2).is_closed());
+    let later = bench.after_power_cut();
+    later.sees_done(2);
+    let branch = led.branch(&later);
+    assert_eq!(files(&led.project, &branch), ["README.md", "codec.rs"]);
+}
+
+#[test]
+fn a_member_that_is_stopped_while_it_is_joined_is_joined_all_the_same() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (codec, folder) = bench.next_member();
+    write(&folder, &[("codec.rs", "")]);
+    codec.finishes(true);
+    led.reads();
+    led.passes(2).unwrap();
+    let id = bench.worker("Codec");
+    bench.does(SessionCommand::Stop(id));
+    let refused = led.home.calls("stop_worker", json!({"worker": "Codec"}));
+    refused.unwrap_err();
+    bench.sees_done(2);
+    let branch = led.branch(&bench);
+    assert_eq!(files(&led.project, &branch), ["README.md", "codec.rs"]);
+}
+
+#[test]
+fn the_user_cancels_a_mission_and_decides_on_what_was_joined() {
+    let bench = Bench::new();
+    let led = bench.led();
+    let [(codec, folder), (tests, _)] = [(2, "Codec"), (3, "Tests")].map(|(item, name)| {
+        led.plans(name, &[], &[]);
+        led.adds(name, "build", Some(item)).unwrap();
+        bench.next_member()
+    });
+    write(&folder, &[("codec.rs", "")]);
+    codec.finishes(true);
+    led.reads();
+    led.passes(2).unwrap();
+    bench.sees_done(2);
+    let reopen = ItemCommand::Reopen(bench.item(2).id);
+    assert_eq!(bench.tries(reopen.clone()), Err(Refused::InMission));
+    let id = bench.mission().id;
+    bench.does(MissionCommand::Cancel(id));
+    bench.sees_mission_as(MissionState::Over(Ending::Canceled));
+    assert_eq!(
+        bench.tries(MissionCommand::Continue(id)),
+        Err(Refused::Gone)
+    );
+    tests.leaves();
+    let verdict = bench.sees_verdict(bench.worker("Tests"));
+    assert_eq!(verdict, Verdict::Missing(NoReport::StoppedByUser));
+    assert_eq!(bench.item(3).state(), &ItemState::Canceled);
+    let home = bench.renewed(led.home);
+    let mail = home.begins();
+    assert!(mail.contains("canceled the mission"), "{mail}");
+    home.ends(Outcome::Completed);
+    bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    assert_eq!(bench.asks_about(), ["Fast decoder"]);
+    bench.does(reopen);
+}

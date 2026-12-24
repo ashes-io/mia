@@ -52,7 +52,14 @@ pub struct Launch {
 impl Launch {
     /// Chooses a worktree for a worker with this job.
     pub fn plan(mut self, job: &str) -> Result<(Self, Worktree), Obstacle> {
-        let planned = (self.git).plan(&self.folder, self.session, job, &self.worktrees);
+        let mission = self.who.as_ref().and_then(|who| who.brief.as_ref());
+        let planned = match mission.map(|brief| &brief.mission.worktree) {
+            Some(mission) => {
+                let made = self.git.ensure_branch(mission);
+                made.and_then(|()| self.git.plan_member(mission, self.session, job))
+            }
+            None => (self.git).plan(&self.folder, self.session, job, &self.worktrees),
+        };
         let worktree = planned.map_err(no_worktree)?;
         self.worktree = Some(worktree.clone());
         Ok((self, worktree))
@@ -77,6 +84,9 @@ impl Launch {
         mia_store::create_folder(&self.private).map_err(failed)?;
         let access = self.bridge.grant(self.session, self.role);
         self.bridge.offer_browser(self.session, self.browser);
+        if self.who.as_ref().is_some_and(|who| who.leads) {
+            self.bridge.offer_lead(self.session);
+        }
         let setup = Setup {
             instructions: instructions::of(
                 self.role,
@@ -163,6 +173,8 @@ impl Core {
             bot: bot.clone(),
             folder: self.ledger.space_folder(space)?,
             project: project.transpose()?,
+            brief: self.brief(session),
+            leads: session.role == Role::Home(space) && workbench.mission_in(space).is_some(),
         }))
     }
 

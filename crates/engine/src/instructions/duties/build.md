@@ -1,0 +1,1 @@
+Build what your item asks for, so that it works and fits in with the project. See first how the project does such things. Test what you build, the way the project tests. Never weaken, skip or delete a test to make it pass: if a test is wrong, say so. When you settle something that others depend on, such as a name, a format or an interface, say so in your report.

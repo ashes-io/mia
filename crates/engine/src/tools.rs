@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use mia_bridge::{Call, ToolResult};
+use mia_bridge::{Call, Responder, ToolResult};
 use mia_domain::{Act, Entry, Event, ItemState, SessionId, Space};
 
 use crate::{
@@ -22,14 +22,29 @@ pub type Told = Result<(Act, String), String>;
 const FINISHED_WORKERS: usize = 10;
 
 impl Core {
-    pub fn call(&mut self, session: SessionId, call: Call) -> ToolResult {
-        match self.carry_out(session, call) {
+    pub fn call(&mut self, session: SessionId, call: Call, answer: Responder<ToolResult>) {
+        match call {
+            Call::BeginMission { item } => self.begin_mission(session, item, answer),
+            Call::EndMission { reached } => self.end_mission(session, reached, answer),
+            call => {
+                let told = self.carry_out(session, call);
+                self.answer_call(session, told, answer);
+            }
+        }
+    }
+
+    /// Tells an agent what has come of its call, once that is saved.
+    pub fn answer_call(&mut self, session: SessionId, told: Told, answer: Responder<ToolResult>) {
+        let result = match told {
             Ok((act, text)) => {
                 self.record(session, Event::new(self.now(), Entry::Act(act)));
                 ToolResult::ok(text)
             }
             Err(text) => ToolResult::error(text),
-        }
+        };
+        self.after_saving(move || {
+            let _ = answer.send(result);
+        });
     }
 
     fn carry_out(&mut self, session: SessionId, call: Call) -> Told {
@@ -47,6 +62,11 @@ impl Core {
             Call::Report { succeeded, text } => self.report(session, succeeded, text),
             Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
             Call::UpdateItem(update) => self.update_item(space, update),
+            Call::AddPart(new) => self.add_part(space, new),
+            Call::AddMember(new) => self.add_member(session, space, new),
+            Call::ReplaceMember { member, task } => {
+                self.replace_member(session, space, &member, task)
+            }
             Call::AskUser(question) => self.ask_user(session, question),
             Call::SendMessage {
                 to,
@@ -60,7 +80,9 @@ impl Core {
             Call::HandOver { item, to, text } => self.hand_over(session, space, item, &to, text),
             Call::SetAutomation(new) => self.set_automation(space, new),
             Call::DeleteAutomation { name } => self.drop_automation(space, &name),
-            Call::Page(_) => unreachable!("the browser has answered it"),
+            Call::BeginMission { .. } | Call::EndMission { .. } | Call::Page(_) => {
+                unreachable!("these are not answered at once")
+            }
         }
     }
 
@@ -84,21 +106,6 @@ impl Core {
             let about: Vec<_> = about.into_iter().filter(|it| !it.is_empty()).collect();
             format!("{}: {}{paused}", other.name, about.join(". "))
         });
-        let (open, over): (Vec<_>, Vec<_>) =
-            workers_in(workbench, space).partition(|worker| worker.has_open_job());
-        let over = over.iter().rev().take(FINISHED_WORKERS);
-        let workers = open.iter().chain(over).map(|worker| {
-            let item = worker.item().and_then(|item| workbench.item(item));
-            let item = item.map_or(String::new(), |item| format!(", on #{}", item.number));
-            format!("{}: {}{item}", worker.title, describe(worker))
-        });
-        let items = workbench.items.iter();
-        let items = items.filter(|item| item.owner == space && !item.is_closed());
-        let items = items.map(|item| {
-            let (number, title) = (item.number, &item.title);
-            let (state, done) = (in_words(item.state()), &item.done_means);
-            format!("#{number} {title}: {state}. Done means: {done}")
-        });
         let automations = workbench.automations.iter();
         let automations = automations.filter(|automation| automation.space == space);
         let automations = automations.map(automations::describe);
@@ -106,9 +113,40 @@ impl Core {
         let mut text = String::new();
         section(&mut text, "Projects", projects);
         section(&mut text, "Other bots", others);
+        text += &self.how_it_goes(space);
+        section(&mut text, "Your automations", automations);
+        text
+    }
+
+    /// How the work in a space goes on: the mission that is led from there, the workers and the
+    /// items.
+    pub fn how_it_goes(&self, space: Space) -> String {
+        let workbench = self.ledger.workbench();
+        let (open, over): (Vec<_>, Vec<_>) =
+            workers_in(workbench, space).partition(|worker| worker.has_open_job());
+        let over = over.iter().rev().take(FINISHED_WORKERS);
+        let workers = open.iter().chain(over).map(|worker| {
+            let item = worker.item().and_then(|item| workbench.item(item));
+            let item = item.map_or(String::new(), |item| format!(", on #{}", item.number));
+            let duty = self.duty_of(worker).unwrap_or_default();
+            format!("{}: {}{item}{duty}", worker.title, describe(worker))
+        });
+        let items = workbench.items.iter();
+        let items = items.filter(|item| item.owner == space && !item.is_closed());
+        let items = items.map(|item| {
+            let (number, title) = (item.number, &item.title);
+            let (state, done) = (in_words(item.state()), &item.done_means);
+            let part = self.describe_part(item);
+            format!("#{number} {title}: {state}{part}. Done means: {done}")
+        });
+
+        let mut text = String::new();
+        if let Some(mission) = workbench.mission_in(space) {
+            let mission = std::iter::once(self.describe_mission(mission));
+            section(&mut text, "The mission that you lead", mission);
+        }
         section(&mut text, "Your workers", workers);
         section(&mut text, "Your open items", items);
-        section(&mut text, "Your automations", automations);
         text
     }
 }

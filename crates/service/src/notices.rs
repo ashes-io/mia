@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use mia_domain::{BotId, Matter, Need, NoticeSettings, Session, Workbench};
+use mia_domain::{BotId, Matter, Need, NoticeSettings, Party, Session, Workbench};
 use mia_language::{Language, joined};
 use serde::Deserialize as _;
 
@@ -174,6 +174,10 @@ fn about_one(need: &Need, l: Language, workbench: &Workbench) -> (String, String
             (l.failure(&setback.failure), about)
         }
         Need::Chain { chain, .. } => (l.at_limit().into(), l.bots_in(chain.id, workbench)),
+        Need::Mission { mission, .. } => (
+            l.stopped_mission(mission, workbench),
+            l.party(Party::Bot(mission.space), workbench),
+        ),
         Need::Unconfirmed { to, messages } => {
             let to = l.party(*to, workbench);
             let about = l.bots_in(messages[0].chain, workbench);

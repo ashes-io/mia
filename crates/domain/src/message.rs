@@ -47,6 +47,9 @@ pub enum Kind {
     Report(Verdict),
     /// The user has decided what becomes of a worker's changes. Written by mia.
     Landing(Fate),
+    /// The work of a member did not get through, and is its job again. Written by mia, for
+    /// whoever leads the mission.
+    SentBack,
     /// Informs, and never wakes its receiver.
     Note,
 }
@@ -96,6 +99,7 @@ impl Kind {
                 ..
             } | Self::Report(Verdict::Missing(_))
                 | Self::Landing(_)
+                | Self::SentBack
         )
     }
 
@@ -107,10 +111,10 @@ impl Kind {
                 // Only the user carries something from one project to another.
                 from.bot != to.bot
                     && from.project == to.project
-                    && !matches!(self, Job | Report(_) | Landing(_))
+                    && !matches!(self, Job | Report(_) | Landing(_) | SentBack)
             }
             (Party::Bot(_), Party::Worker(_)) => !matches!(self, Handoff | Report(_) | Landing(_)),
-            (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff),
+            (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff | SentBack),
             (Party::Worker(_), Party::Worker(_)) => false,
         }
     }
@@ -192,6 +196,7 @@ impl Message {
                 };
                 format!("kind=\"landing\" changes=\"{changes}\"")
             }
+            Kind::SentBack => "kind=\"sent_back\"".into(),
             Kind::Note => "kind=\"note\"".into(),
         };
         let item = item
@@ -262,10 +267,16 @@ mod tests {
     #[test]
     fn what_needs_nothing_done_lets_its_receiver_sleep() {
         let landing = |fate| Kind::Landing(fate);
-        for kind in [Kind::Job, Kind::Question, REPLY, Kind::Handoff, REPORT]
-            .into_iter()
-            .chain([Fate::Proposed, Fate::Merged, Fate::Discarded].map(landing))
-        {
+        let kinds = [
+            Kind::Job,
+            Kind::Question,
+            REPLY,
+            Kind::Handoff,
+            REPORT,
+            Kind::SentBack,
+        ];
+        let landed = [Fate::Proposed, Fate::Merged, Fate::Discarded].map(landing);
+        for kind in kinds.into_iter().chain(landed) {
             assert!(kind.wakes(), "{kind:?}");
         }
         for kind in [Kind::Note, landing(Fate::PutOff), landing(Fate::SentBack)] {
@@ -282,27 +293,28 @@ mod tests {
             Kind::Handoff,
             REPORT,
             MERGED,
+            Kind::SentBack,
             Kind::Note,
         ];
-        let among_bots = [false, true, true, true, false, false, true];
+        let among_bots = [false, true, true, true, false, false, false, true];
         let cases = [
             (bot(1), bot(2), among_bots),
             (bot_in(1, 1), bot_in(1, 2), among_bots),
-            (bot_in(1, 1), bot_in(2, 2), [false; 7]),
-            (bot_in(1, 1), bot(2), [false; 7]),
-            (bot_in(1, 1), bot(1), [false; 7]),
+            (bot_in(1, 1), bot_in(2, 2), [false; 8]),
+            (bot_in(1, 1), bot(2), [false; 8]),
+            (bot_in(1, 1), bot(1), [false; 8]),
             (
                 bot(1),
                 worker(1),
-                [true, true, true, false, false, false, true],
+                [true, true, true, false, false, false, true, true],
             ),
             (
                 worker(1),
                 bot(1),
-                [false, true, true, false, true, true, true],
+                [false, true, true, false, true, true, false, true],
             ),
-            (worker(1), worker(2), [false; 7]),
-            (bot(1), bot(1), [false; 7]),
+            (worker(1), worker(2), [false; 8]),
+            (bot(1), bot(1), [false; 8]),
         ];
         for (from, to, allowed) in cases {
             for (kind, allowed) in kinds.into_iter().zip(allowed) {
@@ -378,6 +390,7 @@ mod tests {
             ),
             (Kind::Handoff, "kind=\"handoff\""),
             (MERGED, "kind=\"landing\" changes=\"merged\""),
+            (Kind::SentBack, "kind=\"sent_back\""),
             (Kind::Note, "kind=\"note\""),
         ];
         for (kind, attributes) in cases {

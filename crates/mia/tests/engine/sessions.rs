@@ -50,7 +50,7 @@ fn a_restart_in_the_middle_of_a_turn_costs_that_turn_and_nothing_else() {
     let went_on = &requests[2];
     assert!(went_on.mentions("Write two files"), "{went_on:#?}");
     assert!(
-        went_on.mentions("ended in the middle of your last turn"),
+        went_on.mentions("cut off in the middle of your last turn"),
         "{went_on:#?}"
     );
     let said: Vec<_> = bench

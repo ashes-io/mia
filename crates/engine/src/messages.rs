@@ -50,8 +50,9 @@ impl Core {
     pub fn message_bot(&mut self, worker: SessionId, kind: SendKind, text: String) -> Told {
         let session = self.known(worker).map_err(|error| error.to_string())?;
         let item = session.item();
-        let employer = session.employer().ok_or("Nobody has given you a job.")?;
-        self.send_out(worker, Party::Bot(employer), kind, text, item)
+        let superior = self.ledger.workbench().superior(session);
+        let superior = superior.ok_or("Nobody has given you a job.")?;
+        self.send_out(worker, superior, kind, text, item)
     }
 
     fn send_out(
@@ -166,6 +167,11 @@ impl Core {
             return Err(format!(
                 "Nothing was handed over: #{number} waits for an answer of the user, which comes \
                  to you."
+            ));
+        }
+        if item.is_some_and(|item| workbench.mission_with(item).is_some()) {
+            return Err(format!(
+                "Nothing was handed over: #{number} belongs to the mission that you lead."
             ));
         }
         let posted = self.post(sender, Party::Bot(to), Kind::Handoff, text, Some(id));

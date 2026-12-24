@@ -197,6 +197,7 @@ impl Core {
         if let Some(program) = self.programs.get_mut(&id) {
             program.word = word;
         }
+        self.user_spoke_to_lead(to);
     }
 
     /// Answers in place of everyone who cannot, and withdraws what nobody waits for any more.

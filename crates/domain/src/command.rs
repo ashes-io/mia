@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, Loss, MessageId, Mode, Obstacle, PageId, Party, PermissionMode, Permit, Picture,
-    PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Words,
+    ItemId, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party, PermissionMode, Permit,
+    Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -23,6 +23,7 @@ pub enum Command {
         deed: Deed,
     },
     Chain(ChainCommand),
+    Mission(MissionCommand),
     Message(MessageCommand),
     Project(ProjectCommand),
     Automation(AutomationCommand),
@@ -212,6 +213,18 @@ pub enum Deed {
     Discuss(String),
 }
 
+/// What the user does about a mission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MissionCommand {
+    /// Lets a mission go on that has stopped, with fresh counts.
+    Continue(MissionId),
+    /// Interrupts all members. Nobody begins anything until the user lets the mission go on.
+    Stop(MissionId),
+    /// Ends a mission. What was joined to its branch waits for a decision like the work of a
+    /// worker.
+    Cancel(MissionId),
+}
+
 /// What the user does about a conversation among bots and workers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChainCommand {
@@ -310,6 +323,12 @@ impl From<ChainCommand> for Command {
     }
 }
 
+impl From<MissionCommand> for Command {
+    fn from(command: MissionCommand) -> Self {
+        Self::Mission(command)
+    }
+}
+
 impl From<MessageCommand> for Command {
     fn from(command: MessageCommand) -> Self {
         Self::Message(command)
@@ -356,6 +375,9 @@ pub enum Refused {
     Item(#[from] ItemError),
     #[error(transparent)]
     Landing(#[from] Hurdle),
+    /// Whoever leads the mission decides on it, until that is over.
+    #[error("it belongs to a mission that goes on")]
+    InMission,
     #[error("this time never comes")]
     NeverDue,
     #[error("the message is delivered already")]

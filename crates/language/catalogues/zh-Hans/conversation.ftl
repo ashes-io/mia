@@ -6,6 +6,7 @@ went-on-in-the-terminal = 对话在agent自己的界面里继续过。那里说�
 mia-let-it-go-on = mia让agent从中断的地方继续
 mia-asked-for-the-report = mia提醒agent提交报告
 mia-reminded-of-the-question = mia提醒agent还有一个问题没有回答
+mia-said-how-the-mission-stands = 所有成员均已停下，mia已向领队说明当前情况
 step-failed = 失败
 show-all = 显示全部
 show-less = 收起

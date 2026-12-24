@@ -141,6 +141,15 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "missions-halted",
+        state: |l| State {
+            workbench: Ok(sample::halted(l)),
+            ..usual(l)
+        },
+        memory: || at("Inbox"),
+        acts: &[],
+    },
+    Scene {
         name: "stuck",
         state: |l| State {
             workbench: Ok(sample::stuck(l)),
