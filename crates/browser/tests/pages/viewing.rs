@@ -358,6 +358,37 @@ fn a_view_keeps_showing_its_page_while_the_agent_acts_on_one_behind() {
 }
 
 #[test]
+fn of_two_viewed_pages_in_one_window_the_one_that_was_pressed_last_draws() {
+    let seen = Seen::open("tabs");
+    let answer = seen
+        .agent
+        .click(seen.page, "link \"Open the form beside this")
+        .unwrap();
+    let form = crate::common::id(&answer["opened"][0]);
+    let beside = seen.agent.browser.view(form, SIZE).unwrap();
+    let still = seen.view.screen().picture;
+    let changes = || seen.script("void document.body.prepend('One more line. ')");
+    changes();
+    thread::sleep(Duration::from_millis(500));
+    assert!(
+        seen.view.screen().picture == still,
+        "the other one is shown"
+    );
+
+    let corner = Point { x: 2.0, y: 2.0 };
+    seen.press(corner);
+    let differs = |screen: &Screen| (screen.picture != still).then_some(());
+    seen.until(differs);
+
+    let press = Pointer::Press(Button::Left);
+    beside.input(Input::Pointer(corner, press, Modifiers::default()));
+    drop(beside);
+    let still = seen.view.screen().picture;
+    changes();
+    seen.until(|screen| (screen.picture != still).then_some(()));
+}
+
+#[test]
 fn a_view_does_not_flicker_while_the_agent_takes_pictures() {
     let seen = Seen::open("form");
     let button = seen.agent.find(seen.page, "button \"Send");

@@ -344,7 +344,8 @@ async fn pressing_the_page_takes_over_and_it_can_be_handed_back(cx: &mut TestApp
 #[gpui_kit::test]
 async fn a_page_stays_in_its_place_when_the_user_takes_over(cx: &mut TestAppContext) {
     let mut workbench = beside(cx, []).await.workbench();
-    for width in (280..700).step_by(20) {
+    // In one of 572, only the words of who acts decide whether what comes after them fits.
+    for width in (280..700).step_by(20).chain([572]) {
         let memory = workbench.settings.get_mut("window").unwrap();
         memory["side_width"] = json!(width);
         let known = Ok(Arc::new(workbench.clone()));

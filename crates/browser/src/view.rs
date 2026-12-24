@@ -15,7 +15,9 @@ use crate::{
     run::{House, Run, spawn},
 };
 
-/// One page in front of the user. The page draws while one of these lives.
+/// One page in front of the user. The page draws while one of these lives, unless a page that
+/// shares its window is viewed as well: of those, only the last one that was opened or pressed
+/// draws.
 ///
 /// Whatever the user does to a page takes control of it, except moving the mouse and turning the
 /// wheel.
@@ -68,8 +70,8 @@ impl View {
             (page.link.clone(), page.window?)
         };
         run.display.resize(window, size);
-        run.change(|state| state.viewed.insert(window, page));
-        run.bring_to_front(page, window);
+        run.change(|state| state.viewed.entry(window).or_default().push(page));
+        run.show_viewed(window);
         Some(Self {
             _awake: run.display.wake(window),
             seen: Mutex::new(Screen::default()),
@@ -106,6 +108,8 @@ impl View {
             Input::Pointer(at, pointer, held) => {
                 if self.is_in_front() {
                     self.run.display.point(self.window, at, pointer, held);
+                } else if matches!(pointer, Pointer::Press(_)) {
+                    self.come_to_front();
                 }
             }
             Input::KeyDown(key) => {
@@ -194,6 +198,17 @@ impl View {
         self.run.state().fronts.get(&self.window) == Some(&self.page)
     }
 
+    /// Shows the page in place of another one that the user views in this window.
+    fn come_to_front(&self) {
+        self.run.change(|state| {
+            let viewed = state.viewed.entry(self.window).or_default();
+            if let Some(place) = viewed.iter().position(|page| *page == self.page) {
+                viewed[place..].rotate_left(1);
+            }
+        });
+        self.run.show_viewed(self.window);
+    }
+
     /// The user wants to act on the page, though they have done nothing with it yet.
     pub fn take_control(&self) {
         let taken = self.run.change(|state| {
@@ -237,10 +252,11 @@ impl View {
 impl Drop for View {
     fn drop(&mut self) {
         self.run.change(|state| {
-            // Another view of the window may have come before this one goes.
-            if state.viewed.get(&self.window) == Some(&self.page) {
-                state.viewed.remove(&self.window);
+            let viewed = state.viewed.entry(self.window).or_default();
+            if let Some(place) = viewed.iter().position(|page| *page == self.page) {
+                viewed.remove(place);
             }
         });
+        self.run.show_viewed(self.window);
     }
 }
