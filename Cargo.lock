@@ -4474,7 +4474,7 @@ version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-agents",
  "mia-bridge",
  "mia-domain",
@@ -4493,7 +4493,7 @@ dependencies = [
 name = "mia-agents"
 version = "0.1.0"
 dependencies = [
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-bridge",
  "mia-domain",
  "mia-terminal",
@@ -4510,7 +4510,7 @@ dependencies = [
 name = "mia-bridge"
 version = "0.1.0"
 dependencies = [
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-domain",
  "schemars",
  "serde",
@@ -4522,7 +4522,7 @@ dependencies = [
 name = "mia-domain"
 version = "0.1.0"
 dependencies = [
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
  "similar",
@@ -4535,7 +4535,7 @@ name = "mia-engine"
 version = "0.1.0"
 dependencies = [
  "async-channel",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-agents",
  "mia-bridge",
  "mia-domain",
@@ -4556,7 +4556,7 @@ dependencies = [
 name = "mia-git"
 version = "0.1.0"
 dependencies = [
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-domain",
  "mia-program",
  "serde",
@@ -4579,7 +4579,7 @@ dependencies = [
 name = "mia-models"
 version = "0.1.0"
 dependencies = [
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "log",
  "mia-domain",
  "mia-keyring",
@@ -4606,7 +4606,7 @@ dependencies = [
 name = "mia-store"
 version = "0.1.0"
 dependencies = [
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-domain",
  "rusqlite",
  "serde",
@@ -4632,7 +4632,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "gpui-kit",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "mia-domain",
  "mia-models",
  "mia-store",

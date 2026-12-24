@@ -39,6 +39,8 @@ pub struct Backstage {
     pub agents: Rc<RefCell<Vec<Cast>>>,
     /// The files of the bots.
     pub files: Rc<RefCell<HashMap<BotId, BTreeMap<BotFile, String>>>>,
+    /// What came of the automations, the newest first.
+    pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
     talks: Rc<RefCell<HashMap<SessionId, Talk>>>,
     watched: Rc<RefCell<HashMap<SessionId, WeakEntity<Closeup>>>>,
 }
@@ -50,6 +52,7 @@ impl Default for Backstage {
             refuses: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
             files: Rc::default(),
+            runs: Rc::default(),
             talks: Rc::default(),
             watched: Rc::default(),
         }
@@ -143,6 +146,17 @@ impl Host for Backstage {
         let agents = self.agents.borrow();
         let known = agents.iter().find(|it| it.profile.id == *agent);
         Task::ready(known.expect("mia knows the agent").models.clone())
+    }
+
+    fn runs(
+        &self,
+        automation: AutomationId,
+        limit: u32,
+        _: &mut App,
+    ) -> Task<Result<Vec<Run>, Refused>> {
+        let runs = self.runs.borrow();
+        let runs = runs.get(&automation).cloned().unwrap_or_default();
+        Task::ready(Ok(runs.into_iter().take(limit as usize).collect()))
     }
 
     fn files(&self, bot: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {

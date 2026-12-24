@@ -23,7 +23,10 @@ use gpui_kit::{
 };
 use mia_domain::{Entry, InquiryId, Passage, Session, SessionId};
 
-pub use self::prose::{Flow, prose};
+pub use self::{
+    prose::{Flow, prose},
+    said::frame,
+};
 
 use self::{
     find::Finding,

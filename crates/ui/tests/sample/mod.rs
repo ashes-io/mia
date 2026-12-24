@@ -1,7 +1,9 @@
 //! A workbench in full swing, for tests and pictures.
 
+mod automations;
 mod backstage;
 mod cast;
+mod exchanges;
 mod talks;
 
 use jiff::{SignedDuration, Timestamp};
@@ -9,7 +11,7 @@ use mia_domain::*;
 use mia_ui::Language;
 use uuid::Uuid;
 
-pub use self::{backstage::*, cast::*, talks::*};
+pub use self::{automations::*, backstage::*, cast::*, exchanges::*, talks::*};
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()

@@ -445,7 +445,7 @@ fn a_time_without_an_offset_is_the_users_local_time() {
     let NewWake::At(Schedule::Once(at)) = automation.wake else {
         panic!("not a single time");
     };
-    let local = at.to_zoned(jiff::tz::TimeZone::system());
+    let local = at.to_zoned_datetime(jiff::tz::TimeZone::system());
     assert_eq!(local.strftime("%F %T").to_string(), "2027-01-31 09:00:00");
 }
 

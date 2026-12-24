@@ -557,7 +557,7 @@ mod tests {
         for _ in 0..11 {
             automation.fail(Failure::Turn("500".into()), None, now);
             let setback = automation.setback.as_ref().unwrap();
-            pauses.push((setback.retry_at - now).get_seconds() / 60);
+            pauses.push((setback.retry_at - now).as_mins());
             assert_eq!(setback.since, at(2000));
             assert_eq!(automation.settled, setback.retry_at);
             now = setback.retry_at;
@@ -589,7 +589,7 @@ mod tests {
         for _ in 0..7 {
             automation.fail(Failure::GitHub("no route".into()), None, now);
             let retry_at = automation.setback.as_ref().unwrap().retry_at;
-            let pause = (retry_at - now).get_seconds() / 60;
+            let pause = (retry_at - now).as_mins();
             told.push((pause, automation.complaint().is_some()));
             now = retry_at;
         }

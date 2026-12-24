@@ -58,7 +58,10 @@ impl Bench {
 
     /// From now on GitHub knows these issues. It is asked at this time.
     fn issues(&self, time: &str, issues: &[Value]) {
-        let date = time.parse::<Timestamp>().unwrap().to_zoned(TimeZone::UTC);
+        let date = time
+            .parse::<Timestamp>()
+            .unwrap()
+            .to_zoned_datetime(TimeZone::UTC);
         let date = format!("Date: {}", rfc2822::to_string(&date).unwrap());
         let repository = json!({ "issues": { "nodes": issues } });
         let body = json!({ "data": { "viewer": { "login": "qing" }, "repository": repository } });

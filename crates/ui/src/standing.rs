@@ -183,8 +183,8 @@ impl Language {
 
     fn waits_until(self, until: Timestamp, now: Timestamp) -> String {
         let left = self.left(until.duration_since(now));
-        let until = until.to_zoned(jiff::tz::TimeZone::system());
-        let is_today = until.date() == now.to_zoned(jiff::tz::TimeZone::system()).date();
+        let until = until.to_zoned_datetime(jiff::tz::TimeZone::system());
+        let is_today = until.date() == now.to_zoned_datetime(jiff::tz::TimeZone::system()).date();
         let clock = until.strftime(if is_today { "%H:%M" } else { "%-m/%-d %H:%M" });
         match self {
             Self::English => format!("The limit ends at {clock}. The agent can go on in {left}"),

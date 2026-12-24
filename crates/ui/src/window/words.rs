@@ -104,6 +104,14 @@ impl Language {
         .into()
     }
 
+    /// What to know before a message is sent again.
+    pub fn risk_of_twice(self) -> &'static str {
+        self.pick(
+            "The agent ended before it confirmed. If it is sent again, something may be done twice.",
+            "agent 还没确认就退出了。再发一次，同一件事可能会做两遍。",
+        )
+    }
+
     /// What has happened to workers, the first of which has this title.
     pub fn cut_off(self, title: &str, count: usize) -> SharedString {
         match (self, count) {

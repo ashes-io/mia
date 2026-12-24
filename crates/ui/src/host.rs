@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
-    AgentId, BotFile, BotId, Command, Installation, ModelSpec, Obstacle, Profile, Refused,
-    SessionId,
+    AgentId, AutomationId, BotFile, BotId, Command, Installation, ModelSpec, Obstacle, Profile,
+    Refused, Run, SessionId,
 };
 
 use crate::Closeup;
@@ -29,6 +29,14 @@ pub trait Host: 'static {
     /// The models that an agent offers, the one it uses by itself first. The agent is started for
     /// that, which can take seconds.
     fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>>;
+
+    /// What came of an automation: its last runs, up to `limit`, the newest first.
+    fn runs(
+        &self,
+        automation: AutomationId,
+        limit: u32,
+        cx: &mut App,
+    ) -> Task<Result<Vec<Run>, Refused>>;
 
     /// What is in the files of a bot now. The bot changes them at any time, and nobody says so.
     fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>>;

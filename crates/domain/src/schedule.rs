@@ -1,6 +1,10 @@
 use std::str::FromStr;
 
-use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
+use jiff::{
+    SignedDuration, Timestamp,
+    civil::{Date, Time},
+    tz::TimeZone,
+};
 use serde::{Deserialize, Serialize};
 
 /// When an automation runs. Daily, weekday and weekly schedules are all cron expressions.
@@ -9,6 +13,15 @@ pub enum Schedule {
     Every { minutes: u32 },
     Cron(Cron),
     Once(Timestamp),
+}
+
+/// One time of day, on some days of the week. That is what people mean by daily, on weekdays or
+/// weekly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Weekly {
+    pub time: Time,
+    /// Monday comes first.
+    pub days: [bool; 7],
 }
 
 /// Whether an automation has to run now.
@@ -103,11 +116,49 @@ pub enum CronError {
     Field(String, &'static str),
 }
 
+impl Weekly {
+    /// The same as an expression, unless there is no day at all.
+    pub fn cron(&self) -> Option<Cron> {
+        let days: Vec<_> = (1..=7).filter(|day| self.days[day - 1]).collect();
+        let days = match &days[..] {
+            [] => return None,
+            [_, _, _, _, _, _, _] => "*".into(),
+            [1, 2, 3, 4, 5] => "1-5".into(),
+            days => {
+                let days: Vec<_> = days.iter().map(|day| (day % 7).to_string()).collect();
+                days.join(",")
+            }
+        };
+        let text = format!("{} {} * * {days}", self.time.minute(), self.time.hour());
+        text.parse().ok()
+    }
+}
+
 impl Cron {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The same in plainer terms, if it can be said so.
+    pub fn weekly(&self) -> Option<Weekly> {
+        let only = |bits: u64| {
+            let mut values = values(bits);
+            values.next().filter(|_| values.next().is_none())
+        };
+        let every_month = values(self.months).count() == 12;
+        if !self.any_day || !every_month {
+            return None;
+        }
+        Some(Weekly {
+            time: Time::new(only(self.hours)?, only(self.minutes)?, 0, 0).ok()?,
+            days: std::array::from_fn(|day| self.weekdays & (1 << ((day + 1) % 7)) != 0),
+        })
+    }
+
     fn next_after(&self, after: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
         // February 29 can be eight years away.
         const DAYS_AHEAD: usize = 9 * 366;
-        let today = after.to_zoned(zone.clone()).date();
+        let today = after.to_zoned_datetime(zone.clone()).date();
         today
             .series(jiff::Span::new().days(1))
             .take(DAYS_AHEAD)
@@ -224,6 +275,43 @@ mod tests {
         TimeZone::get(name).unwrap()
     }
 
+    #[test]
+    fn a_time_on_some_days_of_the_week_is_a_cron_expression_and_back() {
+        let cases = [
+            ("0 9 * * *", [true; 7]),
+            ("30 8 * * 1-5", [true, true, true, true, true, false, false]),
+            (
+                "5 0 * * 0",
+                [false, false, false, false, false, false, true],
+            ),
+            (
+                "0 18 * * 1,3,0",
+                [true, false, true, false, false, false, true],
+            ),
+        ];
+        for (text, days) in cases {
+            let cron: Cron = text.parse().unwrap();
+            let weekly = cron.weekly().unwrap();
+            assert_eq!(weekly.days, days, "{text}");
+            assert_eq!(weekly.cron().unwrap().text(), text);
+        }
+        let sundays: Cron = "0 9 * * 7".parse().unwrap();
+        assert_eq!(
+            sundays.weekly().unwrap().cron().unwrap().text(),
+            "0 9 * * 0"
+        );
+
+        let never = Weekly {
+            time: Time::midnight(),
+            days: [false; 7],
+        };
+        assert_eq!(never.cron(), None);
+        for other in ["*/5 * * * *", "0 9,18 * * *", "0 9 1 * *", "0 9 * 6 *"] {
+            let cron: Cron = other.parse().unwrap();
+            assert_eq!(cron.weekly(), None, "{other}");
+        }
+    }
+
     /// The next `n` runs in local time.
     fn runs(schedule: &Schedule, after: &str, zone: &TimeZone, n: usize) -> Vec<String> {
         std::iter::successors(schedule.next_after(at(after), zone), |&last| {
@@ -231,7 +319,7 @@ mod tests {
         })
         .take(n)
         .map(|run| {
-            run.to_zoned(zone.clone())
+            run.to_zoned_datetime(zone.clone())
                 .strftime("%a %Y-%m-%d %H:%M %z")
                 .to_string()
         })

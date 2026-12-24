@@ -13,9 +13,9 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AgentSettings, Bot, BotCommand, BotId, Command, Decision, InquiryId, Item, ItemCommand, ItemId,
-    ItemState, Mode, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
-    SessionState, Workbench,
+    AgentSettings, AutomationId, Bot, BotCommand, BotId, ChainId, Command, Decision, InquiryId,
+    Item, ItemCommand, ItemId, ItemState, Mode, ProviderId, Refused, Response, Session,
+    SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -169,6 +169,14 @@ impl Memory {
     }
 }
 
+/// What the page of the automations is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Subject {
+    Automation(AutomationId),
+    /// One that the user is about to create, for this bot if they have come from there.
+    NewAutomation(Option<BotId>),
+}
+
 /// The parts of the window that have no room of their own now, and so cover the sessions.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Covers {
@@ -212,6 +220,9 @@ pub struct Desk {
     files: HashMap<BotId, Entity<Files>>,
     /// The item that the user has opened, and the session that they see it beside.
     item: Option<(SessionId, ItemId)>,
+    subject: Option<Subject>,
+    /// The conversation between bots and workers that the user has opened.
+    chain: Option<ChainId>,
     /// A session that is about to begin, and is opened then.
     awaited: Option<SessionId>,
     memory: Memory,
@@ -258,6 +269,8 @@ impl Desk {
             agents: cx.new(|_| Agents::new(host.clone())),
             files: HashMap::new(),
             item: None,
+            subject: None,
+            chain: None,
             awaited: None,
             host,
             kept: memory.clone(),
@@ -523,6 +536,46 @@ impl Desk {
     pub fn open_settings(&mut self, spot: Spot, cx: &mut Context<Self>) {
         self.memory.settings = spot;
         self.go(Place::Page(Page::Settings), cx);
+    }
+
+    /// What the user has chosen on the page of the automations, as long as it is there.
+    pub fn subject(&self) -> Option<Subject> {
+        self.subject.filter(|subject| match subject {
+            Subject::Automation(id) => self.workbench.automation(*id).is_some(),
+            Subject::NewAutomation(_) => true,
+        })
+    }
+
+    pub fn open_automation(&mut self, id: AutomationId, cx: &mut Context<Self>) {
+        self.subject = Some(Subject::Automation(id));
+        self.go(Place::Page(Page::Automations), cx);
+    }
+
+    pub fn begin_automation(&mut self, bot: Option<BotId>, cx: &mut Context<Self>) {
+        self.subject = Some(Subject::NewAutomation(bot));
+        self.go(Place::Page(Page::Automations), cx);
+    }
+
+    /// Goes back to the list.
+    pub fn leave_automation(&mut self, cx: &mut Context<Self>) {
+        self.subject = None;
+        cx.notify();
+    }
+
+    /// The conversation that the user has chosen on the page of the messages.
+    pub fn chain(&self) -> Option<ChainId> {
+        self.chain
+    }
+
+    pub fn open_chain(&mut self, id: ChainId, cx: &mut Context<Self>) {
+        self.chain = Some(id);
+        self.go(Place::Page(Page::Messages), cx);
+    }
+
+    /// Goes back to the list.
+    pub fn leave_chain(&mut self, cx: &mut Context<Self>) {
+        self.chain = None;
+        cx.notify();
     }
 
     // Where the user is
@@ -865,7 +918,7 @@ mod tests {
     use gpui_kit::{TestAppContext, WeakEntity};
     use mia_domain::{
         AgentChoice, AgentId, BotFile, Face, Installation, Item, ModelSpec, Obstacle,
-        PermissionMode, Profile, Role,
+        PermissionMode, Profile, Role, Run,
     };
     use uuid::Uuid;
 
@@ -944,6 +997,10 @@ mod tests {
 
         fn models(&self, _: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
             unreachable!("there are no agents")
+        }
+
+        fn runs(&self, _: AutomationId, _: u32, _: &mut App) -> Task<Result<Vec<Run>, Refused>> {
+            unreachable!("there are no automations")
         }
 
         fn files(&self, _: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {

@@ -12,7 +12,7 @@ pub(crate) mod search;
 mod side;
 mod stage;
 mod status;
-mod tell;
+pub mod tell;
 mod title_bar;
 mod trouble;
 mod welcome;

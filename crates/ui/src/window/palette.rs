@@ -13,7 +13,10 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{BotCommand, BotId, Eyes, ItemId, Mode, Need, SessionId, Workbench};
+use mia_domain::{
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, Eyes, ItemId, Mode, Need,
+    SessionId, Workbench,
+};
 use mia_models::Settings;
 use serde::Deserialize as _;
 
@@ -26,7 +29,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language, TextSize as _,
     language::amid,
-    views::{new_item, new_session, settings::places},
+    views::{messages::subject, new_item, new_session, settings::places},
 };
 
 /// More than anyone reads through; typing another letter is quicker.
@@ -46,9 +49,12 @@ enum Goal {
     Setting(Spot),
     Session(SessionId),
     Item(ItemId),
+    Automation(AutomationId),
+    Chain(ChainId),
     Tell(BotId, String),
     NewItem(BotId),
     NewSession,
+    NewAutomation,
     Do(Deed),
 }
 
@@ -152,6 +158,9 @@ fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
         Goal::Session(session) => desk.update(cx, |desk, cx| desk.open(session, cx)),
         Goal::Item(item) => desk.update(cx, |desk, cx| desk.open_item(item, cx)),
+        Goal::Automation(id) => desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
+        Goal::Chain(id) => desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
+        Goal::NewAutomation => desk.update(cx, |desk, cx| desk.begin_automation(None, cx)),
         Goal::Tell(bot, text) => {
             desk.update(cx, |desk, cx| desk.tell(bot, text, cx).detach());
         }
@@ -187,20 +196,15 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
             .map(|need| match need {
                 Need::Decision { item, .. } => l.item_entry(item, workbench),
                 Need::Session(session) => l.session_entry(session, workbench),
-                Need::Automation { automation, .. } => Entry {
-                    goal: Goal::Go(Place::Page(Page::Automations)),
-                    name: automation.plan.name.clone().into(),
-                    about: l.pick("Automation", "自动化").into(),
-                    also: "",
-                },
+                Need::Automation { automation, .. } => l.automation_entry(automation, workbench),
                 Need::Chain { chain, .. } => Entry {
-                    goal: Goal::Go(Place::Page(Page::Messages)),
+                    goal: Goal::Chain(chain.id),
                     name: l.at_limit().into(),
                     about: l.bots_in(chain.id, workbench),
                     also: "",
                 },
                 Need::Unconfirmed { to, messages } => Entry {
-                    goal: Goal::Go(Place::Page(Page::Messages)),
+                    goal: Goal::Chain(messages[0].chain),
                     name: l.unconfirmed(&l.party(*to, workbench), messages.len()),
                     about: l.page(Page::Messages).into(),
                     also: "",
@@ -234,6 +238,18 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 .sessions
                 .iter()
                 .map(|session| l.session_entry(session, workbench)),
+        )
+        .chain(
+            workbench
+                .automations
+                .iter()
+                .map(|automation| l.automation_entry(automation, workbench)),
+        )
+        .chain(
+            workbench
+                .conversations()
+                .iter()
+                .map(|conversation| l.conversation_entry(conversation, workbench)),
         )
         .chain(workbench.projects.iter().map(|project| Entry {
             goal: Goal::Go(Place::Page(Page::Projects)),
@@ -313,7 +329,7 @@ impl Language {
                 goal: Goal::Go(Place::Page(Page::Profile(bot.id))),
                 name: match self {
                     Self::English => format!("Profile of {name}").into(),
-                    Self::Chinese => format!("{name}的档案").into(),
+                    Self::Chinese => format!("{}的档案", amid(&name).trim_start()).into(),
                 },
                 about: self
                     .pick("Identity, memory, agent", "身份、记忆、agent")
@@ -357,6 +373,28 @@ impl Language {
         }
     }
 
+    fn automation_entry(self, automation: &Automation, workbench: &Workbench) -> Entry {
+        let bot = workbench.bot(automation.bot).map(|bot| self.bot(bot));
+        let what = SharedString::from(self.pick("Automation", "自动化"));
+        Entry {
+            goal: Goal::Automation(automation.id),
+            name: automation.plan.name.clone().into(),
+            about: joined([what].into_iter().chain(bot)),
+            also: "",
+        }
+    }
+
+    fn conversation_entry(self, conversation: &Conversation, workbench: &Workbench) -> Entry {
+        let id = conversation.chain.id;
+        let what = SharedString::from(self.pick("Messages", "消息"));
+        Entry {
+            goal: Goal::Chain(id),
+            name: subject(conversation),
+            about: joined([what, self.bots_in(id, workbench)]),
+            also: "",
+        }
+    }
+
     fn place_entries(self) -> impl Iterator<Item = Entry> {
         let page = move |page: Page, also| Entry {
             goal: Goal::Go(Place::Page(page)),
@@ -376,6 +414,12 @@ impl Language {
                 name: self.pick("New session", "新会话").into(),
                 about: self.pick("Command", "命令").into(),
                 also: "start open agent direct 开始 打开",
+            },
+            Entry {
+                goal: Goal::NewAutomation,
+                name: self.pick("New automation", "新自动化").into(),
+                about: self.pick("Command", "命令").into(),
+                also: "create schedule cron remind 新建 定时 提醒",
             },
             page(Page::NewBot, "new create add bot 新建 添加"),
             page(Page::Messages, "messages mail 消息"),
@@ -524,8 +568,10 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
             };
         }
         Goal::Item(_) => IconName::CircleDot,
+        Goal::Chain(_) => IconName::MessagesSquare,
         Goal::NewItem(_) => IconName::ListPlus,
         Goal::NewSession => IconName::MessageSquarePlus,
+        Goal::Automation(_) | Goal::NewAutomation => IconName::CalendarClock,
         Goal::Go(Place::Inbox) => IconName::Inbox,
         Goal::Go(Place::Page(page)) => match page {
             Page::NewBot => IconName::Plus,
