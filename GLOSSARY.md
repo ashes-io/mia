@@ -150,6 +150,10 @@ _Avoid_: Permission, confirmation
 What an **Agent** asks the user in the middle of a **Turn**: for an **Approval**, or to decide something.
 _Avoid_: Prompt, request
 
+**Step**:
+One of the parts into which an **Agent** says it has divided its work: ahead, under way or done. mia shows the steps an agent names, and never works out any by itself.
+_Avoid_: Plan, task, to-do, progress
+
 **Permission mode**:
 What an **Agent** may do in a **Session** without an **Approval**: Ask, Accept edits or Full access.
 _Avoid_: Sandbox, trust level

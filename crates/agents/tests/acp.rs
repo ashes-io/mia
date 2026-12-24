@@ -17,8 +17,8 @@ use mia_agents::{
 use mia_domain::{
     AgentId, Answer, Cancel, ChangeKind, Choice, Context, CustomAgent, Decision, Effect, Entry,
     FileChange, Hunk, InputId, Inquiry, Line, Mode, Notice, OptionKind, OptionSpec, OptionValue,
-    Outcome, Passage, PermissionMode, Response, Selection, Signal, Subject, ToolCall, ToolEnd,
-    ToolKind, TrustedFolder, Update,
+    Outcome, Passage, PermissionMode, Response, Selection, Signal, Step, StepState, Subject,
+    ToolCall, ToolEnd, ToolKind, TrustedFolder, Update,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -805,6 +805,44 @@ fn news_about_the_session_go_into_the_transcript() {
         ended(Outcome::Completed),
     ];
     assert_eq!(entries(&updates), expected);
+}
+
+#[test]
+fn the_steps_of_an_agent_are_those_it_named_last() {
+    let mut session = Bench::new().open();
+    let prompt = session.prompt();
+    let plan = |entries: &[(&str, &str)]| {
+        let entries = entries.iter();
+        let entries = entries
+            .map(|(text, status)| json!({"content": text, "priority": "high", "status": status}));
+        json!({"sessionUpdate": "plan", "entries": entries.collect::<Vec<_>>()})
+    };
+    session
+        .peer
+        .updates(plan(&[("Read", "in_progress"), ("Write", "pending")]));
+    for _ in 0..2 {
+        session
+            .peer
+            .updates(plan(&[("Read", "completed"), ("Write", "in_progress")]));
+    }
+    let updates = session.end(&prompt);
+    let steps = updates.iter().filter_map(|update| match update {
+        Update::Steps(steps) => Some(steps.clone()),
+        _ => None,
+    });
+    // What it says twice counts once.
+    let step = |text: &str, state| Step {
+        text: text.into(),
+        state,
+    };
+    let expected = [
+        vec![
+            step("Read", StepState::Now),
+            step("Write", StepState::Ahead),
+        ],
+        vec![step("Read", StepState::Done), step("Write", StepState::Now)],
+    ];
+    assert_eq!(steps.collect::<Vec<_>>(), expected);
 }
 
 /// The options of an agent with two models, of which only the large one can think.

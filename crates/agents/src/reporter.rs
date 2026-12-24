@@ -178,6 +178,11 @@ impl State {
                 self.pass_on(Update::Entry(entry));
             }
             Update::Permission(_) | Update::Retrying(_) => self.pass_on(update),
+            Update::Steps(steps) => {
+                if self.live.steps != steps {
+                    self.pass_on(Update::Steps(steps));
+                }
+            }
             Update::Context(context) => {
                 if self.live.context.as_ref() != Some(&context) {
                     self.pass_on(Update::Context(context));

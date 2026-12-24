@@ -1,11 +1,8 @@
 //! What only Pi does while the user works in its own interface.
 
 use std::{
-    fs::{self, Permissions},
-    os::unix::{
-        fs::{PermissionsExt as _, symlink},
-        net::UnixListener,
-    },
+    fs,
+    os::unix::{fs::symlink, net::UnixListener},
     path::PathBuf,
 };
 
@@ -24,6 +21,7 @@ use super::{MESSAGES, install, question, selection, shell};
 use crate::{
     bench::*,
     on_terminal::{begin, native_id},
+    script,
 };
 
 /// What the user has to decide on the terminal, as mia is told it.
@@ -327,10 +325,9 @@ fn pi_works_on_a_terminal_without_the_program_of_mia() {
 }
 
 /// Makes a program that takes the place of mia's.
-fn stand_in(bench: &Bench, script: &str) -> PathBuf {
+fn stand_in(bench: &Bench, commands: &str) -> PathBuf {
     let program = bench.home.join("stand-in");
-    fs::write(&program, format!("#!/bin/sh\n{script}")).unwrap();
-    fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    script::write(&program, commands);
     program
 }
 

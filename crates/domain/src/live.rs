@@ -24,6 +24,8 @@ pub enum Update {
     Asking(Inquiry),
     /// The agent no longer needs an answer.
     Withdrawn(InquiryId),
+    /// The steps the agent says its work has. They replace those it named before.
+    Steps(Vec<Step>),
     /// The model could not be reached. What the agent was writing is void.
     Retrying(Retry),
     Context(Context),
@@ -34,6 +36,22 @@ pub struct Running {
     pub call: ToolCall,
     /// What the tool has given back so far.
     pub output: String,
+}
+
+/// A part of its work, as the agent itself has divided it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// What there is to do, in the agent's words.
+    pub text: String,
+    pub state: StepState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StepState {
+    Ahead,
+    /// The agent is at it.
+    Now,
+    Done,
 }
 
 /// The agent is about to ask its model once more.
@@ -66,10 +84,33 @@ pub struct Live {
     /// What the user has to answer, oldest first.
     pub inquiries: Vec<Inquiry>,
     pub retrying: Option<Retry>,
+    /// The steps of the present turn. Empty if the agent has not named any.
+    pub steps: Vec<Step>,
     pub context: Option<Context>,
 }
 
+/// What an agent is doing right now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Activity<'a> {
+    Thinking,
+    Writing,
+    /// The tool that began last, if several are at work.
+    Using(&'a ToolCall),
+}
+
 impl Live {
+    /// `None` if the agent does not say what it is doing.
+    pub fn activity(&self) -> Option<Activity<'_>> {
+        let tool = self.running.last();
+        let tool = tool.map(|running| Activity::Using(&running.call));
+        tool.or_else(|| {
+            self.writing.as_ref().map(|passage| match passage {
+                Passage::Reasoning(_) => Activity::Thinking,
+                Passage::Text(_) => Activity::Writing,
+            })
+        })
+    }
+
     pub fn apply(&mut self, update: &Update) {
         match update {
             Update::Writing(more) => {
@@ -99,6 +140,7 @@ impl Live {
                 self.writing = None;
                 self.retrying = Some(retry.clone());
             }
+            Update::Steps(steps) => self.steps.clone_from(steps),
             Update::Context(context) => self.context = Some(context.clone()),
             Update::Entry(entry) => match entry {
                 Entry::Passage(_) => {
@@ -214,6 +256,40 @@ mod tests {
     }
 
     #[test]
+    fn what_an_agent_does_is_what_it_said_last() {
+        assert_eq!(after(&[]).activity(), None);
+        let thought = Update::Writing(Passage::Reasoning("Hm".into()));
+        assert_eq!(after(&[thought]).activity(), Some(Activity::Thinking));
+        let written = Update::Writing(text("Hello"));
+        assert_eq!(after(&[written]).activity(), Some(Activity::Writing));
+        let live = after(&[
+            Update::Running(running("a", "")),
+            Update::Running(running("b", "")),
+            Update::Running(running("a", "more")),
+        ]);
+        let expected = running("b", "").call;
+        assert_eq!(live.activity(), Some(Activity::Using(&expected)));
+    }
+
+    fn step(text: &str, state: StepState) -> Step {
+        Step {
+            text: text.into(),
+            state,
+        }
+    }
+
+    #[test]
+    fn the_steps_are_those_that_were_named_last() {
+        let first = vec![
+            step("Read", StepState::Now),
+            step("Write", StepState::Ahead),
+        ];
+        let second = vec![step("Read", StepState::Done), step("Test", StepState::Now)];
+        let live = after(&[Update::Steps(first), Update::Steps(second.clone())]);
+        assert_eq!(live.steps, second);
+    }
+
+    #[test]
     fn an_inquiry_stays_until_it_is_answered_or_withdrawn() {
         let mut live = after(&["a", "b", "c"].map(|id| Update::Asking(inquiry(id))));
         live.apply(&Update::Withdrawn(InquiryId("c".into())));
@@ -242,6 +318,7 @@ mod tests {
                 Update::Asking(inquiry("b")),
                 Update::Writing(text("Al")),
                 Update::Retrying(retry()),
+                Update::Steps(vec![step("Read", StepState::Now)]),
                 end,
             ]);
             let expected = Live {

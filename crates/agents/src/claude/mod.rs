@@ -1,6 +1,7 @@
 //! Claude Code.
 
 mod chat;
+mod steps;
 mod terminal;
 mod tools;
 mod wire;

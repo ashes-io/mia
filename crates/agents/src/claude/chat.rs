@@ -17,7 +17,7 @@ use serde::Deserialize as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{permission_mode, tools, wire::*};
+use super::{permission_mode, steps::Steps, tools, wire::*};
 use crate::{
     Author, Connection, Input, OpenError, Settings,
     program::{Output, PATIENCE, Program, Said},
@@ -88,6 +88,7 @@ impl Chat {
             requests: chat.requests.clone(),
             model: String::new(),
             tokens: Tokens::default(),
+            steps: Steps::default(),
             windows: HashMap::new(),
             limit_ends: None,
             outcome: Outcome::Completed,
@@ -186,6 +187,7 @@ struct Reader {
     /// Who writes the present answer, and what that has used.
     model: String,
     tokens: Tokens,
+    steps: Steps,
     /// The context windows of the models used so far.
     windows: HashMap<String, u64>,
     /// Known while the user's subscription is used up.
@@ -320,7 +322,7 @@ impl Reader {
         }));
     }
 
-    fn block(&self, block: Block) {
+    fn block(&mut self, block: Block) {
         let update = match block {
             Block::Text { text } => Update::Entry(Entry::Passage(Passage::Text(text))),
             Block::Thinking { thinking } => {
@@ -328,6 +330,8 @@ impl Reader {
             }
             // The question itself is shown, not that a tool asks it.
             Block::ToolUse { name, .. } if name == tools::ASK_USER => return,
+            // The steps are shown, not the tools that keep them.
+            Block::ToolUse { id, name, input } if self.steps.begin(&id, &name, &input) => return,
             Block::ToolUse { id, name, input } => Update::Running(Running {
                 call: tools::call(id, &name, &input),
                 output: String::new(),
@@ -337,7 +341,7 @@ impl Reader {
         self.tell(update);
     }
 
-    fn results(&self, results: ToolResults) {
+    fn results(&mut self, results: ToolResults) {
         // Text is what Claude Code itself adds to the conversation.
         let blocks = Vec::<UserBlock>::deserialize(&results.message.content);
         for block in blocks.unwrap_or_default() {
@@ -349,6 +353,9 @@ impl Reader {
             else {
                 continue;
             };
+            if let Some(steps) = self.steps.finish(&id, is_error, &results.tool_use_result) {
+                self.tell(Update::Steps(steps));
+            }
             let Some(mut call) = self.reporter.running(&id) else {
                 continue;
             };
@@ -384,6 +391,7 @@ impl Reader {
     }
 
     fn end(&mut self, result: TurnResult) {
+        self.steps.end_turn();
         let windows = result.model_usage.iter();
         self.windows
             .extend(windows.map(|(model, usage)| (model.clone(), usage.context_window)));

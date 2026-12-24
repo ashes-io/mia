@@ -9,6 +9,8 @@ mod ending;
 mod environment;
 mod failing;
 mod notices;
+#[path = "../../../git/tests/common/script.rs"]
+mod script;
 mod starting;
 mod tray;
 mod wayland;

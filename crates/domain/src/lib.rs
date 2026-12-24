@@ -54,8 +54,8 @@ pub use id::{
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decision, Item, ItemError, ItemState, Past};
-pub use live::{Context, Live, Retry, Running, Update};
-pub use mailbox::{Hold, Receiver, Step};
+pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update};
+pub use mailbox::{Hold, MailStep, Receiver};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use outline::{Outline, Thing};
