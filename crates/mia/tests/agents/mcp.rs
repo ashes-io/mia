@@ -492,6 +492,18 @@ fn the_engines_answer_is_what_the_model_reads() {
 }
 
 #[test]
+fn an_answer_can_be_a_picture() {
+    let mia = Mia::start();
+    let mut server = Server::ready(&mia.bridge.grant(session(1), bot()));
+    server.call(3, "overview", json!({}));
+    let (_, responder) = called(&mia);
+    let picture = ToolResult::picture(b"\x89PNG");
+    assert_eq!(responder.send(picture), Ok(()));
+    let content = json!([{"type": "image", "data": "iVBORw==", "mimeType": "image/png"}]);
+    assert_eq!(server.next()["result"]["content"], content);
+}
+
+#[test]
 fn wrong_arguments_are_explained_and_change_nothing() {
     let mia = Mia::start();
     let mut server = Server::ready(&mia.bridge.grant(session(1), bot()));

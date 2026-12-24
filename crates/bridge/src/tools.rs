@@ -9,6 +9,8 @@ use schemars::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::PageCall;
+
 /// What an agent can ask of mia, one variant for each tool.
 ///
 /// This is also what the model is told: the comments of the variants and their fields are the
@@ -140,6 +142,10 @@ pub enum Call {
         /// What you did, how you checked it, and what is left. The bot sees only this.
         text: String,
     },
+
+    /// One of the tools for the browser.
+    #[serde(skip)]
+    Page(PageCall),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -408,37 +414,38 @@ pub fn names(role: Role) -> &'static [&'static str] {
 
 /// Tools as MCP describes them.
 pub fn definitions(names: &[&str]) -> Vec<&'static Value> {
-    static ALL: LazyLock<Vec<Value>> = LazyLock::new(|| {
-        let schema = SchemaSettings::draft2020_12()
-            .with(|settings| settings.inline_subschemas = true)
-            .with_transform(RecursiveTransform(|schema: &mut Schema| {
-                // Rust's view of numbers and missing values, which says nothing to a model.
-                for key in ["default", "format", "minimum"] {
-                    schema.remove(key);
-                }
-                if let Some(Value::String(text)) = schema.get_mut("description") {
-                    *text = text.replace('\n', " ");
-                }
-            }))
-            .into_generator()
-            .into_root_schema_for::<Call>();
-        let variants = schema.get("oneOf").and_then(Value::as_array);
-        variants
-            .into_iter()
-            .flatten()
-            .map(|variant| {
-                json!({
-                    "name": variant["properties"]["name"]["const"],
-                    "description": variant["description"],
-                    "inputSchema": variant["properties"]["arguments"],
-                })
-            })
-            .collect()
-    });
+    static ALL: LazyLock<Vec<Value>> =
+        LazyLock::new(|| [describe::<Call>(), describe::<PageCall>()].concat());
     names
         .iter()
         .filter_map(|name| ALL.iter().find(|tool| tool["name"] == *name))
         .collect()
+}
+
+/// Describes the tools that an enum has a variant for.
+fn describe<T: JsonSchema>() -> Vec<Value> {
+    let schema = SchemaSettings::draft2020_12()
+        .with(|settings| settings.inline_subschemas = true)
+        .with_transform(RecursiveTransform(|schema: &mut Schema| {
+            // Rust's view of numbers and missing values, which says nothing to a model.
+            for key in ["default", "format", "minimum"] {
+                schema.remove(key);
+            }
+            if let Some(Value::String(text)) = schema.get_mut("description") {
+                *text = text.replace('\n', " ");
+            }
+        }))
+        .into_generator()
+        .into_root_schema_for::<T>();
+    let variants = schema.get("oneOf").and_then(Value::as_array);
+    let tool = |variant: &Value| {
+        json!({
+            "name": variant["properties"]["name"]["const"],
+            "description": variant["description"],
+            "inputSchema": variant["properties"]["arguments"],
+        })
+    };
+    variants.into_iter().flatten().map(tool).collect()
 }
 
 /// Reads the arguments of a tool, or explains to the model how to give them.
@@ -450,12 +457,21 @@ pub fn parse(name: &str, arguments: Value) -> Result<Call, String> {
     };
     let blank = arguments.as_object().and_then(|arguments| {
         let is_blank = |value: &Value| value.as_str().is_some_and(|text| text.trim().is_empty());
-        arguments.iter().find(|(_, value)| is_blank(value))
+        let mut blank = arguments.iter().filter(|(_, value)| is_blank(value));
+        // That is how a field is cleared.
+        blank.find(|(argument, _)| name != "browser_fill" || *argument != "text")
     });
     let call = match blank {
         Some((argument, _)) => Err(format!("`{argument}` is empty; fill it in or leave it out")),
-        None => Call::deserialize(json!({"name": name, "arguments": arguments}))
-            .map_err(|error| error.to_string()),
+        None => {
+            let call = json!({"name": name, "arguments": arguments});
+            let call = if name.starts_with("browser_") {
+                PageCall::deserialize(call).map(Call::Page)
+            } else {
+                Call::deserialize(call)
+            };
+            call.map_err(|error| error.to_string())
+        }
     };
     call.map_err(|problem| {
         let expected = definitions(&[name]).pop().map(|tool| &tool["inputSchema"]);
