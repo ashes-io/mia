@@ -1,17 +1,101 @@
+<img src="crates/service/assets/mia.svg" width="64" height="64" alt="">
+
 # mia
 
-A native desktop workbench where lasting bots put your coding agents to work.
+A desktop workbench in which lasting bots put your coding agents to work, and which shows you what needs your decision.
 
-mia is under construction. What it will be is written down in [docs/requirements.md](docs/requirements.md).
+0.0.1 is the first release, to try out. Much is still being built.
 
-## Development
+English · [简体中文](README.zh-CN.md)
+
+<!-- Screenshots go here: the inbox with a decision, a bot with its work, a session as a conversation. One set in each theme. -->
+
+## What it is
+
+You have coding agents such as Claude Code or Codex. mia runs them, with your sign-in and your configuration, and puts **bots** in charge of them.
+
+A bot is a teammate that stays. It has a name, a job, notes it keeps from one conversation to the next, and an agent of your choice. You tell it what you want. It plans the work, hands each piece to a worker in a git worktree of its own, looks at what comes back, and asks you only what you alone can decide. Bots can also write to each other, and wake up on a schedule or when something happens on GitHub.
+
+mia is for people who already work with a coding agent in a terminal and want more than one of them at a time, without watching each.
+
+- **What needs you comes first.** Decisions, approvals and failures from all bots are on one page.
+- **Several agents side by side.** Divide the window into panes as you like. Each shows one session or a page of the browser.
+- **One bot, many projects.** In each project it has notes, conversations and work of their own.
+- **Two ways to see a session.** *Chat* is mia's own view of the conversation. *Terminal* is the agent's own interface, unchanged. Bots work the same in both.
+- **Your checkout stays yours.** Workers have worktrees. You review their changes, and merge them, open a pull request or drop them.
+- **A real browser in the window**, which agents can use through tools and you can take over.
+- **Native.** Written in Rust and drawn by the graphics card. No web view.
+
+## What you need
+
+- Linux on x86-64 with Wayland or X11, and glibc 2.35 or newer; tried on Debian 12, Ubuntu 22.04 and 24.04, Fedora 45 and Arch
+- a graphics driver for Vulkan or OpenGL, which most desktops have; on Debian, Ubuntu and Fedora the one for Vulkan is in the package `mesa-vulkan-drivers`
+- git 2.38 or newer; the one of Ubuntu 22.04 is older
+- at least one agent, installed and signed in:
+
+| Agent | From version | Chat | Terminal |
+| --- | --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs) | 2.1.357 | yes | yes |
+| [Codex](https://github.com/openai/codex) | 0.180.0 | yes | yes |
+| [Pi](https://pi.dev) | 1.11.0 | yes | yes |
+| [Antigravity CLI](https://antigravity.google/cli) | 1.6.3 | yes | yes |
+
+You can add others in the settings: any program that speaks the [Agent Client Protocol](https://agentclientprotocol.com), or any that runs in a terminal.
+
+For some things mia also uses [`gh`](https://cli.github.com) (pull requests and GitHub events), Chrome or Chromium (the browser, which mia can also download for you), and a font for Chinese if you want to read any.
+
+## Install
+
+Download the archive from the [releases](https://github.com/ashes-io/mia/releases), unpack it and run the script in it:
+
+```sh
+tar xf mia-*-linux-x86_64.tar.gz
+cd mia-*-linux-x86_64
+./install.sh                    # for you alone, into ~/.local
+sudo ./install.sh /usr/local    # or for everyone
+```
+
+On Debian and Ubuntu there is a package too: `sudo apt install ./mia_*_amd64.deb`.
+
+To remove mia again, run `sh ~/.local/share/mia/uninstall.sh`. That leaves your data; its last line says where it is.
+
+## Begin
+
+1. Start mia from the menu of your desktop, or with `mia` in a terminal. `mia <folder>` adds that folder as a project.
+2. Trust the project. No agent starts in a folder before you do, because agents run hooks and servers that they find there.
+3. Create a bot: a name, what it is for, and the agent it works with.
+4. Tell it what you want.
+
+`Ctrl K` finds everything and does most things.
+
+mia is a service that works and a window that shows it. If you close the window while something goes on, or lose it with your display, the work goes on, and starting mia again brings the window back. With nothing left to do, mia ends by itself.
+
+```sh
+mia quit          # end mia and all it runs; it asks first if something is at work
+mia quit --now    # without asking
+mia service       # work without a window, even where there is no display
+```
+
+In the settings you can have mia start when you log in, so that automations run on time.
+
+## Your data, keys and folders
+
+- **What mia stores** is in `~/.local/share/mia` (or `$XDG_DATA_HOME/mia`): one database with bots, sessions and settings, a folder for each bot with its identity and notes, and the worktrees of the workers. Copy the folder while mia is not running, and you have a backup.
+- **Agents keep their own sign-in.** mia never sees or asks for it. They run with your own configuration, and what they send to their providers is between you and them.
+- **Keys** that you give to mia, for the few texts it has written by a model of your choice, are in the keyring of your system, or are read from a variable or a program that you name. They are never in mia's files or logs.
+- **mia itself sends nothing home**: no telemetry, no update check. It connects to the providers that you set up, to GitHub through `gh`, and to Google only if you have it download a browser.
+- **Your projects**: in a repository, mia adds worktrees and their branches, and changes your checkout only when you merge.
+- **If mia fails**, it leaves a report in its folder, `crash.txt`, and tells you at the next start. The report says where in mia the mistake is and contains nothing of your work.
+
+## Build it
 
 Everything is built and tested in a container without a network. You need Docker and nothing else.
 
 ```sh
-scripts/setup                 # once: build the image, fetch dependencies
+scripts/setup                 # once, and after docker/ or patches/ have changed
 scripts/check                 # formatting, lints and all tests
 scripts/box <command>         # any command in the image, e.g. cargo test -p mia-ui
+scripts/box scripts/package   # the archive and the Debian package, in out/
 
 # pictures of every control in both themes and languages
 scripts/box cargo run -p mia-ui --example gallery -- out/gallery
@@ -28,10 +112,10 @@ mia --debug --data /tmp/mia-to-debug
 claude mcp add mia -- mia mcp --data /tmp/mia-to-debug
 ```
 
-With `--debug` everything that runs as your user can do in mia what you can do there, and so answer what an agent asks you. mia refuses this to the agents it starts and does not tell them of it, but they run as your user too and could get around that. So use it with data of its own, and only while you debug.
+With `--debug` everything that runs as your user can do in mia what you can do there, and so answer what an agent asks you. mia refuses this to the agents it starts and does not tell them of it, but they run as your user too and could get around that. So use it with data of its own, and only while you debug. [docs/testing.md](docs/testing.md) shows how to try out a change with it.
 
-[docs/testing.md](docs/testing.md) shows how to try out a change with it.
+How it is made is written down in [docs](docs): the [requirements](docs/requirements.md), the [design](docs/design.md), the [conventions](docs/conventions.md) and the [decisions](docs/adr).
 
 ## Licence
 
-MIT
+[MIT](LICENSE). The licences of everything that mia contains come with it, in the folder `share/doc/mia`.

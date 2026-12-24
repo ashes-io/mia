@@ -1,0 +1,121 @@
+<img src="crates/service/assets/mia.svg" width="64" height="64" alt="">
+
+# mia
+
+桌面上的编程agent工作台：由常驻的bot调度你的agent，需要你决定的事集中呈现。
+
+0.0.1是首个版本，供试用；许多功能仍在开发中。
+
+[English](README.md) · 简体中文
+
+<!-- 截图放在这里：待你处理的事项、一个bot和它的工作、对话形式的会话。浅色和深色主题各一套。 -->
+
+## 简介
+
+你已经在使用Claude Code、Codex这样的编程agent。mia沿用你的登录和配置来运行它们，并由**bot**负责管理。
+
+bot是常驻的队友，有名字和职责，保留跨对话的笔记，使用你为它选定的agent。你说明目标，它负责规划，把每项工作分派给一个worker。worker在独立的git worktree中工作，完成后由bot检查，只有必须由你决定的事才会交给你。bot之间可以互发消息，也可以按时间表启动，或在GitHub上有事件时启动。
+
+mia适合已经在终端里使用编程agent、希望同时使用多个、又不想逐一盯着的人。
+
+- **需要你的事优先。** 所有bot的决定、批准和失败集中在一页。
+- **多个agent并排工作。** 窗口可以任意分成多个窗格，每个窗格显示一个会话或浏览器中的一页。
+- **一个bot，多个项目。** 它在每个项目里的笔记、对话和工作彼此独立。
+- **会话有两种视图。** *Chat*是mia的对话视图，*Terminal*是agent自己的界面，原样呈现。两种模式下bot的工作方式相同。
+- **你的工作目录不受影响。** worker使用各自的worktree。你审阅改动后，再决定合并、创建pull request或放弃。
+- **内置真实的浏览器。** agent通过工具使用它，你随时可以接管。
+- **原生界面。** 以Rust编写，由显卡绘制，不使用WebView。
+
+## 系统要求
+
+- x86-64的Linux，Wayland或X11桌面，glibc 2.35或更新；已在Debian 12、Ubuntu 22.04和24.04、Fedora 45、Arch上试用
+- 支持Vulkan或OpenGL的显卡驱动，多数桌面已经具备；在Debian、Ubuntu和Fedora上，Vulkan驱动在`mesa-vulkan-drivers`包中
+- git 2.38或更新；Ubuntu 22.04自带的版本较旧
+- 至少一个已安装并登录的agent：
+
+| Agent | 最低版本 | Chat | Terminal |
+| --- | --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs) | 2.1.357 | 支持 | 支持 |
+| [Codex](https://github.com/openai/codex) | 0.180.0 | 支持 | 支持 |
+| [Pi](https://pi.dev) | 1.11.0 | 支持 | 支持 |
+| [Antigravity CLI](https://antigravity.google/cli) | 1.6.3 | 支持 | 支持 |
+
+其他agent可以在设置中添加：支持[Agent Client Protocol](https://agentclientprotocol.com)的程序，或任何在终端中运行的程序。
+
+部分功能还会用到[`gh`](https://cli.github.com)（pull request和GitHub事件）、Chrome或Chromium（浏览器，也可以由mia下载），以及一款中文字体。
+
+## 安装
+
+从[releases](https://github.com/ashes-io/mia/releases)下载压缩包，解压后运行其中的脚本：
+
+```sh
+tar xf mia-*-linux-x86_64.tar.gz
+cd mia-*-linux-x86_64
+./install.sh                    # 仅为自己安装，位于 ~/.local
+sudo ./install.sh /usr/local    # 为所有用户安装
+```
+
+Debian和Ubuntu也可以使用安装包：`sudo apt install ./mia_*_amd64.deb`。
+
+卸载时运行`sh ~/.local/share/mia/uninstall.sh`。你的数据会保留，脚本最后一行说明它的位置。
+
+## 开始使用
+
+1. 从桌面菜单启动mia，或在终端运行`mia`。`mia <文件夹>`会把该文件夹添加为项目。
+2. 信任这个项目。agent会运行文件夹中自带的hook和服务，因此在你信任之前不会在其中启动。
+3. 创建一个bot：名字、职责，以及它使用的agent。
+4. 告诉它你的目标。
+
+`Ctrl K`可以找到所有内容，也能完成大部分操作。
+
+mia由后台服务和窗口组成：服务负责工作，窗口负责显示。工作进行中关闭窗口或断开显示，工作不会中断；再次启动mia，窗口即会恢复。没有工作时，mia自动退出。
+
+```sh
+mia quit          # 退出mia，并结束它运行的一切；有工作进行时先询问
+mia quit --now    # 不询问，直接退出
+mia service       # 不打开窗口，在没有显示器的环境中也能工作
+```
+
+可以在设置中让mia随登录启动，使自动化按时运行。
+
+## 数据、密钥和文件夹
+
+- **mia保存的内容**位于`~/.local/share/mia`（或`$XDG_DATA_HOME/mia`）：一个数据库，保存bot、会话和设置；每个bot一个文件夹，保存它的身份和笔记；以及worker的worktree。在mia未运行时复制这个文件夹，即为一份备份。
+- **agent使用自己的登录。** mia不会读取，也不会询问。它们按你的配置运行，发送给服务商的内容只涉及你和服务商。
+- **你交给mia的密钥**只用于由你选定的模型撰写少量短文本。密钥保存在系统的钥匙串中，或从你指定的环境变量或程序读取，不会出现在mia的文件或日志里。
+- **mia自身不向外发送任何内容**：没有遥测，也不检查更新。它只连接你设置的服务商，通过`gh`连接GitHub，仅在你要求下载浏览器时连接Google。
+- **你的项目**：mia在仓库中添加worktree和相应的分支，仅在你合并时改动你的工作目录。
+- **如果mia出错**，它会在自己的文件夹中留下报告`crash.txt`，并在下次启动时告知你。报告说明错误在mia中的位置，不包含你的工作内容。
+
+## 构建
+
+构建和测试都在没有网络的容器中进行，只需要Docker。
+
+```sh
+scripts/setup                 # 首次，以及docker/或patches/有变化之后
+scripts/check                 # 格式、lint和所有测试
+scripts/box <命令>            # 在镜像中运行任意命令，例如 cargo test -p mia-ui
+scripts/box scripts/package   # 压缩包和Debian安装包，输出到 out/
+
+# 所有控件的图片，两种主题、两种语言
+scripts/box cargo run -p mia-ui --example gallery -- out/gallery
+# 窗口各种状态的图片，四种尺寸
+scripts/box cargo run -p mia-ui --example window -- out/window
+```
+
+### 让agent操作mia
+
+以`mia --debug`启动时，其他程序可以查看和操作它的窗口，窗口中会标明这一点。`mia mcp`是提供这些工具的MCP服务器，例如在Claude Code中：
+
+```sh
+mia --debug --data /tmp/mia-to-debug
+claude mcp add mia -- mia mcp --data /tmp/mia-to-debug
+```
+
+使用`--debug`后，以你的用户身份运行的任何程序都能在mia中执行你能执行的操作，包括代你回答agent的问题。mia会拒绝由它启动的agent，也不会告诉它们这一功能，但它们同样以你的用户身份运行，有办法绕过。因此请为它指定单独的数据文件夹，并且只在调试时使用。如何用它验证一处改动，见[docs/testing.md](docs/testing.md)。
+
+设计与取舍记录在[docs](docs)中：[需求](docs/requirements.md)、[设计](docs/design.md)、[约定](docs/conventions.md)和[决策](docs/adr)。
+
+## 许可证
+
+[MIT](LICENSE)。mia包含的所有内容的许可证随程序提供，位于`share/doc/mia`文件夹。
