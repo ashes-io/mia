@@ -3,6 +3,10 @@
 //!
 //! A [`Spot`] is one page of the settings, and each kind of page has a file of its own.
 
+mod agent;
+mod agents;
+mod command;
+mod environment;
 mod general;
 mod helpers;
 mod key;
@@ -132,10 +136,14 @@ impl Settings {
                 setup.read(cx).provider(*provider).is_some()
             }
             Spot::Model(provider, nth) => setup.read(cx).model(*provider, *nth).is_some(),
+            Spot::Agent(agent) => {
+                let agents = desk.read(cx).agents().read(cx);
+                agents.profile(agent).is_some()
+            }
             _ => true,
         };
         match spot {
-            Spot::General => general::open(desk, cx),
+            Spot::General => general::open(desk, window, cx),
             Spot::NewProvider => providers::open_new(desk, setup, window, cx),
             Spot::Provider(id) if is_known(spot) => provider::open(*id, desk, setup, window, cx),
             Spot::Providers | Spot::Provider(_) => providers::open(desk, setup, cx),
@@ -148,6 +156,9 @@ impl Settings {
             }
             Spot::Helpers => helpers::open(desk, setup, cx),
             Spot::Limits => limits::open(desk, window, cx),
+            Spot::Agent(agent) if is_known(spot) => agent::open(agent.clone(), desk, window, cx),
+            Spot::NewAgent => command::open_new(desk, window, cx),
+            Spot::Agents | Spot::Agent(_) => agents::open(desk, cx),
         }
     }
 
@@ -156,7 +167,9 @@ impl Settings {
         let query = self.search.read(cx).value();
         let query = query.trim();
         (!query.is_empty()).then(|| {
-            let all = places::all(self.setup.read(cx).settings(), cx.language());
+            let agents = self.desk.read(cx).agents().read(cx);
+            let models = self.setup.read(cx).settings();
+            let all = places::all(models, agents.profiles(), cx.language());
             places::search(query, all)
         })
     }
@@ -307,6 +320,7 @@ const MOST_RESULTS: usize = 50;
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     General,
+    Agents,
     Providers,
     Models,
     Helpers,
@@ -314,8 +328,9 @@ enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
+        Self::Agents,
         Self::Providers,
         Self::Models,
         Self::Helpers,
@@ -325,6 +340,7 @@ impl Part {
     fn icon(self) -> IconName {
         match self {
             Self::General => IconName::Settings2,
+            Self::Agents => IconName::Bot,
             Self::Providers => IconName::Plug,
             Self::Models => IconName::Sparkles,
             Self::Helpers => IconName::PenLine,
@@ -336,6 +352,7 @@ impl Part {
     fn spot(self) -> Spot {
         match self {
             Self::General => Spot::General,
+            Self::Agents => Spot::Agents,
             Self::Providers => Spot::Providers,
             Self::Models => Spot::Models,
             Self::Helpers => Spot::Helpers,
@@ -348,6 +365,7 @@ impl Spot {
     fn part(&self) -> Part {
         match self {
             Self::General => Part::General,
+            Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
             Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
             Self::Models | Self::AddModels(_) | Self::Model(..) => Part::Models,
             Self::Helpers => Part::Helpers,
@@ -450,6 +468,7 @@ impl Language {
     fn part(self, part: Part) -> &'static str {
         match part {
             Part::General => self.pick("General", "通用"),
+            Part::Agents => self.pick("Agents", "Agent"),
             Part::Providers => self.pick("Providers", "服务商"),
             Part::Models => self.pick("Models", "模型"),
             Part::Helpers => self.pick("Helpers", "代写"),

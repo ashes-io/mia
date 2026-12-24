@@ -30,6 +30,10 @@ pub enum Problem {
     NoObject,
     /// The piece of JSON does not say where the value goes.
     NoPlace,
+    /// The path does not begin at the top.
+    NoFullPath,
+    /// No environment variable can have this name.
+    NoVariable,
     Call(CallError),
 }
 
@@ -73,6 +77,18 @@ impl Language {
             .into(),
             Problem::Taken => self
                 .pick("Something else has this name.", "这个名字已经用过了。")
+                .into(),
+            Problem::NoFullPath => self
+                .pick(
+                    "Write the whole path, beginning with /.",
+                    "请写完整的路径，以 / 开头。",
+                )
+                .into(),
+            Problem::NoVariable => self
+                .pick(
+                    "Use letters, digits and _, and no digit first.",
+                    "只能用字母、数字和 _，而且不能以数字开头。",
+                )
                 .into(),
             Problem::NotANumber => self.pick("This must be a number.", "请填一个数字。").into(),
             Problem::NotAbove(least) => match self {

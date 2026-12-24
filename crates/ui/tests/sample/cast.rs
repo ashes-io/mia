@@ -9,6 +9,28 @@ pub struct Cast {
     pub models: Result<Vec<ModelSpec>, Refused>,
 }
 
+/// An agent that the user has added.
+pub fn added(agent: &CustomAgent) -> Profile {
+    let capabilities = |permissions| Capabilities {
+        permissions,
+        keeps_drafts: true,
+        takes_settings: true,
+        reports_usage: false,
+        tools_from_the_start: true,
+    };
+    let is_chat = agent.mode == Mode::Chat;
+    let permissions = vec![PermissionMode::Ask, PermissionMode::FullAccess];
+    Profile {
+        id: agent.id.clone(),
+        name: agent.name.clone(),
+        program: agent.program.clone(),
+        needs: None,
+        guide: None,
+        chat: is_chat.then(|| capabilities(permissions)),
+        terminal: (!is_chat).then(|| capabilities(Vec::new())),
+    }
+}
+
 /// Two agents that the user has, and one that is missing.
 pub fn cast() -> Vec<Cast> {
     let agent = |id: &str, name: &str, version, terminal: bool, models| {

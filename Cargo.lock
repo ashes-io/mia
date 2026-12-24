@@ -4634,6 +4634,7 @@ dependencies = [
  "gpui-kit",
  "jiff 1.1.1",
  "mia-domain",
+ "mia-keyring",
  "mia-models",
  "mia-store",
  "mia-terminal",

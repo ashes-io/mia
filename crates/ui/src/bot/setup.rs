@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{AgentChoice, AgentId, Bot, Mode, Obstacle, PermissionMode, Profile, Selection};
+use mia_domain::{
+    AgentChoice, AgentId, AgentSettings, Bot, Mode, Obstacle, PermissionMode, Profile, Selection,
+};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _, Tile,
@@ -18,15 +20,16 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// The most careful way to run an agent.
-    pub fn of(agent: AgentId) -> Self {
+    /// What somebody new begins with. Nothing is chosen, so that the usual applies.
+    fn of(agent: AgentId, settings: &AgentSettings) -> Self {
+        let preferences = settings.agents.get(&agent);
         Self {
+            permission: preferences.map(|it| it.permission).unwrap_or_default(),
             agent: AgentChoice {
                 agent,
                 selection: Selection::default(),
             },
             mode: None,
-            permission: PermissionMode::Ask,
         }
     }
 
@@ -36,13 +39,14 @@ impl Setup {
         bot.permission = self.permission;
     }
 
-    /// How somebody new is run: with the agent of the newest bot, or else with the first one that
-    /// the user has. `None` if mia knows no agent at all.
+    /// How somebody new is run: with the user's default agent, or that of the newest bot, or else
+    /// with the first one that the user has. `None` if mia knows no agent at all.
     pub fn usual(desk: &Entity<Desk>, cx: &mut App) -> Option<Self> {
         let agents = desk.read(cx).agents().clone();
+        let settings = desk.read(cx).agent_settings();
         let newest = desk.read(cx).workbench().bots.last();
         let newest = newest.map(|bot| bot.agent.agent.clone());
-        let agent = newest.or_else(|| {
+        let agent = settings.default.clone().or(newest).or_else(|| {
             agents.update(cx, |agents, cx| {
                 let all: Vec<_> = agents.profiles().iter().map(|it| it.id.clone()).collect();
                 let is_missing = |agent: &&AgentId, agents: &mut Agents, cx: &mut _| {
@@ -52,18 +56,20 @@ impl Setup {
                 there.or(all.first()).cloned()
             })
         })?;
-        Some(Self::of(agent))
+        Some(Self::of(agent, &settings))
     }
 
-    /// The same with another agent, as far as that one can do it.
-    fn with_agent(&self, profile: &Profile, usual: Mode) -> Self {
+    /// The same with another agent, as far as that one can do it. What was as usual before is as
+    /// usual for that one.
+    fn with_agent(&self, profile: &Profile, settings: &AgentSettings) -> Self {
         let has = |mode: &Mode| profile.capabilities(*mode).is_some();
-        let setup = Self {
-            mode: self.mode.filter(has),
-            permission: self.permission,
-            ..Self::of(profile.id.clone())
-        };
-        setup.fitted(profile, usual)
+        let before = Self::of(self.agent.agent.clone(), settings);
+        let mut setup = Self::of(profile.id.clone(), settings);
+        setup.mode = self.mode.filter(has);
+        if self.permission != before.permission {
+            setup.permission = self.permission;
+        }
+        setup.fitted(profile, settings.mode(&profile.id))
     }
 
     fn with_mode(&self, mode: Option<Mode>, profile: &Profile, usual: Mode) -> Self {
@@ -114,22 +120,15 @@ pub fn setup_lines(
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<FormLine> {
-    let l = cx.language();
     let on_change: OnChange = Rc::new(on_change);
     let settings = desk.read(cx).agent_settings();
     let agents = desk.read(cx).agents().clone();
     let profiles = agents.read(cx).profiles().to_vec();
-    let columns = |count: usize| match count {
-        _ if narrow => 1,
-        4 => 2,
-        count => count.clamp(1, 3) as u16,
-    };
-
     let agent = agent_control(
         desk,
         setup,
         &profiles,
-        columns(profiles.len()),
+        columns(profiles.len(), narrow),
         on_change.clone(),
         cx,
     );
@@ -139,10 +138,42 @@ pub fn setup_lines(
     let Some(profile) = chosen.cloned() else {
         return vec![FormLine::new("Agent", agent)];
     };
-    let below = below_agent(desk, setup, &profile, on_change.clone(), window, cx);
+    let below = below_agent(
+        "model",
+        desk,
+        setup,
+        &profile,
+        on_change.clone(),
+        window,
+        cx,
+    );
     let mut lines = vec![FormLine::new("Agent", agent).note(Some(below))];
     let usual = settings.mode(&profile.id);
+    lines.extend(way_lines(setup, &profile, usual, narrow, on_change, cx));
+    lines
+}
 
+/// As many tiles side by side as there is room for.
+fn columns(count: usize, narrow: bool) -> u16 {
+    match count {
+        _ if narrow => 1,
+        4 => 2,
+        count => count.clamp(1, 3) as u16,
+    }
+}
+
+/// The lines about the way the agent works: how it is shown, and what it may do. Without a choice,
+/// it is shown in the `usual` mode.
+pub fn way_lines(
+    setup: &Setup,
+    profile: &Profile,
+    usual: Mode,
+    narrow: bool,
+    on_change: OnChange,
+    cx: &App,
+) -> Vec<FormLine> {
+    let l = cx.language();
+    let mut lines = Vec::new();
     let modes = [Mode::Chat, Mode::Terminal];
     let offered: Vec<_> = modes
         .into_iter()
@@ -178,7 +209,7 @@ pub fn setup_lines(
     }
 
     let name = l.pick("What it may do", "它能做什么");
-    let permissions = permissions(&profile, setup.mode, usual).to_vec();
+    let permissions = permissions(profile, setup.mode, usual).to_vec();
     if permissions.is_empty() {
         let words = l.pick("Only the agent itself decides that.", "由 agent 自己决定。");
         lines.push(FormLine::new(
@@ -197,7 +228,7 @@ pub fn setup_lines(
         })
         .collect();
     let control = {
-        let (columns, setup) = (columns(explained.len()), setup.clone());
+        let (columns, setup) = (columns(explained.len(), narrow), setup.clone());
         tiles(
             "permission",
             name,
@@ -255,15 +286,74 @@ fn agent_control(
         chosen,
         columns,
         move |nth, window, cx| {
-            let usual = settings.mode(&profiles[nth].id);
-            on_change(setup.with_agent(&profiles[nth], usual), window, cx);
+            on_change(setup.with_agent(&profiles[nth], &settings), window, cx);
         },
         cx,
     )
 }
 
 /// The model of the chosen agent with its options, or what keeps the user from choosing one.
-fn below_agent(
+pub fn below_agent(
+    id: impl Into<ElementId>,
+    desk: &Entity<Desk>,
+    setup: &Setup,
+    profile: &Profile,
+    on_change: OnChange,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let agents = desk.read(cx).agents().clone();
+    let found = agents.update(cx, |agents, cx| {
+        agents.installation(&profile.id, cx).cloned()
+    });
+    match found {
+        Some(Err(obstacle)) => obstacle_note(profile, &obstacle, &agents, cx).into_any_element(),
+        _ => model_part(id, desk, setup, profile, on_change, window, cx),
+    }
+}
+
+/// Has mia find out about all agents anew.
+pub fn look_again(name: &'static str, agents: &Entity<Agents>) -> impl IntoElement + use<> {
+    let agents = agents.clone();
+    button("look-again", name)
+        .on_click(move |_, _, cx| agents.update(cx, |agents, cx| agents.look_again(cx)))
+}
+
+/// Why an agent cannot be used, and what the user can do about it.
+pub fn obstacle_note(
+    profile: &Profile,
+    obstacle: &Obstacle,
+    agents: &Entity<Agents>,
+    cx: &App,
+) -> Div {
+    let l = cx.language();
+    let words = match obstacle {
+        Obstacle::NotInstalled(_) if profile.guide.is_some() => l.install_it(&profile.name).into(),
+        Obstacle::NotInstalled(program) => l.no_such_program(program),
+        obstacle => l.obstacle(obstacle),
+    };
+    let guide = profile.guide.clone().map(|guide| {
+        button("guide", l.pick("How to install it", "怎么安装"))
+            .on_click(move |_, _, cx| cx.open_url(&guide))
+    });
+    div()
+        .v_flex()
+        .items_start()
+        .gap(px(8.))
+        .child(spoken(words).list().text_color(cx.palette().soft))
+        .child(
+            div()
+                .h_flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .children(guide)
+                .child(look_again(l.pick("Look again", "再找一次"), agents)),
+        )
+}
+
+/// The control for the model of an agent that the user has, once it has said which there are.
+pub fn model_part(
+    id: impl Into<ElementId>,
     desk: &Entity<Desk>,
     setup: &Setup,
     profile: &Profile,
@@ -274,45 +364,14 @@ fn below_agent(
     let l = cx.language();
     let p = cx.palette();
     let agents = desk.read(cx).agents().clone();
-    let look_again = |name: &'static str| {
-        let agents = agents.clone();
-        button("look-again", name)
-            .on_click(move |_, _, cx| agents.update(cx, |agents, cx| agents.look_again(cx)))
-    };
-    let found = agents.update(cx, |agents, cx| {
-        agents.installation(&profile.id, cx).cloned()
-    });
-    if let Some(Err(obstacle)) = found {
-        let words = match &obstacle {
-            Obstacle::NotInstalled(_) => l.install_it(&profile.name).into(),
-            obstacle => l.obstacle(obstacle),
-        };
-        let guide = profile.guide.clone();
-        return div()
-            .v_flex()
-            .items_start()
-            .gap(px(8.))
-            .child(spoken(words).list().text_color(p.soft))
-            .child(
-                div()
-                    .h_flex()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .children(guide.map(|guide| {
-                        button("guide", l.pick("How to install it", "怎么安装"))
-                            .on_click(move |_, _, cx| cx.open_url(&guide))
-                    }))
-                    .child(look_again(l.pick("Look again", "再找一次"))),
-            )
-            .into_any_element();
-    }
     let models = agents.update(cx, |agents, cx| agents.models(&profile.id, cx).cloned());
     match models {
+        Some(Ok(models)) if models.is_empty() => div().into_any_element(),
         Some(Ok(models)) => {
             let selection = setup.agent.selection.clone();
             let setup = setup.clone();
             let control = model_control(
-                "model",
+                id.into(),
                 &models,
                 &selection,
                 move |selection, window, cx| {
@@ -330,7 +389,7 @@ fn below_agent(
             .items_start()
             .gap(px(8.))
             .child(problem_note(l.no_models(&refused), cx))
-            .child(look_again(l.pick("Try again", "再试一次")))
+            .child(look_again(l.pick("Try again", "再试一次"), &agents))
             .into_any_element(),
         None => spoken(l.asking_for_models(&profile.name))
             .list()
@@ -354,6 +413,14 @@ impl Language {
             Obstacle::TooOld { .. } => self.pick("Too old", "版本太旧"),
             _ => self.pick("Does not run", "运行不了"),
         }
+    }
+
+    fn no_such_program(self, program: &str) -> SharedString {
+        match self {
+            Self::English => format!("There is no program {program} that mia could start."),
+            Self::Chinese => format!("找不到能启动的程序 {program}。"),
+        }
+        .into()
     }
 
     fn install_it(self, agent: &str) -> String {

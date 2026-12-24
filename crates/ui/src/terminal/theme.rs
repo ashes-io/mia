@@ -18,11 +18,14 @@ pub struct TerminalTheme {
 }
 
 impl TerminalTheme {
+    /// The height of letters, in pixels, unless the user wants another.
+    pub const FONT_SIZE: u32 = 13;
+
     pub fn of(mode: ThemeMode) -> Self {
         let look = crate::Palette::of(mode);
         Self {
             font_family: MONO.into(),
-            font_size: px(13.),
+            font_size: px(Self::FONT_SIZE as f32),
             line_height: px(21.),
             palette: match mode {
                 ThemeMode::Light => Palette::light(),
@@ -30,6 +33,16 @@ impl TerminalTheme {
             },
             selection: look.panel.blend(look.jade.alpha(0.3)),
             found: look.panel.blend(look.jade.alpha(0.16)),
+        }
+    }
+
+    /// The same with letters of this height, in pixels.
+    pub fn sized(self, font_size: u32) -> Self {
+        let font_size = px(font_size as f32);
+        Self {
+            line_height: (font_size * (21. / 13.)).round(),
+            font_size,
+            ..self
         }
     }
 }

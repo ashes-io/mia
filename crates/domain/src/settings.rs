@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentChoice, AgentId, CustomAgent, Mode, Selection};
+use crate::{AgentChoice, AgentId, CustomAgent, Mode, PermissionMode, Selection};
 
 /// How the user runs their agents, in the form it is stored in: as JSON under
 /// [`AgentSettings::NAME`].
@@ -24,6 +24,8 @@ pub struct AgentSettings {
 #[serde(default)]
 pub struct AgentPreferences {
     pub mode: Option<Mode>,
+    /// What new bots and sessions may do.
+    pub permission: PermissionMode,
     /// What applies wherever nothing else is chosen.
     pub selection: Selection,
     /// Where its program is. `None` looks it up in `PATH`.

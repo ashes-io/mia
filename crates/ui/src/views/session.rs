@@ -101,7 +101,7 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TerminalPane> {
-        let theme = TerminalTheme::of(cx.theme().mode);
+        let theme = TerminalTheme::of(cx.theme().mode).sized(self.desk.read(cx).terminal_font());
         let new = || {
             let pane = cx.new(|cx| TerminalPane::new(terminal, theme.clone(), window, cx));
             cx.subscribe(&pane, |_, _, TerminalPaneEvent::OpenLink(url), cx| {

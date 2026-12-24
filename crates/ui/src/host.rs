@@ -1,11 +1,11 @@
 //! What the window needs from the rest of mia.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
-    AgentId, AutomationId, BotFile, BotId, Command, Installation, ModelSpec, Obstacle, Profile,
-    Refused, Run, SessionId,
+    AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Installation, ModelSpec,
+    Obstacle, Profile, Refused, Run, SessionId,
 };
 
 use crate::Closeup;
@@ -20,8 +20,11 @@ pub trait Host: 'static {
     /// there, until the task is dropped.
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()>;
 
-    /// Every agent mia can run, whether the user has it or not.
-    fn agents(&self) -> Vec<Profile>;
+    /// Where mia keeps its data.
+    fn folder(&self) -> &Path;
+
+    /// Every agent mia can run with these settings, whether the user has it or not.
+    fn agents(&self, settings: &AgentSettings) -> Vec<Profile>;
 
     /// Looks where the user has an agent. It takes a moment, because its program is run for that.
     fn find(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Installation, Obstacle>>;

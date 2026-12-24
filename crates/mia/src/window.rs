@@ -59,11 +59,15 @@ impl Host for Behind {
         })
     }
 
-    fn agents(&self) -> Vec<Profile> {
+    fn folder(&self) -> &Path {
+        &self.0.folder
+    }
+
+    fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
         let engine = self.0.engine.borrow();
         engine
             .as_ref()
-            .map(|engine| engine.agents(&AgentSettings::default()))
+            .map(|engine| engine.agents(settings))
             .unwrap_or_default()
     }
 

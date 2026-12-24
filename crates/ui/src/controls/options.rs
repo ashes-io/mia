@@ -56,18 +56,49 @@ where
         .child(control)
 }
 
-/// Opens the list of choices, because their names may be long.
 fn pick(
     spec: &OptionSpec,
     value: Option<&OptionValue>,
     on_change: Report,
     cx: &App,
 ) -> impl IntoElement {
+    let choices = match &spec.kind {
+        OptionKind::Choice(choices) => &choices[..],
+        _ => &[],
+    };
+    let values = choices
+        .iter()
+        .map(|choice| Some(OptionValue::Text(choice.value.clone())));
+    let values: Vec<_> = std::iter::once(None).chain(values).collect();
     let unchosen = cx.language().unchosen(spec);
-    let shown = value.map_or_else(|| unchosen.clone(), |value| name(spec, value));
-    let chosen = value.cloned();
-    let spec = spec.clone();
-    button("choose", shown)
+    let name = |value: Option<&OptionValue>| {
+        value.map_or_else(|| unchosen.clone(), |value| name(spec, value))
+    };
+    long_choice(
+        "choose",
+        name(value),
+        values.iter().map(|it| name(it.as_ref())).collect(),
+        values.iter().position(|it| it.as_ref() == value),
+        move |nth, window, cx| on_change(values[nth].clone(), window, cx),
+        cx,
+    )
+}
+
+/// A choice among names that may be many or long: they are in a list that opens from what is
+/// `shown` now.
+pub fn long_choice<OnChange>(
+    id: &'static str,
+    shown: SharedString,
+    names: Vec<SharedString>,
+    chosen: Option<usize>,
+    on_change: OnChange,
+    cx: &App,
+) -> impl IntoElement + use<OnChange>
+where
+    OnChange: Fn(usize, &mut Window, &mut App) + 'static,
+{
+    let on_change = Rc::new(on_change);
+    button(id, shown)
         .max_w_full()
         .child(
             Icon::new(IconName::ChevronDown)
@@ -75,24 +106,13 @@ fn pick(
                 .text_color(cx.palette().faint),
         )
         .dropdown_menu(move |menu, _, _| {
-            let choices = match &spec.kind {
-                OptionKind::Choice(choices) => &choices[..],
-                _ => &[],
-            };
-            let values = choices
-                .iter()
-                .map(|choice| OptionValue::Text(choice.value.clone()));
-            let all = std::iter::once(None).chain(values.map(Some));
-            all.fold(menu.min_w(px(160.)), |menu, value| {
-                let label = value
-                    .as_ref()
-                    .map_or_else(|| unchosen.clone(), |value| name(&spec, value));
-                let is_chosen = value == chosen;
+            let names = names.iter().cloned().enumerate();
+            names.fold(menu.min_w(px(160.)), |menu, (nth, name)| {
                 let on_change = on_change.clone();
                 menu.item(
-                    PopupMenuItem::new(label)
-                        .checked(is_chosen)
-                        .on_click(move |_, window, cx| on_change(value.clone(), window, cx)),
+                    PopupMenuItem::new(name)
+                        .checked(chosen == Some(nth))
+                        .on_click(move |_, window, cx| on_change(nth, window, cx)),
                 )
             })
         })
