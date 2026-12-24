@@ -6,12 +6,21 @@ use jiff::Timestamp;
 use mia_domain::{
     Bot, ChainId, Contents, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState, Mode,
     NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Refused, Role, Session,
-    SessionState, Verdict, Wish, Workbench,
+    SessionState, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
 
 impl Language {
+    /// What the user has said, with the number of the pictures that belong to it.
+    pub fn words(self, words: &Words) -> String {
+        match (words.text.trim(), words.pictures.len()) {
+            (text, 0) => text.to_owned(),
+            ("", count) => self.pictures(count),
+            (text, count) => self.words_and_pictures(count, text),
+        }
+    }
+
     /// What a session is called where it is listed. A Home goes by the name of its bot.
     pub fn session(self, session: &Session, workbench: &Workbench) -> String {
         if let Role::Home(space) = session.role

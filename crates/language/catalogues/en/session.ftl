@@ -8,7 +8,16 @@ send = Send
 say-it-now = Say it now
 stop-the-turn = Stop
 stop-with-escape = Stop · Esc
-pictures-are-files = A picture can only be passed on as a file. Save it and drop it here.
+picture-number = Picture { NUMBER($number) }
+take-picture-back = Take back picture { NUMBER($number) }
+pictures = { $count ->
+    [one] 1 picture
+   *[other] { $count } pictures
+}
+words-and-pictures = { $words } ({ $count ->
+    [one] 1 picture
+   *[other] { $count } pictures
+})
 waits-for-the-end-of-the-turn = Waits for the end of this turn
 waits-for-the-end-of-the-limit = Waits for the end of the limit
 waiting-to-be-read = Waiting to be read

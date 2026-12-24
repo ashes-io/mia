@@ -18,6 +18,7 @@ mod modes;
 mod overview;
 mod panes;
 mod parts;
+mod pictures;
 mod recorded;
 #[path = "../../../git/tests/common/mod.rs"]
 mod repository;

@@ -89,10 +89,9 @@ impl Render for Page {
         let l = cx.language();
         let user = self.desk.read(cx).user();
         let name = user.name.as_deref().unwrap_or(l.you());
-        let file = user.picture.map(|id| self.desk.read(cx).picture(id));
         let choose = button("choose", l.choose_picture())
             .on_click(cx.listener(|page, _, _, cx| page.choose(cx)));
-        let remove = file.is_some().then(|| {
+        let remove = user.picture.is_some().then(|| {
             button("remove", l.remove_picture())
                 .on_click(cx.listener(|page, _, _, cx| page.set_picture(None, cx)))
         });
@@ -100,7 +99,7 @@ impl Render for Page {
             .h_flex()
             .flex_wrap()
             .gap(pt(8.))
-            .child(user_picture(name, file, pt(48.), cx))
+            .child(user_picture(name, user.picture, pt(48.), cx))
             .child(choose)
             .children(remove);
         let problem = self.problem.as_ref().map(|it| l.no_picture(it));

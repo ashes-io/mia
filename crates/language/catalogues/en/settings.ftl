@@ -11,6 +11,7 @@ choose-picture = Choose a picture…
 remove-picture = Remove the picture
 picture-unreadable = The file cannot be read: { $reason }
 picture-unknown = This is no picture that mia knows. Take a PNG, JPEG or WebP.
+picture-too-large = The picture is too large for an agent, even when mia makes it smaller.
 
 # What the desktop calls the user for.
 notifications = Notifications

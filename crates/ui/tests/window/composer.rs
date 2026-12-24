@@ -1,8 +1,6 @@
 //! What the user writes to an agent, and what waits to be read by it.
 
-use std::path::PathBuf;
-
-use gpui_kit::{ClipboardEntry, ClipboardItem, ExternalPaths, Image, ImageFormat, TestAppContext};
+use gpui_kit::TestAppContext;
 use mia_domain::*;
 
 use crate::{
@@ -247,26 +245,6 @@ async fn arrow_up_brings_back_what_was_said(cx: &mut TestAppContext) {
     user.type_in("New");
     user.press("up");
     assert_eq!(user.draft(), "New");
-}
-
-#[gpui_kit::test]
-async fn files_are_named_and_pictures_are_not_swallowed(cx: &mut TestAppContext) {
-    let mut user = looking_at(idle(), Talk::default(), cx).await;
-    user.write("Look at");
-    let paste = |user: &mut User, entry| {
-        let entries = vec![entry];
-        (user.cx).update(|cx| cx.write_to_clipboard(ClipboardItem { entries }));
-        user.press("ctrl-v");
-    };
-    let files = ["/work/a.png", "/work/my notes.md"].map(PathBuf::from);
-    let files = ExternalPaths(files.into_iter().collect());
-    paste(&mut user, ClipboardEntry::ExternalPaths(files));
-    assert_eq!(user.draft(), "Look at /work/a.png \"/work/my notes.md\" ");
-
-    let picture = Image::from_bytes(ImageFormat::Png, vec![0]);
-    paste(&mut user, ClipboardEntry::Image(picture));
-    assert_eq!(user.draft(), "Look at /work/a.png \"/work/my notes.md\" ");
-    assert!(user.sees("A picture can only be passed on as a file. Save it and drop it here."));
 }
 
 #[gpui_kit::test]

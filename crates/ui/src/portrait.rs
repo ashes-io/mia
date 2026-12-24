@@ -5,13 +5,13 @@ use std::{
     fmt::Write as _,
     future::Future,
     io,
-    path::Path,
+    rc::Rc,
     sync::{Arc, LazyLock},
 };
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use image::{Frame, ImageError, ImageFormat, RgbaImage, imageops::FilterType};
-use mia_domain::{Character, PictureId, Portrait, Presence};
+use mia_domain::{Character, Picture, PictureId, Portrait, Presence, Refused};
 
 use crate::{
     ActivePalette as _, Measures as _, Palette, STRONG, Sign, TextSize as _, colors::hex, pt,
@@ -151,14 +151,19 @@ fn scaled(mut drawing: RgbaImage, side: u32) -> RgbaImage {
     scaled
 }
 
-/// Finds the file of a picture of the user's own. It may be gone.
-struct Pictures(Box<dyn Fn(PictureId) -> Arc<Path>>);
+type Found = Task<std::result::Result<Picture, Refused>>;
+
+/// Gets a picture of the user's own. It may be gone.
+type Find = Rc<dyn Fn(PictureId, &mut App) -> Found>;
+
+#[derive(Clone)]
+struct Pictures(Find);
 
 impl Global for Pictures {}
 
-/// From now on, portraits with a picture of the user's own can be drawn.
-pub fn find_pictures(find: impl Fn(PictureId) -> Arc<Path> + 'static, cx: &mut App) {
-    cx.set_global(Pictures(Box::new(find)));
+/// From now on, pictures of the user's own can be drawn.
+pub fn find_pictures(find: impl Fn(PictureId, &mut App) -> Found + 'static, cx: &mut App) {
+    cx.set_global(Pictures(Rc::new(find)));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -178,11 +183,17 @@ struct Painted {
 impl Painted {
     async fn paint(
         self,
-        file: Option<Arc<Path>>,
+        own: Option<Found>,
     ) -> std::result::Result<Arc<RenderImage>, ImageCacheError> {
-        let drawing = match (self.shown, file) {
+        let own = match own {
+            Some(found) => found.await.ok(),
+            None => None,
+        };
+        let drawing = match (self.shown, own) {
             (Shown::Character(character, cut), _) => drawing(character, cut),
-            (Shown::Own(_), Some(file)) => image::open(file).map(|it| it.into_rgba8()),
+            (Shown::Own(_), Some(own)) => {
+                image::load_from_memory(own.content()).map(|it| it.into_rgba8())
+            }
             (Shown::Own(_), None) => Err(io::Error::from(io::ErrorKind::NotFound).into()),
         };
         let drawing = drawing.map_err(|error| ImageCacheError::Image(Arc::new(error)))?;
@@ -200,12 +211,14 @@ impl Asset for Painted {
     type Output = std::result::Result<Arc<RenderImage>, ImageCacheError>;
 
     fn load(source: Self, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        let find = cx.try_global::<Pictures>();
-        let file = match source.shown {
-            Shown::Own(picture) => find.map(|Pictures(find)| find(picture)),
+        let own = match source.shown {
+            Shown::Own(id) => {
+                let pictures = cx.try_global::<Pictures>().cloned();
+                pictures.map(|Pictures(find)| find(id, cx))
+            }
             Shown::Character(..) => None,
         };
-        source.paint(file)
+        source.paint(own)
     }
 }
 
@@ -235,6 +248,11 @@ pub fn portrait(portrait: Portrait, size: Rems) -> Img {
             .rounded(round)
             .with_fallback(move || drawn(tones).into_any_element()),
     }
+}
+
+/// A picture of the user's own.
+pub fn own_picture(id: PictureId, size: Rems) -> Img {
+    painted(Shown::Own(id), size)
 }
 
 /// Head and shoulders of a character, without a ground, for where they look over an edge. The

@@ -2,24 +2,28 @@
 
 mod queue;
 
-use std::rc::Rc;
+use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::{
     component::{
-        Disableable as _, StyledExt as _,
+        Disableable as _, Sizable as _, StyledExt as _,
         input::{InputEvent, MoveDown, MoveUp, Textarea, TextareaState},
     },
     prelude::*,
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{Entry, Prompt, Session, SessionCommand, SessionId, SessionState};
+use mia_domain::{
+    Entry, PictureId, Prompt, Refused, Session, SessionCommand, SessionId, SessionState, Words,
+};
 
 pub use self::queue::queue;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Measures as _, Surfaces as _,
-    TextSize as _, asking, circle,
+    TextSize as _,
+    album::{Album, Thing, in_words, small_picture},
+    asking, circle,
     closeup::Place,
     icon_button, main_icon_button, pt,
     setup::{Room, Setup},
@@ -33,17 +37,25 @@ use crate::{
 /// How many lines the field shows before it scrolls.
 const LINES: usize = 12;
 
+/// How high the pictures are above what is written.
+const PICTURE: Rems = pt(60.);
+
 pub struct Composer {
     desk: Entity<Desk>,
     session: SessionId,
     closeup: Entity<Closeup>,
     words: Entity<TextareaState>,
+    album: Entity<Album>,
+    /// What the user is about to show with the words.
+    pictures: Vec<PictureId>,
+    /// Those of them that are still being read or kept.
+    coming: HashSet<PictureId>,
+    /// The user has sent what waits for the last picture. If this is true, it goes at once.
+    goes: Option<bool>,
     setup: Entity<Setup>,
     room: Room,
     /// Which of the user's earlier words stand in the field, until they are changed.
     recalled: Option<Place>,
-    /// The user has pasted a picture, which cannot be passed on.
-    has_picture: bool,
     /// What the empty field says.
     invitation: SharedString,
 }
@@ -53,37 +65,33 @@ impl Composer {
         session: SessionId,
         desk: &Entity<Desk>,
         closeup: &Entity<Closeup>,
+        album: &Entity<Album>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        let draft = desk.read(cx).draft(session).text;
+        cx.observe(album, |_, _, cx| cx.notify()).detach();
+        let Words { text, pictures } = desk.read(cx).draft(session);
         let words = cx.new(|cx| {
-            let end = draft.len();
+            let end = text.len();
             let mut words = TextareaState::new(window, cx)
                 .auto_grow(1, LINES)
                 .submit_on_enter(true)
-                .default_value(draft);
+                .default_value(text);
             words.set_selected_range(end..end, cx);
             words
         });
-        cx.subscribe_in(
-            &words,
-            window,
-            |this, words, event, window, cx| match event {
-                InputEvent::Change => {
-                    let text = words.read(cx).value();
-                    this.recalled = None;
-                    this.has_picture = false;
-                    this.keep(&text, cx);
-                }
-                InputEvent::PressEnter {
-                    shift: false,
-                    secondary,
-                } => this.say(*secondary, window, cx),
-                _ => {}
-            },
-        )
+        cx.subscribe_in(&words, window, |this, _, event, window, cx| match event {
+            InputEvent::Change => {
+                this.recalled = None;
+                this.keep(cx);
+            }
+            InputEvent::PressEnter {
+                shift: false,
+                secondary,
+            } => this.say(*secondary, window, cx),
+            _ => {}
+        })
         .detach();
         let setup = cx.new(|cx| Setup::new(session, desk, closeup, cx));
         cx.observe(&setup, |_, _, cx| cx.notify()).detach();
@@ -92,10 +100,13 @@ impl Composer {
             session,
             closeup: closeup.clone(),
             words,
+            album: album.clone(),
+            pictures,
+            coming: HashSet::new(),
+            goes: None,
             setup,
             room: Room::Enough,
             recalled: None,
-            has_picture: false,
             invitation: SharedString::default(),
         }
     }
@@ -110,29 +121,75 @@ impl Composer {
         });
     }
 
-    /// Writes down where the files are. An agent can read them there.
-    pub fn name_files(
-        &mut self,
-        files: &ExternalPaths,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let name = |path: &std::path::PathBuf| match path.display().to_string() {
-            path if path.contains(char::is_whitespace) => format!("\"{path}\" "),
-            path => format!("{path} "),
-        };
-        let mut names: String = files.paths().iter().map(name).collect();
+    /// Adds pictures to what is written, and the paths of other files. An agent can read them
+    /// there.
+    pub fn add(&mut self, things: Vec<Thing>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut names = String::new();
+        for thing in things {
+            match thing.other_file() {
+                Some(file) => names += &in_words(file),
+                None => self.show(thing, window, cx),
+            }
+        }
         self.words.update(cx, |words, cx| {
+            words.focus(window, cx);
+            if names.is_empty() {
+                return;
+            }
             let text = words.value();
             if text[..words.cursor()].ends_with(|char: char| !char.is_whitespace()) {
                 names.insert(0, ' ');
             }
             words.replace(names, window, cx);
-            words.focus(window, cx);
         });
     }
 
-    /// Lets the user choose files to write down.
+    fn show(&mut self, picture: Thing, window: &mut Window, cx: &mut Context<Self>) {
+        let (id, kept) = self.album.update(cx, |album, cx| album.add(picture, cx));
+        self.pictures.push(id);
+        self.coming.insert(id);
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let kept = kept.await.map(drop);
+            this.update_in(cx, |this, window, cx| this.has_come(id, kept, window, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// The picture is kept, or cannot be.
+    fn has_come(
+        &mut self,
+        id: PictureId,
+        kept: Result<(), Refused>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The user may have taken it back meanwhile.
+        if !self.coming.remove(&id) {
+            return;
+        }
+        if let Err(refused) = kept {
+            self.take_back(id, cx);
+            self.desk.update(cx, |desk, cx| desk.refuse(refused, cx));
+            return;
+        }
+        self.keep(cx);
+        if self.coming.is_empty()
+            && let Some(at_once) = self.goes.take()
+        {
+            self.say(at_once, window, cx);
+        }
+    }
+
+    fn take_back(&mut self, picture: PictureId, cx: &mut Context<Self>) {
+        self.pictures.retain(|it| *it != picture);
+        self.coming.remove(&picture);
+        self.goes = None;
+        self.keep(cx);
+    }
+
+    /// Lets the user choose files to add.
     fn add_files(&self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -142,8 +199,8 @@ impl Composer {
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(files))) = chosen.await {
-                let files = ExternalPaths(files.into());
-                this.update_in(cx, |this, window, cx| this.name_files(&files, window, cx))
+                let files = files.into_iter().map(Thing::File).collect();
+                this.update_in(cx, |this, window, cx| this.add(files, window, cx))
                     .ok();
             }
         })
@@ -156,43 +213,45 @@ impl Composer {
         let quoted: String = quoted.collect();
         let now = self.words.read(cx).value();
         match now.trim_end() {
-            "" => self.write(&format!("{quoted}\n"), window, cx),
-            now => self.write(&format!("{now}\n\n{quoted}\n"), window, cx),
+            "" => self.set_text(&format!("{quoted}\n"), window, cx),
+            now => self.set_text(&format!("{now}\n\n{quoted}\n"), window, cx),
         }
         self.words.update(cx, |words, cx| words.focus(window, cx));
     }
 
     /// Takes a paste that is no text.
     fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let files = item.entries().iter().find_map(|entry| match entry {
-            ClipboardEntry::ExternalPaths(files) => Some(files),
-            _ => None,
-        });
-        if let Some(files) = files {
-            self.name_files(files, window, cx);
-            return true;
+        let things = Thing::pasted(item);
+        let has_things = !things.is_empty();
+        if has_things {
+            self.add(things, window, cx);
         }
-        self.has_picture = item.text().is_none();
-        cx.notify();
-        self.has_picture
+        has_things
     }
 
-    /// Gives the agent what is written. `at_once` does not wait for the end of its turn.
+    /// Gives the agent what is written and shown. `at_once` does not wait for the end of its turn.
     fn say(&mut self, at_once: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.words.read(cx).value();
-        if text.trim().is_empty() {
+        let words = Words {
+            text: self.words.read(cx).value().into(),
+            pictures: self.pictures.clone(),
+        };
+        if words.is_empty() {
             return;
         }
-        self.write("", window, cx);
+        if !self.coming.is_empty() {
+            self.goes = Some(at_once);
+            return;
+        }
+        self.write(Words::default(), window, cx);
         let say = SessionCommand::Say {
             session: self.session,
-            words: text.to_string().into(),
+            words: words.clone(),
             steer: at_once,
         };
         let said = self.desk.update(cx, |desk, cx| desk.order(say, cx));
         cx.spawn_in(window, async move |this, cx| {
             if !said.await {
-                this.update_in(cx, |this, window, cx| this.put_back(&text, window, cx))
+                this.update_in(cx, |this, window, cx| this.put_back(words, window, cx))
                     .ok();
             }
         })
@@ -201,7 +260,7 @@ impl Composer {
 
     /// Lets the user go on writing what the agent has not read yet.
     fn change(&mut self, prompt: &Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        let text = prompt.words.text.clone();
+        let words = prompt.words.clone();
         let take_back = SessionCommand::TakeBack {
             session: self.session,
             prompt: prompt.id,
@@ -209,7 +268,7 @@ impl Composer {
         let taken = self.desk.update(cx, |desk, cx| desk.order(take_back, cx));
         cx.spawn_in(window, async move |this, cx| {
             if taken.await {
-                this.update_in(cx, |this, window, cx| this.put_back(&text, window, cx))
+                this.update_in(cx, |this, window, cx| this.put_back(words, window, cx))
                     .ok();
             }
         })
@@ -217,52 +276,67 @@ impl Composer {
     }
 
     /// Puts something that was sent into the field again, before what is there by now.
-    fn put_back(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn put_back(&mut self, mut words: Words, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.words.read(cx).value();
-        match now.trim().is_empty() {
-            true => self.write(text, window, cx),
-            false => self.write(&format!("{text}\n{now}"), window, cx),
+        if !now.trim().is_empty() {
+            if !words.text.is_empty() {
+                words.text.push('\n');
+            }
+            words.text += &now;
         }
+        words.pictures.append(&mut self.pictures);
+        self.write(words, window, cx);
         self.words.update(cx, |words, cx| words.focus(window, cx));
     }
 
-    fn write(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn write(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
+        self.pictures = words.pictures;
+        self.set_text(&words.text, window, cx);
+    }
+
+    fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.recalled = None;
         self.words.update(cx, |words, cx| {
             words.set_value(text.to_owned(), window, cx);
             words.set_selected_range(text.len()..text.len(), cx);
         });
-        self.keep(text, cx);
+        self.keep(cx);
     }
 
-    fn keep(&self, text: &str, cx: &mut Context<Self>) {
+    /// Keeps what is written and shown for when the user comes back.
+    fn keep(&self, cx: &mut Context<Self>) {
+        let is_there = |picture: &PictureId| !self.coming.contains(picture);
+        let draft = Words {
+            text: self.words.read(cx).value().into(),
+            pictures: self.pictures.iter().copied().filter(is_there).collect(),
+        };
         self.desk
-            .update(cx, |desk, cx| desk.set_draft(self.session, text.into(), cx));
+            .update(cx, |desk, cx| desk.set_draft(self.session, draft, cx));
         cx.notify();
     }
 
     /// Goes through what the user has said here, unless something new was begun.
     fn recall(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let is_begun = !self.words.read(cx).value().is_empty();
+        let is_begun = !self.words.read(cx).value().is_empty() || !self.pictures.is_empty();
         if self.recalled.is_none() && (is_begun || !back) {
             return;
         }
         cx.stop_propagation();
         match self.said(back, cx) {
-            Some((place, text)) => {
-                self.write(&text, window, cx);
+            Some((place, words)) => {
+                self.write(words, window, cx);
                 self.recalled = Some(place);
             }
             None if back => self.closeup.update(cx, Closeup::load_earlier),
-            None => self.write("", window, cx),
+            None => self.write(Words::default(), window, cx),
         }
     }
 
     /// What the user has said before what is recalled now, or after it.
-    fn said(&self, before: bool, cx: &App) -> Option<(Place, String)> {
+    fn said(&self, before: bool, cx: &App) -> Option<(Place, Words)> {
         let events = self.closeup.read(cx).events();
         let mut said = events.filter_map(|(place, event)| match &event.entry {
-            Entry::User(words) => Some((place, words.text.clone())),
+            Entry::User(words) => Some((place, words.clone())),
             _ => None,
         });
         match (self.recalled, before) {
@@ -294,6 +368,46 @@ impl Composer {
             .child(field)
     }
 
+    /// What the user is about to show, each picture with a way to take it back.
+    fn shown(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if self.pictures.is_empty() {
+            return None;
+        }
+        let l = cx.language();
+        let mut pictures = Vec::new();
+        for (nth, id) in (1..).zip(self.pictures.iter().copied()) {
+            let size = pt(16.);
+            let take_back = l.take_picture_back(nth);
+            let take_back = main_icon_button("take back", Icon::Close.regular(), take_back);
+            let take_back = Styled::rounded(take_back.xsmall().size(size), size / 2.).on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.take_back(id, cx);
+                    this.words.update(cx, |words, cx| words.focus(window, cx));
+                }),
+            );
+            let picture = small_picture(&self.album, id, l.picture_number(nth), PICTURE, cx);
+            // The ring sets it apart from a picture of its own colour.
+            let corner = div().absolute().top(pt(2.)).right(pt(2.));
+            let corner = corner.p(pt(1.5)).rounded_full().bg(cx.palette().card);
+            let picture = div()
+                .id(ElementId::Uuid(id.into()))
+                .relative()
+                .flex_none()
+                .child(picture)
+                // A click there is none on the picture.
+                .child(corner.occlude().child(take_back));
+            pictures.push(picture);
+        }
+        let pictures = div()
+            .h_flex()
+            .flex_wrap()
+            .gap(pt(8.))
+            .px(pt(13.))
+            .pt(pt(12.))
+            .children(pictures);
+        Some(pictures)
+    }
+
     /// What the agent has stopped for, because the user can answer it or write something else.
     fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let desk = &self.desk;
@@ -322,9 +436,7 @@ impl Composer {
     /// What will happen with what is written, unless it goes to the agent at once.
     fn hint(&self, session: &Session, cx: &App) -> Option<impl IntoElement + use<>> {
         let l = cx.language();
-        let hint = if self.has_picture {
-            l.pictures_are_files()
-        } else if self.is_empty(cx) {
+        let hint = if self.is_empty(cx) {
             return None;
         } else if in_turn(session) {
             l.waits_for_the_end_of_the_turn()
@@ -337,7 +449,7 @@ impl Composer {
     }
 
     fn is_empty(&self, cx: &App) -> bool {
-        self.words.read(cx).value().trim().is_empty()
+        self.words.read(cx).value().trim().is_empty() && self.pictures.is_empty()
     }
 
     /// What to add and what the agent may do without asking, its model, and what can be done with
@@ -495,6 +607,7 @@ impl Render for Composer {
             .field_card(cx)
             .children(queue)
             .children(question)
+            .children(self.shown(cx))
             .child(self.field(cx))
             .child(self.foot(&session, cx));
         let below = match place {

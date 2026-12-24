@@ -89,7 +89,14 @@ impl Queue<'_> {
     fn line(&self, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let text = prompt.words.text.trim();
+        let words = l.words(&prompt.words);
+        let pictures = prompt.words.pictures.len();
+        let pictures = (pictures > 0).then(|| l.pictures(pictures));
+        let text = prompt.words.text.trim().lines().next();
+        let (first_line, beside) = match text {
+            Some(text) => (text.to_owned(), pictures),
+            None => (pictures.unwrap_or_default(), None),
+        };
         let (icon, state) = match prompt.state {
             PromptState::Waiting => (Icon::Waiting, l.prompt_waits()),
             PromptState::Held => (Icon::Pause, l.prompt_is_held_back()),
@@ -97,11 +104,10 @@ impl Queue<'_> {
             PromptState::Unconfirmed => (Icon::Problem, l.may_not_have_arrived()),
         };
         let says_state = matches!(prompt.state, PromptState::Sent | PromptState::Unconfirmed);
-        let first_line = text.lines().next().unwrap_or_default().to_owned();
         div()
             .id(ElementId::Uuid(prompt.id.into()))
             .role(Role::ListItem)
-            .aria_label(format!("{text}, {state}"))
+            .aria_label(format!("{words}, {state}"))
             .test_support()
             .h_flex()
             .flex_none()
@@ -112,6 +118,7 @@ impl Queue<'_> {
             .list()
             .child(icon.regular().flex_none().text_color(p.faint))
             .child(div().flex_1().min_w_0().truncate().child(first_line))
+            .children(beside.map(|it| div().flex_none().label().text_color(p.faint).child(it)))
             .children(
                 says_state.then(|| div().flex_none().label().text_color(p.faint).child(state)),
             )
@@ -125,7 +132,7 @@ impl Queue<'_> {
             icon_button(id, icon.regular(), name)
                 .small()
                 .size(pt(20.))
-                .accessibility_label(format!("{name}: {}", prompt.words.text.trim()))
+                .accessibility_label(format!("{name}: {}", l.words(&prompt.words)))
         };
         let change = self.on_change.clone().map(|on_change| {
             let prompt = prompt.clone();

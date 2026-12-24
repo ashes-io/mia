@@ -3,7 +3,7 @@
 use std::fs;
 
 use mia_domain::{Picture, PictureId};
-use mia_store::{Store, find_picture, keep_picture, picture_file};
+use mia_store::{Store, find_picture, keep_picture};
 use uuid::Uuid;
 
 #[test]
@@ -34,12 +34,12 @@ fn a_picture_is_found_under_its_id_and_never_replaced() {
 fn a_picture_of_the_users_own_that_nobody_has_is_gone_when_mia_starts_again() {
     let folder = tempfile::tempdir().unwrap();
     let id = PictureId::from(Uuid::from_u128(8));
-    let file = picture_file(folder.path(), id);
     let (store, _) = Store::open(folder.path()).unwrap();
     let picture = Picture::new(b"\x89PNG\r\n\x1a\n...".to_vec()).unwrap();
     store.keep_picture(id, &picture).unwrap();
     // Somebody may be about to choose it.
-    assert!(file.exists() && store.has_picture(id));
+    let file = find_picture(&store.pictures(), id).unwrap();
+    assert!(store.has_picture(id));
     drop(store);
     drop(Store::open(folder.path()).unwrap());
     assert!(!file.exists());

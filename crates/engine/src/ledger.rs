@@ -1,4 +1,4 @@
-use std::{mem, sync::Arc};
+use std::{mem, path::PathBuf, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
@@ -280,6 +280,10 @@ impl Ledger {
 
     pub fn has_picture(&self, picture: PictureId) -> bool {
         self.store.has_picture(picture)
+    }
+
+    pub fn pictures(&self) -> PathBuf {
+        self.store.pictures()
     }
 
     fn touch(&mut self, key: Key) {

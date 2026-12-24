@@ -4,7 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     future,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
     time::Duration,
@@ -67,6 +67,8 @@ pub struct Backstage {
     pub files: Rc<RefCell<HashMap<BotId, BTreeMap<BotFile, String>>>>,
     /// What came of the automations, the newest first.
     pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
+    /// What was kept, in the order in which it came.
+    pub pictures: Rc<RefCell<Vec<(PictureId, Picture)>>>,
     pub browser: Scripted,
     /// Is there in place of the scripted one.
     pub real_browser: Option<Rc<dyn Browser>>,
@@ -95,6 +97,7 @@ impl Default for Backstage {
             ))),
             files: Rc::default(),
             runs: Rc::default(),
+            pictures: Rc::default(),
             browser: Scripted::default(),
             real_browser: None,
             talks: Rc::default(),
@@ -253,13 +256,33 @@ impl Host for Backstage {
         Path::new("/home/you/.local/share/mia")
     }
 
-    /// All of them show the same.
-    fn picture(&self, _: PictureId) -> Arc<Path> {
-        Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/sample/picture.png"
-        ))
-        .into()
+    fn keep_picture(
+        &self,
+        _: SessionId,
+        id: PictureId,
+        picture: Picture,
+        _: &mut App,
+    ) -> Task<Result<PathBuf, Refused>> {
+        let mut pictures = self.pictures.borrow_mut();
+        pictures.push((id, picture));
+        Task::ready(Ok(format!("/pictures/{}.png", pictures.len()).into()))
+    }
+
+    /// All of the user's own show the same.
+    fn picture(
+        &self,
+        session: Option<SessionId>,
+        id: PictureId,
+        _: &mut App,
+    ) -> Task<Result<Picture, Refused>> {
+        if session.is_none() {
+            let own = Picture::new(include_bytes!("picture.png").to_vec());
+            return Task::ready(own.ok_or(Refused::PictureGone));
+        }
+        let pictures = self.pictures.borrow();
+        let found = pictures.iter().find(|(known, _)| *known == id);
+        let picture = found.map(|(_, picture)| picture.clone());
+        Task::ready(picture.ok_or(Refused::PictureGone))
     }
 
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {

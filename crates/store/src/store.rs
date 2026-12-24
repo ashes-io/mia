@@ -203,11 +203,16 @@ impl Store {
     /// Keeps a picture until mia starts the next time, and for as long as the workbench names it.
     /// What was kept under this id before is never replaced.
     pub fn keep_picture(&self, id: PictureId, picture: &Picture) -> io::Result<()> {
-        keep_picture(&pictures::folder_in(&self.folder), id, picture).map(drop)
+        keep_picture(&self.pictures(), id, picture).map(drop)
     }
 
     pub fn has_picture(&self, id: PictureId) -> bool {
-        find_picture(&pictures::folder_in(&self.folder), id).is_some()
+        find_picture(&self.pictures(), id).is_some()
+    }
+
+    /// Where the pictures of the user's own are.
+    pub fn pictures(&self) -> PathBuf {
+        pictures::folder_in(&self.folder)
     }
 }
 

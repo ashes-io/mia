@@ -4,7 +4,7 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::Timestamp;
 use mia_domain::{
     Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
-    Subject, Verdict,
+    Subject, Verdict, Words,
 };
 
 use super::{
@@ -16,14 +16,19 @@ use super::{
     rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, Tones, button,
-    closeup::Place, portrait, pt, radius, spoken, standing::clock, window::words::joined,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, Tones,
+    album::small_picture, button, closeup::Place, portrait, pt, radius, spoken, standing::clock,
+    window::words::joined,
 };
 
 /// So much of what the user says is shown before they ask for the rest. They know it, and are
 /// here for what came of it.
 const LINES: usize = 12;
 const CHARACTERS: usize = 1200;
+
+/// How high a picture is that the user has shown alone, and beside others.
+const ONE_PICTURE: Rems = pt(150.);
+const PICTURES: Rems = pt(90.);
 
 impl Conversation {
     pub(super) fn entry(&mut self, place: Place, cx: &mut Context<Self>) -> AnyElement {
@@ -32,7 +37,7 @@ impl Conversation {
             return div().into_any_element();
         };
         match event.entry {
-            Entry::User(words) => self.users_words(place, &words.text, cx),
+            Entry::User(words) => self.users_words(place, &words, cx),
             Entry::Messages(messages) => {
                 let messages: Vec<_> = (messages.into_iter())
                     .map(|message| self.message(place, message, cx))
@@ -58,8 +63,9 @@ impl Conversation {
     }
 
     /// At the right in the colour of the bot, letter by letter as it was typed.
-    fn users_words(&mut self, place: Place, text: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn users_words(&mut self, place: Place, said: &Words, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
+        let text = &said.text;
         let beginning = beginning(text);
         let is_long = beginning.len() < text.len();
         let is_whole = !is_long || self.unabridged.contains(&Step::Entry(place));
@@ -75,11 +81,34 @@ impl Conversation {
         let words = self.found_text("words", shown, 0, place, Part::Words, cx);
         let has_marks = !self.marks(place, Part::Words).is_empty();
         let words = with_links(shown, words, has_marks);
+        let words = (!text.is_empty()).then_some(words);
+        let height = match said.pictures.len() {
+            1 => ONE_PICTURE,
+            _ => PICTURES,
+        };
+        let mut pictures = Vec::new();
+        for (nth, id) in (1..).zip(said.pictures.iter().copied()) {
+            pictures.push(small_picture(
+                &self.album,
+                id,
+                l.picture_number(nth),
+                height,
+                cx,
+            ));
+        }
+        let pictures = (!pictures.is_empty()).then(|| {
+            div()
+                .h_flex()
+                .flex_wrap()
+                .gap(pt(6.))
+                .py(pt(4.))
+                .children(pictures)
+        });
         let read = is_last.then(|| spoken(l.was_read()).label().text_color(cx.palette().faint));
         div()
             .id("user")
             .role(Role::Group)
-            .aria_label(l.you_said(text))
+            .aria_label(l.you_said(&l.words(said)))
             .test_support()
             .group(SAID)
             .v_flex()
@@ -93,8 +122,12 @@ impl Conversation {
                     .justify_end()
                     .items_end()
                     .gap(pt(6.))
-                    .child(self.bar(text, cx))
-                    .child(bubble(self.tones(cx), cx).child(words)),
+                    .children(words.is_some().then(|| self.bar(text, cx)))
+                    .child(
+                        bubble(self.tones(cx), cx)
+                            .children(pictures)
+                            .children(words),
+                    ),
             )
             .children(is_long.then(|| self.rest(Step::Entry(place), is_whole, cx)))
             .children(read)

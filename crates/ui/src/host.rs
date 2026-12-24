@@ -1,11 +1,16 @@
 //! What the window needs from the rest of mia.
 
-use std::{collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Installation, Loss,
-    ModelSpec, Obstacle, PictureId, Profile, Refused, Review, Run, SessionId, Space, Written,
+    ModelSpec, Obstacle, Picture, PictureId, Profile, Refused, Review, Run, SessionId, Space,
+    Written,
 };
 use mia_models::{Draft, Helper};
 
@@ -56,8 +61,23 @@ pub trait Host: 'static {
     /// Where mia keeps its data.
     fn folder(&self) -> &Path;
 
-    /// Where a picture of the user's own is. It may be gone.
-    fn picture(&self, id: PictureId) -> Arc<Path>;
+    /// Keeps a picture with a session, so that the user can show it to the agent there. Tells
+    /// where its file is for the agent.
+    fn keep_picture(
+        &self,
+        session: SessionId,
+        id: PictureId,
+        picture: Picture,
+        cx: &mut App,
+    ) -> Task<Result<PathBuf, Refused>>;
+
+    /// A picture that was kept with a session or, without one, one of the user's own.
+    fn picture(
+        &self,
+        session: Option<SessionId>,
+        id: PictureId,
+        cx: &mut App,
+    ) -> Task<Result<Picture, Refused>>;
 
     /// Whether other programs can see and use the window, which it then says.
     fn is_debugged(&self) -> bool {

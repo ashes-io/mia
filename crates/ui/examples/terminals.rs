@@ -71,7 +71,10 @@ fn main() {
                 .map(|terminal| cx.new(|cx| TerminalPane::new(terminal, theme.clone(), window, cx)))
                 .collect();
             for pane in &panes {
-                cx.subscribe(pane, |_, TerminalPaneEvent::OpenLink(link), cx| {
+                cx.subscribe(pane, |_, event, cx| {
+                    let TerminalPaneEvent::OpenLink(link) = event else {
+                        return;
+                    };
                     cx.open_url(link)
                 })
                 .detach();

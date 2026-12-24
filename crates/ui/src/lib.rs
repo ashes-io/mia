@@ -3,6 +3,7 @@
 extern crate gpui_kit as gpui;
 
 mod agents;
+mod album;
 mod asking;
 mod assets;
 mod bot;

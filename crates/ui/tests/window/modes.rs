@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Someone who looks at an agent's own interface.
-async fn in_terminal<'a>(
+pub async fn in_terminal<'a>(
     state: SessionState,
     terminal: Option<Arc<Terminal>>,
     cx: &'a mut TestAppContext,
@@ -31,7 +31,7 @@ async fn in_terminal<'a>(
 
 impl User<'_> {
     /// Presses into the agent's own interface.
-    fn click_terminal(&mut self) {
+    pub fn click_terminal(&mut self) {
         let place = self.see(|window| {
             let terminals = window.find_all_by_role(Role::Terminal);
             assert_eq!(terminals.len(), 1);
@@ -42,7 +42,7 @@ impl User<'_> {
 }
 
 /// Whether this stands on the screen of a terminal.
-fn shows(terminal: &Terminal, text: &str) -> bool {
+pub fn shows(terminal: &Terminal, text: &str) -> bool {
     let cells = terminal.screen().cells;
     // Spaces are no cells.
     let shown: String = cells.iter().map(|cell| cell.character).collect();

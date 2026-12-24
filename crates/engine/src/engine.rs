@@ -243,8 +243,8 @@ impl Engine {
         self.ask_for(move |core, answer| core.keep_picture(session, id, picture, answer))
     }
 
-    /// A picture that was kept with a session.
-    pub fn picture(&self, session: SessionId, id: PictureId) -> Answer<Picture> {
+    /// A picture that was kept with a session or, without one, one of the user's own.
+    pub fn picture(&self, session: Option<SessionId>, id: PictureId) -> Answer<Picture> {
         self.ask_for(move |core, answer| core.show_picture(session, id, answer))
     }
 

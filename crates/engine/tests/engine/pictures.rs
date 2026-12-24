@@ -57,13 +57,13 @@ fn a_picture_goes_to_the_agent_with_the_words_and_stays_with_the_session() {
     let transcript = bench.reads(session, |entries| entries.len() == 3);
     assert_eq!(transcript[0], said("Which one?", vec![cat, dog]));
     assert_eq!(transcript[2], said("", vec![cat]));
-    let shown = bench.engine.picture(session, cat).wait();
+    let shown = bench.engine.picture(Some(session), cat).wait();
     assert_eq!(shown, Ok(picture("a cat")));
 
     bench.does(SessionCommand::Delete(session));
     agent.leaves();
     wait_until(|| !cat_file.exists());
-    let gone = bench.engine.picture(session, cat).wait();
+    let gone = bench.engine.picture(Some(session), cat).wait();
     assert_eq!(gone, Err(Refused::PictureGone));
 }
 

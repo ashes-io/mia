@@ -219,7 +219,7 @@ impl MainWindow {
         });
         let host: Rc<dyn Host> = Rc::new(host);
         let pictures = host.clone();
-        find_pictures(move |picture| pictures.picture(picture), cx);
+        find_pictures(move |id, cx| pictures.picture(None, id, cx), cx);
         let content = state.map(|workbench| Parts::new(workbench, host.clone(), cx));
         Self {
             host,

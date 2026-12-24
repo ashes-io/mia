@@ -68,9 +68,19 @@ fn a_window_gives_the_service_a_picture_and_gets_it_back() {
     let id = new_id();
     let kept = window.keep_picture(session, id, picture.clone()).wait();
     assert_eq!(fs::read(kept.unwrap()).unwrap(), picture.content());
-    assert_eq!(window.picture(session, id).wait(), Ok(picture));
-    let gone = window.picture(session, new_id()).wait();
-    assert_eq!(gone, Err(Refused::PictureGone));
+    assert_eq!(window.picture(Some(session), id).wait(), Ok(picture));
+
+    let own = Picture::new(b"\x89PNG\r\n\x1a\n Lin".to_vec()).unwrap();
+    let keep = Command::KeepPicture {
+        id,
+        picture: own.clone(),
+    };
+    window.send(keep).wait().unwrap();
+    assert_eq!(window.picture(None, id).wait(), Ok(own));
+    for session in [Some(session), None] {
+        let gone = window.picture(session, new_id()).wait();
+        assert_eq!(gone, Err(Refused::PictureGone));
+    }
 }
 
 #[test]

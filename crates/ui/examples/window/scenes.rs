@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    App, ElementId, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
-    ScrollDelta, ScrollEvent, Window, point, px,
+    App, ClipboardItem, ElementId, Image, ImageFormat, InputEvent as _, MouseButton,
+    MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, Window, point, px,
     test::{TestEventExt as _, TestWindowExt as _},
 };
 use jiff::{SignedDuration, Timestamp};
@@ -1318,6 +1318,34 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "pictures",
+        state: with_pictures,
+        memory: || opened(SHOWN),
+        acts: &[
+            |window, cx| paste_picture(sample::chart(2, 900, 600).content(), window, cx),
+            |window, cx| paste_picture(sample::chart(3, 500, 900).content(), window, cx),
+            |window, cx| {
+                let words = "And these two, are they any better?";
+                window.input(cx.language().pick(words, "这两张呢，好一点没有？"), cx)
+            },
+        ],
+    },
+    Scene {
+        name: "picture-whole",
+        state: with_pictures,
+        memory: || opened(SHOWN),
+        acts: &[|window, cx| {
+            let first = cx.language().pick("Picture 1", "图片 1");
+            click("conversation", first, window, cx)
+        }],
+    },
+    Scene {
+        name: "picture-refused",
+        state: with_pictures,
+        memory: || opened(SHOWN),
+        acts: &[|window, cx| paste_picture(b"no picture at all", window, cx)],
+    },
+    Scene {
         name: "talk-find",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
         memory: || opened(SHOWN),
@@ -1663,6 +1691,44 @@ fn talking(l: Language, state: SessionState, talk: Talk) -> State {
         workbench: Ok(workbench),
         backstage: Backstage::with(talks),
     }
+}
+
+/// The user has shown the agent pictures, one of which is gone by now, and more of them wait.
+fn with_pictures(l: Language) -> State {
+    let words = |text: &str, pictures: &[u128]| Words {
+        text: text.into(),
+        pictures: pictures.iter().copied().map(id).collect(),
+    };
+    let slow = l.pick(
+        "The report looks like this since yesterday. What is wrong with it?",
+        "从昨天起报表就是这样，哪里不对？",
+    );
+    let answer = l.pick(
+        "The bars begin at different heights: the axis is cut off at 15, so small differences look large.",
+        "柱子的起点不一样：坐标轴从 15 开始，所以很小的差别看起来很大。",
+    );
+    let before = l.pick("Before, and with your change:", "改之前，和你改了之后：");
+    let talk = sample::Script::since(12)
+        .after(0, Entry::User(words(slow, &[901])))
+        .after(20, sample::says(answer))
+        .after(0, sample::done(9_000, 300))
+        .after(200, Entry::User(words(before, &[902, 903, 904])))
+        .now(Live::default());
+    let state = talking(l, SessionState::Working, talk);
+    let charts = [(901, 1, 960), (902, 2, 1000), (903, 4, 700)];
+    let charts = charts.map(|(n, number, width)| (id(n), sample::chart(number, width, 600)));
+    state.backstage.pictures.replace(charts.into());
+    changed(state, |session| {
+        let then = l.pick("Then make it look like this", "然后改成这个样子");
+        session.queue.add(id(1), words(then, &[901]), None);
+        session.queue.add(id(2), words("", &[902, 903]), None);
+    })
+}
+
+fn paste_picture(content: &[u8], window: &mut Window, cx: &mut App) {
+    let picture = Image::from_bytes(ImageFormat::Png, content.into());
+    cx.write_to_clipboard(ClipboardItem::new_image(&picture));
+    window.press("ctrl-v", cx);
 }
 
 /// The same, with another session on the stage.
