@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use gpui_kit::{assets::IconName, component::StyledExt as _, prelude::*, *};
 
 use super::desk::Desk;
-use crate::{ActiveLanguage as _, Language, SANS, TextSize as _, button, icon_button, spoken};
+use crate::{ActiveLanguage as _, SANS, TextSize as _, button, icon_button, spoken};
 
 /// Something about mia itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
