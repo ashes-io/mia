@@ -5,7 +5,7 @@ use std::{
     io::{self, IsTerminal as _},
 };
 
-use mia_ui::Language;
+use mia_language::Language;
 use notify_rust::{Hint, Notification};
 
 /// Why there is no window. What is quoted is in the words of the system.

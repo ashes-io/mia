@@ -8,7 +8,8 @@ use gpui_kit::{
     App, AsyncApp, Entity, GraphicalEnvironment, QuitMode, SharedString, Window, WindowingRequest,
 };
 use jiff::Timestamp;
-use mia_ui::{Assets, Language, MainWindow, Warning};
+use mia_language::Language;
+use mia_ui::{Assets, MainWindow, Warning};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},

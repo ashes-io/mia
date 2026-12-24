@@ -156,8 +156,8 @@ impl ksni::Tray for Item {
         vec![
             state.into(),
             MenuItem::Separator,
-            choice(l.pick("Open mia", "打开 mia"), Wish::Show { folder: None }).into(),
-            choice(l.pick("Quit mia", "退出 mia"), Wish::Quit).into(),
+            choice(l.open_mia(), Wish::Show { folder: None }).into(),
+            choice(l.quit_mia(), Wish::Quit).into(),
         ]
     }
 }
@@ -168,12 +168,9 @@ trait Words {
 
 impl Words for Language {
     fn state(self, State { at_work, needs_you }: State) -> String {
-        match (self, needs_you, at_work) {
-            (_, 1.., _) => self.needs_you(needs_you),
-            (_, 0, 0) => self.pick("Nothing goes on", "现在没有事在进行").into(),
-            (Self::English, 0, 1) => "One thing in progress".into(),
-            (Self::English, 0, _) => format!("{at_work} things in progress"),
-            (Self::Chinese, 0, _) => format!("{at_work} 件事进行中"),
+        match needs_you {
+            0 => self.things_in_progress(at_work),
+            _ => self.needs_you(needs_you),
         }
     }
 }

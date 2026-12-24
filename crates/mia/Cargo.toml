@@ -19,6 +19,7 @@ mia-bridge.workspace = true
 mia-browser.workspace = true
 mia-domain.workspace = true
 mia-engine.workspace = true
+mia-language.workspace = true
 mia-store.workspace = true
 mia-ui.workspace = true
 notify-rust.workspace = true
