@@ -1,6 +1,6 @@
 //! A session in the agent's own interface, and the change from one mode to the other.
 
-use std::sync::Arc;
+use std::{sync::Arc, thread, time::Duration};
 
 use gpui_kit::{MouseButton, Role, TestAppContext, test::TestQueryExt as _};
 use mia_domain::*;
@@ -98,6 +98,46 @@ async fn a_program_that_was_started_again_is_shown(cx: &mut TestAppContext) {
     (user.cx).update(|cx| backstage.show_terminal(id(SESSION), Some(shown), cx));
     user.type_in("fix it");
     user.wait(|_| shows(&second, "fix it"));
+}
+
+#[gpui_kit::test]
+async fn whoever_chooses_a_session_types_to_its_agent_whenever_that_comes(cx: &mut TestAppContext) {
+    // The session is on stage already, or not. The agent's own interface is there before the user
+    // opens the search, or after one of the steps that follow.
+    let mut deaf = Vec::new();
+    for case in 0..8 {
+        let (is_on_stage, arrives) = (case < 4, case % 4);
+        let terminal = sample::interface("printf 'Agent> '");
+        let mut user = in_terminal(SessionState::Working, None, cx).await;
+        if !is_on_stage {
+            user.press("ctrl-shift-w");
+        }
+        let steps: [fn(&mut User); 4] = [
+            |_| {},
+            |user| user.press("ctrl-shift-k"),
+            |user| {
+                user.type_in("new parser");
+                user.press("enter");
+            },
+            |user| user.pause(),
+        ];
+        for (step, act) in steps.into_iter().enumerate() {
+            act(&mut user);
+            if step == arrives {
+                let (backstage, shown) = (user.backstage.clone(), Some(terminal.clone()));
+                (user.cx).update(|cx| backstage.show_terminal(id(SESSION), shown, cx));
+            }
+        }
+        user.type_in("fix it");
+        let hears = (0..500).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            shows(&terminal, "fix it")
+        });
+        if !hears {
+            deaf.push((is_on_stage, arrives));
+        }
+    }
+    assert_eq!(deaf, []);
 }
 
 #[gpui_kit::test]

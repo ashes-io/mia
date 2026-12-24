@@ -2,7 +2,7 @@
 
 use std::{
     ffi::OsStr,
-    fs,
+    fs::{self, DirEntry},
     io::{BufRead as _, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Output, Stdio},
@@ -152,24 +152,34 @@ impl Desktop {
         (mia, self.sees_window())
     }
 
-    /// The service of mia, if it runs.
-    pub fn service(&self) -> Option<Service> {
+    /// What runs as mia's service. That is one at most, and for a moment one more, which ends as
+    /// soon as it finds that it is not the first.
+    fn services(&self) -> Vec<Service> {
         let run = format!("XDG_RUNTIME_DIR={}", text(&self.root.path().join("run")));
-        let mut processes = fs::read_dir("/proc").unwrap().flatten();
-        let service = processes.find(|process| {
+        let processes = fs::read_dir("/proc").unwrap().flatten();
+        let services = processes.filter(|process| {
             let read = |file| fs::read(process.path().join(file)).unwrap_or_default();
             let (command, environment) = (read("cmdline"), read("environ"));
             let is_end = |byte: &u8| *byte == 0;
             command.split(is_end).any(|it| it == b"serve")
                 && environment.split(is_end).any(|it| it == run.as_bytes())
         });
-        service.map(|process| Service(process.file_name().into_string().unwrap()))
+        let number = |process: DirEntry| process.file_name().into_string().unwrap();
+        services.map(number).map(Service).collect()
+    }
+
+    pub fn has_service(&self) -> bool {
+        !self.services().is_empty()
     }
 
     #[track_caller]
     pub fn sees_service(&self) -> Service {
-        self.wait_until("the service", |desktop| desktop.service().is_some());
-        self.service().expect("it stays")
+        let mut services = Vec::new();
+        self.wait_until("one service", |desktop| {
+            services = desktop.services();
+            services.len() == 1
+        });
+        services.remove(0)
     }
 
     fn asks(&self, program: &str, arguments: &[&str]) -> String {
@@ -233,7 +243,7 @@ impl Desktop {
             if let [window, ..] = &desktop.windows()[..] {
                 desktop.press(window, &["Tab", "Return"]);
             }
-            desktop.service().is_none()
+            !desktop.has_service()
         });
     }
 
@@ -275,7 +285,7 @@ impl Drop for Desktop {
     fn drop(&mut self) {
         self.end_session();
         // A window that has not noticed yet may start one more.
-        while let Some(service) = self.service() {
+        while let Some(service) = self.services().pop() {
             service.signal("KILL");
             thread::sleep(Duration::from_millis(50));
         }

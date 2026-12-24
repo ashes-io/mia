@@ -15,6 +15,7 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
     let p = cx.palette();
     let (what, reason, advice) = l.trouble(&trouble.cause);
     let folder = trouble.folder.clone();
+    let quits = host.clone();
     div()
         .id("trouble")
         .role(Role::Alert)
@@ -59,7 +60,8 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
                                 .on_click(move |_, _, cx| cx.open_with_system(&folder)),
                         )
                         .child(
-                            button("quit", l.pick("Quit", "退出")).on_click(|_, _, cx| cx.quit()),
+                            button("quit", l.pick("Quit", "退出"))
+                                .on_click(move |_, _, cx| quits.quit(cx)),
                         ),
                 ),
         )

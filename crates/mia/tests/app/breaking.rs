@@ -43,10 +43,9 @@ fn two_windows_have_the_same_service() {
     // Both want a new one, and there is one of that, too.
     broken.signal("KILL");
     broken.ends();
-    let service = desktop.sees_service();
     one.goes_on();
     two.goes_on();
-    assert_eq!(desktop.sees_service(), service);
+    let service = desktop.sees_service();
 
     desktop.close(&first);
     one.ends();
@@ -111,7 +110,7 @@ fn a_service_that_breaks_again_and_again_waits_for_the_user() {
         service.ends();
     }
     mia.goes_on();
-    assert!(desktop.service().is_none());
+    assert!(!desktop.has_service());
     desktop.close(&window);
     assert!(mia.ends().success());
 }

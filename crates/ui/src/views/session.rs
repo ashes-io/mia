@@ -34,7 +34,7 @@ pub struct SessionView {
     setup: Entity<Setup>,
     /// For as long as the program runs whose interface it shows.
     pane: Option<Entity<TerminalPane>>,
-    /// Which of the two is on screen.
+    /// Which of the two is on screen, and has got the keyboard if that was wanted.
     shown: Option<EntityId>,
     /// The keyboard is wanted here as soon as there is something that can take it.
     wants_focus: bool,
@@ -197,17 +197,18 @@ impl Render for SessionView {
                 (standing.into_any_element(), None)
             }
         };
-        let shown = speaks.as_ref().map(|(content, _)| *content);
-        let is_new = std::mem::replace(&mut self.shown, shown) != shown;
-        // What the user types belongs to the dialog that is open. This waits until it is closed.
-        if let Some((_, focus)) = speaks
-            && !window.has_active_dialog(cx)
-        {
-            // Whatever the user has pressed here keeps the keyboard for as long as it is there.
-            let wants_focus = std::mem::take(&mut self.wants_focus);
-            if has_focus && is_new || !has_focus && wants_focus {
-                window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        match speaks {
+            // What the user types belongs to the dialog. This waits until it is closed.
+            Some(_) if window.has_active_dialog(cx) => {}
+            Some((content, focus)) => {
+                let is_new = self.shown.replace(content) != Some(content);
+                // Whatever the user has pressed here keeps the keyboard for as long as it is there.
+                let is_wanted = std::mem::take(&mut self.wants_focus) || has_focus;
+                if is_new && is_wanted {
+                    window.defer(cx, move |window, cx| window.focus(&focus, cx));
+                }
             }
+            None => self.shown = None,
         }
         // What was said in Chat mode may still wait. There the composer shows it.
         let line = cx.palette().line;

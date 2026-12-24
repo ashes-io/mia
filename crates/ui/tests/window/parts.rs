@@ -780,6 +780,8 @@ async fn data_that_cannot_be_used_is_explained_until_it_can(cx: &mut TestAppCont
     assert!(user.sees("Merge"));
     user.show(Err(trouble(DataError::Unreachable("gone".into()))));
     assert!(!user.sees("Merge"));
+    user.click("Quit");
+    assert!(user.backstage.has_quit.get());
 }
 
 #[gpui_kit::test]
