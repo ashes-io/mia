@@ -238,11 +238,18 @@ impl Bench {
     }
 
     pub fn tell(&self, bot: BotId, text: &str) {
+        self.tell_in(space(bot), text);
+    }
+
+    pub fn tell_in(&self, space: Space, text: &str) {
         let text = text.into();
-        self.does(BotCommand::Tell {
-            space: space(bot),
-            text,
-        });
+        self.does(BotCommand::Tell { space, text });
+    }
+
+    /// The space of a bot in a project that it comes to now.
+    pub fn joins(&self, bot: BotId, project: ProjectId) -> Space {
+        self.does(BotCommand::Join { bot, project });
+        Space::in_project(bot, project)
     }
 
     #[track_caller]
@@ -265,10 +272,15 @@ impl Bench {
     /// A bot that has begun a turn in its Home.
     pub fn busy_bot(&self, name: &str) -> (BotId, Actor) {
         let bot = self.bot(name);
-        self.tell(bot, "Begin");
+        (bot, self.busy_in(space(bot)))
+    }
+
+    /// A turn that a bot has begun in its Home of this space.
+    pub fn busy_in(&self, space: Space) -> Actor {
+        self.tell_in(space, "Begin");
         let home = self.stage.enter();
         home.begins();
-        (bot, home)
+        home
     }
 
     /// The worker with this name.

@@ -424,7 +424,7 @@ fn a_bot_sees_what_it_can_refer_to() {
         "decoder: ",
         "encoder: ",
         "has not trusted it",
-        "Grace: Keeps the decoder fast.",
+        "Grace: engineer. Keeps the decoder fast.",
         "Fix the parser: working",
         "#1 Ship 2.0: planned. Done means: It is on the server.",
     ] {

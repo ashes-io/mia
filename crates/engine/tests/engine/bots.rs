@@ -47,7 +47,7 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
     let instructions = bench.stage.enter().setup.instructions;
     for expected in [
         "You are Ada",
-        "Keeps the decoder fast.",
+        "engineer. Keeps the decoder fast.",
         "Never push to main.",
         "The user prefers short answers.",
         "releases",

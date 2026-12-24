@@ -948,6 +948,8 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     let job = |task: &str| json!({"project": "decoder", "task": task});
     agent.calls("start_worker", job("Fix it")).unwrap();
     agent.calls("start_worker", job("Test it")).unwrap();
+    // The two start side by side, so both have to be there before the next one is told apart.
+    let _others = [(); 2].map(|()| bench.stage.enter());
     agent.ends(Outcome::Completed);
     bench.tell(bot, "Thanks");
     agent.does();
@@ -964,10 +966,8 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     let words = workbench.chains.iter().map(|chain| chain.words.len());
     assert_eq!(words.collect::<Vec<_>>(), [1, 0]);
 
-    // They start at the same time, in any order.
-    let mut workers = [(); 3].map(|()| bench.stage.enter()).into_iter();
-    let reviewer = workers.find(|worker| worker.begins().contains("Review it"));
-    let reviewer = reviewer.expect("one of them has the review");
+    let reviewer = bench.stage.enter();
+    reviewer.begins();
     let job = json!({"message": workbench.messages.last().unwrap().id.0});
     let sender = reviewer.calls("read_sender", job).unwrap();
     assert!(sender.contains("time for a review"), "{sender}");

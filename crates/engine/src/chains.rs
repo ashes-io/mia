@@ -26,6 +26,11 @@ impl Core {
                     return Err(Refused::Empty);
                 }
                 self.chain(chain).ok_or(Refused::Gone)?;
+                let takes_part = |it: &Message| it.chain == chain && (it.from == to || it.to == to);
+                let messages = &self.ledger.workbench().messages;
+                if !messages.iter().any(takes_part) {
+                    return Err(Refused::Gone);
+                }
                 let session = match to {
                     Party::Bot(space) => self.home(space)?,
                     Party::Worker(worker) => self.known(worker)?.id,

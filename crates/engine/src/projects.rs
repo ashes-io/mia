@@ -30,8 +30,11 @@ impl Core {
                 Ok(())
             }
             ProjectCommand::Remove(project) => {
-                let known = self.ledger.workbench().project(project);
-                known.ok_or(Refused::Gone)?;
+                let workbench = self.ledger.workbench();
+                workbench.project(project).ok_or(Refused::Gone)?;
+                for space in workbench.spaces_in(project).collect::<Vec<_>>() {
+                    self.clear(space);
+                }
                 self.ledger.delete_project(project);
                 self.end_programs_of(project);
                 Ok(())
@@ -71,8 +74,13 @@ impl Core {
             .collect()
     }
 
+    /// Stops everyone who works in the folder of a project that is not trusted any more. A bot
+    /// talks to the user in a folder of its own, which mia has made.
     fn end_programs_of(&mut self, project: ProjectId) {
         for session in self.sessions_of(project) {
+            if self.folder(&session).is_ok() {
+                continue;
+            }
             let why = "The user no longer trusts the project.";
             self.give_up(session.id, NoReport::NotTrusted, why);
             self.end_program(session.id, false);

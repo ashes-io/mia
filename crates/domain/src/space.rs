@@ -16,8 +16,22 @@ impl Space {
         Self { bot, project: None }
     }
 
+    pub fn in_project(bot: BotId, project: ProjectId) -> Self {
+        let project = Some(project);
+        Self { bot, project }
+    }
+
     /// The space of another bot in the same project.
     pub fn of(self, bot: BotId) -> Self {
         Self { bot, ..self }
     }
+}
+
+/// How much there is in some spaces that goes with them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Contents {
+    pub sessions: usize,
+    pub open_items: usize,
+    pub automations: usize,
+    pub missions: usize,
 }

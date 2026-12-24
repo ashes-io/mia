@@ -183,15 +183,20 @@ impl Bench {
         assert!(begun.unwrap().success());
         self.trust(&path);
         self.does(ProjectCommand::Add(path.clone()));
-        let workbench = self.sees(|workbench| !workbench.projects.is_empty());
-        let project = workbench.projects.last().unwrap().id;
+        let is_it = |project: &&Project| project.name == name;
+        let workbench = self.sees(|workbench| workbench.projects.iter().any(|it| is_it(&it)));
+        let project = workbench.projects.iter().find(is_it).unwrap().id;
         let trusted = true;
         self.does(ProjectCommand::Trust { project, trusted });
         (project, path)
     }
 
     pub fn tell(&self, bot: BotId, text: &str) {
-        let (space, text) = (space(bot), text.into());
+        self.tell_in(space(bot), text);
+    }
+
+    pub fn tell_in(&self, space: Space, text: &str) {
+        let text = text.into();
         self.does(BotCommand::Tell { space, text });
     }
 

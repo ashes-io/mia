@@ -103,7 +103,8 @@ pub enum SessionCommand {
         selection: Selection,
         permission: PermissionMode,
     },
-    /// Ends the program, and forgets the session with its transcript.
+    /// Ends the program, and forgets the session with its transcript. In place of a Home the bot
+    /// gets an empty one.
     Delete(SessionId),
 }
 
@@ -138,7 +139,23 @@ pub enum BotCommand {
         bot: BotId,
         paused: bool,
     },
-    /// Forgets a bot with its sessions and automations. Its folder stays as it is.
+    /// Like `Pause`, for one of its spaces.
+    PauseIn {
+        space: Space,
+        paused: bool,
+    },
+    /// Takes a bot into a project: it has a space there from now on.
+    Join {
+        bot: BotId,
+        project: ProjectId,
+    },
+    /// Takes a bot out of a project. Its sessions, automations and missions there are forgotten,
+    /// and its open items canceled. What it has noted there stays on the disk.
+    Leave {
+        bot: BotId,
+        project: ProjectId,
+    },
+    /// Forgets a bot with its sessions, automations and missions. Its folders stay as they are.
     Delete(BotId),
     /// The user speaks to a bot, in its Home of this space.
     Tell {
@@ -242,7 +259,7 @@ pub enum ProjectCommand {
         project: ProjectId,
         keep: bool,
     },
-    /// Forgets a project. Its folder stays as it is.
+    /// Forgets a project, which all bots leave first. Its folder stays as it is.
     Remove(ProjectId),
 }
 

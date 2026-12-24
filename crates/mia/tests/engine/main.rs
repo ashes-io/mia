@@ -7,4 +7,5 @@ mod messages;
 #[path = "../processes/mod.rs"]
 mod processes;
 mod sessions;
+mod spaces;
 mod workers;

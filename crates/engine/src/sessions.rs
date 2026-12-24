@@ -19,8 +19,8 @@ use crate::{
 struct Next {
     session: SessionId,
     step: Step,
-    /// What begins by itself waits until fewer sessions are at work, the oldest first. What the
-    /// user has asked for does not wait.
+    /// What begins by itself waits until fewer sessions are at work. What the user has asked for
+    /// does not wait.
     since: Option<Timestamp>,
 }
 
@@ -110,10 +110,14 @@ impl Core {
                 Ok(())
             }
             Delete(session) => {
-                self.known(session)?;
+                let role = self.known(session)?.role;
                 self.require_free(session)?;
                 self.delete_session(session);
-                Ok(())
+                match role {
+                    // A bot stays in its space, where it can begin anew.
+                    Role::Home(space) => self.home(space).map(drop),
+                    _ => Ok(()),
+                }
             }
         }
     }
@@ -319,49 +323,69 @@ impl Core {
         let workbench = self.ledger.workbench();
         let mail = self.waiting_mail();
         let sessions = workbench.sessions.iter();
-        let mut next: Vec<_> = sessions
+        let next = sessions
             .filter(|session| {
                 session
                     .space()
                     .is_none_or(|space| !workbench.is_paused(space))
             })
-            .filter_map(|session| self.next(session, &mail))
-            .collect();
-        next.sort_by_key(|next| next.since);
-
+            .filter_map(|session| self.next(session, &mail));
+        let (at_once, mut waiting): (Vec<_>, Vec<_>) = next.partition(|it| it.since.is_none());
+        for next in at_once {
+            self.carry_on(next);
+        }
         let limit = self.setting::<Limits>(Limits::NAME).sessions;
-        for Next {
+        while self.sessions_at_work() < limit
+            && let Some(next) = self.take_turn(&mut waiting)
+        {
+            self.carry_on(next);
+        }
+    }
+
+    /// Whoever has waited longest in the project whose turn it is. Projects take turns, so that
+    /// one with much to do leaves places to the others.
+    fn take_turn(&mut self, waiting: &mut Vec<Next>) -> Option<Next> {
+        let project = |next: &Next| self.known(next.session).ok()?.project;
+        let turn = |next: &Next| {
+            let last = self.turns.iter().position(|it| *it == project(next));
+            (last, next.since)
+        };
+        let (nth, _) = waiting.iter().enumerate().min_by_key(|(_, it)| turn(it))?;
+        let next = waiting.remove(nth);
+        let project = project(&next);
+        self.turns.retain(|it| *it != project);
+        self.turns.push(project);
+        Some(next)
+    }
+
+    fn carry_on(&mut self, next: Next) {
+        let Next {
             session,
             step,
             since,
-        } in next
-        {
-            if since.is_some() && self.sessions_at_work() >= limit {
-                break;
-            }
-            match step {
-                Step::Start => {
-                    self.start_program(session, None);
-                    // One that comes back only for a question leaves again after the answer.
-                    let is_over = |it: &Session| it.is_worker() && !it.has_open_job();
-                    if since.is_some()
-                        && self.known(session).is_ok_and(is_over)
-                        && let Some(program) = self.programs.get_mut(&session)
-                    {
-                        program.is_done = true;
-                    }
+        } = next;
+        match step {
+            Step::Start => {
+                self.start_program(session, None);
+                // One that comes back only for a question leaves again after the answer.
+                let is_over = |it: &Session| it.is_worker() && !it.has_open_job();
+                if since.is_some()
+                    && self.known(session).is_ok_and(is_over)
+                    && let Some(program) = self.programs.get_mut(&session)
+                {
+                    program.is_done = true;
                 }
-                Step::Prompt(prompt) => self.send_prompt(session, prompt),
-                Step::Run(run) => self.send_run(session, run),
-                Step::Mail(messages) => self.deliver(session, messages),
-                Step::Nudge(nudge) => self.send_nudge(session, nudge),
-                Step::GiveUp => {
-                    let why = "mia asked it for the report, and it ended its turn without one.";
-                    self.give_up(session, NoReport::Withheld, why);
-                    self.end_program(session, false);
-                }
-                Step::End { restart } => self.end_program(session, restart),
             }
+            Step::Prompt(prompt) => self.send_prompt(session, prompt),
+            Step::Run(run) => self.send_run(session, run),
+            Step::Mail(messages) => self.deliver(session, messages),
+            Step::Nudge(nudge) => self.send_nudge(session, nudge),
+            Step::GiveUp => {
+                let why = "mia asked it for the report, and it ended its turn without one.";
+                self.give_up(session, NoReport::Withheld, why);
+                self.end_program(session, false);
+            }
+            Step::End { restart } => self.end_program(session, restart),
         }
     }
 

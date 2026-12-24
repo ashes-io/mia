@@ -127,16 +127,21 @@ impl Projects {
             let (desk, name) = (self.desk.clone(), project.name.clone());
             icon_button("remove", Icon::Close.regular(), l.remove(&project.name)).on_click(
                 move |_, window, cx| {
+                    let goes = {
+                        let workbench = desk.read(cx).workbench();
+                        let spaces: Vec<_> = workbench.spaces_in(id).collect();
+                        match &spaces[..] {
+                            [] => l.project_goes_alone().to_owned(),
+                            _ => l.project_goes_with(&l.contents(workbench.contents_of(&spaces))),
+                        }
+                    };
                     let (desk, name) = (desk.clone(), name.clone());
                     window.open_alert_dialog(cx, move |dialog, _, _| {
                         let desk = desk.clone();
                         dialog
                             .confirm()
                             .title(l.remove_question(&name))
-                            .description(l.pick(
-                                "The folder and everything in it stay as they are.",
-                                "文件夹和里面的内容都不会动。",
-                            ))
+                            .description(goes.clone())
                             .button_props(
                                 DialogButtonProps::default()
                                     .ok_text(l.remove(&name))

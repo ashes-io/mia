@@ -94,7 +94,7 @@ pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
-pub use space::Space;
+pub use space::{Contents, Space};
 pub use team::{
     AgentNow, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow, TeamSettings, Who,
     WhyNot,

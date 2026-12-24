@@ -161,6 +161,7 @@ impl Engine {
             after_saving: Vec::new(),
             receipts: Vec::new(),
             stirred: false,
+            turns: Vec::new(),
             due: None,
             answers_due: None,
             quitting: false,

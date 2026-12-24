@@ -2,36 +2,55 @@
 //! and written to be read: the texts beside this file, put together with what the user and the
 //! bot have written.
 
-use mia_domain::{Automation, Bot, BotFile, Nudge, PageNews, Planner, Role, Run};
+use mia_domain::{Automation, Bot, BotFile, Nudge, PageNews, Planner, Project, Role, Run};
 use mia_store::{BotFileError, SpaceFolder};
 
 /// How much of a bot's memory is part of its instructions, in lines. The rest stays in the file.
 const MEMORY_LINES: usize = 200;
 
+/// Who works or talks in a session, and what it remembers there.
+pub struct Who {
+    pub bot: Bot,
+    pub folder: SpaceFolder,
+    /// If the session belongs to a project: that, and what the bot remembers in all of them.
+    pub project: Option<(Project, SpaceFolder)>,
+}
+
 /// What an agent is told when it starts, with or without the tools for the browser. A session of
 /// the user's own needs nothing else from mia.
-pub fn of(
-    role: Role,
-    bot: Option<(&Bot, &SpaceFolder)>,
-    browser: bool,
-) -> Result<String, BotFileError> {
+pub fn of(role: Role, who: Option<&Who>, browser: bool) -> Result<String, BotFileError> {
     let pages = if browser {
         include_str!("browser.md")
     } else {
         ""
     };
-    let Some((bot, folder)) = bot else {
+    let Some(Who {
+        bot,
+        folder,
+        project,
+    }) = who
+    else {
         return Ok(pages.into());
     };
-    let text = match role {
-        Role::Home(_) => concat!(include_str!("bot.md"), include_str!("home.md")),
-        Role::Run { .. } => concat!(include_str!("bot.md"), include_str!("run.md")),
-        Role::Worker { .. } => include_str!("worker.md"),
-        Role::Direct => "",
+    let place = match project {
+        Some((project, _)) => include_str!("project.md")
+            .replace("{project}", project.name.trim())
+            .replace("{path}", &project.path.to_string_lossy()),
+        None => include_str!("everywhere.md").into(),
     };
-    let mut text = text
+    let mut text = match role {
+        Role::Home(_) => [include_str!("bot.md"), &*place, include_str!("home.md")].concat(),
+        Role::Run { .. } => [include_str!("bot.md"), &*place, include_str!("run.md")].concat(),
+        Role::Worker { .. } => include_str!("worker.md").into(),
+        Role::Direct => String::new(),
+    };
+    let position = match bot.position.trim() {
+        "" => String::new(),
+        position => format!("Your position: {position}. "),
+    };
+    text = text
         .replace("{name}", bot.name.trim())
-        .replace("{job}", bot.job.trim());
+        .replace("{who}", &(position + bot.job.trim()));
     text += pages;
     let identity = folder.read(&BotFile::Identity)?.unwrap_or_default();
     if !identity.trim().is_empty() {
@@ -39,28 +58,31 @@ pub fn of(
     }
     // A worker is told what its job needs. What the bot remembers would only distract it.
     if !matches!(role, Role::Worker { .. }) {
-        text += &memory(folder)?;
+        if let Some((_, everywhere)) = project {
+            text += &memory("memory-of-all-projects", everywhere)?;
+        }
+        text += &memory("memory", folder)?;
+        let topics = folder.topics()?;
+        if !topics.is_empty() {
+            text += &format!("Topics in `memory/`: {}\n", topics.join(", "));
+        }
     }
     Ok(text)
 }
 
-fn memory(folder: &SpaceFolder) -> Result<String, BotFileError> {
+fn memory(tag: &str, folder: &SpaceFolder) -> Result<String, BotFileError> {
     let memory = folder.read(&BotFile::Memory)?.unwrap_or_default();
     let lines: Vec<_> = memory.trim().lines().collect();
     let mut text = String::new();
     if !lines.is_empty() {
         let shown = &lines[..lines.len().min(MEMORY_LINES)];
-        text += &format!("\n<memory>\n{}\n</memory>\n", shown.join("\n"));
+        text += &format!("\n<{tag}>\n{}\n</{tag}>\n", shown.join("\n"));
         if shown.len() < lines.len() {
             text += &format!(
-                "The first {MEMORY_LINES} of {} lines. The rest is in the file.\n",
+                "These are the first {MEMORY_LINES} of {} lines in the file.\n",
                 lines.len()
             );
         }
-    }
-    let topics = folder.topics()?;
-    if !topics.is_empty() {
-        text += &format!("Topics in `memory/`: {}\n", topics.join(", "));
     }
     Ok(text)
 }
