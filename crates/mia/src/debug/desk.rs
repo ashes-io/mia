@@ -10,10 +10,10 @@ use std::{
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, MouseButton, Pixels, Point, Role,
-    Window, point, px, size,
+    Window, point, px, size, test::TestWindowExt as _,
 };
 use mia_bridge::{
-    Button, DebugCall, DebugQuestion, MiaCall, PageCall, Spot, Surface, ToolResult, Until,
+    Button, DebugCall, DebugQuestion, PageCall, Spot, Surface, ToolResult, Until, WindowCall,
 };
 use serde_json::{Value, json};
 
@@ -53,7 +53,8 @@ impl Desk {
     ) -> Result<ToolResult, Refusal> {
         match question.read()? {
             DebugCall::Page(call) => self.use_page(call, cx).await,
-            DebugCall::Mia(MiaCall::MiaMouse {
+            DebugCall::Mia(_) => Err("the service of mia does this, and not its window".into()),
+            DebugCall::Window(WindowCall::MiaMouse {
                 at,
                 to,
                 button,
@@ -73,7 +74,20 @@ impl Desk {
                 })
                 .await
             }
-            DebugCall::Mia(MiaCall::MiaResize { width, height }) => {
+            DebugCall::Window(WindowCall::MiaFrames {}) => {
+                let mut times = self.on_window(cx, |window, cx| {
+                    [(); 20].map(|()| {
+                        let start = Instant::now();
+                        window.render_frame(cx);
+                        start.elapsed()
+                    })
+                })?;
+                times.sort();
+                let milliseconds = |time: Duration| (time.as_secs_f64() * 10_000.).round() / 10.;
+                let [median, longest] = [times[10], times[19]].map(milliseconds);
+                Ok(told(&json!({"median": median, "longest": longest})))
+            }
+            DebugCall::Window(WindowCall::MiaResize { width, height }) => {
                 self.act(cx, |window, _| {
                     window.resize(size(px(width as f32), px(height as f32)));
                     Ok(())

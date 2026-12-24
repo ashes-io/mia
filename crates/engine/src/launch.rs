@@ -4,7 +4,7 @@
 use std::{io, path::PathBuf, sync::Arc};
 
 use mia_agents::{
-    Agent, Cli, CliError, Connection, Mia, OpenError, Settings, Setup, Updates, View,
+    Agent, Cli, CliError, Connection, Leash, Mia, OpenError, Settings, Setup, Updates, View,
 };
 use mia_bridge::Bridge;
 use mia_domain::{
@@ -25,7 +25,7 @@ pub type Sender<T> = async_channel::Sender<Result<T, Refused>>;
 
 /// Everything an agent needs to start, so that it can do so on another thread.
 pub struct Launch {
-    pub cancel: Cancel,
+    pub leash: Leash,
     git: Git,
     agent: Arc<dyn Agent>,
     installation: AgentPreferences,
@@ -69,7 +69,7 @@ impl Launch {
             None => self.folder,
         };
         let cli = find(&*self.agent, self.installation)?;
-        if self.cancel.is_canceled() {
+        if self.leash.cancel.is_canceled() {
             return Err(Obstacle::Failed("nobody wants it any more".into()));
         }
         mia_store::create_folder(&self.private).map_err(failed)?;
@@ -86,7 +86,7 @@ impl Launch {
                 program: self.program,
                 access,
             },
-            cancel: self.cancel,
+            leash: self.leash,
         };
         let start = |command: mia_terminal::Command| {
             // Whoever shows the terminal gives it their own size and colours.
@@ -115,10 +115,10 @@ impl Core {
             return Err(Obstacle::NoSuchMode);
         }
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
-        let cancel = Cancel::default();
+        let leash = Leash::default();
         Ok(Launch {
-            git: self.git(cancel.clone()),
-            cancel,
+            git: self.git(leash.cancel.clone()),
+            leash,
             worktree: session.worktree.clone(),
             worktrees: self.worktrees.clone(),
             agent,

@@ -28,7 +28,9 @@ use crate::{
 pub enum DebugCall {
     /// One of the tools for the browser.
     Page(PageCall<Surface>),
-    /// One of the tools that only debugging has.
+    /// One of the other tools for mia's window.
+    Window(WindowCall),
+    /// One of the tools that need no window.
     Mia(MiaCall),
 }
 
@@ -46,8 +48,8 @@ pub enum Window {
     Mia,
 }
 
-/// As in [`PageCall`], there is one variant for each tool, and the comments are what the model
-/// reads.
+/// What mia's window does. As in [`PageCall`], there is one variant for each tool, and the comments
+/// are what the model reads.
 #[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
 #[serde(
     tag = "name",
@@ -55,7 +57,7 @@ pub enum Window {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
-pub enum MiaCall {
+pub enum WindowCall {
     /// Use the mouse in mia's window for what `browser_click` cannot do: point at something,
     /// click at a place, use another button, click twice, or drag.
     MiaMouse {
@@ -80,6 +82,111 @@ pub enum MiaCall {
         width: u32,
         height: u32,
     },
+
+    /// Measure how long mia's window takes to draw all that it shows now, in milliseconds. It is
+    /// drawn 20 times for that. A user sees a jerk from about 16 on, but mind that a debug build is
+    /// several times slower than what they have.
+    MiaFrames {},
+}
+
+/// What mia does without its window. As in [`PageCall`], there is one variant for each tool, and the
+/// comments are what the model reads.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum MiaCall {
+    /// See what mia knows, as JSON: its projects, bots, sessions, items, chains, messages,
+    /// automations and missions, each under its id, and its settings. Where something is left out
+    /// it says how much that is; ask for that part alone.
+    MiaState {
+        /// The way to a part, such as `/sessions` or `/sessions/ID/state`. All of it if you do
+        /// not say.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        at: Option<String>,
+        /// About how many characters you want at most. 4000 if you do not say.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        limit: Option<usize>,
+    },
+
+    /// Read what was said and done in a session, with the newest entry last, and what goes on in
+    /// it now.
+    MiaTranscript {
+        /// Its id, from `mia_state`.
+        session: String,
+        /// For older entries: `earlier` from the last answer.
+        #[serde(default)]
+        #[schemars(with = "i64")]
+        before: Option<i64>,
+        /// How many entries. 20 if you do not say.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        entries: Option<u32>,
+        /// About how many characters you want at most. 4000 if you do not say.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        limit: Option<usize>,
+    },
+
+    /// Wait until something is so in what mia knows, such as `present`: `"Idle"` at
+    /// `/sessions/ID/state`.
+    MiaWait {
+        /// The way to the part that is meant, as in `mia_state`.
+        at: String,
+        /// Until the JSON of that part contains this. Give either this or `absent`.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        present: Option<String>,
+        /// Until it does not contain this.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        absent: Option<String>,
+        /// How long to wait at most: up to 50, and 10 if you do not say.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        seconds: Option<u64>,
+    },
+
+    /// See what has changed lately in what mia knows, and what its service has complained about.
+    MiaLog {
+        /// The number of the last change that you know. Without it you get the newest ones.
+        #[serde(default)]
+        #[schemars(with = "u64")]
+        after: Option<u64>,
+        /// About how many characters you want at most. 4000 if you do not say.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        limit: Option<usize>,
+    },
+
+    /// Read what mia and the program of an agent have said to each other lately, as it went over
+    /// the wire. On a terminal that is what the agent's hooks have told, unless mia talks to the
+    /// agent there too.
+    MiaProtocol {
+        /// The id of the session, from `mia_state`.
+        session: String,
+        /// The number of the last message that you know. Without it you get the newest ones.
+        #[serde(default)]
+        #[schemars(with = "u64")]
+        after: Option<u64>,
+        /// About how many characters you want at most. 4000 if you do not say. No message gets
+        /// more than a quarter of that.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        limit: Option<usize>,
+    },
+
+    /// Have mia do something that its window could ask for, also what no window shows yet.
+    MiaCommand {
+        /// A `Command` of mia's code as JSON, such as `{"Session": {"Interrupt": "ID"}}`. If it is
+        /// wrong, nothing is done, and you are told what was expected there.
+        command: serde_json::Map<String, Value>,
+    },
 }
 
 /// The number of an element in the last snapshot, or a place in the picture of the whole window.
@@ -101,7 +208,7 @@ pub enum Button {
 }
 
 /// Of those for the browser, only what there is a use for.
-const TOOLS: [&str; 10] = [
+const PAGE_TOOLS: [&str; 8] = [
     "browser_tabs",
     "browser_snapshot",
     "browser_click",
@@ -110,8 +217,6 @@ const TOOLS: [&str; 10] = [
     "browser_scroll",
     "browser_wait",
     "browser_screenshot",
-    "mia_mouse",
-    "mia_resize",
 ];
 
 const INSTRUCTIONS: &str = "mia is a desktop program in which a user works with coding agents. \
@@ -121,7 +226,10 @@ const INSTRUCTIONS: &str = "mia is a desktop program in which a user works with 
     the window, `present` and `absent` take a part of a line of its snapshot, such as \
     `button \"Stop\"`, and `loaded` waits until nothing in it changes any more. A picture of the \
     whole window has one pixel for each of the window's. Places for `mia_mouse` are counted in \
-    these, and so is `box` in a snapshot: left, top, width and height. What you do there is done: a message that you send reaches a real agent.";
+    these, and so is `box` in a snapshot: left, top, width and height. What mia knows is in \
+    `mia_state`, also what no window shows, and `mia_transcript` has what was said in a session. \
+    If something goes wrong, `mia_log` and `mia_protocol` have what led to it. \
+    What you do is done: a message that you send reaches a real agent.";
 
 /// The name of the socket in the folder of a mia that is debugged.
 const SOCKET: &str = "debug.sock";
@@ -154,10 +262,14 @@ impl DebugQuestion {
     pub fn read(self) -> Result<DebugCall, String> {
         let Self { tool, arguments } = self;
         let definition = definitions().iter().find(|it| it["name"] == tool);
-        if tool.starts_with("browser_") {
-            tools::read(&tool, arguments, definition).map(DebugCall::Page)
-        } else {
-            tools::read(&tool, arguments, definition).map(DebugCall::Mia)
+        match &*tool {
+            "mia_mouse" | "mia_resize" | "mia_frames" => {
+                tools::read(&tool, arguments, definition).map(DebugCall::Window)
+            }
+            page if page.starts_with("browser_") => {
+                tools::read(page, arguments, definition).map(DebugCall::Page)
+            }
+            _ => tools::read(&tool, arguments, definition).map(DebugCall::Mia),
         }
     }
 }
@@ -232,8 +344,9 @@ fn is_mine(stream: &UnixStream) -> Option<bool> {
 fn definitions() -> &'static [Value] {
     static TOOLS_THERE_ARE: LazyLock<Vec<Value>> = LazyLock::new(|| {
         let mut tools = tools::describe::<PageCall<Surface>>();
+        tools.retain(|tool| PAGE_TOOLS.iter().any(|name| tool["name"] == *name));
+        tools.extend(tools::describe::<WindowCall>());
         tools.extend(tools::describe::<MiaCall>());
-        tools.retain(|tool| TOOLS.iter().any(|name| tool["name"] == *name));
         tools
     });
     &TOOLS_THERE_ARE

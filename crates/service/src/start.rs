@@ -5,6 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, IsTerminal as _},
     os::unix::process::CommandExt as _,
+    path::PathBuf,
     process::Stdio,
     thread,
     time::{Duration, Instant},
@@ -42,8 +43,7 @@ pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
     mia_store::create_folder(&mia.run)?;
     // Whoever starts mia in a terminal has the environment of the shell already.
     let in_terminal = io::stdin().is_terminal() || io::stdout().is_terminal();
-    // What it says before anybody can ask it.
-    let words = mia.run.join("service.log");
+    let words = log(mia);
     let mut service = mia.command();
     forget_tokens(&mut service);
     let mut service = service
@@ -70,6 +70,11 @@ pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
         }
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The file with what the service writes to its standard error.
+pub fn log(mia: &Mia) -> PathBuf {
+    mia.run.join("service.log")
 }
 
 fn last_line(words: &[u8]) -> String {

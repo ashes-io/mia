@@ -13,13 +13,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_domain::{Cancel, Crash, Entry, Notice, Update};
+use mia_domain::{Crash, Entry, Notice, Update};
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
 };
 use serde::Serialize;
 
-use crate::reporter::Reporter;
+use crate::{Leash, Speaker, Tap, reporter::Reporter};
 
 /// How long a program may take to end once it is asked to.
 const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
@@ -40,6 +40,7 @@ pub struct Program {
     shared: Arc<Shared>,
     /// Goes through a thread, so that nobody waits for a program that does not read.
     input: mpsc::Sender<Vec<u8>>,
+    tap: Tap,
 }
 
 struct Shared {
@@ -51,7 +52,10 @@ struct Shared {
 }
 
 /// What a program says.
-pub struct Output(Receiver<Said>);
+pub struct Output {
+    said: Receiver<Said>,
+    tap: Tap,
+}
 
 pub enum Said {
     Line(String),
@@ -61,7 +65,7 @@ pub enum Said {
 
 impl Program {
     /// Runs the command until it ends by itself, is dropped or canceled.
-    pub fn start(mut command: Command, cancel: &Cancel) -> io::Result<(Self, Output)> {
+    pub fn start(mut command: Command, leash: &Leash) -> io::Result<(Self, Output)> {
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -118,19 +122,36 @@ impl Program {
             }
         });
         let program = Arc::downgrade(&shared);
-        cancel.on_cancel(move || {
+        leash.cancel.on_cancel(move || {
             if let Some(program) = program.upgrade() {
                 program.end();
             }
         });
-        Ok((Self { shared, input }, Output(lines)))
+        let tap = leash.tap.clone();
+        let output = Output {
+            said: lines,
+            tap: tap.clone(),
+        };
+        Ok((Self { shared, input, tap }, output))
     }
 
     /// Writes one line of JSON.
     pub fn send(&self, message: &impl Serialize) {
+        self.send_secret(message, message);
+    }
+
+    /// Writes one line of JSON that holds a secret. Whoever listens in hears `shown` instead.
+    pub fn send_secret(&self, message: &impl Serialize, shown: &impl Serialize) {
+        self.is_told(shown);
         let mut line = serde_json::to_vec(message).expect("only plain data is sent");
         line.push(b'\n');
         let _ = self.input.send(line);
+    }
+
+    /// Takes note of a message that reaches the program another way.
+    pub fn is_told(&self, message: &impl Serialize) {
+        let text = || serde_json::to_string(message).expect("only plain data is sent");
+        self.tap.hear(Speaker::Mia, text);
     }
 
     /// Asks the program to end, and kills it if that takes too long.
@@ -180,7 +201,7 @@ impl Output {
     /// Has the program say these lines, instead of what it writes to its standard output.
     pub fn instead(self, lines: impl Iterator<Item = String> + Send + 'static) -> Self {
         let (sender, said) = mpsc::sync_channel(PENDING);
-        let last = sender.clone();
+        let (last, tap) = (sender.clone(), self.tap.clone());
         thread::spawn(move || {
             let mut lines = lines.map(Said::Line);
             lines.try_for_each(|line| sender.send(line))
@@ -192,11 +213,18 @@ impl Output {
             }
             let _ = last.send(said);
         });
-        Self(said)
+        Self { said, tap }
     }
 
     pub fn next(&self) -> Said {
-        self.0.recv().unwrap_or(Said::End(None))
+        self.heard(self.said.recv().unwrap_or(Said::End(None)))
+    }
+
+    fn heard(&self, said: Said) -> Said {
+        if let Said::Line(line) = &said {
+            self.tap.hear(Speaker::Agent, || line.clone());
+        }
+        said
     }
 
     /// Has every line read from now on, and tells the reporter in the end that the program is
@@ -219,9 +247,9 @@ impl Output {
     /// `None` if nothing was said until then.
     pub fn next_until(&self, end: Instant) -> Option<Said> {
         let limit = end.saturating_duration_since(Instant::now());
-        match self.0.recv_timeout(limit) {
+        match self.said.recv_timeout(limit) {
             Err(RecvTimeoutError::Timeout) => None,
-            said => Some(said.unwrap_or(Said::End(None))),
+            said => Some(self.heard(said.unwrap_or(Said::End(None)))),
         }
     }
 }
@@ -247,7 +275,7 @@ mod tests {
     fn run(script: &str) -> (Program, Output) {
         let mut command = Command::new("sh");
         command.args(["-c", script]);
-        Program::start(command, &Cancel::new()).unwrap()
+        Program::start(command, &Leash::default()).unwrap()
     }
 
     fn line(output: &Output) -> String {

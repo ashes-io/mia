@@ -50,6 +50,7 @@ impl Shop {
             agents: mia_agents::agents(),
             browser: Arc::new(Browser::new(root.path().join("browser"))),
             environment: env::vars_os().collect(),
+            listens_in: false,
             clock: Box::new(Timestamp::now),
         });
         let engine = engine.expect("the engine starts");

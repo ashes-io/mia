@@ -10,14 +10,14 @@ mod wire;
 use std::{path::Path, process::Command};
 
 use mia_domain::{
-    AgentId, AgentTile, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec,
-    OptionValue, PermissionMode, Profile, TileColor, Version,
+    AgentId, AgentTile, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
+    PermissionMode, Profile, TileColor, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View, program::PATIENCE,
+    Agent, Cli, Connection, Leash, OpenError, Settings, Setup, Updates, View, program::PATIENCE,
     reporter::Reporter,
 };
 use conversation::Conversation;
@@ -65,7 +65,7 @@ impl Agent for Codex {
     }
 
     fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
-        let mut server = Server::start(cli.command(folder), &Cancel::new())?;
+        let mut server = Server::start(cli.command(folder), &Leash::default())?;
         let config = config(&mut server, folder)?;
         let models = models(&mut server)?;
         let default = default_model(&config, &models);
@@ -103,7 +103,7 @@ impl Agent for Codex {
         match view {
             View::Chat => {
                 let reporter = reporter(Mode::Chat)?;
-                let mut server = Server::start(command(cli, &setup), &setup.cancel)?;
+                let mut server = Server::start(command(cli, &setup), &setup.leash)?;
                 let thread = Thread::open(&mut server, &setup)?;
                 let context = context(instructions);
                 let chat = Conversation::new(server, thread, context, None, reporter);
@@ -112,7 +112,7 @@ impl Agent for Codex {
             View::Terminal(start) => {
                 let reporter = reporter(Mode::Terminal)?;
                 let socket = setup.private.join("codex.sock");
-                let mut server = Server::listen(command(cli, &setup), &socket, &setup.cancel)?;
+                let mut server = Server::listen(command(cli, &setup), &socket, &setup.leash)?;
                 let thread = Thread::open(&mut server, &setup)?;
                 if setup.resume.is_none() || !instructions.is_empty() {
                     server.ask("thread/inject_items", told(&thread.id, instructions))?;

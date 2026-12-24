@@ -24,11 +24,19 @@ scripts/live browser_wait '{"page": "mia", "present": "button \"Stop\""}'
 scripts/live browser_screenshot '{"page": "mia"}' out/live/before.png    # `element` takes a picture of one thing only
 scripts/live mia_resize '{"width": 800, "height": 600}'
 scripts/live mia_mouse '{"at": 12, "button": "none"}'                    # point at it, click with another button, drag
+scripts/live mia_state '{"at": "/sessions"}'                             # what mia knows, as JSON
+scripts/live mia_wait '{"at": "/sessions/ID/state", "present": "Idle"}'
+scripts/live mia_log                                                     # what has changed in it lately, and complaints
+scripts/live mia_transcript '{"session": "ID"}'                          # what was said in a session
+scripts/live mia_protocol '{"session": "ID"}'                            # how mia and the agent's program said it
+scripts/live mia_command '{"command": {"Session": {"Interrupt": "ID"}}}' # a `Command` of `mia-domain`
+scripts/live mia_frames                                                  # how long the window takes to draw
 scripts/live mock '{"agent": {"steps": [{"text": "All tests pass."}]}}'  # what an agent gets to hear next
 scripts/live stop
 ```
 
 - `box` is where something is: left, top, width and height, in the pixels of a picture of the whole window. `mia_mouse` takes such places too, as `{"x": 200, "y": 90}`.
+- What `mia_state`, `mia_wait`, `mia_log`, `mia_transcript`, `mia_protocol` and `mia_command` do needs no window. Long answers are cut, and say how much there is: ask for a part, or for more with `limit`.
 - A tool answers when the window has come to rest. For what an agent does, wait with `browser_wait`: `present` and `absent` take a part of a line.
 - `out/live/requests.jsonl` has what the agents have asked the mock API, and `docker logs` of the container what mia has written to its standard error.
 - An MCP client uses the same tools through `mia mcp`, which describes them. In a session of mia that command has the tools of the session instead. `mia mcp --data FOLDER` means the mia that was started with `--debug --data FOLDER`.

@@ -10,8 +10,8 @@ use std::{
 use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Approval, Cancel, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    Picture, Response, Retry, Running, Signal, Subject, Update, Usage,
+    Approval, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, Picture,
+    Response, Retry, Running, Signal, Subject, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::{permission_mode, steps::Steps, tools, wire::*};
 use crate::{
-    Author, Connection, Input, OpenError, Settings,
+    Author, Connection, Input, Leash, OpenError, Settings,
     program::{Output, PATIENCE, Program, Said},
     reporter::Reporter,
 };
@@ -29,9 +29,9 @@ const ALLOW_FOR_SESSION: &str = "allow_for_session";
 const DENY: &str = "deny";
 
 /// Starts the command, and waits until Claude Code has introduced itself.
-pub fn start(command: Command, cancel: &Cancel) -> Result<(Program, Output, Value), OpenError> {
+pub fn start(command: Command, leash: &Leash) -> Result<(Program, Output, Value), OpenError> {
     const GREETING: &str = "greeting";
-    let (program, output) = Program::start(command, cancel)?;
+    let (program, output) = Program::start(command, leash)?;
     program.send(&control_request(GREETING, json!({"subtype": "initialize"})));
     let end = Instant::now() + PATIENCE;
     loop {
@@ -71,10 +71,10 @@ impl Chat {
     pub fn open(
         command: Command,
         settings: Settings,
-        cancel: &Cancel,
+        leash: &Leash,
         reporter: Reporter,
     ) -> Result<Self, OpenError> {
-        let (program, output, _) = start(command, cancel)?;
+        let (program, output, _) = start(command, leash)?;
         reporter.tell(Update::Signal(Signal::Ready));
         let chat = Self {
             program: Arc::new(program),

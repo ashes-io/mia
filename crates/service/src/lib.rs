@@ -6,6 +6,7 @@
 //! none runs, away from the window, the terminal and the desktop that wanted it.
 
 mod crash;
+mod debug;
 mod desktop;
 mod ending;
 mod life;

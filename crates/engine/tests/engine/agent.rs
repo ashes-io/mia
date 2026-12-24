@@ -155,7 +155,7 @@ impl Agent for ScriptedAgent {
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
         while self.door.try_lock().is_err() {
-            if setup.cancel.is_canceled() {
+            if setup.leash.cancel.is_canceled() {
                 return Err(OpenError::Crashed(Crash::default()));
             }
             thread::sleep(Duration::from_millis(1));

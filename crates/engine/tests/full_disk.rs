@@ -24,6 +24,7 @@ fn what_cannot_be_saved_is_neither_shown_nor_lost() {
         agents: Vec::new(),
         browser: Arc::new(Browser::new(folder.path().join("browser"))),
         environment: Vec::new(),
+        listens_in: false,
         clock: Box::new(jiff::Timestamp::now),
     });
     let engine = engine.unwrap();

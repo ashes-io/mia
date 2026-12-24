@@ -12,13 +12,14 @@ use std::{
 };
 
 use mia_agents::{
-    Agent, Author, Cli, Connection, Input, Mia, OpenError, Settings, Setup, View, custom,
+    Agent, Author, Cli, Connection, Input, Leash, Mia, OpenError, Settings, Setup, Speaker, Tap,
+    View, custom,
 };
 use mia_domain::{
-    AgentId, Answer, Cancel, ChangeKind, Choice, Context, CustomAgent, Decision, Effect, Entry,
-    FileChange, Hunk, InputId, Inquiry, Line, Mode, Notice, OptionKind, OptionSpec, OptionValue,
-    Outcome, Passage, PermissionMode, Response, Selection, Signal, Step, StepState, Subject,
-    ToolCall, ToolEnd, ToolKind, TrustedFolder, Update,
+    AgentId, Answer, ChangeKind, Choice, Context, CustomAgent, Decision, Effect, Entry, FileChange,
+    Hunk, InputId, Inquiry, Line, Mode, Notice, OptionKind, OptionSpec, OptionValue, Outcome,
+    Passage, PermissionMode, Response, Selection, Signal, Step, StepState, Subject, ToolCall,
+    ToolEnd, ToolKind, TrustedFolder, Update,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -159,7 +160,7 @@ impl Bench {
                 program: MIA.into(),
                 access: [("MIA_SOCKET", "/run/mia".into()), ("MIA_TOKEN", "t".into())],
             },
-            cancel: Cancel::new(),
+            leash: Leash::default(),
         }
     }
 
@@ -392,6 +393,33 @@ fn a_conversation_begins_with_a_greeting() {
         window: Some(10),
     };
     assert!(updates.contains(&Update::Context(context)));
+}
+
+#[test]
+fn whoever_listens_in_hears_both_sides_but_not_what_lets_an_agent_use_mia() {
+    let bench = Bench::new();
+    let mut setup = bench.setup();
+    setup.leash.tap = Tap::open();
+    setup.mia.access[1].1 = "QZQZ".into();
+    let tap = setup.leash.tap.clone();
+    let (session, new) = bench.try_open(setup, |peer| {
+        let hello = peer.hears("initialize");
+        peer.answers(&hello, json!({"protocolVersion": 1}));
+        let new = peer.hears("session/new");
+        peer.answers(&new, json!({"sessionId": "s1"}));
+        new
+    });
+    session.unwrap().say("Good morning");
+    assert!(new.to_string().contains("QZQZ"), "{new}");
+
+    let said = tap.since(0);
+    let sides: Vec<_> = said.iter().map(|it| it.from).collect();
+    let (mia, agent) = (Speaker::Mia, Speaker::Agent);
+    assert_eq!(sides, [mia, agent, mia, agent, mia]);
+    assert!(said[2].text.contains("session/new"), "{said:?}");
+    assert!(said[3].text.contains("s1"), "{said:?}");
+    assert!(said[4].text.contains("Good morning"), "{said:?}");
+    assert!(!format!("{said:?}").contains("QZQZ"), "{said:?}");
 }
 
 #[test]

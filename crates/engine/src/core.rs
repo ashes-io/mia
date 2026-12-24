@@ -9,8 +9,8 @@ use std::{
 };
 
 use jiff::Timestamp;
-use mia_agents::Agent;
-use mia_bridge::{Ask, Bridge, Call, Request};
+use mia_agents::{Agent, Speaker, Tap};
+use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live,
@@ -58,6 +58,8 @@ pub struct Core {
     pub programs: HashMap<SessionId, Program>,
     /// What goes on in the sessions that have had a program since the engine started.
     pub lives: HashMap<SessionId, Live>,
+    /// What was said between mia and the programs of these sessions. `None` if nobody listens in.
+    pub taps: Option<HashMap<SessionId, Tap>>,
     /// Terminals whose agents have ended while mia was quitting.
     pub leaving: Vec<Arc<Terminal>>,
     pub errands: Errands,
@@ -337,9 +339,19 @@ impl Core {
                 });
             }
             Ask::Hook(input, responder) | Ask::WaitingHook(input, responder) => {
+                let HookInput { event, input: told } = &input;
+                let tap = self.tap(session);
+                tap.hear(Speaker::Agent, || format!("hook {event}: {told}"));
                 self.hook(session, input, responder);
             }
         }
+    }
+
+    /// Listens in on the program of a session, if somebody wants that.
+    pub fn tap(&mut self, session: SessionId) -> Tap {
+        let taps = self.taps.as_mut();
+        let tap = taps.map(|taps| taps.entry(session).or_insert_with(Tap::open));
+        tap.cloned().unwrap_or_default()
     }
 
     pub fn follow_workbench(&mut self, feed: Feed<Arc<Workbench>>) {

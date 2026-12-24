@@ -19,7 +19,9 @@ mod tools;
 mod wire;
 
 pub use bridge::Bridge;
-pub use debugging::{Button, DebugCall, DebugQuestion, Debugging, MiaCall, Spot, Surface};
+pub use debugging::{
+    Button, DebugCall, DebugQuestion, Debugging, MiaCall, Spot, Surface, WindowCall,
+};
 pub use mia_domain::Until;
 pub use pages::{PageCall, PageNumber, Wait};
 pub use program::{debug, hook, mcp};

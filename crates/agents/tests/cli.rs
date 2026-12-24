@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_agents::{Agent, Cli, CliError, Mia, OpenError, Settings, Setup, View, agents};
+use mia_agents::{Agent, Cli, CliError, Leash, Mia, OpenError, Settings, Setup, View, agents};
 use mia_domain::{Cancel, Crash, Profile, TrustedFolder, Version};
 
 const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/agent.sh");
@@ -94,7 +94,10 @@ fn why_not(agent: &dyn Agent, script: &str, cancel: &Cancel) -> OpenError {
             program: MIA.into(),
             access: [("A", String::new()), ("B", String::new())],
         },
-        cancel: cancel.clone(),
+        leash: Leash {
+            cancel: cancel.clone(),
+            ..Leash::default()
+        },
     };
     let cli = Cli {
         program: PROGRAM.into(),

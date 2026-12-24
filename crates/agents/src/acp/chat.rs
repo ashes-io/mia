@@ -17,8 +17,7 @@ use serde_json::{Value, json};
 
 use super::{Form, MODE, Quirks, greeting::Greeting, options::Options, tools, wire::*};
 use crate::{
-    Connection, Input, Mia, OpenError, Settings, Setup, describe, program::Program,
-    reporter::Reporter,
+    Connection, Input, OpenError, Settings, Setup, describe, program::Program, reporter::Reporter,
 };
 
 pub struct Chat {
@@ -100,11 +99,8 @@ impl Chat {
         quirks: Box<dyn Quirks>,
         reporter: Reporter,
     ) -> Result<Self, OpenError> {
-        let (mut greeting, agent) = Greeting::begin(command, &setup.cancel)?;
-        let mut params = json!({
-            "cwd": setup.folder.path(),
-            "mcpServers": [server(&setup.mia)],
-        });
+        let (mut greeting, agent) = Greeting::begin(command, &setup.leash)?;
+        let mut params = json!({"cwd": setup.folder.path()});
         let mut instructions = Some(setup.instructions).filter(|text| !text.is_empty());
         if agent.session_capabilities.system_prompt.is_some()
             && let Some(text) = instructions.take()
@@ -115,7 +111,7 @@ impl Chat {
         let can_resume = agent.session_capabilities.resume.is_some();
         let (id, session) = match setup.resume {
             None => {
-                let session = greeting.request("session/new", params)??;
+                let session = greeting.request_session("session/new", params, &setup.mia)??;
                 let id = session["sessionId"].as_str();
                 let id = id.ok_or_else(|| OpenError::Refused("It names no session.".into()))?;
                 (id.to_owned(), session)
@@ -125,13 +121,13 @@ impl Chat {
                 let mut session = Err(OpenError::ConversationLost);
                 if can_resume {
                     session = greeting
-                        .request("session/resume", params.clone())?
+                        .request_session("session/resume", params.clone(), &setup.mia)?
                         .map_err(OpenError::from);
                 }
                 // This one also tells the whole conversation once more, which mia has already.
                 if can_load && session.is_err() {
                     session = greeting
-                        .request("session/load", params)?
+                        .request_session("session/load", params, &setup.mia)?
                         .map_err(OpenError::from);
                 }
                 (id, session?)
@@ -562,18 +558,6 @@ impl Matter {
             Self::Form(_) => json!({"action": "cancel"}),
         }
     }
-}
-
-/// mia's own server, for the list of those that the agent is to connect to.
-fn server(mia: &Mia) -> Value {
-    let variables = mia.access.iter();
-    let variables = variables.map(|(name, value)| json!({"name": name, "value": value}));
-    json!({
-        "name": "mia",
-        "command": mia.program,
-        "args": ["mcp"],
-        "env": variables.collect::<Vec<_>>(),
-    })
 }
 
 fn block(text: &str) -> Value {

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_agents::{Agent, Author, Input, Mia, Settings, Setup, View};
+use mia_agents::{Agent, Author, Input, Leash, Mia, Settings, Setup, View};
 use mia_bridge::Bridge;
 use mia_domain::{
     AgentChoice, AgentSettings, Cancel, Entry, InputId, Outcome, Passage, PermissionMode, Refused,
@@ -160,7 +160,10 @@ impl Writer {
                 // Nothing that belongs to a bot is within its reach.
                 access: self.bridge.grant(session, Role::Direct),
             },
-            cancel: cancel.clone(),
+            leash: Leash {
+                cancel: cancel.clone(),
+                ..Leash::default()
+            },
         };
         let (sender, updates) = mpsc::channel();
         let hear = sender.clone();
