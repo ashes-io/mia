@@ -1,6 +1,10 @@
 //! What mia does when the browser or its display reports something.
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use mia_display::{Change, WindowId};
 use serde::Deserialize as _;
@@ -151,12 +155,23 @@ impl Run {
     /// which one it means, mia tells it to make the window smaller, and sees which one asks the
     /// display for that.
     fn find_window(&self, link: &Link) -> Result<WindowId, Refusal> {
-        let answer = self.call(link, "Browser.getWindowForTarget", json!({}))?;
-        let number = answer["windowId"].as_i64().unwrap_or_default();
         let mut windows = lock(&self.windows);
-        if let Some(window) = windows.get(&number) {
-            return Ok(*window);
-        }
+        let started = Instant::now();
+        let number = loop {
+            let answer = self.call(link, "Browser.getWindowForTarget", json!({}))?;
+            let number = answer["windowId"].as_i64().unwrap_or_default();
+            if let Some(window) = windows.get(&number) {
+                return Ok(*window);
+            }
+            // A new window does not know at once that it fills the screen, and would not ask.
+            if answer["bounds"]["windowState"] == "fullscreen" {
+                break number;
+            }
+            if started.elapsed() > ANSWER {
+                return Err(Refusal::Unresponsive);
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
         let resize = |state: &str| {
             let params = json!({ "windowId": number, "bounds": { "windowState": state } });
             self.call(&None, "Browser.setWindowBounds", params)
