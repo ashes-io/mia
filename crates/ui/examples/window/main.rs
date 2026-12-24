@@ -26,6 +26,11 @@ use serde_json::json;
 /// What a scene changes behind the window's back.
 impl Global for Backstage {}
 
+/// What a scene is told through.
+struct Shown(Entity<MainWindow>);
+
+impl Global for Shown {}
+
 fn main() {
     match std::env::args().nth(1) {
         Some(directory) => take_pictures(Path::new(&directory)),
@@ -129,6 +134,7 @@ fn take_picture(
         let opening = MainWindow::open(Ok(Arc::new(workbench)), backstage, cx);
         cx.spawn(async move |cx| {
             let window = opening.await.expect("the window opens");
+            cx.update(|cx| cx.set_global(Shown(window.clone())));
             if let Some(trouble) = trouble {
                 window.update(cx, |window, cx| window.show(Err(trouble), cx));
             }

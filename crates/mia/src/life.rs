@@ -1,15 +1,14 @@
 //! From the start of mia to its end. The window comes and goes; mia goes on without it for as long
 //! as there is something to do.
 
-use std::{cell::RefCell, io, process::ExitCode, rc::Rc, thread, time::Duration};
+use std::{cell::RefCell, fmt::Display, io, rc::Rc, thread, time::Duration};
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{
-    App, AsyncApp, Entity, GraphicalEnvironment, QuitMode, Result, SharedString, Window,
-    WindowingRequest,
+    App, AsyncApp, Entity, GraphicalEnvironment, QuitMode, SharedString, Window, WindowingRequest,
 };
 use jiff::Timestamp;
-use mia_ui::{Assets, MainWindow};
+use mia_ui::{Assets, Language, MainWindow, Warning};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
@@ -18,6 +17,8 @@ use signal_hook::{
 
 use crate::{
     Places,
+    complaint::{Complaint, Words as _},
+    crash,
     instance::{Call, Desktop, Instance, Visit, Wish},
     startup,
     tray::Tray,
@@ -41,17 +42,9 @@ const LIMIT: Duration = Duration::from_secs(15);
 
 /// Runs mia until the user, the system or the end of the desktop ends it. If there is one that
 /// runs, that does what is wanted instead.
-pub fn run(places: Places, call: Call) -> ExitCode {
-    match live(places, call) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("mia: {error:#}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn live(places: Places, call: Call) -> Result<()> {
+///
+/// `silent` is the user's login shell, if that has not told its environment.
+pub fn run(places: Places, call: Call, silent: Option<String>) -> Result<(), Complaint> {
     let (happens, happenings) = async_channel::unbounded();
     let visits = happens.clone();
     let hear = move |visit| {
@@ -62,6 +55,9 @@ fn live(places: Places, call: Call) -> Result<()> {
         return Ok(());
     };
     let told_to_end = signals()?;
+    let report = crash::left_behind(&places.data).map(Warning::Crashed);
+    crash::watch(&places.data);
+    let warnings = report.into_iter().chain(silent.map(Warning::SilentShell));
 
     let mia = Rc::new(Mia::new(places));
     let outcome = Rc::new(RefCell::new(Ok(())));
@@ -94,9 +90,12 @@ fn live(places: Places, call: Call) -> Result<()> {
             });
             cx.spawn(
                 async move |cx| match life.answer(call.wish, call.desktop, cx).await {
-                    Ok(()) => life.go_on(coming, cx).await,
-                    Err(error) => {
-                        *first.borrow_mut() = Err(error);
+                    Ok(()) => {
+                        life.warn(warnings, cx);
+                        life.go_on(coming, cx).await
+                    }
+                    Err(complaint) => {
+                        *first.borrow_mut() = Err(complaint);
                         cx.update(|cx| cx.quit());
                     }
                 },
@@ -138,16 +137,17 @@ impl Life {
                 Happening::Visit(visit) => {
                     let Call { wish, desktop } = visit.call.clone();
                     let answer = self.answer(wish, desktop, cx).await;
-                    visit.answer(answer.map_err(|error| format!("{error:#}")));
+                    let l = Language::of_system();
+                    visit.answer(answer.map_err(|complaint| l.no_window(&complaint)));
                 }
                 Happening::Tray(wish, desktop) => {
-                    if let Err(error) = self.answer(wish, desktop, cx).await {
-                        eprintln!("mia: {error:#}");
+                    if let Err(complaint) = self.answer(wish, desktop, cx).await {
+                        complaint.tell();
                     }
                 }
                 Happening::Notice(tag) => {
-                    if let Err(error) = self.follow(&tag, cx).await {
-                        eprintln!("mia: {error:#}");
+                    if let Err(complaint) = self.follow(&tag, cx).await {
+                        complaint.tell();
                     }
                 }
                 Happening::WindowClosed => self.step_back(cx).await,
@@ -155,8 +155,23 @@ impl Life {
         }
     }
 
+    /// Tells the user something about mia itself, in the window that has just opened.
+    fn warn(&self, warnings: impl Iterator<Item = Warning>, cx: &mut AsyncApp) {
+        let window = self.mia.window.borrow().clone();
+        for warning in warnings {
+            let _ = window
+                .as_ref()
+                .map(|window| window.update(cx, |window, cx| window.warn(warning, cx)));
+        }
+    }
+
     /// Does what someone outside the window wants.
-    async fn answer(&self, wish: Wish, desktop: Desktop, cx: &mut AsyncApp) -> Result<()> {
+    async fn answer(
+        &self,
+        wish: Wish,
+        desktop: Desktop,
+        cx: &mut AsyncApp,
+    ) -> Result<(), Complaint> {
         if wish == Wish::Quit && self.is_nothing_at_work() {
             cx.update(|cx| cx.quit());
             return Ok(());
@@ -175,7 +190,7 @@ impl Life {
     }
 
     /// Brings the window to the front with what a notice is about.
-    async fn follow(&self, tag: &str, cx: &mut AsyncApp) -> Result<()> {
+    async fn follow(&self, tag: &str, cx: &mut AsyncApp) -> Result<(), Complaint> {
         let notices = self.mia.notices.borrow().clone();
         let goal = notices.and_then(|it| it.read_with(cx, |it, _| it.goal(tag).cloned()));
         let environment = cx.update(|cx| cx.graphical_environment());
@@ -202,7 +217,11 @@ impl Life {
     }
 
     /// Brings the window to the front of `desktop`, and opens it if it is closed.
-    async fn show_window(&self, desktop: Desktop, cx: &mut AsyncApp) -> Result<Entity<MainWindow>> {
+    async fn show_window(
+        &self,
+        desktop: Desktop,
+        cx: &mut AsyncApp,
+    ) -> Result<Entity<MainWindow>, Complaint> {
         let open = self
             .mia
             .window
@@ -213,11 +232,12 @@ impl Life {
         let content = match open {
             Some(content) => content,
             None => {
+                desktop.check()?;
                 connect(desktop.environment.clone(), cx).await?;
                 let state = self.mia.state(cx).await;
                 let behind = Behind(self.mia.clone());
                 let opening = cx.update(|cx| MainWindow::open(state, behind, cx));
-                let content = opening.await?;
+                let content = opening.await.map_err(quoted(Complaint::NoGraphics))?;
                 self.mia.window.replace(Some(content.downgrade()));
                 self.mia.tray.take();
                 content
@@ -259,8 +279,8 @@ impl Life {
         };
         // A new connection holds nothing of what the window needed for drawing. mia stays
         // connected to learn when the desktop ends.
-        if let Err(error) = connect(environment.clone(), cx).await {
-            eprintln!("mia: {error:#}");
+        if let Err(complaint) = connect(environment.clone(), cx).await {
+            complaint.tell();
             return cx.update(|cx| cx.quit());
         }
         let happens = self.happens.clone();
@@ -281,13 +301,19 @@ impl Life {
 }
 
 /// Connects to a desktop, also if mia is connected already. No window may be open.
-async fn connect(environment: GraphicalEnvironment, cx: &mut AsyncApp) -> Result<()> {
+async fn connect(environment: GraphicalEnvironment, cx: &mut AsyncApp) -> Result<(), Complaint> {
     if cx.update(|cx| cx.graphical_environment()).is_some() {
-        cx.update(|cx| cx.request_windowing(WindowingRequest::Headless))
-            .await?;
+        let left = cx.update(|cx| cx.request_windowing(WindowingRequest::Headless));
+        left.await.map_err(quoted(Complaint::ClosedDesktop))?;
     }
-    cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(environment)))
-        .await
+    let request = WindowingRequest::Windowed(environment);
+    let reached = cx.update(|cx| cx.request_windowing(request)).await;
+    reached.map_err(quoted(Complaint::ClosedDesktop))
+}
+
+/// A complaint with all that is known of an error.
+fn quoted<E: Display>(complaint: fn(String) -> Complaint) -> impl Fn(E) -> Complaint {
+    move |error| complaint(format!("{error:#}"))
 }
 
 /// Does nothing if the user has closed the window in the meantime.

@@ -4612,6 +4612,7 @@ dependencies = [
  "mia-terminal",
  "mia-ui",
  "mock-api",
+ "notify-rust",
  "raw-window-handle",
  "rustix",
  "serde",

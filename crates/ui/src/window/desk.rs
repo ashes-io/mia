@@ -21,6 +21,7 @@ use mia_domain::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::warning::{Warning, has_chinese};
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, agents::Agents,
     bot::Files, browser::BrowserProgram, choose_appearance, choose_language, closeup::Change,
@@ -132,6 +133,8 @@ struct Memory {
     news_seen: Timestamp,
     /// The user has been told that mia goes on without its window.
     knows_mia_goes_on: bool,
+    /// The user has been told that Chinese cannot be shown.
+    knows_no_font_has_chinese: bool,
     /// The height of letters in a terminal, in pixels.
     terminal_font: u32,
     /// Whether mia's short keys work in a terminal, too.
@@ -157,6 +160,7 @@ impl Default for Memory {
             side_width: 400.,
             news_seen: Timestamp::UNIX_EPOCH,
             knows_mia_goes_on: false,
+            knows_no_font_has_chinese: false,
             terminal_font: TerminalTheme::FONT_SIZE,
             takes_keys: false,
             drafts: HashMap::new(),
@@ -253,6 +257,8 @@ pub struct Desk {
     answered: HashSet<Asked>,
     /// Why the last thing the user wanted was not done.
     refused: Option<Refused>,
+    /// What the user should know about mia itself, until they have read it.
+    warnings: Vec<Warning>,
     /// Settings the user has changed, of which mia has not taken notice yet.
     changed_settings: BTreeMap<&'static str, Value>,
     covers: Covers,
@@ -279,6 +285,13 @@ impl Desk {
         memory.forget_the_gone(&workbench);
         choose_appearance(memory.appearance, cx);
         choose_language(memory.language, cx);
+        let mut warnings = Vec::new();
+        if cx.language() == Language::Chinese
+            && !memory.knows_no_font_has_chinese
+            && !has_chinese(cx)
+        {
+            warnings.push(Warning::NoChinese);
+        }
         cx.on_release(|desk, cx| desk.keep(cx)).detach();
         cx.spawn(async |desk, cx| {
             while desk.update(cx, |_, cx| cx.notify()).is_ok() {
@@ -304,6 +317,7 @@ impl Desk {
             replies: HashMap::new(),
             answered: HashSet::new(),
             refused: None,
+            warnings,
             changed_settings: BTreeMap::new(),
             covers: Covers::default(),
             column_drawn: false,
@@ -430,6 +444,24 @@ impl Desk {
         if self.refused.take().is_some() {
             cx.notify();
         }
+    }
+
+    /// Tells the user something about mia itself.
+    pub fn warn(&mut self, warning: Warning, cx: &mut Context<Self>) {
+        self.warnings.push(warning);
+        cx.notify();
+    }
+
+    /// Something about mia itself that the user has not read yet.
+    pub fn warning(&self) -> Option<&Warning> {
+        self.warnings.first()
+    }
+
+    /// The user has read what mia said about itself.
+    pub fn dismiss_warning(&mut self, cx: &mut Context<Self>) {
+        let warning = self.warnings.remove(0);
+        self.memory.knows_no_font_has_chinese |= warning == Warning::NoChinese;
+        self.changed(cx);
     }
 
     /// Whether there is nothing yet that the user could look at.

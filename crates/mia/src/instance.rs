@@ -13,6 +13,8 @@ use std::{
 use gpui_kit::GraphicalEnvironment;
 use serde::{Deserialize, Serialize};
 
+use crate::complaint::Complaint;
+
 /// How long mia may take to do what someone wants. It may have a window to open.
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -69,6 +71,19 @@ impl Desktop {
                 ..GraphicalEnvironment::detect()
             },
             startup_id,
+        }
+    }
+
+    /// Fails if there is none.
+    pub fn check(&self) -> Result<(), Complaint> {
+        let GraphicalEnvironment {
+            wayland_display,
+            x11_display,
+            ..
+        } = &self.environment;
+        match (wayland_display, x11_display) {
+            (None, None) => Err(Complaint::NoDesktop),
+            _ => Ok(()),
         }
     }
 }

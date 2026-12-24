@@ -1,94 +1,10 @@
 //! mia calls the user back when a bot has a question, and a click on the notice leads there.
 
-use std::{
-    collections::HashMap,
-    sync::mpsc::{self, Receiver, Sender},
-};
-
 use mia_store::{Change, Store};
 use mock_api::{Answer, MockApi};
 use serde_json::json;
-use zbus::{
-    blocking::{Connection, connection::Builder},
-    zvariant::OwnedValue,
-};
 
-use crate::{desktop::*, work::Work};
-
-const NOTIFICATIONS: &str = "/org/freedesktop/Notifications";
-
-/// The part of a desktop that shows notices.
-struct Shade(Sender<(String, String)>);
-
-#[zbus::interface(name = "org.freedesktop.Notifications")]
-impl Shade {
-    fn get_capabilities(&self) -> Vec<&str> {
-        vec!["actions", "body", "body-markup"]
-    }
-
-    fn get_server_information(&self) -> (&str, &str, &str, &str) {
-        ("shade", "mia", "1", "1.2")
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "this is what programs send")]
-    fn notify(
-        &self,
-        _program: &str,
-        _replaces: u32,
-        _icon: &str,
-        title: String,
-        body: String,
-        _actions: Vec<String>,
-        _hints: HashMap<String, OwnedValue>,
-        _timeout: i32,
-    ) -> u32 {
-        self.0.send((title, body)).unwrap();
-        1
-    }
-
-    fn close_notification(&self, _id: u32) {}
-}
-
-struct Notices {
-    bus: Connection,
-    shown: Receiver<(String, String)>,
-}
-
-impl Notices {
-    fn on(desktop: &Desktop) -> Self {
-        let (seen, shown) = mpsc::channel();
-        let bus = Builder::address(desktop.bus())
-            .and_then(|bus| bus.name("org.freedesktop.Notifications"))
-            .and_then(|bus| bus.serve_at(NOTIFICATIONS, Shade(seen)))
-            .and_then(Builder::build);
-        Self {
-            bus: bus.unwrap(),
-            shown,
-        }
-    }
-
-    /// The title and the text of the next notice.
-    #[track_caller]
-    fn sees_one(&self) -> (String, String) {
-        self.shown.recv_timeout(PATIENCE).expect("a notice")
-    }
-
-    /// Clicks on the notice until mia hears it, which begins once it knows its number.
-    #[track_caller]
-    fn click(&self, desktop: &Desktop, what_comes: &str, has_come: impl Fn(&Desktop) -> bool) {
-        desktop.wait_until(what_comes, |desktop| {
-            let click = self.bus.emit_signal(
-                None::<&str>,
-                NOTIFICATIONS,
-                "org.freedesktop.Notifications",
-                "ActionInvoked",
-                &(1_u32, "default"),
-            );
-            click.unwrap();
-            has_come(desktop)
-        });
-    }
-}
+use crate::{desktop::*, notices::Notices, work::Work};
 
 #[test]
 fn a_new_bot_calls_the_user_back_whether_mia_has_a_window_or_not() {

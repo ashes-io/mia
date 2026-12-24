@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    models,
+    Shown, models,
     sample::{self, Backstage, CELIA, ROWAN, Talk, id},
 };
 
@@ -138,6 +138,16 @@ pub const SCENES: &[Scene] = &[
                 .within("projects")
                 .within(project)
                 .click("remove", cx);
+        }],
+    },
+    Scene {
+        name: "warning",
+        state: usual,
+        memory: || opened(&[17]),
+        acts: &[|_, cx| {
+            let report = "/home/you/.local/share/mia/last-crash.txt".into();
+            let window = cx.global::<Shown>().0.clone();
+            window.update(cx, |window, cx| window.warn(Warning::Crashed(report), cx));
         }],
     },
     Scene {

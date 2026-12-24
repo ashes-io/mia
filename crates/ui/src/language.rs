@@ -17,7 +17,8 @@ pub enum Language {
 impl Global for Language {}
 
 impl Language {
-    fn of_system() -> Self {
+    /// The language of the user's system.
+    pub fn of_system() -> Self {
         Self::of_locale(&sys_locale::get_locale().unwrap_or_default())
     }
 

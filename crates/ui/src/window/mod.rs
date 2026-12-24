@@ -18,6 +18,7 @@ mod status;
 pub mod tell;
 mod title_bar;
 mod trouble;
+mod warning;
 mod welcome;
 pub mod words;
 
@@ -46,6 +47,7 @@ pub use self::{
     notices::Notices,
     palette::Goal,
     trouble::{Cause, Trouble},
+    warning::Warning,
 };
 
 actions!(
@@ -253,6 +255,11 @@ impl MainWindow {
             (Err(trouble), _) => self.content = Err(trouble),
         }
         cx.notify();
+    }
+
+    /// Tells the user something about mia itself, until they have read it.
+    pub fn warn(&mut self, warning: Warning, cx: &mut Context<Self>) {
+        self.at_desk(cx, |desk, cx| desk.warn(warning, cx));
     }
 
     /// Makes a folder one of the user's projects, and shows them.
@@ -520,12 +527,14 @@ impl Render for MainWindow {
                 let title_bar = title_bar::title_bar(&parts.desk, window, cx).into_any_element();
                 let rail = rail::rail(&parts.desk, cx).into_any_element();
                 let main = parts.main(window, cx);
+                let warning = warning::warning(&parts.desk, cx);
                 let refusal = refusal::refusal(&parts.desk, cx);
                 let content = div()
                     .relative()
                     .v_flex()
                     .size_full()
                     .child(title_bar)
+                    .children(warning)
                     .child(
                         div()
                             .flex()

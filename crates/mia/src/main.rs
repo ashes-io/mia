@@ -1,3 +1,5 @@
+mod complaint;
+mod crash;
 mod instance;
 mod life;
 mod shell;
@@ -14,6 +16,7 @@ use std::{
     process::{Command, ExitCode},
 };
 
+use complaint::Complaint;
 use instance::{Call, Desktop, TOKENS, Wish};
 use rustix::process::{Signal, set_parent_process_death_signal};
 
@@ -28,7 +31,7 @@ for agents and for mia itself:
        mia keep PROGRAM ...      become this program, but end when mia does
        mia ask SHELL             become this shell and have it tell its environment
        mia tell                  tell it
-       mia window CALL           open the window in the environment that is there";
+       mia window CALL [SHELL]   open the window in the environment that is there";
 
 /// Where mia keeps its things.
 pub struct Places {
@@ -46,15 +49,16 @@ fn main() -> ExitCode {
         .map(|it| it.to_str().unwrap_or(""))
         .collect();
     match words[..] {
-        [] => call(Wish::Show { folder: None }),
-        ["quit"] => call(Wish::Quit),
+        [] => told(call(Wish::Show { folder: None })),
+        ["quit"] => told(call(Wish::Quit)),
         ["mcp"] => mia_bridge::mcp(),
         ["hook", event] if !event.starts_with('-') => mia_bridge::hook(event, false),
         ["hook", "--wait", event] => mia_bridge::hook(event, true),
         ["keep", _, ..] => keep(&arguments[1], &arguments[2..]),
         ["ask", shell] => shell::become_shell(shell),
         ["tell"] => shell::tell(),
-        ["window", call] => window(call),
+        ["window", call] => told(window(call, None)),
+        ["window", call, silent] => told(window(call, Some(silent))),
         ["--version"] => {
             println!("mia {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
@@ -63,15 +67,14 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
-        [word] if !word.starts_with('-') => match folder(Path::new(&arguments[0])) {
-            Ok(folder) => call(Wish::Show {
-                folder: Some(folder),
-            }),
-            Err(error) => {
-                eprintln!("mia: {}: {error}", arguments[0].display());
-                ExitCode::FAILURE
-            }
-        },
+        [word] if !word.starts_with('-') => {
+            let folder = folder(Path::new(&arguments[0]));
+            told(folder.and_then(|folder| {
+                call(Wish::Show {
+                    folder: Some(folder),
+                })
+            }))
+        }
         _ => {
             eprintln!("{USAGE}");
             ExitCode::FAILURE
@@ -89,62 +92,58 @@ fn keep(program: &OsStr, arguments: &[OsString]) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn folder(path: &Path) -> io::Result<PathBuf> {
-    let path = fs::canonicalize(path)?;
-    match path.is_dir() {
+fn folder(path: &Path) -> Result<PathBuf, Complaint> {
+    let folder = fs::canonicalize(path).and_then(|path| match path.is_dir() {
         true => Ok(path),
         false => Err(io::ErrorKind::NotADirectory.into()),
-    }
+    });
+    folder.map_err(|error| Complaint::Other(format!("{}: {error}", path.display())))
 }
 
 /// Has the mia that runs do what the user wants, or starts one.
-fn call(wish: Wish) -> ExitCode {
-    let fail = |words: &str| {
-        eprintln!("mia: {words}");
-        ExitCode::FAILURE
-    };
-    let Some(Places { run, .. }) = places() else {
-        return fail("there is no home folder to keep anything in");
-    };
-    let call = Call {
-        wish,
-        desktop: Desktop::here(),
-    };
-    match instance::pass_on(&run, &call) {
-        Some(Ok(())) => return ExitCode::SUCCESS,
-        Some(Err(reason)) => return fail(&reason),
+fn call(wish: Wish) -> Result<(), Complaint> {
+    let desktop = Desktop::here();
+    let call = Call { wish, desktop };
+    match instance::pass_on(&places()?.run, &call) {
+        Some(answer) => return answer.map_err(Complaint::Other),
         // There is nothing to end.
-        None if call.wish == Wish::Quit => return ExitCode::SUCCESS,
-        None => {}
+        None if call.wish == Wish::Quit => return Ok(()),
+        None => call.desktop.check()?,
     }
-    let environment = shell::environment();
+    let mut mia = Command::new(env::current_exe()?);
+    mia.arg("window").arg(serde_json::to_string(&call)?);
     // From here on the program has the user's own environment, and so has all that it starts.
-    let mut mia = Command::new(env::current_exe().unwrap_or_else(|_| "mia".into()));
-    mia.arg("window")
-        .arg(serde_json::to_string(&call).expect("a call is plain data"))
-        .env_clear()
-        .envs(environment);
+    match shell::environment() {
+        Ok(environment) => mia.env_clear().envs(environment),
+        Err(shell) => mia.arg(shell),
+    };
     TOKENS.iter().for_each(|token| {
         mia.env_remove(token);
     });
-    fail(&mia.exec().to_string())
+    Err(mia.exec().into())
 }
 
-fn window(call: &str) -> ExitCode {
-    let (Some(places), Ok(call)) = (places(), serde_json::from_str(call)) else {
-        eprintln!("{USAGE}");
-        return ExitCode::FAILURE;
-    };
-    if let Err(error) = mia_store::create_folder(&places.run) {
-        eprintln!("mia: {}: {error}", places.run.display());
-        return ExitCode::FAILURE;
+/// `silent` is the user's login shell, if that has not told its environment.
+fn window(call: &str, silent: Option<&str>) -> Result<(), Complaint> {
+    let (places, call) = (places()?, serde_json::from_str(call)?);
+    mia_store::create_folder(&places.run)
+        .map_err(|error| Complaint::Other(format!("{}: {error}", places.run.display())))?;
+    life::run(places, call, silent.map(str::to_owned))
+}
+
+fn told(outcome: Result<(), Complaint>) -> ExitCode {
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(complaint) => {
+            complaint.tell();
+            ExitCode::FAILURE
+        }
     }
-    life::run(places, call)
 }
 
-/// `None` if the user has no home.
-fn places() -> Option<Places> {
-    let data = dirs::data_dir()?.join("mia");
+fn places() -> Result<Places, Complaint> {
+    let data = dirs::data_dir().ok_or("there is no home folder to keep anything in");
+    let data = data.map_err(Complaint::other)?.join("mia");
     let run = dirs::runtime_dir().map_or_else(|| data.join("run"), |run| run.join("mia"));
-    Some(Places { data, run })
+    Ok(Places { data, run })
 }
