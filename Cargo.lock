@@ -4897,6 +4897,7 @@ dependencies = [
  "jiff 1.1.1",
  "mia-browser",
  "mia-domain",
+ "mia-git",
  "mia-keyring",
  "mia-language",
  "mia-models",

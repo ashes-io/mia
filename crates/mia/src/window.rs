@@ -7,11 +7,14 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, DataError, Event, Installation,
-    ModelSpec, Obstacle, Profile, Refused, Run, SessionId, Trouble, Workbench,
+    AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, DataError, Event,
+    Installation, Loss, ModelSpec, Obstacle, Profile, Refused, Run, SessionId, Trouble, Workbench,
 };
 use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
-use mia_ui::{Closeup, Earlier, Excerpt, Host, MainWindow, News, Notices};
+use mia_models::{Draft, Helper};
+use mia_ui::{
+    ActiveLanguage as _, Closeup, Earlier, Excerpt, Host, MainWindow, News, Notices, TellReview,
+};
 
 use crate::{Places, tray::Tray};
 
@@ -60,6 +63,45 @@ impl Host for Behind {
                 }
             }
         })
+    }
+
+    fn follow_review(&self, session: SessionId, tell: TellReview, cx: &mut App) -> Task<()> {
+        let engine = self.0.engine.borrow();
+        let Some(mut reviews) = engine.as_ref().map(|engine| engine.review(session)) else {
+            return Task::ready(());
+        };
+        cx.spawn(async move |cx| {
+            while let Some(review) = reviews.next().await {
+                cx.update(|cx| tell(review, cx));
+            }
+        })
+    }
+
+    fn compare(
+        &self,
+        session: SessionId,
+        file: &ChangedFile,
+        cx: &mut App,
+    ) -> Task<Result<String, Refused>> {
+        let lines = self.0.ask(|engine| engine.compare(session, file.clone()));
+        cx.spawn(async move |_| answer(lines).await)
+    }
+
+    fn loss(&self, session: SessionId, cx: &mut App) -> Task<Result<Loss, Refused>> {
+        let loss = self.0.ask(|engine| engine.loss(session));
+        cx.spawn(async move |_| answer(loss).await)
+    }
+
+    fn draft_about_changes(
+        &self,
+        session: SessionId,
+        helper: Helper,
+        cx: &mut App,
+    ) -> Task<Result<Draft, Refused>> {
+        let language = cx.language().pick("English", "简体中文").to_owned();
+        let draft = |engine: &Engine| engine.draft_about_changes(session, helper, language);
+        let draft = self.0.ask(draft);
+        cx.spawn(async move |_| answer(draft).await)
     }
 
     fn folder(&self) -> &Path {

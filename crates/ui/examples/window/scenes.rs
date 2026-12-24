@@ -9,6 +9,7 @@ use gpui_kit::{
 use jiff::{SignedDuration, Timestamp};
 use mia_browser::{Fetched, NoBrowser};
 use mia_domain::*;
+use mia_models::{Draft, Helper};
 use mia_ui::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -59,6 +60,75 @@ pub const SCENES: &[Scene] = &[
         state: |l| landed(l, false),
         memory: || opened(&[12, 13]),
         acts: &[],
+    },
+    Scene {
+        name: "changes",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[],
+    },
+    Scene {
+        name: "change",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[
+            |window, cx| window.press("f7", cx),
+            |window, cx| window.press("f7", cx),
+            |window, cx| window.press("f7", cx),
+        ],
+    },
+    Scene {
+        name: "changes-found",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[
+            |window, cx| window.click("files", cx),
+            |window, cx| window.press("ctrl-f", cx),
+            |window, cx| window.input("tail", cx),
+        ],
+    },
+    Scene {
+        name: "changes-wide",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[|window, cx| window.click("widen-side", cx)],
+    },
+    Scene {
+        name: "changes-commented",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[
+            |window, cx| open_row("files", "lib.rs", window, cx),
+            |window, cx| window.press("enter", cx),
+            |window, cx| window.press("f7", cx),
+            |window, cx| window.press("c", cx),
+            |window, cx| {
+                let words = "Is `Tail` a good name for it?";
+                window.input(cx.language().pick(words, "`Tail` 这个名字合适吗？"), cx)
+            },
+            |window, cx| window.press("enter", cx),
+            |window, cx| window.press("f7", cx),
+            |window, cx| window.press("c", cx),
+        ],
+    },
+    Scene {
+        name: "changes-proposed",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[
+            |window, cx| window.click("propose", cx),
+            |window, cx| window.click("draft", cx),
+        ],
+    },
+    Scene {
+        name: "changes-discarded",
+        state: |l| landed(l, true),
+        memory: reviewing,
+        acts: &[
+            |window, cx| window.click("more", cx),
+            |window, cx| window.press("up", cx),
+            |window, cx| window.press("enter", cx),
+        ],
     },
     Scene {
         name: "pages-asked",
@@ -1075,19 +1145,15 @@ fn usual(l: Language) -> State {
     }
 }
 
-/// The first worker has left changes, and its bot may have asked about the item.
+/// The first worker has left changes that can be looked through, and its bot may have asked about
+/// the item.
 fn landed(l: Language, has_asked: bool) -> State {
     let mut state = usual(l);
     let workbench = state.workbench.as_mut().unwrap();
     let mut workers = workbench.sessions.iter_mut();
     let worker = workers.find(|it| it.id == id(12)).unwrap();
-    let extent = Extent {
-        files: 7,
-        added: 40,
-        removed: 9,
-        ..Extent::default()
-    };
-    sample::changes::leave(worker, extent);
+    let (review, lines) = sample::changes::review(l);
+    sample::changes::leave(worker, review.changes.extent());
     let mut items = workbench.items.iter_mut();
     let item = items.find(|it| it.number == 12).unwrap();
     item.proceed(sample::ago(4)).unwrap();
@@ -1104,7 +1170,41 @@ fn landed(l: Language, has_asked: bool) -> State {
         };
         item.ask(question, sample::ago(3)).unwrap();
     }
+    let compare = move |file: &ChangedFile| Ok(lines[&file.path].clone());
+    state.backstage.compares(compare);
+    state.backstage.has_changed(id(12), Ok(review));
+    let draft = Draft {
+        text: l
+            .pick(
+                "Decode characters that are split between chunks\n\nThe decoder keeps the first \
+                 bytes of a character until the rest arrives. `finish` reports a stream that ends \
+                 within one.",
+                "正确解码被切在两个分片里的字符\n\n解码器先留住字符开头的几个字节，等后半截到了再拼。\
+                 流在字符中间结束时，`finish` 会报告。",
+            )
+            .into(),
+        fallback: None,
+    };
+    let drafts = &state.backstage.drafts;
+    drafts.borrow_mut().insert(Helper::PullRequest, draft);
+    let commit = Commit {
+        id: CommitId("2".into()),
+        subject: "Keep the tail".into(),
+    };
+    state.backstage.loss.replace(Loss {
+        files: vec!["README.md".into()],
+        commits: vec![commit.clone(), commit],
+        ..Loss::default()
+    });
     state
+}
+
+/// A window with the changes of that worker beside its session.
+fn reviewing() -> Value {
+    let mut memory = opened(&[12, 13, 101]);
+    memory["side_open"] = json!(true);
+    memory["panel"] = json!("Changes");
+    memory
 }
 
 /// Something wakes the bots, and one of those fails.
@@ -1133,8 +1233,10 @@ fn open_morning(window: &mut Window, cx: &mut App) {
 
 /// Opens the entry of a list whose name begins like this.
 fn open_row(list: &'static str, name: &str, window: &mut Window, cx: &mut App) {
-    let rows = window.within(list).find_all_by_role(gpui_kit::Role::Button);
-    let mut rows = rows.iter().filter_map(|row| row.label());
+    let list_of_rows = window.within(list);
+    let rows = [gpui_kit::Role::Button, gpui_kit::Role::TreeItem];
+    let rows = rows.map(|role| list_of_rows.find_all_by_role(role));
+    let mut rows = rows.iter().flatten().filter_map(|row| row.label());
     let row = rows.find(|row| row.starts_with(name));
     let row = row.expect("it is in the list").to_owned();
     click(list, &row, window, cx);

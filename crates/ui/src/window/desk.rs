@@ -15,8 +15,8 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Decision, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, ProviderId, Refused,
-    Response, Session, SessionCommand, SessionId, SessionState, Workbench,
+    Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, ProviderId,
+    Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -234,6 +234,11 @@ pub struct Finds(pub SessionId);
 
 impl EventEmitter<Finds> for Desk {}
 
+/// The user goes to the next change (1) or to the one before (-1), wherever the keyboard is.
+pub struct Steps(pub isize);
+
+impl EventEmitter<Steps> for Desk {}
+
 pub struct Desk {
     workbench: Arc<Workbench>,
     host: Rc<dyn Host>,
@@ -269,6 +274,10 @@ pub struct Desk {
     /// What in the side panel matters now, and so opens it.
     matter: Option<(SessionId, Panel)>,
     side_opened_itself: bool,
+    /// The user wants the side panel to have all the room, until they go somewhere else.
+    side_is_wide: bool,
+    /// The worker whose changes the user wants to put into a pull request.
+    proposal: Option<SessionId>,
 }
 
 /// The place and size the window had when it was last open.
@@ -326,6 +335,8 @@ impl Desk {
             column_drawn: false,
             matter: None,
             side_opened_itself: false,
+            side_is_wide: false,
+            proposal: None,
         };
         desk.mind_the_side();
         desk.mind_the_closeups(cx);
@@ -667,6 +678,7 @@ impl Desk {
         // A second press on the same place puts a drawn column away again.
         let again = self.column_drawn && self.memory.place == place;
         self.column_drawn = self.covers.column && !again;
+        self.side_is_wide = false;
         self.memory.place = place;
         self.changed(cx);
     }
@@ -737,6 +749,7 @@ impl Desk {
             self.memory.place = Place::Inbox;
         }
         self.column_drawn = false;
+        self.side_is_wide = false;
         self.changed(cx);
     }
 
@@ -845,7 +858,52 @@ impl Desk {
     pub fn toggle_side(&mut self, cx: &mut Context<Self>) {
         self.memory.side_open = self.side().is_none();
         self.side_opened_itself = false;
+        self.side_is_wide = false;
         self.changed(cx);
+    }
+
+    /// Whether the side panel has all the room beside the rail.
+    pub fn is_side_wide(&self) -> bool {
+        self.side_is_wide && self.side().is_some() && self.current().is_some()
+    }
+
+    pub fn toggle_side_width(&mut self, cx: &mut Context<Self>) {
+        self.side_is_wide = !self.side_is_wide;
+        cx.notify();
+    }
+
+    /// Shows what a worker has changed, beside its session.
+    pub fn show_changes(&mut self, worker: SessionId, cx: &mut Context<Self>) {
+        self.open(worker, cx);
+        self.open_side(Panel::Changes, cx);
+    }
+
+    /// Shows what a worker has changed, ready to be put into a pull request.
+    pub fn propose(&mut self, worker: SessionId, cx: &mut Context<Self>) {
+        self.proposal = Some(worker);
+        self.show_changes(worker, cx);
+    }
+
+    /// Whether the user wants to open a pull request for this worker. It is told once.
+    pub fn take_proposal(&mut self, worker: SessionId) -> bool {
+        self.proposal.take_if(|it| *it == worker).is_some()
+    }
+
+    /// Does something with the changes of a worker. What stands in the way of that can be seen
+    /// at the changes.
+    pub fn land(&mut self, worker: SessionId, deed: Deed, cx: &mut Context<Self>) {
+        let done = self.host.send(Command::Changes { worker, deed }, cx);
+        cx.spawn(async move |desk, cx| {
+            let Err(refused) = done.await else { return };
+            desk.update(cx, |desk, cx| {
+                if let Refused::Landing(_) = refused {
+                    desk.show_changes(worker, cx);
+                }
+                desk.refuse(refused, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Closes the side panel if it covers the sessions.
@@ -1031,13 +1089,14 @@ mod tests {
 
     use gpui_kit::{TestAppContext, WeakEntity};
     use mia_domain::{
-        AgentChoice, AgentId, BotFile, Face, Installation, Item, ModelSpec, Obstacle,
-        PermissionMode, Profile, Role, Run,
+        AgentChoice, AgentId, BotFile, ChangedFile, Face, Installation, Item, Loss, ModelSpec,
+        Obstacle, PermissionMode, Profile, Role, Run,
     };
+    use mia_models::{Draft, Helper};
     use uuid::Uuid;
 
     use super::*;
-    use crate::Browser;
+    use crate::{Browser, TellReview};
 
     type Sent = Rc<RefCell<Vec<Command>>>;
 
@@ -1117,6 +1176,32 @@ mod tests {
 
         fn models(&self, _: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
             unreachable!("there are no agents")
+        }
+
+        fn follow_review(&self, _: SessionId, _: TellReview, _: &mut App) -> Task<()> {
+            Task::ready(())
+        }
+
+        fn compare(
+            &self,
+            _: SessionId,
+            _: &ChangedFile,
+            _: &mut App,
+        ) -> Task<Result<String, Refused>> {
+            unreachable!("there are no changes")
+        }
+
+        fn loss(&self, _: SessionId, _: &mut App) -> Task<Result<Loss, Refused>> {
+            unreachable!("there are no changes")
+        }
+
+        fn draft_about_changes(
+            &self,
+            _: SessionId,
+            _: Helper,
+            _: &mut App,
+        ) -> Task<Result<Draft, Refused>> {
+            unreachable!("there are no changes")
         }
 
         fn runs(&self, _: AutomationId, _: u32, _: &mut App) -> Task<Result<Vec<Run>, Refused>> {

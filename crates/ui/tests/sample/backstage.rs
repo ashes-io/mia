@@ -3,6 +3,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
+    future,
     path::Path,
     rc::Rc,
     sync::Arc,
@@ -11,8 +12,9 @@ use std::{
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::*;
+use mia_models::{Draft, Helper};
 use mia_terminal::Terminal;
-use mia_ui::{Browser, Closeup, Earlier, Excerpt, Host, News};
+use mia_ui::{Browser, Closeup, Earlier, Excerpt, Host, News, TellReview};
 
 use super::{Cast, Scripted, added, cast};
 
@@ -31,6 +33,11 @@ pub struct Talk {
     pub terminal: Option<Arc<Terminal>>,
 }
 
+/// What a session has changed, or why nobody can say.
+type Reviewed = Result<Review, Refused>;
+type Tell = Rc<dyn Fn(Reviewed, &mut App)>;
+type Compare = Rc<dyn Fn(&ChangedFile) -> Result<String, Refused>>;
+
 /// Where an agent is, and the models it offers.
 type Findings = (
     Result<Installation, Obstacle>,
@@ -44,6 +51,14 @@ pub struct Backstage {
     /// Why nothing is done that the user wants, unless it is.
     pub refuses: Rc<RefCell<Option<Refused>>>,
     pub agents: Rc<RefCell<Vec<Cast>>>,
+    reviews: Rc<RefCell<HashMap<SessionId, Reviewed>>>,
+    /// Who follows a review now.
+    followers: Rc<RefCell<HashMap<SessionId, Tell>>>,
+    compare: Rc<RefCell<Compare>>,
+    /// What discarding changes would destroy.
+    pub loss: Rc<RefCell<Loss>>,
+    /// What each helper writes.
+    pub drafts: Rc<RefCell<BTreeMap<Helper, Draft>>>,
     /// What comes of any agent that the user has added.
     pub added: Rc<RefCell<Findings>>,
     /// The files of the bots.
@@ -61,6 +76,11 @@ impl Default for Backstage {
             sent: Rc::default(),
             refuses: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
+            reviews: Rc::default(),
+            followers: Rc::default(),
+            compare: Rc::new(RefCell::new(Rc::new(|_| Err(Hurdle::Changed.into())))),
+            loss: Rc::default(),
+            drafts: Rc::default(),
             added: Rc::new(RefCell::new((
                 Ok(Installation {
                     program: "/usr/bin/mine".into(),
@@ -82,6 +102,29 @@ impl Backstage {
         let backstage = Self::default();
         backstage.talks.borrow_mut().extend(talks);
         backstage
+    }
+
+    /// Has files compared this way.
+    pub fn compares(&self, compare: impl Fn(&ChangedFile) -> Result<String, Refused> + 'static) {
+        self.compare.replace(Rc::new(compare));
+    }
+
+    /// A session has changed this before anyone looks.
+    pub fn has_changed(&self, session: SessionId, review: Reviewed) {
+        self.reviews.borrow_mut().insert(session, review);
+    }
+
+    /// A session has changed this by now, and whoever looks hears of it.
+    pub fn changes(&self, session: SessionId, review: Reviewed, cx: &mut App) {
+        self.has_changed(session, review.clone());
+        let follower = self.followers.borrow().get(&session).cloned();
+        if let Some(tell) = follower {
+            tell(review, cx);
+        }
+    }
+
+    pub fn is_followed(&self, session: SessionId) -> bool {
+        self.followers.borrow().contains_key(&session)
     }
 
     fn known(&self, agent: &AgentId) -> Findings {
@@ -158,6 +201,44 @@ impl Host for Backstage {
         Task::ready(Ok(()))
     }
 
+    fn follow_review(&self, session: SessionId, tell: TellReview, cx: &mut App) -> Task<()> {
+        let tell: Tell = tell.into();
+        self.followers.borrow_mut().insert(session, tell.clone());
+        let followed = Followed(session, self.followers.clone());
+        let review = self.reviews.borrow().get(&session).cloned();
+        cx.spawn(async move |cx| {
+            let _followed = followed;
+            if let Some(review) = review {
+                cx.update(|cx| tell(review, cx));
+            }
+            future::pending().await
+        })
+    }
+
+    fn compare(
+        &self,
+        _: SessionId,
+        file: &ChangedFile,
+        _: &mut App,
+    ) -> Task<Result<String, Refused>> {
+        let compare = self.compare.borrow().clone();
+        Task::ready(compare(file))
+    }
+
+    fn loss(&self, _: SessionId, _: &mut App) -> Task<Result<Loss, Refused>> {
+        Task::ready(Ok(self.loss.borrow().clone()))
+    }
+
+    fn draft_about_changes(
+        &self,
+        _: SessionId,
+        helper: Helper,
+        _: &mut App,
+    ) -> Task<Result<Draft, Refused>> {
+        let draft = self.drafts.borrow().get(&helper).cloned();
+        Task::ready(draft.ok_or(Refused::Empty))
+    }
+
     fn folder(&self) -> &Path {
         Path::new("/home/you/.local/share/mia")
     }
@@ -219,6 +300,15 @@ impl Host for Backstage {
 
     fn browser(&self) -> Rc<dyn Browser> {
         Rc::new(self.browser.clone())
+    }
+}
+
+/// Until it is dropped, somebody follows the review of a session.
+struct Followed(SessionId, Rc<RefCell<HashMap<SessionId, Tell>>>);
+
+impl Drop for Followed {
+    fn drop(&mut self) {
+        self.1.borrow_mut().remove(&self.0);
     }
 }
 

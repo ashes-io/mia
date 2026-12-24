@@ -34,7 +34,7 @@ use mia_domain::{ProjectCommand, Trouble, Workbench};
 
 use self::{
     column::Column,
-    desk::{Covers, Desk, Frame, Page, Place, remembered_frame},
+    desk::{Covers, Desk, Frame, Page, Place, Steps, remembered_frame},
     divider::{Divider, GAP},
     side::Side,
     stage::Stage,
@@ -60,6 +60,9 @@ actions!(
         /// Moves the keyboard to the next part of the window.
         NextPart,
         PreviousPart,
+        /// Goes to the next group of changed lines in a review, also into the next file.
+        NextChange,
+        PreviousChange,
         /// Make everything larger, smaller, or as large as usual.
         Larger,
         Smaller,
@@ -94,6 +97,7 @@ const STAGE_WIDTH: f32 = 400.;
 
 pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("mia", "mia");
+    crate::views::init(cx);
     let outside = Some(KEYS_OUTSIDE_TERMINALS);
     let short = Some(SHORT_KEYS);
     cx.bind_keys([
@@ -109,6 +113,8 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("f6", NextPart, short),
         KeyBinding::new("shift-f6", PreviousPart, short),
         KeyBinding::new("ctrl-f6", NextPart, Some(KEYS)),
+        KeyBinding::new("f7", NextChange, outside),
+        KeyBinding::new("shift-f7", PreviousChange, outside),
         KeyBinding::new("ctrl-=", Larger, Some(KEYS)),
         KeyBinding::new("ctrl-+", Larger, Some(KEYS)),
         KeyBinding::new("ctrl--", Smaller, Some(KEYS)),
@@ -335,7 +341,7 @@ impl Parts {
         // Parts that are not on screen now cannot take the keyboard.
         for nth in 1..=count {
             let nth = (from + nth * step).rem_euclid(count) as usize;
-            if nth == STAGE {
+            if nth == STAGE && !self.desk.read(cx).is_side_wide() {
                 self.desk.update(cx, Desk::put_column_away);
                 self.desk.update(cx, Desk::uncover_sessions);
                 if self.stage.update(cx, |stage, cx| stage.take_focus(cx)) {
@@ -353,6 +359,12 @@ impl Parts {
 
     /// Puts away what covers the stage, unless the keyboard is somewhere else.
     fn escape(&self, window: &Window, cx: &mut App) {
+        if self.desk.read(cx).is_side_wide() {
+            if self.focus[SIDE].contains_focused(window, cx) {
+                self.desk.update(cx, Desk::toggle_side_width);
+            }
+            return;
+        }
         if self.covering == Some(SIDE) && self.focus[SIDE].contains_focused(window, cx) {
             self.desk.update(cx, Desk::uncover_sessions);
         }
@@ -391,6 +403,11 @@ impl Parts {
         if state.is_new() {
             let welcome = welcome::welcome(&self.desk, cx);
             return self.part(STAGE).w_full().child(welcome).into_any_element();
+        }
+        if state.is_side_wide() {
+            self.cover(Some(SIDE), window, cx);
+            let side = self.part(SIDE).w_full().child(self.side.clone());
+            return side.into_any_element();
         }
         let covering = match state.current() {
             None => None,
@@ -624,6 +641,12 @@ impl Render for MainWindow {
                 this.at_desk(cx, |desk, cx| desk.set_zoom(Zoom::default(), cx))
             }))
             .on_action(cx.listener(|this, _: &FindText, _, cx| this.at_desk(cx, Desk::find)))
+            .on_action(cx.listener(|this, _: &NextChange, _, cx| {
+                this.at_desk(cx, |_, cx| cx.emit(Steps(1)))
+            }))
+            .on_action(cx.listener(|this, _: &PreviousChange, _, cx| {
+                this.at_desk(cx, |_, cx| cx.emit(Steps(-1)))
+            }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.go(Place::Page(Page::Settings), cx))

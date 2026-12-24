@@ -37,7 +37,7 @@ pub fn choice(
 }
 
 /// Tabs that say what a panel shows. They are 36 points high, like the head of the panel, and
-/// draw its lower edge. Their text starts 7 points in.
+/// draw its lower edge. Their text starts 5 points in.
 pub fn panel_tabs(
     id: impl Into<ElementId>,
     names: impl IntoIterator<Item = &'static str>,
@@ -48,7 +48,7 @@ pub fn panel_tabs(
     let p = cx.palette();
     let names = names.into_iter().map(|name| {
         let look = move |tab: base::Tab, selected| {
-            let tab = tab.h(height::SMALL).px(pt(7.)).rounded(radius::CONTROL);
+            let tab = tab.h(height::SMALL).px(pt(5.)).rounded(radius::CONTROL);
             match selected {
                 true => tab.bg(p.selected),
                 false => tab.hover(|tab| tab.bg(p.hover)),

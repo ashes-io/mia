@@ -28,6 +28,7 @@ pub use diff::{count_lines, diff, line_counts};
 pub use empty::empty_state;
 pub use field::{Named, select, text_field};
 pub use find::{Find, FindBar};
+pub(crate) use find::{Needle, hit_colors};
 pub use form::{FormLine, LiveLines, LiveText, form, form_name, problem_note, switch};
 pub use model::{model_choice, model_control};
 pub use options::{long_choice, option_control};

@@ -308,7 +308,7 @@ async fn the_side_panel_opens_for_a_decision_and_closes(cx: &mut TestAppContext)
     assert!(user.sees("Characters split between two chunks arrive whole, and a test shows it."));
 
     user.click("Changes");
-    assert!(user.sees("Changes cannot be shown yet"));
+    assert!(user.sees("Nothing to look through"));
     user.click("Close the side panel");
     assert!(!user.sees("Changes"));
     user.press("ctrl-shift-b");

@@ -33,8 +33,9 @@ fn a_new_bot_calls_the_user_back_whether_mia_has_a_window_or_not() {
         let mut requests = requests.iter();
         requests.any(|it| it.mentions(&format!("> {question}")) && it.mentions("Go ahead"))
     };
-    // The question is in the side panel, below its tabs, its cross and the way to all items.
-    let answer = ["F6", "Tab", "Tab", "Tab", "Return"];
+    // The question is in the side panel, below its tabs, the buttons that enlarge and close it,
+    // and the way to all items.
+    let answer = ["F6", "Tab", "Tab", "Tab", "Tab", "Return"];
 
     let (_mia, window) = desktop.open();
     desktop.keys(&["ctrl+k"]);

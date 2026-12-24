@@ -34,7 +34,7 @@ pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use colors::{Filled, Palette, Tone};
 pub use controls::*;
 pub use face::{BotFace, agent_tile, mark, project_tile, user_picture};
-pub use host::Host;
+pub use host::{Host, TellReview};
 pub use icon::Icon;
 pub use language::{ActiveLanguage, Language, choose_language};
 pub use measure::{Measures, Zoom, height, pt, radius};

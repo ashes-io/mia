@@ -4,11 +4,15 @@ use std::{collections::BTreeMap, path::Path, rc::Rc};
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Installation, ModelSpec,
-    Obstacle, Profile, Refused, Run, SessionId,
+    AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, Installation, Loss,
+    ModelSpec, Obstacle, Profile, Refused, Review, Run, SessionId,
 };
+use mia_models::{Draft, Helper};
 
 use crate::{Browser, Closeup};
+
+/// Hears what a session has changed, or why nobody can say.
+pub type TellReview = Box<dyn Fn(Result<Review, Refused>, &mut App)>;
 
 /// The mia behind the window. The window shows what it is told through
 /// [`MainWindow::show`](crate::MainWindow::show) and asks for the rest here.
@@ -19,6 +23,32 @@ pub trait Host: 'static {
     /// Lets a closeup [hear](Closeup::hear) how things are in a session, and then whatever is new
     /// there, until the task is dropped.
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()>;
+
+    /// Tells what a session has changed in its worktree, and again whenever that is something
+    /// else, until the task is dropped.
+    fn follow_review(&self, session: SessionId, tell: TellReview, cx: &mut App) -> Task<()>;
+
+    /// All lines of a changed file as the one hunk of a unified diff, as they were when the
+    /// review was told the last time.
+    fn compare(
+        &self,
+        session: SessionId,
+        file: &ChangedFile,
+        cx: &mut App,
+    ) -> Task<Result<String, Refused>>;
+
+    /// What would be lost if the changes of a session were discarded.
+    fn loss(&self, session: SessionId, cx: &mut App) -> Task<Result<Loss, Refused>>;
+
+    /// Has a helper write about the changes of a session: a commit message for what is not
+    /// committed, or the title and text of a pull request. It is written in the language of the
+    /// interface, and can take a while.
+    fn draft_about_changes(
+        &self,
+        session: SessionId,
+        helper: Helper,
+        cx: &mut App,
+    ) -> Task<Result<Draft, Refused>>;
 
     /// Where mia keeps its data.
     fn folder(&self) -> &Path;

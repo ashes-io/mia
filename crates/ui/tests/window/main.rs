@@ -8,6 +8,7 @@ mod bots;
 mod changes;
 mod composer;
 mod conversation;
+mod forms;
 mod items;
 mod leaving;
 mod messages;
@@ -15,6 +16,9 @@ mod modes;
 mod notices;
 mod parts;
 mod recorded;
+#[path = "../../../git/tests/common/mod.rs"]
+mod repository;
+mod review;
 #[path = "../sample/mod.rs"]
 mod sample;
 mod status;

@@ -20,6 +20,7 @@ mia-browser.workspace = true
 mia-domain.workspace = true
 mia-engine.workspace = true
 mia-language.workspace = true
+mia-models.workspace = true
 mia-store.workspace = true
 mia-ui.workspace = true
 notify-rust.workspace = true
@@ -32,7 +33,6 @@ signal-hook.workspace = true
 x11rb.workspace = true
 
 [dev-dependencies]
-mia-models.workspace = true
 mia-terminal.workspace = true
 mock-api.workspace = true
 tempfile.workspace = true
