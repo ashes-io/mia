@@ -151,8 +151,8 @@ fn answer(request: &Request) -> (u16, String, Vec<u8>) {
         }
         "broken" => (500, html, "<title>Broken</title>".into()),
         page => {
-            let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/site");
-            match fs::read(folder.join(page).with_extension("html")) {
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../browser/tests/site");
+            match fs::read(Path::new(folder).join(page).with_extension("html")) {
                 Ok(page) => (200, html, page),
                 Err(_) => (404, html, "<title>Nothing here</title>".into()),
             }

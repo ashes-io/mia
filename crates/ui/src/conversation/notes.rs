@@ -2,7 +2,7 @@
 
 use gpui_kit::{assets::IconName, base::SelectableText, component::StyledExt as _, prelude::*, *};
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Crash, Entry, Notice, Nudge, Outcome, Passage, Usage};
+use mia_domain::{Crash, Entry, Notice, Nudge, Outcome, PageNews, Passage, Permit, Usage};
 
 use super::{Conversation, copy_button};
 use crate::{
@@ -54,6 +54,12 @@ impl Conversation {
                         "mia reminded the agent of a question that still waits for its answer",
                         "mia 提醒 agent 还有一个问题没有回答",
                     ),
+                    Nudge::Pages(news) => {
+                        let news = news.iter().map(|news| {
+                            note(IconName::Globe, l.page_news(news), cx).into_any_element()
+                        });
+                        return div().v_flex().children(news).into_any_element();
+                    }
                 };
                 note(IconName::Info, words, cx).into_any_element()
             }
@@ -171,6 +177,22 @@ pub(super) fn last_words(
 }
 
 impl Language {
+    /// What has come of what the agent needed the user for in the browser.
+    fn page_news(self, news: &PageNews) -> String {
+        match news {
+            PageNews::Allowed(Permit::Host { host }) => self.page_of_host_allowed(host),
+            PageNews::Refused(Permit::Host { host }) => self.page_of_host_refused(host),
+            PageNews::Allowed(Permit::Upload { files, to }) => {
+                self.upload_allowed(&self.files(files), to)
+            }
+            PageNews::Refused(Permit::Upload { files, to }) => {
+                self.upload_refused(&self.files(files), to)
+            }
+            PageNews::Back(_) => self.page_given_back().into(),
+            PageNews::Gone(_) => self.page_closed_meanwhile().into(),
+        }
+    }
+
     pub(super) fn crashed(self, crash: &Crash) -> String {
         match (self, crash.code) {
             (Self::English, Some(code)) => {

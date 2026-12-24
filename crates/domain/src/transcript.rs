@@ -4,7 +4,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
-use crate::{ChainId, GitHubEvent, Inquiry, MessageId, Outcome, Response};
+use crate::{ChainId, GitHubEvent, Inquiry, MessageId, Outcome, PageNews, Response};
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -195,7 +195,7 @@ pub enum Notice {
 }
 
 /// What mia says to an agent by itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Nudge {
     /// Go on with the work that was cut off when the program ended.
     GoOn,
@@ -203,6 +203,8 @@ pub enum Nudge {
     ReportMissing,
     /// Someone waits for the answer to this question.
     ReplyMissing(MessageId),
+    /// What has come of what it needed the user for in the browser.
+    Pages(Vec<PageNews>),
 }
 
 /// How a program ended that was not asked to.

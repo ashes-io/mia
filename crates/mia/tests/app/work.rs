@@ -74,6 +74,7 @@ impl Work {
             name: "work".into(),
             path: folder.clone(),
             trusted: true,
+            lasting_logins: false,
         };
         let claude = AgentChoice {
             agent: AgentId("claude".into()),

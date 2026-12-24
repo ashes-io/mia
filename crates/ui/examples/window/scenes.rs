@@ -61,6 +61,15 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "pages-asked",
+        state: |l| State {
+            workbench: Ok(sample::browsing(l)),
+            ..usual(l)
+        },
+        memory: || opened(&[13, 12]),
+        acts: &[],
+    },
+    Scene {
         name: "stuck",
         state: |l| State {
             workbench: Ok(sample::stuck(l)),

@@ -11,7 +11,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AutomationId, Bot, BotCommand, BotId, ChainId, ItemId, MessageId, Need, Party, SessionId, Work,
+    AutomationId, Bot, BotCommand, BotId, ChainId, ItemId, MessageId, Need, Party, SessionId, Wish,
+    Work,
 };
 
 use super::{
@@ -51,6 +52,8 @@ enum Line {
     Chain(ChainId),
     Unconfirmed(Party, Vec<MessageId>),
     CutOff(Vec<SessionId>),
+    /// What an agent needs in the browser.
+    Page(SessionId, Wish),
     Group(Group, usize),
     Item(ItemId, Option<SessionId>),
     /// One of several workers on the item above it.
@@ -135,6 +138,7 @@ impl Column {
                 Line::Unconfirmed(*to, messages.iter().map(|message| message.id).collect())
             }
             Need::CutOff(workers) => Line::CutOff(workers.iter().map(|worker| worker.id).collect()),
+            Need::Page { session, request } => Line::Page(session.id, request.wish.clone()),
         }));
         let home = bot.and_then(|bot| workbench.home(bot));
         lines.extend(home.map(|home| Line::Home(home.id)));
@@ -227,6 +231,7 @@ impl Column {
             Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
             Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
             Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),
+            Line::Page(session, wish) => card(entries::page(desk, *session, wish, cx)?),
             Line::Group(group, count) if group.folds() => {
                 self.fold(*group, *count, cx).into_any_element()
             }

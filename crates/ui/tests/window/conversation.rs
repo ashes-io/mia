@@ -190,6 +190,8 @@ async fn whatever_else_happens_is_told_in_a_line(cx: &mut TestAppContext) {
         "Ran cargo test --workspace, cut off",
         "Interrupted, 24 s",
         "mia asked the agent for the report that is still missing",
+        "You have not allowed the agent to open pages of printer.local",
+        "The agent has a page back from you",
     ] {
         assert!(user.sees(words), "{words}");
     }

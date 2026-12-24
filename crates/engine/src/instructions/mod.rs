@@ -2,16 +2,26 @@
 //! and written to be read: the texts beside this file, put together with what the user and the
 //! bot have written.
 
-use mia_domain::{Automation, Bot, BotFile, Nudge, Planner, Role, Run};
+use mia_domain::{Automation, Bot, BotFile, Nudge, PageNews, Planner, Role, Run};
 use mia_store::{BotFileError, BotFolder};
 
 /// How much of a bot's memory is part of its instructions, in lines. The rest stays in the file.
 const MEMORY_LINES: usize = 200;
 
-/// What an agent is told when it starts. A session of the user's own needs nothing from mia.
-pub fn of(role: Role, bot: Option<(&Bot, &BotFolder)>) -> Result<String, BotFileError> {
+/// What an agent is told when it starts, with or without the tools for the browser. A session of
+/// the user's own needs nothing else from mia.
+pub fn of(
+    role: Role,
+    bot: Option<(&Bot, &BotFolder)>,
+    browser: bool,
+) -> Result<String, BotFileError> {
+    let pages = if browser {
+        include_str!("browser.md")
+    } else {
+        ""
+    };
     let Some((bot, folder)) = bot else {
-        return Ok(String::new());
+        return Ok(pages.into());
     };
     let text = match role {
         Role::Home(_) => concat!(include_str!("bot.md"), include_str!("home.md")),
@@ -22,6 +32,7 @@ pub fn of(role: Role, bot: Option<(&Bot, &BotFolder)>) -> Result<String, BotFile
     let mut text = text
         .replace("{name}", bot.name.trim())
         .replace("{job}", bot.job.trim());
+    text += pages;
     let identity = folder.read(&BotFile::Identity)?.unwrap_or_default();
     if !identity.trim().is_empty() {
         text += &format!("\n<identity>\n{}\n</identity>\n", identity.trim());
@@ -55,7 +66,7 @@ fn memory(folder: &BotFolder) -> Result<String, BotFileError> {
 }
 
 /// What mia says to an agent by itself, while that is running.
-pub fn nudge(nudge: Nudge) -> String {
+pub fn nudge(nudge: &Nudge) -> String {
     match nudge {
         Nudge::GoOn => "Your program ended in the middle of your last turn. See what has already \
              been done, then go on from there."
@@ -70,6 +81,27 @@ pub fn nudge(nudge: Nudge) -> String {
              answer is that you do not know. If you cannot answer before something else has \
              happened, end your turn again.",
             question.0
+        ),
+        Nudge::Pages(news) => news.iter().map(about_pages).collect::<Vec<_>>().join("\n"),
+    }
+}
+
+fn about_pages(news: &PageNews) -> String {
+    match news {
+        PageNews::Allowed(permit) => format!("The user allows you to {permit}."),
+        PageNews::Refused(permit) => format!(
+            "The user does not allow you to {permit}. Do without it, and do not ask for the same \
+             again unless they bring it up."
+        ),
+        PageNews::Back(page) => format!(
+            "Page {} is yours again. The user may have changed anything there, so take a new \
+             snapshot before you go on.",
+            page.0
+        ),
+        PageNews::Gone(page) => format!(
+            "Page {}, which the user had control of, is closed. If you still need it, open it \
+             again.",
+            page.0
         ),
     }
 }

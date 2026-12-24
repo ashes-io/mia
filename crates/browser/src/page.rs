@@ -1,9 +1,5 @@
+use mia_domain::PageId;
 use serde::{Deserialize, Serialize};
-
-/// Names a page. Numbers are not used again, even after the browser was started anew.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PageId(pub u32);
 
 /// What there is to know about a page without looking at it. The texts are chosen by the page:
 /// they are for display and say nothing certain.

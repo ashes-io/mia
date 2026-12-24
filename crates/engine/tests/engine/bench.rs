@@ -344,6 +344,7 @@ pub fn new_bot(name: &str) -> Bot {
         mode: None,
         permission: PermissionMode::Ask,
         paused: false,
+        browser: true,
     }
 }
 

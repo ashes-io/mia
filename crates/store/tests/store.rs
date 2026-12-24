@@ -43,6 +43,7 @@ fn project() -> Project {
         name: "解码器".into(),
         path: "/work/decoder".into(),
         trusted: true,
+        lasting_logins: false,
     }
 }
 
@@ -59,6 +60,7 @@ fn bot(n: u128, name: &str) -> Bot {
         mode: Some(Mode::Terminal),
         permission: PermissionMode::AcceptEdits,
         paused: true,
+        browser: false,
     }
 }
 
@@ -71,6 +73,15 @@ fn session(n: u128, state: SessionState) -> Session {
     };
     let mut spent = Spent::default();
     spent.add("2026-12-23".parse().unwrap(), &usage);
+    let mut page_requests = PageRequests::default();
+    let nas = Permit::Host { host: "nas".into() };
+    page_requests.ask(Wish::Permit(nas.clone()), at("2026-12-23T10:00:00Z"));
+    page_requests.decide(&nas, true);
+    let login = Wish::Page {
+        page: PageId(3),
+        reason: Some("Sign in, please.".into()),
+    };
+    page_requests.ask(login, at("2026-12-23T10:01:00Z"));
     Session {
         id: id(n),
         role: Role::Worker {
@@ -114,6 +125,7 @@ fn session(n: u128, state: SessionState) -> Session {
             ..Landing::new(Extent::default(), at("2026-12-23T10:00:00Z"))
         }),
         spent,
+        page_requests,
     }
 }
 

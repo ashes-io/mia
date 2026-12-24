@@ -6,7 +6,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Eyes, Item,
     ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Outcome, Party, Session,
-    SessionCommand, SessionId, SessionState, Workbench,
+    SessionCommand, SessionId, SessionState, Wish, Workbench,
 };
 
 use super::{
@@ -302,6 +302,64 @@ pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<D
         DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer)
             .asker(picture, joined(titles))
             .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
+    )
+}
+
+/// What an agent needs the user for in the browser.
+pub fn page(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    wish: &Wish,
+    cx: &App,
+) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let session = workbench.session(session)?;
+    let mut requests = session.page_requests.open().iter();
+    let since = requests.find(|request| request.wish == *wish)?.since;
+    let l = cx.language();
+    let id = session.id;
+    let (answers, commands) = match wish {
+        Wish::Permit(permit) => {
+            let command = |allowed| SessionCommand::Permit {
+                session: id,
+                permit: permit.clone(),
+                allowed,
+            };
+            let texts = [l.allow(), l.do_not_allow()];
+            (answers(&texts), vec![command(true), command(false)])
+        }
+        Wish::Page { page, .. } => {
+            let command = SessionCommand::HandBack {
+                session: id,
+                page: *page,
+            };
+            (answers(&[l.give_page_back()]), vec![command])
+        }
+    };
+    let on_answer = {
+        let desk = desk.clone();
+        move |nth: usize, _: &mut Window, cx: &mut App| {
+            desk.update(cx, |desk, cx| desk.send(commands[nth].clone(), cx));
+        }
+    };
+    let title = l.session(session, workbench);
+    let bot = bot_beside(&title, session, state, l);
+    let desk = desk.clone();
+    Some(
+        DecisionCard::choice(
+            ElementId::Name(format!("{id:?} {wish:?}").into()),
+            l.wish(wish),
+            answers,
+            on_answer,
+        )
+        .since(since)
+        .asker(
+            portrait(session, workbench, PICTURE, cx),
+            joined(bot.into_iter().chain([title])),
+        )
+        .detail(l.about_wish(wish))
+        .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
     )
 }
 

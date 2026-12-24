@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use mia_browser::{Action, Approval, Control, Event, Refusal, Rules};
-use mia_domain::PermissionMode;
+use mia_browser::{Action, Control, Event, Refusal, Rules};
+use mia_domain::{PermissionMode, Permit};
 
 use crate::common::{Agent, Site, browser, id};
 
@@ -147,10 +147,10 @@ fn only_the_web_can_be_opened() {
 #[test]
 fn the_user_is_asked_before_a_page_of_a_private_network_opens() {
     let agent = Agent::new(browser());
-    let needed = Approval::PrivateHost {
+    let needed = Permit::Host {
         host: "10.1.2.3".into(),
     };
-    let asked = Err(Refusal::NeedsApproval(needed.clone()));
+    let asked = Err(Refusal::NeedsPermit(needed.clone()));
     let open = |address: String| {
         agent.act(Action::Open {
             address,
@@ -169,7 +169,7 @@ fn the_user_is_asked_before_a_page_of_a_private_network_opens() {
     );
 
     // There is no network here, so an address that is allowed does not answer.
-    agent.browser.allow(agent.session, needed);
+    agent.allow(needed);
     assert!(matches!(
         open("http://10.1.2.3/".into()),
         Err(Refusal::NotOpened { .. })
@@ -263,7 +263,7 @@ fn an_agent_can_give_a_page_to_the_user_and_gets_it_back() {
     let click = || agent.act(Action::Click { page, element });
     assert_eq!(
         click(),
-        Err(Refusal::UserHasControl),
+        Err(Refusal::UserHasControl(page)),
         "looking works, acting does not"
     );
     agent.browser.hand_back(page);

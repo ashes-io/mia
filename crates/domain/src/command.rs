@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, Loss, MessageId, Mode, Obstacle, Party, PermissionMode, Plan, ProjectId, Response,
-    Selection, SessionId, Snapshot,
+    ItemId, Loss, MessageId, Mode, Obstacle, PageId, Party, PermissionMode, Permit, Plan,
+    ProjectId, Response, Selection, SessionId, Snapshot,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -74,6 +74,19 @@ pub enum SessionCommand {
         session: SessionId,
         inquiry: InquiryId,
         response: Response,
+    },
+    /// Lets the agent do something in the browser that it has asked for, or not. It hears of that
+    /// once it is idle.
+    Permit {
+        session: SessionId,
+        permit: Permit,
+        allowed: bool,
+    },
+    /// Gives a page that the user has control of back to its agent, who hears of it if it has
+    /// waited for that.
+    HandBack {
+        session: SessionId,
+        page: PageId,
     },
     /// Changes how the agent goes on, at the latest from its next turn. In Terminal mode its
     /// program starts again for that once the agent is idle.
@@ -215,6 +228,11 @@ pub enum ProjectCommand {
     Trust {
         project: ProjectId,
         trusted: bool,
+    },
+    /// Whether pages of its sessions, from the next one on, are opened where logins stay.
+    KeepLogins {
+        project: ProjectId,
+        keep: bool,
     },
     /// Forgets a project. Its folder stays as it is.
     Remove(ProjectId),

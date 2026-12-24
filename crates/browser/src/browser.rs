@@ -8,8 +8,7 @@ use mia_domain::SessionId;
 use serde_json::{Value, json};
 
 use crate::{
-    Action, Answer, Approval, Control, Event, Events, Page, PageId, Programs, Refusal, Rules, Size,
-    View,
+    Action, Answer, Control, Event, Events, Page, PageId, Programs, Refusal, Rules, Size, View,
     address::{complete, is_web},
     downloads::Downloads,
     events::{Followers, lock},
@@ -74,11 +73,6 @@ impl Browser {
     /// Says what a session may do from now on. Until then it has the strictest rules.
     pub fn set_rules(&self, session: SessionId, rules: Rules) {
         self.0.house.sessions.set_rules(session, rules);
-    }
-
-    /// The user has said yes to something that an action needed. The agent can try it again.
-    pub fn allow(&self, session: SessionId, approval: Approval) {
-        self.0.house.sessions.allow(session, approval);
     }
 
     /// Carries out what the agent of a session wants to do.
@@ -239,9 +233,8 @@ impl Core {
         let page = place.new_page(session, Control::Agent)?;
         let opened = self.visit(session, page, true)?.open(address);
         // The agent gets no page to deal with if it does not get the one it wanted.
-        if let Err(
-            Refusal::NotOpened { .. } | Refusal::NeedsApproval(_) | Refusal::OtherProgram(_),
-        ) = opened
+        if let Err(Refusal::NotOpened { .. } | Refusal::NeedsPermit(_) | Refusal::OtherProgram(_)) =
+            opened
         {
             let _ = place.close(page);
         }

@@ -391,6 +391,10 @@ pub fn notices(l: Language) -> Talk {
         vec![l.pick("An error of its own", "单独的错误类型").into()],
         vec!["0.9".into(), "0.8".into()],
     ];
+    let printer = Permit::Host {
+        host: "printer.local".into(),
+    };
+    let news = vec![PageNews::Refused(printer), PageNews::Back(PageId(3))];
     Script::since(50)
         .after(0, user(&format!("{words}\n\n{log}")))
         .after(8, Entry::Notice(Notice::Compacted))
@@ -416,6 +420,7 @@ pub fn notices(l: Language) -> Talk {
         )
         .after(30, Entry::Notice(Notice::OnTerminal))
         .after(10, Entry::Notice(Notice::Nudged(Nudge::ReportMissing)))
+        .after(4, Entry::Notice(Notice::Nudged(Nudge::Pages(news))))
         .after(
             6,
             Entry::Notice(Notice::Remark(

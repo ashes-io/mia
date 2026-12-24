@@ -1,14 +1,16 @@
 use std::path::PathBuf;
 
+use mia_domain::Permit;
+
 use crate::{Dialog, NoBrowser, PageId};
 
 /// Why an action was not carried out, in words for the agent. What a page says in them is quoted
 /// and named untrusted.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum Refusal {
-    /// The user has to say yes first. Once `Browser::allow` was told, the agent can try again.
+    /// The agent can try again once this is in the `Rules` of its session.
     #[error("the user has to allow this first: {0}")]
-    NeedsApproval(Approval),
+    NeedsPermit(Permit),
     #[error("there is no page {}", .0.0)]
     NoSuchPage(PageId),
     #[error(
@@ -22,7 +24,7 @@ pub enum Refusal {
     #[error(
         "the user has control of this page; you can look at it, and will get a message when it is yours again"
     )]
-    UserHasControl,
+    UserHasControl(PageId),
     #[error(
         "the page shows a dialog that has to be answered first; kind: {:?}, untrusted_message: {:?}",
         .0.kind, .0.message
@@ -55,20 +57,4 @@ pub enum Refusal {
     /// The browser itself said no.
     #[error("the browser refused: {0}")]
     Failed(String),
-}
-
-/// Something an agent may do once the user has said yes. It holds for one session.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
-pub enum Approval {
-    /// Open pages of a host in a private network.
-    #[error("open pages of {host}, which is in a private network")]
-    PrivateHost { host: String },
-    /// Give these files to a page of this host.
-    #[error("upload {} to {to}", list(files))]
-    Upload { files: Vec<PathBuf>, to: String },
-}
-
-fn list(files: &[PathBuf]) -> String {
-    let names = files.iter().map(|file| file.display().to_string());
-    names.collect::<Vec<_>>().join(", ")
 }

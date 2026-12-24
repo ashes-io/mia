@@ -2,7 +2,6 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use mia_domain::Role;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -36,9 +35,9 @@ struct Incoming {
 pub fn serve(connection: &Connection, lines: &mut Lines) {
     let calls = OpenCalls::default();
     while let Some(line) = lines.next()
-        && let Some(role) = connection.role()
+        && let Some(tools) = connection.tools()
     {
-        if let Some(answer) = receive(connection, &calls, &line, role) {
+        if let Some(answer) = receive(connection, &calls, &line, &tools) {
             connection.sender.send(&answer);
         }
     }
@@ -50,7 +49,12 @@ pub fn tools_changed() -> Value {
 }
 
 /// Deals with one message. Returns the answer, unless there is none or the engine will give it.
-fn receive(connection: &Connection, calls: &OpenCalls, line: &[u8], role: Role) -> Option<Value> {
+fn receive(
+    connection: &Connection,
+    calls: &OpenCalls,
+    line: &[u8],
+    names: &[&'static str],
+) -> Option<Value> {
     let message: Value = match serde_json::from_slice(line) {
         Ok(message) => message,
         Err(error) => return Some(failure(Value::Null, PARSE_ERROR, &error.to_string())),
@@ -71,11 +75,8 @@ fn receive(connection: &Connection, calls: &OpenCalls, line: &[u8], role: Role) 
     Some(match &*method {
         "initialize" => success(id, introduction(&params)),
         "ping" => success(id, json!({})),
-        "tools/list" => {
-            let tools = tools::definitions(tools::names(role));
-            success(id, json!({"tools": tools}))
-        }
-        "tools/call" => return call(connection, calls, id, params, role),
+        "tools/list" => success(id, json!({"tools": tools::definitions(names)})),
+        "tools/call" => return call(connection, calls, id, params, names),
         _ => failure(id, METHOD_NOT_FOUND, &format!("unknown method: {method}")),
     })
 }
@@ -97,9 +98,8 @@ fn call(
     calls: &OpenCalls,
     id: Value,
     mut params: Value,
-    role: Role,
+    names: &[&'static str],
 ) -> Option<Value> {
-    let names = tools::names(role);
     let name = params["name"].as_str().unwrap_or_default();
     let Some(name) = names.iter().find(|known| **known == name) else {
         let known = names.join(", ");

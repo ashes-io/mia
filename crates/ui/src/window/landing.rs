@@ -204,7 +204,7 @@ impl Language {
     }
 
     /// The first of these files, and how many more there are.
-    fn files(self, files: &[PathBuf]) -> String {
+    pub fn files(self, files: &[PathBuf]) -> String {
         const NAMED: usize = 3;
         let named: Vec<_> = files.iter().take(NAMED).map(|file| name(file)).collect();
         let named = named.join(self.pick(", ", "、"));

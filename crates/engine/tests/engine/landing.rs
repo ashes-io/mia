@@ -85,6 +85,7 @@ impl Bench {
             Need::Chain { .. } => "chain",
             Need::Unconfirmed { .. } => "unconfirmed",
             Need::CutOff(_) => "cut off",
+            Need::Page { .. } => "page",
         });
         needs.collect()
     }

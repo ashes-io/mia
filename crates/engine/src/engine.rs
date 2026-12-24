@@ -24,6 +24,7 @@ use crate::{
     follower::{Feed, Follower},
     launch::Sender,
     ledger::Ledger,
+    pages,
 };
 
 /// What the engine needs of the world around it.
@@ -158,6 +159,7 @@ impl Engine {
             quitting: false,
         };
         core.recover().map_err(StartError::Store)?;
+        pages::follow(&core.browser, inbox.clone()).map_err(StartError::Thread)?;
         let agents = core.agents.clone();
         let (alive, ended) = mpsc::channel();
         thread::Builder::new()

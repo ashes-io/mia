@@ -353,9 +353,22 @@ impl Actor {
         self.tell(Update::Signal(Signal::Exited));
     }
 
-    /// Calls one of mia's tools, as the agent's MCP client does. An error is what the model reads.
+    /// Calls one of mia's tools. An error is what the model reads.
     #[track_caller]
     pub fn calls(&self, tool: &str, arguments: Value) -> Result<String, String> {
+        let result = self.is_answered(tool, arguments);
+        let text = result["content"][0]["text"].as_str();
+        let text = text.expect("the answer is a text").to_owned();
+        if result["isError"] == true {
+            Err(text)
+        } else {
+            Ok(text)
+        }
+    }
+
+    /// Calls one of mia's tools, as the agent's MCP client does.
+    #[track_caller]
+    pub fn is_answered(&self, tool: &str, arguments: Value) -> Value {
         let [(_, socket), (_, token)] = &self.setup.mia.access;
         let mut stream = UnixStream::connect(socket).unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
@@ -367,17 +380,12 @@ impl Actor {
         let welcome = lines.next().expect("mia lets the agent in").unwrap();
         assert_eq!(welcome, "null");
         let answer = lines.next().expect("mia answers").unwrap();
-        let answer: Value = serde_json::from_str(&answer).unwrap();
+        let mut answer: Value = serde_json::from_str(&answer).unwrap();
         if let Some(message) = answer["error"]["message"].as_str() {
-            return Err(message.into());
+            let content = json!([{"type": "text", "text": message}]);
+            return json!({"content": content, "isError": true});
         }
-        let result = &answer["result"];
-        let text = result["content"][0]["text"].as_str().unwrap().to_owned();
-        if result["isError"] == true {
-            Err(text)
-        } else {
-            Ok(text)
-        }
+        answer["result"].take()
     }
 
     pub fn tell(&self, update: Update) {

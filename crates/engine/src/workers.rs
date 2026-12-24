@@ -129,6 +129,7 @@ impl Core {
     fn set_verdict(&mut self, worker: SessionId, verdict: Verdict) {
         if let Some(session) = self.ledger.edit::<Session>(worker) {
             session.verdict = Some(verdict);
+            session.page_requests.withdraw();
         }
     }
 

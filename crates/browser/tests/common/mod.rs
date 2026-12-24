@@ -4,6 +4,7 @@
 mod site;
 
 use std::{
+    cell::RefCell,
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -13,7 +14,7 @@ use std::{
 };
 
 use mia_browser::{Action, Answer, Browser, Event, Page, PageId, Refusal, Rules};
-use mia_domain::SessionId;
+use mia_domain::{Permit, SessionId};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -26,6 +27,7 @@ pub const PLENTY: Duration = Duration::from_secs(60);
 pub struct Agent<'a> {
     pub browser: &'a Browser,
     pub session: SessionId,
+    rules: RefCell<Rules>,
     events: mpsc::Receiver<Event>,
 }
 
@@ -54,14 +56,24 @@ impl<'a> Agent<'a> {
         Self {
             browser,
             session: SessionId::from(Uuid::new_v4()),
+            rules: RefCell::default(),
             events: receiver,
         }
     }
 
     pub fn with_rules(browser: &'a Browser, rules: Rules) -> Self {
-        let agent = Self::new(browser);
+        let agent = Self {
+            rules: RefCell::new(rules.clone()),
+            ..Self::new(browser)
+        };
         browser.set_rules(agent.session, rules);
         agent
+    }
+
+    pub fn allow(&self, permit: Permit) {
+        let mut rules = self.rules.borrow_mut();
+        rules.permits.push(permit);
+        self.browser.set_rules(self.session, rules.clone());
     }
 
     /// Starts an action. Its answer can be received later.

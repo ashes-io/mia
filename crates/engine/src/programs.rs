@@ -220,6 +220,10 @@ impl Core {
                 }
                 program.state = ProgramState::Open(connection);
                 self.apply_settings(id);
+                // The user may have changed that meanwhile, too.
+                if let Some(session) = self.ledger.workbench().session(id) {
+                    self.bridge.offer_browser(id, self.has_browser(session));
+                }
             }
             (Ok(_), _) => {}
             (Err(obstacle), _) => self.ended(id, Some(obstacle)),
@@ -362,8 +366,10 @@ impl Core {
             }
             Sent::Mail(messages) => return self.delivered(id, messages),
             Sent::Nudge(nudge) => {
-                if let Nudge::ReplyMissing(question) = nudge {
-                    self.begins_with(id, question);
+                match &nudge {
+                    Nudge::ReplyMissing(question) => self.begins_with(id, *question),
+                    Nudge::Pages(news) => session.page_requests.told(news),
+                    Nudge::GoOn | Nudge::ReportMissing => {}
                 }
                 Entry::Notice(Notice::Nudged(nudge))
             }
@@ -474,6 +480,8 @@ impl Core {
         } else if matches!(program.state, ProgramState::Ending { restart: true }) {
             // Its bot may have been paused in the meantime.
             let _ = self.resume(id);
+        } else {
+            self.close_pages(id);
         }
     }
 
@@ -531,7 +539,7 @@ impl Core {
                 .questions
                 .retain(|it| nudge != Nudge::ReplyMissing(*it));
         }
-        let text = instructions::nudge(nudge);
+        let text = instructions::nudge(&nudge);
         self.send(id, Sent::Nudge(nudge), new_id(), text, Author::Other);
     }
 
@@ -571,6 +579,8 @@ impl Core {
 
     pub fn forget(&mut self, id: SessionId) {
         self.lives.remove(&id);
+        let browser = self.browser.clone();
+        self.after_saving(move || browser.end_session(id));
         let folder = self.private.join(id.to_string());
         self.in_background(
             // It may never have been there.

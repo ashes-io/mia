@@ -56,7 +56,7 @@ impl Core {
             Call::HandOver { item, to, text } => self.hand_over(session, bot, item, &to, text),
             Call::SetAutomation(new) => self.set_automation(bot, new),
             Call::DeleteAutomation { name } => self.drop_automation(bot, &name),
-            Call::Page(_) => Err("This session has no browser.".into()),
+            Call::Page(_) => unreachable!("the browser has answered it"),
         }
     }
 

@@ -10,7 +10,7 @@ use std::{
 
 use jiff::Timestamp;
 use mia_agents::Agent;
-use mia_bridge::{Ask, Bridge, Request};
+use mia_bridge::{Ask, Bridge, Call, Request};
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live, NoReport,
@@ -314,6 +314,7 @@ impl Core {
     /// Something that an agent wants of mia.
     pub fn asked(&mut self, Request { session, ask }: Request) {
         match ask {
+            Ask::Call(Call::Page(call), responder) => self.use_browser(session, call, responder),
             Ask::Call(call, responder) => {
                 let result = self.call(session, call);
                 self.after_saving(move || {
@@ -443,6 +444,8 @@ impl Core {
             {
                 session.program_ended(now);
             }
+            // No page outlives mia.
+            self.look_at_pages(id);
             // An interrupted worker can go on. Of any other, nobody would ever hear again.
             if let Ok(worker) = self.known(id)
                 && worker.state == (SessionState::Stopped { interrupted: false })

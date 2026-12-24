@@ -118,12 +118,12 @@ impl Programs {
     /// the place of an older copy when the browser starts next. Only one download can run at a
     /// time.
     pub fn download(&self, mut tell: impl FnMut(Fetched) + Send + 'static) -> Fetch {
+        let (folder, index) = (self.folder.clone(), lock(&self.index).clone());
         let fetch = Fetch {
-            agent: agent(),
+            agent: agent(&index),
             dropped: Arc::default(),
         };
         let (agent, dropped) = (fetch.agent.clone(), fetch.dropped.clone());
-        let (folder, index) = (self.folder.clone(), lock(&self.index).clone());
         spawn("browser download", move || {
             let incoming = folder.join("incoming");
             let mut tell = |fetched| {
@@ -153,7 +153,7 @@ impl Programs {
     ) {
         let (newest, index) = (self.versions().pop(), lock(&self.index).clone());
         spawn("browser update", move || {
-            let offered = offer(&agent(), &index).map(|offer| offer.version);
+            let offered = offer(&agent(&index), &index).map(|offer| offer.version);
             reply(offered.map(|offered| {
                 let is_newer = newest.is_some_and(|newest| newest < offered);
                 is_newer.then(|| offered.to_string())
@@ -212,9 +212,12 @@ fn copy(folder: &Path, version: Version) -> Program {
     }
 }
 
-fn agent() -> Agent {
+/// A client for this list and all that it leads to. What comes of a list that nobody on the way
+/// could change must not be open to them either, because it is run as a program.
+fn agent(index: &str) -> Agent {
     let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
     Agent::config_builder()
+        .https_only(index.starts_with("https://"))
         .user_agent(concat!("mia/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(SILENCE))
         .timeout_recv_response(Some(SILENCE))
@@ -318,5 +321,18 @@ impl From<ureq::Error> for DownloadError {
 impl From<io::Error> for DownloadError {
     fn from(error: io::Error) -> Self {
         Self::Storage(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_comes_of_an_encrypted_list_is_encrypted_too() {
+        let agent = agent("https://example.com/versions.json");
+        let refused = agent.get("http://127.0.0.1:9/chrome.zip").call();
+        let is_refused = matches!(refused, Err(ureq::Error::RequireHttpsOnly(_)));
+        assert!(is_refused, "{refused:?}");
     }
 }

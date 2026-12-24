@@ -389,9 +389,9 @@ fn moment(text: &str) -> Option<Timestamp> {
     })
 }
 
-/// The names of the tools that a role has.
-pub fn names(role: Role) -> &'static [&'static str] {
-    match role {
+/// The names of the tools that a role has, with those of the browser or without.
+pub fn names(role: Role, browser: bool) -> Vec<&'static str> {
+    let own: &[_] = match role {
         Role::Home(_) | Role::Run { .. } => &[
             "overview",
             "send_message",
@@ -409,17 +409,31 @@ pub fn names(role: Role) -> &'static [&'static str] {
         ],
         Role::Worker { .. } => &["report", "message_bot", "reply", "read_sender", "ask_user"],
         Role::Direct => &[],
-    }
+    };
+    let pages = ALL.pages.iter().filter(|_| browser);
+    let pages = pages.filter_map(|tool| tool["name"].as_str());
+    own.iter().copied().chain(pages).collect()
 }
 
 /// Tools as MCP describes them.
 pub fn definitions(names: &[&str]) -> Vec<&'static Value> {
-    static ALL: LazyLock<Vec<Value>> =
-        LazyLock::new(|| [describe::<Call>(), describe::<PageCall>()].concat());
+    let all = || ALL.own.iter().chain(&ALL.pages);
     names
         .iter()
-        .filter_map(|name| ALL.iter().find(|tool| tool["name"] == *name))
+        .filter_map(|name| all().find(|tool| tool["name"] == *name))
         .collect()
+}
+
+/// The descriptions of all tools.
+static ALL: LazyLock<Tools> = LazyLock::new(|| Tools {
+    own: describe::<Call>(),
+    pages: describe::<PageCall>(),
+});
+
+struct Tools {
+    own: Vec<Value>,
+    /// Those of the browser.
+    pages: Vec<Value>,
 }
 
 /// Describes the tools that an enum has a variant for.

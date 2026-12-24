@@ -24,6 +24,11 @@ impl Core {
                 }
                 Ok(())
             }
+            ProjectCommand::KeepLogins { project, keep } => {
+                let known: &mut Project = self.ledger.edit(project).ok_or(Refused::Gone)?;
+                known.lasting_logins = keep;
+                Ok(())
+            }
             ProjectCommand::Remove(project) => {
                 let known = self.ledger.workbench().project(project);
                 known.ok_or(Refused::Gone)?;
@@ -53,6 +58,7 @@ impl Core {
             name: name.to_string_lossy().into_owned(),
             path,
             trusted: false,
+            lasting_logins: false,
         });
         Ok(())
     }

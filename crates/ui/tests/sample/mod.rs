@@ -120,6 +120,7 @@ pub fn workbench(l: Language) -> Workbench {
             mode: None,
             permission: PermissionMode::Ask,
             paused: n == OTTO,
+            browser: true,
         });
     }
 
@@ -256,12 +257,14 @@ pub fn workbench(l: Language) -> Workbench {
                 name: "shop-web".into(),
                 path: "/work/shop-web".into(),
                 trusted: true,
+                lasting_logins: false,
             },
             Project {
                 id: id(2),
                 name: "stream-kit".into(),
                 path: "/work/stream-kit".into(),
                 trusted: false,
+                lasting_logins: false,
             },
         ],
         bots,
@@ -310,6 +313,36 @@ pub fn stuck(l: Language) -> Workbench {
         if [id(13), id(14)].contains(&session.id) {
             session.state = SessionState::Stopped { interrupted: true };
         }
+    }
+    workbench
+}
+
+/// The same, but the agents need the user for three things in the browser.
+pub fn browsing(l: Language) -> Workbench {
+    let mut workbench = workbench(l);
+    let printer = Permit::Host {
+        host: "printer.local".into(),
+    };
+    let photo = Permit::Upload {
+        files: vec!["/home/you/shop-web/shots/cart.png".into()],
+        to: "forms.example.com".into(),
+    };
+    let sign_in = l.pick(
+        "Please sign in to the shop's test account.",
+        "请登录一下商店的测试账号。",
+    );
+    let login = Wish::Page {
+        page: PageId(3),
+        reason: Some(sign_in.into()),
+    };
+    for (session, wish, minutes) in [
+        (13, login, 2),
+        (14, Wish::Permit(printer), 6),
+        (14, Wish::Permit(photo), 5),
+    ] {
+        let mut sessions = workbench.sessions.iter_mut();
+        let session = sessions.find(|it| it.id == id(session)).unwrap();
+        session.page_requests.ask(wish, ago(minutes));
     }
     workbench
 }

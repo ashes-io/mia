@@ -1,5 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
+use mia_domain::Until;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -161,16 +162,6 @@ pub struct Wait<P = PageNumber> {
     pub page: P,
     pub until: Until,
     pub limit: Duration,
-}
-
-/// What an agent waits for on a page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Until {
-    Loaded,
-    Address(String),
-    Present(String),
-    Absent(String),
-    Script(String),
 }
 
 #[derive(Deserialize, JsonSchema)]

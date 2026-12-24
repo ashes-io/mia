@@ -304,7 +304,10 @@ impl Core {
         let is_own = |message: &Message| Some(message.from) == own && message.sent_at >= since;
         // A worker whose job is over does not listen any more.
         let is_open_job = |it: &Message| it.kind == Kind::Job && workbench.listens(it.to);
-        workbench.items.iter().any(asks_the_user)
+        let pages = &session.page_requests;
+        !pages.news().is_empty()
+            || pages.open().iter().any(|request| request.since >= since)
+            || workbench.items.iter().any(asks_the_user)
             || workbench.open_questions().into_iter().any(is_own)
             || workbench
                 .messages
