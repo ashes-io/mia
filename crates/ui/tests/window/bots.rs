@@ -38,7 +38,7 @@ async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
     user.click("Create Celia");
 
     let (bot, identity) = created(&user);
-    assert_eq!(bot.name, "Celia");
+    assert_eq!((&*bot.name, &*bot.position), ("Celia", "Engineer"));
     assert_eq!(bot.agent.agent, AgentId("claude".into()));
     assert_eq!(bot.agent.selection, Selection::default());
     assert_eq!((bot.mode, bot.permission), (None, PermissionMode::Ask));
@@ -47,8 +47,8 @@ async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
 
     // It is there, and the user is with it.
     user.show(with(bot));
-    assert!(user.sees("Celia"));
-    assert!(user.sees("Home, Waits for your first word, now"));
+    assert!(user.sees("Celia (Engineer)"));
+    assert!(user.sees("No project, Waits for your first word, now"));
 }
 
 #[gpui_kit::test]
@@ -273,9 +273,9 @@ async fn at_the_profile(cx: &mut TestAppContext) -> User<'_> {
     user.backstage
         .files
         .borrow_mut()
-        .insert(id(sample::CELIA), files);
+        .insert(sample::space(sample::CELIA), files);
     user.resize(1400., 2000.);
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     user.click("Profile");
     user
 }
@@ -309,6 +309,10 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
     user.press("ctrl-a");
     user.type_in("Cecilia");
     user.press("enter");
+    user.click("Position");
+    user.press("ctrl-a");
+    user.type_in("Architect");
+    user.press("enter");
     user.click("What it is for");
     user.press("ctrl-a");
     user.type_in("Builds bridges.");
@@ -317,10 +321,11 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
     assert!(user.sees("Name"));
 
     let edits = edited(&user);
-    assert_eq!(edits.len(), 4, "{edits:#?}");
+    assert_eq!(edits.len(), 5, "{edits:#?}");
     let before = celia(&sample::workbench(Language::English));
     let expected = Bot {
         name: "Cecilia".into(),
+        position: "Architect".into(),
         job: "Builds bridges.".into(),
         portrait: Portrait::Drawn(Character::Person(Person::Witch)),
         permission: PermissionMode::AcceptEdits,
@@ -478,7 +483,7 @@ async fn the_files_of_a_bot_can_be_corrected(cx: &mut TestAppContext) {
     user.press("ctrl-s");
 
     assert!(user.sees("Change Identity") && user.sees("Change releases"));
-    let files = user.backstage.files.borrow()[&id(sample::CELIA)].clone();
+    let files = user.backstage.files.borrow()[&sample::space(sample::CELIA)].clone();
     assert_eq!(files[&BotFile::Identity], "You build bridges.");
     assert_eq!(
         files[&BotFile::Topic("releases".into())],
@@ -494,11 +499,11 @@ async fn after_a_conflict(choice: &str, cx: &mut TestAppContext) -> String {
     user.type_in("- The user likes long names.");
     let written = |user: &User| {
         let files = user.backstage.files.borrow();
-        files[&id(sample::CELIA)][&BotFile::Memory].clone()
+        files[&sample::space(sample::CELIA)][&BotFile::Memory].clone()
     };
     let hers = "- The user likes tea.";
     (user.backstage.files.borrow_mut())
-        .get_mut(&id(sample::CELIA))
+        .get_mut(&sample::space(sample::CELIA))
         .unwrap()
         .insert(BotFile::Memory, hers.into());
     user.click("Save Memory");
@@ -539,12 +544,12 @@ async fn unsaved_words_are_still_there_after_a_look_elsewhere(cx: &mut TestAppCo
     user.press("ctrl-a");
     user.type_in("You build bridges.");
     user.click("Waits for you, Two things need you");
-    user.click("Rowan, Working");
+    user.click("Rowan (Reviewer), Working");
     user.click("Profile");
-    user.click("Celia, Needs you");
+    user.click("Celia (Engineer), Needs you");
     user.click("Profile");
     user.click("Save Identity");
-    let files = user.backstage.files.borrow()[&id(sample::CELIA)].clone();
+    let files = user.backstage.files.borrow()[&sample::space(sample::CELIA)].clone();
     assert_eq!(files[&BotFile::Identity], "You build bridges.");
 }
 
@@ -568,6 +573,90 @@ async fn what_goes_with_a_bot_is_said_before_it_is_deleted(cx: &mut TestAppConte
     workbench.bots.retain(|bot| bot.id != celia);
     user.show(Ok(workbench));
     assert!(!user.sees("Change Identity"));
+}
+
+#[gpui_kit::test]
+async fn a_bot_goes_into_a_project_from_its_profile(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    // It works in none yet, so there is nothing to tell apart.
+    assert!(!user.sees("Pause in shop-web"));
+    user.click_in("details", "Add to a project");
+    user.choose("stream-kit");
+    let (bot, project) = (id(sample::CELIA), id(2));
+    assert_eq!(user.asked(), [BotCommand::Join { bot, project }.into()]);
+
+    let mut workbench = sample::workbench(Language::English);
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
+    sample::joins(&mut workbench, sample::CELIA, 2, SessionState::Idle(None));
+    user.show(Ok(workbench));
+    // There is no other project.
+    assert!(!user.sees("Add to a project"));
+    user.click("stream-kit, Idle, 3 min");
+    assert!(user.sees("Celia (Engineer)"));
+}
+
+#[gpui_kit::test]
+async fn a_bot_can_be_paused_in_one_project(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    let mut workbench = sample::workbench(Language::English);
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
+    user.show(Ok(workbench.clone()));
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    let pause = |paused| Command::Bot(BotCommand::PauseIn { space, paused });
+    user.click("Pause in shop-web");
+    assert_eq!(user.asked(), [pause(true)]);
+
+    let mut bots = workbench.bots.iter_mut();
+    let celia = bots.find(|bot| bot.id == space.bot).unwrap();
+    celia.paused_in.insert(space.project);
+    user.show(Ok(workbench));
+    assert!(user.sees("shop-web, Paused, 3 min"));
+    user.click("Go on in shop-web");
+    assert_eq!(user.asked(), [pause(true), pause(false)]);
+}
+
+#[gpui_kit::test]
+async fn what_goes_with_a_project_is_said_before_a_bot_leaves_it(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    let mut workbench = sample::workbench(Language::English);
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
+    user.show(Ok(workbench));
+    user.click("Take out of shop-web");
+    let goes = "This goes with it: 1 session with everything said there. What it has noted there \
+        stays, and so does work of its workers that has not been merged.";
+    let question = "Take Celia out of shop-web?";
+    assert_eq!(user.hears_about(question).as_deref(), Some(goes));
+    user.click("Keep it");
+    assert_eq!(user.asked(), []);
+    user.click("Take out of shop-web");
+    user.click("Take out");
+    let (bot, project) = (id(sample::CELIA), id(1));
+    assert_eq!(user.asked(), [BotCommand::Leave { bot, project }.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_bot_remembers_for_each_project_apart(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    assert!(!user.sees("No project"), "there is nothing to choose");
+    let mut workbench = sample::workbench(Language::English);
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
+    let there = Space::in_project(id(sample::CELIA), id(1));
+    let noted = [(BotFile::Memory, "- Prices are in cents.\n".to_owned())];
+    (user.backstage.files.borrow_mut()).insert(there, noted.into());
+    user.show(Ok(workbench.clone()));
+    let page = user.everything();
+    assert!(page.contains("The user likes short names."), "{page}");
+
+    user.click("No project");
+    user.choose("shop-web");
+    let page = user.everything();
+    assert!(page.contains("Prices are in cents."), "{page}");
+    assert!(!page.contains("The user likes short names."), "{page}");
+
+    // What it has noted there is of no use once it has left.
+    user.show(Ok(sample::workbench(Language::English)));
+    let page = user.everything();
+    assert!(page.contains("The user likes short names."), "{page}");
 }
 
 #[gpui_kit::test]

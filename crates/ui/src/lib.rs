@@ -8,6 +8,7 @@ mod asking;
 mod assets;
 mod bot;
 mod browser;
+mod called;
 mod closeup;
 mod colors;
 mod composer;
@@ -39,6 +40,7 @@ pub use assets::{Assets, MONO, SANS};
 pub use browser::{
     Browser, BrowserProgram, BrowserView, Note, PageCanvas, TellFetched, Web, browser_setup,
 };
+pub use called::Called;
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use colors::{Filled, Palette, Tone};
 pub use controls::*;

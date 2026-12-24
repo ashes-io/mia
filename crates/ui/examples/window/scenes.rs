@@ -760,7 +760,7 @@ pub const SCENES: &[Scene] = &[
                 let reviewer = cx.language().pick(
                     "Reviewer, Reads every change before it goes in, and says what has to be \
                      different., Weekdays at 09:00",
-                    "审查, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
+                    "审查员, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
                 );
                 reveal("details", reviewer, window, cx)
             },
@@ -768,7 +768,7 @@ pub const SCENES: &[Scene] = &[
                 let reviewer = cx.language().pick(
                     "Reviewer, Reads every change before it goes in, and says what has to be \
                      different., Weekdays at 09:00",
-                    "审查, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
+                    "审查员, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
                 );
                 click("details", reviewer, window, cx)
             },
@@ -821,8 +821,63 @@ pub const SCENES: &[Scene] = &[
             };
             state
         },
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[|window, cx| window.within("profile").click("change-looks", cx)],
+    },
+    Scene {
+        name: "projects",
+        state: |l| working_in(2, l),
+        memory: || json!({ "panes": sample::panes(&[&[1000 + 10 * CELIA + 2]]) }),
+        acts: &[],
+    },
+    Scene {
+        name: "projects-crowded",
+        state: |l| {
+            let mut state = working_in(5, l);
+            let celia = &mut state.workbench.as_mut().unwrap().bots[0];
+            (celia.name, celia.position) = long_name(l);
+            state
+        },
+        memory: || {
+            let homes = [1, 2, 5].map(|project| 1000 + 10 * CELIA + project);
+            json!({ "panes": sample::panes(&[&homes[..1], &homes[1..]]) })
+        },
+        acts: &[],
+    },
+    Scene {
+        name: "profile-project",
+        state: |l| working_in(1, l),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
+        acts: &[],
+    },
+    Scene {
+        name: "profile-projects",
+        state: |l| {
+            let mut state = working_in(5, l);
+            let celia = &mut state.workbench.as_mut().unwrap().bots[0];
+            (celia.name, celia.position) = long_name(l);
+            state
+        },
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
+        acts: &[],
+    },
+    Scene {
+        name: "profile-joining",
+        state: |l| working_in(1, l),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
+        acts: &[|window, cx| {
+            let join = cx.language().add_to_a_project();
+            click("details", join, window, cx)
+        }],
+    },
+    Scene {
+        name: "profile-leaving",
+        state: |l| working_in(1, l),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
+        acts: &[|window, cx| {
+            let leave = cx.language().take_out_of("shop-web");
+            click("details", &leave, window, cx)
+        }],
     },
     Scene {
         name: "profile-automations",
@@ -879,7 +934,7 @@ pub const SCENES: &[Scene] = &[
                 );
                 let files = cx.global::<Backstage>().files.clone();
                 let mut files = files.borrow_mut();
-                let files = files.get_mut(&id(CELIA)).expect("she has files");
+                let files = files.get_mut(&sample::space(CELIA)).expect("she has files");
                 files.insert(BotFile::Memory, hers.into());
             },
             |window, cx| {
@@ -1567,6 +1622,51 @@ fn with_bots_in_a_project(l: Language) -> State {
     state
 }
 
+/// The first bot works in so many projects. It waits for the user in the first and goes on in the
+/// others, but for the last one, where the user has paused it.
+fn working_in(projects: u128, l: Language) -> State {
+    let mut state = at_home(l);
+    let workbench = state.workbench.as_mut().unwrap();
+    let names = [
+        "parser",
+        "docs-site",
+        "a-project-with-a-very-long-folder-name",
+    ];
+    for (n, name) in (3..).zip(names) {
+        workbench.projects.push(Project {
+            id: id(n),
+            name: name.into(),
+            path: format!("/work/{name}").into(),
+            ..workbench.projects[0].clone()
+        });
+    }
+    for n in 1..=projects {
+        let stands = match n {
+            1 => SessionState::Asking(Dialog::Approval),
+            _ => SessionState::Working,
+        };
+        sample::joins(workbench, CELIA, n, stands);
+    }
+    if projects > 2 {
+        let last = id(projects);
+        workbench.bots[0].paused_in.insert(Some(last));
+    }
+    state
+}
+
+/// The longest name and position that anybody would think of.
+fn long_name(l: Language) -> (String, String) {
+    let name = l.pick(
+        "Celia of the Overlong Family Name",
+        "名字特别特别长的阿青同学",
+    );
+    let position = l.pick(
+        "Engineer for everything about streams",
+        "负责全部流式处理模块的工程师",
+    );
+    (name.into(), position.into())
+}
+
 /// Something wakes the bots, and one of those fails.
 fn with_automations(l: Language) -> State {
     let mut state = usual(l);
@@ -1617,7 +1717,7 @@ fn at_home(l: Language) -> State {
     for home in sessions.filter(|session| matches!(session.role, Role::Home(_))) {
         home.native_id = Some("1".into());
     }
-    let files = [(id(CELIA), papers(l))];
+    let files = [(sample::space(CELIA), papers(l))];
     state.backstage.files.borrow_mut().extend(files);
     state
 }
@@ -2130,12 +2230,8 @@ fn crowded(l: Language) -> Workbench {
          through without an error",
         "查清楚从共享盘导入特别大的文件时为什么会在中途停下来而且没有任何错误提示",
     );
-    workbench.bots[0].name = l
-        .pick(
-            "Celia of the Overlong Family Name",
-            "名字特别特别长的阿青同学",
-        )
-        .into();
+    let celia = &mut workbench.bots[0];
+    (celia.name, celia.position) = long_name(l);
     workbench.sessions[6].title = long.into();
     workbench.projects[0].name = "shop-web-with-a-very-long-folder-name".into();
     for n in 0..200 {

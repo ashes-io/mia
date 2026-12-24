@@ -21,7 +21,11 @@ pub fn open(space: Space, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
     let Some(known) = workbench.bot(space.bot) else {
         return;
     };
-    let title = l.new_item_for(&l.bot(known));
+    let name = l.bot(known);
+    let title = match workbench.project_name(space.project) {
+        Some(project) => l.new_item_in(&name, &project),
+        None => l.new_item_for(&name),
+    };
     let paused = workbench.is_paused(space);
     let form = cx.new(|cx| Form::new(space, paused, desk, window, cx));
     window.open_dialog(cx, move |dialog, _, cx| {

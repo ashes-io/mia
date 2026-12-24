@@ -13,7 +13,6 @@ close-pane = 关闭窗格
 go-to-pane = 切换到该窗格
 side-panel = 侧栏
 
-home-session = 主会话
 only-this-mode = { $agent }仅有此模式
 no-switch-without-signal = agent未报告状态，可能正在工作，结束后方可切换
 no-switch-at-work = agent正在工作，完成后方可切换

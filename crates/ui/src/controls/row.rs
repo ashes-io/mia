@@ -2,8 +2,8 @@ use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
 use super::spoken;
 use crate::{
-    ActivePalette as _, KeyboardRing as _, PLAIN, STRONG, Sign, TextSize as _, height, pt, radius,
-    sign,
+    ActivePalette as _, Called, KeyboardRing as _, PLAIN, STRONG, Sign, TextSize as _, height, pt,
+    radius, sign,
 };
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -14,7 +14,7 @@ type MakeDraggable = Box<dyn FnOnce(base::Button) -> base::Button>;
 pub struct Row {
     id: ElementId,
     icon: Option<AnyElement>,
-    title: SharedString,
+    title: Called,
     detail: Option<SharedString>,
     way: Option<(SharedString, Div)>,
     time: Option<SharedString>,
@@ -27,7 +27,7 @@ pub struct Row {
 impl Row {
     pub fn new(
         id: impl Into<ElementId>,
-        title: impl Into<SharedString>,
+        title: impl Into<Called>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
@@ -59,7 +59,7 @@ impl Row {
         self
     }
 
-    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+    pub fn title(mut self, title: impl Into<Called>) -> Self {
         self.title = title.into();
         self
     }
@@ -104,8 +104,9 @@ impl RenderOnce for Row {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = cx.palette();
         let (far, way) = self.way.unzip();
+        let title = self.title.spoken();
         let spoken = [
-            Some(&self.title),
+            Some(&title),
             self.detail.as_ref(),
             far.as_ref(),
             self.time.as_ref(),
@@ -116,7 +117,7 @@ impl RenderOnce for Row {
         .collect::<Vec<_>>()
         .join(", ");
         let two_lines = self.detail.is_some();
-        let title = div().truncate().child(self.title);
+        let title = self.title.drawn(p.soft);
 
         base::Button::new(self.id)
             .accessibility_label(spoken)

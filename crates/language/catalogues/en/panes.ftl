@@ -16,7 +16,6 @@ close-pane = Close the pane
 go-to-pane = Go to this pane
 side-panel = Side panel
 
-home-session = Home
 only-this-mode = { $agent } has only this mode
 no-switch-without-signal = The agent gives no signal, and may be at work. End it to switch
 no-switch-at-work = The agent is at work. You can switch when it is done

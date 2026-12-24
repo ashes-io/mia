@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use mia_domain::{BotId, Matter, Need, NoticeSettings, Party, Session, Workbench};
+use mia_domain::{BotId, Matter, Need, NoticeSettings, Role, Session, Workbench};
 use mia_language::{Language, joined};
 use serde::Deserialize as _;
 
@@ -150,11 +150,12 @@ fn notice(needs: &[&Need], l: Language, workbench: &Workbench) -> Notice {
 
 /// What it needs the user for, and what it belongs to.
 fn about_one(need: &Need, l: Language, workbench: &Workbench) -> (String, String) {
-    let bot = |bot: BotId| workbench.bot(bot).map(|bot| l.bot(bot));
+    let bot = |bot: BotId| workbench.bot(bot).map(|it| l.bot(it) + &l.behind_name(it));
     let whose = |session: &Session| {
-        let title = l.session(session, workbench);
-        let bot = session.bot().and_then(bot).filter(|name| *name != title);
-        joined(bot.into_iter().chain([title]))
+        // A Home goes by its bot.
+        let is_home = matches!(session.role, Role::Home(_));
+        let title = (!is_home).then(|| l.session(session, workbench));
+        joined(session.bot().and_then(bot).into_iter().chain(title))
     };
     match need {
         Need::Decision { item, decision } => {
@@ -176,11 +177,11 @@ fn about_one(need: &Need, l: Language, workbench: &Workbench) -> (String, String
         Need::Chain { chain, .. } => (l.at_limit().into(), l.bots_in(chain.id, workbench)),
         Need::Mission { mission, .. } => (
             l.stopped_mission(mission, workbench),
-            l.party(Party::Bot(mission.space), workbench),
+            bot(mission.space.bot).unwrap_or_default(),
         ),
         Need::Proposal(proposal) => (
             l.proposal(proposal, workbench),
-            l.party(Party::Bot(proposal.space), workbench),
+            bot(proposal.space.bot).unwrap_or_default(),
         ),
         Need::Unconfirmed { to, messages } => {
             let to = l.party(*to, workbench);
@@ -215,7 +216,7 @@ mod tests {
         let bot = Bot {
             id: id(1),
             name: "Celia".into(),
-            position: String::new(),
+            position: "Engineer".into(),
             job: String::new(),
             portrait: Portrait::for_new_bot(None, &[]),
             agent: agent.clone(),
@@ -286,7 +287,7 @@ mod tests {
         user.lives(120, &asking(1), false);
         let expected = Notice {
             title: "Waits for your approval".into(),
-            body: "Celia  ·  Job 1".into(),
+            body: "Celia (Engineer)  ·  Job 1".into(),
             about: Some(Matter::Session(id(201))),
         };
         assert_eq!(user.told, [expected]);
@@ -299,7 +300,7 @@ mod tests {
         user.lives(3, &asking(5), false);
         let expected = Notice {
             title: "Five things need you".into(),
-            body: "Celia  ·  Job 1\nCelia  ·  Job 2\nCelia  ·  Job 3\nand 2 more".into(),
+            body: "Celia (Engineer)  ·  Job 1\nCelia (Engineer)  ·  Job 2\nCelia (Engineer)  ·  Job 3\nand 2 more".into(),
             about: None,
         };
         assert_eq!(user.told, [expected]);
@@ -308,7 +309,7 @@ mod tests {
         user.lives(20, &asking(6), false);
         assert_eq!(user.told.len(), 1);
         user.lives(20, &asking(6), false);
-        assert_eq!(user.told[1].body, "Celia  ·  Job 6");
+        assert_eq!(user.told[1].body, "Celia (Engineer)  ·  Job 6");
     }
 
     #[test]
@@ -350,7 +351,7 @@ mod tests {
         user.lives(1, &asking(2), true);
         user.lives(10, &asking(2), false);
         assert_eq!(user.told.len(), 1);
-        assert_eq!(user.told[0].body, "Celia  ·  Job 2");
+        assert_eq!(user.told[0].body, "Celia (Engineer)  ·  Job 2");
     }
 
     #[test]

@@ -4,10 +4,10 @@
 use gpui_kit::{prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Decided, Dialog,
-    Item, ItemId, ItemState, Limit, MessageCommand, MessageId, MissionCommand, MissionId,
-    MissionState, Mode, Need, Outcome, Party, Presence, ProposalCommand, Session, SessionCommand,
-    SessionId, SessionState, Wish, Words, Workbench,
+    Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Item,
+    ItemId, ItemState, Limit, MessageCommand, MessageId, MissionCommand, MissionId, MissionState,
+    Mode, Need, Outcome, Party, Presence, ProposalCommand, Role, Session, SessionCommand,
+    SessionId, SessionState, Space, Wish, Words, Workbench,
 };
 
 use super::{
@@ -17,8 +17,8 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, Language, Row, Sign, Tones,
-    asking, declared::steps_bar, portrait, pt, sign,
+    ActiveLanguage as _, ActivePalette as _, Called, DecisionCard, Icon, Language, Row, Sign,
+    Tones, asking, declared::steps_bar, portrait, pt, sign,
 };
 
 /// How large the picture before an entry is.
@@ -77,7 +77,7 @@ pub fn decision(
     }
     let state = desk.read(cx);
     let title = item.title.clone();
-    let card = asked_by(card, Some(item.owner.bot), title, state, cx.language());
+    let card = asked_by(card, Some(item.owner), title, state, cx.language());
     let desk = desk.clone();
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx))))
 }
@@ -98,7 +98,7 @@ pub fn dialog(
         move |cx: &mut App| desk.update(cx, |desk, cx| desk.open(id, cx))
     };
     let title = l.session(session, &workbench);
-    let asked = |card, cx: &App| asked_by(card, session.bot(), title, desk.read(cx), l);
+    let asked = |card, cx: &App| asked_by(card, session.space(), title, desk.read(cx), l);
 
     let closeup = desk.read(cx).close_look(id);
     let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first().cloned());
@@ -178,7 +178,7 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
         false => l.tried(setback, Timestamp::now(), &TimeZone::system()),
     };
     let name = automation.plan.name.clone();
-    let card = asked_by(card, Some(automation.space.bot), name, state, l);
+    let card = asked_by(card, Some(automation.space), name, state, l);
     let desk = desk.clone();
     Some(
         card.since(setback.since)
@@ -256,9 +256,8 @@ pub fn mission(desk: &Entity<Desk>, mission: MissionId, cx: &App) -> Option<Deci
         answers(&[l.let_the_mission_go_on(), l.end_the_mission()]),
         on_answer,
     );
-    let lead = Party::Bot(mission.space);
-    let name = l.party(lead, workbench);
-    let card = asked_by(card, workbench.bot_of(lead), name, state, l);
+    let lead = l.party(Party::Bot(mission.space), workbench);
+    let card = asked_by(card, Some(mission.space), lead, state, l);
     let card = card.since(mission.since()).detail(l.halt(halt)?);
     let desk = desk.clone();
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(goal, cx))))
@@ -297,9 +296,8 @@ pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<De
         answers(&[l.begin_the_mission(), l.dismiss_the_proposal()]),
         on_answer,
     );
-    let from = Party::Bot(proposal.space);
-    let name = l.party(from, workbench);
-    let card = asked_by(card, workbench.bot_of(from), name, state, l);
+    let from = l.party(Party::Bot(proposal.space), workbench);
+    let card = asked_by(card, Some(proposal.space), from, state, l);
     let detail = match workbench.hurdle_of(proposal) {
         Some(hurdle) => l.before_it_can_begin(&l.hurdle(&hurdle)),
         None => goal.done_means.clone(),
@@ -344,7 +342,7 @@ pub fn unconfirmed(
         answers,
         on_answer,
     );
-    let card = asked_by(card, workbench.bot_of(to), receiver, state, l);
+    let card = asked_by(card, workbench.space_of(to), receiver, state, l);
     Some(card.detail(detail).on_open(to_chain(desk, first.chain)))
 }
 
@@ -380,7 +378,7 @@ pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<D
     let question = l.cut_off(workers.len(), &l.session(first, workbench));
     let id = first.id;
     let card = DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer);
-    let card = asked_by(card, first.bot(), joined(titles), state, l);
+    let card = asked_by(card, first.space(), joined(titles), state, l);
     let desk = desk.clone();
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))))
 }
@@ -430,7 +428,7 @@ pub fn page(
         on_answer,
     );
     let title = l.session(session, workbench);
-    let card = asked_by(card, session.bot(), title, state, l);
+    let card = asked_by(card, session.space(), title, state, l);
     let desk = desk.clone();
     let page = match wish {
         Wish::Page { page, .. } => Some(*page),
@@ -448,11 +446,11 @@ pub fn page(
     )
 }
 
-/// Says on a card who asks and about what. Where everything around belongs to one bot, what it is
-/// about is enough.
+/// Says on a card who asks, about what and for which project. Where everything around belongs to
+/// one bot, what it is about is enough.
 pub fn asked_by(
     card: DecisionCard,
-    bot: Option<BotId>,
+    space: Option<Space>,
     about: impl Into<SharedString>,
     desk: &Desk,
     l: Language,
@@ -461,12 +459,15 @@ pub fn asked_by(
     if desk.is_about_one_bot() {
         return card.about(about);
     }
-    match bot.and_then(|bot| desk.workbench().bot(bot)) {
+    let workbench = desk.workbench();
+    match space.and_then(|space| workbench.bot(space.bot)) {
         Some(bot) => {
-            let name = l.bot(bot);
             // The Home of a bot has the name of the bot.
-            let about = (about != *name).then_some(about);
-            card.asker(Some(bot.portrait), name, about)
+            let about = (about != *l.bot(bot)).then_some(about);
+            let project = space.and_then(|space| workbench.project_name(space.project));
+            let about = joined(about.into_iter().chain(project.map(Into::into)));
+            let about = (!about.is_empty()).then(|| about.into());
+            card.asker(Some(bot.portrait), Called::bot(bot, l), about)
         }
         None => card.asker(None, about, None),
     }
@@ -541,7 +542,8 @@ fn item_among(
         _ => None,
     };
     let number = format!("#{}", item.number);
-    let details = [Some(number), bot.map(|bot| l.bot(bot)), news];
+    let project = workbench.project_name(item.owner.project);
+    let details = [Some(number), bot.map(|bot| l.bot(bot)), project, news];
     // What its workers do says more than that it goes on.
     let workers = match item.state() {
         ItemState::InProgress | ItemState::Waiting { .. } => workbench
@@ -628,9 +630,8 @@ pub fn in_motion(row: Row, desk: &Entity<Desk>, session: SessionId, cx: &App) ->
     let Some(activity) = live.activity() else {
         return row;
     };
-    let project = session.project.and_then(|it| workbench.project(it));
-    let whose = bot.map(|bot| l.bot(bot));
-    let whose = whose.or_else(|| project.map(|project| project.name.clone()));
+    let project = || workbench.project_name(session.project);
+    let whose = bot.map(|bot| l.bot(bot)).or_else(project);
     let activity = l.activity(&activity).to_string();
     row.detail(joined(whose.into_iter().chain([activity])))
 }
@@ -669,14 +670,11 @@ pub fn session_that(
     let workbench = state.workbench();
     let session = workbench.session(session)?;
     let l = cx.language();
-    let title = l.session(session, workbench);
-    let bot = bot_beside(&title, session, state, l);
-    let project = session
-        .project
-        .and_then(|project| workbench.project(project));
+    let title = Called::session(session, workbench, l);
+    let bot = bot_beside(session, state, l);
     let details = [
         bot,
-        project.map(|project| project.name.clone()),
+        workbench.project_name(session.project),
         Some(l.progress(session, Timestamp::now())),
     ];
     let id = session.id;
@@ -698,11 +696,12 @@ pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
     Some(session(desk, worker, cx)?.detail(progress))
 }
 
-/// The bot of a session, unless what is around says already which one it is.
-fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Option<String> {
+/// The bot of a session, unless the session has its name or what is around says already which
+/// one it is.
+fn bot_beside(session: &Session, desk: &Desk, l: Language) -> Option<String> {
+    let is_home = matches!(session.role, Role::Home(_));
     let bot = desk.workbench().bot(session.bot()?)?;
-    let name = l.bot(bot);
-    (!desk.is_about_one_bot() && name != title).then_some(name)
+    (!desk.is_about_one_bot() && !is_home).then(|| l.bot(bot))
 }
 
 /// The portrait of whoever owns something.

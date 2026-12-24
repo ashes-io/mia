@@ -48,7 +48,7 @@ fn a_new_bot_calls_the_user_back_whether_mia_has_a_window_or_not() {
 
     desktop.open_another();
     mock.release("elsewhere");
-    let about = "Ada  ·  #1 Ship it today?";
+    let about = "Ada (Engineer)  ·  #1 Ship it today?";
     assert_eq!(notices.sees_one(), ("Ship it today?".into(), about.into()));
     notices.click(&desktop, "mia in front", |desktop| {
         desktop.is_in_front(&window)
@@ -58,7 +58,7 @@ fn a_new_bot_calls_the_user_back_whether_mia_has_a_window_or_not() {
 
     desktop.close(&window);
     mock.release("closed");
-    let about = "Ada  ·  #2 And tell them?";
+    let about = "Ada (Engineer)  ·  #2 And tell them?";
     assert_eq!(notices.sees_one(), ("And tell them?".into(), about.into()));
     notices.click(&desktop, "a window in front", |desktop| {
         let windows = desktop.windows();

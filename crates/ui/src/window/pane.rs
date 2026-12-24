@@ -22,7 +22,7 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, PLAIN, Sign,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
     Surfaces as _, TextSize as _, button, choice, height, icon_button, pt, sign, spoken,
     views::new_session,
 };
@@ -182,21 +182,17 @@ fn head() -> Div {
         .pr(pt(8.))
 }
 
-fn title(words: impl Into<SharedString>) -> Div {
-    div().min_w_0().truncate().pane_title().child(words.into())
-}
-
 /// What the content of a pane is called.
-pub fn title_of(content: Option<Content>, desk: &Desk, cx: &App) -> SharedString {
+pub fn title_of(content: Option<Content>, desk: &Desk, cx: &App) -> Called {
     let l = cx.language();
     let name = match content {
         Some(Content::Session(session)) => {
             let session = desk.workbench().session(session);
-            session.map(|session| l.session(session, desk.workbench()).into())
+            session.map(|session| Called::session(session, desk.workbench(), l))
         }
         Some(Content::Page(_, page)) => {
             let found = desk.web().read(cx).find(page);
-            found.map(|(_, page)| l.page_name(page))
+            found.map(|(_, page)| l.page_name(page).into())
         }
         None => None,
     };
@@ -206,6 +202,7 @@ pub fn title_of(content: Option<Content>, desk: &Desk, cx: &App) -> SharedString
 /// Whose it is, what the content of a pane is called and whom it belongs to.
 fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
     let l = cx.language();
+    let p = cx.palette();
     let workbench = desk.workbench();
     let session = content.and_then(|content| workbench.session(content.session()));
     let whose = session.map(|session| {
@@ -213,15 +210,8 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
             Some(Content::Page(..)) => l.session(session, workbench),
             _ => whose(session, desk, cx),
         };
-        let mut whose = div()
-            .min_w_0()
-            .truncate()
-            .detail()
-            .text_color(cx.palette().faint)
-            .child(whose);
-        // It gives way before the title does.
-        whose.style().flex_shrink = Some(1000.);
-        whose
+        let whose = div().min_w_0().ml(pt(8.)).truncate().child(whose);
+        whose.detail().font_weight(PLAIN).text_color(p.faint)
     });
     div()
         .h_flex()
@@ -229,11 +219,17 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
         .min_w_0()
         .gap(pt(8.))
         .children(session.map(|session| entries::picture(session, workbench, pt(20.), cx)))
-        .child(title(title_of(content, desk, cx)))
-        .children(whose)
+        .child(
+            title_of(content, desk, cx)
+                .drawn(p.soft)
+                .flex_1()
+                .pane_title()
+                .children(whose),
+        )
 }
 
-/// The bot and the agent that a session belongs to.
+/// The bot, the project and the agent that a session belongs to. The Home of a bot has the bot in
+/// its name.
 fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
     let l = cx.language();
     let workbench = desk.workbench();
@@ -241,10 +237,16 @@ fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
     let profile = desk.agents().read(cx).profile(agent);
     let agent = profile.map_or(&agent.0, |profile| &profile.name).clone();
     let bot = session.bot().and_then(|bot| workbench.bot(bot));
-    match (&session.role, bot) {
-        (SessionRole::Home(_), _) => l.home_session().into(),
-        (_, Some(bot)) => joined([l.bot(bot), agent]),
-        (_, None) => agent,
+    match session.role {
+        SessionRole::Home(space) => {
+            let project = workbench.project_name(space.project);
+            project.unwrap_or_else(|| l.no_project().into())
+        }
+        _ => {
+            let bot = bot.map(|bot| l.bot(bot));
+            let project = workbench.project_name(session.project);
+            joined([bot, project, Some(agent)].into_iter().flatten())
+        }
     }
 }
 

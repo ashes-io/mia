@@ -30,7 +30,7 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, STRONG, Sign,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
     TextSize as _, pt, radius, sign, user_picture,
     views::{new_item, new_session, settings::places},
 };
@@ -459,7 +459,10 @@ fn addressed<'a, 'q>(
 impl Language {
     fn bot_entries(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
         let bots = workbench.bots.iter();
-        bots.map(move |bot| Entry::new(Goal::Home(bot.id), self.bot(bot), bot.job.clone()))
+        bots.map(move |bot| {
+            let name = Called::bot(bot, self).spoken();
+            Entry::new(Goal::Home(bot.id), name, bot.job.clone())
+        })
     }
 
     fn more_about_bots(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
@@ -487,13 +490,12 @@ impl Language {
 
     fn session_entry(self, session: &mia_domain::Session, workbench: &Workbench) -> Entry {
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
-        let project = session.project.and_then(|id| workbench.project(id));
         let about = [
             bot.map(|bot| self.bot(bot)),
-            project.map(|project| project.name.clone()),
+            workbench.project_name(session.project),
         ];
         let about = joined(about.into_iter().flatten());
-        let name = self.session(session, workbench);
+        let name = Called::session(session, workbench, self).spoken();
         Entry::new(Goal::Session(session.id), name, about).also("session 会话")
     }
 

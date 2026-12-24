@@ -17,8 +17,8 @@ use mia_domain::{
 
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, STRONG, Sign, Surfaces as _,
-    TextSize as _, Tones, button, choice, circle,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Row, STRONG, Sign,
+    Surfaces as _, TextSize as _, Tones, button, choice, circle,
     conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
     empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken,
     standing::clock,
@@ -149,7 +149,11 @@ fn row(
     let id = conversation.chain.id;
     let standing = Standing::of(conversation, workbench);
     let waits = matches!(standing, Standing::Unconfirmed | Standing::AtLimit);
-    let details = [Some(l.bots_in(id, workbench)), l.how_it_stands(standing)];
+    let details = [
+        Some(l.bots_in(id, workbench)),
+        project_of(conversation, workbench),
+        l.how_it_stands(standing),
+    ];
     let last = conversation.said.last().map(Said::at).unwrap_or_default();
     let desk = desk.clone();
     let row = Row::new(
@@ -162,6 +166,16 @@ fn row(
     .detail(joined(details.into_iter().flatten()))
     .time(l.ago(last));
     (id, row)
+}
+
+/// Where they talk. What is said stays in one project.
+fn project_of(conversation: &Conversation, workbench: &Workbench) -> Option<String> {
+    let mut parties = conversation.said.iter().map(|said| match said {
+        Said::Word(word) => word.to,
+        Said::Message(message) => message.from,
+    });
+    let space = parties.find_map(|party| workbench.space_of(party))?;
+    workbench.project_name(space.project)
 }
 
 /// The portraits of those who talk. Two of them share the room of one.
@@ -405,6 +419,11 @@ impl Talk {
                 .icon(Icon::Stop.regular())
                 .on_click(cx.listener(|talk, _, window, cx| talk.stop(window, cx)))
         });
+        let project = shown.and_then(|it| project_of(it, &workbench));
+        let project = project.map(|name| {
+            let project = div().flex_none().max_w(relative(0.4)).truncate();
+            project.detail().text_color(p.faint).child(name)
+        });
         div()
             .h_flex()
             .flex_none()
@@ -416,12 +435,16 @@ impl Talk {
             .children(back)
             .child(
                 div()
+                    .h_flex()
                     .flex_1()
                     .min_w_0()
+                    .gap(pt(8.))
                     .list()
-                    .truncate()
-                    .font_weight(STRONG)
-                    .children(shown.map(subject)),
+                    .children(shown.map(|it| {
+                        let subject = div().min_w_0().truncate().child(subject(it));
+                        subject.font_weight(STRONG)
+                    }))
+                    .children(project),
             )
             .children(stop)
     }
@@ -474,13 +497,13 @@ impl Talk {
             Some(bot) => portrait(bot.portrait, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
-        let name = |name: &str| div().min_w_0().truncate().child(name.to_owned());
+        let called = |party| Called::party(party, workbench, l).drawn(p.soft);
         let arrow = Icon::Arrow.regular().size(pt(12.)).flex_none();
         let clock = clock(message.sent_at, Timestamp::now());
         let head = div()
-            .child(name(&from).font_weight(STRONG))
+            .child(called(message.from).font_weight(STRONG))
             .child(arrow.text_color(p.faint))
-            .child(name(&to).text_color(p.soft))
+            .child(called(message.to).text_color(p.soft))
             .child(tag(how, cx))
             .child(div().flex_none().second().text_color(p.faint).child(clock));
         let words = div()

@@ -27,6 +27,7 @@ still-at-it = { $workers ->
    *[other] 仍有{ $workers }个worker在处理，将被停止。已有改动保留在各自的worktree中。
 }
 new-item-for = 为{ $bot }新建事项
+new-item-in = 为{ $bot }在{ $project }中新建事项
 
 items-in-progress = 进行中
 items-planned = 计划中

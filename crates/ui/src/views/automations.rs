@@ -226,7 +226,8 @@ pub fn row(
     let row = row
         .icon(entries::owner(workbench.bot(automation.space.bot)))
         .sign(Sign::of(presence));
-    let row = row.detail(detail);
+    let project = workbench.project_name(automation.space.project);
+    let row = row.detail(joined(project.into_iter().chain([detail])));
     match next {
         Some(next) => row.time(next),
         None => row,
@@ -403,11 +404,9 @@ impl Detail {
                 let title = title.clone();
                 move |this, _, window, cx| this.delete(id, &title, window, cx)
             }));
-        let about = joined(
-            [Some(whose), planned, stands.map(Into::into)]
-                .into_iter()
-                .flatten(),
-        );
+        let project = workbench.project_name(automation.space.project);
+        let about = [Some(whose), project, planned, stands.map(Into::into)];
+        let about = joined(about.into_iter().flatten());
         let banner = bot.map(|bot| {
             let soft = Tones::of(bot.portrait.tones(), p).soft_on_banner();
             let words = div()

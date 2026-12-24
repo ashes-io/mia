@@ -1,0 +1,115 @@
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use mia_domain::{Bot, Party, Role, Session, Workbench};
+
+use crate::{Language, PLAIN};
+
+/// What somebody or something is called where that stands for it, and not in a sentence. A bot has
+/// its position in brackets behind its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Called {
+    name: SharedString,
+    /// With the brackets, and empty if there is none.
+    position: SharedString,
+}
+
+impl Called {
+    pub fn bot(bot: &Bot, l: Language) -> Self {
+        Self {
+            name: l.bot(bot).into(),
+            position: l.behind_name(bot).into(),
+        }
+    }
+
+    /// A Home goes by its bot, and any other session by its title.
+    pub fn session(session: &Session, workbench: &Workbench, l: Language) -> Self {
+        match session.role {
+            Role::Home(space) => workbench.bot(space.bot).map(|bot| Self::bot(bot, l)),
+            _ => None,
+        }
+        .unwrap_or_else(|| l.session(session, workbench).into())
+    }
+
+    pub fn party(party: Party, workbench: &Workbench, l: Language) -> Self {
+        match party {
+            Party::Bot(space) => workbench.bot(space.bot).map(|bot| Self::bot(bot, l)),
+            Party::Worker(_) => None,
+        }
+        .unwrap_or_else(|| l.party(party, workbench).into())
+    }
+
+    pub fn spoken(&self) -> SharedString {
+        format!("{}{}", self.name, self.position).into()
+    }
+
+    /// On a line, with the position in a softer colour. More can follow there. Where there is no
+    /// room, the position gives way first and the name last.
+    pub fn drawn(self, soft: Rgba) -> Div {
+        let name = div().flex_none().max_w_full().truncate().child(self.name);
+        let position = (!self.position.is_empty()).then(|| {
+            let mut position = div().min_w_0().truncate();
+            position.style().flex_shrink = Some(1000.);
+            let position = position.font_weight(PLAIN).text_color(soft);
+            position.child(self.position)
+        });
+        div().h_flex().min_w_0().child(name).children(position)
+    }
+}
+
+impl From<SharedString> for Called {
+    fn from(name: SharedString) -> Self {
+        let position = SharedString::default();
+        Self { name, position }
+    }
+}
+
+impl From<String> for Called {
+    fn from(name: String) -> Self {
+        SharedString::from(name).into()
+    }
+}
+
+impl From<&'static str> for Called {
+    fn from(name: &'static str) -> Self {
+        SharedString::from(name).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mia_domain::{AgentChoice, AgentId, Bot, Portrait};
+    use uuid::Uuid;
+
+    use super::{Called, Language};
+
+    fn bot(name: &str, position: &str) -> Bot {
+        Bot {
+            id: Uuid::nil().into(),
+            name: name.into(),
+            position: position.into(),
+            job: String::new(),
+            portrait: Portrait::for_new_bot(None, &[]),
+            agent: AgentChoice {
+                agent: AgentId("pi".into()),
+                selection: Default::default(),
+            },
+            mode: None,
+            permission: Default::default(),
+            paused: false,
+            paused_in: Default::default(),
+            browser: false,
+        }
+    }
+
+    #[test]
+    fn the_position_of_a_bot_stands_in_brackets_behind_its_name() {
+        for (language, name, position, called) in [
+            (Language::English, "Qing", "Engineer", "Qing (Engineer)"),
+            (Language::Chinese, "阿青", "工程师", "阿青（工程师）"),
+            (Language::English, "Qing", " ", "Qing"),
+            (Language::English, "", "Engineer", "Unnamed bot (Engineer)"),
+        ] {
+            let bot = bot(name, position);
+            assert_eq!(Called::bot(&bot, language).spoken(), called);
+        }
+    }
+}

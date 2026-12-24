@@ -64,6 +64,23 @@ items-done = Done
 tokens-today = Tokens today
 
 what-is-it-called = What is it called?
+position = Position
+example-of-a-position = Position, such as Engineer
+
+# The projects it works in, on its profile.
+where-it-works = In each it has a conversation, items, workers and a memory of its own.
+# Where its Home belongs to none.
+no-project = No project
+add-to-a-project = Add to a project
+pause-in = Pause in { $project }
+go-on-in = Go on in { $project }
+pause-outside-projects = Pause what belongs to no project
+go-on-outside-projects = Go on with what belongs to no project
+take-out-of = Take out of { $project }
+take-it-out = Take out
+take-out-of-question = Take { $bot } out of { $project }?
+leaving-goes-with = This goes with it: { $things }. What it has noted there stays, and so does work of its workers that has not been merged.
+
 what-for-in-a-sentence = What it is for, in one sentence
 a-habit-can-be-changed = It is woken for this. You can change it under Automations.
 by-itself = By itself

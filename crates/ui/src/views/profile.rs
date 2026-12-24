@@ -1,3 +1,5 @@
+mod projects;
+
 use gpui_kit::{
     component::{
         StyledExt as _, WindowExt as _,
@@ -8,9 +10,9 @@ use gpui_kit::{
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{Bot, BotCommand, BotId, Refused, Space, Workbench};
+use mia_domain::{Bot, BotCommand, BotId, Refused, Workbench};
 
-use super::{automations, files::BotFiles, head};
+use super::{automations, files::BotFiles, head, section};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Surfaces as _,
     TextSize as _,
@@ -40,6 +42,7 @@ struct Profile {
     /// The bot as the user has just left it, until mia has taken notice.
     wanted: Option<Bot>,
     name: Entity<InputState>,
+    position: Entity<InputState>,
     job: Entity<TextareaState>,
     /// What is wrong with the name.
     problem: Option<Refused>,
@@ -54,6 +57,11 @@ impl Profile {
         let name = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(bot.map(|bot| bot.name.clone()).unwrap_or_default())
+        });
+        let position = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(l.example_of_a_position())
+                .default_value(bot.map(|bot| bot.position.clone()).unwrap_or_default())
         });
         let job = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -71,6 +79,13 @@ impl Profile {
             InputEvent::Focus => {}
         })
         .detach();
+        cx.subscribe(&position, |this, position, event, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                let position = position.read(cx).value().trim().to_owned();
+                this.change(cx, |bot| bot.position = position);
+            }
+        })
+        .detach();
         cx.subscribe(&job, |this, job, event, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 let job = job.read(cx).value().trim().to_owned();
@@ -86,9 +101,10 @@ impl Profile {
             bot: id,
             wanted: None,
             name,
+            position,
             job,
             problem: None,
-            files: cx.new(|cx| BotFiles::new(Space::without_project(id), desk, cx)),
+            files: cx.new(|cx| BotFiles::of_all_spaces(id, desk, cx)),
         }
     }
 
@@ -96,6 +112,11 @@ impl Profile {
     fn follow(&mut self, desk: Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) {
         self.files.update(cx, BotFiles::look);
         let known = desk.read(cx).workbench().bot(self.bot).cloned();
+        if let Some((wanted, known)) = self.wanted.as_mut().zip(known.as_ref()) {
+            // Where it is paused is not changed with the rest.
+            wanted.paused = known.paused;
+            wanted.paused_in.clone_from(&known.paused_in);
+        }
         if self.wanted == known {
             self.wanted = None;
         }
@@ -107,6 +128,13 @@ impl Profile {
             self.name.update(cx, |name, cx| {
                 if name.value() != bot.name {
                     name.set_value(bot.name, window, cx);
+                }
+            });
+        }
+        if !self.position.focus_handle(cx).is_focused(window) {
+            self.position.update(cx, |position, cx| {
+                if position.value() != bot.position {
+                    position.set_value(bot.position, window, cx);
                 }
             });
         }
@@ -171,9 +199,10 @@ impl Profile {
         let Some(bot) = self.bot(&workbench).cloned() else {
             return;
         };
-        let has_talked = workbench
-            .home(Space::without_project(self.bot))
-            .is_some_and(|home| home.native_id.is_some());
+        let mut homes = workbench
+            .spaces_of(self.bot)
+            .filter_map(|it| workbench.home(it));
+        let has_talked = homes.any(|home| home.native_id.is_some());
         if bot.agent.agent == setup.agent.agent || !has_talked {
             return self.change(cx, |bot| setup.apply(bot));
         }
@@ -278,6 +307,7 @@ impl Profile {
             others: others.map(|other| other.portrait).collect(),
             name: &self.name,
             problem: self.problem.as_ref(),
+            position: &self.position,
             job: &self.job,
         };
         who.show(
@@ -365,24 +395,7 @@ impl Profile {
             false => l.what_wakes_it(),
         };
         let list = (!rows.is_empty()).then(|| div().v_flex().p(pt(4.)).card(cx).children(rows));
-        div()
-            .v_flex()
-            .gap(pt(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_end()
-                    .gap(pt(8.))
-                    .child(
-                        form_name(l.automations(), Some(about), cx)
-                            .flex_basis(pt(184.))
-                            .flex_grow(1.)
-                            .min_w_0(),
-                    )
-                    .child(new),
-            )
-            .children(list)
+        section(l.automations(), about, Some(new), cx).children(list)
     }
 }
 
@@ -426,6 +439,7 @@ impl Render for Profile {
             .px(pt(16.))
             .pb(pt(32.))
             .children(above)
+            .child(projects::projects(&bot, &self.desk, cx))
             .child(form_name(l.how_it_works(), None, cx))
             .child(form(lines.into_iter().chain([browser]), cx))
             .child(self.automations(cx))
