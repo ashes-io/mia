@@ -36,7 +36,6 @@ struct Gallery {
     language: usize,
     mode: usize,
     panel: usize,
-    session: usize,
     row: usize,
     notify: bool,
     chosen: Selection,
@@ -51,7 +50,6 @@ impl Gallery {
             language: 0,
             mode: 1,
             panel: 0,
-            session: 0,
             row: 1,
             notify: true,
             chosen: Selection {
@@ -556,19 +554,10 @@ impl Gallery {
         let options = self.options(window, cx).into_any_element();
         let l = cx.language();
         let p = cx.palette();
-        let bots = portraits(2);
         let mode = Self::set(cx, |gallery| &mut gallery.mode);
         let panel = Self::set(cx, |gallery| &mut gallery.panel);
-        let session = Self::set(cx, |gallery| &mut gallery.session);
         let notify = Self::set(cx, |gallery| &mut gallery.notify);
         let row = || div().h_flex().gap(pt(6.));
-        let tab = |bot, presence, title: &'static str| SessionTab {
-            picture: match Sign::of(presence) {
-                Some(state) => sign(state, pt(14.), cx),
-                None => portrait(bot, pt(17.)).into_any_element(),
-            },
-            title: title.into(),
-        };
 
         div()
             .v_flex()
@@ -666,26 +655,6 @@ impl Gallery {
                     .child(count_badge(1, cx))
                     .child(count_badge(12, cx)),
             )
-            .child(session_tabs(
-                "sessions",
-                [
-                    tab(
-                        bots[0],
-                        Presence::Working,
-                        l.pick("Test four-byte emoji", "补四字节表情的测试"),
-                    ),
-                    tab(
-                        bots[1],
-                        Presence::Idle,
-                        l.pick("Fix the stream decoder", "修复流式解码器"),
-                    ),
-                ],
-                self.session,
-                move |nth, _, cx| session(nth, cx),
-                |_, _, _| {},
-                &ScrollHandle::new(),
-                cx,
-            ))
             .child(panel_tabs(
                 "panel",
                 [

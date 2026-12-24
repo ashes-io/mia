@@ -8,7 +8,6 @@ use gpui_kit::*;
 use mia_browser::{Action, Browser, Event};
 use mia_ui::{ActiveLanguage as _, Assets, MainWindow};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 #[path = "../tests/sample/mod.rs"]
 #[allow(dead_code, unused_imports, reason = "tests use the rest of it")]
@@ -30,9 +29,7 @@ fn main() {
     let page = arguments.next().unwrap_or_else(|| "echo".into());
     let memory = arguments.next().unwrap_or_else(|| "{}".into());
     let mut memory: Value = serde_json::from_str(&memory).expect("it is JSON");
-    let shown = [Uuid::from_u128(SESSION)];
-    memory["tabs"] = json!(shown);
-    memory["recent"] = json!(shown);
+    memory["panes"] = sample::panes(&[&[SESSION]]);
     // It closes without a question, though agents work.
     memory["knows_mia_goes_on"] = json!(true);
 

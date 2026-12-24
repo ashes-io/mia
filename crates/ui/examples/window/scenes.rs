@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{
     App, ElementId, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
-    ScrollDelta, ScrollEvent, Window, point, px, test::TestWindowExt as _,
+    ScrollDelta, ScrollEvent, Window, point, px,
+    test::{TestEventExt as _, TestWindowExt as _},
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_browser::{Fetched, NoBrowser};
@@ -40,25 +41,25 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "inbox",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[],
     },
     Scene {
         name: "decision",
         state: usual,
-        memory: || opened(&[12, 13, 101]),
+        memory: || opened(12),
         acts: &[],
     },
     Scene {
         name: "changes-asked",
         state: |l| landed(l, true),
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[],
     },
     Scene {
         name: "changes-unasked",
         state: |l| landed(l, false),
-        memory: || opened(&[12, 13]),
+        memory: || opened(12),
         acts: &[],
     },
     Scene {
@@ -136,7 +137,7 @@ pub const SCENES: &[Scene] = &[
             workbench: Ok(sample::browsing(l)),
             ..usual(l)
         },
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[],
     },
     Scene {
@@ -145,39 +146,41 @@ pub const SCENES: &[Scene] = &[
             workbench: Ok(sample::stuck(l)),
             ..usual(l)
         },
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[],
     },
     Scene {
         name: "bot",
         state: usual,
         memory: || {
-            let mut memory = opened(&[101]);
+            let mut memory = opened(101);
             memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
             memory
         },
         acts: &[],
     },
     Scene {
-        name: "grid",
+        name: "panes",
         state: usual,
-        memory: || {
-            let mut memory = opened(&[13, 12, 17, 101]);
-            memory["grid"] = json!(true);
-            memory
-        },
+        memory: || json!({ "panes": sample::panes(&[&[13], &[17], &[101, 12]]) }),
         acts: &[],
+    },
+    Scene {
+        name: "drag",
+        state: usual,
+        memory: || json!({ "panes": sample::panes(&[&[13], &[17], &[101, 12]]) }),
+        acts: &[hold_the_last_pane],
     },
     Scene {
         name: "search",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[|window, cx| window.press("ctrl-k", cx)],
     },
     Scene {
         name: "found",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| window.input(cx.language().pick("dec", "解码"), cx),
@@ -186,19 +189,19 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "drawer",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[|window, cx| window.press("ctrl-2", cx)],
     },
     Scene {
         name: "menu",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[|window, cx| window.click("look", cx)],
     },
     Scene {
         name: "news",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[|window, cx| window.click("bell", cx)],
     },
     Scene {
@@ -222,7 +225,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "warning",
         state: usual,
-        memory: || opened(&[17]),
+        memory: || opened(17),
         acts: &[|_, cx| {
             let report = "/home/you/.local/share/mia/last-crash.txt".into();
             let window = cx.global::<Shown>().0.clone();
@@ -236,7 +239,7 @@ pub const SCENES: &[Scene] = &[
             state.backstage.refuses.replace(Some(Refused::AtWork));
             state
         },
-        memory: || opened(&[17]),
+        memory: || opened(17),
         acts: &[|window, cx| {
             click(
                 "conversation",
@@ -249,7 +252,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "quitting",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[|window, cx| window.press("ctrl-q", cx)],
     },
     // The start
@@ -361,7 +364,7 @@ pub const SCENES: &[Scene] = &[
             workbench: Ok(crowded(l)),
             ..usual(l)
         },
-        memory: || opened(&[13, 14, 15, 151, 12, 17, 20, 101, 102, 103]),
+        memory: || opened(13),
         acts: &[],
     },
     // Settings
@@ -805,7 +808,7 @@ pub const SCENES: &[Scene] = &[
         name: "profile-panel",
         state: at_home,
         memory: || {
-            let mut memory = opened(&[13, 12]);
+            let mut memory = opened(13);
             memory["side_open"] = json!(true);
             memory["panel"] = json!("Profile");
             memory
@@ -817,7 +820,7 @@ pub const SCENES: &[Scene] = &[
         name: "item",
         state: with_a_past,
         memory: || {
-            let mut memory = opened(&[12, 13]);
+            let mut memory = opened(12);
             memory["side_open"] = json!(true);
             memory["panel"] = json!("Items");
             memory
@@ -828,7 +831,7 @@ pub const SCENES: &[Scene] = &[
         name: "items",
         state: with_a_past,
         memory: || {
-            let mut memory = opened(&[101, 13]);
+            let mut memory = opened(101);
             memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
             memory["side_open"] = json!(true);
             memory["panel"] = json!("Items");
@@ -840,7 +843,7 @@ pub const SCENES: &[Scene] = &[
         name: "item-planned",
         state: usual,
         memory: || {
-            let mut memory = opened(&[101, 13]);
+            let mut memory = opened(101);
             memory["side_open"] = json!(true);
             memory["panel"] = json!("Items");
             memory
@@ -857,7 +860,7 @@ pub const SCENES: &[Scene] = &[
         name: "item-dropped",
         state: usual,
         memory: || {
-            let mut memory = opened(&[15, 13]);
+            let mut memory = opened(15);
             memory["side_open"] = json!(true);
             memory["panel"] = json!("Items");
             memory
@@ -871,7 +874,7 @@ pub const SCENES: &[Scene] = &[
         name: "new-item",
         state: usual,
         memory: || {
-            let mut memory = opened(&[13]);
+            let mut memory = opened(13);
             memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
             memory
         },
@@ -891,7 +894,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "new-session",
         state: usual,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| window.input(cx.language().pick("New session", "新会话"), cx),
@@ -937,7 +940,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "automation-new",
         state: with_automations,
-        memory: || opened(&[13]),
+        memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
@@ -947,7 +950,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "automation-github",
         state: with_automations,
-        memory: || opened(&[13]),
+        memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
@@ -992,20 +995,20 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "inbox-failing",
         state: with_automations,
-        memory: || opened(&[13, 12]),
+        memory: || opened(13),
         acts: &[],
     },
     // One session
     Scene {
         name: "talk-over",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[go_back],
     },
     Scene {
         name: "talk-steps",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[
             go_back,
             |window, cx| window.click("turn", cx),
@@ -1017,7 +1020,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "talk-changes",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         // What is found is opened.
         acts: &[
             |window, cx| window.press("ctrl-f", cx),
@@ -1028,7 +1031,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "talk-output",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[
             |window, cx| window.press("ctrl-f", cx),
             |window, cx| window.input("left == right", cx),
@@ -1038,7 +1041,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "talk-running",
         state: |l| talking(l, SessionState::Working, sample::emoji(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[|window, cx| window.within("9").click("line", cx)],
     },
     Scene {
@@ -1056,14 +1059,14 @@ pub const SCENES: &[Scene] = &[
             talk.live.writing = Some(Passage::Text(text[..middle].into()));
             talking(l, SessionState::Working, talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     // What the user says, and how the agent works
     Scene {
         name: "say-steer",
         state: |l| talking(l, SessionState::Working, sample::emoji(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[|window, cx| {
             let words = cx.language().pick(
                 "Skin tones too, please: 👍🏽 is one person, not two.\nAnd flags.",
@@ -1080,7 +1083,7 @@ pub const SCENES: &[Scene] = &[
                 |session| session.queue = queue(l),
             )
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1100,7 +1103,7 @@ pub const SCENES: &[Scene] = &[
                 },
             )
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1116,19 +1119,19 @@ pub const SCENES: &[Scene] = &[
                 session.permission = PermissionMode::FullAccess;
             })
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
         name: "model",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[|window, cx| window.click("agent", cx)],
     },
     Scene {
         name: "permission",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[|window, cx| window.click("permission", cx)],
     },
     // The agent's own interface
@@ -1143,7 +1146,7 @@ pub const SCENES: &[Scene] = &[
                 session.mode = Mode::Terminal;
             })
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1157,7 +1160,7 @@ pub const SCENES: &[Scene] = &[
                 session.mode = Mode::Terminal;
             })
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1168,7 +1171,7 @@ pub const SCENES: &[Scene] = &[
                 session.mode = Mode::Terminal;
             })
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1180,13 +1183,13 @@ pub const SCENES: &[Scene] = &[
                 session.mode = Mode::Terminal;
             })
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
         name: "talk-approval",
         state: usual,
-        memory: || opened(&[17]),
+        memory: || opened(17),
         acts: &[],
     },
     Scene {
@@ -1197,13 +1200,13 @@ pub const SCENES: &[Scene] = &[
             talk.live.inquiries = vec![sample::questions(l)];
             talking(l, SessionState::Asking(Dialog::Question), talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[|window, cx| click("conversation", "0.9", window, cx)],
     },
     Scene {
         name: "talk-answered",
         state: |l| talking(l, SessionState::Idle(None), sample::notices(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1214,7 +1217,7 @@ pub const SCENES: &[Scene] = &[
             talk.live.retrying = Some(sample::retry());
             talking(l, SessionState::Working, talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1235,7 +1238,7 @@ pub const SCENES: &[Scene] = &[
             ));
             talking(l, SessionState::Idle(Some(failed)), talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1256,7 +1259,7 @@ pub const SCENES: &[Scene] = &[
             ));
             talking(l, SessionState::Idle(Some(failed)), talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1268,7 +1271,7 @@ pub const SCENES: &[Scene] = &[
             talk.events.push(Event::new(Timestamp::now(), crashed));
             talking(l, SessionState::Stopped { interrupted: true }, talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
@@ -1279,13 +1282,13 @@ pub const SCENES: &[Scene] = &[
             let state = SessionState::CannotStart(Obstacle::Crashed(crash()));
             talking(l, state, talk)
         },
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[],
     },
     Scene {
         name: "talk-find",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
-        memory: || opened(&[SHOWN]),
+        memory: || opened(SHOWN),
         acts: &[
             |window, cx| window.press("ctrl-f", cx),
             |window, cx| window.input(cx.language().pick("character", "字符"), cx),
@@ -1404,7 +1407,7 @@ fn landed(l: Language, has_asked: bool) -> State {
 
 /// A window with the changes of that worker beside its session.
 fn reviewing() -> Value {
-    let mut memory = opened(&[12, 13, 101]);
+    let mut memory = opened(12);
     memory["side_open"] = json!(true);
     memory["panel"] = json!("Changes");
     memory
@@ -1655,10 +1658,9 @@ fn crash() -> Crash {
     }
 }
 
-/// A window with these sessions open, the first one on the stage.
-fn opened(sessions: &[u128]) -> Value {
-    let sessions: Vec<_> = sessions.iter().map(|n| Uuid::from_u128(*n)).collect();
-    json!({ "tabs": sessions, "recent": sessions })
+/// A window with this session open.
+fn opened(session: u128) -> Value {
+    json!({ "panes": sample::panes(&[&[session]]) })
 }
 
 /// A window with this page open.
@@ -1784,6 +1786,18 @@ fn reveal(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
 }
 
 /// Presses the control of this name in a part of the window.
+/// Takes hold of the pane at the lower right by its header, and holds it over the one above.
+fn hold_the_last_pane(window: &mut Window, cx: &mut App) {
+    let stage = window.find("stage").bounds();
+    let at = |x: f32, y: f32| stage.origin + point(stage.size.width * x, stage.size.height * y);
+    let grip = at(0.9, 0.5) + point(px(0.), px(24.));
+    window.pointer_move(grip, None, cx);
+    window.pointer_down(grip, MouseButton::Left, cx);
+    for place in [at(0.85, 0.5), at(0.7, 0.45), at(0.7, 0.44)] {
+        window.pointer_move(place, Some(MouseButton::Left), cx);
+    }
+}
+
 fn click(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
     let found = window.within(part).find_all_by_label(name);
     // A control comes after the group that has its name.

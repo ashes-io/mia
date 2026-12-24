@@ -9,8 +9,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Task, Window,
-    component::ThemeMode,
+    App, AppContext as _, Context, Entity, EventEmitter, Pixels, Point, SharedString, Subscription,
+    Task, Window, component::ThemeMode,
 };
 use jiff::Timestamp;
 use mia_domain::{
@@ -24,6 +24,8 @@ use serde_json::{Value, json};
 
 use super::{
     keys::{self, Chosen, Keys, Shortcut},
+    pane::Content,
+    panes::{Edge, PaneId, Panes, Room, Target},
     warning::{Warning, has_chinese},
 };
 use crate::{
@@ -44,9 +46,6 @@ const QUIET: Duration = Duration::from_millis(500);
 
 /// How far a time on screen, such as "4 min", may lag behind.
 const TIMES_LAG: Duration = Duration::from_secs(20);
-
-/// How many sessions can be watched at once.
-const WATCHED: usize = 4;
 
 /// What the rail and the title bar lead to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -137,11 +136,7 @@ struct Memory {
     zoom: Zoom,
     place: Place,
     settings: Spot,
-    /// The open sessions as they stand side by side.
-    tabs: Vec<SessionId>,
-    /// The same sessions, the last used one first.
-    recent: Vec<SessionId>,
-    grid: bool,
+    panes: Panes<Content>,
     panel: Panel,
     side_open: bool,
     column_width: f32,
@@ -171,9 +166,7 @@ impl Default for Memory {
             zoom: Zoom::default(),
             place: Place::default(),
             settings: Spot::default(),
-            tabs: Vec::new(),
-            recent: Vec::new(),
-            grid: false,
+            panes: Panes::new(None),
             panel: Panel::default(),
             side_open: false,
             column_width: 256.,
@@ -199,8 +192,8 @@ impl Memory {
 
     /// Lets go of what no longer exists.
     fn forget_the_gone(&mut self, workbench: &Workbench) {
-        self.tabs.retain(|id| workbench.session(*id).is_some());
-        self.recent.retain(|id| self.tabs.contains(id));
+        let is_there = |content: &Content| workbench.session(content.session()).is_some();
+        self.panes.retain(is_there);
         self.drafts.retain(|id, _| workbench.session(*id).is_some());
         if let Place::Bot(id) | Place::Page(Page::Profile(id)) = self.place
             && workbench.bot(id).is_none()
@@ -299,6 +292,8 @@ pub struct Desk {
     /// Settings the user has changed, of which mia has not taken notice yet.
     changed_settings: BTreeMap<&'static str, Value>,
     covers: Covers,
+    /// The place there is for the panes, once they were drawn.
+    room: Option<Room>,
     /// Whether a column that has no room of its own is on screen now.
     column_drawn: bool,
     /// What in the side panel matters now, and so opens it.
@@ -345,9 +340,10 @@ impl Desk {
         let browser = host.browser();
         let web = cx.new(|cx| Web::new(browser.clone(), cx));
         cx.observe(&web, |desk, _, cx| {
-            let before = desk.side();
+            let before = (desk.side(), desk.memory.panes.clone());
+            desk.mind_the_pages(cx);
             desk.mind_the_side(cx);
-            if desk.side() != before {
+            if (desk.side(), &desk.memory.panes) != (before.0, &before.1) {
                 cx.notify();
             }
         })
@@ -382,12 +378,14 @@ impl Desk {
             warnings,
             changed_settings: BTreeMap::new(),
             covers: Covers::default(),
+            room: None,
             column_drawn: false,
             matter: None,
             side_opened_itself: false,
             side_is_wide: false,
             proposal: None,
         };
+        desk.mind_the_pages(cx);
         desk.mind_the_side(cx);
         desk.mind_the_closeups(cx);
         desk
@@ -443,8 +441,12 @@ impl Desk {
         &self.web
     }
 
-    /// Goes to a page of a session.
+    /// Goes to a page of a session, to its pane or beside the session.
     pub fn open_page(&mut self, session: SessionId, page: PageId, cx: &mut Context<Self>) {
+        let content = Content::Page(session, page);
+        if self.memory.panes.pane_of(&content).is_some() {
+            return self.open(content, cx);
+        }
         self.web.update(cx, |web, cx| web.show(session, page, cx));
         self.open(session, cx);
         self.open_side(Panel::Browser, cx);
@@ -713,13 +715,23 @@ impl Desk {
         let asks = |session: &Session| matches!(session.state, SessionState::Asking(_));
         let sessions = self.workbench.sessions.iter();
         let asking: Vec<_> = sessions.filter(|it| asks(it)).map(|it| it.id).collect();
-        let (tabs, overseen) = (&self.memory.tabs, &self.overseen);
-        self.closeups.retain(|session, _| {
-            tabs.contains(session) || asking.contains(session) || overseen.contains(session)
+        let mut closeups = std::mem::take(&mut self.closeups);
+        closeups.retain(|session, _| {
+            self.is_open(*session) || asking.contains(session) || self.overseen.contains(session)
         });
+        self.closeups = closeups;
         for session in asking {
             self.closeup(session, cx);
         }
+    }
+
+    /// Closes the panes whose page has gone.
+    fn mind_the_pages(&mut self, cx: &App) {
+        let web = self.web.read(cx);
+        self.memory.panes.retain(|content| match content {
+            Content::Session(_) => true,
+            Content::Page(_, page) => web.find(*page).is_some(),
+        });
     }
 
     // Settings
@@ -861,54 +873,115 @@ impl Desk {
         }
     }
 
-    // Open sessions
+    // The panes
 
-    /// The open sessions as they stand side by side.
-    pub fn tabs(&self) -> impl Iterator<Item = &Session> {
-        let session = |id: &SessionId| self.workbench.session(*id);
-        self.memory.tabs.iter().filter_map(session)
+    pub fn panes(&self) -> &Panes<Content> {
+        &self.memory.panes
     }
 
-    /// The session the user is in.
+    /// What the active pane shows, unless it asks what to show.
+    fn shown(&self) -> Option<Content> {
+        let panes = &self.memory.panes;
+        panes.shown(panes.active()).copied()
+    }
+
+    /// The session in the active pane, or whose page is there.
     pub fn current(&self) -> Option<&Session> {
-        self.workbench.session(*self.memory.recent.first()?)
+        self.workbench.session(self.shown()?.session())
+    }
+
+    /// Whether a session has a pane, or one of its pages.
+    pub fn is_open(&self, session: SessionId) -> bool {
+        let panes = self.memory.panes.all();
+        let mut shown = panes.iter().filter_map(|(_, content)| *content);
+        shown.any(|content| content.session() == session)
     }
 
     pub fn is_current(&self, session: SessionId) -> bool {
-        self.memory.recent.first() == Some(&session)
+        self.current().is_some_and(|current| current.id == session)
     }
 
-    /// The sessions on the stage: the current one, or in the grid the last used ones.
+    /// The sessions that have a pane.
     pub fn watched(&self) -> Vec<&Session> {
-        let count = if self.memory.grid { WATCHED } else { 1 };
-        let last_used = &self.memory.recent[..count.min(self.memory.recent.len())];
-        self.tabs()
-            .filter(|session| last_used.contains(&session.id))
+        let panes = self.memory.panes.all().into_iter();
+        panes
+            .filter_map(|(_, content)| match content? {
+                Content::Session(session) => self.workbench.session(*session),
+                Content::Page(..) => None,
+            })
             .collect()
     }
 
-    pub fn is_grid(&self) -> bool {
-        self.memory.grid
+    /// Takes note of the place there is for the panes.
+    pub fn set_room(&mut self, room: Room) {
+        self.room = Some(room);
     }
 
-    pub fn toggle_grid(&mut self, cx: &mut Context<Self>) {
-        self.memory.grid = !self.memory.grid;
-        self.changed(cx);
-    }
-
-    /// Brings a session to the stage. It is a matter of looking: nothing starts.
-    pub fn open(&mut self, session: SessionId, cx: &mut Context<Self>) {
-        if !self.memory.tabs.contains(&session) {
-            self.memory.tabs.push(session);
+    /// Changes the arrangement, unless there is no room for what comes of it.
+    pub fn arrange(
+        &mut self,
+        change: impl FnOnce(&mut Panes<Content>, &Room),
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(room) = self.room else { return false };
+        let mut panes = self.memory.panes.clone();
+        change(&mut panes, &room);
+        // An arrangement that has too little room already may change as well as any other.
+        let fits = panes.has_room(&room) || !self.memory.panes.has_room(&room);
+        if fits {
+            self.memory.panes = panes;
+            self.show_panes(cx);
         }
-        self.memory.recent.retain(|id| *id != session);
-        self.memory.recent.insert(0, session);
+        fits
+    }
+
+    /// Makes a pane that asks what to show, at the first of these sides that has room for it.
+    pub fn divide(&mut self, pane: PaneId, edges: [Edge; 2], cx: &mut Context<Self>) {
+        edges.into_iter().any(|edge| {
+            let divide = |panes: &mut Panes<Content>, _: &Room| {
+                panes.divide(pane, edge);
+            };
+            self.arrange(divide, cx)
+        });
+    }
+
+    /// Where something that is dragged goes if it is dropped here.
+    pub fn target(&self, at: Point<Pixels>) -> Option<Target> {
+        self.memory.panes.target(at, self.room.as_ref()?)
+    }
+
+    fn show_panes(&mut self, cx: &mut Context<Self>) {
         if let Place::Page(_) = self.memory.place {
             self.memory.place = Place::Inbox;
         }
         self.column_drawn = false;
         self.side_is_wide = false;
         self.changed(cx);
+    }
+
+    /// Goes to the pane of a session or a page. What has none takes the place of what the active
+    /// pane shows. It is a matter of looking: nothing starts.
+    pub fn open(&mut self, content: impl Into<Content>, cx: &mut Context<Self>) {
+        self.memory.panes.open(content.into());
+        self.show_panes(cx);
+    }
+
+    /// Goes to the pane of a session or a page. What has none gets a pane beside the active one,
+    /// or below it, or takes its place where there is no room for either.
+    pub fn open_beside(&mut self, content: impl Into<Content>, cx: &mut Context<Self>) {
+        let content = content.into();
+        if self.shown().is_none() || self.memory.panes.pane_of(&content).is_some() {
+            return self.open(content, cx);
+        }
+        let divided = [Edge::Right, Edge::Bottom].into_iter().any(|edge| {
+            let bring = |panes: &mut Panes<Content>, _: &Room| {
+                panes.bring(content, Target::Beside(panes.active(), edge));
+            };
+            self.arrange(bring, cx)
+        });
+        if !divided {
+            self.open(content, cx);
+        }
     }
 
     /// Goes to where the work on an item can be followed, with the item beside it.
@@ -1012,22 +1085,6 @@ impl Desk {
         })
     }
 
-    /// Takes a session off the stage. It goes on as before.
-    pub fn close(&mut self, session: SessionId, cx: &mut Context<Self>) {
-        self.memory.tabs.retain(|id| *id != session);
-        self.memory.recent.retain(|id| *id != session);
-        self.changed(cx);
-    }
-
-    /// Goes `steps` tabs to the right, and from the last one to the first.
-    pub fn turn(&mut self, steps: isize, cx: &mut Context<Self>) {
-        let tabs = &self.memory.tabs;
-        if let Some(current) = tabs.iter().position(|id| self.is_current(*id)) {
-            let next = (current as isize + steps).rem_euclid(tabs.len() as isize);
-            self.open(tabs[next as usize], cx);
-        }
-    }
-
     /// Has the user find something in the current session.
     pub fn find(&mut self, cx: &mut Context<Self>) {
         if let Some(session) = self.current().map(|session| session.id) {
@@ -1035,8 +1092,9 @@ impl Desk {
         }
     }
 
-    pub fn switch_mode(&self, mode: Mode, cx: &mut Context<Self>) {
-        if let Some(session) = self.current().filter(|session| session.mode != mode) {
+    pub fn switch_mode(&self, session: SessionId, mode: Mode, cx: &mut Context<Self>) {
+        let session = self.workbench.session(session);
+        if let Some(session) = session.filter(|session| session.mode != mode) {
             let session = session.id;
             self.send(SessionCommand::SwitchMode { session, mode }, cx);
         }
@@ -1118,7 +1176,13 @@ impl Desk {
     /// Opens the side panel when something in it begins to matter, and closes it when that is
     /// over. What the user did meanwhile stays.
     fn mind_the_side(&mut self, cx: &App) {
-        let matter = self.current().and_then(|session| {
+        // Beside several panes it stays as the user has it.
+        let alone = match self.shown() {
+            Some(Content::Session(session)) if self.memory.panes.is_alone() => Some(session),
+            _ => None,
+        };
+        let matter = alone.and_then(|session| {
+            let session = self.workbench.session(session)?;
             let panel = views::panel_that_matters(session, self, cx)?;
             Some((session.id, panel))
         });
@@ -1308,7 +1372,7 @@ impl Desk {
 mod tests {
     use std::{cell::RefCell, collections::BTreeMap};
 
-    use gpui_kit::{TestAppContext, WeakEntity};
+    use gpui_kit::{Bounds, TestAppContext, WeakEntity, point, px, size};
     use mia_domain::{
         AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
         PermissionMode, Portrait, Profile, Role, Run, Written,
@@ -1465,7 +1529,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         for n in sessions {
-            desk.update(cx, |desk, cx| desk.open(id(n), cx));
+            desk.update(cx, |desk, cx| desk.open(id::<SessionId>(n), cx));
         }
     }
 
@@ -1474,48 +1538,56 @@ mod tests {
         sessions.into_iter().map(number).collect()
     }
 
+    /// Room for two panes side by side and three below each other.
+    fn room() -> Room {
+        Room {
+            area: Bounds::new(point(px(0.), px(0.)), size(px(800.), px(700.))),
+            gap: px(8.),
+            least: size(px(280.), px(180.)),
+        }
+    }
+
     #[gpui_kit::test]
-    async fn an_open_session_gets_one_tab_and_closing_it_returns_to_the_last_used(
+    async fn a_session_goes_to_its_pane_or_takes_the_place_of_the_active_one(
         cx: &mut TestAppContext,
     ) {
         let (desk, sent) = desk(workbench(), cx);
-        open(&desk, [1, 2, 3, 1], cx);
+        open(&desk, [1, 2], cx);
         desk.update(cx, |desk, cx| {
-            assert_eq!(numbers(desk.tabs()), [1, 2, 3]);
-            assert_eq!(numbers(desk.current()), [1]);
-            desk.close(id(1), cx);
-            assert_eq!(numbers(desk.tabs()), [2, 3]);
+            desk.set_room(room());
+            assert_eq!(numbers(desk.watched()), [2]);
+            desk.open_beside(id::<SessionId>(3), cx);
+            assert_eq!(numbers(desk.watched()), [2, 3]);
+            desk.open(id::<SessionId>(2), cx);
+            assert_eq!(numbers(desk.watched()), [2, 3]);
+            assert_eq!(numbers(desk.current()), [2]);
+            desk.open(id::<SessionId>(4), cx);
+            assert_eq!(numbers(desk.watched()), [4, 3]);
+            desk.arrange(|panes, _| panes.close(panes.active()), cx);
             assert_eq!(numbers(desk.current()), [3]);
-            desk.close(id(3), cx);
-            desk.close(id(2), cx);
+            desk.arrange(|panes, _| panes.close(panes.active()), cx);
             assert_eq!(numbers(desk.current()), []);
         });
         assert_eq!(*sent.borrow(), []);
     }
 
     #[gpui_kit::test]
-    async fn turning_goes_round_the_tabs(cx: &mut TestAppContext) {
+    async fn a_session_gets_a_pane_beside_the_others_as_long_as_there_is_room(
+        cx: &mut TestAppContext,
+    ) {
         let (desk, _) = desk(workbench(), cx);
-        desk.update(cx, |desk, cx| desk.turn(1, cx));
-        open(&desk, [1, 2, 3], cx);
+        open(&desk, [1], cx);
         desk.update(cx, |desk, cx| {
-            for (steps, current) in [(1, 1), (1, 2), (-1, 1), (-1, 3)] {
-                desk.turn(steps, cx);
-                assert_eq!(numbers(desk.current()), [current]);
+            desk.set_room(room());
+            for session in 2..=4 {
+                desk.open_beside(id::<SessionId>(session), cx);
             }
-        });
-    }
-
-    #[gpui_kit::test]
-    async fn the_grid_shows_the_last_four_used_in_the_order_of_their_tabs(cx: &mut TestAppContext) {
-        let (desk, _) = desk(workbench(), cx);
-        open(&desk, [1, 2, 3, 4, 5], cx);
-        desk.update(cx, |desk, cx| {
-            assert_eq!(numbers(desk.watched()), [5]);
-            desk.toggle_grid(cx);
-            assert_eq!(numbers(desk.watched()), [2, 3, 4, 5]);
-            desk.open(id(1), cx);
-            assert_eq!(numbers(desk.watched()), [1, 3, 4, 5]);
+            // Beside the first, then twice below the second.
+            assert_eq!(numbers(desk.watched()), [1, 2, 3, 4]);
+            let places = desk.panes().layout(&room()).panes;
+            assert!(places.iter().all(|(_, place)| place.size.width == px(396.)));
+            desk.open_beside(id::<SessionId>(5), cx);
+            assert_eq!(numbers(desk.watched()), [1, 2, 3, 5]);
         });
     }
 
@@ -1525,25 +1597,25 @@ mod tests {
     ) {
         let (desk, _) = desk(workbench(), cx);
         desk.update(cx, |desk, cx| {
-            desk.open(id(1), cx);
+            desk.open(id::<SessionId>(1), cx);
             assert_eq!(desk.side(), None);
-            desk.open(id(7), cx);
+            desk.open(id::<SessionId>(7), cx);
             assert_eq!(desk.side(), Some(Panel::Items));
-            desk.open(id(1), cx);
+            desk.open(id::<SessionId>(1), cx);
             assert_eq!(desk.side(), None);
 
             // Closed by the user, it does not open again for the same matter.
-            desk.open(id(7), cx);
+            desk.open(id::<SessionId>(7), cx);
             desk.toggle_side(cx);
             desk.show(Arc::new(workbench()), cx);
             assert_eq!(desk.side(), None);
 
             // Opened by the user, it stays as it is.
-            desk.open(id(1), cx);
+            desk.open(id::<SessionId>(1), cx);
             desk.open_side(Panel::Profile, cx);
-            desk.open(id(7), cx);
+            desk.open(id::<SessionId>(7), cx);
             assert_eq!(desk.side(), Some(Panel::Profile));
-            desk.open(id(1), cx);
+            desk.open(id::<SessionId>(1), cx);
             assert_eq!(desk.side(), Some(Panel::Profile));
         });
     }
@@ -1557,7 +1629,7 @@ mod tests {
         };
         desk.update(cx, |desk, cx| {
             desk.set_covers(narrow, cx);
-            desk.open(id(7), cx);
+            desk.open(id::<SessionId>(7), cx);
             assert_eq!(desk.side(), None);
             desk.toggle_side(cx);
             assert_eq!(desk.side(), Some(Panel::Items));
@@ -1566,8 +1638,8 @@ mod tests {
 
             // What opened by itself where there was room steps back when the room is gone.
             desk.set_covers(Covers::default(), cx);
-            desk.open(id(1), cx);
-            desk.open(id(7), cx);
+            desk.open(id::<SessionId>(1), cx);
+            desk.open(id::<SessionId>(7), cx);
             assert_eq!(desk.side(), Some(Panel::Items));
             desk.set_covers(narrow, cx);
             assert_eq!(desk.side(), None);
@@ -1624,9 +1696,12 @@ mod tests {
     #[gpui_kit::test]
     async fn the_window_is_remembered_once_the_user_is_done_changing_it(cx: &mut TestAppContext) {
         let (first, sent) = desk(workbench(), cx);
-        open(&first, [1, 2, 3], cx);
         first.update(cx, |desk, cx| {
-            desk.open(id(2), cx);
+            desk.set_room(room());
+            desk.open(id::<SessionId>(1), cx);
+            desk.open_beside(id::<SessionId>(2), cx);
+            desk.open_beside(id::<SessionId>(3), cx);
+            desk.open(id::<SessionId>(2), cx);
             desk.set_appearance(Some(ThemeMode::Dark), cx);
             desk.set_language(Some(Language::Chinese), cx);
             desk.set_zoom(Zoom::default().larger(), cx);
@@ -1647,7 +1722,7 @@ mod tests {
         later.sessions.remove(2);
         let (second, _) = desk(later.clone(), cx);
         second.read_with(cx, |desk, _| {
-            assert_eq!(numbers(desk.tabs()), [1, 2]);
+            assert_eq!(numbers(desk.watched()), [1, 2]);
             assert_eq!(numbers(desk.current()), [2]);
             assert_eq!(desk.appearance(), Some(ThemeMode::Dark));
             assert_eq!(desk.language(), Some(Language::Chinese));
@@ -1705,8 +1780,8 @@ mod tests {
         let mut workbench = workbench();
         workbench
             .settings
-            .insert(SETTING.into(), serde_json::json!({ "tabs": "all" }));
+            .insert(SETTING.into(), serde_json::json!({ "panes": "all" }));
         let (desk, _) = desk(workbench, cx);
-        desk.read_with(cx, |desk, _| assert_eq!(numbers(desk.tabs()), []));
+        desk.read_with(cx, |desk, _| assert_eq!(numbers(desk.watched()), []));
     }
 }

@@ -1,16 +1,18 @@
 //! The states of the browser that a picture is taken of.
 
-use gpui_kit::{App, Window, test::TestWindowExt as _};
+use gpui_kit::{
+    App, Modifiers, MouseButton, Role, Window,
+    test::{TestEventExt as _, TestWindowExt as _},
+};
 use mia_browser::{
     Control, Dialog, DialogKind, DownloadError, Event, Fetched, Menu, NoBrowser, Page, PageId,
     Picture, Point, Refusal, Size, WantsFiles,
 };
 use mia_ui::Language;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::{
-    sample::{Backstage, Scripted, id, page},
+    sample::{self, Backstage, Scripted, id, page},
     scenes::{Scene, State, usual, without_browser},
 };
 
@@ -21,8 +23,7 @@ const FIRST: PageId = PageId(1);
 /// The browser is beside the session.
 fn beside() -> Value {
     json!({
-        "tabs": [Uuid::from_u128(SHOWN)],
-        "recent": [Uuid::from_u128(SHOWN)],
+        "panes": sample::panes(&[&[SHOWN]]),
         "side_open": true,
         "panel": "Browser",
     })
@@ -34,6 +35,18 @@ pub const SCENES: &[Scene] = &[
         state: browsing,
         memory: beside,
         acts: &[],
+    },
+    Scene {
+        name: "browser-pane",
+        state: browsing,
+        memory: beside,
+        acts: &[|window, cx| {
+            let pages = window.within("pages").find_all_by_role(Role::Button);
+            let page = pages.first().expect("a page is listed").bounds().center();
+            window.change_modifiers(Modifiers::control(), cx);
+            window.pointer_down(page, MouseButton::Left, cx);
+            window.pointer_up(page, MouseButton::Left, cx);
+        }],
     },
     Scene {
         name: "browser-pressed",

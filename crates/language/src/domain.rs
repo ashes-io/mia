@@ -35,7 +35,8 @@ impl Language {
     }
 
     /// How things are in a session: what came of the job of a worker that rests after it and of
-    /// its changes, and otherwise what the agent is doing.
+    /// its changes, that a bot has yet to hear its first word, and otherwise what the agent is
+    /// doing.
     pub fn progress(self, session: &Session, now: Timestamp) -> String {
         let rests = matches!(
             session.state,
@@ -48,6 +49,7 @@ impl Language {
                 let verdict = self.verdict(verdict).into();
                 joined([Some(verdict), landing].into_iter().flatten())
             }
+            None if session.waits_for_first_word() => self.waits_for_first_word().into(),
             None => self.doing(&session.state, now),
         }
     }

@@ -9,6 +9,7 @@ mod ending;
 mod environment;
 mod failing;
 mod notices;
+mod panes;
 #[path = "../../../git/tests/common/script.rs"]
 mod script;
 mod starting;

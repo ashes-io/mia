@@ -12,6 +12,7 @@ use mia_domain::{
 use super::{
     desk::{Asked, Desk, Shown},
     landing,
+    pane::{Ghost, Held},
     words::joined,
 };
 use crate::{
@@ -435,7 +436,8 @@ fn answers(texts: &[&str]) -> Vec<Answer> {
     answers.collect()
 }
 
-/// An item that goes on without the user, together with the one worker that is on it.
+/// An item that goes on without the user, together with the one worker that is on it. The worker
+/// can be put into a pane like any other session.
 pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &App) -> Option<Row> {
     let state = desk.read(cx);
     let workbench = state.workbench();
@@ -465,12 +467,21 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     };
     let stands = workers.and_then(Sign::of).unwrap_or(item.state().into());
     let id = item.id;
+    let session = worker.map(|worker| worker.id);
     let row = {
         let desk = desk.clone();
-        let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-            desk.update(cx, |desk, cx| desk.open_item(id, cx));
+        let open = move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
+            let beside = session.filter(|_| event.modifiers().secondary(cx));
+            desk.update(cx, |desk, cx| match beside {
+                Some(session) => desk.open_beside(session, cx),
+                None => desk.open_item(id, cx),
+            });
         };
         Row::new(ElementId::Uuid(id.into()), item.title.clone(), open)
+    };
+    let row = match session {
+        Some(session) => draggable(row, session, desk),
+        None => row,
     };
     let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
     Some(
@@ -503,7 +514,43 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
         .time(l.elapsed(Timestamp::now().duration_since(decided.at)))
 }
 
+/// A session that a click opens, with `Ctrl` in a pane of its own, and that can be dragged into
+/// the content area.
 pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row> {
+    let row = session_that(desk, session, opens(desk, session), cx)?;
+    Some(draggable(row, session, desk))
+}
+
+/// What a click on something that stands for a session does: it opens it, with `Ctrl` in a pane
+/// beside the others.
+pub fn opens(
+    desk: &Entity<Desk>,
+    session: SessionId,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + use<> {
+    let desk = desk.clone();
+    move |event, _, cx| {
+        desk.update(cx, |desk, cx| match event.modifiers().secondary(cx) {
+            true => desk.open_beside(session, cx),
+            false => desk.open(session, cx),
+        });
+    }
+}
+
+/// Lets the user drag the session that a row stands for into the content area.
+fn draggable(row: Row, session: SessionId, desk: &Entity<Desk>) -> Row {
+    let desk = desk.clone();
+    row.on_drag(Held::Content(session.into()), move |grip, _, cx| {
+        Ghost::new(&desk, Some(session.into()), None, grip.x, cx)
+    })
+}
+
+/// A session with something that a click does.
+pub fn session_that(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Option<Row> {
     let state = desk.read(cx);
     let workbench = state.workbench();
     let session = workbench.session(session)?;
@@ -519,12 +566,7 @@ pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row>
         Some(l.progress(session, Timestamp::now())),
     ];
     let id = session.id;
-    let row = {
-        let desk = desk.clone();
-        Row::new(ElementId::Uuid(id.into()), title, move |_, _, cx| {
-            desk.update(cx, |desk, cx| desk.open(id, cx));
-        })
-    };
+    let row = Row::new(ElementId::Uuid(id.into()), title, on_click);
     let picture = picture(session, workbench, PICTURE, cx);
     let stands = Sign::of(Presence::of(&session.state, Timestamp::now()));
     Some(
@@ -540,12 +582,8 @@ pub fn home(desk: &Entity<Desk>, home: SessionId, cx: &App) -> Option<Row> {
     let workbench = desk.read(cx).workbench();
     let l = cx.language();
     let known = workbench.session(home)?;
-    let row = session(desk, home, cx)?.title(l.talk_with(&l.session(known, workbench)));
-    let has_begun = known.native_id.is_some() || known.state.is_running();
-    if has_begun || known.state != (SessionState::Stopped { interrupted: false }) {
-        return Some(row);
-    }
-    Some(row.detail(l.pick("Waits for your first word", "等你说第一句话")))
+    let title = l.talk_with(&l.session(known, workbench));
+    Some(session(desk, home, cx)?.title(title))
 }
 
 /// One of several workers on an item, below that item, which already says the rest.

@@ -1,338 +1,623 @@
-//! The open sessions: their tabs, the current one or up to four at once, and how each stands.
+//! The content area: the panes as the user has arranged them, and what happens while they arrange
+//! them anew.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
-    component::{Selectable as _, StyledExt as _, tooltip::Tooltip},
+    Along as _,
+    component::{StyledExt as _, WindowExt as _},
     prelude::*,
     *,
 };
-use jiff::Timestamp;
-use mia_domain::{Mode, Presence, Profile, Session, SessionId, SessionState};
+use mia_domain::{Mode, PageId, SessionId};
 
-use super::{desk::Desk, entries, keys::Shortcut, status::Status};
-use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, SessionTab, Sign,
-    TextSize as _, choice, empty_state, height, icon_button, pt, session_tabs, sign,
-    views::{self, SessionView},
+use super::{
+    desk::Desk,
+    divider::GAP,
+    keys::Shortcut,
+    pane::{self, Content, Ghost, Held, Seen},
+    panes::{Border, Layout, PaneId, Panes, Room, Target},
+    status::Status,
 };
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
+    empty_state, height, pt, radius, spoken,
+    views::{self, PageView, SessionView},
+};
+
+/// What a pane needs at least.
+const LEAST: Size<Rems> = Size {
+    width: pt(280.),
+    height: pt(180.),
+};
+
+/// How long a pane takes to get to another place.
+const MOVE: Duration = Duration::from_millis(180);
+
+/// How thick the ring around the active pane is.
+const RING: Rems = pt(1.5);
 
 pub struct Stage {
     desk: Entity<Desk>,
-    /// Kept while a session is open, so that it is found as it was left.
-    views: HashMap<SessionId, Entity<SessionView>>,
-    tabs: ScrollHandle,
-    /// The current session, as it is shown.
-    current: Option<(SessionId, Mode)>,
+    /// Kept while a session has a pane, so that it is found as it was left.
+    sessions: HashMap<SessionId, Shown>,
+    pages: HashMap<(SessionId, PageId), Entity<PageView>>,
+    panes: HashMap<PaneId, Frame>,
+    /// The active pane with what it shows.
+    active: (PaneId, Option<(Content, Mode)>),
     /// That has changed, and the keyboard has yet to follow the user there.
     has_moved: bool,
-    status: Entity<Status>,
-    /// Where the keyboard goes in the tab row.
-    head: FocusHandle,
+    /// The pane is the same and shows something else, so that what had the keyboard there is gone.
+    shows_other: bool,
+    /// What the user drags, and where it goes if it is dropped now.
+    dragged: Option<(Held, Option<Target>)>,
+    /// The user drags a border.
+    resizes: bool,
+    pointed: Option<PaneId>,
+    /// The place all panes had when they were drawn last.
+    area: Bounds<Pixels>,
 }
 
+struct Shown {
+    view: Entity<SessionView>,
+    status: Entity<Status>,
+}
+
+/// One pane on the screen.
+struct Frame {
+    focus: FocusHandle,
+    /// Of what is below the header.
+    content: FocusHandle,
+    /// Whoever takes the keyboard into the pane works there from now on.
+    _entered: Subscription,
+    place: Bounds<Pixels>,
+    /// Where it came from and since when, while it is on its way.
+    way: Option<(Bounds<Pixels>, Instant)>,
+}
+
+impl Frame {
+    /// Where the pane is now, and whether it is still on its way.
+    fn bounds(&mut self, now: Instant) -> (Bounds<Pixels>, bool) {
+        let Some((from, since)) = self.way else {
+            return (self.place, false);
+        };
+        let passed = now.duration_since(since).as_secs_f32() / MOVE.as_secs_f32();
+        if passed >= 1. {
+            self.way = None;
+            return (self.place, false);
+        }
+        let done = 1. - (1. - passed).powi(3);
+        let between = |from: Pixels, to: Pixels| from + (to - from) * done;
+        let to = self.place;
+        let bounds = Bounds::from_corners(
+            point(
+                between(from.left(), to.left()),
+                between(from.top(), to.top()),
+            ),
+            point(
+                between(from.right(), to.right()),
+                between(from.bottom(), to.bottom()),
+            ),
+        );
+        (bounds, true)
+    }
+
+    fn go_to(&mut self, place: Bounds<Pixels>, slides: bool, now: Instant) {
+        if place != self.place {
+            let from = self.bounds(now).0;
+            self.way = slides.then_some((from, now));
+            self.place = place;
+        }
+    }
+}
+
+/// The border the user is dragging, as it was when they took hold of it.
+struct Grabbed(Border);
+
+/// Something to be drawn at a place of its own.
+type Placed = (AnyElement, Bounds<Pixels>);
+
 impl Stage {
-    /// `head` gets the keyboard for the tab row.
-    pub fn new(desk: &Entity<Desk>, head: FocusHandle, cx: &mut Context<Self>) -> Self {
-        cx.observe(desk, |stage, desk, cx| {
-            let open: Vec<_> = desk.read(cx).tabs().map(|session| session.id).collect();
-            stage.views.retain(|session, _| open.contains(session));
-            stage.reveal(cx);
+    pub fn new(desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+        cx.observe(desk, |stage, _, cx| {
+            stage.follow(cx);
             cx.notify();
         })
         .detach();
         let mut stage = Self {
             desk: desk.clone(),
-            views: HashMap::new(),
-            tabs: ScrollHandle::new(),
-            current: None,
+            sessions: HashMap::new(),
+            pages: HashMap::new(),
+            panes: HashMap::new(),
+            active: (desk.read(cx).panes().active(), None),
             has_moved: false,
-            head,
-            status: cx.new(|cx| Status::new(desk, cx)),
+            shows_other: false,
+            dragged: None,
+            resizes: false,
+            pointed: None,
+            area: Bounds::default(),
         };
-        stage.reveal(cx);
+        stage.follow(cx);
         stage
     }
 
-    /// Brings the tab of another current session into sight.
-    fn reveal(&mut self, cx: &App) {
+    /// Lets go of what is closed, and notes where the user is now.
+    fn follow(&mut self, cx: &App) {
         let desk = self.desk.read(cx);
-        let current = desk.current().map(|session| (session.id, session.mode));
-        if current != self.current {
-            self.current = current;
+        let panes = desk.panes();
+        let all = panes.all();
+        let has_pane = |content| panes.pane_of(&content).is_some();
+        self.sessions
+            .retain(|session, _| has_pane(Content::Session(*session)));
+        self.pages
+            .retain(|(session, page), _| has_pane(Content::Page(*session, *page)));
+        (self.panes).retain(|pane, _| all.iter().any(|(id, _)| id == pane));
+        let shown = panes.shown(panes.active()).copied();
+        let shown = desk.current().and_then(|it| Some((shown?, it.mode)));
+        let active = (panes.active(), shown);
+        if active != self.active {
             self.has_moved = true;
-            let shown = current.map(|(session, _)| session);
-            if let Some(nth) = desk.tabs().position(|session| Some(session.id) == shown) {
-                self.tabs.scroll_to_item(nth);
-            }
+            self.shows_other |= active.0 == self.active.0;
         }
+        self.active = active;
     }
 
-    /// Gives the keyboard to the current session. False if there is none.
-    pub fn take_focus(&self, cx: &mut App) -> bool {
-        let view = (self.current).and_then(|(session, _)| self.views.get(&session));
-        if let Some(view) = view {
-            view.update(cx, SessionView::take_focus);
+    /// Gives the keyboard to the active pane. False if nothing there can take it.
+    pub fn take_focus(&self, window: &mut Window, cx: &mut App) -> bool {
+        let shown = self.active.1.map(|(content, _)| content);
+        if let Some(Content::Session(session)) = shown
+            && let Some(shown) = self.sessions.get(&session)
+        {
+            shown.view.update(cx, SessionView::take_focus);
+            return true;
         }
-        view.is_some()
+        if let Some(Content::Page(session, page)) = shown
+            && let Some(view) = self.pages.get(&(session, page))
+        {
+            window.focus(&view.focus_handle(cx), cx);
+            return true;
+        }
+        let Some(frame) = self.panes.get(&self.active.0) else {
+            return false;
+        };
+        window.focus(&frame.content, cx);
+        window.focus_next(cx);
+        frame.focus.contains_focused(window, cx)
     }
 
-    fn view(
-        &mut self,
-        session: SessionId,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Entity<SessionView> {
+    fn shown(&mut self, session: SessionId, window: &mut Window, cx: &mut App) -> &Shown {
         let desk = &self.desk;
-        let open = || views::session(session, desk, window, cx);
-        self.views.entry(session).or_insert_with(open).clone()
+        self.sessions.entry(session).or_insert_with(|| Shown {
+            view: views::session(session, desk, window, cx),
+            status: cx.new(|cx| Status::new(desk, session, cx)),
+        })
     }
 
-    /// 36 points high, like the head of the side panel beside it.
-    fn head(&self, current: &Session, cx: &App) -> impl IntoElement + use<> {
-        let l = cx.language();
-        let p = cx.palette();
-        let state = self.desk.read(cx);
-        let workbench = state.workbench();
-        let ids: Vec<_> = state.tabs().map(|session| session.id).collect();
-        let selected = ids.iter().position(|id| state.is_current(*id));
-        let tabs = state.tabs().map(|session| SessionTab {
-            picture: match Sign::of(Presence::of(&session.state, Timestamp::now())) {
-                Some(state) => sign(state, pt(14.), cx),
-                None => entries::picture(session, workbench, pt(17.), cx),
-            },
-            title: l.session(session, workbench).into(),
+    /// The view of something that has been drawn already.
+    fn view(&self, content: Content) -> Option<AnyView> {
+        Some(match content {
+            Content::Session(session) => self.sessions.get(&session)?.view.clone().into(),
+            Content::Page(session, page) => self.pages.get(&(session, page))?.clone().into(),
+        })
+    }
+
+    fn frame(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> &mut Frame {
+        self.panes.entry(pane).or_insert_with(|| {
+            let focus = cx.focus_handle();
+            Frame {
+                _entered: cx.on_focus_in(&focus, window, move |stage, _, cx| {
+                    stage.activate(pane, cx);
+                }),
+                focus,
+                content: cx.focus_handle(),
+                place: Bounds::default(),
+                way: None,
+            }
+        })
+    }
+
+    fn activate(&self, pane: PaneId, cx: &mut App) {
+        self.desk.update(cx, |desk, cx| {
+            if desk.panes().active() != pane {
+                desk.arrange(|panes, _| panes.activate(pane), cx);
+            }
         });
-        let (select, close) = {
-            let (desk, ids) = (self.desk.clone(), ids.clone());
-            let on = move |act: fn(&mut Desk, SessionId, &mut Context<Desk>)| {
-                let (desk, ids) = (desk.clone(), ids.clone());
-                move |nth: usize, _: &mut Window, cx: &mut App| {
-                    desk.update(cx, |desk, cx| act(desk, ids[nth], cx));
-                }
-            };
-            (on(Desk::open), on(Desk::close))
-        };
-        let tabs = session_tabs(
-            "sessions",
-            tabs,
-            selected.unwrap_or(usize::MAX),
-            select,
-            close,
-            &self.tabs,
-            cx,
-        );
-        let act = |act: fn(&mut Desk, &mut Context<Desk>)| {
-            let desk = self.desk.clone();
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| desk.update(cx, act)
-        };
-        let fades = self.fades(cx);
-        let tabs = div()
-            .relative()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .child(tabs.flex_1().min_w_0())
-            .children(fades);
-        let desk = self.desk.clone();
-        let mode = choice(
-            "mode",
-            [l.mode(Mode::Chat), l.mode(Mode::Terminal)],
-            match current.mode {
-                Mode::Chat => 0,
-                Mode::Terminal => 1,
-            },
-            move |nth, _, cx| {
-                let mode = [Mode::Chat, Mode::Terminal][nth];
-                desk.update(cx, |desk, cx| desk.switch_mode(mode, cx));
-            },
-            cx,
-        );
-        let agents = state.agents().read(cx);
-        let obstacle = l.cannot_switch(current, agents.profile(&current.agent.agent));
-        let mode = div().id("switch").flex_none().child(mode);
-        let mode = match obstacle {
-            // It can be pressed all the same, and says then why nothing happens.
-            Some(why) => (mode.opacity(0.6))
-                .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
-            None => mode,
-        };
-        div()
-            .track_focus(&self.head)
-            .h_flex()
-            .flex_none()
-            .h(height::HEADER)
-            .gap(pt(6.))
-            .px(pt(8.))
-            .border_b_1()
-            .border_color(p.line)
-            .child(tabs)
-            .child(mode)
-            .children((ids.len() > 1).then(|| {
-                icon_button(
-                    "grid",
-                    Icon::Overview,
-                    l.pick("Watch up to four at once", "同时看最多四个"),
-                )
-                .selected(state.is_grid())
-                .on_click(act(Desk::toggle_grid))
-            }))
-            .child(
-                icon_button("side", Icon::SidePane, l.pick("Side panel", "侧栏"))
-                    .selected(state.side().is_some())
-                    .on_click(act(Desk::toggle_side)),
-            )
     }
 
-    /// Show that the tab row goes on where it is cut off.
-    fn fades(&self, cx: &App) -> impl Iterator<Item = Div> + use<> {
-        let pane = cx.palette().pane;
-        let hidden_before = -self.tabs.offset().x;
-        let hidden_after = self.tabs.max_offset().x - hidden_before;
-        let fade = |angle| {
-            let from = linear_color_stop(pane.alpha(0.), 0.);
-            let gradient = linear_gradient(angle, from, linear_color_stop(pane, 1.));
-            div().absolute().top_0().bottom_0().w(pt(22.)).bg(gradient)
+    /// Goes to the next pane in the order in which one reads, or to the one before. False if
+    /// there is none.
+    pub fn step(&self, step: isize, cx: &mut App) -> bool {
+        let panes: Vec<_> = {
+            let panes = self.desk.read(cx).panes().all();
+            panes.into_iter().map(|(pane, _)| pane).collect()
         };
-        [
-            (hidden_before > px(1.)).then(|| fade(270.).left_0()),
-            (hidden_after > px(1.)).then(|| fade(90.).right_0()),
-        ]
-        .into_iter()
-        .flatten()
+        let here = panes.iter().position(|pane| *pane == self.active.0);
+        let next = here.and_then(|here| panes.get(here.checked_add_signed(step)?));
+        if let Some(next) = next {
+            self.activate(*next, cx);
+        }
+        next.is_some()
     }
 
-    /// One of several sessions in the grid. A press anywhere in it makes it the current one.
-    fn tile(
+    /// Goes to the first pane, or to the last.
+    pub fn enter(&self, at_end: bool, cx: &mut App) {
+        let panes = self.desk.read(cx).panes().all();
+        let pane = if at_end { panes.last() } else { panes.first() };
+        if let Some(pane) = pane.map(|(pane, _)| *pane) {
+            self.activate(pane, cx);
+        }
+    }
+
+    /// The arrangement as it is, or as it would be if the user dropped now what they drag. Then
+    /// the active pane is the one that is dragged.
+    fn arrangement(&self, room: &Room, cx: &App) -> (Panes<Content>, bool) {
+        let panes = self.desk.read(cx).panes();
+        let Some((held, target)) = self.dragged else {
+            return (panes.clone(), false);
+        };
+        let mut then = panes.clone();
+        if let Some(target) = target {
+            held.put(&mut then, target);
+            if then.has_room(room) {
+                return (then, true);
+            }
+            then = panes.clone();
+        }
+        match held {
+            // It has left its place, but not for another one.
+            Held::Pane(pane) => then.activate(pane),
+            Held::Content(_) => return (then, false),
+        }
+        (then, true)
+    }
+
+    fn lay_out(
         &mut self,
-        session: SessionId,
+        area: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Vec<Placed> {
+        let room = Room {
+            area,
+            gap: cx.pixels(GAP),
+            least: size(cx.pixels(LEAST.width), cx.pixels(LEAST.height)),
+        };
+        self.desk.update(cx, |desk, _| desk.set_room(room));
+        let (panes, is_dragging) = self.arrangement(&room, cx);
+        let layout = panes.layout(&room);
+        // Who changes the size of the window or drags a border wants to see it follow at once.
+        let slides = area == self.area && !self.resizes && !cx.reduce_motion();
+        self.area = area;
+
+        let now = cx.background_executor().now();
+        let mut placed = Vec::new();
+        let mut is_moving = false;
+        let mut ringed = None;
+        for (pane, place) in &layout.panes {
+            let is_dragged = is_dragging && *pane == panes.active();
+            let frame = self.frame(*pane, window, cx);
+            let is_new = frame.place == Bounds::default();
+            frame.go_to(*place, slides && !is_new && !is_dragged, now);
+            let (bounds, moves) = frame.bounds(now);
+            is_moving |= moves;
+            if is_dragged {
+                placed.push((here(cx), bounds));
+                continue;
+            }
+            let is_ringed = !panes.is_alone() && *pane == panes.active();
+            let shows = panes.shown(*pane).copied();
+            let content = self.pane(*pane, shows, place.size, window, cx);
+            placed.push((content, bounds));
+            if is_ringed {
+                ringed = Some((ring(cx), bounds.dilate(cx.pixels(RING))));
+            }
+        }
+        placed.extend(ringed);
+        if is_moving {
+            window.request_animation_frame();
+        }
+        if !is_dragging {
+            let borders = self.borders(layout, cx);
+            placed.extend(borders);
+        }
+        placed
+    }
+
+    /// A pane with its header. Its content has the size it will keep, also while the pane is on
+    /// its way there.
+    fn pane(
+        &mut self,
+        pane: PaneId,
+        shows: Option<Content>,
+        size: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let l = cx.language();
-        let p = cx.palette();
-        let view = self.view(session, window, cx);
-        let state = self.desk.read(cx);
-        let current = state.is_current(session);
-        let title = state
-            .workbench()
-            .session(session)
-            .map(|session| l.session(session, state.workbench()));
-        let desk = self.desk.clone();
-        div()
-            .id(ElementId::Uuid(session.into()))
-            .role(Role::Group)
-            .aria_label(title.clone().unwrap_or_default())
-            .test_support()
-            .v_flex()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .capture_any_mouse_down(move |_, _, cx| {
-                desk.update(cx, |desk, cx| {
-                    if !desk.is_current(session) {
-                        desk.open(session, cx);
-                    }
+        let is_pointed = self.pointed == Some(pane);
+        let width = cx.points(size.width);
+        let title = pane::title_of(shows, self.desk.read(cx), cx);
+        let is_alone = self.desk.read(cx).panes().is_alone();
+        let header = pane::header(&self.desk, pane, width, is_pointed, cx)
+            .id("header")
+            .test_support();
+        let header = match is_alone {
+            true => header,
+            false => {
+                let (desk, stage) = (self.desk.clone(), cx.weak_entity());
+                let view = shows.and_then(|content| self.view(content));
+                let seen = view.map(|view| Seen {
+                    view,
+                    size: gpui_kit::size(size.width, size.height - cx.pixels(height::HEADER)),
                 });
-            })
+                header.cursor_grab().on_drag(
+                    Held::Pane(pane),
+                    move |held: &Held, grip, _: &mut Window, cx: &mut App| {
+                        let held = *held;
+                        stage
+                            .update(cx, |stage, _| stage.dragged = Some((held, None)))
+                            .ok();
+                        Ghost::new(&desk, shows, seen.clone(), grip.x, cx)
+                    },
+                )
+            }
+        };
+        let content = match shows {
+            Some(Content::Session(session)) => {
+                let Shown { view, status } = self.shown(session, window, cx);
+                let view =
+                    AnyView::from(view.clone()).cached(StyleRefinement::default().size_full());
+                div()
+                    .v_flex()
+                    .size_full()
+                    .child(div().flex_1().min_h_0().child(view))
+                    .child(status.clone())
+                    .into_any_element()
+            }
+            Some(Content::Page(session, page)) => {
+                let open = || cx.new(|cx| PageView::new(page, &self.desk, window, cx));
+                let view = self.pages.entry((session, page)).or_insert_with(open);
+                let view = view.clone();
+                let web = self.desk.read(cx).web();
+                div()
+                    .v_flex()
+                    .size_full()
+                    .child(div().flex_1().min_h_0().child(view))
+                    .children(views::notes(session, web, cx))
+                    .into_any_element()
+            }
+            None if is_alone => {
+                let where_they_are = match self.desk.read(cx).keys(Shortcut::Search).first() {
+                    Some(keys) => l.pick_or_search(&keys.to_string()).into(),
+                    None => SharedString::from(l.pick_session()),
+                };
+                empty_state(l.no_session_open(), where_they_are, cx)
+                    .size_full()
+                    .into_any_element()
+            }
+            None => pane::chooser(&self.desk, pane, cx).into_any_element(),
+        };
+        let has_header = shows.is_some() || !is_alone;
+        let frame = self.frame(pane, window, cx);
+        let (focus, below) = (frame.focus.clone(), frame.content.clone());
+        div()
+            .id(("pane", pane.number()))
+            .role(Role::Group)
+            .aria_label(title)
+            .test_support()
+            .track_focus(&focus)
+            .size_full()
+            .pane(cx)
+            .overflow_hidden()
+            .on_hover(cx.listener(move |stage, is_over, _, cx| {
+                match is_over {
+                    true => stage.pointed = Some(pane),
+                    false if stage.pointed == Some(pane) => stage.pointed = None,
+                    false => return,
+                }
+                cx.notify();
+            }))
+            .capture_any_mouse_down(cx.listener(move |stage, _, _, cx| stage.activate(pane, cx)))
             .child(
                 div()
-                    .h_flex()
-                    .flex_none()
-                    .h(height::SMALL)
-                    .px(pt(12.))
-                    .gap(pt(6.))
-                    .label()
-                    .font_weight(STRONG)
-                    .text_color(if current { p.ink } else { p.faint })
-                    .when(current, |head| head.bg(p.hover))
-                    .child(div().truncate().children(title)),
+                    .v_flex()
+                    .w(size.width)
+                    .h(size.height)
+                    .children(has_header.then_some(header))
+                    .child(div().flex_1().min_h_0().track_focus(&below).child(content)),
             )
-            .child(div().flex_1().min_h_0().child(view))
+            .into_any_element()
     }
+
+    /// The gaps between the panes, by which their sizes are changed.
+    fn borders(&self, layout: Layout, cx: &App) -> impl Iterator<Item = Placed> + use<> {
+        const STEP: Rems = pt(16.);
+        let p = cx.palette();
+        let (blue, line) = (p.blue.sign, p.strong_line);
+        let (step, name) = (cx.pixels(STEP), cx.language().border_between_panes());
+        let desk = self.desk.clone();
+        layout
+            .borders
+            .into_iter()
+            .enumerate()
+            .map(move |(nth, border)| {
+                let bounds = border.bounds;
+                let is_beside = border.axis == Axis::Horizontal;
+                let drag = {
+                    let (desk, border) = (desk.clone(), border.clone());
+                    move |by: Pixels, cx: &mut App| {
+                        desk.update(cx, |desk, cx| {
+                            desk.arrange(|panes, _| panes.drag(&border, by), cx);
+                        });
+                    }
+                };
+                let even_out = {
+                    let (desk, border) = (desk.clone(), border.clone());
+                    move |cx: &mut App| {
+                        desk.update(cx, |desk, cx| {
+                            desk.arrange(|panes, _| panes.even_out(&border), cx);
+                        });
+                    }
+                };
+                let group = SharedString::from(format!("border-{nth}"));
+                let mark = div()
+                    .id("mark")
+                    .rounded_full()
+                    .map(|mark| match is_beside {
+                        true => mark.w(pt(3.)).h_full(),
+                        false => mark.h(pt(3.)).w_full(),
+                    })
+                    .group_hover(group.clone(), |mark| mark.bg(line))
+                    .group_active(group.clone(), |mark| mark.bg(blue));
+                let element = div()
+                    .id(("border", nth))
+                    .role(Role::Splitter)
+                    .aria_label(name)
+                    .aria_orientation(match is_beside {
+                        true => Orientation::Vertical,
+                        false => Orientation::Horizontal,
+                    })
+                    .test_support()
+                    .focusable()
+                    .tab_index(0)
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .map(|element| match is_beside {
+                        true => element.cursor_col_resize().py(pt(12.)),
+                        false => element.cursor_row_resize().px(pt(12.)),
+                    })
+                    .group(group)
+                    .child(mark)
+                    .focus_visible(move |element| element.bg(blue).rounded_full())
+                    .on_click(move |event, _, cx| {
+                        if event.click_count() == 2 {
+                            even_out(cx);
+                        }
+                    })
+                    .on_key_down(move |event, _, cx| {
+                        let by = match event.keystroke.key.as_str() {
+                            "left" if is_beside => -step,
+                            "right" if is_beside => step,
+                            "up" if !is_beside => -step,
+                            "down" if !is_beside => step,
+                            _ => return,
+                        };
+                        cx.stop_propagation();
+                        drag(by, cx);
+                    })
+                    .on_drag(Grabbed(border), |_, _, _, cx| cx.new(|_| EmptyView));
+                (element.into_any_element(), bounds)
+            })
+    }
+}
+
+/// The ring around the active pane.
+fn ring(cx: &App) -> AnyElement {
+    div()
+        .size_full()
+        .rounded(radius::PANE + RING)
+        .border(RING)
+        .border_color(cx.palette().blue.sign)
+        .into_any_element()
+}
+
+/// The place where what is dragged will stand.
+fn here(cx: &App) -> AnyElement {
+    let p = cx.palette();
+    let words = cx.language().put_it_here();
+    div()
+        .size_full()
+        .h_flex()
+        .justify_center()
+        .gap(pt(8.))
+        .rounded(radius::PANE)
+        .bg(p.place)
+        .text_color(p.blue.text)
+        .list()
+        .child(Icon::TwoPanes.regular())
+        .child(spoken(words))
+        .into_any_element()
 }
 
 impl Render for Stage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let watched: Vec<_> = (self.desk.read(cx).watched().iter())
-            .map(|session| session.id)
-            .collect();
-        let content = match watched[..] {
-            [] => empty_state(
-                l.pick("No session open", "没有打开的会话"),
-                match self.desk.read(cx).keys(Shortcut::Search).first() {
-                    Some(keys) => l.pick_or_search(&keys.to_string()).into(),
-                    None => SharedString::from(l.pick_session()),
-                },
-                cx,
-            )
-            .size_full()
-            .into_any_element(),
-            [session] => self.view(session, window, cx).into_any_element(),
-            _ => {
-                let mut rows = div().v_flex().size_full();
-                for (nth, row) in watched.chunks(2).enumerate() {
-                    let mut tiles = div().flex().flex_1().min_h_0();
-                    if nth > 0 {
-                        tiles = tiles.border_t_1().border_color(p.line);
-                    }
-                    for (nth, session) in row.iter().enumerate() {
-                        if nth > 0 {
-                            tiles = tiles.child(div().w(pt(1.)).h_full().bg(p.line));
-                        }
-                        tiles = tiles.child(self.tile(*session, window, cx));
-                    }
-                    rows = rows.child(tiles);
-                }
-                rows.into_any_element()
-            }
-        };
-        // Whoever walks along the tabs with the keyboard stays there.
-        let walks = window.last_input_was_keyboard() && self.head.contains_focused(window, cx);
-        if std::mem::take(&mut self.has_moved) && !walks {
-            self.take_focus(cx);
+        if !cx.has_active_drag() {
+            self.dragged = None;
+            self.resizes = false;
         }
-        let state = self.desk.read(cx);
-        let current = state.current();
-        let head = current.map(|session| self.head(session, cx));
-        let status = current.is_some().then(|| self.status.clone());
+        let stage = cx.entity();
+        // What the user types belongs to the dialog that is open. This waits until it is closed.
+        if self.has_moved && !window.has_active_dialog(cx) {
+            self.has_moved = false;
+            let shows_other = std::mem::take(&mut self.shows_other);
+            let pane = self.frame(self.active.0, window, cx).focus.clone();
+            // Whoever has gone there with the keyboard has it where they want it, unless that has
+            // made way for something else.
+            if shows_other || !pane.contains_focused(window, cx) {
+                let stage = stage.clone();
+                window.defer(cx, move |window, cx| {
+                    stage.update(cx, |stage, cx| stage.take_focus(window, cx));
+                });
+            }
+        }
         div()
             .id("stage")
             .role(Role::Region)
-            .aria_label(l.pick("Open sessions", "打开的会话"))
+            .aria_label(cx.language().open_sessions())
             .test_support()
-            .v_flex()
             .size_full()
-            .children(head)
-            .child(div().flex_1().min_h_0().child(content))
-            .children(status)
-    }
-}
-
-impl Language {
-    /// Why the session cannot go on in its other mode now.
-    fn cannot_switch(self, session: &Session, agent: Option<&Profile>) -> Option<SharedString> {
-        let is_missing = |agent: &&Profile| agent.capabilities(session.mode.other()).is_none();
-        if let Some(agent) = agent.filter(is_missing) {
-            let name = &agent.name;
-            return Some(match self {
-                Self::English => format!("{name} has only this mode").into(),
-                Self::Chinese => format!("{name} 只有这一种模式").into(),
-            });
-        }
-        let why = match session.state {
-            SessionState::Unknown | SessionState::Unresponsive => self.pick(
-                "The agent gives no signal, and may be at work. End it to switch",
-                "agent 没有报告状态，可能正在工作。结束它之后才能切换",
-            ),
-            _ if session.state.is_running() => self.pick(
-                "The agent is at work. You can switch when it is done",
-                "agent 正在工作，做完之后才能切换",
-            ),
-            _ => return None,
-        };
-        Some(why.into())
+            .on_drag_move::<Held>(cx.listener(|stage, event: &DragMoveEvent<Held>, _, cx| {
+                let held = *event.drag(cx);
+                let desk = stage.desk.read(cx);
+                let target = desk.target(event.event.position);
+                let dragged = Some((held, target));
+                if stage.dragged != dragged {
+                    stage.dragged = dragged;
+                    cx.notify();
+                }
+            }))
+            .on_drag_move::<Grabbed>(cx.listener(|stage, event: &DragMoveEvent<Grabbed>, _, cx| {
+                let Grabbed(border) = event.drag(cx);
+                let axis = border.axis;
+                let by = event.event.position.along(axis) - border.bounds.center().along(axis);
+                let border = border.clone();
+                stage.resizes = true;
+                stage.desk.update(cx, |desk, cx| {
+                    desk.arrange(|panes, _| panes.drag(&border, by), cx);
+                });
+            }))
+            .on_drop::<Held>(cx.listener(|stage, held: &Held, _, cx| {
+                if let Some((_, Some(target))) = stage.dragged.take() {
+                    let held = *held;
+                    (stage.desk).update(cx, |desk, cx| {
+                        desk.arrange(|panes, _| held.put(panes, target), cx);
+                    });
+                }
+                cx.notify();
+            }))
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let mut placed =
+                            stage.update(cx, |stage, cx| stage.lay_out(bounds, window, cx));
+                        for (element, bounds) in &mut placed {
+                            let space = bounds.size.map(AvailableSpace::Definite);
+                            element.prepaint_as_root(bounds.origin, space, window, cx);
+                        }
+                        placed
+                    },
+                    |_, placed, window, cx| {
+                        for (mut element, _) in placed {
+                            element.paint(window, cx);
+                        }
+                    },
+                )
+                .size_full(),
+            )
     }
 }

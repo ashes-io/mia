@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, HeadlessAppContext, IntoElement, ParentElement as _,
-    Render, ScrollHandle, Styled as _, Window,
+    Render, Styled as _, Window,
     component::{Root, ThemeMode},
     div, platform, px, size,
     test::TestWindowExt as _,
@@ -14,7 +14,7 @@ use mia_ui::*;
 
 type Build = fn(&mut Window, &mut App) -> AnyElement;
 
-const CONTROLS: [(&str, Build); 9] = [
+const CONTROLS: [(&str, Build); 8] = [
     ("button", |_, _| button("it", "Open").into_any_element()),
     ("main button", |_, _| {
         main_button("it", "Merge").into_any_element()
@@ -30,14 +30,6 @@ const CONTROLS: [(&str, Build); 9] = [
     }),
     ("panel tabs", |_, cx| {
         panel_tabs("it", ["Changes", "Items"], 0, |_, _, _| {}, cx).into_any_element()
-    }),
-    ("session tabs", |_, cx| {
-        let tab = SessionTab {
-            picture: Icon::Chat.regular().into_any_element(),
-            title: "Review".into(),
-        };
-        let scroll = ScrollHandle::new();
-        session_tabs("it", [tab], 0, |_, _, _| {}, |_, _, _| {}, &scroll, cx).into_any_element()
     }),
     ("row", |_, _| {
         Row::new("it", "Review", |_, _, _| {}).into_any_element()

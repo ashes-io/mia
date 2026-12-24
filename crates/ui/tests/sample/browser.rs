@@ -52,6 +52,8 @@ struct Script {
     is_ready: Cell<bool>,
     /// The page that is seen, and how large.
     seen: Cell<Option<(PageId, Size)>>,
+    /// So many times something has begun to show a page.
+    views: Cell<u32>,
     last: Cell<u32>,
     download: RefCell<Option<Tell>>,
     /// What there is in place of the downloaded copy.
@@ -104,6 +106,7 @@ impl Default for Scripted {
             refuses: RefCell::default(),
             is_ready: Cell::new(true),
             seen: Cell::default(),
+            views: Cell::default(),
             last: Cell::new(100),
             download: RefCell::default(),
             newer: RefCell::new(Ok(None)),
@@ -267,8 +270,10 @@ impl Browser for Scripted {
             return None;
         }
         self.0.seen.set(Some((page, size)));
+        let nth = self.0.views.get() + 1;
+        self.0.views.set(nth);
         let script = self.0.clone();
-        Some(Box::new(Seen { script, page }))
+        Some(Box::new(Seen { script, page, nth }))
     }
 
     fn find(&self) -> Result<Program, NoBrowser> {
@@ -297,6 +302,7 @@ impl Drop for Under {
 struct Seen {
     script: Rc<Script>,
     page: PageId,
+    nth: u32,
 }
 
 impl Seen {
@@ -365,10 +371,9 @@ impl BrowserView for Seen {
 
 impl Drop for Seen {
     fn drop(&mut self) {
-        // Another page may have taken its place already.
-        let seen = self.script.seen.take();
-        self.script
-            .seen
-            .set(seen.filter(|(page, _)| *page != self.page));
+        // Another view may have taken its place already.
+        if self.script.views.get() == self.nth {
+            self.script.seen.set(None);
+        }
     }
 }

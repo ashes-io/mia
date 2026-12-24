@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    MouseButton, Role, TestAppContext,
+    Role, TestAppContext,
     component::ThemeMode,
     point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
@@ -33,6 +33,23 @@ fn tabs(user: &mut User, list: &'static str) -> Vec<String> {
         let names = tabs.iter().filter_map(|it| it.label());
         names.map(str::to_owned).collect()
     })
+}
+
+/// The names of the open sessions.
+fn open(user: &mut User) -> Vec<String> {
+    let panes = |window: &mut gpui_kit::Window| {
+        let groups = window.within("stage").find_all_by_role(Role::Group);
+        let names = groups.iter().filter(|it| is_pane(it.path()));
+        names
+            .filter_map(|it| it.label().map(str::to_owned))
+            .collect()
+    };
+    user.see(panes)
+}
+
+fn is_pane(path: &[gpui_kit::ElementId]) -> bool {
+    path.last()
+        .is_some_and(|id| id.to_string().starts_with("pane"))
 }
 
 /// The name of the tab in this list that is chosen.
@@ -87,10 +104,7 @@ async fn an_agent_that_does_not_respond_leads_the_user_to_it(cx: &mut TestAppCon
     assert!(user.sees("The agent does not respond"));
     assert!(user.sees("It may be asking you something in its own interface"));
     user.click("Have a look");
-    assert_eq!(
-        chosen(&mut user, "sessions"),
-        Some("Update the API docs".into())
-    );
+    assert_eq!(open(&mut user), ["Update the API docs"]);
 }
 
 #[gpui_kit::test]
@@ -255,30 +269,6 @@ async fn a_session_at_its_limit_says_when_it_can_go_on_and_needs_the_user_then(
 }
 
 #[gpui_kit::test]
-async fn sessions_open_in_tabs_and_close_again(cx: &mut TestAppContext) {
-    let mut user = User::of(english(), cx).await;
-    assert!(user.sees("No session open"));
-    user.click("Review pull request 214, #14  ·  Rowan, 6 min");
-    user.click("Look at it");
-    user.click("Celia  ·  Fix the stream decoder");
-    let all = [
-        "Review pull request 214",
-        "Update the API docs",
-        "Fix the stream decoder",
-    ];
-    assert_eq!(tabs(&mut user, "sessions"), all);
-    assert_eq!(chosen(&mut user, "sessions").as_deref(), Some(all[2]));
-
-    user.click("Close Fix the stream decoder");
-    assert_eq!(tabs(&mut user, "sessions"), all[..2]);
-    assert_eq!(chosen(&mut user, "sessions").as_deref(), Some(all[1]));
-    user.click_with(MouseButton::Middle, all[0]);
-    user.press("ctrl-shift-w");
-    assert!(user.sees("No session open"));
-    assert_eq!(user.asked(), [], "looking at a session changes nothing");
-}
-
-#[gpui_kit::test]
 async fn the_mode_changes_once_mia_has_changed_it(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.click("Review pull request 214, #14  ·  Rowan, 6 min");
@@ -300,25 +290,6 @@ async fn the_mode_changes_once_mia_has_changed_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn up_to_four_sessions_can_be_watched_at_once(cx: &mut TestAppContext) {
-    let mut user = User::of(english(), cx).await;
-    user.click("Review pull request 214, #14  ·  Rowan, 6 min");
-    user.click("Test four-byte emoji, #13  ·  Celia, 4 min");
-    user.click("Watch up to four at once");
-    let watched = |user: &mut User| {
-        user.see(|window| window.within("stage").find_all_by_role(Role::Group).len())
-    };
-    assert_eq!(watched(&mut user), 2);
-    user.press("ctrl-tab");
-    assert_eq!(
-        chosen(&mut user, "sessions").unwrap(),
-        "Review pull request 214"
-    );
-    user.click("Watch up to four at once");
-    assert_eq!(watched(&mut user), 0);
-}
-
-#[gpui_kit::test]
 async fn the_side_panel_opens_for_a_decision_and_closes(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.click("Review pull request 214, #14  ·  Rowan, 6 min");
@@ -337,7 +308,6 @@ async fn the_side_panel_opens_for_a_decision_and_closes(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 async fn in_a_narrow_side_panel_no_tab_lies_below_a_button(cx: &mut TestAppContext) {
-    let session = english().sessions[0].id;
     for (language, side, buttons) in [
         (
             "English",
@@ -347,7 +317,7 @@ async fn in_a_narrow_side_panel_no_tab_lies_below_a_button(cx: &mut TestAppConte
         ("Chinese", "关于这个会话", ["放大", "关闭侧栏"]),
     ] {
         let memory = json!({
-            "language": language, "tabs": [session], "recent": [session],
+            "language": language, "panes": sample::panes(&[&[13]]),
             "panel": "Changes", "side_open": true, "side_width": 300.,
         });
         let mut user = User::who_remembers(memory, english(), cx).await;
@@ -398,10 +368,7 @@ async fn a_narrow_window_puts_the_side_panel_and_the_column_over_the_session(
     assert!(!user.sees("Merge"));
     user.click("Rowan, Working");
     user.click("Review pull request 214, #14, 6 min");
-    assert_eq!(
-        chosen(&mut user, "sessions").unwrap(),
-        "Review pull request 214"
-    );
+    assert_eq!(open(&mut user), ["Review pull request 214"]);
     assert!(user.see(|window| window.try_find("column")).is_none());
 }
 
@@ -428,7 +395,7 @@ async fn the_palette_finds_a_session_by_a_part_of_its_chinese_name(cx: &mut Test
     user.press("ctrl-k");
     user.type_in("字节");
     user.press("enter");
-    assert_eq!(tabs(&mut user, "sessions"), ["补四字节表情的测试"]);
+    assert_eq!(open(&mut user), ["补四字节表情的测试"]);
     assert!(!user.sees("搜索，或让某个 bot 做点什么, 补四"));
 }
 
@@ -443,12 +410,16 @@ async fn the_palette_goes_everywhere_and_does_what_the_window_can(cx: &mut TestA
     user.press("ctrl-k");
     user.type_in("214");
     user.press("enter");
-    assert_eq!(tabs(&mut user, "sessions"), ["Review pull request 214"]);
+    assert_eq!(open(&mut user), ["Review pull request 214"]);
 
     user.press("ctrl-k");
-    user.type_in("close tab");
+    user.type_in("divide");
     user.press("enter");
-    assert!(user.sees("No session open"));
+    assert_eq!(open(&mut user).len(), 2);
+    user.press("ctrl-k");
+    user.type_in("close pane");
+    user.press("enter");
+    assert_eq!(open(&mut user).len(), 1);
 
     user.press("ctrl-k");
     user.type_in("stream-kit");
@@ -716,10 +687,10 @@ async fn f6_goes_from_part_to_part(cx: &mut TestAppContext) {
         user.press(key);
         part(&mut user)
     };
-    // The keyboard has followed the click to the session. Its tabs are a stop of their own.
-    let parts = ["side", "rail", "column", "stage", "stage"].map(Some);
-    assert_eq!([(); 5].map(|_| walk("f6")), parts);
-    let back = ["stage", "column", "rail"].map(Some);
+    // The keyboard has followed the click to the session.
+    let parts = ["side", "rail", "column", "stage"].map(Some);
+    assert_eq!([(); 4].map(|_| walk("f6")), parts);
+    let back = ["column", "rail", "side"].map(Some);
     assert_eq!([(); 3].map(|_| walk("shift-f6")), back);
 }
 
@@ -759,7 +730,7 @@ async fn the_window_opens_as_it_was_left(cx: &mut TestAppContext) {
     assert_eq!(name, "window");
 
     let mut user = User::who_remembers(value.clone(), english(), cx).await;
-    assert_eq!(tabs(&mut user, "sessions"), ["Review pull request 214"]);
+    assert_eq!(open(&mut user), ["Review pull request 214"]);
     assert_eq!(chosen(&mut user, "rail").unwrap(), "Celia, Needs you");
     let viewport = user.see(|window| window.viewport_size());
     assert_eq!(viewport, size(px(1240.), px(780.)));

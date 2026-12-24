@@ -135,20 +135,38 @@ impl<'a> User<'a> {
 
     /// Presses the control of this name in one part of the window.
     pub fn click_in(&mut self, part: &'static str, name: &str) {
-        let place = self.see(|window| {
+        let place = self.place_in(part, name);
+        self.click_at(MouseButton::Left, place);
+    }
+
+    /// The middle of the control of this name in one part of the window.
+    pub fn place_in(&mut self, part: &'static str, name: &str) -> Point<Pixels> {
+        self.see(|window| {
             let part = window.within(part);
             let target = control(part.find_all_by_label(name));
             let target = target.unwrap_or_else(|| part.find_by_label(name));
             assert!(target.visible(), "{name} is out of sight");
             target.bounds().center()
-        });
-        self.click_at(MouseButton::Left, place);
+        })
     }
 
     pub fn click_with(&mut self, button: MouseButton, name: &str) {
         let target = self.find(name);
         assert!(target.visible(), "{name} is out of sight");
         self.click_at(button, target.bounds().center());
+    }
+
+    /// Clicks on something while a key such as `Ctrl` is held.
+    pub fn click_holding(&mut self, modifiers: Modifiers, name: &str) {
+        let place = self.find(name).bounds().center();
+        self.click_at_holding(modifiers, place);
+    }
+
+    pub fn click_at_holding(&mut self, modifiers: Modifiers, place: Point<Pixels>) {
+        let mut cx = VisualTestContext::from_window(self.handle, self.cx);
+        cx.simulate_mouse_move(place, None, modifiers);
+        cx.simulate_click(place, modifiers);
+        self.cx.run_until_parked();
     }
 
     pub fn click_at(&mut self, button: MouseButton, place: Point<Pixels>) {
@@ -162,6 +180,23 @@ impl<'a> User<'a> {
     pub fn point_at(&mut self, place: Point<Pixels>) {
         let mut cx = VisualTestContext::from_window(self.handle, self.cx);
         cx.simulate_mouse_move(place, None, Modifiers::none());
+    }
+
+    /// Takes hold of something and moves it over a place without letting go.
+    pub fn hold(&mut self, from: Point<Pixels>, over: Point<Pixels>) {
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        let mut cx = VisualTestContext::from_window(self.handle, self.cx);
+        cx.simulate_mouse_move(from, None, none);
+        cx.simulate_mouse_down(from, left, none);
+        for step in [0.1, 0.5, 1.] {
+            cx.simulate_mouse_move(from + (over - from) * step, left, none);
+        }
+    }
+
+    pub fn drop_at(&mut self, place: Point<Pixels>) {
+        let mut cx = VisualTestContext::from_window(self.handle, self.cx);
+        cx.simulate_mouse_up(place, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
     }
 
     /// Turns the wheel over a place. More than zero scrolls back.

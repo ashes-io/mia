@@ -13,7 +13,6 @@ use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
 use mia_ui::*;
 use serde_json::json;
-use uuid::Uuid;
 
 use crate::{
     recorded,
@@ -43,8 +42,7 @@ pub async fn looking_into(
     session.state = state;
     session.since = sample::ago(3);
     session.native_id = Some("1".into());
-    let open = [Uuid::from_u128(SESSION)];
-    let memory = json!({ "language": "English", "tabs": open, "recent": open });
+    let memory = json!({ "language": "English", "panes": sample::panes(&[&[SESSION]]) });
     workbench.settings.insert("window".into(), memory);
     User::with(Ok(Arc::new(workbench)), backstage, cx).await
 }
@@ -150,7 +148,7 @@ async fn a_recorded_session_of_antigravity_says_how_it_ended_and_goes_on(cx: &mu
 
 #[gpui_kit::test]
 async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestAppContext) {
-    let sessions = [12, 13, 17, 101].map(Uuid::from_u128);
+    let panes = sample::panes(&[&[12, 13], &[17, 101]]);
     for (l, seen) in [
         (
             Language::English,
@@ -172,13 +170,13 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
         ),
     ] {
         let mut workbench = sample::workbench(l);
-        let memory = json!({ "language": l, "tabs": sessions, "recent": sessions });
+        let memory = json!({ "language": l, "panes": panes });
         workbench.settings.insert("window".into(), memory);
         let backstage = Backstage::with(sample::talks(l));
         let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+        user.resize(1700., 1700.);
         for words in seen {
             assert!(user.sees(words), "{words}");
-            user.press("ctrl-tab");
         }
     }
 }
@@ -246,8 +244,8 @@ async fn after_acts(acts: Vec<Act>, cx: &mut TestAppContext) -> User<'_> {
             script.after(1, act).after(1, says("And then?"))
         });
     let mut workbench = sample::workbench(Language::English);
-    let open = [Uuid::from_u128(100 + sample::CELIA)];
-    let memory = json!({ "language": "English", "tabs": open, "recent": open });
+    let panes = sample::panes(&[&[100 + sample::CELIA]]);
+    let memory = json!({ "language": "English", "panes": panes });
     workbench.settings.insert("window".into(), memory);
     let backstage = Backstage::with([(home, script.over())]);
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
@@ -299,12 +297,8 @@ async fn what_was_done_in_mia_leads_to_what_it_was_about(cx: &mut TestAppContext
     user.click("#18 Split up the settings page");
     assert!(user.sees("Items"));
     user.click("Review pull request 214");
-    let is_open = user.see(|window| {
-        let tabs = window.find_all_by_role(Role::Tab);
-        let mut open = tabs.iter().filter(|tab| tab.selected() == Some(true));
-        open.any(|tab| tab.label() == Some("Review pull request 214"))
-    });
-    assert!(is_open);
+    let open = user.names(Role::Group);
+    assert!(open.contains(&"Review pull request 214".into()));
 }
 
 #[gpui_kit::test]
@@ -378,7 +372,7 @@ async fn a_long_output_is_cut_until_the_user_asks_for_the_rest(cx: &mut TestAppC
     user.see(|window| window.find_by_label(&format!("Output: {}", lines.join("\n"))));
 }
 
-fn writing(text: &str) -> Live {
+pub fn writing(text: &str) -> Live {
     Live {
         writing: Some(Passage::Text(text.into())),
         ..Live::default()
@@ -386,7 +380,7 @@ fn writing(text: &str) -> Live {
 }
 
 /// So much talk that it does not fit on the screen.
-fn long_talk(turns: usize) -> Script {
+pub fn long_talk(turns: usize) -> Script {
     (0..turns).fold(Script::since(5 * turns as i64), |script, n| {
         script
             .after(60, user(&format!("Question {n}")))
@@ -619,8 +613,8 @@ async fn what_a_bot_asks_about_an_item_stands_at_its_field_once_it_has_stopped(
     let mut workbench = sample::workbench(Language::English);
     let mut items = workbench.items.iter_mut();
     items.find(|item| item.id == id(12)).unwrap().asker = Some(home);
-    let open = [Uuid::from_u128(100 + sample::CELIA)];
-    let memory = json!({ "language": "English", "tabs": open, "recent": open });
+    let panes = sample::panes(&[&[100 + sample::CELIA]]);
+    let memory = json!({ "language": "English", "panes": panes });
     workbench.settings.insert("window".into(), memory);
     let talk = Script::since(9).after(0, user("Fix it")).over();
     let backstage = Backstage::with([(home, talk)]);

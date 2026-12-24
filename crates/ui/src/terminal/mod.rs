@@ -421,12 +421,16 @@ impl TerminalPane {
         let geometry = Geometry::new(bounds, &self.theme, window);
         self.geometry = Some(geometry);
         let device = |length: Pixels| (f32::from(length) * window.scale_factor()).round() as u16;
-        self.terminal.resize(TerminalSize {
-            columns: geometry.columns as u16,
-            lines: geometry.lines as u16,
-            cell_width: device(geometry.cell.width),
-            cell_height: device(geometry.cell.height),
-        });
+        // While something is dragged, the place may change with every movement. The program draws
+        // itself anew once, when that is over.
+        if !cx.has_active_drag() {
+            self.terminal.resize(TerminalSize {
+                columns: geometry.columns as u16,
+                lines: geometry.lines as u16,
+                cell_width: device(geometry.cell.width),
+                cell_height: device(geometry.cell.height),
+            });
+        }
 
         let screen = self.terminal.screen();
         self.has_history = screen.history > 0;
