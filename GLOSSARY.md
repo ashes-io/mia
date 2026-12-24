@@ -23,16 +23,16 @@ A coding CLI that mia runs, such as Claude Code, Codex, Pi or Antigravity CLI, o
 _Avoid_: Harness, provider, model
 
 **Bot**:
-A lasting teammate with a name, a **Position**, an identity, a memory and a chosen **Agent**. It can work in several **Projects** at once, with a **Seat** in each.
+A lasting teammate with a name, a **Position**, an identity, a memory and a chosen **Agent**. It can work in several **Projects** at once, with a **Space** of its own in each.
 _Avoid_: Assistant, persona, agent
 
 **Position**:
 What a **Bot** is, in a word or two, such as engineer or reviewer. It stands in brackets after its name.
 _Avoid_: Title, role, job, duty
 
-**Seat**:
-What a **Bot** has in one **Project**: its **Home**, its **Memory**, its **Items**, **Teams** and **Automations** there. Nothing in one seat is seen from another. One more seat belongs to no project. The user reads only the name of the project, never this word.
-_Avoid_: Desk, workspace, instance
+**Space**:
+What a **Bot** has in one **Project**: its **Home**, its **Memory**, its **Items**, **Missions** and **Automations** there. Nothing in one space is seen from another. One more space belongs to no project. The user mostly reads only the name of the project.
+_Avoid_: Desk, seat, workspace, instance
 
 **Portrait**:
 The picture by which the user knows a **Bot**: a drawn character from the set of people or of animals, or a picture of the user's own. A **Worker** has that of its bot, and a **Member** one of its own.
@@ -63,7 +63,7 @@ The text that says who a **Bot** is, how it works and what it must never do.
 _Avoid_: Soul, system prompt
 
 **Memory**:
-The notes a **Bot** keeps between **Sessions**, separately in each **Seat**. They inform it and never instruct it.
+The notes a **Bot** keeps between **Sessions**, separately in each **Space**. They inform it and never instruct it.
 _Avoid_: Context, history
 
 ### Where it happens
@@ -77,11 +77,11 @@ One conversation with an **Agent**, which can be resumed after the program behin
 _Avoid_: Chat, thread, tab
 
 **Home**:
-The one ongoing **Session** of a **Seat** in which the **Bot** and the user talk.
+The one ongoing **Session** of a **Space** in which the **Bot** and the user talk.
 _Avoid_: Main chat
 
 **Worker**:
-A **Session** a **Bot** or the **Lead** of a **Team** starts for one job, in a git worktree of its own.
+A **Session** a **Bot** or the **Lead** of a **Mission** starts for one job, in a git worktree of its own.
 _Avoid_: Subagent, child
 
 **Worktree**:
@@ -89,7 +89,7 @@ The folder and branch a **Worker** has to itself, apart from the user's own chec
 _Avoid_: Checkout, sandbox
 
 **Target**:
-The branch a **Worktree** was started from, and into which its work is merged. For a **Member** it is the branch of the **Team**.
+The branch a **Worktree** was started from, and into which its work is merged. For a **Member** it is the branch of the **Mission**.
 _Avoid_: Base, parent
 
 **Changes**:
@@ -97,7 +97,7 @@ What a **Worker** did in its **Worktree**, committed or not.
 _Avoid_: Diff, patch
 
 **Landing**:
-What becomes of the **Changes** of a **Worker** or a **Team** once the work is over: merged into the **Target**, put into a pull request, sent back to the **Worker**, put off or discarded. Only the user decides it.
+What becomes of the **Changes** of a **Worker** or a **Mission** once the work is over: merged into the **Target**, put into a pull request, sent back to the **Worker**, put off or discarded. Only the user decides it.
 _Avoid_: Delivery, integration
 
 **Mode**:
@@ -139,11 +139,15 @@ _Avoid_: Approval, exception
 ### Working together
 
 **Team**:
-The **Bot**, its **Members** and a goal they reach together, on a branch that belongs to them. It ends when the goal is reached, given up or canceled.
-_Avoid_: Crew, fleet, group
+Who does which **Duty**: for each an **Agent** with its **Model** and **Options**, or several in order. The user sets up as many as they like, each with a name, and picks one for a **Mission**.
+_Avoid_: Lineup, roster, crew, preset
+
+**Mission**:
+One goal at which a **Team** works under a **Lead**, on a branch of its own. It ends when the goal is reached, given up or canceled.
+_Avoid_: Task, job, run, swarm
 
 **Formation**:
-How a **Team** is arranged: who leads, who talks to whom, and who judges. There are Orchestrator, Swarm, Teamwork and Workflow.
+How a **Mission** is arranged: who leads, who talks to whom, and who judges. There are Orchestrator, Swarm, Teamwork and Workflow.
 _Avoid_: Mode, pattern, strategy
 
 **Lead**:
@@ -151,23 +155,19 @@ Whoever divides the goal, hands out the parts and says when it is reached: the *
 _Avoid_: Coordinator, manager, sentinel
 
 **Member**:
-A **Worker** in a **Team**, with a name, a **Duty** and an **Agent** of its own.
+A **Worker** in a **Mission**, with a name, a **Duty** and an **Agent** of its own.
 _Avoid_: Subagent, teammate
 
 **Duty**:
 What a **Member** is there to do: to lead, explore, build, review, challenge or audit, or something the user has added.
 _Avoid_: Role, job, function
 
-**Lineup**:
-Who does which **Duty**: for each an **Agent** with its **Model** and **Options**, or several in order. The user can have more than one, each with a name.
-_Avoid_: Roster, preset, profile
-
 **Board**:
-Where a whole **Team** writes and reads. A post on it is a **Message** to everybody and wakes only those it names.
+Where all **Members** of a **Mission** write and read. A post on it is a **Message** to everybody and wakes only those it names.
 _Avoid_: Channel, room, feed
 
 **Gate**:
-What others have to say about an **Item** of a **Team** before its **Changes** are joined to the team's branch.
+What others have to say about an **Item** of a **Mission** before its **Changes** are joined to the mission's branch.
 _Avoid_: Check, verification, sign-off
 
 **Judgement**:
@@ -175,7 +175,7 @@ What one **Member** says at a **Gate** about work that is not its own: passed, o
 _Avoid_: Verdict, approval, review
 
 **Brief**:
-What a **Team** is to reach, how one can tell for each part, and what it must not do. In Teamwork the user approves it before anything begins.
+What a **Mission** is to reach, how one can tell for each part, and what it must not do. In Teamwork the user approves it before anything begins.
 _Avoid_: Spec, prompt, plan
 
 **Milestone**:
@@ -183,7 +183,7 @@ A part of the goal that is built, joined and judged as a whole before the next o
 _Avoid_: Stage, sprint, phase
 
 **Workflow**:
-A script that leads a **Team**: which **Agents** work, in what order or at the same time, and in what form each gives its result. It can be kept and run again.
+A script that leads a **Mission**: which **Agents** work, in what order or at the same time, and in what form each gives its result. It can be kept and run again.
 _Avoid_: Pipeline, recipe, macro
 
 **Phase**:
