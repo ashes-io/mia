@@ -4816,6 +4816,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mia-link"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "jiff 1.1.1",
+ "mia-agents",
+ "mia-bridge",
+ "mia-browser",
+ "mia-domain",
+ "mia-engine",
+ "mia-models",
+ "mia-terminal",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "mia-models"
 version = "0.1.0"
 dependencies = [

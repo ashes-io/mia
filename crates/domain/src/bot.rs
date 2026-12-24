@@ -31,7 +31,7 @@ fn yes() -> bool {
 
 /// One of the Markdown files that belong to a bot. The user and the bot may both change them at
 /// any time.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum BotFile {
     Identity,
     Memory,

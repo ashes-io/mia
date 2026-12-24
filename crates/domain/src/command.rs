@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
 /// changes nothing that mia knows.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     Session(SessionCommand),
     Bot(BotCommand),
@@ -34,7 +35,7 @@ pub enum Command {
     Retry,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SessionCommand {
     /// Opens a session of the user's own, with no bot.
     Start(NewSession),
@@ -99,7 +100,7 @@ pub enum SessionCommand {
     Delete(SessionId),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NewSession {
     /// A new one, so that whoever opens the session knows it at once.
     pub id: SessionId,
@@ -110,7 +111,7 @@ pub struct NewSession {
     pub permission: PermissionMode,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BotCommand {
     Create {
         bot: Bot,
@@ -139,7 +140,7 @@ pub enum BotCommand {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ItemCommand {
     /// Notes down some work for a bot, which hears of it only once it is to begin.
     Create(NewItem),
@@ -158,7 +159,7 @@ pub enum ItemCommand {
 
 /// What the user can do with a worker's changes. Those with a [`Snapshot`] commit first what is
 /// not committed yet, and fail with [`Hurdle::Changed`] if the user has not seen that.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Deed {
     Commit {
         seen: Snapshot,
@@ -188,7 +189,7 @@ pub enum Deed {
 }
 
 /// What the user does about a conversation among bots and workers.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChainCommand {
     /// Lets a chain go on that has reached a limit, with fresh counts.
     Continue(ChainId),
@@ -204,7 +205,7 @@ pub enum ChainCommand {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MessageCommand {
     /// Gives an agent once more what it may or may not have got.
     SendAgain(Vec<MessageId>),
@@ -212,7 +213,7 @@ pub enum MessageCommand {
     TakeBack(Vec<MessageId>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NewItem {
     /// A new one, so that whoever creates the item knows it at once.
     pub id: ItemId,
@@ -221,7 +222,7 @@ pub struct NewItem {
     pub done_means: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ProjectCommand {
     Add(PathBuf),
     /// Sessions in a project that is no longer trusted are stopped.
@@ -238,7 +239,7 @@ pub enum ProjectCommand {
     Remove(ProjectId),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AutomationCommand {
     Create {
         /// A new one, so that whoever opens the automation knows it at once.
@@ -304,7 +305,7 @@ impl From<AutomationCommand> for Command {
 }
 
 /// Why a command was not carried out.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Refused {
     #[error("this no longer exists")]
     Gone,
@@ -348,4 +349,10 @@ pub enum Refused {
     Unreadable(String),
     #[error("mia is about to end")]
     Quitting,
+    /// Nothing was done.
+    #[error("mia's service cannot be reached")]
+    OutOfReach,
+    /// The service was asked, and gone before it answered.
+    #[error("nobody knows whether this was done, because mia's service ended meanwhile")]
+    Unknown,
 }

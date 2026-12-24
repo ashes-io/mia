@@ -10,9 +10,9 @@ use gpui_kit::{
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    BotCommand, ChainCommand, Command, ItemCommand, ItemState, MessageCommand, MessageId, Mode,
-    Obstacle, Outcome, PageId, ProjectCommand, Refused, SessionCommand, SessionState, Wish,
-    Workbench,
+    BotCommand, ChainCommand, Command, DataError, ItemCommand, ItemState, MessageCommand,
+    MessageId, Mode, Obstacle, Outcome, PageId, ProjectCommand, Refused, SessionCommand,
+    SessionState, Trouble, Wish, Workbench,
 };
 use mia_ui::*;
 use serde_json::json;
@@ -546,7 +546,7 @@ async fn data_that_cannot_be_used_is_explained_until_it_can(cx: &mut TestAppCont
         cause,
         folder: "/data".into(),
     };
-    let mut user = User::with(Err(trouble(Cause::InUse)), Backstage::default(), cx).await;
+    let mut user = User::with(Err(trouble(DataError::InUse)), Backstage::default(), cx).await;
     assert_eq!(
         user.find("mia is already running").role(),
         Some(Role::Alert)
@@ -555,10 +555,10 @@ async fn data_that_cannot_be_used_is_explained_until_it_can(cx: &mut TestAppCont
     assert_eq!(user.asked(), [Command::Retry]);
 
     for (cause, what) in [
-        (Cause::Newer, "This mia is too old for its data"),
-        (Cause::Damaged("broken".into()), "mia's data is damaged"),
+        (DataError::Newer, "This mia is too old for its data"),
+        (DataError::Damaged("broken".into()), "mia's data is damaged"),
         (
-            Cause::Unreachable("no space".into()),
+            DataError::Unreachable("no space".into()),
             "mia cannot reach its data",
         ),
     ] {
@@ -567,7 +567,7 @@ async fn data_that_cannot_be_used_is_explained_until_it_can(cx: &mut TestAppCont
     }
     user.show(Ok(english()));
     assert!(user.sees("Merge"));
-    user.show(Err(trouble(Cause::Unreachable("gone".into()))));
+    user.show(Err(trouble(DataError::Unreachable("gone".into()))));
     assert!(!user.sees("Merge"));
 }
 

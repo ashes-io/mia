@@ -363,6 +363,8 @@ impl Language {
                 self.pick("workers are still on the item", "还有 worker 在做这个事项")
             }
             Refused::Quitting => self.pick("mia is about to end", "mia 正在退出"),
+            Refused::OutOfReach => self.service_out_of_reach(),
+            Refused::Unknown => self.service_ended_meanwhile(),
             Refused::Agent(obstacle) => return self.obstacle(obstacle),
             Refused::Landing(hurdle) => return self.hurdle(hurdle),
             Refused::WrongSetting(reason)

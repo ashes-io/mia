@@ -1,10 +1,11 @@
 use std::time::Duration;
 
 use mia_domain::OptionError;
+use serde::{Deserialize, Serialize};
 
 /// Why a call failed, or cannot work with these settings. The words are for the user. They quote
 /// what the provider said, but never the key.
-#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, thiserror::Error)]
 pub enum CallError {
     #[error("the address must begin with http:// or https://, name a server and have no query")]
     InvalidAddress,
@@ -75,7 +76,7 @@ pub enum CallError {
 }
 
 /// The setting to change.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Field {
     Protocol,
     Address,

@@ -26,7 +26,7 @@ use crate::agent::{Actor, PATIENCE, SCRIPTED, Stage, agents};
 pub struct Bench {
     // It goes first, because the engine waits until every agent has left.
     pub stage: Stage,
-    pub engine: Engine,
+    pub engine: Arc<Engine>,
     workbench: Mutex<Watched>,
     pub folder: Arc<TempDir>,
     /// mia's own folder, in memory: so many small tests would keep a disk busy.
@@ -72,7 +72,7 @@ impl Bench {
             environment: environment(folder.path()),
             clock: Box::new(move || clock.lock().unwrap().unwrap_or_else(Timestamp::now)),
         });
-        let engine = engine.expect("the engine starts");
+        let engine = Arc::new(engine.expect("the engine starts"));
         let news = follow(engine.workbench());
         let latest = news.recv().unwrap();
         Self {

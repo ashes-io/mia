@@ -437,7 +437,7 @@ pub const SCENES: &[Scene] = &[
         name: "trouble",
         state: |_| State {
             workbench: Err(Trouble {
-                cause: mia_ui::Cause::Damaged("file is not a database".into()),
+                cause: DataError::Damaged("file is not a database".into()),
                 folder: "/home/you/.local/share/mia".into(),
             }),
             backstage: Backstage::default(),

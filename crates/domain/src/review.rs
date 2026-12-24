@@ -5,10 +5,10 @@ use std::{path::PathBuf, sync::Arc};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ChangeKind, CommitId, PullRequest};
+use crate::{ChangeKind, CommitId, PullRequest, any_path};
 
 /// All that a worker did, committed or not, as it was at one moment.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changes {
     pub snapshot: Snapshot,
     /// What the files are compared with: the last commit that the work shares with its target,
@@ -16,9 +16,11 @@ pub struct Changes {
     pub base: CommitId,
     pub files: Vec<ChangedFile>,
     /// Those files, and others, whose last changes are in no commit yet.
+    #[serde(with = "any_path::list")]
     pub uncommitted: Vec<PathBuf>,
     /// Folders with a repository of their own, for example a clone the agent made. Their content
     /// is not shown, and no commit will hold it.
+    #[serde(with = "any_path::list")]
     pub repositories: Vec<PathBuf>,
 }
 
@@ -33,10 +35,11 @@ pub struct Snapshot {
 }
 
 /// What happened to one file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangedFile {
     /// Where the file is, or was if it is deleted, starting from the worktree. Names can hold
     /// anything but NUL, also line ends and bytes that are not UTF-8.
+    #[serde(with = "any_path")]
     pub path: PathBuf,
     pub kind: ChangeKind,
     pub file: FileKind,
@@ -48,7 +51,7 @@ pub struct ChangedFile {
     pub after: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FileKind {
     File,
     Executable,
@@ -59,7 +62,7 @@ pub enum FileKind {
 }
 
 /// What there is to see of a changed file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Content {
     /// The number of lines added and removed. Both are 0 if only the name or the kind of the
     /// file changed.
@@ -73,7 +76,7 @@ pub enum Content {
 }
 
 /// How changes relate to their target.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Standing {
     /// There are none.
     Nothing,
@@ -82,37 +85,40 @@ pub enum Standing {
     /// They can be merged. That takes a commit of its own if the target has moved on.
     Clean { target_has_moved: bool },
     /// Both sides have changed these files, and git cannot tell what they should become.
-    Conflicts(Vec<PathBuf>),
+    Conflicts(#[serde(with = "any_path::list")] Vec<PathBuf>),
     /// There is no branch to merge into: the project was on none, or it no longer exists.
     NoTarget,
 }
 
 /// Changes as they are shown to the user.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
     pub changes: Arc<Changes>,
     pub standing: Standing,
 }
 
 /// What exists only in a worktree, and is gone once that is removed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Loss {
     /// Files whose changes are in no commit.
+    #[serde(with = "any_path::list")]
     pub files: Vec<PathBuf>,
     /// Commits that are on no other branch, on no tag, and on no remote as far as is known.
     /// The newest comes first.
     pub commits: Vec<Commit>,
     /// Folders with a repository of their own: submodules and what the agent has cloned or
     /// begun. Mia does not look into them, so it cannot say whether anything in them is new.
+    #[serde(with = "any_path::list")]
     pub repositories: Vec<PathBuf>,
     /// Files, and whole folders where possible, that git was told to ignore: mostly what
     /// builds leave behind.
+    #[serde(with = "any_path::list")]
     pub ignored: Vec<PathBuf>,
     /// The content of all files, as git names it.
     pub tree: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commit {
     pub id: CommitId,
     /// The first line of its message.
@@ -165,7 +171,7 @@ pub struct Extent {
 }
 
 /// Why changes did not get where the user wants them. Nothing is lost then.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Hurdle {
     /// They are no longer what the user has seen.
     #[error("the changes are others by now")]
@@ -176,12 +182,14 @@ pub enum Hurdle {
     #[error("the user has not trusted the project")]
     NotTrusted,
     #[error("both sides have changed the same places")]
-    Conflicts(Vec<PathBuf>),
+    Conflicts(#[serde(with = "any_path::list")] Vec<PathBuf>),
     /// The target is checked out in `folder`, where these files have changes that merging would
     /// overwrite.
     #[error("uncommitted changes in `{}` are in the way", .folder.display())]
     InTheWay {
+        #[serde(with = "any_path")]
         folder: PathBuf,
+        #[serde(with = "any_path::list")]
         files: Vec<PathBuf>,
     },
     #[error("there is no branch to merge into")]

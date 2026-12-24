@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Entry, InputId, Inquiry, InquiryId, Passage, PermissionMode, Signal, ToolCall};
 
 /// What a running agent tells mia, in the order in which it happens.
@@ -27,7 +29,7 @@ pub enum Update {
     Context(Context),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Running {
     pub call: ToolCall,
     /// What the tool has given back so far.
@@ -35,7 +37,7 @@ pub struct Running {
 }
 
 /// The agent is about to ask its model once more.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retry {
     /// What went wrong, in the agent's words.
     pub reason: String,
@@ -47,7 +49,7 @@ pub struct Retry {
 }
 
 /// How full the model's memory of the conversation is, in tokens.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Context {
     /// The model that answered last, by its full name.
     pub model: String,
@@ -57,7 +59,7 @@ pub struct Context {
 
 /// What is going on in a session at this moment. It is shown below the transcript, and never
 /// stored.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Live {
     pub writing: Option<Passage>,
     pub running: Vec<Running>,

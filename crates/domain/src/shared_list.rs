@@ -26,6 +26,18 @@ impl<T> SharedList<T> {
         Arc::make_mut(&mut self.0).push(Arc::new(entry));
     }
 
+    /// Replaces the entry at this place, or adds one after the last.
+    pub fn put(&mut self, place: usize, entry: T) {
+        match Arc::make_mut(&mut self.0).get_mut(place) {
+            Some(it) => *it = Arc::new(entry),
+            None => self.push(entry),
+        }
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
+        Arc::make_mut(&mut self.0).retain(|entry| keep(entry));
+    }
+
     /// The first entry that `is` the one, to be changed. Copies of the list keep it as it was.
     pub fn edit(&mut self, is: impl Fn(&T) -> bool) -> Option<&mut T>
     where
@@ -83,6 +95,17 @@ mod tests {
         assert_eq!(new.edit(|entry| *entry == 2), None);
         assert!(old.iter().eq(&[1, 2, 3]) && new.iter().eq(&[1, 20, 3, 4]));
         assert!(ptr::eq(&old[0], &new[0]) && ptr::eq(&old[2], &new[2]));
+    }
+
+    #[test]
+    fn entries_are_replaced_and_taken_out_without_a_change_to_copies() {
+        let old = SharedList::from(vec![1, 2, 3]);
+        let mut new = old.clone();
+        new.put(0, 10);
+        new.put(3, 4);
+        new.retain(|entry| *entry != 2);
+        assert!(old.iter().eq(&[1, 2, 3]) && new.iter().eq(&[10, 3, 4]));
+        assert!(ptr::eq(&old[2], &new[1]));
     }
 
     #[test]

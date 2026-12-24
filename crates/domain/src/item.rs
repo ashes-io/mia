@@ -68,7 +68,7 @@ pub struct Answer {
     pub recommended: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ItemError {
     #[error("the item is already closed")]
     Closed,

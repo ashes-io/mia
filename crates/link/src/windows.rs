@@ -1,0 +1,575 @@
+use std::{
+    collections::BTreeMap,
+    fs::{self, Permissions},
+    future::pending,
+    io, mem,
+    net::Shutdown,
+    os::unix::{
+        fs::PermissionsExt as _,
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use mia_domain::{Command, Refused, Trouble, Workbench};
+use mia_engine::{Answer, Engine, Follower, News};
+use mia_terminal::{Relay, Terminal};
+use serde::Serialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::{
+    Build, End, Reply,
+    edits::Edits,
+    errands::{Errand, Errands, Voice, either},
+    frames::{Frame, Frames, Number},
+    meeting::{Purpose, greet, read_line, socket},
+    questions::{Ask, Question, Remark, Seen, SessionNews, TerminalNews},
+};
+
+/// The windows of the service, and whoever else speaks to it. Dropping this hangs up on them.
+pub struct Windows(Arc<Shared>);
+
+/// Tells the windows of one service apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WindowId(u64);
+
+/// What the service hears, except for what its engine answers.
+pub enum Heard {
+    Opened(WindowId),
+    /// It is no longer among those that are [open](Windows::open).
+    Closed(WindowId),
+    /// `from` is `None` for a program that is no window.
+    Word {
+        from: Option<WindowId>,
+        word: Value,
+        reply: Reply,
+    },
+    /// The user wants mia to try its data once more. [`Windows::show`] says what has come of it.
+    Retry,
+    End(End),
+}
+
+/// The engine, or why there is none.
+type State = Result<Arc<Engine>, Trouble>;
+
+/// The terminals that a window follows, by the names they have for it.
+type Terminals = Arc<Mutex<BTreeMap<Uuid, Arc<Terminal>>>>;
+
+struct Shared {
+    build: Build,
+    socket: PathBuf,
+    hear: Box<dyn Fn(Heard) + Send + Sync>,
+    /// `None` until it is known. Nobody keeps the engine beyond the lock.
+    shown: RwLock<Option<State>>,
+    callers: Mutex<Callers>,
+    /// Rings when one of the callers has gone.
+    left: Condvar,
+    next: AtomicU64,
+}
+
+#[derive(Default)]
+struct Callers {
+    /// Nobody is let in any more.
+    closed: bool,
+    /// Everyone there is, to hang up on.
+    streams: BTreeMap<u64, UnixStream>,
+    /// Those of them that have said what they want.
+    known: BTreeMap<u64, Arc<Caller>>,
+}
+
+struct Caller {
+    is_window: bool,
+    voice: Arc<Voice>,
+    errands: Errands,
+    /// The numbers under which it follows the workbench.
+    workbench: Mutex<Vec<Number>>,
+    terminals: Terminals,
+    /// Where the replies go to what it was asked.
+    asked: Mutex<BTreeMap<Number, async_channel::Sender<Result<Value, Refused>>>>,
+}
+
+/// How long windows may take to hear the goodbye.
+const PARTING: Duration = Duration::from_secs(2);
+
+impl Windows {
+    /// Listens in `run`, a folder of the user's alone. A socket that is there already is taken
+    /// away, so the caller has made sure that no other service uses the folder.
+    ///
+    /// `hear` is called on many threads and must not block.
+    pub fn admit(
+        run: &Path,
+        build: Build,
+        hear: impl Fn(Heard) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let socket = socket(run);
+        if let Err(error) = fs::remove_file(&socket)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error);
+        }
+        let listener = UnixListener::bind(&socket)?;
+        fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
+        let shared = Arc::new(Shared {
+            build,
+            socket,
+            hear: Box::new(hear),
+            shown: RwLock::default(),
+            callers: Mutex::default(),
+            left: Condvar::new(),
+            next: AtomicU64::new(1),
+        });
+        thread::Builder::new().name("windows".into()).spawn({
+            let shared = shared.clone();
+            move || shared.accept(&listener)
+        })?;
+        Ok(Self(shared))
+    }
+
+    /// What windows see from now on. Until the first time they wait. When this returns, nothing
+    /// here has the engine that was shown before.
+    pub fn show(&self, shown: Result<Arc<Engine>, Trouble>) {
+        let old = {
+            let mut known = self.0.shown.write().unwrap_or_else(PoisonError::into_inner);
+            let old = known.replace(shown);
+            for caller in self.0.callers().known.values() {
+                for number in &*lock(&caller.workbench) {
+                    caller.follow_workbench(*number, known.as_ref());
+                }
+            }
+            old
+        };
+        // If nobody else has it, it ends here, which can take a while.
+        drop(old);
+    }
+
+    /// The windows that are open, the oldest first.
+    pub fn open(&self) -> Vec<WindowId> {
+        let callers = self.0.callers();
+        let windows = callers.known.iter().filter(|(_, caller)| caller.is_window);
+        windows.map(|(id, _)| WindowId(*id)).collect()
+    }
+
+    /// Says something to a window. Whoever does not need the reply can drop it.
+    pub fn ask(&self, window: WindowId, word: Value) -> Answer<Value> {
+        let (sender, answer) = Answer::later();
+        let caller = self.0.callers().known.get(&window.0).cloned();
+        let Some(caller) = caller else {
+            return Err(Refused::OutOfReach).into();
+        };
+        let number = self.0.next.fetch_add(1, Ordering::Relaxed);
+        lock(&caller.asked).insert(number, sender);
+        let remark = Remark::Word {
+            word: number,
+            said: word,
+        };
+        caller.errands.say(frame(0, &remark));
+        answer
+    }
+
+    /// Says what has come up to now, lets all windows know that this end is meant, and hangs up.
+    ///
+    /// When this returns, nothing here has the engine any more and `hear` is not called again, so
+    /// it must not be called from there.
+    pub fn goodbye(self) {
+        self.0.close(true);
+    }
+}
+
+impl Drop for Windows {
+    fn drop(&mut self) {
+        self.0.close(false);
+    }
+}
+
+impl Shared {
+    fn callers(&self) -> MutexGuard<'_, Callers> {
+        lock(&self.callers)
+    }
+
+    fn close(&self, with_goodbye: bool) {
+        if mem::replace(&mut self.callers().closed, true) {
+            return;
+        }
+        // Wakes the thread that listens, which then sees that it is over. Whoever is hung up on
+        // may start another service at once, so all this comes before.
+        let _ = UnixStream::connect(&self.socket);
+        let _ = fs::remove_file(&self.socket);
+        {
+            let callers = self.callers();
+            let goodbye = callers.known.values().filter(|_| with_goodbye);
+            goodbye.for_each(|it| it.errands.leave(frame(0, &Remark::Goodbye)));
+            for (id, stream) in &callers.streams {
+                if !with_goodbye || !callers.known.contains_key(id) {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
+            }
+        }
+
+        let is_someone_there = |callers: &mut Callers| !callers.streams.is_empty();
+        let callers = self.callers();
+        let waited = self
+            .left
+            .wait_timeout_while(callers, PARTING, is_someone_there);
+        let (callers, _) = waited.unwrap_or_else(PoisonError::into_inner);
+        for stream in callers.streams.values() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        drop(self.left.wait_while(callers, is_someone_there));
+        let shown = self
+            .shown
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(shown);
+    }
+
+    fn accept(self: Arc<Self>, listener: &UnixListener) {
+        for stream in listener.incoming() {
+            let id = self.next.fetch_add(1, Ordering::Relaxed);
+            let served = stream.and_then(|stream| {
+                let mut callers = self.callers();
+                if callers.closed {
+                    return Ok(false);
+                }
+                callers.streams.insert(id, stream.try_clone()?);
+                drop(callers);
+                let shared = self.clone();
+                let thread = thread::Builder::new().name("caller".into());
+                let spawned = thread.spawn(move || {
+                    // Whatever was wrong, there is nobody left to tell.
+                    let _ = shared.serve(id, stream);
+                    shared.callers().streams.remove(&id);
+                    shared.left.notify_all();
+                });
+                if spawned.is_err() {
+                    self.callers().streams.remove(&id);
+                }
+                spawned.map(|_| true)
+            });
+            match served {
+                Ok(true) => {}
+                Ok(false) => return,
+                // Out of files or threads. Trying again at once would only spin.
+                Err(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+
+    fn serve(&self, id: u64, stream: UnixStream) -> io::Result<()> {
+        let (build, mut reader) = greet(stream, &self.build)?;
+        let is_window = match read_line(&mut reader)? {
+            Purpose::End(when) => {
+                (self.hear)(Heard::End(when));
+                return Ok(());
+            }
+            _ if build != self.build => return Ok(()),
+            Purpose::Window => true,
+            Purpose::Word => false,
+        };
+        let stream = reader.get_ref();
+        stream.set_read_timeout(None)?;
+        stream.set_write_timeout(None)?;
+        let voice = Arc::new(Voice::new(stream.try_clone()?));
+        let caller = Arc::new(Caller {
+            is_window,
+            errands: Errands::new(voice.clone())?,
+            voice,
+            workbench: Mutex::default(),
+            terminals: Arc::default(),
+            asked: Mutex::default(),
+        });
+        {
+            let mut callers = self.callers();
+            if callers.closed {
+                return Ok(());
+            }
+            callers.known.insert(id, caller.clone());
+        }
+        let window = is_window.then_some(WindowId(id));
+        if let Some(window) = window {
+            (self.hear)(Heard::Opened(window));
+        }
+
+        let mut frames = Frames::new(reader);
+        while let Ok((number, said)) = frames.next()
+            && let Ok(question) = serde_json::from_slice(&said)
+        {
+            self.answer(&caller, window, number, question);
+        }
+
+        caller.voice.hang_up();
+        self.callers().known.remove(&id);
+        for (_, asked) in mem::take(&mut *lock(&caller.asked)) {
+            let _ = asked.try_send(Err(Refused::Unknown));
+        }
+        if let Some(window) = window {
+            (self.hear)(Heard::Closed(window));
+        }
+        Ok(())
+    }
+
+    fn answer(
+        &self,
+        caller: &Arc<Caller>,
+        window: Option<WindowId>,
+        number: Number,
+        question: Question,
+    ) {
+        match question {
+            Question::Word(word) => {
+                let to = caller.clone();
+                let reply = Reply::new(move |reply| {
+                    let reply = reply.ok_or(Refused::Quitting);
+                    to.errands.say(frame(number, &reply));
+                });
+                (self.hear)(Heard::Word {
+                    from: window,
+                    word,
+                    reply,
+                });
+            }
+            Question::Reply { word, reply } => {
+                if let Some(asked) = lock(&caller.asked).remove(&word) {
+                    let _ = asked.try_send(reply.ok_or(Refused::Quitting));
+                }
+            }
+            Question::Act(terminal, act) => {
+                let terminal = lock(&caller.terminals).get(&terminal).cloned();
+                // The user may have been faster than the news that it is another one.
+                if let Some(terminal) = terminal {
+                    terminal.act(act);
+                }
+            }
+            Question::Enough => {
+                lock(&caller.workbench).retain(|it| *it != number);
+                caller.errands.drop(number);
+            }
+            Question::Workbench => {
+                let shown = self.shown();
+                lock(&caller.workbench).push(number);
+                caller.follow_workbench(number, shown.as_ref());
+            }
+            Question::Engine(ask) => {
+                let shown = self.shown();
+                match &*shown {
+                    Some(Ok(engine)) => caller
+                        .errands
+                        .begin(number, caller.ask(engine, number, ask)),
+                    Some(Err(_)) if ask == Ask::Do(Command::Retry) => {
+                        drop(shown);
+                        (self.hear)(Heard::Retry);
+                        caller.errands.say(frame(number, &Ok::<_, Refused>(())));
+                    }
+                    _ if matches!(ask, Ask::Session(_)) => caller.errands.say(Frame::last(number)),
+                    _ => {
+                        let refused = Err::<(), _>(Refused::OutOfReach);
+                        caller.errands.say(frame(number, &refused));
+                    }
+                }
+            }
+        }
+    }
+
+    fn shown(&self) -> RwLockReadGuard<'_, Option<State>> {
+        self.shown.read().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Caller {
+    fn follow_workbench(&self, number: Number, shown: Option<&State>) {
+        let voice = self.voice.clone();
+        let errand: Errand = match shown {
+            None => return,
+            Some(Err(trouble)) => {
+                let trouble = Seen::Trouble(trouble.clone());
+                Box::pin(async move { voice.say(number, &trouble) })
+            }
+            Some(Ok(engine)) => {
+                let mut news = engine.workbench();
+                Box::pin(async move {
+                    let mut known = None::<Arc<Workbench>>;
+                    while let Some(now) = news.next().await {
+                        let state = match known {
+                            None => Seen::Anew(Edits::between(&Workbench::default(), &now)),
+                            Some(known) => Seen::Changed(Edits::between(&known, &now)),
+                        };
+                        voice.say(number, &state);
+                        known = Some(now);
+                    }
+                })
+            }
+        };
+        self.errands.begin(number, errand);
+    }
+
+    /// Asks the engine, and answers once that does.
+    fn ask(&self, engine: &Engine, number: Number, ask: Ask) -> Errand {
+        match ask {
+            Ask::Session(session) => {
+                let (voice, news) = (self.voice.clone(), engine.session(session));
+                Box::pin(tell_session(voice, number, news, self.terminals.clone()))
+            }
+            Ask::Review(worker) => self.follow(number, engine.review(worker)),
+            Ask::Do(command) => self.once(number, engine.send(command)),
+            Ask::Compare { worker, file } => self.once(number, engine.compare(worker, file)),
+            Ask::Loss(worker) => self.once(number, engine.loss(worker)),
+            Ask::Earlier {
+                session,
+                before,
+                limit,
+            } => {
+                let page = engine.earlier(session, before, limit);
+                self.once(number, page)
+            }
+            Ask::Runs { automation, limit } => self.once(number, engine.runs(automation, limit)),
+            Ask::Files(bot) => {
+                let (voice, folder) = (self.voice.clone(), engine.bot_folder(bot));
+                Box::pin(async move {
+                    let files = folder.get().await.and_then(|folder| {
+                        let files = folder.files();
+                        files.map_err(|error| Refused::Unreadable(error.to_string()))
+                    });
+                    // Not every key can be one in JSON.
+                    let files = files.map(|files| files.into_iter().collect::<Vec<_>>());
+                    voice.send(&answer(number, &files));
+                })
+            }
+            Ask::Models(agent) => self.once(number, engine.models(agent)),
+            Ask::Find(agent) => self.once(number, engine.find(agent)),
+            Ask::Draft {
+                helper,
+                material,
+                language,
+            } => self.once(number, engine.draft(helper, material, language)),
+            Ask::DraftAboutChanges {
+                worker,
+                helper,
+                language,
+            } => {
+                let draft = engine.draft_about_changes(worker, helper, language);
+                self.once(number, draft)
+            }
+        }
+    }
+
+    fn once<T: Serialize + Send + 'static>(&self, number: Number, it: Answer<T>) -> Errand {
+        let voice = self.voice.clone();
+        Box::pin(async move { voice.send(&answer(number, &it.get().await)) })
+    }
+
+    fn follow<T: Serialize + Send + 'static>(
+        &self,
+        number: Number,
+        mut news: Follower<Result<T, Refused>>,
+    ) -> Errand {
+        let voice = self.voice.clone();
+        Box::pin(async move {
+            while let Some(news) = news.next().await {
+                voice.send(&answer(number, &news));
+            }
+            voice.send(&Frame::last(number));
+        })
+    }
+}
+
+/// Tells a window what is new in a session, and in the terminal it has at the time.
+async fn tell_session(
+    voice: Arc<Voice>,
+    number: Number,
+    mut news: Follower<News>,
+    terminals: Terminals,
+) {
+    let mut are_first = true;
+    let mut shown = None::<Shown>;
+    loop {
+        let in_terminal = async {
+            match &shown {
+                Some(it) => it.news(number).await,
+                None => pending().await,
+            }
+        };
+        let news = match either(news.next(), in_terminal).await {
+            Ok(Some(news)) => news,
+            Ok(None) => break,
+            Err(frame) => {
+                voice.send(&frame);
+                continue;
+            }
+        };
+        let is_same = match (&shown, &news.terminal) {
+            (Some(shown), Some(terminal)) => Arc::ptr_eq(&shown.terminal, terminal),
+            (shown, terminal) => shown.is_none() && terminal.is_none(),
+        };
+        if !is_same {
+            shown = news.terminal.map(|it| Shown::new(it, terminals.clone()));
+            if let Some(shown) = &shown {
+                voice.send(&shown.news(number).await);
+            }
+        }
+        let news = SessionNews {
+            are_first: mem::take(&mut are_first),
+            events: news.events,
+            earlier: news.earlier,
+            live: news.live,
+            terminal: shown.as_ref().map(|it| it.name),
+        };
+        voice.say(number, &news);
+    }
+    voice.send(&Frame::last(number));
+}
+
+/// A terminal as long as a window follows it.
+struct Shown {
+    name: Uuid,
+    terminal: Arc<Terminal>,
+    relay: Relay,
+    all: Terminals,
+}
+
+impl Shown {
+    fn new(terminal: Arc<Terminal>, all: Terminals) -> Self {
+        let (name, relay) = (Uuid::new_v4(), terminal.relay());
+        lock(&all).insert(name, terminal.clone());
+        Self {
+            name,
+            terminal,
+            relay,
+            all,
+        }
+    }
+
+    async fn news(&self, number: Number) -> Frame {
+        let news = TerminalNews {
+            terminal: self.name,
+            news: &self.relay.next().await,
+        };
+        news.frame(number)
+    }
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        lock(&self.all).remove(&self.name);
+    }
+}
+
+/// An answer can have the name of a file in it that is no text. Then that is the answer.
+fn answer(number: Number, answer: &Result<impl Serialize, Refused>) -> Frame {
+    Frame::new(number, answer)
+        .unwrap_or_else(|_| frame(number, &Err::<(), _>(Refused::NameNotText)))
+}
+
+fn frame(number: Number, said: &impl Serialize) -> Frame {
+    Frame::new(number, said).expect("this is plain data")
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

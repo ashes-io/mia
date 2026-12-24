@@ -10,7 +10,7 @@ use mia_domain::{
     Session, SessionId, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
@@ -59,7 +59,7 @@ pub struct Page {
 }
 
 /// A place in a session's transcript.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Position(i64);
 
 #[derive(Debug, thiserror::Error)]

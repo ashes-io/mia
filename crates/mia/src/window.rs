@@ -7,11 +7,11 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Event, Installation, ModelSpec,
-    Obstacle, Profile, Refused, Run, SessionId, Workbench,
+    AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, DataError, Event, Installation,
+    ModelSpec, Obstacle, Profile, Refused, Run, SessionId, Trouble, Workbench,
 };
 use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
-use mia_ui::{Cause, Closeup, Earlier, Excerpt, Host, MainWindow, News, Notices, Trouble};
+use mia_ui::{Closeup, Earlier, Excerpt, Host, MainWindow, News, Notices};
 
 use crate::{Places, tray::Tray};
 
@@ -171,7 +171,7 @@ impl Mia {
         let mia = self.clone();
         cx.spawn(async move |cx| match answer.get().await {
             Err(Refused::NotSaved(reason)) => {
-                let trouble = mia.trouble(Cause::Unreachable(reason));
+                let trouble = mia.trouble(DataError::Unreachable(reason));
                 cx.update(|cx| mia.show(Err(trouble), cx));
                 Ok(())
             }
@@ -233,7 +233,7 @@ impl Mia {
         }
     }
 
-    fn trouble(&self, cause: Cause) -> Trouble {
+    fn trouble(&self, cause: DataError) -> Trouble {
         let folder = self.places.data.clone();
         Trouble { cause, folder }
     }
@@ -251,11 +251,11 @@ fn world(places: &Places) -> World {
     }
 }
 
-fn cause(error: StartError) -> Cause {
+fn cause(error: StartError) -> DataError {
     match error {
-        StartError::AlreadyRunning => Cause::InUse,
-        StartError::Store(mia_store::Error::Newer { .. }) => Cause::Newer,
-        StartError::Store(mia_store::Error::Damaged(reason)) => Cause::Damaged(reason),
-        error => Cause::Unreachable(error.to_string()),
+        StartError::AlreadyRunning => DataError::InUse,
+        StartError::Store(mia_store::Error::Newer { .. }) => DataError::Newer,
+        StartError::Store(mia_store::Error::Damaged(reason)) => DataError::Damaged(reason),
+        error => DataError::Unreachable(error.to_string()),
     }
 }

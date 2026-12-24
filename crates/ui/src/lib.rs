@@ -44,7 +44,7 @@ pub use theme::{
     ActivePalette, ActiveZoom, HEADING, KeyboardRing, PLAIN, STRONG, Surfaces, TextSize,
     choose_appearance, choose_zoom,
 };
-pub use window::{Cause, Goal, MainWindow, Notices, Trouble, Warning};
+pub use window::{Goal, MainWindow, Notices, Warning};
 pub use work::{Work, icon_tile, work_icon};
 
 /// Prepares the component library and mia's look, both following the system until the user

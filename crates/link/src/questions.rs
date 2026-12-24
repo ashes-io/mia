@@ -1,0 +1,128 @@
+//! What a window asks, and what the service says about it. Both ends are the same build, so this
+//! can be changed at will.
+
+use mia_domain::{
+    AgentId, AutomationId, BotId, ChangedFile, Command, Event, Live, SessionId, Trouble,
+};
+use mia_engine::Position;
+use mia_models::Helper;
+use mia_terminal::Act;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::{
+    edits::Edits,
+    frames::{Frame, Number},
+};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Question {
+    /// Answered again and again, until the window has heard enough.
+    Workbench,
+    Engine(Ask),
+    /// Something that is none of the engine's business.
+    Word(Value),
+    /// What the window says to the word with this number.
+    Reply {
+        word: Number,
+        reply: Option<Value>,
+    },
+    /// What the user does in the terminal of this name.
+    Act(Uuid, Act),
+    /// Nothing more is wanted under this number.
+    Enough,
+}
+
+/// What the engine is asked, or has to do.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub enum Ask {
+    /// Like the workbench.
+    Session(SessionId),
+    /// Like the workbench.
+    Review(SessionId),
+    Do(Command),
+    Compare {
+        worker: SessionId,
+        file: ChangedFile,
+    },
+    Loss(SessionId),
+    Earlier {
+        session: SessionId,
+        before: Position,
+        limit: u32,
+    },
+    Runs {
+        automation: AutomationId,
+        limit: u32,
+    },
+    Files(BotId),
+    Models(AgentId),
+    Find(AgentId),
+    Draft {
+        helper: Helper,
+        material: String,
+        language: String,
+    },
+    DraftAboutChanges {
+        worker: SessionId,
+        helper: Helper,
+        language: String,
+    },
+}
+
+impl From<Ask> for Question {
+    fn from(ask: Ask) -> Self {
+        Self::Engine(ask)
+    }
+}
+
+/// What is said about the workbench.
+#[derive(Serialize, Deserialize)]
+pub enum Seen<'a> {
+    Trouble(Trouble),
+    /// The first time, or after trouble, these are the changes since there was nothing.
+    Anew(Edits<'a>),
+    Changed(Edits<'a>),
+}
+
+/// What is new in a session. News of its terminal come between these, and before the first of
+/// these that names it.
+#[derive(Serialize, Deserialize)]
+pub struct SessionNews {
+    /// These say how things are, and not what has happened since the last ones.
+    pub are_first: bool,
+    pub events: Vec<Event>,
+    pub earlier: Option<Position>,
+    pub live: Live,
+    /// The name of its terminal, if it has one.
+    pub terminal: Option<Uuid>,
+}
+
+/// News of a terminal, which are no JSON.
+pub struct TerminalNews<'a> {
+    pub terminal: Uuid,
+    pub news: &'a [u8],
+}
+
+/// Begins the news of a terminal. No JSON begins like that.
+const TERMINAL: u8 = 1;
+
+impl<'a> TerminalNews<'a> {
+    pub fn frame(&self, number: Number) -> Frame {
+        Frame::of(number, &[&[TERMINAL], self.terminal.as_bytes(), self.news])
+    }
+
+    pub fn read(said: &'a [u8]) -> Option<Self> {
+        let (terminal, news) = said.strip_prefix(&[TERMINAL])?.split_first_chunk()?;
+        let terminal = Uuid::from_bytes(*terminal);
+        Some(Self { terminal, news })
+    }
+}
+
+/// What the service says by itself.
+#[derive(Serialize, Deserialize)]
+pub enum Remark {
+    Word { word: Number, said: Value },
+    Goodbye,
+}
