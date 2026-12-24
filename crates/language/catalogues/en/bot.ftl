@@ -20,8 +20,8 @@ bot-needs-a-name = It needs a name to be called by
 another-bot-has-this-name = Another bot has this name
 what-it-is-for = What it is for
 what-it-may-do = What it may do
-only-the-agent-decides = Only the agent itself decides that.
-chat-is-mias-own-view = Chat is mia's own view, Terminal the agent's own interface.
+only-the-agent-decides = Only the agent itself decides that
+chat-is-mias-own-view = Chat is mia's own view, Terminal the agent's own interface
 asking-for-models = Asking { $agent } for its models…
 
 # Whether its agent can run on this machine.

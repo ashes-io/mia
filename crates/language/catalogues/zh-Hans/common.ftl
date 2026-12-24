@@ -14,6 +14,8 @@ days = { $count }天
 
 between-things = 、
 
+milliseconds = { $count }毫秒
+
 default-is = 默认（{ $value }）
 
 between-clauses = ，
@@ -23,10 +25,10 @@ count-of-tokens = { $count } token
 # On buttons, and next to fields.
 cancel = 取消
 default = 默认
-look-again = 再找一次
-looking-for-it = 正在找…
+look-again = 重新查找
+looking-for-it = 正在查找…
 name = 名字
-not-installed = 没有安装
+not-installed = 未安装
 off = 关
 shown-as = 显示方式
-try-again = 再试一次
+try-again = 重试

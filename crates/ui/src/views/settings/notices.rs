@@ -1,11 +1,11 @@
 //! What the desktop calls the user for.
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use gpui_kit::{prelude::*, *};
 use mia_domain::NoticeSettings;
 use serde_json::json;
 
-use super::head;
-use crate::{ActiveLanguage as _, FormLine, Language, form, pt, switch, window::desk::Desk};
+use super::page::{group, page};
+use crate::{ActiveLanguage as _, FormLine, Language, form, switch, window::desk::Desk};
 
 pub fn open(desk: &Entity<Desk>, cx: &mut App) -> AnyView {
     cx.new(|cx| {
@@ -54,13 +54,10 @@ impl Render for Page {
                     desk.set(NoticeSettings::NAME, json!(settings), cx);
                 });
             });
-            FormLine::new(name, toggle).hint(hint)
+            FormLine::new(name, toggle).hint(hint).small()
         });
-        div()
-            .v_flex()
-            .gap(pt(14.))
-            .child(head(l.notifications(), l.notifications_when(), cx))
-            .child(form(lines, cx))
+        page(l.notifications(), l.notifications_when())
+            .left([group(l.call_me_for(), form(lines, cx))])
     }
 }
 

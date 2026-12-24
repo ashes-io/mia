@@ -74,10 +74,11 @@ pub enum Page {
 /// Where in the settings the user is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Spot {
-    #[default]
-    General,
     /// How the user appears.
     You,
+    #[default]
+    #[serde(alias = "General")]
+    Look,
     Notices,
     Keys,
     Providers,
@@ -247,7 +248,11 @@ struct Watched {
 /// The user wants to find something in this session.
 pub struct Finds(pub SessionId);
 
+/// Somebody was led to a page of the settings, perhaps to the one where they were.
+pub struct LedToSettings;
+
 impl EventEmitter<Finds> for Desk {}
+impl EventEmitter<LedToSettings> for Desk {}
 
 /// The user goes to the next change (1) or to the one before (-1), wherever the keyboard is.
 pub struct Steps(pub isize);
@@ -728,6 +733,7 @@ impl Desk {
 
     pub fn open_settings(&mut self, spot: Spot, cx: &mut Context<Self>) {
         self.memory.settings = spot;
+        cx.emit(LedToSettings);
         self.go(Place::Page(Page::Settings), cx);
     }
 

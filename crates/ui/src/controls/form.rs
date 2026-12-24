@@ -17,15 +17,20 @@ use crate::{ActivePalette as _, Icon, STRONG, Surfaces as _, TextSize as _, heig
 /// Lines that belong together on one card, with hairlines between them. Any other element can
 /// be a line too.
 pub fn form<E: IntoElement>(lines: impl IntoIterator<Item = E>, cx: &App) -> Div {
+    rows(lines, cx).card(cx)
+}
+
+/// The same without a card, for where they lie on one already.
+pub fn rows<E: IntoElement>(lines: impl IntoIterator<Item = E>, cx: &App) -> Div {
     let p = cx.palette();
-    let mut card = div().v_flex().w_full().card(cx);
+    let mut rows = div().v_flex().w_full();
     for (nth, line) in lines.into_iter().enumerate() {
         if nth > 0 {
-            card = card.child(div().h(pt(1.)).mx(pt(14.)).bg(p.line));
+            rows = rows.child(div().h(pt(1.)).mx(pt(14.)).bg(p.line));
         }
-        card = card.child(line);
+        rows = rows.child(line);
     }
-    card
+    rows
 }
 
 /// The name over a [`form`], with a sentence about it if the name does not say enough.
@@ -46,6 +51,7 @@ pub struct FormLine {
     name: SharedString,
     hint: Option<SharedString>,
     control: AnyElement,
+    is_small: bool,
     note: Option<AnyElement>,
     problem: Option<SharedString>,
 }
@@ -57,6 +63,7 @@ impl FormLine {
             name: name.into(),
             hint: None,
             control: control.into_any_element(),
+            is_small: false,
             note: None,
             problem: None,
         }
@@ -65,6 +72,12 @@ impl FormLine {
     /// What the user should know before they fill it in.
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    /// The control is as small as a switch or a number, so the words get the rest of the width.
+    pub fn small(mut self) -> Self {
+        self.is_small = true;
         self
     }
 
@@ -105,9 +118,11 @@ impl RenderOnce for FormLine {
             .v_flex()
             .items_end()
             .gap(pt(6.))
-            .flex_basis(pt(232.))
-            .flex_grow(1000.)
             .min_w_0()
+            .map(|control| match self.is_small {
+                true => control.max_w(relative(0.6)),
+                false => control.flex_basis(pt(232.)).flex_grow(1000.),
+            })
             .child(self.control)
             .children(self.problem.map(|problem| problem_note(problem, cx)))
             .children(self.note);

@@ -8,15 +8,16 @@ mod agents;
 mod browser;
 mod command;
 mod environment;
-mod general;
 mod helpers;
 mod key;
 mod keys;
 mod limits;
+mod look;
 mod model;
 mod models;
 mod notices;
 mod option;
+mod page;
 pub mod places;
 mod provider;
 mod providers;
@@ -32,7 +33,6 @@ use gpui_kit::{
     base,
     component::{
         StyledExt as _, WindowExt as _,
-        button::ButtonVariants as _,
         dialog::DialogButtonProps,
         input::{InputEvent, InputState},
     },
@@ -40,56 +40,55 @@ use gpui_kit::{
     *,
 };
 
-use self::{places::Setting, setup::Setup, words::Problem};
+use self::{
+    page::{Entry, Page, page},
+    places::Setting,
+    setup::Setup,
+    words::Problem,
+};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
-    Measures as _, Row, STRONG, TextSize as _, button, heading, height, pt, radius, spoken,
-    text_field,
+    Measures as _, STRONG, Sign, Surfaces as _, TextSize as _, form, height, pt, radius, sign,
+    spoken, text_field,
     window::{
         MEDIUM,
-        desk::{Desk, Spot},
+        desk::{Desk, LedToSettings, Spot},
     },
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     let desk = desk.clone();
     cx.new(|cx| {
-        cx.observe_in(
+        cx.observe(&desk, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
             &desk,
             window,
-            |settings: &mut Settings, desk, window, cx| {
-                // Whoever is led elsewhere has found what they searched for.
-                let spot = desk.read(cx).spot().clone();
-                if settings.last_spot != spot {
-                    settings.last_spot = spot;
-                    settings.end_search(window, cx);
-                }
+            |settings: &mut Settings, _, _: &LedToSettings, window, cx| {
+                // They have found what they searched for.
+                (settings.search).update(cx, |search, cx| search.set_value("", window, cx));
+                window.focus(&settings.focus, cx);
                 cx.notify();
             },
         )
         .detach();
-        let hint = cx.language().pick("Search", "搜索");
+        let hint = cx.language().search();
         let search = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(hint)
                 .clean_on_escape()
         });
-        cx.subscribe_in(
-            &search,
-            window,
-            |settings: &mut Settings, _, event, window, cx| {
-                if let InputEvent::PressEnter { .. } = event
-                    && let Some(first) = settings.found(cx).into_iter().flatten().next()
-                {
-                    settings.go(first.spot, window, cx);
-                }
-                cx.notify();
-            },
-        )
+        cx.subscribe(&search, |settings: &mut Settings, _, event, cx| {
+            if let InputEvent::PressEnter { .. } = event
+                && let Some(first) = settings.found(cx).into_iter().flatten().next()
+            {
+                let desk = settings.desk.clone();
+                desk.update(cx, |desk, cx| desk.open_settings(first.spot, cx));
+            }
+            cx.notify();
+        })
         .detach();
         Settings {
             setup: cx.new(|cx| Setup::new(&desk, cx)),
-            last_spot: desk.read(cx).spot().clone(),
             desk,
             page: None,
             focus: cx.focus_handle(),
@@ -106,7 +105,6 @@ struct Settings {
     page: Option<(Spot, AnyView)>,
     focus: FocusHandle,
     search: Entity<InputState>,
-    last_spot: Spot,
     /// How far the parts are scrolled where they stand above the page.
     parts: ScrollHandle,
 }
@@ -147,8 +145,8 @@ impl Settings {
             _ => true,
         };
         match spot {
-            Spot::General => general::open(desk, window, cx),
             Spot::You => user::open(desk, window, cx),
+            Spot::Look => look::open(desk, window, cx),
             Spot::Notices => notices::open(desk, cx),
             Spot::Keys => keys::open(desk, cx),
             Spot::NewProvider => providers::open_new(desk, setup, window, cx),
@@ -182,141 +180,126 @@ impl Settings {
         })
     }
 
-    fn end_search(&self, window: &mut Window, cx: &mut App) {
-        self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
-    }
-
-    /// Goes to a page and leaves the search.
-    fn go(&mut self, spot: Spot, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_search(window, cx);
-        window.focus(&self.focus, cx);
-        self.desk
-            .update(cx, |desk, cx| desk.open_settings(spot, cx));
-    }
-
     /// Stands in the place of the page while the user searches.
-    fn results(&self, found: Vec<Setting>, cx: &mut Context<Self>) -> Div {
+    fn results(&self, found: Vec<Setting>, cx: &App) -> Page {
         let l = cx.language();
+        let page = page(l.settings(), l.settings_found(found.len()));
         if found.is_empty() {
-            let nothing = l.pick("No setting goes by that name.", "没有这样的设置。");
-            return div().child(spoken(nothing).list().text_color(cx.palette().faint));
+            return page;
         }
-        let rows = found
-            .into_iter()
-            .take(MOST_RESULTS)
-            .enumerate()
-            .map(|(nth, it)| {
-                let go = cx.listener(move |settings, _, window, cx| {
-                    settings.go(it.spot.clone(), window, cx);
-                });
-                Row::new(nth, it.name, go).detail(it.about)
-            });
-        div().v_flex().mx(pt(-8.)).children(rows)
+        let rows = found.into_iter().take(MOST_RESULTS).enumerate();
+        let rows = rows.map(|(nth, it)| {
+            let desk = self.desk.clone();
+            let go = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                desk.update(cx, |desk, cx| desk.open_settings(it.spot.clone(), cx));
+            };
+            Entry::new(nth, it.name, it.about, go)
+        });
+        page.above([form(rows, cx)])
     }
 
-    /// The parts of the settings, beside the page or, where there is little room, above it.
-    fn parts(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let l = cx.language();
-        let p = cx.palette();
-        let here = self.desk.read(cx).spot().part();
-        self.parts.scroll_to_item(here as usize);
-        let is_searching = !self.search.read(cx).value().trim().is_empty();
-        let parts = Part::ALL.map(|part| {
-            let selected = part == here && !is_searching;
-            base::Tab::new(part as usize)
-                .accessibility_label(l.part(part))
-                .selected(selected)
-                .on_click(cx.listener(move |settings, _, window, cx| {
-                    settings.go(part.spot(), window, cx);
-                }))
-                .keyboard_ring(cx)
-                .h_flex()
-                .justify_start()
-                .flex_none()
-                .h(height::ROW)
-                .px(pt(8.))
-                .gap(pt(8.))
-                .rounded(radius::CONTROL)
-                .map(|tab| match selected {
-                    true => tab.bg(p.quiet).text_color(p.ink).font_weight(STRONG),
-                    false => (tab.text_color(p.soft)).hover(|tab| tab.bg(p.hover)),
-                })
-                .child(part.icon().when_on(selected).flex_none())
-                .child(div().list().truncate().child(l.part(part)))
-        });
-        let tabs = base::Tabs::new("settings").children(parts);
-        let icon = Icon::Search.regular().text_color(p.faint);
-        let name = l.pick("Search the settings", "搜索设置");
+    /// What the user searches for, at the upper right corner of every page.
+    fn search(&self, cx: &App) -> Div {
+        let icon = Icon::Search.regular().text_color(cx.palette().faint);
+        let name = cx.language().search_the_settings();
         let search = text_field(&self.search, name, cx)
             .prefix(icon)
             .cleanable(true);
-        let side = div().flex().flex_none().border_color(p.line);
-        match narrow {
-            false => side
-                .flex_col()
-                .w(pt(172.))
-                .h_full()
-                .px(pt(8.))
-                .pt(pt(22.))
-                .gap(pt(10.))
-                .border_r_1()
-                .child(search)
-                .child(tabs.axis(Axis::Vertical).v_flex().gap(pt(2.))),
-            true => side
-                .items_center()
-                .w_full()
-                .px(pt(12.))
-                .py(pt(6.))
-                .gap(pt(6.))
-                .border_b_1()
-                .child(div().w(pt(124.)).flex_none().child(search))
-                .child(
-                    tabs.h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(pt(4.))
-                        .track_scroll(&self.parts)
-                        .overflow_x_scroll(),
-                ),
-        }
+        div()
+            .absolute()
+            .top(pt(12.))
+            .right(pt(16.))
+            .w(pt(SEARCH_WIDTH))
+            .child(search)
     }
 }
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let narrow = cx.points(window.viewport_size().width) < MEDIUM;
+        let is_narrow = cx.points(window.viewport_size().width) < MEDIUM;
         let page = match self.found(cx) {
             Some(found) => self.results(found, cx).into_any_element(),
             None => self.page(window, cx).into_any_element(),
         };
-        let content = div()
-            // Another page begins at its top.
-            .id(ElementId::Name(
-                format!("{:?}", self.desk.read(cx).spot()).into(),
-            ))
+        let page = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .overflow_y_scroll()
             .track_focus(&self.focus)
-            .child(
+            .child(page)
+            .child(self.search(cx));
+        let whole = div().size_full().flex();
+        match is_narrow {
+            true => whole
+                .flex_col()
+                .child(parts_in_a_row(&self.desk, &self.parts, cx)),
+            false => whole.child(
                 div()
-                    .w_full()
-                    .max_w(pt(620.))
-                    .mx_auto()
-                    .px(pt(20.))
-                    .pt(pt(if narrow { 20. } else { 28. }))
-                    .pb(pt(32.))
-                    .child(page),
-            );
-        div()
-            .size_full()
-            .flex()
-            .when(narrow, |page| page.flex_col())
-            .child(self.parts(narrow, cx))
-            .child(content)
+                    .flex_none()
+                    .w(pt(184.))
+                    .h_full()
+                    .px(pt(8.))
+                    .pt(pt(8.))
+                    .child(parts(&self.desk, cx)),
+            ),
+        }
+        .child(page)
     }
+}
+
+/// How wide the field for the search is.
+const SEARCH_WIDTH: f32 = 180.;
+
+/// The parts of the settings in their groups, one below the other. They lead there from wherever
+/// they stand.
+pub fn parts(desk: &Entity<Desk>, cx: &App) -> Div {
+    let l = cx.language();
+    let groups = Part::GROUPS.iter().enumerate().map(|(nth, parts)| {
+        let name = l.group_of_parts(nth);
+        let rows = parts
+            .iter()
+            .map(|part| part.tab(desk, cx).justify_start().w_full().h(height::ROW));
+        div()
+            .v_flex()
+            .child(
+                spoken(name)
+                    .px(pt(8.))
+                    .pt(pt(12.))
+                    .pb(pt(4.))
+                    .label()
+                    .text_color(cx.palette().faint),
+            )
+            .child(
+                base::Tabs::new(name)
+                    .axis(Axis::Vertical)
+                    .v_flex()
+                    .gap(pt(1.))
+                    .children(rows),
+            )
+    });
+    div().v_flex().w_full().children(groups)
+}
+
+/// The same above a page, where there is no room beside it.
+fn parts_in_a_row(desk: &Entity<Desk>, scroll: &ScrollHandle, cx: &App) -> impl IntoElement {
+    let here = desk.read(cx).spot().part();
+    let all = || Part::GROUPS.iter().copied().flatten().copied();
+    if let Some(nth) = all().position(|part| part == here) {
+        scroll.scroll_to_item(nth);
+    }
+    let parts = base::Tabs::new("settings")
+        .h_flex()
+        .gap(pt(4.))
+        .track_scroll(scroll)
+        .overflow_x_scroll()
+        .children(all().map(|part| part.tab(desk, cx).h(height::CONTROL)));
+    div()
+        .flex_none()
+        .w_full()
+        .px(pt(12.))
+        .pt(pt(8.))
+        .child(parts)
 }
 
 /// Nobody reads on after so many. Another letter helps more.
@@ -325,8 +308,8 @@ const MOST_RESULTS: usize = 50;
 /// The parts the settings are divided into.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
-    General,
     You,
+    Look,
     Notices,
     Keys,
     Agents,
@@ -338,23 +321,43 @@ enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 10] = [
-        Self::General,
-        Self::You,
-        Self::Notices,
-        Self::Keys,
-        Self::Agents,
-        Self::Browser,
-        Self::Providers,
-        Self::Models,
-        Self::Helpers,
-        Self::Limits,
+    /// What is about mia itself, about the agents, and about the AI that mia uses itself.
+    const GROUPS: [&[Self]; 3] = [
+        &[Self::You, Self::Look, Self::Notices, Self::Keys],
+        &[Self::Agents, Self::Limits, Self::Browser],
+        &[Self::Providers, Self::Models, Self::Helpers],
     ];
+
+    /// Leads to it, wherever the user is.
+    fn tab(self, desk: &Entity<Desk>, cx: &App) -> base::Tab {
+        let (p, name) = (cx.palette(), cx.language().part(self));
+        let is_open = desk.read(cx).spot().part() == self;
+        let desk = desk.clone();
+        base::Tab::new(name)
+            .accessibility_label(name)
+            .selected(is_open)
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(self.spot(), cx));
+            })
+            .keyboard_ring(cx)
+            .h_flex()
+            .flex_none()
+            .px(pt(8.))
+            .gap(pt(8.))
+            .rounded(radius::CONTROL)
+            .list()
+            .map(|tab| match is_open {
+                true => tab.card(cx).text_color(p.ink).font_weight(STRONG),
+                false => tab.text_color(p.soft).hover(|tab| tab.bg(p.hover)),
+            })
+            .child(self.icon().when_on(is_open).flex_none())
+            .child(div().truncate().child(name))
+    }
 
     fn icon(self) -> Icon {
         match self {
-            Self::General => Icon::Settings,
             Self::You => Icon::Profile,
+            Self::Look => Icon::Color,
             Self::Notices => Icon::News,
             Self::Keys => Icon::Keyboard,
             Self::Agents => Icon::Agent,
@@ -369,8 +372,8 @@ impl Part {
     /// Where the part begins.
     fn spot(self) -> Spot {
         match self {
-            Self::General => Spot::General,
             Self::You => Spot::You,
+            Self::Look => Spot::Look,
             Self::Notices => Spot::Notices,
             Self::Keys => Spot::Keys,
             Self::Agents => Spot::Agents,
@@ -386,8 +389,8 @@ impl Part {
 impl Spot {
     fn part(&self) -> Part {
         match self {
-            Self::General => Part::General,
             Self::You => Part::You,
+            Self::Look => Part::Look,
             Self::Notices => Part::Notices,
             Self::Keys => Part::Keys,
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
@@ -398,15 +401,6 @@ impl Spot {
             Self::Limits => Part::Limits,
         }
     }
-}
-
-/// What a page begins with: its name, and in a sentence what it is about.
-fn head(title: impl Into<SharedString>, about: &'static str, cx: &App) -> Div {
-    div()
-        .v_flex()
-        .gap(pt(4.))
-        .child(heading(title))
-        .child(spoken(about).list().text_color(cx.palette().soft))
 }
 
 /// A line with a text field that takes effect at once.
@@ -427,8 +421,8 @@ fn well(text: impl Into<SharedString>, cx: &App) -> Div {
         .h_flex()
         .gap(pt(6.))
         .list()
-        .text_color(cx.palette().blue.text)
-        .child(Icon::Done.regular().flex_none())
+        .text_color(cx.palette().soft)
+        .child(sign(Sign::Done, pt(14.), cx))
         .child(spoken(text))
 }
 
@@ -453,7 +447,7 @@ fn ask_once(
             .button_props(
                 DialogButtonProps::default()
                     .ok_text(deed.clone())
-                    .cancel_text(l.pick("Keep it", "保留")),
+                    .cancel_text(l.keep_it()),
             )
             .on_ok(move |_, window, cx| {
                 act(window, cx);
@@ -462,47 +456,24 @@ fn ask_once(
     });
 }
 
-/// Leads back to the page that this one belongs to.
-fn way_back(
-    to: Spot,
-    name: impl Into<SharedString>,
-    desk: &Entity<Desk>,
-    cx: &App,
-) -> impl IntoElement {
-    let (desk, name) = (desk.clone(), name.into());
-    // Its text stands where the heading beneath it begins.
-    div().flex().ml(pt(-6.)).mb(pt(-6.)).child(
-        button("back", name.clone())
-            .accessibility_label(cx.language().back_to(&name))
-            .icon(Icon::Back.regular())
-            .ghost()
-            .on_click(move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.open_settings(to.clone(), cx));
-            }),
-    )
-}
-
 impl Language {
-    fn back_to(self, page: &str) -> SharedString {
-        match self {
-            Self::English => format!("Back to {page}"),
-            Self::Chinese => format!("回到{page}"),
-        }
-        .into()
+    /// The name of one of [`Part::GROUPS`].
+    fn group_of_parts(self, nth: usize) -> &'static str {
+        [self.about_mia(), self.agents(), self.the_ai_of_mia()][nth]
     }
 
     fn part(self, part: Part) -> &'static str {
         match part {
-            Part::General => self.pick("General", "通用"),
-            Part::You => self.you(),
+            Part::You => self.name_and_picture(),
+            Part::Look => self.look_and_language(),
             Part::Notices => self.notifications(),
             Part::Keys => self.shortcuts(),
-            Part::Agents => self.pick("Agents", "Agent"),
-            Part::Browser => self.pick("Browser", "浏览器"),
-            Part::Providers => self.pick("Providers", "服务商"),
-            Part::Models => self.pick("Models", "模型"),
-            Part::Helpers => self.pick("Helpers", "代写"),
-            Part::Limits => self.pick("Limits", "上限"),
+            Part::Agents => self.agents(),
+            Part::Browser => self.browser(),
+            Part::Providers => self.providers(),
+            Part::Models => self.models_heading(),
+            Part::Helpers => self.helpers(),
+            Part::Limits => self.limits(),
         }
     }
 }

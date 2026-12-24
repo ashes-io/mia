@@ -6,7 +6,10 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{AgentChoice, ModelSpec, PermissionMode, ProviderId, Selection};
 use mia_models::{Helper, Model, Provider, Runner, Settings};
 
-use super::{head, setup::Setup};
+use super::{
+    page::{group, page},
+    setup::Setup,
+};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _,
     bot::{self, below_agent},
@@ -91,38 +94,31 @@ impl Helpers {
             move |nth, _, cx| this.update(cx, |page, cx| page.choose(helper, Who::ALL[nth], cx)),
             cx,
         );
-        let control = div()
-            .v_flex()
-            .items_start()
-            .w_full()
-            .gap(pt(6.))
-            .child(whom);
+        let control = div().v_flex().items_end().w_full().gap(pt(6.)).child(whom);
         let line = |control: Div| FormLine::new(name, control).hint(about);
         match (who, &runner) {
             (Who::Agent, Runner::Agent(chosen)) => {
                 let (agent, gone) = self.agent(helper, chosen.as_ref(), l, window, cx);
-                return line(control.child(agent)).problem(gone);
+                let line = line(control.child(agent)).problem(gone);
+                // The choice of a model needs more room.
+                return match chosen {
+                    None => line.small(),
+                    Some(_) => line,
+                };
             }
             (Who::Model, _) => {}
-            _ => return line(control),
+            _ => return line(control).small(),
         }
 
         let offers = offers(self.setup.read(cx).settings());
         let chosen = offers.iter().find_map(|offer| offer.selection_of(&runner));
         let is_gone = chosen.is_none() && matches!(runner, Runner::Model { .. });
-        let gone = is_gone.then(|| {
-            l.pick(
-                "The model chosen here has been removed. Choose another one.",
-                "这里选的模型已经移除，请另选一个。",
-            )
-        });
+        let gone = is_gone.then(|| l.chosen_model_was_removed());
         if offers.is_empty() {
             let desk = self.desk.clone();
-            let add = button("add", l.pick("Add a model first", "先添加一个模型")).on_click(
-                move |_, _, cx| {
-                    desk.update(cx, |desk, cx| desk.open_settings(Spot::Models, cx));
-                },
-            );
+            let add = button("add", l.add_a_model_first()).on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(Spot::Models, cx));
+            });
             return line(control.child(add)).problem(gone);
         }
         let specs: Vec<_> = offers.iter().map(|offer| offer.spec.clone()).collect();
@@ -161,16 +157,13 @@ impl Helpers {
             .chain(profiles.iter().map(|it| Some(it.id.clone())))
             .collect();
         let names = profiles.iter().map(|it| it.name.clone().into());
-        let names: Vec<SharedString> =
-            std::iter::once(l.pick("Default agent", "默认 agent").into())
-                .chain(names)
-                .collect();
+        let names: Vec<SharedString> = std::iter::once(l.default_agent().into())
+            .chain(names)
+            .collect();
         let nth = known
             .iter()
             .position(|it| it.as_ref() == chosen.map(|it| &it.agent));
-        let shown = nth.map_or(l.pick("Choose an agent", "选择 agent").into(), |nth| {
-            names[nth].clone()
-        });
+        let shown = nth.map_or(l.choose_an_agent().into(), |nth| names[nth].clone());
         let page = cx.entity();
         let agent = long_choice(
             "agent",
@@ -200,15 +193,10 @@ impl Helpers {
             let id = ("agent-model", helper as usize);
             below_agent(id, &self.desk, &setup, profile, Rc::new(set), window, cx)
         });
-        let gone = nth.is_none().then(|| {
-            l.pick(
-                "The agent chosen here has been removed. Choose another one.",
-                "这里选的 agent 已经移除，请另选一个。",
-            )
-        });
+        let gone = nth.is_none().then(|| l.chosen_agent_was_removed());
         let control = div()
             .v_flex()
-            .items_start()
+            .items_end()
             .w_full()
             .gap(pt(6.))
             .child(agent)
@@ -261,72 +249,36 @@ impl Offer {
 impl Render for Helpers {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let lines = Helper::ALL.map(|helper| self.line(helper, l, window, cx));
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(head(
-                l.pick("Helpers", "代写"),
-                l.pick(
-                    "Who writes the small texts around your work. An agent uses its own sign-in, \
-                     a model one of your providers.",
-                    "谁来写工作中的那些小段文字。agent 用它自己的登录，模型用你的服务商。",
-                ),
-                cx,
-            ))
-            .child(form(lines, cx))
-            .child(
-                spoken(l.pick(
-                    "If the agent or the model fails, mia goes on without it and tries again \
-                     later.",
-                    "如果 agent 或模型失败，mia 会先跳过，稍后再试。",
-                ))
-                .list()
-                .text_color(cx.palette().faint),
-            )
+        let mut lines = |helpers: [Helper; 2]| {
+            let lines = helpers.map(|helper| self.line(helper, l, window, cx));
+            form(lines, cx)
+        };
+        let of_work = lines([Helper::Title, Helper::RunSummary]);
+        let of_changes = lines([Helper::CommitMessage, Helper::PullRequest]);
+        let failing = spoken(l.when_a_helper_fails()).list();
+        page(l.helpers(), l.about_helpers())
+            .above([failing.text_color(cx.palette().faint)])
+            .left([group(l.texts_about_work(), of_work)])
+            .right([group(l.texts_about_changes(), of_changes)])
     }
 }
 
 impl Language {
     fn who(self, who: Who) -> &'static str {
         match who {
-            Who::Nobody => self.pick("Off", "关"),
-            Who::Agent => self.pick("An agent", "agent"),
-            Who::Model => self.pick("A model", "模型"),
+            Who::Nobody => self.off(),
+            Who::Agent => self.an_agent(),
+            Who::Model => self.a_model(),
         }
     }
 
     /// What a helper is called, and what it does.
     pub(super) fn helper(self, helper: Helper) -> (&'static str, &'static str) {
         match helper {
-            Helper::Title => (
-                self.pick("Titles", "标题"),
-                self.pick(
-                    "Names a session. When off, the first line of your message is its title.",
-                    "给会话起名。关闭时用你第一条消息的首行。",
-                ),
-            ),
-            Helper::CommitMessage => (
-                self.pick("Commit messages", "提交说明"),
-                self.pick(
-                    "Written from the changes when you ask for one. When off, you write them.",
-                    "在你需要时根据改动来写。关闭时由你自己写。",
-                ),
-            ),
-            Helper::PullRequest => (
-                self.pick("Pull requests", "拉取请求"),
-                self.pick(
-                    "Title and text, written when you ask for them. When off, you write them.",
-                    "标题和正文，在你需要时写。关闭时由你自己写。",
-                ),
-            ),
-            Helper::RunSummary => (
-                self.pick("Run summaries", "运行摘要"),
-                self.pick(
-                    "What came of an automation's run. When off, the first line of the reply.",
-                    "自动化一次运行的结果。关闭时用回复的首行。",
-                ),
-            ),
+            Helper::Title => (self.titles(), self.about_session_titles()),
+            Helper::CommitMessage => (self.commit_messages(), self.about_commit_messages()),
+            Helper::PullRequest => (self.pull_requests(), self.about_pull_request_texts()),
+            Helper::RunSummary => (self.run_summaries(), self.about_run_summaries()),
         }
     }
 }

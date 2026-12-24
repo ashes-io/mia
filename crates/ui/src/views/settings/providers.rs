@@ -13,15 +13,15 @@ use mia_models::{KeySource, Preset, Protocol, Provider, presets};
 use uuid::Uuid;
 
 use super::{
-    ask_once, head,
+    ask_once,
     key::Key,
+    page::{Entry, group, page},
     provider::{ProviderForm, protocol_name},
     setup::Setup,
-    way_back,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, Row, STRONG,
-    TextSize as _, button, empty_state, main_button, problem_note, pt, radius,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, STRONG,
+    Surfaces as _, TextSize as _, button, empty_state, form, main_button, problem_note, pt, radius,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -52,46 +52,35 @@ impl Render for Providers {
         let add = main_button("add", l.add_a_provider()).on_click(move |_, _, cx| {
             desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
         });
-        let head = head(
-            l.pick("Providers", "服务商"),
-            l.pick(
-                "AI APIs that mia itself calls, for small texts such as commit messages. Your \
-                 agents do not need any: they use their own sign-in.",
-                "mia 自己会调用的 AI API，用来写提交说明这类小段文字。\
-                 agent 用自己的登录，不需要在这里设置。",
-            ),
-            cx,
-        );
-        let page = div().v_flex().gap(pt(12.)).child(head);
+        let page = page(l.providers(), l.about_providers());
         if let Some(reason) = setup.unreadable() {
-            return page.child(unreadable(reason, &self.setup, cx));
+            return page.above([unreadable(reason, &self.setup, cx)]);
         }
         let left_behind = setup
             .left_behind()
             .map(|(name, error)| problem_note(l.left_behind(name, &l.call_error(error)), cx));
-        let page = page.children(left_behind);
+        let page = page.above(left_behind);
         if setup.providers().is_empty() {
-            let title = l.pick("No provider yet", "还没有服务商");
-            let hint = l.pick(
-                "mia works without one. Add one to have a model of your choice write for you.",
-                "没有也能用。想让自己选的模型来写这些文字时，再添加。",
-            );
-            let add = div().pt(pt(12.)).child(add);
-            return page.child(empty_state(title, hint, cx).child(add));
+            let none = empty_state(l.no_provider_yet(), l.no_provider_is_needed(), cx);
+            return page.above([none.child(div().pt(pt(12.)).child(add))]);
         }
-        let rows = setup.providers().iter().map(|provider| {
+        let entries = setup.providers().iter().map(|provider| {
             let (desk, id) = (self.desk.clone(), provider.id);
-            let detail = joined([protocol_name(provider.protocol), host(&provider.base_url)]);
+            let about = joined([protocol_name(provider.protocol), host(&provider.base_url)]);
             let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::Provider(id), cx));
             };
-            Row::new(ElementId::Uuid(id.into()), provider.name.clone(), open)
-                .icon(initial(&provider.name, cx))
-                .detail(detail)
-                .time(l.models(provider.models.len()))
+            Entry::new(
+                ElementId::Uuid(id.into()),
+                provider.name.clone(),
+                about,
+                open,
+            )
+            .picture(initial(&provider.name, cx))
+            .state(None, l.models(provider.models.len()))
         });
-        page.child(div().v_flex().mx(pt(-8.)).children(rows))
-            .child(div().flex().child(add))
+        let known = group(l.your_providers(), form(entries, cx));
+        page.left([known.action(add.icon(Icon::Add.regular()))])
     }
 }
 
@@ -99,27 +88,18 @@ impl Render for Providers {
 fn unreadable(reason: &str, setup: &Entity<Setup>, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
     let setup = setup.clone();
-    let start_over =
-        button("start-over", l.pick("Start over…", "重新开始…")).on_click(move |_, window, cx| {
-            let setup = setup.clone();
-            ask_once(
-                l.pick("Start over without providers?", "清空服务商，重新开始？"),
-                l.pick(
-                    "The providers and models that mia cannot read are lost. Keys in the system \
-                     keyring stay there.",
-                    "mia 读不懂的这些服务商和模型会丢失。系统密钥环里的密钥不受影响。",
-                ),
-                l.pick("Start over", "重新开始"),
-                move |_, cx| setup.update(cx, Setup::start_over),
-                window,
-                cx,
-            );
-        });
-    let what = l.pick(
-        "mia cannot read the providers and models it has stored, and leaves them as they are. A \
-         newer mia may have written them.",
-        "mia 读不懂已保存的服务商和模型，所以没有改动它们。它们可能是更新版本的 mia 写的。",
-    );
+    let start_over = button("start-over", l.start_over()).on_click(move |_, window, cx| {
+        let setup = setup.clone();
+        ask_once(
+            l.start_over_without_providers(),
+            l.what_starting_over_loses(),
+            l.providers_start_over(),
+            move |_, cx| setup.update(cx, Setup::start_over),
+            window,
+            cx,
+        );
+    });
+    let what = l.providers_are_unreadable();
     let reason = div()
         .code()
         .text_color(cx.palette().faint)
@@ -141,10 +121,10 @@ fn initial(name: &str, cx: &App) -> impl IntoElement {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(pt(22.))
+        .size(pt(30.))
         .rounded(radius::CONTROL)
         .bg(p.quiet)
-        .text_color(p.blue.text)
+        .text_color(p.soft)
         .list()
         .font_weight(STRONG)
         .children(
@@ -263,10 +243,7 @@ impl NewProvider {
             .presets
             .iter()
             .map(|preset| (preset.name, host(preset.base_url)));
-        let other = (
-            l.pick("Another one", "其他服务"),
-            l.pick("Fill in everything yourself", "全部自己填写"),
-        );
+        let other = (l.another_one(), l.fill_in_everything_yourself());
         let cards = known
             .chain([other])
             .enumerate()
@@ -285,13 +262,12 @@ impl NewProvider {
                     .min_w_0()
                     .h(pt(48.))
                     .px(pt(12.))
-                    .rounded(radius::CONTROL)
+                    .card(cx)
                     .border_1()
                     .map(|card| match chosen {
-                        true => card.border_color(p.blue.sign).bg(p.quiet),
+                        true => card.border_color(p.blue.sign),
                         false => card
-                            .border_color(p.strong_line)
-                            .bg(p.card)
+                            .border_color(transparent_black())
                             .hover(|card| card.bg(p.card.blend(p.hover))),
                     })
                     .child(div().list().font_weight(STRONG).child(name))
@@ -311,68 +287,28 @@ impl NewProvider {
 impl Render for NewProvider {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let page = div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(way_back(
-                Spot::Providers,
-                l.pick("Providers", "服务商"),
-                &self.desk,
-                cx,
-            ))
-            .child(head(
-                l.add_a_provider(),
-                l.pick(
-                    "Choose what to start from. Everything can be changed.",
-                    "先选一个起点，之后都可以改。",
-                ),
-                cx,
-            ))
-            .child(self.cards(l, cx));
-        let Some(form) = &self.form else {
+        let page = page(l.add_a_provider(), l.choose_a_provider_to_start_from())
+            .back(Spot::Providers, l.providers(), &self.desk, cx)
+            .above([self.cards(l, cx)]);
+        let Some(form) = self.form.clone() else {
             return page;
         };
         let busy = form.read(cx).key().read(cx).is_storing();
         let this = cx.entity();
-        let add = main_button("add", l.pick("Add the provider", "添加这个服务商"))
+        let add = main_button("add", l.add_the_provider())
             .disabled(busy)
             .on_click(move |_, window, cx| Self::add(&this, window, cx));
-        let cancel = button("cancel", l.pick("Cancel", "取消"))
-            .on_click(cx.listener(|page, _, _, cx| page.cancel(cx)));
-        page.child(form.clone()).child(
-            div()
-                .h_flex()
-                .gap(pt(6.))
-                .pt(pt(8.))
-                .child(add)
-                .child(cancel)
-                .children(busy.then(Spinner::new)),
-        )
-    }
-}
-
-impl Language {
-    pub(super) fn add_a_provider(self) -> &'static str {
-        self.pick("Add a provider", "添加服务商")
-    }
-
-    pub(super) fn models(self, count: usize) -> SharedString {
-        match (self, count) {
-            (Self::English, 0) => "No models".into(),
-            (Self::English, 1) => "1 model".into(),
-            (Self::English, _) => format!("{count} models").into(),
-            (Self::Chinese, 0) => "没有模型".into(),
-            (Self::Chinese, _) => format!("{count} 个模型").into(),
-        }
-    }
-
-    fn left_behind(self, provider: &str, reason: &str) -> SharedString {
-        match self {
-            Self::English => {
-                format!("{provider} is removed, but its key is still in the keyring. {reason}")
-            }
-            Self::Chinese => format!("{provider} 已移除，但它的密钥还在密钥环里。{reason}"),
-        }
-        .into()
+        let cancel =
+            button("cancel", l.cancel()).on_click(cx.listener(|page, _, _, cx| page.cancel(cx)));
+        let buttons = div()
+            .h_flex()
+            .justify_end()
+            .gap(pt(6.))
+            .children(busy.then(Spinner::new))
+            .child(cancel)
+            .child(add);
+        let [connection, key, more] = form.update(cx, ProviderForm::groups);
+        page.left([connection, more])
+            .right([key, buttons.into_any_element()])
     }
 }

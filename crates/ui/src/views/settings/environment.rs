@@ -44,7 +44,7 @@ impl Environment {
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx| {
-            let value_name = cx.language().pick("Value", "值");
+            let value_name = cx.language().value();
             let name = cx.new(|cx| InputState::new(window, cx).placeholder("API_KEY"));
             let value = cx.new(|cx| {
                 InputState::new(window, cx)
@@ -161,7 +161,7 @@ impl Environment {
         let l = cx.language();
         let value = match variable {
             Variable::Text(text) => div().min_w_0().truncate().child(spoken(text).code()),
-            Variable::Secret => well(l.pick("In the system keyring", "在系统密钥环里"), cx),
+            Variable::Secret => well(l.in_the_system_keyring(), cx),
         };
         let remove = {
             let name = name.clone();
@@ -180,12 +180,12 @@ impl Environment {
     /// Where the user adds another one.
     fn another(&self, cx: &mut Context<Self>) -> FormLine {
         let l = cx.language();
-        let value = text_field(&self.value, l.pick("Value", "值"), cx).code();
+        let value = text_field(&self.value, l.value(), cx).code();
         let value = match self.is_secret {
             true => value.content_type(InputContentType::Password),
             false => value,
         };
-        let name = text_field(&self.name, l.pick("Variable", "变量名"), cx).code();
+        let name = text_field(&self.name, l.variable(), cx).code();
         let fields = div()
             .flex()
             .flex_wrap()
@@ -194,7 +194,7 @@ impl Environment {
             .child(div().flex_basis(pt(116.)).flex_grow(1.).child(name))
             .child(div().flex_basis(pt(148.)).flex_grow(2.).child(value));
 
-        let secret = l.pick("Keep the value secret", "值要保密");
+        let secret = l.keep_the_value_secret();
         let toggle = switch("secret", secret, self.is_secret).on_click(cx.listener(
             |this, on: &bool, window, cx| {
                 this.is_secret = *on;
@@ -203,8 +203,8 @@ impl Environment {
                 cx.notify();
             },
         ));
-        let add = button("add", l.pick("Add", "添加"))
-            .accessibility_label(l.pick("Add the variable", "添加变量"))
+        let add = button("add", l.add())
+            .accessibility_label(l.add_the_variable())
             .disabled(self.storing.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)));
         let how = div()
@@ -215,14 +215,8 @@ impl Environment {
             .child(div().flex_1())
             .child(add);
         let about = match self.is_secret {
-            true => l.pick(
-                "The value goes to the system keyring and is never shown again.",
-                "值会存进系统密钥环，之后不再显示。",
-            ),
-            false => l.pick(
-                "mia keeps the value in its own files, where others may read it.",
-                "值会存在 mia 自己的文件里，别人可能读到。",
-            ),
+            true => l.value_is_never_shown_again(),
+            false => l.value_can_be_read_by_others(),
         };
         let control = div()
             .v_flex()
@@ -232,7 +226,7 @@ impl Environment {
             .child(how)
             .child(spoken(about).label().text_color(cx.palette().faint));
         let trouble = self.trouble.as_ref();
-        FormLine::new(l.pick("Another variable", "再加一个变量"), control)
+        FormLine::new(l.another_variable(), control)
             .problem(trouble.map(|trouble| l.trouble_with_variable(trouble)))
     }
 }
@@ -259,19 +253,12 @@ impl Render for Environment {
 
 impl Language {
     fn trouble_with_variable(self, trouble: &Trouble) -> SharedString {
-        match (self, trouble) {
-            (_, Trouble::Value(problem)) => return self.complaint(problem),
-            (Self::English, Trouble::Keyring(error)) => {
-                format!("The keyring did not take it: {error}")
-            }
-            (Self::Chinese, Trouble::Keyring(error)) => format!("没能存进密钥环：{error}"),
-            (Self::English, Trouble::LeftBehind(error)) => {
-                format!("Its value is still in the keyring: {error}")
-            }
-            (Self::Chinese, Trouble::LeftBehind(error)) => {
-                format!("它的值还留在密钥环里：{error}")
+        match trouble {
+            Trouble::Value(problem) => self.complaint(problem),
+            Trouble::Keyring(error) => self.keyring_did_not_take_it(&error.to_string()).into(),
+            Trouble::LeftBehind(error) => {
+                self.value_still_in_the_keyring(&error.to_string()).into()
             }
         }
-        .into()
     }
 }

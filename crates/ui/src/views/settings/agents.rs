@@ -1,13 +1,13 @@
 //! The agents that mia runs, and how it runs them unless something else is chosen.
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use gpui_kit::{prelude::*, *};
 use mia_domain::{AgentId, AgentPreferences, AgentSettings, Installation, Mode, Obstacle, Profile};
 
-use super::head;
+use super::page::{Entry, group, page};
 use crate::{
-    ActiveLanguage as _, FormLine, Language, Row,
+    ActiveLanguage as _, FormLine, Icon, Language, Sign, agent_tile,
     bot::look_again,
-    button, choice, form, long_choice, pt,
+    choice, form, long_choice, main_button, pt,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -67,7 +67,7 @@ impl Agents {
         let known: Vec<_> = std::iter::once(None)
             .chain(profiles.iter().map(|it| Some(it.id.clone())))
             .collect();
-        let first = l.pick("First installed", "第一个已安装的").into();
+        let first = l.first_installed().into();
         let names = profiles.iter().map(|it| it.name.clone().into());
         let names: Vec<SharedString> = std::iter::once(first).chain(names).collect();
         let chosen = known.iter().position(|it| *it == settings.default);
@@ -99,14 +99,12 @@ impl Agents {
         );
         form(
             [
-                FormLine::new(l.pick("Default agent", "默认 agent"), agent).hint(l.pick(
-                    "New bots and sessions begin with it, and it writes the small texts.",
-                    "新的 bot 和会话从它开始，小段文字也由它来写。",
-                )),
-                FormLine::new(l.pick("Shown as", "显示方式"), mode).hint(l.pick(
-                    "Chat is mia's own view, Terminal the agent's own interface.",
-                    "聊天是 mia 自己的界面，终端是 agent 自带的界面。",
-                )),
+                FormLine::new(l.default_agent(), agent)
+                    .small()
+                    .hint(l.what_the_usual_agent_does()),
+                FormLine::new(l.shown_as(), mode)
+                    .small()
+                    .hint(l.what_chat_and_terminal_are()),
             ],
             cx,
         )
@@ -118,7 +116,7 @@ impl Render for Agents {
         let l = cx.language();
         let agents = self.0.read(cx).agents().clone();
         let profiles = agents.read(cx).profiles().to_vec();
-        let rows = profiles.iter().enumerate().map(|(nth, profile)| {
+        let entries = profiles.iter().map(|profile| {
             let found = agents.update(cx, |agents, cx| {
                 agents.installation(&profile.id, cx).cloned()
             });
@@ -126,36 +124,28 @@ impl Render for Agents {
             let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 desk.update(cx, |desk, cx| desk.open_settings(spot.clone(), cx));
             };
-            Row::new(nth, profile.name.clone(), open).detail(l.whereabouts(found.as_ref()))
+            let (sign, state) = l.readiness(found.as_ref());
+            let id = ElementId::Name(profile.id.0.clone().into());
+            let about = l.whereabouts(profile, found.as_ref());
+            Entry::new(id, profile.name.clone(), about, open)
+                .picture(agent_tile(profile.tile, pt(30.)))
+                .state(sign, state)
         });
-        let rows: Vec<_> = rows.collect();
-        let again = look_again(l.pick("Look again", "再找一次"), &agents);
+        let entries: Vec<_> = entries.collect();
         let desk = self.0.clone();
-        let add = button("add-agent", l.add_an_agent()).on_click(move |_, _, cx| {
-            desk.update(cx, |desk, cx| desk.open_settings(Spot::NewAgent, cx));
-        });
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(head(
-                l.pick("Agents", "Agent"),
-                l.pick(
-                    "The agents mia can run. You install them and sign in to them yourself; mia \
-                     never sees that sign-in.",
-                    "mia 能运行的 agent。由你自己安装并登录，mia 接触不到你的登录信息。",
-                ),
-                cx,
-            ))
-            .child(div().v_flex().mx(pt(-8.)).children(rows))
-            .child(
-                div()
-                    .h_flex()
-                    .flex_wrap()
-                    .gap(pt(6.))
-                    .child(add)
-                    .child(again),
-            )
-            .child(self.usual(&profiles, l, cx))
+        let add = main_button("add-agent", l.add())
+            .icon(Icon::Add.regular())
+            .accessibility_label(l.add_an_agent())
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(Spot::NewAgent, cx));
+            });
+        let known = group(l.agents_on_this_machine(), form(entries, cx))
+            .action(look_again(l.look_again(), &agents))
+            .action(add);
+        let new = group(l.new_sessions(), self.usual(&profiles, l, cx));
+        page(l.agents(), l.about_agents())
+            .left([known])
+            .right([new])
     }
 }
 
@@ -163,10 +153,11 @@ impl Language {
     /// Which version of an agent the user has, and where, or what is wrong with it.
     pub(super) fn whereabouts(
         self,
+        profile: &Profile,
         found: Option<&Result<Installation, Obstacle>>,
     ) -> SharedString {
         match found {
-            None => self.pick("Looking for it…", "正在找…").into(),
+            None | Some(Err(Obstacle::NotInstalled(_))) => profile.program.clone().into(),
             Some(Ok(it)) => {
                 let version = it.version.map(|version| version.to_string());
                 joined(
@@ -176,8 +167,20 @@ impl Language {
                 )
                 .into()
             }
-            Some(Err(Obstacle::NotInstalled(_))) => self.pick("Not installed", "没有安装").into(),
             Some(Err(obstacle)) => self.obstacle(obstacle).into(),
+        }
+    }
+
+    /// Whether mia can use an agent.
+    pub(super) fn readiness(
+        self,
+        found: Option<&Result<Installation, Obstacle>>,
+    ) -> (Option<Sign>, &'static str) {
+        match found {
+            None => (None, self.looking_for_it()),
+            Some(Ok(_)) => (Some(Sign::Done), self.agent_is_ready()),
+            Some(Err(Obstacle::NotInstalled(_))) => (None, self.not_installed()),
+            Some(Err(_)) => (Some(Sign::Failed), self.agent_cannot_be_used()),
         }
     }
 }

@@ -4,10 +4,14 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{Command, Picture, PictureId};
 use uuid::Uuid;
 
-use super::{head, live_line, words::Problem};
+use super::{
+    live_line,
+    page::{group, page},
+    words::Problem,
+};
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveText, NoPicture, button, form, pt, read_picture,
-    user_picture, window::desk::Desk,
+    ActiveLanguage as _, FormLine, Language, LiveText, NoPicture, TextSize as _, button, form, pt,
+    read_picture, spoken, user_picture, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -88,6 +92,22 @@ impl Page {
             desk.change_user(|user| user.picture = picture, cx)
         });
     }
+
+    /// Where everything is that mia keeps.
+    fn folder(&self, cx: &App) -> FormLine {
+        let l = cx.language();
+        let folder = self.desk.read(cx).folder().to_owned();
+        let path = spoken(folder.display().to_string()).code().min_w_0();
+        let open = button("open-folder", l.open_the_folder())
+            .on_click(move |_, _, cx| cx.open_with_system(&folder));
+        let control = div()
+            .v_flex()
+            .items_end()
+            .gap(pt(6.))
+            .child(path)
+            .child(open);
+        FormLine::new(l.folder(), control).hint(l.what_the_folder_of_mia_holds())
+    }
 }
 
 impl Render for Page {
@@ -114,11 +134,9 @@ impl Render for Page {
             live_line(l.your_name(), &self.name, l, cx),
             FormLine::new(l.your_picture(), picture).problem(problem),
         ];
-        div()
-            .v_flex()
-            .gap(pt(14.))
-            .child(head(l.you(), l.you_only_here(), cx))
-            .child(form(lines, cx))
+        page(l.name_and_picture(), l.you_only_here())
+            .left([group(l.how_you_appear(), form(lines, cx))])
+            .right([group(l.your_data(), form([self.folder(cx)], cx))])
     }
 }
 

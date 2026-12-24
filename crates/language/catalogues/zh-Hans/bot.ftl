@@ -19,15 +19,15 @@ put-both-in-the-editor = 两份都放进编辑框
 bot-needs-a-name = 得先有个名字，才好叫它
 another-bot-has-this-name = 已经有bot叫这个名字了
 what-it-is-for = 负责什么
-what-it-may-do = 它能做什么
-only-the-agent-decides = 由agent自己决定。
-chat-is-mias-own-view = 聊天是mia自己的界面，终端是agent自带的界面。
-asking-for-models = 正在问{ $agent }有哪些模型…
+what-it-may-do = 权限
+only-the-agent-decides = 由agent自行决定
+chat-is-mias-own-view = 聊天是mia的界面，终端是agent自带的界面
+asking-for-models = 正在向{ $agent }查询模型…
 
 # Whether its agent can run on this machine.
 agent-is-installed = 已安装
 agent-is-too-old = 版本太旧
-agent-does-not-run = 运行不了
-how-to-install-it = 怎么安装
-install-it = 没有安装{ $agent }。请先装好并在里面登录一次，在那之前什么都启动不了。
-no-such-program = 找不到能启动的程序{ $program }。
+agent-does-not-run = 无法运行
+how-to-install-it = 安装方法
+install-it = 未安装{ $agent }。安装并登录后，才能用它启动会话。
+no-such-program = 找不到程序{ $program }

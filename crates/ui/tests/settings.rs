@@ -72,20 +72,29 @@ fn with_providers(providers: impl IntoIterator<Item = Provider>) -> Settings {
 
 #[gpui_kit::test]
 async fn theme_and_language_change_at_once(cx: &mut TestAppContext) {
-    let mut user = in_settings("General", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", Settings::default(), cx).await;
     user.click("Dark");
     assert_eq!(user.cx.read(|cx| cx.theme().mode), ThemeMode::Dark);
     user.click("简体中文");
-    assert!(user.sees("mia 的外观、语言，以及在这台机器上的行为。"));
+    assert!(user.sees("外观和语言"));
+}
+
+#[gpui_kit::test]
+async fn the_whole_of_mia_becomes_larger(cx: &mut TestAppContext) {
+    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    user.click("100 %");
+    user.click("125 %");
+    assert!(user.sees("125 %"));
+    user.press("ctrl-0");
+    assert!(user.sees("100 %"));
 }
 
 #[gpui_kit::test]
 async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestAppContext) {
-    let mut user = in_settings("General", Settings::default(), cx).await;
-    assert!(user.sees("/home/you/.local/share/mia"));
+    let mut user = in_settings("Look and language", Settings::default(), cx).await;
     user.fill("Size of letters in a terminal", "99");
     user.press("enter");
-    let problem = "This must be a whole number from 8 to 32.";
+    let problem = "This must be a whole number from 8 to 32";
     assert_eq!(user.names(Role::Alert), [problem]);
     user.fill("Size of letters in a terminal", "16");
     user.click("Keys");
@@ -113,11 +122,11 @@ async fn a_known_provider_is_added_with_two_clicks(cx: &mut TestAppContext) {
         (&*ollama.name, &*ollama.base_url, &ollama.key),
         ("Ollama", "http://localhost:11434/v1", &KeySource::None)
     );
-    assert!(user.sees("How mia reaches this provider."));
+    assert!(user.sees("How mia reaches this provider"));
 
     user.click("Back to Providers");
     user.click("Ollama, OpenAI Chat Completions  ·  localhost:11434, No models");
-    assert!(user.sees("How mia reaches this provider."));
+    assert!(user.sees("How mia reaches this provider"));
 }
 
 #[gpui_kit::test]
@@ -132,14 +141,14 @@ async fn a_provider_mia_has_never_heard_of_is_added_once_nothing_is_missing(
     assert_eq!(
         user.names(Role::Alert),
         [
-            "Fill this in.",
-            "The address must begin with http:// or https://, name a server and have no query."
+            "Fill this in",
+            "The address must begin with http:// or https://, name a server and have no query"
         ]
     );
     user.fill("Name", "home");
     user.fill("Address", "http://10.0.0.7:8000/v1/");
     user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["Something else has this name."]);
+    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
     user.fill("Name", "Work");
     user.click("Protocol");
     user.press("down enter");
@@ -215,12 +224,12 @@ async fn a_wrong_value_is_said_at_its_field_and_not_kept(cx: &mut TestAppContext
     user.click("Headers, limits, proxy");
     user.click("Another");
     user.click("Add a header");
-    let whole = |max| format!("This must be a whole number from {max}.");
+    let whole = |max| format!("This must be a whole number from {max}");
     let address =
-        "The address must begin with http:// or https://, name a server and have no query.";
+        "The address must begin with http:// or https://, name a server and have no query";
     for (field, value, problem, right) in [
-        ("Name", "", "Fill this in.", "Home"),
-        ("Name", "WORK", "Something else has this name.", "Home"),
+        ("Name", "", "Fill this in", "Home"),
+        ("Name", "WORK", "Something else has this name", "Home"),
         (
             "Address",
             "api.example.com",
@@ -230,7 +239,7 @@ async fn a_wrong_value_is_said_at_its_field_and_not_kept(cx: &mut TestAppContext
         (
             "Address",
             "https://me:secret@api.example.com",
-            "A password in the address would be stored as plain text; use the key instead.",
+            "A password in the address would be stored as plain text; use the key instead",
             "https://api.example.com/v1",
         ),
         ("Time limit", "0", &whole("1 to 3600"), "60"),
@@ -239,7 +248,7 @@ async fn a_wrong_value_is_said_at_its_field_and_not_kept(cx: &mut TestAppContext
         (
             "Address of the proxy",
             "localhost:port",
-            "The proxy must look like http://host:port or socks5://host:port.",
+            "The proxy must look like http://host:port or socks5://host:port",
             "http://localhost:1",
         ),
     ] {
@@ -276,7 +285,7 @@ async fn a_header_that_holds_a_secret_is_not_kept(cx: &mut TestAppContext) {
     assert_eq!(
         user.names(Role::Alert),
         [
-            "The header Authorization would be stored as plain text; write {key} where the key belongs."
+            "The header Authorization would be stored as plain text; write {key} where the key belongs"
         ]
     );
     assert_eq!(user.kept(Settings::NAME), None);
@@ -382,7 +391,7 @@ async fn enter_a_key(cx: &mut TestAppContext) {
     user.click("Replace the key");
     user.press("ctrl-z");
     user.click("Store the key");
-    user.wait_to_see("Enter the key.");
+    user.wait_to_see("Enter the key");
     user.click("Cancel");
     user.wait_to_see("Stored in the system keyring");
 
@@ -419,12 +428,12 @@ async fn add_a_provider_with_a_key(cx: &mut TestAppContext) {
     user.fill("Name", "Home");
     user.fill("Address", &format!("{}/v1", mock.url()));
     user.click("Add the provider");
-    user.wait_to_see("Enter the key.");
+    user.wait_to_see("Enter the key");
     assert_eq!(user.kept(Settings::NAME), None);
 
     user.fill("Key", KEY);
     user.click("Add the provider");
-    user.wait_to_see("How mia reaches this provider.");
+    user.wait_to_see("How mia reaches this provider");
     assert_eq!(kept(&user)[0].check_key(), Ok(()));
     user.wait_to_see("Stored in the system keyring");
 }
@@ -488,7 +497,7 @@ async fn from_nothing_to_a_tested_model_with_an_option_mia_has_never_heard_of(
     user.click("Add an option");
     user.click("One that mia does not know…");
     user.click("Add the option");
-    assert_eq!(user.names(Role::Alert), ["Fill this in."; 3]);
+    assert_eq!(user.names(Role::Alert), ["Fill this in"; 3]);
     user.fill("Name of the option", "Mood");
     user.fill("Allowed values", "calm, wild");
     user.fill("Adds to the request", r#"{"style": {"mood": "{value}"}}"#);
@@ -538,7 +547,7 @@ async fn everything_about_a_model_can_be_changed(cx: &mut TestAppContext) {
     user.click("house-1, house-1");
     user.fill("Id", "house-2");
     user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["Something else has this name."]);
+    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
     user.fill("Id", "house-1-large");
     user.fill("Name", "Large");
     user.fill("Context window", "200K");
@@ -546,7 +555,7 @@ async fn everything_about_a_model_can_be_changed(cx: &mut TestAppContext) {
     user.press("enter");
     assert_eq!(
         user.names(Role::Alert),
-        ["Write a number of tokens, such as 200000 or 200K."]
+        ["Write a number of tokens, such as 200000 or 200K"]
     );
     user.fill("Output limit", "64000");
     for (ability, answer) in [("Reads images", "Yes"), ("Calls tools", "No")] {
@@ -588,20 +597,20 @@ async fn an_option_of_any_kind_can_be_described(cx: &mut TestAppContext) {
     user.click("A number");
     user.fill("From", "low");
     user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["This must be a number."]);
+    assert_eq!(user.names(Role::Alert), ["This must be a number"]);
     user.fill("From", "1");
     user.fill("To", "1");
     user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["This must be more than 1."]);
+    assert_eq!(user.names(Role::Alert), ["This must be more than 1"]);
     user.fill("To", "5");
     user.fill("Step", "0.5");
     let request = "Adds to the request";
     for (text, problem) in [
-        ("{", "This is no JSON yet: look at line 1, character 1."),
-        ("3", "The piece must be an object, in braces."),
+        ("{", "This is no JSON yet: look at line 1, character 1"),
+        ("3", "The piece must be an object, in braces"),
         (
             r#"{"warmth": 3}"#,
-            r#"Write "{value}" where the value goes."#,
+            r#"Write "{value}" where the value goes"#,
         ),
     ] {
         user.fill(request, text);
@@ -634,7 +643,7 @@ async fn an_option_of_any_kind_can_be_described(cx: &mut TestAppContext) {
     user.click("Edit Warmth");
     user.fill("From", "7");
     user.pause();
-    assert_eq!(user.names(Role::Alert), ["This must be more than 7."]);
+    assert_eq!(user.names(Role::Alert), ["This must be more than 7"]);
     assert_eq!(kept_options(&user), [warmth.clone()]);
     user.fill("From", "1");
     assert_eq!(user.names(Role::Alert), [""; 0]);
@@ -740,7 +749,11 @@ async fn a_failed_call_is_reported_at_the_field_that_is_wrong(cx: &mut TestAppCo
     let test = "Test with house-1";
     mock.plain.push(Answer::new().hold("never").text("ok"));
     user.click(test);
-    blamed(&mut user, "Time limit", "There was no answer within 1");
+    blamed(
+        &mut user,
+        "Time limit",
+        "There was no answer within one second",
+    );
     // A server that is not there
     let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
     let gone = gone.unwrap();
@@ -910,16 +923,12 @@ async fn a_helper_whose_model_was_removed_says_so(cx: &mut TestAppContext) {
 async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestAppContext) {
     let mut house = provider(1, "House");
     house.models = vec![Model::new("house-1"), Model::new("cottage-1")];
-    let mut user = in_settings("General", with_providers([house]), cx).await;
+    let mut user = in_settings("Look and language", with_providers([house]), cx).await;
     for (words, found, there) in [
         ("commit", "Commit messages", "Titles"),
-        (
-            "深色",
-            "Theme",
-            "How mia looks, speaks and works on this machine.",
-        ),
+        ("深色", "Theme", "How mia looks"),
         ("cotta", "cottage-1", "What mia sends"),
-        ("house", "House", "How mia reaches this provider."),
+        ("house", "House", "How mia reaches this provider"),
         ("proxy", "Providers", "Add a provider"),
     ] {
         user.fill("Search the settings", words);
@@ -935,7 +944,7 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
         assert!(user.sees(there), "{words}");
     }
     user.fill("Search the settings", "zzz");
-    assert!(user.sees("No setting goes by that name."));
+    assert!(user.sees("No setting goes by that name"));
     user.press("escape");
     assert!(user.sees("Add a provider"));
 
@@ -954,7 +963,7 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
 async fn the_palette_leads_to_any_setting(cx: &mut TestAppContext) {
     let mut house = provider(1, "House");
     house.models = vec![Model::new("cottage-1")];
-    let mut user = in_settings("General", with_providers([house]), cx).await;
+    let mut user = in_settings("Look and language", with_providers([house]), cx).await;
     user.press("ctrl-1 ctrl-k");
     user.type_in("cottage");
     user.press("enter");
@@ -989,7 +998,7 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
 
     user.fill("Messages in a row", "0");
     user.press("enter");
-    let problem = "This must be a whole number from 1 to 10000.";
+    let problem = "This must be a whole number from 1 to 10000";
     assert_eq!(user.names(Role::Alert), [problem]);
     assert_eq!(limits(&user), expected, "a wrong value has no effect");
 
@@ -1007,13 +1016,13 @@ fn agent_settings(user: &User) -> AgentSettings {
     serde_json::from_value(kept).unwrap()
 }
 
-const CLAUDE: &str = "Claude Code, 2.1.357  ·  /usr/bin/claude";
+const CLAUDE: &str = "Claude Code, 2.1.357  ·  /usr/bin/claude, Ready";
 
 #[gpui_kit::test]
 async fn an_agent_that_is_missing_leads_to_its_own_guide(cx: &mut TestAppContext) {
     let mut user = in_settings("Agents", Settings::default(), cx).await;
     assert!(user.sees(CLAUDE));
-    user.click("Pi, Not installed");
+    user.click("Pi, pi, Not installed");
     user.click("How to install it");
     let guide = user.cx.opened_url();
     assert_eq!(guide.as_deref(), Some("https://example.com/pi"));
@@ -1065,7 +1074,7 @@ async fn a_program_is_named_by_its_whole_path(cx: &mut TestAppContext) {
     user.click(CLAUDE);
     user.fill("Path", "bin/claude");
     user.press("enter");
-    let problem = "Write the whole path, beginning with /.";
+    let problem = "Write the whole path, beginning with /";
     assert_eq!(user.names(Role::Alert), [problem]);
     assert_eq!(user.kept(AgentSettings::NAME), None);
 
@@ -1081,7 +1090,7 @@ async fn a_program_is_named_by_its_whole_path(cx: &mut TestAppContext) {
     // The user may still be typing.
     assert!(user.sees("Looking for it…"));
     user.pause();
-    assert!(user.sees("There is no program at this path."));
+    assert!(user.sees("There is no program at this path"));
     user.fill("Path", "");
     assert_eq!(program(&user), None);
 }
@@ -1091,13 +1100,13 @@ async fn any_program_can_be_added_as_an_agent(cx: &mut TestAppContext) {
     let mut user = in_settings("Agents", Settings::default(), cx).await;
     user.click("Add an agent");
     user.click("Add");
-    assert_eq!(user.names(Role::Alert), ["Fill this in."; 2]);
+    assert_eq!(user.names(Role::Alert), ["Fill this in"; 2]);
     user.fill("Name", "Claude Code");
     user.fill("Program", "bin/mine");
     user.click("Add");
     let problems = [
-        "Something else has this name.",
-        "Write the whole path, beginning with /.",
+        "Something else has this name",
+        "Write the whole path, beginning with /",
     ];
     assert_eq!(user.names(Role::Alert), problems);
     assert_eq!(user.kept(AgentSettings::NAME), None);
@@ -1127,10 +1136,10 @@ async fn any_program_can_be_added_as_an_agent(cx: &mut TestAppContext) {
     assert_eq!(custom(&user), [mine]);
     user.pause();
     assert!(user.sees("/usr/bin/mine"));
-    assert!(user.sees("Only the agent itself decides that."));
+    assert!(user.sees("Only the agent itself decides that"));
 
     user.click("Agents");
-    assert!(user.sees("Mine, /usr/bin/mine"));
+    assert!(user.sees("Mine, /usr/bin/mine, Ready"));
 }
 
 #[gpui_kit::test]
@@ -1151,12 +1160,12 @@ async fn an_added_agent_that_does_not_answer_says_so_and_can_be_removed(cx: &mut
     user.click("Agents");
     user.click("First installed");
     user.click("Mine");
-    user.click("Mine, /usr/bin/mine");
+    user.click("Mine, /usr/bin/mine, Ready");
     user.click("Remove Mine…");
     user.click("Remove Mine");
     user.wait_to_see("Add an agent");
     assert_eq!(agent_settings(&user), AgentSettings::default());
-    assert!(!user.sees("Mine, /usr/bin/mine"));
+    assert!(!user.sees("Mine, /usr/bin/mine, Ready"));
 }
 
 #[test]
@@ -1172,7 +1181,7 @@ async fn add_variables(cx: &mut TestAppContext) {
     user.click(CLAUDE);
     user.fill("Variable", "2 fast");
     user.click("Add the variable");
-    let problem = "Use letters, digits and _, and no digit first.";
+    let problem = "Use letters, digits and _, and no digit first";
     assert_eq!(user.names(Role::Alert), [problem]);
 
     let claude = AgentId("claude".into());
@@ -1296,19 +1305,19 @@ async fn a_browser_is_downloaded_when_there_is_none(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_newer_version_of_the_browser_is_downloaded(cx: &mut TestAppContext) {
-    let mut user = in_settings("General", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", Settings::default(), cx).await;
     let browser = user.backstage.browser.clone();
     now_finds(Ok(sample::downloaded("150.0")), &mut user);
     user.click("Browser");
     user.click("Look for one");
-    assert!(user.sees("This is the newest."));
+    assert!(user.sees("This is the newest"));
 
     let reason = "no route to host";
     browser.offers(Err(DownloadError::Unreachable(reason.into())));
     user.click("Look for one");
     assert_eq!(user.names(Role::Alert).len(), 1);
     assert!(user.names(Role::Alert)[0].contains(reason));
-    assert!(!user.sees("This is the newest."));
+    assert!(!user.sees("This is the newest"));
 
     browser.offers(Ok(Some("151.0".into())));
     user.click("Look for one");
@@ -1359,7 +1368,8 @@ fn user_settings(user: &User) -> UserSettings {
 
 #[gpui_kit::test]
 async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
-    let mut user = in_settings("You", Settings::default(), cx).await;
+    let mut user = in_settings("Name and picture", Settings::default(), cx).await;
+    assert!(user.sees("/home/you/.local/share/mia"));
     user.fill("Name", "Lin");
     assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));
 
@@ -1438,15 +1448,15 @@ async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext)
 
     // Keys that mean something already stay what they are.
     for (keys, problem) in [
-        ("ctrl-q", "These keys belong to “Quit mia” already."),
+        ("ctrl-q", "These keys belong to “Quit mia” already"),
         (
             "j",
             "These keys would write something. Hold Ctrl, Alt or Super with them.",
         ),
-        ("ctrl-2", "Ctrl with a number leads to a bot."),
+        ("ctrl-2", "Ctrl with a number leads to a bot"),
         (
             "ctrl-c",
-            "These keys do something in texts, lists, pages or terminals already.",
+            "These keys do something in texts, lists, pages or terminals already",
         ),
     ] {
         user.click("Search and commands, Keys: Ctrl J");
@@ -1483,7 +1493,7 @@ async fn chosen_keys_are_there_when_the_window_opens_again(cx: &mut TestAppConte
     let memory = json!({"language": "English", "keys": keys});
     let mut user = User::who_remembers(memory, Workbench::default(), cx).await;
     user.press("ctrl-,");
-    assert!(!user.sees("General"));
+    assert!(!user.sees("Look and language"));
     user.press("f9");
-    assert!(user.sees("General"));
+    assert!(user.sees("Look and language"));
 }

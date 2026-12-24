@@ -283,120 +283,120 @@ pub const SCENES: &[Scene] = &[
     },
     // Settings
     Scene {
-        name: "general",
+        name: "settings-look",
         state: usual,
-        memory: || set_at(json!("General")),
+        memory: || set_at(json!("Look")),
         acts: &[],
     },
     Scene {
-        name: "providers",
+        name: "settings-providers",
         state: with_models,
         memory: || set_at(json!("Providers")),
         acts: &[],
     },
     Scene {
-        name: "no-providers",
+        name: "settings-no-providers",
         state: usual,
         memory: || set_at(json!("Providers")),
         acts: &[],
     },
     Scene {
-        name: "provider",
+        name: "settings-provider",
         state: with_models,
         memory: || set_at(json!({ "Provider": Uuid::from_u128(6) })),
         acts: &[
-            |window, cx| click("window", cx.language().pick("Address", "地址"), window, cx),
+            |window, cx| click("window", cx.language().address(), window, cx),
             |window, cx| window.input("?", cx),
             |window, cx| window.press("enter", cx),
         ],
     },
     Scene {
-        name: "new-provider",
+        name: "settings-new-provider",
         state: usual,
         memory: || set_at(json!("NewProvider")),
         acts: &[|window, cx| window.click(("preset", 0_usize), cx)],
     },
     Scene {
-        name: "models",
+        name: "settings-models",
         state: with_models,
         memory: || set_at(json!("Models")),
         acts: &[],
     },
     Scene {
-        name: "no-models",
+        name: "settings-no-models",
         state: usual,
         memory: || set_at(json!("Models")),
         acts: &[],
     },
     Scene {
-        name: "model",
+        name: "settings-model",
         state: with_models,
         memory: || set_at(json!({ "Model": [Uuid::from_u128(2), 1] })),
         acts: &[],
     },
     Scene {
-        name: "option",
+        name: "settings-option",
         state: with_models,
         memory: || set_at(json!({ "Model": [Uuid::from_u128(2), 1] })),
         acts: &[
             |window, cx| go_on(500., window, cx),
             |window, cx| {
-                let edit = cx.language().pick("Edit", "编辑");
-                click("window", &format!("{edit} Reasoning effort"), window, cx);
+                let edit = cx.language().edit("Reasoning effort");
+                click("window", &edit, window, cx);
             },
             |window, cx| go_on(400., window, cx),
         ],
     },
     Scene {
-        name: "add-models",
+        name: "settings-add-models",
         state: with_models,
         memory: || set_at(json!({ "AddModels": Uuid::from_u128(5) })),
         acts: &[|window, cx| window.input("llama-5", cx)],
     },
     Scene {
-        name: "helpers",
+        name: "settings-helpers",
         state: with_models,
         memory: || set_at(json!("Helpers")),
         acts: &[],
     },
     Scene {
-        name: "agents",
+        name: "settings-agents",
         state: with_agents,
         memory: || set_at(json!("Agents")),
         acts: &[],
     },
     Scene {
-        name: "agent",
+        name: "settings-agent",
         state: with_agents,
         memory: || set_at(json!({ "Agent": "claude" })),
         acts: &[],
     },
     Scene {
-        name: "agent-variables",
+        name: "settings-agent-variables",
         state: with_agents,
         memory: || set_at(json!({ "Agent": "claude" })),
         acts: &[|window, cx| go_on(2000., window, cx)],
     },
     Scene {
-        name: "own-agent",
+        name: "settings-own-agent",
         state: with_agents,
         memory: || set_at(json!({ "Agent": "house" })),
         acts: &[],
     },
     Scene {
-        name: "new-agent",
+        name: "settings-new-agent",
         state: usual,
         memory: || set_at(json!("NewAgent")),
         acts: &[],
     },
     Scene {
-        name: "missing-agent",
+        name: "settings-missing-agent",
         state: usual,
         memory: || set_at(json!({ "Agent": "pi" })),
         acts: &[],
     },
     Scene {
-        name: "limits",
+        name: "settings-limits",
         state: usual,
         memory: || set_at(json!("Limits")),
         acts: &[],
@@ -446,8 +446,7 @@ pub const SCENES: &[Scene] = &[
         },
         memory: || set_at(json!("Browser")),
         acts: &[|window, cx| {
-            let look = cx.language().pick("Look for one", "查找");
-            click("window", look, window, cx);
+            click("window", cx.language().look_for_one(), window, cx);
         }],
     },
     Scene {
@@ -462,9 +461,7 @@ pub const SCENES: &[Scene] = &[
         memory: || set_at(json!("Browser")),
         acts: &[
             |window, cx| {
-                let download = cx.language();
-                let download =
-                    download.pick("Download Chrome for Testing", "下载 Chrome for Testing");
+                let download = cx.language().download_chrome_for_testing();
                 click("window", download, window, cx);
             },
             |_, cx| {
@@ -477,12 +474,12 @@ pub const SCENES: &[Scene] = &[
         ],
     },
     Scene {
-        name: "found-settings",
+        name: "settings-found",
         state: with_models,
-        memory: || set_at(json!("General")),
+        memory: || set_at(json!("Look")),
         acts: &[|window, cx| {
             let words = cx.language().pick("prov", "提");
-            let field = cx.language().pick("Search the settings", "搜索设置");
+            let field = cx.language().search_the_settings();
             click("window", field, window, cx);
             window.input(words, cx);
         }],
@@ -584,7 +581,7 @@ pub const SCENES: &[Scene] = &[
         acts: &[
             |window, cx| window.press("enter", cx),
             |window, cx| {
-                let pi = cx.language().pick("Pi, Not installed", "Pi, 没有安装");
+                let pi = cx.language().pick("Pi, Not installed", "Pi, 未安装");
                 click("new-bot", pi, window, cx)
             },
         ],

@@ -1,15 +1,11 @@
 //! The keys that mia answers to, and which of them the user would rather have otherwise.
 
-use gpui_kit::{
-    component::{Selectable as _, StyledExt as _},
-    prelude::*,
-    *,
-};
+use gpui_kit::{component::Selectable as _, prelude::*, *};
 
-use super::head;
+use super::page::{group, page};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, TextSize as _, button,
-    choice, form, form_name, icon_button, pt, spoken,
+    choice, form, icon_button, pt, spoken,
     window::{
         desk::Desk,
         keys::{Chord, Keys, NoChord, Shortcut},
@@ -158,7 +154,9 @@ impl Page {
             move |nth, _, cx| desk.update(cx, |desk, cx| desk.set_takes_keys(nth == 1, cx)),
             cx,
         );
-        FormLine::new(l.short_keys_in_terminal(), whose).hint(l.short_keys_which())
+        FormLine::new(l.short_keys_in_terminal(), whose)
+            .small()
+            .hint(l.short_keys_which())
     }
 }
 
@@ -192,16 +190,15 @@ impl Render for Page {
             ("Escape", l.fixed_keys_stop()),
         ];
         let fixed = fixed.map(|(keys, what)| {
-            FormLine::new(what, spoken(keys).list().text_color(cx.palette().soft))
+            FormLine::new(what, spoken(keys).list().text_color(cx.palette().soft)).small()
         });
-        div()
-            .v_flex()
-            .gap(pt(14.))
-            .child(head(l.shortcuts(), l.shortcuts_how(), cx))
-            .child(form([names].into_iter().chain(lines), cx))
-            .child(form([self.terminal(cx)], cx))
-            .child(form_name(l.fixed_keys(), None, cx))
-            .child(form(fixed, cx))
+        let lines = form([names].into_iter().chain(lines), cx);
+        page(l.shortcuts(), l.shortcuts_how())
+            .left([group(l.keys_of_mia(), lines)])
+            .right([
+                group(l.in_terminals(), form([self.terminal(cx)], cx)),
+                group(l.fixed_keys(), form(fixed, cx)),
+            ])
     }
 }
 
@@ -221,7 +218,7 @@ impl Language {
             Shortcut::Larger => self.shortcut_larger(),
             Shortcut::Smaller => self.shortcut_smaller(),
             Shortcut::UsualSize => self.shortcut_usual_size(),
-            Shortcut::Settings => self.shortcut_settings(),
+            Shortcut::Settings => self.settings(),
             Shortcut::Quit => self.quit_mia(),
         }
     }

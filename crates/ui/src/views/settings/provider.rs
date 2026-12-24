@@ -15,16 +15,16 @@ use mia_domain::ProviderId;
 use mia_models::{Field, KEY, KeySource, Model, Prompt, Protocol, Provider, Proxy, presets};
 
 use super::{
-    ask_once, head,
+    ask_once,
     key::Key,
     live_line, models,
+    page::{group, page},
     setup::Setup,
-    way_back,
     words::{Problem, whole},
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveText, TextSize as _,
-    button, choice, form, form_name, icon_button, pt, select, text_field,
+    button, choice, form, icon_button, pt, select, text_field,
     window::desk::{Desk, Spot},
 };
 
@@ -87,24 +87,12 @@ impl Render for ProviderPage {
         let models = models::of_provider(provider, &self.desk, &self.setup, cx);
         let remove = button("remove", l.remove_named(&name))
             .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(way_back(
-                Spot::Providers,
-                l.pick("Providers", "服务商"),
-                &self.desk,
-                cx,
-            ))
-            .child(head(
-                name,
-                l.pick("How mia reaches this provider.", "mia 怎样连接这个服务商。"),
-                cx,
-            ))
-            .child(self.form.clone())
-            .child(form_name(l.pick("Models", "模型"), None, cx))
-            .child(models)
-            .child(div().flex().pt(pt(8.)).child(remove))
+        let [connection, key, more] = self.form.update(cx, ProviderForm::groups);
+        page(name, l.how_mia_reaches_this_provider())
+            .back(Spot::Providers, l.providers(), &self.desk, cx)
+            .actions([remove])
+            .left([connection, key, more])
+            .right([models])
             .into_any_element()
     }
 }
@@ -452,14 +440,14 @@ impl ProviderForm {
     /// What the last call to the provider has shown to be wrong at `field`.
     fn trouble(&self, field: Field, l: Language, cx: &App) -> Option<SharedString> {
         let error = self.setup.read(cx).trouble_at(self.id, &field);
-        error.map(|error| l.call_error(error))
+        error.map(|error| l.call_error(error).into())
     }
 
     fn connection(&self, l: Language, cx: &App) -> Div {
         let p = cx.palette();
-        let name = l.pick("Name", "名称");
-        let address = l.pick("Address", "地址");
-        let protocol = l.pick("Protocol", "协议");
+        let name = l.model_name();
+        let address = l.address();
+        let protocol = l.protocol();
         let is_wrong = self.address.read(cx).problem().is_some();
         let provider = self.setup.read(cx).provider(self.id).filter(|_| !is_wrong);
         // The id is in the address of some protocols, so any will do to show it.
@@ -482,16 +470,10 @@ impl ProviderForm {
                         .w_full()
                         .child(select(&self.protocol, protocol, cx).id("protocol")),
                 )
-                .hint(l.pick(
-                    "The language its API speaks. Most others speak OpenAI Chat Completions.",
-                    "它的 API 使用的语言。其他服务大多使用 OpenAI Chat Completions。",
-                ))
+                .hint(l.about_protocols())
                 .problem(self.trouble(Field::Protocol, l, cx)),
                 live_line(address, &self.address, l, cx)
-                    .hint(l.pick(
-                        "As the provider gives it, without the last part.",
-                        "按服务商给出的写，不带最后一段。",
-                    ))
+                    .hint(l.about_the_address())
                     .or_problem(self.trouble(Field::Address, l, cx))
                     .note(calls),
             ],
@@ -504,12 +486,8 @@ impl ProviderForm {
         let this = cx.entity();
         let headers = self.headers.iter().map(|header| {
             let nth = header.nth;
-            let remove = icon_button(
-                ("remove-header", nth),
-                Icon::Close,
-                l.pick("Remove the header", "删除这个请求头"),
-            )
-            .on_click(cx.listener(move |form, _, _, cx| form.remove_header(nth, cx)));
+            let remove = icon_button(("remove-header", nth), Icon::Close, l.remove_the_header())
+                .on_click(cx.listener(move |form, _, _, cx| form.remove_header(nth, cx)));
             let half = |field: &Entity<LiveText<Problem>>, name: &'static str| {
                 let text = field.read(cx);
                 let problem = text.problem().map(|problem| l.complaint(problem));
@@ -526,19 +504,18 @@ impl ProviderForm {
                 .flex()
                 .w_full()
                 .gap(pt(6.))
-                .child(half(&header.name_field, l.pick("Header", "请求头")))
-                .child(half(&header.value_field, l.pick("Value", "内容")))
+                .child(half(&header.name_field, l.header()))
+                .child(half(&header.value_field, l.provider_value()))
                 .child(remove)
         });
-        let add = button("add-header", l.pick("Add a header", "添加请求头")).on_click(cx.listener(
-            |form, _, window, cx| {
+        let add =
+            button("add-header", l.add_a_header()).on_click(cx.listener(|form, _, window, cx| {
                 form.add_header(String::new(), String::new(), window, cx);
                 cx.notify();
-            },
-        ));
+            }));
         let headers = div()
             .v_flex()
-            .items_start()
+            .items_end()
             .w_full()
             .gap(pt(6.))
             .children(headers)
@@ -566,34 +543,23 @@ impl ProviderForm {
                 .gap(pt(6.))
                 .child(div().w(pt(68.)).child(text_field(text.input(), name, cx)))
                 .child(seconds(unit));
-            FormLine::new(name, field).problem(problem)
+            FormLine::new(name, field).small().problem(problem)
         };
         let mut lines = vec![
-            FormLine::new(l.pick("Extra headers", "额外的请求头"), headers).hint(l.pick(
-                "Sent with every call and stored as plain text. {key} stands for the key.",
-                "随每次请求发送，以明文保存。{key} 代表密钥。",
+            FormLine::new(l.extra_headers(), headers).hint(l.about_headers()),
+            number(l.time_limit(), &self.timeout, l.unit_seconds()).or_problem(self.trouble(
+                Field::Timeout,
+                l,
+                cx,
             )),
-            number(
-                l.pick("Time limit", "时间上限"),
-                &self.timeout,
-                l.pick("seconds", "秒"),
-            )
-            .or_problem(self.trouble(Field::Timeout, l, cx)),
-            number(
-                l.pick("Retries", "重试"),
-                &self.retries,
-                l.pick(
-                    "times after a failure that may pass",
-                    "次，用于可能自行恢复的失败",
-                ),
-            ),
-            FormLine::new(l.pick("Proxy", "代理"), way).problem(
+            number(l.retries(), &self.retries, l.times_after_a_failure()),
+            FormLine::new(l.proxy(), way).problem(
                 self.trouble(Field::Proxy, l, cx)
                     .filter(|_| self.way != Way::Proxy),
             ),
         ];
         if self.way == Way::Proxy {
-            let name = l.pick("Address of the proxy", "代理的地址");
+            let name = l.address_of_the_proxy();
             let trouble = self.trouble(Field::Proxy, l, cx);
             lines.push(live_line(name, &self.proxy, l, cx).or_problem(trouble));
         }
@@ -613,8 +579,9 @@ fn usual_variable(provider: &Provider) -> String {
     }
 }
 
-impl Render for ProviderForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ProviderForm {
+    /// All there is to say about a provider: how to reach it, its key, and what few need.
+    pub fn groups(&mut self, cx: &mut Context<Self>) -> [AnyElement; 3] {
         let l = cx.language();
         let trouble = self.trouble(Field::Key, l, cx);
         let mut key = self.key.update(cx, |key, cx| key.lines(cx));
@@ -626,77 +593,46 @@ impl Render for ProviderForm {
             .into_iter()
             .any(|field| self.trouble(field, l, cx).is_some());
         let is_open = self.more || more_is_wrong;
-        let more = button(
-            "more",
-            l.pick("Headers, limits, proxy", "请求头、上限、代理"),
-        )
-        .icon(match is_open {
-            true => Icon::Down.regular(),
-            false => Icon::Forward.regular(),
-        })
-        .ghost()
-        .aria_expanded(is_open)
-        .on_click(cx.listener(move |form, _, _, cx| {
-            form.more = !is_open;
-            cx.notify();
-        }));
-        div()
-            .v_flex()
-            .gap(pt(8.))
-            .child(self.connection(l, cx))
-            .child(form_name(l.pick("Key", "密钥"), None, cx))
-            .child(form(key, cx))
-            .child(div().flex().ml(pt(-6.)).pt(pt(6.)).child(more))
-            .children(is_open.then(|| self.details(l, cx)))
+        let icon = match is_open {
+            true => Icon::Down,
+            false => Icon::Forward,
+        };
+        let more = button("more", l.headers_limits_proxy())
+            .icon(icon.regular())
+            .ghost()
+            .aria_expanded(is_open)
+            .on_click(cx.listener(move |form, _, _, cx| {
+                form.more = !is_open;
+                cx.notify();
+            }));
+        let details = is_open.then(|| self.details(l, cx).into_any_element());
+        [
+            group(l.connection(), self.connection(l, cx)).into_any_element(),
+            group(l.key(), form(key, cx)).into_any_element(),
+            div()
+                .v_flex()
+                .gap(pt(7.))
+                .child(div().flex().child(more))
+                .children(details)
+                .into_any_element(),
+        ]
     }
 }
 
 impl Language {
     fn way(self, way: Way) -> &'static str {
         match way {
-            Way::Environment => self.pick("Like the system", "跟随系统"),
-            Way::Straight => self.pick("None", "不用"),
-            Way::Proxy => self.pick("Another", "另外指定"),
+            Way::Environment => self.like_the_system(),
+            Way::Straight => self.none(),
+            Way::Proxy => self.another(),
         }
     }
 
-    fn calls_go_to(self, url: &str) -> SharedString {
-        match self {
-            Self::English => format!("Calls go to {url}"),
-            Self::Chinese => format!("请求会发到 {url}"),
-        }
-        .into()
-    }
-
-    pub(super) fn remove_named(self, name: &str) -> SharedString {
-        match self {
-            Self::English => format!("Remove {name}…"),
-            Self::Chinese => format!("移除 {name}…"),
-        }
-        .into()
-    }
-
-    fn what_goes_with(self, provider: &Provider) -> SharedString {
-        let models = match (self, provider.models.len()) {
-            (_, 0) => None,
-            (Self::English, 1) => Some("Its model goes with it.".into()),
-            (Self::English, models) => Some(format!("Its {models} models go with it.")),
-            (Self::Chinese, models) => Some(format!("它的 {models} 个模型会一起移除。")),
-        };
-        let key = match provider.key {
-            KeySource::Keyring => self.pick(
-                "Its key is deleted from the system keyring.",
-                "它的密钥会从系统密钥环里删掉。",
-            ),
-            _ => self.pick(
-                "Nothing changes at the provider itself.",
-                "服务商那边不会有任何变化。",
-            ),
-        };
-        let space = self.pick(" ", "");
-        match models {
-            Some(models) => format!("{models}{space}{key}").into(),
-            None => key.into(),
+    fn what_goes_with(self, provider: &Provider) -> String {
+        let models = provider.models.len();
+        match provider.key {
+            KeySource::Keyring => self.goes_with_its_key(models),
+            _ => self.goes_without_a_key(models),
         }
     }
 }
