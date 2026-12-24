@@ -18,9 +18,17 @@ _Avoid_: Harness, provider, model
 A lasting teammate with a name, a job, an identity, a memory and a chosen **Agent**. It belongs to no **Project**.
 _Avoid_: Assistant, persona, agent
 
-**Face**:
-The animal head by which the user knows a **Bot**: a shape and a hue it keeps for good. Its eyes tell the state.
-_Avoid_: Avatar, icon
+**Emblem**:
+The sign by which the user knows a **Bot**: a white shape on a ground of two colours, which it keeps for good. A **Worker** has that of its bot. Its state stands around it.
+_Avoid_: Face, avatar, icon
+
+**Room**:
+Where everything about one **Bot** is found: its Home **Session** and its **Items**. mia has a room of its own for what belongs to all of them.
+_Avoid_: Column, sidebar, server
+
+**Pane**:
+A part of the content area that shows one **Session** or one panel. Several stand side by side.
+_Avoid_: Split, tile, view
 
 **Identity**:
 The text that says who a **Bot** is, how it works and what it must never do.
