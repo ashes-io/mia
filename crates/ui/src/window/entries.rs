@@ -16,8 +16,8 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, Language, Row, Sign, asking,
-    language::amid, portrait, pt, sign,
+    ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, Language, Row, Sign, Tones,
+    asking, declared::steps_bar, portrait, pt, sign,
 };
 
 /// How large the picture before an entry is.
@@ -105,16 +105,16 @@ pub fn dialog(
         return Some(card.on_open(move |_, cx| open(cx)));
     }
     let who = desk.read(cx).who(session, cx);
-    let (question, look, detail) = match &session.state {
+    let (question, look, detail): (SharedString, _, _) = match &session.state {
         SessionState::Asking(Dialog::Approval) => {
-            (l.may_use_a_tool(&who), l.pick("Look at it", "去看看"), None)
+            (l.may_use_a_tool(&who).into(), l.have_a_look(), None)
         }
         SessionState::Asking(Dialog::Question) => {
-            (l.has_a_question(&who), l.pick("Answer it", "去回答"), None)
+            (l.has_a_question(&who).into(), l.answer_it(), None)
         }
         SessionState::Idle(Some(Outcome::Failed { reason, .. })) => (
             l.turn_has_failed().into(),
-            l.pick("Look at it", "去看看"),
+            l.have_a_look(),
             Some(reason.clone()),
         ),
         SessionState::Unresponsive => (
@@ -124,7 +124,7 @@ pub fn dialog(
         ),
         SessionState::CannotStart(obstacle) => (
             l.cannot_start().into(),
-            l.pick("Look at it", "去看看"),
+            l.have_a_look(),
             Some(l.obstacle(obstacle)),
         ),
         _ => return None,
@@ -150,7 +150,7 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
     let setback = automation.complaint()?;
     let l = cx.language();
     let id = automation.id;
-    let answers = answers(&[l.pick("Run it now", "现在运行"), l.pick("Pause", "暂停")]);
+    let answers = answers(&[l.run_it_now(), l.pause()]);
     let on_answer = {
         let desk = desk.clone();
         move |nth, _: &mut Window, cx: &mut App| {
@@ -171,7 +171,7 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
         on_answer,
     );
     let detail = match automation.is_running() {
-        true => l.pick("It tries again now.", "正在重试。").into(),
+        true => l.tries_again_now().into(),
         false => l.tried(setback, Timestamp::now(), &TimeZone::system()),
     };
     let name = automation.plan.name.clone();
@@ -192,22 +192,10 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
     let chain = workbench.chains.iter().find(|it| it.id == chain)?;
     let l = cx.language();
     let detail = match chain.paused()? {
-        Limit::Hops => l.pick(
-            "One message has led to the next, again and again.",
-            "一条消息引出下一条，已经接连很多次。",
-        ),
-        Limit::Pair => l.pick(
-            "One of them has sent many messages to another within minutes.",
-            "短时间内，其中一个给另一个发了很多消息。",
-        ),
-        Limit::Turns => l.pick(
-            "The agents have worked many turns since you last said something.",
-            "从你上次说话到现在，agent 已经工作了很多回合。",
-        ),
-        Limit::Tokens => l.pick(
-            "A bot has used up its tokens for today.",
-            "有 bot 用完了今天的 token。",
-        ),
+        Limit::Hops => l.one_leads_to_the_next(),
+        Limit::Pair => l.many_within_minutes(),
+        Limit::Turns => l.many_turns_without_you(),
+        Limit::Tokens => l.tokens_are_used_up(),
     };
     let id = chain.id;
     let on_answer = {
@@ -223,7 +211,7 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
     let card = DecisionCard::choice(
         ElementId::Uuid(id.into()),
         l.at_limit(),
-        answers(&[l.pick("Continue", "继续"), l.pick("Stop", "停止")]),
+        answers(&[l.keep_going(), l.stop()]),
         on_answer,
     );
     let card = card.since(chain.since()).detail(detail);
@@ -251,17 +239,13 @@ pub fn unconfirmed(
     let first = workbench.message(messages[0])?;
     let l = cx.language();
     let receiver = l.party(to, workbench);
+    let words = first.text.lines().next().unwrap_or_default();
     let detail = format!(
-        "{}{}{}\n{}",
-        l.party(first.from, workbench),
-        l.pick(": ", "："),
-        first.text.lines().next().unwrap_or_default(),
+        "{}\n{}",
+        l.words_of(&l.party(first.from, workbench), words),
         l.risk_of_twice(),
     );
-    let answers = answers(&[
-        l.pick("Send again", "再发一次"),
-        l.pick("Do not send", "不发了"),
-    ]);
+    let answers = answers(&[l.send_it_again(), l.do_not_send()]);
     let on_answer = {
         let (desk, messages) = (desk.clone(), messages.to_vec());
         move |nth, _: &mut Window, cx: &mut App| {
@@ -298,8 +282,8 @@ pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<D
         .filter_map(|worker| workbench.session(*worker));
     let titles = titles.map(|worker| l.session(worker, workbench));
     let answer = match workers {
-        [_] => l.pick("Let it go on", "让它继续"),
-        _ => l.pick("Let them go on", "让它们继续"),
+        [_] => l.let_it_go_on(),
+        _ => l.let_them_go_on(),
     };
     let on_answer = {
         let (desk, workers) = (desk.clone(), workers.to_vec());
@@ -452,7 +436,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
         (ItemState::InProgress, Some(worker)) if worker.state != SessionState::Working => {
             Some(l.progress(worker, Timestamp::now()))
         }
-        (ItemState::Canceled, _) => Some(l.pick("Canceled", "已取消").into()),
+        (ItemState::Canceled, _) => Some(l.canceled().into()),
         _ => None,
     };
     let number = format!("#{}", item.number);
@@ -498,7 +482,7 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
     let l = cx.language();
     let item = decided.item;
     let bot = workbench.bot(item.owner.bot).map(|bot| l.bot(bot));
-    let answer = l.your_answer(decided.answer);
+    let answer = l.you_said(decided.answer);
     let id = item.id;
     let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
     let row = {
@@ -519,6 +503,34 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
 pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row> {
     let row = session_that(desk, session, opens(desk, session), cx)?;
     Some(draggable(row, session, desk))
+}
+
+/// The same with what the agent is doing right now and how far it is, if it says so. Whoever shows
+/// this has to look closely at that session.
+pub fn in_motion(row: Row, desk: &Entity<Desk>, session: SessionId, cx: &App) -> Row {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let known = workbench.session(session);
+    let known = known.filter(|session| session.state == SessionState::Working);
+    let Some((session, closeup)) = known.zip(state.close_look(session)) else {
+        return row;
+    };
+    let l = cx.language();
+    let live = closeup.read(cx).live();
+    let bot = session.bot().and_then(|bot| workbench.bot(bot));
+    let tones = bot.map(|bot| Tones::of(bot.portrait.tones(), cx.palette()));
+    let row = match steps_bar(&live.steps, tones, cx) {
+        Some((words, bar)) => row.way(words, bar),
+        None => row,
+    };
+    let Some(activity) = live.activity() else {
+        return row;
+    };
+    let project = session.project.and_then(|it| workbench.project(it));
+    let whose = bot.map(|bot| l.bot(bot));
+    let whose = whose.or_else(|| project.map(|project| project.name.clone()));
+    let activity = l.activity(&activity).to_string();
+    row.detail(joined(whose.into_iter().chain([activity])))
 }
 
 /// What a click on something that stands for a session does: it opens it, with `Ctrl` in a pane
@@ -624,36 +636,4 @@ pub fn picture(session: &Session, workbench: &Workbench, size: Rems, cx: &App) -
         .size(size)
         .child(icon.regular().text_color(cx.palette().faint))
         .into_any_element()
-}
-
-impl Language {
-    fn may_use_a_tool(self, who: &str) -> SharedString {
-        match self {
-            Self::English => format!("May {who} use a tool?"),
-            Self::Chinese => format!("可以让{}用一个工具吗？", amid(who)),
-        }
-        .into()
-    }
-
-    fn has_a_question(self, who: &str) -> SharedString {
-        match self {
-            Self::English => format!("{who} has a question for you"),
-            Self::Chinese => format!("{}有问题问你", amid(who).trim_start()),
-        }
-        .into()
-    }
-
-    fn talk_with(self, bot: &str) -> String {
-        match self {
-            Self::English => format!("Talk with {bot}"),
-            Self::Chinese => format!("和{}对话", amid(bot)),
-        }
-    }
-
-    pub fn waiting_for(self, event: &str) -> String {
-        match self {
-            Self::English => format!("Waits for {event}"),
-            Self::Chinese => format!("等 {event}"),
-        }
-    }
 }

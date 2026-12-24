@@ -3,22 +3,22 @@
 # The files that the user and the bot both write.
 identity = 身份
 memory = 记忆
-write-the-file = 动手写
+write-the-file = 编写
 change-this = 修改
 done-with-the-file = 完成
 discard = 放弃修改
 save = 保存
 button-of-file = { $button }{ $file }
-file-changed-while-you-wrote = 你写的时候，文件被改过了
-how-versions-differ = 带加号的只在你写的这份里，带减号的只在文件里。
-keep-my-version = 保留我写的
-take-that-of-the-file = 用文件里的
-put-both-in-the-editor = 两份都放进编辑框
+file-changed-while-you-wrote = 编辑期间文件已被修改
+how-versions-differ = 加号为你的版本独有，减号为文件独有。
+keep-my-version = 保留我的版本
+take-that-of-the-file = 使用文件中的版本
+put-both-in-the-editor = 两份都放入编辑框
 
 # What a bot is asked for when it is made.
-bot-needs-a-name = 得先有个名字，才好叫它
-another-bot-has-this-name = 已经有bot叫这个名字了
-what-it-is-for = 负责什么
+bot-needs-a-name = 请输入名称
+another-bot-has-this-name = 已有同名bot
+what-it-is-for = 职责
 what-it-may-do = 权限
 only-the-agent-decides = 由agent自行决定
 chat-is-mias-own-view = 聊天是mia的界面，终端是agent自带的界面
@@ -42,9 +42,38 @@ missions-that-go = { $count }个任务
 
 # On the page of a new bot: to begin with no template.
 someone-else = 空白
-from-an-empty-page = 不用模板，自行设定。
+from-an-empty-page = 不使用模板，自行设定。
 
 # On the profile of a bot.
 talk-to-it = 对话
 items-done = 已完成
 tokens-today = 今日用量
+
+what-is-it-called = 输入名称
+what-for-in-a-sentence = 用一句话描述职责
+a-habit-can-be-changed = 按时唤醒执行，可在“自动化”中修改。
+by-itself = 自动执行
+it-begins-when-told = 创建后由你发起工作，以上设置可随时修改。
+begin-with = 选择模板
+what-an-identity-is = 定义身份、工作方式与禁止事项，bot会最先读取。
+no-identity-yet = 尚未填写。仅有职责也能工作，补充你的要求后效果更好。
+how-it-works = 运行方式
+create-the-bot = 创建
+no-bot = 没有bot
+no-bot-works-here = 这是你自己的会话，没有bot参与。
+pause = 暂停
+only-you-and-bots-wake-it = 仅由你和其他bot唤醒。
+what-wakes-it = 无需你操作即可唤醒。
+what-topics-are = 按主题整理的记录，需要时读取。
+topics = 专题
+nothing-yet = 尚未填写。
+what-a-memory-is = 供日后使用的记录，由bot维护，你也可以修改。
+nothing-noted-yet = 暂无记录。
+open-as-a-page = 在页面中打开
+create-named = 创建{ $name }
+change-agent-question = 将{ $bot }改用{ $agent }运行？
+a-new-conversation-begins = { $agent }不了解你与{ $bot }之前的对话，因此将开始新对话。原有内容仍可查看，{ $bot }的身份与记忆保持不变。
+change-to = 改用{ $agent }
+keep-named = 保留{ $name }
+delete-named = 删除{ $name }
+delete-named-question = 删除{ $name }？

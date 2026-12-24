@@ -29,9 +29,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Sign, TextSize as _,
-    height,
-    language::amid,
-    pt, radius, sign,
+    height, pt, radius, sign,
     views::{messages::subject, new_item, new_session, settings::places},
 };
 
@@ -39,10 +37,7 @@ use crate::{
 const SHOWN: usize = 50;
 
 pub fn hint(l: Language) -> &'static str {
-    l.pick(
-        "Search, or tell a bot what to do",
-        "搜索，或让某个 bot 做点什么",
-    )
+    l.look_or_tell()
 }
 
 /// Something the palette or a notice leads to.
@@ -149,7 +144,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
                     .text_center()
                     .list()
                     .text_color(cx.palette().faint)
-                    .child(l.pick("Nothing goes by that name.", "没有找到。"))
+                    .child(l.nothing_by_this_name())
             });
         // The list keeps the wheel to itself, so this listens before it does.
         let resting = resting.clone();
@@ -247,7 +242,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 Need::CutOff(workers) => Entry {
                     goal: need.matter().into(),
                     name: l.cut_off(workers.len(), &workers[0].title).into(),
-                    about: l.pick("Session", "会话").into(),
+                    about: l.one_session().into(),
                     also: "",
                 },
                 Need::Page { session, request } => Entry {
@@ -292,17 +287,11 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 .iter()
                 .map(|conversation| l.conversation_entry(conversation, workbench)),
         )
-        .chain(workbench.projects.iter().map(|project| {
-            Entry {
-                goal: Goal::Go(Place::Page(Page::Projects)),
-                name: project.name.clone().into(),
-                about: joined([
-                    l.pick("Project", "项目"),
-                    &project.path.display().to_string(),
-                ])
-                .into(),
-                also: "",
-            }
+        .chain(workbench.projects.iter().map(|project| Entry {
+            goal: Goal::Go(Place::Page(Page::Projects)),
+            name: project.name.clone().into(),
+            about: joined([l.project(), &project.path.display().to_string()]).into(),
+            also: "",
         }))
         .chain(l.deed_entries(state))
         .chain(settings(state, l, cx))
@@ -377,19 +366,14 @@ impl Language {
             let name = self.bot(bot);
             let profile = Entry {
                 goal: Goal::Go(Place::Page(Page::Profile(bot.id))),
-                name: match self {
-                    Self::English => format!("Profile of {name}").into(),
-                    Self::Chinese => format!("{}的档案", amid(&name).trim_start()).into(),
-                },
-                about: self
-                    .pick("Identity, memory, agent", "身份、记忆、agent")
-                    .into(),
+                name: self.profile_of(&name).into(),
+                about: self.what_a_profile_holds().into(),
                 also: "change edit delete model face name 修改 删除 模型 名字",
             };
             let item = Entry {
                 goal: Goal::NewItem(bot.id),
                 name: self.new_item_for(&name).into(),
-                about: self.pick("Command", "命令").into(),
+                about: self.command().into(),
                 also: "create add task todo 新建 添加 事项 待办",
             };
             [profile, item]
@@ -411,7 +395,7 @@ impl Language {
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
         let project = session.project.and_then(|id| workbench.project(id));
         let about = [
-            Some(self.pick("Session", "会话").into()),
+            Some(self.one_session().into()),
             bot.map(|bot| self.bot(bot)),
             project.map(|project| project.name.clone()),
         ];
@@ -425,7 +409,7 @@ impl Language {
 
     fn automation_entry(self, automation: &Automation, workbench: &Workbench) -> Entry {
         let bot = workbench.bot(automation.space.bot).map(|bot| self.bot(bot));
-        let what = self.pick("Automation", "自动化").to_owned();
+        let what = self.one_automation().to_owned();
         Entry {
             goal: Goal::Automation(automation.id),
             name: automation.plan.name.clone().into(),
@@ -436,7 +420,7 @@ impl Language {
 
     fn conversation_entry(self, conversation: &Conversation, workbench: &Workbench) -> Entry {
         let id = conversation.chain.id;
-        let what = self.pick("Messages", "消息").to_owned();
+        let what = self.messages().to_owned();
         Entry {
             goal: Goal::Chain(id),
             name: subject(conversation),
@@ -449,26 +433,26 @@ impl Language {
         let page = move |page: Page, also| Entry {
             goal: Goal::Go(Place::Page(page)),
             name: self.page(page).into(),
-            about: self.pick("Go to", "前往").into(),
+            about: self.go_to().into(),
             also,
         };
         [
             Entry {
                 goal: Goal::Go(Place::Inbox),
                 name: self.inbox().into(),
-                about: self.pick("Go to", "前往").into(),
+                about: self.go_to().into(),
                 also: "inbox 收件箱",
             },
             Entry {
                 goal: Goal::NewSession,
-                name: self.pick("New session", "新会话").into(),
-                about: self.pick("Command", "命令").into(),
+                name: self.new_session().into(),
+                about: self.command().into(),
                 also: "start open agent direct 开始 打开",
             },
             Entry {
                 goal: Goal::NewAutomation,
-                name: self.pick("New automation", "新自动化").into(),
-                about: self.pick("Command", "命令").into(),
+                name: self.new_automation().into(),
+                about: self.command().into(),
                 also: "create schedule cron remind 新建 定时 提醒",
             },
             page(Page::Inbox, "inbox decisions questions 等你 决定 问题"),
@@ -486,33 +470,27 @@ impl Language {
         let deed = |deed, name: SharedString, also| Entry {
             goal: Goal::Do(deed),
             name,
-            about: self.pick("Command", "命令").into(),
+            about: self.command().into(),
             also,
         };
         let mut deeds = Vec::new();
         if let Some(bot) = desk.bot() {
             let name = self.bot(bot);
-            let name = match (self, bot.paused) {
-                (Self::English, false) => format!("Pause {name}"),
-                (Self::English, true) => format!("Let {name} go on"),
-                (Self::Chinese, false) => format!("暂停 {name}"),
-                (Self::Chinese, true) => format!("让{}继续", amid(&name)),
+            let name = match bot.paused {
+                false => self.pause_named(&name),
+                true => self.let_named_go_on(&name),
             };
             let also = "pause resume stop continue 暂停 继续";
             deeds.push(deed(Deed::Pause(bot.id, !bot.paused), name.into(), also));
         }
         if let Some(session) = desk.current() {
             let other = session.mode.other();
-            let name = match self {
-                Self::English => format!("Switch to {}", self.mode(other)),
-                Self::Chinese => format!("切换到{}", self.mode(other)),
-            };
+            let name = self.switch_to(self.mode(other));
             let also = "mode chat terminal 模式 聊天 终端";
             deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
             deeds.push(deed(
                 Deed::ToggleSide,
-                self.pick("Show or hide the side panel", "显示或隐藏侧栏")
-                    .into(),
+                self.show_or_hide_side_panel().into(),
                 "side panel 侧栏",
             ));
             deeds.extend(Panel::ALL.map(|panel| {
@@ -542,9 +520,9 @@ impl Language {
             ));
         }
         for (mode, name) in [
-            (Some(ThemeMode::Light), self.pick("Light theme", "浅色主题")),
-            (Some(ThemeMode::Dark), self.pick("Dark theme", "深色主题")),
-            (None, self.pick("Theme like the system", "主题跟随系统")),
+            (Some(ThemeMode::Light), self.light_theme()),
+            (Some(ThemeMode::Dark), self.dark_theme()),
+            (None, self.theme_like_the_system()),
         ] {
             deeds.push(deed(
                 Deed::Appearance(mode),
@@ -555,7 +533,7 @@ impl Language {
         for (language, name) in [
             (Some(Language::English), "English"),
             (Some(Language::Chinese), "简体中文"),
-            (None, self.pick("Language like the system", "语言跟随系统")),
+            (None, self.language_as_the_system()),
         ] {
             deeds.push(deed(
                 Deed::Speak(language),
@@ -565,7 +543,7 @@ impl Language {
         }
         deeds.push(deed(
             Deed::Quit,
-            self.pick("Quit mia", "退出 mia").into(),
+            self.quit_mia().into(),
             "quit exit end leave 退出 结束",
         ));
         deeds
@@ -575,11 +553,7 @@ impl Language {
         let name = self.bot(bot);
         Entry {
             goal: Goal::Tell(bot.id, text.into()),
-            name: match self {
-                Self::English => format!("Tell {name}: {text}"),
-                Self::Chinese => format!("告诉{}：{text}", amid(&name).trim_end()),
-            }
-            .into(),
+            name: self.tell_named(&name, text).into(),
             about: SharedString::default(),
             also: "",
         }

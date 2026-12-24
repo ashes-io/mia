@@ -10,8 +10,8 @@ use mia_domain::{ItemCommand, NewItem, Space};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, Measures as _, TextSize as _, button,
-    height, language::amid, main_button, pt, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Measures as _, TextSize as _, button, height,
+    main_button, pt, text_field, window::desk::Desk,
 };
 
 /// Lets the user write down some work for a bot, and have it begun now or later.
@@ -50,17 +50,11 @@ impl Form {
         cx: &mut Context<Self>,
     ) -> Self {
         let l = cx.language();
-        let title = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(l.pick("Speed up the start of the app", "比如：让应用启动得更快"))
-        });
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(l.example_of_an_item()));
         let done_means = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 8)
-                .placeholder(l.pick(
-                    "The window is there within a second, measured ten times.",
-                    "比如：窗口一秒内出现，测过十次。",
-                ))
+                .placeholder(l.example_of_done())
         });
         cx.subscribe_in(&title, window, |form, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } => form.create(!form.paused, window, cx),
@@ -109,10 +103,10 @@ impl Render for Form {
             let name = div().label().text_color(p.soft).child(name);
             div().v_flex().gap(pt(4.)).child(name)
         };
-        let title = l.pick("What is to be done", "要做什么");
-        let done = l.pick("Done when", "怎样算完成");
-        let later = l.pick("Note it for later", "先记下来");
-        let now = l.pick("Begin now", "现在开始");
+        let title = l.what_is_to_be_done();
+        let done = l.done_when();
+        let later = l.note_it_for_later();
+        let now = l.begin_now();
         let create = |begins| {
             cx.listener(move |form: &mut Self, _: &ClickEvent, window, cx| {
                 form.create(begins, window, cx);
@@ -150,14 +144,5 @@ impl Render for Form {
                 ),
             )
             .child(buttons)
-    }
-}
-
-impl Language {
-    pub fn new_item_for(self, bot: &str) -> String {
-        match self {
-            Self::English => format!("New item for {bot}"),
-            Self::Chinese => format!("交给{}的新事项", amid(bot)),
-        }
     }
 }

@@ -220,13 +220,15 @@ impl RenderOnce for DecisionCard {
             below(pt(10.)).child(command.child(spoken(it).code()))
         });
         let evidence = self.evidence.map(|it| below(pt(10.)).child(it));
+        // In a card that is higher than this, the answers stand at its lower edge.
         let evidence = div()
             .v_flex()
+            .flex_grow(1.)
             .children(detail)
             .children(command)
             .children(evidence);
 
-        let body = div().v_flex();
+        let body = div().v_flex().flex_grow(1.);
         let body = match self.bare {
             true => body,
             false => body.px(pt(16.)).pt(pt(14.)).pb(pt(16.)),
@@ -271,8 +273,8 @@ impl RenderOnce for DecisionCard {
                     };
                     below(pt(14.)).child(send.self_start().on_click(give))
                 });
-                body.child(div().v_flex().gap(pt(16.)).children(questions))
-                    .children(send)
+                let questions = div().v_flex().gap(pt(16.)).children(questions);
+                body.child(questions.flex_grow(1.)).children(send)
             }
         };
         let also = self.also.into_iter().enumerate();
@@ -302,7 +304,10 @@ impl RenderOnce for DecisionCard {
             .test_support()
             .relative()
             .v_flex()
-            .when(!self.bare, |it| it.card(cx))
+            .map(|it| match self.bare {
+                true => it.flex_grow(1.),
+                false => it.card(cx),
+            })
             .text_color(p.ink)
             .children(head)
             .child(body)
@@ -369,7 +374,7 @@ impl Head {
                 let drawn = match portrait {
                     Some(portrait) => {
                         let soft = Tones::of(portrait.tones(), p).soft_on_banner();
-                        Banner::new(portrait.tones(), pt(48.), Stands::Left)
+                        Banner::new(portrait, pt(48.), Stands::Left)
                             .tops_card()
                             .child(words(soft))
                             .children(arrow())
@@ -496,6 +501,7 @@ fn question(
     div()
         .id(nth)
         .v_flex()
+        .flex_grow(1.)
         .child(asked(decision.question.clone().into(), cx))
         .children(evidence)
         .children(answers.map(|it| below(pt(12.)).child(it)))

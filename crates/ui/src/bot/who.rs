@@ -11,11 +11,12 @@ use mia_domain::{Portrait, Refused};
 use super::looks::looks;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Stands, TextSize as _, height, problem_note,
-    pt, radius, text_field,
+    pt, radius, text_field, window::desk::Desk,
 };
 
 /// Who a bot is.
 pub struct Who<'a> {
+    pub desk: &'a Entity<Desk>,
     pub portrait: Portrait,
     /// The portraits of all other bots.
     pub others: Vec<Portrait>,
@@ -74,9 +75,9 @@ impl Who<'_> {
                     .children(below),
             );
         // It opens beside the banner, on which one sees what is picked.
-        let looks = looks(self.portrait, self.others, on_portrait, cx);
+        let looks = looks(self.desk, self.portrait, self.others, on_portrait, cx);
         let looks = looks.when(wide, |it| it.ml(pt(72.)));
-        let banner = Banner::new(self.portrait.tones(), pt(164.), Stands::Middle);
+        let banner = Banner::new(self.portrait, pt(164.), Stands::Middle);
         let portrait = div().child(banner.child(looks));
         if wide {
             return div()

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{beside_each_other, head};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, Measures as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Measures as _,
     Surfaces as _, TextSize as _,
     bot::{Paper, Setup, TEMPLATES, Who, free_portraits, setup_lines},
     button, form, form_name, height, main_button, pt, radius, spoken, switch,
@@ -70,9 +70,7 @@ impl NewBot {
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
 
-        let name = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(l.pick("What is it called?", "叫什么名字？"))
-        });
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(l.what_is_it_called()));
         cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
             InputEvent::Change => {
                 this.problem = None;
@@ -93,12 +91,10 @@ impl NewBot {
                 job: cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .auto_grow(1, 4)
-                        .placeholder(
-                            l.pick("What it is for, in one sentence", "用一句话说它负责什么"),
-                        )
+                        .placeholder(l.what_for_in_a_sentence())
                         .default_value(job)
                 }),
-                identity: cx.new(|cx| Paper::new(l.pick("Identity", "身份"), identity, cx)),
+                identity: cx.new(|cx| Paper::new(l.identity(), identity, cx)),
             }
         });
         let mut new_bot = Self {
@@ -178,11 +174,8 @@ impl NewBot {
                             .text_color(cx.palette().soft),
                     ),
             );
-        let hint = l.pick(
-            "It is woken for this. You can change it under Automations.",
-            "到时候会唤醒它，之后可以在“自动化”里改。",
-        );
-        Some(FormLine::new(l.pick("By itself", "自己做"), control).hint(hint))
+        let hint = l.a_habit_can_be_changed();
+        Some(FormLine::new(l.by_itself(), control).hint(hint))
     }
 
     fn setup(&self, cx: &mut App) -> Option<Setup> {
@@ -261,18 +254,20 @@ impl NewBot {
         let l = cx.language();
         let p = cx.palette();
         let name = self.name.read(cx).value();
-        let create = main_button("create", l.create(name.trim()))
+        let create = match name.trim() {
+            "" => l.create_the_bot().into(),
+            name => l.create_named(name),
+        };
+        let create = main_button("create", create)
             .w_full()
             .h(height::ROW)
             .on_click(cx.listener(|this, _, window, cx| this.create(window, cx)));
-        let words = l.pick(
-            "It begins when you tell it something, and everything about it can be changed later.",
-            "你跟它说话，它才开始工作。这里的一切以后都能改。",
-        );
+        let words = l.it_begins_when_told();
         let hint = spoken(words).label().text_center().text_color(p.faint);
         let this = cx.weak_entity();
         let bots = &self.desk.read(cx).workbench().bots;
         let who = Who {
+            desk: &self.desk,
             others: bots.iter().map(|bot| bot.portrait).collect(),
             portrait: self.portrait(cx),
             name: &self.name,
@@ -324,7 +319,7 @@ impl NewBot {
         let cards = TEMPLATES.iter().zip(portraits).enumerate();
         let cards = cards.map(|(nth, (template, portrait))| {
             let card = radio(nth, template.spoken(l));
-            template.on_card(card, portrait.tones(), cx)
+            template.on_card(card, portrait, cx)
         });
         let (name, about) = (l.someone_else(), l.from_an_empty_page());
         let nobody = radio(TEMPLATES.len(), format!("{name}, {about}"))
@@ -336,7 +331,7 @@ impl NewBot {
             .child(div().title().child(name))
             .child(div().detail().text_color(p.soft).child(about));
         let cards: Vec<_> = cards.chain([nobody]).collect();
-        let name = l.pick("Begin with", "从谁开始");
+        let name = l.begin_with();
         div().child(form_name(name, None, cx)).child(
             base::RadioGroup::new("templates")
                 .aria_label(name)
@@ -353,9 +348,9 @@ impl NewBot {
         let toggle = {
             let paper = paper.clone();
             let name = match (is_edited, is_empty) {
-                (true, _) => l.pick("Done", "写好了"),
-                (false, true) => l.pick("Write it", "动手写"),
-                (false, false) => l.pick("Change", "修改"),
+                (true, _) => l.done_with_the_file(),
+                (false, true) => l.write_the_file(),
+                (false, false) => l.change_this(),
             };
             button("edit-identity", name).on_click(move |_, window, cx| {
                 paper.update(cx, |paper, cx| match is_edited {
@@ -364,11 +359,7 @@ impl NewBot {
                 });
             })
         };
-        let about = l.pick(
-            "Who it is, how it works and what it must never do. It reads this before everything \
-             else.",
-            "它是谁、怎么做事、绝不能做什么。它会先读这个，再读别的。",
-        );
+        let about = l.what_an_identity_is();
         div()
             .v_flex()
             .gap(pt(8.))
@@ -378,7 +369,7 @@ impl NewBot {
                     .items_end()
                     .justify_between()
                     .gap(pt(12.))
-                    .child(form_name(l.pick("Identity", "身份"), Some(about), cx).min_w_0())
+                    .child(form_name(l.identity(), Some(about), cx).min_w_0())
                     .child(toggle.flex_none()),
             )
             .child(match (is_edited, is_empty) {
@@ -389,15 +380,7 @@ impl NewBot {
                     .border_1()
                     .border_color(p.line)
                     .text_center()
-                    .child(
-                        spoken(l.pick(
-                            "Nothing yet. It gets along with its job alone, but works better \
-                             when it knows what matters to you.",
-                            "还是空的。只有职责它也能工作，但知道你看重什么，会做得更好。",
-                        ))
-                        .list()
-                        .text_color(p.faint),
-                    )
+                    .child(spoken(l.no_identity_yet()).list().text_color(p.faint))
                     .into_any_element(),
                 (false, false) => div()
                     .px(pt(14.))
@@ -446,7 +429,7 @@ impl Render for NewBot {
             .gap(pt(12.))
             .children(above)
             .child(self.templates(cx))
-            .child(form_name(l.pick("How it works", "怎么运行"), None, cx))
+            .child(form_name(l.how_it_works(), None, cx))
             .children(setup)
             .child(self.identity(cx));
         div()
@@ -466,15 +449,5 @@ impl Render for NewBot {
                         .child(page),
                 ),
             )
-    }
-}
-
-impl Language {
-    fn create(self, name: &str) -> SharedString {
-        match (self, name) {
-            (_, "") => self.pick("Create the bot", "创建").into(),
-            (Self::English, name) => format!("Create {name}").into(),
-            (Self::Chinese, name) => format!("创建{name}").into(),
-        }
     }
 }

@@ -278,6 +278,10 @@ impl Ledger {
         self.store.keep_picture(id, picture)
     }
 
+    pub fn has_picture(&self, picture: PictureId) -> bool {
+        self.store.has_picture(picture)
+    }
+
     fn touch(&mut self, key: Key) {
         if !self.changed.contains(&key) {
             self.changed.push(key);

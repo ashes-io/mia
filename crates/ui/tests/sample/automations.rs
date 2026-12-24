@@ -54,12 +54,12 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let mut morning = automation(
         MORNING,
         ROWAN,
-        l.pick("Morning look", "早上看一遍"),
+        l.pick("Morning look", "晨间检查"),
         at(cron("30 8 * * 1-5")),
         l.pick(
             "Look at the open pull requests. Tell me which of them wait for me, the oldest first, \
              and what each needs in one line.",
-            "看一下还开着的 pull request，告诉我哪些在等我，最早的排在最前，每个用一行说清楚要做什么。",
+            "列出未关闭且等待我处理的 pull request，最早的在前，每项用一行说明要做什么。",
         ),
     );
     let reviews = automation(
@@ -74,7 +74,7 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
         }),
         l.pick(
             "Read what the reviewers want, and hand it to whoever wrote the code.",
-            "看看审查者要什么，交给写这段代码的人。",
+            "阅读审查意见，转交给代码的作者。",
         ),
     );
     let mut pages = automation(
@@ -84,7 +84,7 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
         at(cron("0 9 * * 1")),
         l.pick(
             "Compare the documentation with what has been merged since last Monday.",
-            "把文档和上周一以来合并的改动对一遍。",
+            "对照上周一以来合并的改动核对文档。",
         ),
     );
     pages.planned_by = Planner::Bot;
@@ -92,11 +92,11 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let mut nightly = automation(
         NIGHTLY,
         IRIS,
-        l.pick("Watch the release branch", "盯着发版分支"),
+        l.pick("Watch the release branch", "关注发布分支"),
         at(Schedule::Every { minutes: 120 }),
         l.pick(
             "Say what has changed on the release branch, and whether it can still go out.",
-            "说说发版分支上有什么变化，还能不能发。",
+            "说明发布分支上的变化，以及能否发布。",
         ),
     );
     nightly.plan.precheck = Some(Precheck {
@@ -111,7 +111,7 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
         ROWAN,
         l.pick("Every fifth minute", "每五分钟一次"),
         at(cron("*/5 9-17 * * *")),
-        l.pick("Look whether the queue is empty.", "看看队列是不是空了。"),
+        l.pick("Look whether the queue is empty.", "检查队列是否为空。"),
     );
     reminder.paused = true;
 
@@ -129,9 +129,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     by_hand.by_hand = true;
     by_hand.took = Some(SignedDuration::from_secs(48));
     let said = "Three pull requests wait for you.";
-    by_hand.said = Some(l.pick(said, "有三个 pull request 在等你。").into());
+    by_hand.said = Some(l.pick(said, "有三个 pull request 等待你处理。").into());
     let failed = Outcome::Failed {
-        reason: l.pick("the model is overloaded", "模型过载了").into(),
+        reason: l.pick("the model is overloaded", "模型过载").into(),
         retry_at: None,
     };
     let of_morning = vec![
@@ -142,7 +142,7 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
         run(MORNING, 6 * DAY, ended(home, Outcome::Completed)),
     ];
     morning.run = of_morning.first().cloned();
-    let title = l.pick("Keep unfinished characters", "留住没收完的字符");
+    let title = l.pick("Keep unfinished characters", "保留未接收完整的字符");
     let mut woken = run(REVIEWS, 190, ended(100 + CELIA, Outcome::Completed));
     woken.events = vec![
         event(EventKind::PullRequestReviewed, 214, title),

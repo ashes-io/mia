@@ -16,6 +16,7 @@ pub struct Row {
     icon: Option<AnyElement>,
     title: SharedString,
     detail: Option<SharedString>,
+    way: Option<(SharedString, Div)>,
     time: Option<SharedString>,
     sign: Option<Sign>,
     selected: bool,
@@ -34,6 +35,7 @@ impl Row {
             icon: None,
             title: title.into(),
             detail: None,
+            way: None,
             time: None,
             sign: None,
             selected: false,
@@ -74,6 +76,12 @@ impl Row {
         self
     }
 
+    /// How far it is, in words and drawn as wide as there is room for.
+    pub fn way(mut self, words: impl Into<SharedString>, drawn: Div) -> Self {
+        self.way = Some((words.into(), drawn));
+        self
+    }
+
     /// A time or count at the end.
     pub fn time(mut self, time: impl Into<SharedString>) -> Self {
         self.time = Some(time.into());
@@ -95,12 +103,18 @@ impl Row {
 impl RenderOnce for Row {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = cx.palette();
-        let spoken = [Some(&self.title), self.detail.as_ref(), self.time.as_ref()]
-            .into_iter()
-            .flatten()
-            .map(|text| text.as_ref())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let (far, way) = self.way.unzip();
+        let spoken = [
+            Some(&self.title),
+            self.detail.as_ref(),
+            far.as_ref(),
+            self.time.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|text| text.as_ref())
+        .collect::<Vec<_>>()
+        .join(", ");
         let two_lines = self.detail.is_some();
         let title = div().truncate().child(self.title);
 
@@ -140,6 +154,10 @@ impl RenderOnce for Row {
                             .map(|text| div().truncate().second().text_color(p.soft).child(text)),
                     ),
             )
+            .children(way.map(|way| {
+                let room = div().w(relative(0.18)).min_w(pt(48.)).mr(pt(8.));
+                room.child(way)
+            }))
             .children(
                 self.time
                     .map(|text| div().flex_none().label().text_color(p.faint).child(text)),

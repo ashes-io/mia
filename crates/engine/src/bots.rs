@@ -109,6 +109,13 @@ impl Core {
         if others.any(|other| other.id != bot.id && is_same_name(&other.name, &bot.name)) {
             return Err(Refused::NameTaken);
         }
+        // A picture that got lost later does not keep the user from changing something else.
+        let known = self.ledger.workbench().bot(bot.id);
+        let is_new = known.is_none_or(|known| known.portrait != bot.portrait);
+        let picture = bot.portrait.picture().filter(|_| is_new);
+        if picture.is_some_and(|picture| !self.ledger.has_picture(picture)) {
+            return Err(Refused::PictureGone);
+        }
         let mode = self.mode(&bot.agent.agent, bot.mode)?;
         self.check_permission(&bot.agent.agent, mode, bot.permission)
     }

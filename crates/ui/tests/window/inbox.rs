@@ -1,11 +1,13 @@
 //! The page of everything that waits for the user.
 
+use std::sync::Arc;
+
 use gpui_kit::{Role, TestAppContext};
 use mia_domain::{ItemCommand, Workbench};
 use mia_ui::Language;
 
 use crate::{
-    sample::{self, id},
+    sample::{self, Backstage, id},
     user::User,
 };
 
@@ -30,6 +32,21 @@ async fn what_waits_is_answered_there_and_what_goes_on_is_below(cx: &mut TestApp
         text: "Merge".into(),
     };
     assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
+async fn work_in_progress_says_what_is_done_there_and_how_far_it_is(cx: &mut TestAppContext) {
+    let talk = sample::emoji(Language::English);
+    let workbench = sample::workbench(Language::English);
+    let backstage = Backstage::with([(id(13), talk)]);
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.press("ctrl-k");
+    user.type_in("Waits for you");
+    user.press("enter");
+    let row = "Test four-byte emoji, Celia  ·  Running cargo test --test emoji, \
+               Cut at every place, step 3 of 5";
+    let works = user.names(Role::Button);
+    assert!(works.iter().any(|name| name.starts_with(row)), "{works:?}");
 }
 
 #[gpui_kit::test]

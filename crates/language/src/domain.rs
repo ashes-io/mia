@@ -356,11 +356,11 @@ mod tests {
                 5,
                 "both sides have changed a.rs, b.rs, c.rs and 2 more",
             ),
-            (Language::Chinese, 2, "两边都改了 a.rs、b.rs，有冲突"),
+            (Language::Chinese, 2, "双方都修改了 a.rs、b.rs，存在冲突"),
             (
                 Language::Chinese,
                 5,
-                "两边都改了 a.rs、b.rs、c.rs 和另外 2 个文件，有冲突",
+                "双方都修改了 a.rs、b.rs、c.rs 和另外 2 个文件，存在冲突",
             ),
         ] {
             let conflicts = Hurdle::Conflicts(files[..count].to_vec());

@@ -709,7 +709,7 @@ impl Gallery {
                 .child(about)
         };
         let banner = |character, height: f32, stands, state, says: &'static str| {
-            Banner::new(character, pt(height), stands)
+            Banner::new(Portrait::Drawn(character), pt(height), stands)
                 .child(words(
                     l.pick("Celia", "阿青"),
                     l.pick("Fix the stream decoder", "修复流式解码器"),

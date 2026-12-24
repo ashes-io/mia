@@ -9,8 +9,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, Pixels, Point, SharedString, Subscription,
-    Task, Window, component::ThemeMode,
+    App, AppContext as _, Context, Entity, EntityId, EventEmitter, Pixels, Point, SharedString,
+    Subscription, Task, Window, component::ThemeMode,
 };
 use jiff::Timestamp;
 use mia_domain::{
@@ -279,8 +279,8 @@ pub struct Desk {
     keeping: Option<Task<()>>,
     /// The sessions of which more is known than the workbench says.
     closeups: HashMap<SessionId, Watched>,
-    /// Those that are on screen in the overview.
-    overseen: HashSet<SessionId>,
+    /// Those that a page shows, by the view that shows them.
+    overseen: HashMap<EntityId, HashSet<SessionId>>,
     /// What the user is about to answer.
     replies: HashMap<(Asked, Shown), (Entity<Reply>, Subscription)>,
     /// What the user has answered, but mia has not taken notice of yet.
@@ -373,7 +373,7 @@ impl Desk {
             memory,
             keeping: None,
             closeups: HashMap::new(),
-            overseen: HashSet::new(),
+            overseen: HashMap::new(),
             replies: HashMap::new(),
             answered: HashSet::new(),
             refused: None,
@@ -711,12 +711,20 @@ impl Desk {
         watched.closeup.clone()
     }
 
-    /// Looks closely at these sessions too, until others are named here.
-    pub fn oversee(&mut self, sessions: HashSet<SessionId>, cx: &mut Context<Self>) {
+    /// Looks closely at these sessions too, until the same view names others here.
+    pub fn oversee(
+        &mut self,
+        view: EntityId,
+        sessions: HashSet<SessionId>,
+        cx: &mut Context<Self>,
+    ) {
         for session in &sessions {
             self.closeup(*session, cx);
         }
-        self.overseen = sessions;
+        match sessions.is_empty() {
+            true => self.overseen.remove(&view),
+            false => self.overseen.insert(view, sessions),
+        };
         self.mind_the_closeups(cx);
     }
 
@@ -732,7 +740,9 @@ impl Desk {
         let asking: Vec<_> = sessions.filter(|it| asks(it)).map(|it| it.id).collect();
         let mut closeups = std::mem::take(&mut self.closeups);
         closeups.retain(|session, _| {
-            self.is_open(*session) || asking.contains(session) || self.overseen.contains(session)
+            self.is_open(*session)
+                || asking.contains(session)
+                || self.overseen.values().any(|it| it.contains(session))
         });
         self.closeups = closeups;
         for session in asking {

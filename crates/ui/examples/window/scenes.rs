@@ -297,7 +297,7 @@ pub const SCENES: &[Scene] = &[
             |window, cx| {
                 let wish = "Make the checkout two columns, and one on phones";
                 window.input(
-                    cx.language().pick(wish, "把结算页改成两栏，手机上还是一栏"),
+                    cx.language().pick(wish, "将结算页改为两栏，手机端保持单栏"),
                     cx,
                 )
             },
@@ -702,7 +702,7 @@ pub const SCENES: &[Scene] = &[
                 let reviewer = cx.language().pick(
                     "Reviewer, Reads every change before it goes in, and says what has to be \
                      different., Weekdays at 09:00",
-                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。, 工作日 09:00",
+                    "审查, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
                 );
                 reveal("details", reviewer, window, cx)
             },
@@ -710,16 +710,16 @@ pub const SCENES: &[Scene] = &[
                 let reviewer = cx.language().pick(
                     "Reviewer, Reads every change before it goes in, and says what has to be \
                      different., Weekdays at 09:00",
-                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。, 工作日 09:00",
+                    "审查, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
                 );
                 click("details", reviewer, window, cx)
             },
             |window, cx| {
-                let habit = cx.language().pick("Open pull requests", "看待审的 PR");
+                let habit = cx.language().reviewer_habit();
                 reveal("details", habit, window, cx)
             },
             |window, cx| {
-                let habit = cx.language().pick("Open pull requests", "看待审的 PR");
+                let habit = cx.language().reviewer_habit();
                 click("details", habit, window, cx)
             },
         ],
@@ -747,11 +747,25 @@ pub const SCENES: &[Scene] = &[
         acts: &[|window, cx| window.within("profile").click("change-looks", cx)],
     },
     Scene {
+        name: "profile-own-picture",
+        state: |l| {
+            let mut state = at_home(l);
+            let workbench = state.workbench.as_mut().unwrap();
+            workbench.bots[0].portrait = Portrait::Own {
+                picture: id(1),
+                tones: Character::Animal(Animal::Fox),
+            };
+            state
+        },
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[|window, cx| window.within("profile").click("change-looks", cx)],
+    },
+    Scene {
         name: "profile-automations",
         state: with_automations,
         memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(ROWAN) } } }),
         acts: &[|window, cx| {
-            let new = cx.language().pick("New automation", "新自动化");
+            let new = cx.language().new_automation();
             reveal("details", new, window, cx)
         }],
     },
@@ -815,7 +829,7 @@ pub const SCENES: &[Scene] = &[
         state: at_home,
         memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
         acts: &[|window, cx| {
-            let delete = cx.language().pick("Delete…", "删除…");
+            let delete = cx.language().delete_something();
             click("profile", delete, window, cx)
         }],
     },
@@ -887,7 +901,7 @@ pub const SCENES: &[Scene] = &[
             memory
         },
         acts: &[|window, cx| {
-            let drop = cx.language().pick("Drop it", "不做了");
+            let drop = cx.language().drop_it();
             click("item", drop, window, cx)
         }],
     },
@@ -902,8 +916,10 @@ pub const SCENES: &[Scene] = &[
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| {
-                let new = cx.language().pick("New item for Celia", "给阿青的新事项");
-                window.input(new, cx)
+                let new = cx
+                    .language()
+                    .new_item_for(cx.language().pick("Celia", "阿青"));
+                window.input(&new, cx)
             },
             |window, cx| window.press("enter", cx),
             |window, cx| {
@@ -918,7 +934,7 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
-            |window, cx| window.input(cx.language().pick("New session", "新会话"), cx),
+            |window, cx| window.input(cx.language().new_session(), cx),
             |window, cx| window.press("enter", cx),
         ],
     },
@@ -964,7 +980,7 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
-            |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
+            |window, cx| window.input(cx.language().new_automation(), cx),
             |window, cx| window.press("enter", cx),
         ],
     },
@@ -974,22 +990,22 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
-            |window, cx| window.input(cx.language().pick("New automation", "新自动化"), cx),
+            |window, cx| window.input(cx.language().new_automation(), cx),
             |window, cx| window.press("enter", cx),
             |window, cx| {
-                let github = cx.language().pick("GitHub", "GitHub 上");
+                let github = cx.language().on_github();
                 reveal("details", github, window, cx)
             },
             |window, cx| {
-                let github = cx.language().pick("GitHub", "GitHub 上");
+                let github = cx.language().on_github();
                 click("details", github, window, cx)
             },
             |window, cx| {
-                let create = cx.language().pick("Create it", "创建");
+                let create = cx.language().create_it();
                 reveal("details", create, window, cx)
             },
             |window, cx| {
-                let create = cx.language().pick("Create it", "创建");
+                let create = cx.language().create_it();
                 click("details", create, window, cx)
             },
         ],
@@ -999,12 +1015,7 @@ pub const SCENES: &[Scene] = &[
         state: with_automations,
         memory: || json!({ "place": { "Page": "Automations" } }),
         acts: &[open_morning, |window, cx| {
-            click(
-                "details",
-                cx.language().pick("Delete…", "删除…"),
-                window,
-                cx,
-            )
+            click("details", cx.language().delete_something(), window, cx)
         }],
     },
     Scene {
@@ -1474,12 +1485,12 @@ fn with_automations(l: Language) -> State {
 fn open_first(window: &mut Window, cx: &mut App) {
     let failing = cx
         .language()
-        .pick("Watch the release branch", "盯着发版分支");
+        .pick("Watch the release branch", "关注发布分支");
     open_row("automations", failing, window, cx);
 }
 
 fn open_morning(window: &mut Window, cx: &mut App) {
-    let morning = cx.language().pick("Morning look", "早上看一遍");
+    let morning = cx.language().pick("Morning look", "晨间检查");
     open_row("automations", morning, window, cx);
 }
 
@@ -1525,30 +1536,30 @@ fn papers(l: Language) -> BTreeMap<BotFile, String> {
          ## What you never do\n\n\
          - Weaken a test so that it passes.\n\
          - Push to `main` without being told to.\n",
-        "你把一个想法变成做完的代码：弄明白、写出来、测过、可以给人看。\n\n\
-         ## 怎么做事\n\n\
-         - **先弄明白再动手。** 读一读要改的地方和 `AGENTS.md` 里的规矩。一句话有两种理解时，先问。\n\
-         - **切成能单独成立的小块。** 每一块十分钟内能读完。\n\n\
-         ## 绝不做的事\n\n\
-         - 为了让测试通过而放宽测试。\n\
-         - 没有得到允许就推送到 `main`。\n",
+        "你负责将需求变成完成的代码：理解需求、实现、测试，再交付查看。\n\n\
+         ## 工作方式\n\n\
+         - **先理解，再动手。** 阅读相关代码与 `AGENTS.md`。需求有两种理解时，先询问。\n\
+         - **拆成可独立合并的小块。** 每块能在十分钟内读完。\n\n\
+         ## 禁止事项\n\n\
+         - 为了通过测试而放宽测试。\n\
+         - 未经要求就推送到 `main`。\n",
     );
     let memory = l.pick(
         "- The user reads diffs in the evening; have questions ready by 18:00.\n\
          - `shop-web` needs `pnpm install` in a fresh worktree.\n\
          - Emoji in the stream tests: see topic *stream decoder*.\n",
-        "- 用户晚上看改动，问题最好在 18:00 前准备好。\n\
-         - `shop-web` 在新的 worktree 里要先跑 `pnpm install`。\n\
-         - 流式测试里的表情符号，见专题“流式解码”。\n",
+        "- 用户在晚上查看改动，问题应在 18:00 前准备好。\n\
+         - `shop-web` 的新 worktree 需要先运行 `pnpm install`。\n\
+         - 流式测试中的表情符号：见专题“流式解码”。\n",
     );
     let decoder = l.pick(
         "The decoder keeps up to three bytes between two chunks. `flush` must be called at the \
          end, or the last character is lost.\n",
-        "解码器会在两个分片之间留住最多三个字节。结束时必须调用 `flush`，否则最后一个字会丢。\n",
+        "解码器在两个分片之间最多保留三个字节。结束时必须调用 `flush`，否则会丢失最后一个字符。\n",
     );
     let release = l.pick(
         "Versions are tagged `v0.9.0`, and the changelog is written by hand.\n",
-        "版本的标签写成 `v0.9.0`，更新日志是手写的。\n",
+        "版本 tag 的格式为 `v0.9.0`，更新日志手工编写。\n",
     );
     let topic = |l: Language, en, zh| BotFile::Topic(l.pick(en, zh).into());
     [
@@ -1581,7 +1592,7 @@ fn with_a_past(l: Language) -> State {
     let old = sample::decision(question, &[keep]);
     item.ask(old, sample::ago(1500)).unwrap();
     item.decide(keep, sample::ago(1440)).unwrap();
-    item.wait(l.pick("CI", "CI 跑完").into(), sample::ago(40))
+    item.wait(l.pick("CI", "CI 完成").into(), sample::ago(40))
         .unwrap();
     let ItemState::NeedsYou(open) = now.state() else {
         unreachable!("it waits for the user");

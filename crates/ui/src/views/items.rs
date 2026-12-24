@@ -80,7 +80,7 @@ impl Items {
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text(l.stop_and_end(end))
-                        .cancel_text(l.pick("Let it go on", "让它继续")),
+                        .cancel_text(l.let_it_go_on()),
                 )
                 .on_ok(move |_, _, cx| {
                     desk.update(cx, |desk, cx| {
@@ -108,7 +108,7 @@ impl Items {
             .is_some_and(|session| matches!(session.role, SessionRole::Home(_)));
         let back = is_at_home.then(|| {
             let desk = self.0.clone();
-            let name = l.pick("All items", "全部事项");
+            let name = l.all_items();
             div().flex().ml(pt(-6.)).child(
                 button("all", name)
                     .icon(Icon::Back.regular())
@@ -139,11 +139,7 @@ impl Items {
             div()
                 .v_flex()
                 .gap(pt(2.))
-                .child(
-                    spoken(l.pick("Done when", "怎样算完成"))
-                        .label()
-                        .text_color(p.faint),
-                )
+                .child(spoken(l.done_when()).label().text_color(p.faint))
                 .child(
                     spoken(done_means.to_owned())
                         .list()
@@ -156,11 +152,7 @@ impl Items {
             div()
                 .v_flex()
                 .mx(pt(-8.))
-                .child(section_label(
-                    l.pick("Sessions", "会话"),
-                    sessions.len(),
-                    cx,
-                ))
+                .child(section_label(l.its_sessions(), sessions.len(), cx))
                 .children(
                     sessions
                         .into_iter()
@@ -205,14 +197,13 @@ impl Items {
         if item.is_closed() {
             let begin = begin(&self.0);
             return row.child(
-                button("reopen", l.pick("Take it up again", "重新开始"))
+                button("reopen", l.take_it_up_again())
                     .on_click(move |_, _, cx| begin(Some(ItemCommand::Reopen(id)), cx)),
             );
         }
         let begin = matches!(item.state(), ItemState::Planned).then(|| {
             let begin = begin(&self.0);
-            main_button("begin", l.pick("Begin now", "现在开始"))
-                .on_click(move |_, _, cx| begin(None, cx))
+            main_button("begin", l.begin_now()).on_click(move |_, _, cx| begin(None, cx))
         });
         let end = |id_of_button: &'static str, name: &'static str, end: End| {
             button(id_of_button, name).on_click(cx.listener(move |items, _, window, cx| {
@@ -220,8 +211,8 @@ impl Items {
             }))
         };
         row.children(begin)
-            .child(end("finish", l.pick("It is done", "已经完成"), End::Finish))
-            .child(end("cancel", l.pick("Drop it", "不做了"), End::Cancel))
+            .child(end("finish", l.it_is_done(), End::Finish))
+            .child(end("cancel", l.drop_it(), End::Cancel))
     }
 
     /// All the items of a bot, the open ones first.
@@ -248,16 +239,12 @@ impl Items {
             })
         };
         let none = (open.is_empty() && closed.is_empty()).then(|| {
-            let title = l.pick("No items yet", "还没有事项");
-            let hint = l.pick(
-                "An item is work that is followed until it is done. Your bot creates them, and \
-                 so can you.",
-                "事项是一直跟到完成的事。bot 会自己建，你也可以建。",
-            );
+            let title = l.no_items_yet();
+            let hint = l.what_an_item_is();
             empty_state(title, hint, cx).w_full().py(pt(32.))
         });
         let desk = self.0.clone();
-        let new = button("new-item", l.pick("New item", "新事项"))
+        let new = button("new-item", l.new_item())
             .icon(Icon::Add.regular())
             .on_click(move |_, window, cx| new_item::open(space, &desk, window, cx));
         div()
@@ -265,8 +252,8 @@ impl Items {
             .gap(pt(8.))
             .child(div().flex().child(new))
             .children(none)
-            .children(group(l.pick("Open", "没结束的"), open))
-            .children(group(l.pick("Closed", "已结束"), closed))
+            .children(group(l.open_items(), open))
+            .children(group(l.closed_items(), closed))
     }
 }
 
@@ -285,7 +272,7 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
         .map(|(state, at, answer)| {
             let words = l.what_happened(state, has_begun);
             has_begun |= *state == ItemState::InProgress;
-            (words, at, answer.map(|answer| l.your_answer(answer)))
+            (words, at, answer.map(|answer| l.you_said(answer)))
         })
         .collect();
     steps.reverse();
@@ -344,7 +331,7 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
         div()
             .id("history")
             .role(Role::Group)
-            .aria_label(l.pick("History", "经过"))
+            .aria_label(l.history())
             .test_support()
             .v_flex()
             .gap(pt(6.))
@@ -353,7 +340,7 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
                     .label()
                     .font_weight(STRONG)
                     .text_color(p.faint)
-                    .child(l.pick("History", "经过")),
+                    .child(l.history()),
             )
             .child(div().v_flex().children(steps)),
     )
@@ -372,11 +359,8 @@ impl Render for Items {
                 self.all(space, &workbench, cx).into_any_element()
             }
             _ => {
-                let title = l.pick("No item", "没有事项");
-                let hint = l.pick(
-                    "This session is not part of tracked work.",
-                    "这个会话不属于任何事项。",
-                );
+                let title = l.no_item();
+                let hint = l.session_has_no_item();
                 return empty_state(title, hint, cx).size_full().into_any_element();
             }
         };
@@ -395,12 +379,12 @@ impl Language {
     /// Which item it is and how it stands, on one line.
     fn standing(self, item: &Item) -> SharedString {
         let state = match item.state() {
-            ItemState::Planned => self.pick("Planned", "计划中"),
-            ItemState::InProgress => self.pick("In progress", "进行中"),
-            ItemState::Waiting { .. } => self.pick("Waiting", "等待外部"),
-            ItemState::NeedsYou(_) => self.pick("Needs you", "等你决定"),
-            ItemState::Done => self.pick("Done", "已完成"),
-            ItemState::Canceled => self.pick("Canceled", "已取消"),
+            ItemState::Planned => self.planned(),
+            ItemState::InProgress => self.in_progress(),
+            ItemState::Waiting { .. } => self.waits_for_others(),
+            ItemState::NeedsYou(_) => self.needs_you_now(),
+            ItemState::Done => self.items_done(),
+            ItemState::Canceled => self.canceled(),
         };
         let time = self.elapsed(Timestamp::now().duration_since(item.since()));
         joined([&format!("#{}", item.number), state, &time]).into()
@@ -408,57 +392,28 @@ impl Language {
 
     fn what_happened(self, state: &ItemState, has_begun: bool) -> SharedString {
         match state {
-            ItemState::Planned => self.pick("Noted down", "记下来了").into(),
-            ItemState::InProgress if has_begun => self.pick("Went on", "继续进行").into(),
-            ItemState::InProgress => self.pick("Began", "开始进行").into(),
+            ItemState::Planned => self.noted_down().into(),
+            ItemState::InProgress if has_begun => self.went_on().into(),
+            ItemState::InProgress => self.began().into(),
             ItemState::Waiting { on } => self.waiting_for(on).into(),
-            ItemState::NeedsYou(Decision { question, .. }) => match self {
-                Self::English => format!("Asked you: {question}"),
-                Self::Chinese => format!("问你：{question}"),
-            }
-            .into(),
-            ItemState::Done => self.pick("Done", "完成").into(),
-            ItemState::Canceled => self.pick("Canceled", "取消").into(),
-        }
-    }
-
-    pub fn your_answer(self, answer: &str) -> String {
-        match self {
-            Self::English => format!("You: {answer}"),
-            Self::Chinese => format!("你：{answer}"),
+            ItemState::NeedsYou(Decision { question, .. }) => self.asked_you(question).into(),
+            ItemState::Done => self.items_done().into(),
+            ItemState::Canceled => self.canceled().into(),
         }
     }
 
     fn end_question(self, end: End, number: u32) -> String {
-        match (self, end) {
-            (Self::English, End::Finish) => format!("Is #{number} done?"),
-            (Self::English, End::Cancel) => format!("Drop #{number}?"),
-            (Self::Chinese, End::Finish) => format!("#{number} 已经完成了？"),
-            (Self::Chinese, End::Cancel) => format!("#{number} 不做了？"),
-        }
-    }
-
-    fn still_at_it(self, workers: usize) -> String {
-        match (self, workers) {
-            (Self::English, 1) => {
-                "A worker is still at it and will be stopped. What it has changed so far stays in \
-                 its worktree."
-                    .into()
-            }
-            (Self::English, _) => format!(
-                "{workers} workers are still at it and will be stopped. What they have changed so \
-                 far stays in their worktrees."
-            ),
-            (Self::Chinese, _) => format!(
-                "还有 {workers} 个 worker 在做，会被停下。它们已经改的东西留在各自的 worktree 里。"
-            ),
+        let number = number.to_string();
+        match end {
+            End::Finish => self.is_it_done(&number),
+            End::Cancel => self.drop_this(&number),
         }
     }
 
     fn stop_and_end(self, end: End) -> &'static str {
         match end {
-            End::Finish => self.pick("Stop it, and it is done", "停下并标为完成"),
-            End::Cancel => self.pick("Stop it and drop the item", "停下，不做了"),
+            End::Finish => self.stop_it_as_done(),
+            End::Cancel => self.stop_and_drop_it(),
         }
     }
 }

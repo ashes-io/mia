@@ -4,5 +4,5 @@ begin-by-themselves = { $count ->
    *[other] { $count }项自动进行
 }
 what-projects-are = bot的工作目录
-what-a-bot-is = 长期共事的队友：有分工，有记忆，有自己的方式
+what-a-bot-is = 长期负责一类工作，拥有独立的职责与记忆
 changes-count-at-once = 修改即时生效

@@ -14,10 +14,11 @@ previous-change = 上一处改动
 with-keys = { $name }（{ $keys }）
 
 debugging = 调试中
-debugging-lets-others-in = mia是用--debug启动的，你的任何程序都能查看和操作这个窗口。
+debugging-lets-others-in = mia以--debug启动，你的任何程序都能查看并操作此窗口。
 
 and-more = 还有{ $count }件
 
-agent-does-not-respond = agent没有反应
-it-may-be-asking = 它可能正在自己的界面里问你什么
-have-a-look = 去看看
+agent-does-not-respond = agent无响应
+it-may-be-asking = 可能正在自带的界面中等待你回答
+have-a-look = 查看
+not-done = 操作未完成：{ $reason }

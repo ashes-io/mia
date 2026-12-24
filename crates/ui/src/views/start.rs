@@ -147,7 +147,7 @@ impl Start {
                 .accessibility_label(template.spoken(l))
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.begin_bot(nth, cx)))
                 .keyboard_ring(cx);
-            template.on_card(card, portrait.tones(), cx)
+            template.on_card(card, portrait, cx)
         });
         beside_each_other(cards, pt(240.), TEMPLATES.len())
     }

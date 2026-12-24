@@ -78,13 +78,13 @@ impl Language {
     /// understood.
     pub fn presence(self, presence: Presence) -> &'static str {
         match presence {
-            Presence::Working => self.pick("Working", "进行中"),
-            Presence::Idle => self.pick("Idle", "空闲"),
-            Presence::Waiting => self.pick("Waiting", "等待中"),
-            Presence::NeedsYou => self.pick("Needs you", "等你决定"),
-            Presence::Failed => self.pick("Failed", "失败"),
-            Presence::Paused => self.pick("Paused", "已暂停"),
-            Presence::Unknown => self.pick("State unknown", "状态未知"),
+            Presence::Working => self.working(),
+            Presence::Idle => self.idle(),
+            Presence::Waiting => self.waiting(),
+            Presence::NeedsYou => self.needs_you_now(),
+            Presence::Failed => self.failed(),
+            Presence::Paused => self.paused(),
+            Presence::Unknown => self.state_unknown(),
         }
     }
 }

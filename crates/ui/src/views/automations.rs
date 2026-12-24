@@ -14,10 +14,9 @@ use mia_domain::{
 use self::editor::Editor;
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Icon, Language, Row, Sign, Stands,
-    Surfaces as _, TextSize as _, Tones, button, empty_state, form_name, height, icon_button,
-    language::amid,
-    main_button, problem_note, pt, section_label, sign, small_heading, spoken,
+    ActiveLanguage as _, ActivePalette as _, Banner, Icon, Row, Sign, Stands, Surfaces as _,
+    TextSize as _, Tones, button, empty_state, form_name, height, icon_button, main_button,
+    problem_note, pt, section_label, sign, small_heading, spoken,
     window::{
         desk::{Desk, Page, Place, Subject},
         entries,
@@ -84,11 +83,7 @@ impl Automations {
             let next = it.next_run(&zone);
             (next.is_none(), next)
         });
-        let names = [
-            l.pick("Fail", "没能运行"),
-            l.pick("Planned", "计划中"),
-            l.pick("Paused", "已暂停"),
-        ];
+        let names = [l.automations_that_fail(), l.planned(), l.paused()];
         let groups = groups.into_iter().zip(names);
         let groups = groups.filter(|(automations, _)| !automations.is_empty());
         let groups = groups.map(|(automations, name)| {
@@ -105,7 +100,7 @@ impl Automations {
             div()
                 .id("automations")
                 .role(Role::List)
-                .aria_label(l.pick("Automations", "自动化"))
+                .aria_label(l.automations())
                 .test_support()
                 .flex_1()
                 .min_h_0()
@@ -120,22 +115,15 @@ impl Automations {
     fn nothing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let has_bots = !self.desk.read(cx).workbench().bots.is_empty();
-        let title = l.pick("No automations yet", "还没有自动化");
+        let title = l.no_automations_yet();
         let hint = match has_bots {
-            true => l.pick(
-                "An automation wakes a bot by itself: every morning, once in an hour, or when \
-                 something happens on GitHub. A bot can also set one for itself.",
-                "自动化会自己唤醒 bot：每天早上、每隔一小时，或者 GitHub 上有事发生时。bot 也能给自己定。",
-            ),
-            false => l.pick(
-                "An automation wakes a bot by itself, and there is no bot yet.",
-                "自动化会自己唤醒 bot，但现在还没有 bot。",
-            ),
+            true => l.what_an_automation_is(),
+            false => l.no_bot_to_wake(),
         };
         let desk = self.desk.clone();
         let begin = match has_bots {
-            true => main_button("new-automation", l.pick("New automation", "新自动化")),
-            false => main_button("new-bot", l.pick("Create a bot", "新建 bot")),
+            true => main_button("new-automation", l.new_automation()),
+            false => main_button("new-bot", l.create_a_bot()),
         };
         let begin = begin.on_click(move |_, _, cx| {
             desk.update(cx, |desk, cx| match has_bots {
@@ -219,7 +207,7 @@ pub fn row(
         (None, false) => Presence::Idle,
     };
     let next = match automation.is_running() {
-        true => Some(l.pick("at work", "进行中").into()),
+        true => Some(l.runs_now().into()),
         false => automation.next_run(zone).map(|at| l.soon(at, now, zone)),
     };
     let (id, desk) = (automation.id, desk.clone());
@@ -332,14 +320,11 @@ impl Detail {
             dialog
                 .confirm()
                 .title(title.clone())
-                .description(l.pick(
-                    "Its plan and its history go. The sessions it has opened stay.",
-                    "它的计划和历史会删掉，它开过的会话都留着。",
-                ))
+                .description(l.what_goes_with_an_automation())
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text(l.pick("Delete it", "删除"))
-                        .cancel_text(l.pick("Keep it", "保留")),
+                        .ok_text(l.delete_it())
+                        .cancel_text(l.keep_it()),
                 )
                 .on_ok(move |_, _, cx| {
                     desk.update(cx, |desk, cx| desk.send(AutomationCommand::Delete(id), cx));
@@ -362,20 +347,15 @@ impl Detail {
         };
         let planned = match automation.planned_by {
             Planner::User => None,
-            Planner::Bot => Some(l.planned_itself(&name)),
+            Planner::Bot => Some(l.set_by(&name)),
         };
         let (id, paused, is_running) = (automation.id, automation.paused, automation.is_running());
         let runs: Vec<_> = automation.next_runs(&zone).take(3).collect();
         let stands = match automation.plan.wake {
-            _ if is_running => Some(l.pick("At work now", "正在进行")),
-            _ if paused => Some(l.pick(
-                "Paused. It only runs when you start it.",
-                "已暂停，只有你启动时才运行。",
-            )),
-            Wake::On(_) => Some(l.pick("Waits for the next event", "等下一件事发生")),
-            Wake::At { .. } if runs.is_empty() => {
-                Some(l.pick("Its time is over", "时间已经过去了"))
-            }
+            _ if is_running => Some(l.at_work_now()),
+            _ if paused => Some(l.runs_only_by_hand()),
+            Wake::On(_) => Some(l.waits_for_the_next_event()),
+            Wake::At { .. } if runs.is_empty() => Some(l.its_time_is_over()),
             Wake::At { .. } => None,
         };
         let trouble = automation.complaint().map(|setback| {
@@ -395,12 +375,12 @@ impl Detail {
                 desk.update(cx, |desk, cx| desk.send(command.clone(), cx));
             }
         };
-        let run = button("run-now", l.pick("Run it now", "现在运行"))
+        let run = button("run-now", l.run_it_now())
             .icon(Icon::Play.regular())
             .on_click(send(AutomationCommand::RunNow(id)));
         let (icon, words) = match paused {
-            true => (Icon::Play, l.pick("Let it go on", "让它继续")),
-            false => (Icon::Pause, l.pick("Pause", "暂停")),
+            true => (Icon::Play, l.let_it_go_on()),
+            false => (Icon::Pause, l.pause()),
         };
         let pause =
             button("pause", words)
@@ -410,7 +390,7 @@ impl Detail {
                     paused: !paused,
                 }));
         let title = SharedString::from(automation.plan.name.clone());
-        let delete = button("delete", l.pick("Delete…", "删除…"))
+        let delete = button("delete", l.delete_something())
             .icon(Icon::Remove.regular())
             .on_click(cx.listener({
                 let title = title.clone();
@@ -422,15 +402,14 @@ impl Detail {
                 .flatten(),
         );
         let banner = bot.map(|bot| {
-            let character = bot.portrait.tones();
-            let soft = Tones::of(character, p).soft_on_banner();
+            let soft = Tones::of(bot.portrait.tones(), p).soft_on_banner();
             let words = div()
                 .v_flex()
                 .min_w_0()
                 .gap(pt(2.))
                 .child(spoken(l.wake(&automation.plan.wake, now, &zone)).heading())
                 .child(spoken(about).list().text_color(soft));
-            Banner::new(character, pt(92.), Stands::Right).child(words)
+            Banner::new(bot.portrait, pt(92.), Stands::Right).child(words)
         });
         let times = runs.into_iter().zip([l.next(), l.after_that(), l.then()]);
         let times: Vec<_> = times
@@ -484,8 +463,8 @@ impl Detail {
         });
         let buttons = (self.editor).update(cx, |editor, cx| editor.buttons(discard, cx));
         let name = match self.subject {
-            Subject::Automation(_) => l.pick("Plan", "计划"),
-            Subject::NewAutomation(_) => l.pick("New automation", "新自动化"),
+            Subject::Automation(_) => l.plan(),
+            Subject::NewAutomation(_) => l.new_automation(),
         };
         div()
             .v_flex()
@@ -511,9 +490,7 @@ impl Detail {
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let runs = self.runs.iter().enumerate().map(|(nth, run)| {
             let session = run.session().filter(|id| workbench.session(*id).is_some());
-            let by_hand = run
-                .by_hand
-                .then(|| l.pick("Started by you", "由你启动").to_owned());
+            let by_hand = run.by_hand.then(|| l.started_by_you().to_owned());
             let events = run.events.iter().map(|event| {
                 let what = l.event(event.kind);
                 joined([&format!("#{} {}", event.number, event.title), what])
@@ -535,12 +512,8 @@ impl Detail {
             let about = about.map(|it| spoken(it).label().text_color(p.faint).truncate());
             let open = session.map(|session| {
                 let desk = self.desk.clone();
-                icon_button(
-                    ("open", nth),
-                    Icon::Arrow,
-                    l.pick("Open the session", "打开会话"),
-                )
-                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(session, cx)))
+                icon_button(("open", nth), Icon::Arrow, l.open_the_session())
+                    .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(session, cx)))
             });
             div()
                 .id(("run", nth))
@@ -595,12 +568,12 @@ impl Detail {
             div()
                 .v_flex()
                 .gap(pt(8.))
-                .child(form_name(l.pick("History", "经过"), None, cx))
+                .child(form_name(l.history(), None, cx))
                 .child(
                     div()
                         .id("history")
                         .role(Role::Group)
-                        .aria_label(l.pick("History", "经过"))
+                        .aria_label(l.history())
                         .test_support()
                         .v_flex()
                         .card(cx)
@@ -615,7 +588,7 @@ impl Render for Detail {
         let l = cx.language();
         let back = (!has_room_for_both(window, cx)).then(|| {
             let desk = self.desk.clone();
-            button("all", l.pick("All automations", "全部自动化"))
+            button("all", l.all_automations())
                 .icon(Icon::Back.regular())
                 .on_click(move |_, _, cx| desk.update(cx, Desk::leave_automation))
         });
@@ -671,22 +644,6 @@ impl From<&RunResult> for Sign {
             },
             RunResult::Missed | RunResult::Skipped => Self::Stopped,
             RunResult::Failed(_) => Self::Failed,
-        }
-    }
-}
-
-impl Language {
-    fn planned_itself(self, bot: &str) -> String {
-        match self {
-            Self::English => format!("Set by {bot}"),
-            Self::Chinese => format!("{}自己定的", amid(bot).trim_start()),
-        }
-    }
-
-    fn delete_automation(self, name: &str) -> String {
-        match self {
-            Self::English => format!("Delete “{name}”?"),
-            Self::Chinese => format!("删除“{name}”？"),
         }
     }
 }

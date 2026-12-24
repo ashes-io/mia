@@ -148,12 +148,9 @@ impl When {
         let count = field(count.to_string(), "30");
         let label = field(
             watch.and_then(|it| it.label.clone()).unwrap_or_default(),
-            l.pick("Any", "不限"),
+            l.any(),
         );
-        let number = field(
-            number.map(|it| it.to_string()).unwrap_or_default(),
-            l.pick("Any", "不限"),
-        );
+        let number = field(number.map(|it| it.to_string()).unwrap_or_default(), l.any());
         let cron = field(cron.into(), "0 9 1 * *");
         let time = cx.new(|cx| {
             let mut time = TimeFieldState::new(window, cx);
@@ -162,7 +159,7 @@ impl When {
         });
         let date = cx.new(|cx| {
             let mut picker = DatePickerState::new(window, cx)
-                .date_format(l.pick("%a %-d %b %Y", "%Y 年 %-m 月 %-d 日"))
+                .date_format(l.format_of_a_day())
                 .first_day_of_week(Weekday::Monday);
             if let Some(date) = date {
                 picker.set_date(date, window, cx);
@@ -277,7 +274,7 @@ impl When {
             },
             cx,
         )
-        .aria_label(l.pick("When", "什么时候"));
+        .aria_label(l.when_it_runs());
         // It is as wide as its words, and scrolls in a window that is narrower.
         let kinds = div().id("kinds").flex().overflow_x_scroll().child(kinds);
         let control = div().v_flex().w_full().gap(pt(8.)).child(kinds);
@@ -292,7 +289,7 @@ impl When {
         let next = wake.ok().filter(says);
         let next = next.and_then(|wake| l.what_comes_next(&wake));
         let next = next.map(|next| spoken(next).list().text_color(cx.palette().soft));
-        let when = FormLine::new(l.pick("When", "什么时候"), control)
+        let when = FormLine::new(l.when_it_runs(), control)
             .note(next)
             .problem(lack.map(|lack| l.lack(lack)));
         let missed = (self.kind != Kind::Event).then(|| self.missed(cx));
@@ -304,13 +301,10 @@ impl When {
         let l = cx.language();
         let this = cx.weak_entity();
         let is_skipped = self.grace == Some(SignedDuration::ZERO);
-        let name = l.pick("If mia is not running then", "如果那时 mia 没有运行");
+        let name = l.if_mia_is_not_running();
         let control = choice(
             "missed",
-            [
-                l.pick("Make up for it", "之后补上"),
-                l.pick("Leave it out", "跳过"),
-            ],
+            [l.make_up_for_it(), l.leave_it_out()],
             usize::from(is_skipped),
             move |nth, _, cx| {
                 this.update(cx, |this, cx| {
@@ -371,7 +365,7 @@ impl When {
         div()
             .id("time")
             .role(Role::Group)
-            .aria_label(l.pick("Time", "时间"))
+            .aria_label(l.time_of_day())
             .test_support()
             .child(TimeField::new(&self.time).h(height::SMALL))
     }
@@ -381,7 +375,7 @@ impl When {
         let this = cx.weak_entity();
         let units = choice(
             "unit",
-            [l.pick("minutes", "分钟"), l.pick("hours", "小时")],
+            [l.in_minutes(), l.in_hours()],
             usize::from(self.unit == Unit::Hours),
             move |nth, _, cx| {
                 this.update(cx, |this, cx| {
@@ -392,20 +386,20 @@ impl When {
             },
             cx,
         );
-        let name = l.pick("Every", "每隔");
+        let name = l.every();
         div()
             .h_flex()
             .gap(pt(6.))
             .child(div().list().child(name))
             .child(text_field(&self.count, name, cx).w(pt(52.)))
-            .child(units.aria_label(l.pick("Unit", "单位")))
+            .child(units.aria_label(l.unit()))
     }
 
     fn once(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let day = DatePicker::new(&self.date)
-            .accessibility_label(l.pick("Day", "日期"))
-            .placeholder(l.pick("Choose a day", "选一天"))
+            .accessibility_label(l.day())
+            .placeholder(l.choose_a_day())
             .h(height::SMALL)
             .w(pt(156.));
         div()
@@ -454,21 +448,15 @@ impl When {
                 .child(div().label().text_color(p.soft).child(name))
                 .child(text_field(field, name, cx).w_full())
         };
-        let name = l.pick("Project", "项目");
+        let name = l.project();
         let fields = div()
             .flex()
             .flex_wrap()
             .gap(pt(10.))
-            .child(field(
-                l.pick("Only with the label", "只看有这个标签的"),
-                &self.label,
-            ))
-            .child(field(
-                l.pick("Only the number", "只看这个编号"),
-                &self.number,
-            ));
+            .child(field(l.only_with_the_label(), &self.label))
+            .child(field(l.only_the_number(), &self.number));
         let project = select(&self.projects, name, cx)
-            .placeholder(l.pick("Choose a project", "选一个项目"))
+            .placeholder(l.choose_a_project())
             .w_full();
         let pulls = boxes(&EventKind::ALL[..5], cx);
         let issues = boxes(&EventKind::ALL[5..], cx);
@@ -489,15 +477,12 @@ impl When {
 
     fn expression(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let hint = l.pick(
-            "Minute, hour, day of the month, month, day of the week",
-            "分、时、日、月、星期几",
-        );
+        let hint = l.fields_of_cron();
         div()
             .v_flex()
             .gap(pt(4.))
             .child(
-                text_field(&self.cron, l.pick("Cron expression", "Cron 表达式"), cx)
+                text_field(&self.cron, l.cron_expression(), cx)
                     .code()
                     .max_w(pt(216.)),
             )
@@ -508,10 +493,10 @@ impl When {
 impl Language {
     fn occasion(self, kind: Kind) -> &'static str {
         match kind {
-            Kind::Days => self.pick("Days", "按天"),
-            Kind::Every => self.pick("Interval", "每隔"),
-            Kind::Once => self.pick("Once", "一次"),
-            Kind::Event => self.pick("GitHub", "GitHub 上"),
+            Kind::Days => self.on_days(),
+            Kind::Every => self.at_an_interval(),
+            Kind::Once => self.once(),
+            Kind::Event => self.on_github(),
             Kind::Cron => "Cron",
         }
     }
@@ -521,10 +506,7 @@ impl Language {
         let schedule = match wake {
             Wake::At { schedule, .. } => schedule,
             Wake::On(_) => {
-                let words = self.pick(
-                    "mia looks every minute. What happened before now does not count.",
-                    "mia 每分钟看一次，之前发生的不算。",
-                );
+                let words = self.how_mia_looks_for_events();
                 return Some(words.into());
             }
         };
@@ -535,25 +517,19 @@ impl Language {
         if times.is_empty() {
             return None;
         }
-        let times = joined(times);
-        Some(match self {
-            Self::English => format!("Next: {times}").into(),
-            Self::Chinese => format!("接下来：{times}").into(),
-        })
+        Some(self.next_times(&joined(times)).into())
     }
 
     /// An event below the name of what it happens to.
     fn of_its_own(self, kind: EventKind) -> &'static str {
         match kind {
-            EventKind::PullRequestOpened | EventKind::IssueOpened => self.pick("Opened", "新建"),
-            EventKind::PullRequestReviewed => self.pick("Reviewed", "有审查意见"),
-            EventKind::PullRequestCommented | EventKind::IssueCommented => {
-                self.pick("Commented", "有新评论")
-            }
-            EventKind::PullRequestClosed => self.pick("Merged or closed", "合并或关闭"),
-            EventKind::ChecksFinished => self.pick("Checks finished", "检查跑完"),
-            EventKind::IssueLabeled => self.pick("Labelled", "加了标签"),
-            EventKind::IssueAssigned => self.pick("Assigned to you", "分配给你"),
+            EventKind::PullRequestOpened | EventKind::IssueOpened => self.is_opened(),
+            EventKind::PullRequestReviewed => self.is_reviewed(),
+            EventKind::PullRequestCommented | EventKind::IssueCommented => self.is_commented(),
+            EventKind::PullRequestClosed => self.is_closed(),
+            EventKind::ChecksFinished => self.checks_are_finished(),
+            EventKind::IssueLabeled => self.is_labelled(),
+            EventKind::IssueAssigned => self.is_assigned(),
         }
     }
 
@@ -567,26 +543,18 @@ impl Language {
 
     pub fn lack(self, lack: &Lack) -> SharedString {
         let words = match lack {
-            Lack::Day => self.pick("Choose at least one day", "至少选一天"),
-            Lack::Count => self.pick("This has to be a number above zero", "要填一个大于零的数"),
-            Lack::Date => self.pick("Choose a day", "选一天"),
-            Lack::Past => self.pick("This time is over already", "这个时间已经过去了"),
-            Lack::Project => self.pick("Choose a project", "选一个项目"),
-            Lack::Event => self.pick("Choose what it waits for", "选一下要等什么"),
-            Lack::Number => self.pick("The number has to be like 214", "编号要像 214 这样"),
+            Lack::Day => self.choose_at_least_one_day(),
+            Lack::Count => self.has_to_be_above_zero(),
+            Lack::Date => self.choose_a_day(),
+            Lack::Past => self.this_time_is_over(),
+            Lack::Project => self.choose_a_project(),
+            Lack::Event => self.choose_what_it_waits_for(),
+            Lack::Number => self.a_number_is_like(),
             Lack::Cron(CronError::FieldCount(count)) => {
-                return match self {
-                    Self::English => format!("An expression has five parts, and this has {count}"),
-                    Self::Chinese => format!("表达式有五段，这里有 {count} 段"),
-                }
-                .into();
+                return self.parts_of_an_expression(*count).into();
             }
             Lack::Cron(CronError::Field(part, _)) => {
-                return match self {
-                    Self::English => format!("“{part}” makes no sense here"),
-                    Self::Chinese => format!("看不懂“{part}”"),
-                }
-                .into();
+                return self.makes_no_sense(part).into();
             }
         };
         words.into()

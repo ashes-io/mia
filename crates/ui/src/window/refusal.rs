@@ -3,9 +3,7 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
 use super::desk::Desk;
-use crate::{
-    ActiveLanguage as _, Icon, Language, Surfaces as _, TextSize as _, icon_button, pt, spoken,
-};
+use crate::{ActiveLanguage as _, Icon, Surfaces as _, TextSize as _, icon_button, pt, spoken};
 
 /// Floats above the lower edge until the user has taken notice.
 pub fn refusal(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
@@ -36,20 +34,10 @@ pub fn refusal(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
                     .list()
                     .child(spoken(l.not_done(&reason)).min_w_0())
                     .child(
-                        icon_button("close", Icon::Close.regular(), l.pick("Close", "关闭"))
+                        icon_button("close", Icon::Close.regular(), l.close())
                             .flex_none()
                             .on_click(move |_, _, cx| desk.update(cx, Desk::take_notice)),
                     ),
             ),
     )
-}
-
-impl Language {
-    fn not_done(self, reason: &str) -> SharedString {
-        match self {
-            Self::English => format!("That was not done: {reason}"),
-            Self::Chinese => format!("没有做成：{reason}"),
-        }
-        .into()
-    }
 }

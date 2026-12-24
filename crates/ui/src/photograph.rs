@@ -6,8 +6,12 @@ use std::{
     path::Path,
 };
 
+use gpui_kit::{App, AppContext as _, Entity, PathPromptOptions, SharedString, Task};
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, imageops::FilterType};
-use mia_domain::Picture;
+use mia_domain::{Command, Picture, PictureId};
+use uuid::Uuid;
+
+use crate::{Language, window::desk::Desk};
 
 /// No photograph is larger.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
@@ -21,6 +25,39 @@ pub enum NoPicture {
     Unreadable(String),
     /// It is of another kind, or damaged.
     NoImage,
+}
+
+/// Lets the user pick a file, and has mia keep the middle of the image in it. `None` if they have
+/// picked nothing, or if mia cannot keep it, which the desk says by itself.
+pub fn choose_picture(
+    desk: &Entity<Desk>,
+    cx: &mut App,
+) -> Task<Option<Result<(PictureId, Picture), NoPicture>>> {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: None,
+    });
+    let desk = desk.downgrade();
+    cx.spawn(async move |cx| {
+        let mut paths = chosen.await.ok()?.ok()??;
+        let path = paths.pop()?;
+        let picture = cx
+            .background_spawn(async move { read_picture(&path) })
+            .await;
+        let picture = match picture {
+            Ok(picture) => picture,
+            Err(problem) => return Some(Err(problem)),
+        };
+        let id = Uuid::now_v7().into();
+        let command = Command::KeepPicture {
+            id,
+            picture: picture.clone(),
+        };
+        let kept = desk.update(cx, |desk, cx| desk.order(command, cx)).ok()?;
+        kept.await.then_some(Ok((id, picture)))
+    })
 }
 
 /// The middle of the image in this file, upright and small. This takes a moment.
@@ -43,6 +80,15 @@ fn small(bytes: &[u8]) -> image::ImageResult<Option<Picture>> {
     let image = DynamicImage::from(image.into_rgba8());
     image.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
     Ok(Picture::new(png))
+}
+
+impl Language {
+    pub fn no_picture(self, problem: &NoPicture) -> SharedString {
+        match problem {
+            NoPicture::Unreadable(reason) => self.picture_unreadable(reason).into(),
+            NoPicture::NoImage => self.picture_unknown().into(),
+        }
+    }
 }
 
 #[cfg(test)]

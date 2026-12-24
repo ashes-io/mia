@@ -11,9 +11,7 @@ use gpui_kit::{
 use mia_domain::{Bot, BotId, ChainCommand, ChainId, Party, Space, Workbench};
 
 use super::desk::Desk;
-use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, height, language::amid,
-};
+use crate::{ActiveLanguage as _, ActivePalette as _, TextSize as _, height};
 
 /// Where the words of the user go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,9 +86,11 @@ impl Tell {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
-        let hint = match self.to.bot(workbench) {
-            Some(bot) if bot.paused => l.is_paused(&l.bot(bot)),
-            Some(_) => l.tell(&l.party(self.to.party(), workbench)),
+        let hint: SharedString = match self.to.bot(workbench) {
+            Some(bot) if bot.paused => l.is_paused(&l.bot(bot)).into(),
+            Some(_) => l
+                .tell_something(&l.party(self.to.party(), workbench))
+                .into(),
             None => return,
         };
         if self.hint == hint {
@@ -145,23 +145,5 @@ impl Render for Tell {
             // It lies in a card there.
             To::Chain(..) => field.appearance(false).reading(),
         }
-    }
-}
-
-impl Language {
-    fn tell(self, bot: &str) -> SharedString {
-        match self {
-            Self::English => format!("Tell {bot} something…"),
-            Self::Chinese => format!("跟{}说点什么…", amid(bot)),
-        }
-        .into()
-    }
-
-    fn is_paused(self, bot: &str) -> SharedString {
-        match self {
-            Self::English => format!("{bot} is paused"),
-            Self::Chinese => format!("{}暂停了", amid(bot).trim_start()),
-        }
-        .into()
     }
 }

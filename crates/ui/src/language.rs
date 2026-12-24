@@ -3,7 +3,7 @@
 use std::ops::Deref;
 
 use gpui_kit::{App, Global, component};
-pub use mia_language::{amid, is_cjk};
+pub use mia_language::is_cjk;
 use serde::{Deserialize, Serialize};
 
 /// The language of the window, with every text of `mia_language`. The views add what they say

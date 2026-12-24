@@ -28,8 +28,8 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let items: Vec<_> = closed.iter().take(TOLD).map(|item| item.id).collect();
 
     let name = match unseen {
-        true => l.pick("Recently finished, with news", "最近完成，有新的"),
-        false => l.pick("Recently finished", "最近完成"),
+        true => l.recently_finished_with_news(),
+        false => l.recently_finished(),
     };
     let (seen, shown) = (desk.clone(), desk.clone());
     let list = Popover::new("news")
@@ -52,13 +52,10 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                 .v_flex()
                 .w(pt(264.))
                 .text_color(cx.palette().ink)
-                .child(
-                    section_label(l.pick("Recently finished", "最近完成"), rows.len(), cx)
-                        .pt(pt(4.)),
-                )
+                .child(section_label(l.recently_finished(), rows.len(), cx).pt(pt(4.)))
                 .when(rows.is_empty(), |list| {
                     list.child(
-                        spoken(l.pick("Nothing has finished yet.", "还没有完成的事项。"))
+                        spoken(l.nothing_has_finished_yet())
                             .list()
                             .px(pt(8.))
                             .pb(pt(6.))

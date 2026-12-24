@@ -17,4 +17,4 @@ page-given-back = 你把一个页面交还给了agent
 page-closed-meanwhile = agent在等你交还的一个页面关掉了
 
 bot-uses-browser = 浏览器
-bot-uses-browser-about = 它和它的worker可以打开网页、操作网页，也给你看。
+bot-uses-browser-about = bot及其worker可打开并操作网页，你可随时查看。
