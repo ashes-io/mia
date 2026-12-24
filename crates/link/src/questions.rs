@@ -1,7 +1,9 @@
 //! What a window asks, and what the service says about it. Both ends are the same build, so this
 //! can be changed at will.
 
-use mia_browser::PageId;
+use std::collections::BTreeMap;
+
+use mia_browser::{Page, PageId};
 use mia_domain::{
     AgentId, AutomationId, ChangedFile, Command, Event, Live, SessionId, Space, Trouble,
 };
@@ -59,14 +61,13 @@ pub enum Ask {
     },
     Files(Space),
     /// Like the workbench.
-    Pages,
-    /// Like the workbench.
-    Happenings,
+    Browsing,
     OpenPage {
         session: SessionId,
         address: Option<String>,
     },
     ClosePage(PageId),
+    HandBack(PageId),
     BrowserProgram,
     NewerBrowser,
     /// Like the workbench.
@@ -89,6 +90,18 @@ impl From<Ask> for Question {
     fn from(ask: Ask) -> Self {
         Self::Engine(ask)
     }
+}
+
+/// The pages of all sessions that have any, each oldest first.
+pub type Pages = BTreeMap<SessionId, Vec<Page>>;
+
+/// What is said about the browser.
+#[derive(Serialize, Deserialize)]
+pub enum Browsed {
+    /// The first time.
+    Anew(Pages),
+    /// This has happened, or the pages are others since the last time.
+    Changed(Option<mia_browser::Event>, Option<Pages>),
 }
 
 /// What is said about the workbench.

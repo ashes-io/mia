@@ -9,13 +9,15 @@ use mia_browser::{Action, Browser, Event};
 use mia_ui::{ActiveLanguage as _, Assets, MainWindow};
 use serde_json::{Value, json};
 
-#[path = "../tests/sample/mod.rs"]
+mod real;
+#[path = "../../tests/sample/mod.rs"]
 #[allow(dead_code, unused_imports, reason = "tests use the rest of it")]
 mod sample;
-#[path = "../../browser/tests/common/site.rs"]
+#[path = "../../../browser/tests/common/site.rs"]
 #[allow(dead_code, reason = "tests visit more of it")]
 mod site;
 
+use real::Real;
 use sample::Backstage;
 
 const SESSION: u128 = 13;
@@ -55,7 +57,7 @@ fn main() {
         let mut workbench = sample::workbench(l);
         workbench.settings.insert("window".into(), memory);
         let mut backstage = Backstage::with(sample::talks(l));
-        backstage.real_browser = Some(Rc::new(behind));
+        backstage.real_browser = Some(Rc::new(Real(behind)));
         MainWindow::open(Ok(Arc::new(workbench)), backstage, cx).detach_and_log_err(cx);
     });
 

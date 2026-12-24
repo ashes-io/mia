@@ -18,6 +18,8 @@ pub const PATIENCE: Duration = Duration::from_secs(300);
 /// How long something that must not happen is given to happen.
 const A_WHILE: Duration = Duration::from_secs(2);
 
+pub const MIA: &str = env!("CARGO_BIN_EXE_mia");
+
 /// How long the desktop has to show what comes of something.
 const MOMENT: Duration = Duration::from_millis(500);
 
@@ -28,6 +30,8 @@ pub struct Desktop {
     /// What the user's session has set besides.
     variables: Vec<(String, String)>,
     session: Vec<Child>,
+    /// The display and what is on it.
+    screen: Vec<Child>,
 }
 
 impl Desktop {
@@ -36,26 +40,44 @@ impl Desktop {
         for folder in ["home", "run"] {
             fs::create_dir(root.path().join(folder)).unwrap();
         }
+        let (daemon, bus) = bus();
+        let mut desktop = Self {
+            root,
+            display: String::new(),
+            bus,
+            variables: Vec::new(),
+            session: vec![daemon],
+            screen: Vec::new(),
+        };
+        desktop.begin_display();
+        desktop
+    }
+
+    pub fn begin_display(&mut self) {
         let screen = ["-screen", "0", "1440x900x24", "-nolisten", "tcp"];
         let (screen, number) =
             announcing(Command::new("Xvfb").args(["-displayfd", "1"]).args(screen));
-        let bus = ["--session", "--nofork", "--print-address=1"];
-        let (daemon, bus) = announcing(Command::new("dbus-daemon").args(bus));
-        let mut desktop = Self {
-            root,
-            display: format!(":{number}"),
-            bus,
-            variables: Vec::new(),
-            session: vec![screen, daemon],
-        };
+        self.display = format!(":{number}");
         // It says early that it is there, and then misses the windows that open while it starts.
-        let ready = desktop.root.path().join("ready");
+        let ready = self.root.path().join(format!("ready-{number}"));
         let when_ready = format!("touch {}", ready.display());
-        let mut manager = desktop.command("openbox");
+        let mut manager = self.command("openbox");
         let manager = manager.args(["--sm-disable", "--startup", &when_ready]);
-        desktop.session.push(manager.spawn().unwrap());
-        desktop.wait_until("a window manager", |_| ready.exists());
-        desktop
+        self.screen = vec![screen, manager.spawn().unwrap()];
+        self.wait_until("a window manager", |_| ready.exists());
+    }
+
+    /// The display goes, as with a crash of its server or a connection from afar that ends.
+    pub fn end_display(&mut self) {
+        self.screen.iter_mut().for_each(kill);
+        self.screen.clear();
+    }
+
+    /// The user leaves the desktop.
+    pub fn end_session(&mut self) {
+        self.end_display();
+        self.session.iter_mut().for_each(kill);
+        self.session.clear();
     }
 
     /// Sets a variable that all programs of the session have from now on.
@@ -70,6 +92,10 @@ impl Desktop {
 
     pub fn data(&self) -> PathBuf {
         self.home().join(".local/share/mia")
+    }
+
+    pub fn display(&self) -> &str {
+        &self.display
     }
 
     /// The address of the session bus.
@@ -101,9 +127,15 @@ impl Desktop {
         command
     }
 
-    /// Starts mia as a launcher does it: with no terminal around it.
+    /// Starts mia as a launcher does it: with no terminal around it. If it takes a window, it
+    /// becomes that.
     pub fn start(&self, arguments: &[&str]) -> Mia {
-        let mut mia = self.command(env!("CARGO_BIN_EXE_mia"));
+        self.start_this(Path::new(MIA), arguments)
+    }
+
+    /// The same with another program than the one that is under test.
+    pub fn start_this(&self, mia: &Path, arguments: &[&str]) -> Mia {
+        let mut mia = self.command(mia);
         // What it complains about shows when a test fails.
         mia.args(arguments).stderr(Stdio::inherit());
         Mia(mia.spawn().unwrap())
@@ -113,6 +145,26 @@ impl Desktop {
     pub fn open(&self) -> (Mia, String) {
         let mia = self.start(&[]);
         (mia, self.sees_window())
+    }
+
+    /// The service of mia, if it runs.
+    pub fn service(&self) -> Option<Service> {
+        let run = format!("XDG_RUNTIME_DIR={}", text(&self.root.path().join("run")));
+        let mut processes = fs::read_dir("/proc").unwrap().flatten();
+        let service = processes.find(|process| {
+            let read = |file| fs::read(process.path().join(file)).unwrap_or_default();
+            let (command, environment) = (read("cmdline"), read("environ"));
+            let is_end = |byte: &u8| *byte == 0;
+            command.split(is_end).any(|it| it == b"serve")
+                && environment.split(is_end).any(|it| it == run.as_bytes())
+        });
+        service.map(|process| Service(process.file_name().into_string().unwrap()))
+    }
+
+    #[track_caller]
+    pub fn sees_service(&self) -> Service {
+        self.wait_until("the service", |desktop| desktop.service().is_some());
+        self.service().expect("it stays")
     }
 
     fn asks(&self, program: &str, arguments: &[&str]) -> String {
@@ -149,7 +201,7 @@ impl Desktop {
     /// Opens the window of another program, which then is in front.
     pub fn open_another(&mut self) {
         let another = self.command("xev").args(["-name", "another"]).spawn();
-        self.session.push(another.unwrap());
+        self.screen.push(another.unwrap());
         self.wait_until("another window", |desktop| {
             let active = desktop.asks("xdotool", &["getactivewindow", "getwindowname"]);
             active == "another"
@@ -167,15 +219,16 @@ impl Desktop {
 
     /// Quits mia although it says that something is at work.
     #[track_caller]
-    pub fn quit(&self, mia: &mut Mia) {
+    pub fn quit(&self) {
+        let mut asking = Vec::new();
         self.wait_until("mia to end", |desktop| {
-            assert!(desktop.start(&["quit"]).ends().success());
+            asking.push(desktop.start(&["quit"]));
             thread::sleep(MOMENT);
             // The question begins at the button that keeps mia running.
-            if let [window] = &desktop.windows()[..] {
+            if let [window, ..] = &desktop.windows()[..] {
                 desktop.press(window, &["Tab", "Return"]);
             }
-            !mia.is_running()
+            desktop.service().is_none()
         });
     }
 
@@ -199,11 +252,6 @@ impl Desktop {
         thread::sleep(MOMENT);
     }
 
-    /// The end of the user's session, in which the display goes first.
-    pub fn end_display(&mut self) {
-        kill(&mut self.session[0]);
-    }
-
     #[track_caller]
     pub fn wait_until(&self, what: &str, mut is_so: impl FnMut(&Self) -> bool) {
         let end = Instant::now() + PATIENCE;
@@ -220,8 +268,19 @@ impl Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
-        self.session.iter_mut().rev().for_each(kill);
+        self.end_session();
+        // A window that has not noticed yet may start one more.
+        while let Some(service) = self.service() {
+            service.signal("KILL");
+            thread::sleep(Duration::from_millis(50));
+        }
     }
+}
+
+/// Starts a bus and returns its address.
+pub fn bus() -> (Child, String) {
+    let bus = ["--session", "--nofork", "--print-address=1"];
+    announcing(Command::new("dbus-daemon").args(bus))
 }
 
 /// Starts a program and waits for the first line it says.
@@ -237,7 +296,7 @@ fn announcing(command: &mut Command) -> (Child, String) {
     (child, line.trim().into())
 }
 
-fn kill(child: &mut Child) {
+pub fn kill(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -272,15 +331,9 @@ impl Mia {
         assert!(!self.has_ended_soon(), "mia has ended");
     }
 
-    pub fn id(&self) -> u32 {
-        self.0.id()
-    }
-
     /// `name` is that of a signal, such as `TERM`.
     pub fn signal(&self, name: &str) {
-        let id = self.id().to_string();
-        let sent = Command::new("kill").args(["-s", name, &id]).status();
-        assert!(sent.unwrap().success());
+        signal(&self.0.id().to_string(), name);
     }
 }
 
@@ -288,6 +341,45 @@ impl Drop for Mia {
     fn drop(&mut self) {
         kill(&mut self.0);
     }
+}
+
+/// The service of mia, by its process. Nobody here has started it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Service(String);
+
+impl Service {
+    pub fn process(&self) -> PathBuf {
+        Path::new("/proc").join(&self.0)
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.process().exists()
+    }
+
+    #[track_caller]
+    pub fn ends(&self) {
+        let end = Instant::now() + PATIENCE;
+        while self.is_running() {
+            assert!(Instant::now() < end, "the service does not end");
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[track_caller]
+    pub fn goes_on(&self) {
+        thread::sleep(A_WHILE);
+        assert!(self.is_running(), "the service has ended");
+    }
+
+    /// `name` is that of a signal, such as `TERM`.
+    pub fn signal(&self, name: &str) {
+        signal(&self.0, name);
+    }
+}
+
+fn signal(process: &str, name: &str) {
+    // It may have ended by itself.
+    let _ = Command::new("kill").args(["-s", name, process]).status();
 }
 
 pub fn text(path: &Path) -> &str {

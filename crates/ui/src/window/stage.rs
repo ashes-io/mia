@@ -171,7 +171,7 @@ impl Stage {
         if let Some(Content::Session(session)) = shown
             && let Some(shown) = self.sessions.get(&session)
         {
-            shown.view.update(cx, SessionView::take_focus);
+            (shown.view).update(cx, |view, cx| view.take_focus(window, cx));
             return true;
         }
         if let Some(Content::Page(session, page)) = shown

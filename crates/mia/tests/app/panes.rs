@@ -139,7 +139,7 @@ fn four_agents_work_side_by_side_and_each_hears_what_is_said_in_its_pane() {
     mock.agent.always(answer.text("and the rest."));
     side_by_side(&desktop, &mock);
 
-    let (mut mia, window) = desktop.open();
+    let (_mia, window) = desktop.open();
     desktop.wait_until("mia in front", |desktop| desktop.is_in_front(&window));
     assert_eq!(mock.agent.wait_for(4).len(), 4, "all of them are at work");
 
@@ -161,5 +161,5 @@ fn four_agents_work_side_by_side_and_each_hears_what_is_said_in_its_pane() {
         assert!(!heard.is_empty(), "nobody has heard {words:?}");
         assert!(heard.iter().all(|it| it.mentions(job)), "{words:?}");
     }
-    desktop.quit(&mut mia);
+    desktop.quit();
 }

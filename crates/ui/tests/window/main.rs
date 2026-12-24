@@ -15,7 +15,6 @@ mod items;
 mod leaving;
 mod messages;
 mod modes;
-mod notices;
 mod overview;
 mod panes;
 mod parts;

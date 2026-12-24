@@ -1,6 +1,14 @@
 //! The folder and the socket through which agents reach mia.
 
-use std::{fs, io::ErrorKind, os::unix::fs::PermissionsExt as _};
+use std::{
+    fs,
+    io::ErrorKind,
+    os::unix::{
+        fs::PermissionsExt as _,
+        net::{UnixListener, UnixStream},
+    },
+    thread,
+};
 
 use crate::{Mia, session, worker};
 use mia_bridge::Bridge;
@@ -35,7 +43,12 @@ fn a_second_mia_does_not_take_the_socket_of_a_running_one() {
 #[test]
 fn a_socket_left_behind_by_a_crash_is_replaced() {
     let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("mia.sock");
     // The file stays when its listener goes.
-    drop(std::os::unix::net::UnixListener::bind(folder.path().join("mia.sock")).unwrap());
+    drop(UnixListener::bind(&socket).unwrap());
+    // A program that another test starts at this moment has the listener too, until it is itself.
+    while UnixStream::connect(&socket).is_ok() {
+        thread::yield_now();
+    }
     Bridge::open(folder.path(), |_| {}).unwrap();
 }

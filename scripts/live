@@ -51,7 +51,9 @@ open_mia() {
         plugins = false'
 
     export -p > "$here/environment"
-    exec "$programs/mia" --debug --data "$here/data" "$here/work"
+    "$programs/mia" --debug --data "$here/data" "$here/work"
+    # Without its window mia goes on for as long as it has something to do.
+    while pgrep -f "^$programs/mia .*serve" > /dev/null; do sleep 1; done
 }
 
 use_tool() {

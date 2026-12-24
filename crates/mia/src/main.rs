@@ -1,30 +1,32 @@
+//! mia: the commands by which people, desktops, agents and mia itself start it.
+
 mod complaint;
-mod crash;
 mod debug;
-mod instance;
-mod life;
-mod shell;
 mod startup;
-mod tray;
 mod window;
 
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs, io, iter,
+    fs, io, iter, mem,
     os::unix::{fs::MetadataExt as _, process::CommandExt as _},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
+    thread,
+    time::Duration,
 };
 
 use complaint::Complaint;
-use instance::{Call, Desktop, TOKENS, Wish};
 use mia_bridge::Debugging;
+use mia_link::{Build, Called, Caller, End};
+use mia_service::{Call, Desktop, Mia, Reaction, Wish};
 use rustix::process::{Signal, getuid, set_parent_process_death_signal};
 
 const USAGE: &str = "\
 usage: mia [OPTIONS] [FOLDER]    open the window, with this folder as a project
-       mia [OPTIONS] quit        end the mia that runs
+       mia [OPTIONS] quit        end mia, and ask first if something is at work
+       mia [OPTIONS] quit --now  end mia, and cut off what is at work
+       mia [OPTIONS] service     work without a window, as long as there is something to do
        mia [OPTIONS] mcp         show and operate the mia that runs with --debug, for an MCP client
        mia --version
 
@@ -41,15 +43,9 @@ for agents and for mia itself:
        mia keep PROGRAM ...      become this program, but end when mia does
        mia ask SHELL             become this shell and have it tell its environment
        mia tell                  tell it
-       mia window CALL [SHELL]   open the window in the environment that is there";
-
-/// Where mia keeps its things.
-pub struct Places {
-    /// What lasts.
-    pub data: PathBuf,
-    /// What is gone when the system has started again.
-    pub run: PathBuf,
-}
+       mia start                 start the service, and return when it can be reached
+       mia serve [SHELL]         be the service in the environment that is there
+       mia window CALL           open a window for this call";
 
 /// Which mia is meant, and how it is to run.
 #[derive(Default)]
@@ -64,7 +60,7 @@ impl Options {
     /// Takes them out of the arguments, wherever they stand. `None` if one is not complete.
     fn take(arguments: &mut Vec<OsString>) -> Option<Self> {
         let mut options = Self::default();
-        let mut given = std::mem::take(arguments).into_iter();
+        let mut given = mem::take(arguments).into_iter();
         while let Some(argument) = given.next() {
             match argument.to_str() {
                 Some("--data") => options.data = Some(given.next()?.into()),
@@ -79,6 +75,40 @@ impl Options {
         }
         Some(options)
     }
+
+    /// The mia with this data. Without any it is the user's usual one.
+    fn mia(&self) -> Result<Mia, Complaint> {
+        // Not every client passes the variable on to its MCP servers.
+        let usual = || Some(PathBuf::from(format!("/run/user/{}", getuid().as_raw())));
+        let run = dirs::runtime_dir().or_else(|| usual().filter(|it| it.is_dir()));
+        let run = run.map(|run| run.join("mia"));
+        let (data, run) = match &self.data {
+            None => {
+                let home = dirs::data_dir().ok_or("there is no home folder to keep anything in");
+                let data = home.map_err(Complaint::other)?.join("mia");
+                let run = run.unwrap_or_else(|| data.join("run"));
+                (data, run)
+            }
+            Some(data) => {
+                mia_store::create_folder(data)?;
+                let data = fs::canonicalize(data)?;
+                let folder = fs::metadata(&data)?;
+                let run = match run {
+                    // The way to a socket has to be short, and that to the data may not be.
+                    Some(run) => run.join(format!("{:x}-{:x}", folder.dev(), folder.ino())),
+                    None => data.join("run"),
+                };
+                (data, run)
+            }
+        };
+        Ok(Mia {
+            program: env::current_exe()?,
+            data,
+            run,
+            is_apart: self.data.is_some(),
+            is_debugged: self.debug,
+        })
+    }
 }
 
 fn main() -> ExitCode {
@@ -92,17 +122,30 @@ fn main() -> ExitCode {
         .iter()
         .map(|it| it.to_str().unwrap_or(""))
         .collect();
+    let mia = || options.mia();
     match words[..] {
-        [] => told(call(&options, Wish::Show { folder: None })),
-        ["quit"] => told(call(&options, Wish::Quit)),
-        ["mcp"] => mcp(options.data),
+        [] => told(mia().and_then(|mia| call(&mia, Wish::Show { folder: None }))),
+        ["quit"] => told(mia().and_then(|mia| call(&mia, Wish::Quit))),
+        // Whatever is at work is cut off.
+        ["quit", "--now"] => told(mia().and_then(|mia| Ok(mia_link::end(&mia.run, End::Now)?))),
+        ["service"] => told(mia().and_then(|mia| Err(mia_service::become_service(&mia).into()))),
+        ["mcp"] => mcp(options),
         ["hook", event] if !event.starts_with('-') => mia_bridge::hook(event, false),
         ["hook", "--wait", event] => mia_bridge::hook(event, true),
         ["keep", _, ..] => keep(&arguments[1], &arguments[2..]),
-        ["ask", shell] => shell::become_shell(shell),
-        ["tell"] => shell::tell(),
-        ["window", call] => told(window(&options, call, None)),
-        ["window", call, silent] => told(window(&options, call, Some(silent))),
+        ["ask", shell] => mia_service::become_shell(shell),
+        ["tell"] => mia_service::tell(),
+        ["start"] => explained(mia().and_then(|mia| launch(&mia))),
+        ["serve"] => explained(mia().and_then(|mia| Ok(mia_service::run(mia, None)?))),
+        // This login shell has not told its environment.
+        ["serve", silent] => {
+            let silent = Some(silent.to_owned());
+            explained(mia().and_then(|mia| Ok(mia_service::run(mia, silent)?)))
+        }
+        ["window", call] => told(mia().and_then(|mia| {
+            let call = serde_json::from_str(call)?;
+            window::open(mia, call)
+        })),
         ["--version"] => {
             println!("mia {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
@@ -112,11 +155,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         [word] if !word.starts_with('-') => {
-            let folder = folder(Path::new(&arguments[0]));
-            told(folder.and_then(|folder| {
-                let folder = Some(folder);
-                call(&options, Wish::Show { folder })
-            }))
+            let folder = folder(Path::new(&arguments[0])).map(Some);
+            told(folder.and_then(|folder| call(&mia()?, Wish::Show { folder })))
         }
         _ => {
             eprintln!("{USAGE}");
@@ -145,68 +185,98 @@ fn folder(path: &Path) -> Result<PathBuf, Complaint> {
 
 /// Serves the agent in whose session of mia this was started, or else whoever debugs the mia with
 /// this data, or the only one that runs.
-fn mcp(data: Option<PathBuf>) -> ExitCode {
-    match data {
-        Some(data) => {
-            // The folder may be there only later, and be another one after that.
-            let run = move || places(Some(&data)).into_iter().map(|it| it.run).collect();
-            mia_bridge::debug(run)
-        }
-        None => mia_bridge::mcp(|| {
-            let run = places(None).into_iter().map(|it| it.run);
-            run.flat_map(|run| {
+fn mcp(options: Options) -> ExitCode {
+    let is_one = options.data.is_some();
+    // The folder may be there only later, and be another one after that.
+    let run = move || options.mia().into_iter().map(|it| it.run);
+    if is_one {
+        return mia_bridge::debug(move || run().collect());
+    }
+    mia_bridge::mcp(move || {
+        run()
+            .flat_map(|run| {
                 let others = fs::read_dir(&run).into_iter().flatten().flatten();
                 let others: Vec<_> = others.map(|it| it.path()).collect();
                 iter::once(run).chain(others)
             })
             .collect()
-        }),
-    }
+    })
 }
 
-/// Has the mia that runs do what the user wants, or starts one.
-fn call(options: &Options, wish: Wish) -> Result<(), Complaint> {
+/// Has the service do what the user wants, and opens a window if it takes one.
+fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
+    let build = Build::of_this_program()?;
     let desktop = Desktop::here();
     let call = Call { wish, desktop };
-    let Places { data, run } = places(options.data.as_deref())?;
-    match instance::pass_on(&run, &call) {
-        Some(Ok(())) if options.debug && !Debugging::is_open(&run) => {
-            let words = "it runs already, but without --debug. End it first with `mia quit`";
-            return Err(Complaint::other(words));
+    loop {
+        let caller = match mia_link::call(&mia.run, &build)? {
+            Called::Service(caller) => caller,
+            // There is nothing to end.
+            Called::Nobody if call.wish == Wish::Quit => return Ok(()),
+            Called::Other(_) if call.wish == Wish::Quit => {
+                return Ok(mia_link::end(&mia.run, End::WhenIdle)?);
+            }
+            Called::Nobody | Called::Other(_) if !call.desktop.has_display() => {
+                return Err(Complaint::NoDesktop);
+            }
+            Called::Nobody | Called::Other(_) => reach(mia, &build)?,
+        };
+        if mia.is_debugged && !Debugging::is_open(&mia.run) {
+            return Err(Complaint::NotDebugged);
         }
-        Some(answer) => return answer.map_err(Complaint::Other),
-        // There is nothing to end.
-        None if call.wish == Wish::Quit => return Ok(()),
-        None => call.desktop.check()?,
+        let reaction = caller.ask(serde_json::to_value(&call)?);
+        // One that is about to end says nothing. The next round starts another.
+        let Ok(reaction) = reaction else { continue };
+        return match serde_json::from_value(reaction)? {
+            Reaction::Done => Ok(()),
+            Reaction::OpenWindow(wish) => {
+                let call = Call { wish, ..call };
+                let mut window = mia.command();
+                // They are in the call, and nothing that the window starts is to have them.
+                mia_service::forget_tokens(&mut window);
+                let call = serde_json::to_string(&call)?;
+                Err(window.arg("window").arg(call).exec().into())
+            }
+        };
     }
-    let mut mia = Command::new(env::current_exe()?);
-    mia.arg("window").arg(serde_json::to_string(&call)?);
-    if options.debug {
-        mia.arg("--debug");
-    }
-    if options.data.is_some() {
-        mia.arg("--data").arg(data);
-    }
-    // From here on the program has the user's own environment, and so has all that it starts.
-    match shell::environment() {
-        Ok(environment) => mia.env_clear().envs(environment),
-        Err(shell) => mia.arg(shell),
-    };
-    TOKENS.iter().for_each(|token| {
-        mia.env_remove(token);
-    });
-    Err(mia.exec().into())
 }
 
-/// `silent` is the user's login shell, if that has not told its environment.
-fn window(options: &Options, call: &str, silent: Option<&str>) -> Result<(), Complaint> {
-    let (places, call) = (
-        places(options.data.as_deref())?,
-        serde_json::from_str(call)?,
-    );
-    mia_store::create_folder(&places.run)
-        .map_err(|error| Complaint::Other(format!("{}: {error}", places.run.display())))?;
-    life::run(places, options.debug, call, silent.map(str::to_owned))
+/// The service for this data. It is started if there is none. One of another mia, from before an
+/// update, is asked to make room and waited for.
+fn reach(mia: &Mia, build: &Build) -> Result<Caller, Complaint> {
+    /// How many times to look before the user is told what they wait for.
+    const A_MOMENT: u32 = 10;
+    let mut looks = 0;
+    loop {
+        match mia_link::call(&mia.run, build)? {
+            Called::Service(caller) => return Ok(caller),
+            Called::Nobody => mia_service::start(mia)?,
+            Called::Other(_) => {
+                match looks {
+                    0 => mia_link::end(&mia.run, End::WhenIdle)?,
+                    A_MOMENT => complaint::tell_of_older_mia(),
+                    _ => {}
+                }
+                looks += 1;
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+}
+
+fn launch(mia: &Mia) -> Result<(), Complaint> {
+    Ok(mia_service::launch(mia, &Build::of_this_program()?)?)
+}
+
+/// For what mia itself has started, which passes on what is said here.
+fn explained(outcome: Result<(), Complaint>) -> ExitCode {
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(complaint) => {
+            eprintln!("{complaint}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn told(outcome: Result<(), Complaint>) -> ExitCode {
@@ -217,27 +287,4 @@ fn told(outcome: Result<(), Complaint>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Where the mia with this data keeps its things. Without any it is the user's usual one.
-fn places(data: Option<&Path>) -> Result<Places, Complaint> {
-    // Not every client passes the variable on to its MCP servers.
-    let usual = || Some(PathBuf::from(format!("/run/user/{}", getuid().as_raw())));
-    let run = dirs::runtime_dir().or_else(|| usual().filter(|it| it.is_dir()));
-    let run = run.map(|run| run.join("mia"));
-    let Some(data) = data else {
-        let data = dirs::data_dir().ok_or("there is no home folder to keep anything in");
-        let data = data.map_err(Complaint::other)?.join("mia");
-        let run = run.unwrap_or_else(|| data.join("run"));
-        return Ok(Places { data, run });
-    };
-    mia_store::create_folder(data)?;
-    let data = fs::canonicalize(data)?;
-    let folder = fs::metadata(&data)?;
-    let run = match run {
-        // The way to a socket has to be short, and that to the data may not be.
-        Some(run) => run.join(format!("{:x}-{:x}", folder.dev(), folder.ino())),
-        None => data.join("run"),
-    };
-    Ok(Places { data, run })
 }

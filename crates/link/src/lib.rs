@@ -60,5 +60,5 @@ mod windows;
 pub use meeting::{Build, Called, Caller, End, call, end};
 pub use pages::PageView;
 pub use reply::Reply;
-pub use service::{Presence, Service};
+pub use service::{Browsing, Presence, Service};
 pub use windows::{Heard, WindowId, Windows};

@@ -169,7 +169,7 @@ impl Pages {
         // Whether it starts can only be told by starting it.
         let missing = match refusal {
             Some(Refusal::NoBrowser(reason)) => Some(reason),
-            _ => found.as_ref().err(),
+            _ => found.and_then(|found| found.as_ref().err()),
         };
         if let Some(reason) = missing {
             return div()

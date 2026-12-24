@@ -102,5 +102,5 @@ pub use transcript::{
 };
 pub use trouble::{DataError, Trouble};
 pub use user::{Picture, UserSettings};
-pub use workbench::{Need, Overview, UnderWay, Work, Workbench};
+pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
 pub use worktree::{CommitId, Worktree};

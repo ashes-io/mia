@@ -92,9 +92,12 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 
 ## Coming and going
 
-- There is one mia. Starting it again brings its window to the front, and `mia <folder>` adds the folder as a project.
-- **Closing the window** ends mia if nothing goes on. While an agent works, a limit is about to end or an automation is planned, mia goes on without it. The first time that happens, mia says so before the window closes: what goes on, how to get the window back, and a button to quit instead. After that it closes without a word.
-- **The way back** is to start mia again, which works on every desktop. Where there is a tray, mia's mark is in it for as long as the window is closed: a press opens the window, and the menu says how things stand, opens and quits.
+- There is one mia for each data folder: a service that works, and a window that shows it. Starting mia again brings the window to the front, and `mia <folder>` adds the folder as a project.
+- **However the window goes**, the work goes on: closed, crashed, or with the display it was on. A new window shows everything as it is by then. mia ends with its window only if no agent works, no limit is about to end and no automation is planned, and otherwise as soon as that is so and the user has seen what needs them.
+- **Closing the window** while something goes on is explained the first time, before it closes: what goes on, how to get the window back, and a button to quit instead. After that it closes without a word.
+- **The way back** is to start mia again, which works on every desktop. Where there is a tray, mia's mark is in it for as long as no window is open: a press opens one, and the menu says how things stand, opens and quits.
+- **If the service breaks**, the window stays as it is and says so in the band below the top row, for as long as it lasts. mia starts the service again by itself. If that is not possible, or it breaks once more within a minute, the band says so and has a button. When it is back, the band says what that means for work that was cut off, or leads to the report.
+- **After an update** the mia from before works on until nobody is busy, and then the new one takes over, windows included. Whoever starts mia meanwhile gets a message of the desktop that says what they are waiting for.
 - **Quitting** (`Ctrl Q`, search, the tray, or the menu that a launcher has for mia's icon) asks only if it cuts something off, and names it. When the system or the desktop ends mia, nobody is asked.
 - **When no window can open**, because there is no desktop or no driver to draw with, mia says so where it was started: in the terminal, or else as a message of the desktop. It names what to install.
 - **What the user should know about mia itself** is said once, in a band below the top row that covers nothing: that it crashed the last time, with a button for the report; that the login shell did not get through its profile; and, in Chinese, that no font on the system has Chinese.

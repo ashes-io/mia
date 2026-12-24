@@ -1,62 +1,388 @@
-//! What is behind the window: the engine works, the window shows what it knows and tells it what
-//! the user wants.
+//! A window of mia: a program of its own that shows what the service tells it, and tells the
+//! service what the user wants. Nothing is lost when it is gone.
 
-use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
+mod browser;
 
-use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
-use jiff::Timestamp;
-use mia_browser::Browser;
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    fmt::Display,
+    io,
+    os::unix::process::CommandExt as _,
+    path::Path,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+
+use async_channel::Receiver;
+use gpui_kit::{
+    App, AppContext as _, AsyncApp, Entity, GraphicalEnvironment, QuitMode, Task, WeakEntity,
+    Window, WindowingRequest,
+};
+use mia_bridge::{Debugging, ToolResult};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, DataError, Event,
     Installation, Loss, ModelSpec, Obstacle, PictureId, Profile, Refused, Run, SessionId, Space,
-    Trouble, Workbench, Written,
+    Trouble, Written,
 };
-use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
+use mia_engine::{Answer, Position};
+use mia_link::{Build, Presence, Reply, Service};
 use mia_models::{Draft, Helper};
+use mia_service::{Call, Desktop, Mia, Request, Wish, Word};
 use mia_ui::{
-    ActiveLanguage as _, Closeup, Earlier, Excerpt, Host, MainWindow, News, Notices, TellReview,
+    ActiveLanguage as _, Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News,
+    TellReview, Warning,
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use serde_json::Value;
 
-use crate::{Places, tray::Tray};
+use self::browser::Linked;
+use crate::{complaint::Complaint, debug::Desk, reach, startup};
 
 /// How many entries of a transcript are fetched with each step back.
 const PAGE: u32 = 100;
 
-/// Everything there is while mia runs. All of it belongs to the thread that draws.
-pub struct Mia {
-    places: Places,
-    /// Whether other programs can look into this one.
-    is_debugged: bool,
-    /// `None` while the data cannot be used.
-    pub engine: RefCell<Option<Engine>>,
-    /// What the engine last knew.
-    pub known: RefCell<Arc<Workbench>>,
-    pub window: RefCell<Option<WeakEntity<MainWindow>>>,
-    /// Stands for the window while that is closed.
-    pub tray: RefCell<Option<Tray>>,
-    /// Calls the user while they do not look. `None` as long as nothing is known.
-    pub notices: RefCell<Option<Entity<Notices>>>,
+/// A service that has been started again and is gone after less than this has the same trouble once
+/// more. Then the user decides about the next attempt.
+const AT_ONCE: Duration = Duration::from_secs(60);
+
+/// Opens a window, sees to what the user has called for, and returns when the window is closed.
+pub fn open(mia: Mia, call: Call) -> Result<(), Complaint> {
+    if !call.desktop.has_display() {
+        return Err(match call.wish {
+            Wish::Quit => Complaint::AtWork,
+            Wish::Show { .. } | Wish::Follow(_) => Complaint::NoDesktop,
+        });
+    }
+    let build = Build::of_this_program()?;
+    mia_service::watch_for_crashes(&mia.data);
+    let outcome = Rc::new(RefCell::new(Ok(After::Nothing)));
+    let (told, itself) = (outcome.clone(), mia.clone());
+    gpui_kit::application()
+        .with_assets(Assets)
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        // Unlike a connection that is made at the start, one that is asked for may fail.
+        .with_windowing(WindowingRequest::Headless)
+        .run(move |cx| {
+            mia_ui::init(cx);
+            cx.spawn(async move |cx| {
+                let after = match show(mia, build, call, cx).await {
+                    Ok(link) => link.last(cx).await,
+                    Err(complaint) => Err(complaint),
+                };
+                *told.borrow_mut() = after;
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    match outcome.replace(Ok(After::Nothing))? {
+        After::Nothing => Ok(()),
+        After::StartAgain => Err(itself.command().exec().into()),
+    }
+}
+
+/// What this program does once its window is closed.
+enum After {
+    Nothing,
+    /// The mia that lies there now is another one, and the service is of that.
+    StartAgain,
+}
+
+/// Opens the window on what the service knows.
+async fn show(
+    mia: Mia,
+    build: Build,
+    call: Call,
+    cx: &mut AsyncApp,
+) -> Result<Rc<Link>, Complaint> {
+    let environment = GraphicalEnvironment {
+        activation_token: call.desktop.activation_token().map(Into::into),
+        ..GraphicalEnvironment::detect()
+    };
+    let request = WindowingRequest::Windowed(environment);
+    let reached = cx.update(|cx| cx.request_windowing(request)).await;
+    reached.map_err(quoted(Complaint::ClosedDesktop))?;
+
+    let (say, words) = async_channel::unbounded();
+    let stops_again = Arc::new(AtomicBool::new(false));
+    let is_again = stops_again.clone();
+    let service = cx.background_spawn(async move {
+        let caller = reach(&mia, &build)?;
+        // It is that also for a window that somebody else has opened, and if it has to start again.
+        let is_debugged = Debugging::is_open(&mia.run);
+        let mia = Mia { is_debugged, ..mia };
+        let itself = mia.clone();
+        let revived = Cell::new(None::<Instant>);
+        let revive = move || {
+            let is_soon = |it: Instant| it.elapsed() < AT_ONCE;
+            is_again.store(revived.take().is_some_and(is_soon), Relaxed);
+            if is_again.load(Relaxed) {
+                return Err(io::Error::other("it has stopped again"));
+            }
+            revived.set(Some(Instant::now()));
+            mia_service::start(&itself)
+        };
+        let hear = move |word, reply| {
+            if let Ok(word) = serde_json::from_value(word) {
+                let _ = say.try_send((word, reply));
+            }
+        };
+        Ok::<_, Complaint>((caller.open_window(revive, hear)?, mia))
+    });
+    let (service, mia) = service.await?;
+    let state = service.workbench().next().await;
+    let state = state.ok_or_else(|| Complaint::other("mia has just ended"))?;
+
+    let link = Rc::new(Link {
+        service,
+        mia,
+        is_lost: Cell::new(false),
+        stops_again,
+        window: RefCell::default(),
+    });
+    let opening = cx.update(|cx| MainWindow::open(state, Behind(link.clone()), cx));
+    let window = opening.await.map_err(quoted(Complaint::NoGraphics))?;
+    link.window.replace(Some(window.downgrade()));
+    come_to_front(&window, &call.desktop, true, cx);
+    link.see_to(call.wish, cx);
+    link.tell_of_a_crash(cx);
+    link.follow(words, cx);
+    Ok(link)
+}
+
+/// The window and the service behind it.
+struct Link {
+    service: Service,
+    mia: Mia,
+    /// The service is gone and could not be started again.
+    is_lost: Cell<bool>,
+    /// That was not even tried, because it has been started again just before.
+    stops_again: Arc<AtomicBool>,
+    window: RefCell<Option<WeakEntity<MainWindow>>>,
+}
+
+impl Link {
+    /// Keeps the window up to date and does there what the service says.
+    fn follow(self: &Rc<Self>, words: Receiver<(Word, Reply)>, cx: &mut AsyncApp) {
+        self.tell_who_looks(cx);
+        if let Some(window) = self.window() {
+            let link = self.clone();
+            in_window(&window, cx, |shown, cx| {
+                window.update(cx, |_, cx| {
+                    cx.observe_window_activation(shown, move |_, shown, _| {
+                        link.say_who_looks(shown);
+                    })
+                    .detach();
+                });
+            });
+        }
+        let (link, mut news) = (self.clone(), self.service.workbench());
+        cx.spawn(async move |cx| {
+            while let Some(state) = news.next().await {
+                link.with_window(cx, |window, cx| window.show(state, cx));
+            }
+        })
+        .detach();
+        let link = self.clone();
+        let mut debugged = None;
+        cx.spawn(async move |cx| {
+            while let Ok((word, reply)) = words.recv().await {
+                match word {
+                    Word::Close => {
+                        if let Some(window) = link.window() {
+                            in_window(&window, cx, |window, _| window.remove_window());
+                        }
+                    }
+                    Word::Called(call) => {
+                        if let Some(window) = link.window() {
+                            come_to_front(&window, &call.desktop, false, cx);
+                        }
+                        link.see_to(call.wish, cx);
+                    }
+                    Word::SilentShell(shell) => {
+                        let warning = Warning::SilentShell(shell);
+                        link.with_window(cx, |window, cx| window.warn(warning, cx));
+                    }
+                    Word::Debug(question) => {
+                        let Some(window) = link.window() else {
+                            continue;
+                        };
+                        let handle = window.read_with(cx, |window, _| window.handle());
+                        let desk = debugged.get_or_insert_with(|| Rc::new(Desk::new(handle)));
+                        let desk = desk.clone();
+                        // One may wait for what another one does.
+                        cx.spawn(async move |cx| {
+                            let result = desk.answer(question, cx).await;
+                            let result = result.unwrap_or_else(ToolResult::error);
+                            reply.send(
+                                serde_json::to_value(result).expect("a result is plain data"),
+                            );
+                        })
+                        .detach();
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Says in the window when the service is gone and when it is back. Returns what is left to
+    /// do when the window has to close because of the service.
+    async fn last(self: &Rc<Self>, cx: &mut AsyncApp) -> Result<After, Complaint> {
+        let mut presence = self.service.presence();
+        let mut was_gone = false;
+        while let Some(presence) = presence.next().await {
+            self.is_lost.set(matches!(presence, Presence::Failed(_)));
+            let away = match presence {
+                Presence::Here if was_gone => {
+                    was_gone = false;
+                    self.tell_who_looks(cx);
+                    if !self.tell_of_a_crash(cx) {
+                        self.with_window(cx, |window, cx| window.warn(Warning::Returned, cx));
+                    }
+                    None
+                }
+                Presence::Here => continue,
+                Presence::Gone => {
+                    was_gone = true;
+                    Some(Away::Returning)
+                }
+                Presence::Failed(_) if self.stops_again.load(Relaxed) => Some(Away::Again),
+                Presence::Failed(reason) => Some(Away::Lost(reason)),
+                Presence::Replaced(_) => return Ok(After::StartAgain),
+                Presence::Ended => break,
+            };
+            self.with_window(cx, |window, cx| window.miss_service(away, cx));
+        }
+        Ok(After::Nothing)
+    }
+
+    /// Whether there was a crash that the user has not heard of.
+    fn tell_of_a_crash(&self, cx: &mut AsyncApp) -> bool {
+        let report = mia_service::left_behind(&self.mia.data);
+        let is_news = report.is_some();
+        if let Some(report) = report {
+            let warning = Warning::Crashed(report);
+            self.with_window(cx, |window, cx| window.warn(warning, cx));
+        }
+        is_news
+    }
+
+    fn ask(&self, request: Request) -> Answer<Value> {
+        let request = serde_json::to_value(request).expect("a request is plain data");
+        self.service.ask(request)
+    }
+
+    /// Tells the service whether the user looks at the window, and so is not to be called.
+    fn tell_who_looks(&self, cx: &mut AsyncApp) {
+        if let Some(window) = self.window() {
+            in_window(&window, cx, |window, _| self.say_who_looks(window));
+        }
+    }
+
+    fn say_who_looks(&self, window: &Window) {
+        drop(self.ask(Request::IsSeen(window.is_window_active())));
+    }
+
+    fn see_to(&self, wish: Wish, cx: &mut AsyncApp) {
+        let Some(window) = self.window() else { return };
+        match wish {
+            Wish::Show { folder: None } => {}
+            // The service has made it a project already.
+            Wish::Show { folder: Some(_) } => {
+                window.update(cx, |window, cx| window.show_projects(cx));
+            }
+            Wish::Follow(about) => in_window(&window, cx, |shown, cx| {
+                window.update(cx, |window, cx| window.follow(about, shown, cx));
+            }),
+            Wish::Quit => in_window(&window, cx, |shown, cx| {
+                window.update(cx, |window, cx| window.quit(shown, cx));
+            }),
+        }
+    }
+
+    fn window(&self) -> Option<Entity<MainWindow>> {
+        self.window.borrow().as_ref()?.upgrade()
+    }
+
+    /// Does nothing if the user has closed the window in the meantime.
+    fn with_window(
+        &self,
+        cx: &mut AsyncApp,
+        act: impl FnOnce(&mut MainWindow, &mut gpui_kit::Context<MainWindow>),
+    ) {
+        if let Some(window) = self.window() {
+            window.update(cx, act);
+        }
+    }
+
+    /// Part of a transcript, with the way to what is before it.
+    fn excerpt(
+        self: &Rc<Self>,
+        session: SessionId,
+        events: Vec<Event>,
+        before: Option<Position>,
+    ) -> Excerpt {
+        let earlier = before.map(|before| -> Earlier {
+            let link = self.clone();
+            Box::new(move |cx| {
+                let page = link.service.earlier(session, before, PAGE);
+                let link = link.clone();
+                cx.spawn(async move |_| {
+                    let page = page.get().await?;
+                    Ok(link.excerpt(session, page.events, page.earlier))
+                })
+            })
+        });
+        Excerpt { events, earlier }
+    }
 }
 
 /// The mia that the window sees.
-pub struct Behind(pub Rc<Mia>);
+struct Behind(Rc<Link>);
 
 impl Host for Behind {
     fn send(&self, command: Command, cx: &mut App) -> Task<Result<(), Refused>> {
-        self.0.send(command, cx)
+        let link = self.0.clone();
+        if command == Command::Retry && link.is_lost.get() {
+            link.service.try_again();
+            return Task::ready(Ok(()));
+        }
+        let answer = link.service.send(command);
+        cx.spawn(async move |cx| match answer.get().await {
+            Err(Refused::NotSaved(reason)) => {
+                let trouble = Trouble {
+                    cause: DataError::Unreachable(reason),
+                    folder: link.mia.data.clone(),
+                };
+                link.with_window(cx, |window, cx| window.show(Err(trouble), cx));
+                Ok(())
+            }
+            answer => answer,
+        })
+    }
+
+    fn quit(&self, cx: &mut App) {
+        let heard = self.0.ask(Request::Quit);
+        cx.spawn(async move |cx| {
+            // If nobody hears it, there is no service left to end.
+            let _ = heard.get().await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     }
 
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {
-        let mia = self.0.clone();
-        let engine = mia.engine.borrow();
-        let Some(mut news) = engine.as_ref().map(|engine| engine.session(session)) else {
-            return Task::ready(());
-        };
-        drop(engine);
+        let link = self.0.clone();
+        let mut news = link.service.session(session);
         cx.spawn(async move |cx| {
             while let Some(it) = news.next().await {
                 let news = News {
-                    excerpt: mia.excerpt(session, it.events, it.earlier),
+                    excerpt: link.excerpt(session, it.events, it.earlier),
                     live: it.live,
                     terminal: it.terminal,
                 };
@@ -69,10 +395,7 @@ impl Host for Behind {
     }
 
     fn follow_review(&self, session: SessionId, tell: TellReview, cx: &mut App) -> Task<()> {
-        let engine = self.0.engine.borrow();
-        let Some(mut reviews) = engine.as_ref().map(|engine| engine.review(session)) else {
-            return Task::ready(());
-        };
+        let mut reviews = self.0.service.review(session);
         cx.spawn(async move |cx| {
             while let Some(review) = reviews.next().await {
                 cx.update(|cx| tell(review, cx));
@@ -86,13 +409,13 @@ impl Host for Behind {
         file: &ChangedFile,
         cx: &mut App,
     ) -> Task<Result<String, Refused>> {
-        let lines = self.0.ask(|engine| engine.compare(session, file.clone()));
-        cx.spawn(async move |_| answer(lines).await)
+        let lines = self.0.service.compare(session, file.clone());
+        cx.spawn(async move |_| lines.get().await)
     }
 
     fn loss(&self, session: SessionId, cx: &mut App) -> Task<Result<Loss, Refused>> {
-        let loss = self.0.ask(|engine| engine.loss(session));
-        cx.spawn(async move |_| answer(loss).await)
+        let loss = self.0.service.loss(session);
+        cx.spawn(async move |_| loss.get().await)
     }
 
     fn draft_about_changes(
@@ -102,35 +425,31 @@ impl Host for Behind {
         cx: &mut App,
     ) -> Task<Result<Draft, Refused>> {
         let language = cx.language().pick("English", "简体中文").to_owned();
-        let draft = |engine: &Engine| engine.draft_about_changes(session, helper, language);
-        let draft = self.0.ask(draft);
-        cx.spawn(async move |_| answer(draft).await)
+        let service = &self.0.service;
+        let draft = service.draft_about_changes(session, helper, language);
+        cx.spawn(async move |_| draft.get().await)
     }
 
     fn folder(&self) -> &Path {
-        &self.0.places.data
+        &self.0.mia.data
     }
 
     fn picture(&self, id: PictureId) -> Arc<Path> {
-        mia_store::picture_file(&self.0.places.data, id).into()
+        mia_store::picture_file(&self.0.mia.data, id).into()
     }
 
     fn is_debugged(&self) -> bool {
-        self.0.is_debugged
+        self.0.mia.is_debugged
     }
 
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
-        let engine = self.0.engine.borrow();
-        engine
-            .as_ref()
-            .map(|engine| engine.agents(settings))
-            .unwrap_or_default()
+        self.0.service.agents(settings)
     }
 
     fn find(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Installation, Obstacle>> {
-        let found = self.0.ask(|engine| engine.find(agent.clone()));
+        let found = self.0.service.find(agent.clone());
         cx.spawn(async move |_| {
-            answer(found).await.map_err(|refused| match refused {
+            found.get().await.map_err(|refused| match refused {
                 Refused::Agent(obstacle) => obstacle,
                 refused => Obstacle::Failed(refused.to_string()),
             })
@@ -138,8 +457,8 @@ impl Host for Behind {
     }
 
     fn models(&self, agent: &AgentId, cx: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
-        let models = self.0.ask(|engine| engine.models(agent.clone()));
-        cx.spawn(async move |_| answer(models).await)
+        let models = self.0.service.models(agent.clone());
+        cx.spawn(async move |_| models.get().await)
     }
 
     fn runs(
@@ -148,8 +467,8 @@ impl Host for Behind {
         limit: u32,
         cx: &mut App,
     ) -> Task<Result<Vec<Run>, Refused>> {
-        let runs = self.0.ask(|engine| engine.runs(automation, limit));
-        cx.spawn(async move |_| answer(runs).await)
+        let runs = self.0.service.runs(automation, limit);
+        cx.spawn(async move |_| runs.get().await)
     }
 
     fn files(
@@ -157,163 +476,57 @@ impl Host for Behind {
         space: Space,
         cx: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
-        let folder = self.0.ask(|engine| engine.space_folder(space));
-        cx.background_spawn(async move {
-            let files = answer(folder).await?.files();
-            files.map_err(|error| Refused::Unreadable(error.to_string()))
-        })
+        let files = self.0.service.files(space);
+        cx.spawn(async move |_| Ok(files.get().await?.into_iter().collect()))
     }
 
     fn browser(&self) -> Rc<dyn mia_ui::Browser> {
-        let engine = self.0.engine.borrow();
-        let engine = engine
-            .as_ref()
-            .expect("only what the engine knows is shown");
-        Rc::new(engine.browser().clone())
+        Rc::new(Linked::new(self.0.clone()))
     }
 }
 
-/// The answer to a question, or that there is nobody to answer it.
-async fn answer<T>(answer: Option<Answer<T>>) -> Result<T, Refused> {
-    answer.ok_or(Refused::Quitting)?.get().await
-}
-
-impl Mia {
-    pub fn new(places: Places, is_debugged: bool) -> Self {
-        Self {
-            places,
-            is_debugged,
-            engine: RefCell::default(),
-            known: RefCell::default(),
-            window: RefCell::default(),
-            tray: RefCell::default(),
-            notices: RefCell::default(),
-        }
-    }
-
-    /// What a window has to show. The engine is started if it does not run yet.
-    pub async fn state(self: &Rc<Self>, cx: &mut AsyncApp) -> Result<Arc<Workbench>, Trouble> {
-        let news = self.engine.borrow().as_ref().map(Engine::workbench);
-        match news {
-            Some(mut news) => Ok(news.next().await.unwrap_or_default()),
-            None => cx.update(|cx| self.start(cx)),
-        }
-    }
-
-    /// Starts the engine and says what it knows.
-    fn start(self: &Rc<Self>, cx: &mut App) -> Result<Arc<Workbench>, Trouble> {
-        let engine = Engine::start(world(&self.places)).map_err(cause);
-        let engine = engine.map_err(|cause| self.trouble(cause))?;
-        let known = engine.workbench().next_blocking().unwrap_or_default();
-        self.known.replace(known.clone());
-        let notices = cx.new(|_| Notices::new(known.clone()));
-        self.notices.replace(Some(notices));
-        let news = engine.workbench();
-        self.engine.replace(Some(engine));
-        self.follow(news, cx);
-        Ok(known)
-    }
-
-    fn send(self: &Rc<Self>, command: Command, cx: &mut App) -> Task<Result<(), Refused>> {
-        let is_retry = command == Command::Retry;
-        let engine = self.engine.borrow();
-        let answer = engine.as_ref().map(|engine| engine.send(command));
-        drop(engine);
-        let Some(answer) = answer else {
-            if is_retry {
-                let state = self.start(cx);
-                self.show(state, cx);
+/// Brings the window to the front with what the user's last press has given.
+fn come_to_front(window: &Entity<MainWindow>, desktop: &Desktop, is_new: bool, cx: &mut AsyncApp) {
+    in_window(window, cx, |window, cx| {
+        let display = cx.graphical_environment().and_then(|it| it.x11_display);
+        let display = display.as_ref().and_then(|display| display.to_str());
+        match (x11_window(window), display, desktop.startup_id()) {
+            (Some(id), Some(display), Some(start)) => {
+                if let Err(error) = startup::finish(display, id, start) {
+                    eprintln!("mia cannot bring its window to the front: {error}");
+                }
             }
-            return Task::ready(Ok(()));
-        };
-        let mia = self.clone();
-        cx.spawn(async move |cx| match answer.get().await {
-            Err(Refused::NotSaved(reason)) => {
-                let trouble = mia.trouble(DataError::Unreachable(reason));
-                cx.update(|cx| mia.show(Err(trouble), cx));
-                Ok(())
+            // The desktop itself decides about a new window.
+            _ if is_new => {}
+            _ => {
+                if let Some(token) = desktop.activation_token() {
+                    gpui_platform_linux::use_activation_token(token.into());
+                }
+                window.activate_window();
             }
-            answer => answer,
-        })
-    }
-
-    /// Asks the engine something, unless the data cannot be used.
-    fn ask<T>(&self, question: impl FnOnce(&Engine) -> Answer<T>) -> Option<Answer<T>> {
-        self.engine.borrow().as_ref().map(question)
-    }
-
-    /// Part of a transcript, with the way to what is before it.
-    fn excerpt(
-        self: &Rc<Self>,
-        session: SessionId,
-        events: Vec<Event>,
-        before: Option<Position>,
-    ) -> Excerpt {
-        let earlier = before.map(|before| -> Earlier {
-            let mia = self.clone();
-            Box::new(move |cx| {
-                let page = mia.ask(|engine| engine.earlier(session, before, PAGE));
-                let mia = mia.clone();
-                cx.spawn(async move |_| {
-                    let page = answer(page).await?;
-                    Ok(mia.excerpt(session, page.events, page.earlier))
-                })
-            })
-        });
-        Excerpt { events, earlier }
-    }
-
-    /// Keeps the window, the tray and the notices up to date.
-    fn follow(self: &Rc<Self>, mut news: Follower<Arc<Workbench>>, cx: &mut App) {
-        let mia = self.clone();
-        cx.spawn(async move |cx| {
-            while let Some(workbench) = news.next().await {
-                mia.known.replace(workbench.clone());
-                cx.update(|cx| {
-                    if let Some(tray) = &*mia.tray.borrow() {
-                        tray.show(&workbench, cx);
-                    }
-                    if let Some(notices) = &*mia.notices.borrow() {
-                        notices.update(cx, |it, cx| it.show(workbench.clone(), cx));
-                    }
-                    mia.show(Ok(workbench), cx);
-                });
-            }
-        })
-        .detach();
-    }
-
-    fn show(&self, state: Result<Arc<Workbench>, Trouble>, cx: &mut App) {
-        let window = self.window.borrow().clone();
-        if let Some(window) = window {
-            // What comes last arrives when the window is gone.
-            window.update(cx, |window, cx| window.show(state, cx)).ok();
         }
-    }
+    });
+}
 
-    fn trouble(&self, cause: DataError) -> Trouble {
-        let folder = self.places.data.clone();
-        Trouble { cause, folder }
+/// Does nothing if the user has closed the window in the meantime.
+fn in_window(
+    window: &Entity<MainWindow>,
+    cx: &mut AsyncApp,
+    act: impl FnOnce(&mut Window, &mut App),
+) {
+    let handle = window.read_with(cx, |window, _| window.handle());
+    let _ = handle.update(cx, |_, window, cx| act(window, cx));
+}
+
+/// The number that the window has on an X server.
+pub fn x11_window(window: &Window) -> Option<u32> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
     }
 }
 
-fn world(places: &Places) -> World {
-    World {
-        data: places.data.clone(),
-        run: places.run.clone(),
-        program: std::env::current_exe().unwrap_or_else(|_| "mia".into()),
-        agents: mia_agents::agents(),
-        browser: Arc::new(Browser::new(places.data.join("browser"))),
-        environment: std::env::vars_os().collect(),
-        clock: Box::new(Timestamp::now),
-    }
-}
-
-fn cause(error: StartError) -> DataError {
-    match error {
-        StartError::AlreadyRunning => DataError::InUse,
-        StartError::Store(mia_store::Error::Newer { .. }) => DataError::Newer,
-        StartError::Store(mia_store::Error::Damaged(reason)) => DataError::Damaged(reason),
-        error => DataError::Unreachable(error.to_string()),
-    }
+/// A complaint with all that is known of an error.
+fn quoted<E: Display>(complaint: fn(String) -> Complaint) -> impl Fn(E) -> Complaint {
+    move |error| complaint(format!("{error:#}"))
 }

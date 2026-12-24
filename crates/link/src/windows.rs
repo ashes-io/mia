@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use mia_browser::{Browser, Event, Events, PageId, Size};
+use mia_browser::{Browser, Event, Events, PageId, Size, View};
 use mia_domain::{Command, Refused, Trouble, Workbench};
 use mia_engine::{Answer, Engine, Follower, News};
 use mia_terminal::{Relay, Terminal};
@@ -34,7 +34,7 @@ use crate::{
     frames::{Frame, Frames, Number},
     meeting::{Purpose, greet, read_line, socket},
     pages,
-    questions::{Ask, Question, Remark, Seen, SessionNews, TerminalNews},
+    questions::{Ask, Browsed, Question, Remark, Seen, SessionNews, TerminalNews},
 };
 
 /// The windows of the service, and whoever else speaks to it. Dropping this hangs up on them.
@@ -325,15 +325,15 @@ impl Shared {
     /// Shows a page until the window has enough. If there is none, this hangs up.
     fn show_page(&self, page: PageId, size: Size, reader: BufReader<UnixStream>) -> io::Result<()> {
         let stream = lasting(&reader)?;
-        let (events, view) = match &*self.shown() {
-            Some(Ok(engine)) => {
-                let browser = engine.browser();
-                // Nothing is drawn unseen between the two.
-                (browser.subscribe(), browser.view(page, size))
-            }
+        let (events, browser) = match &*self.shown() {
+            // Nothing is drawn unseen before there is a view.
+            Some(Ok(engine)) => (
+                engine.browser().subscribe(),
+                Arc::downgrade(engine.browser()),
+            ),
             _ => return Ok(()),
         };
-        match view {
+        match wait_for_view(page, size, &browser, &events) {
             Some(view) => pages::show(page, view, events, stream, Frames::new(reader)),
             None => Ok(()),
         }
@@ -393,7 +393,7 @@ impl Shared {
                         (self.hear)(Heard::Retry);
                         caller.errands.say(frame(number, &Ok::<_, Refused>(())));
                     }
-                    _ if matches!(ask, Ask::Session(_) | Ask::Pages | Ask::Happenings) => {
+                    _ if matches!(ask, Ask::Session(_) | Ask::Browsing) => {
                         caller.errands.say(Frame::last(number));
                     }
                     _ => {
@@ -471,14 +471,10 @@ impl Caller {
                     voice.send(&answer(number, &files));
                 })
             }
-            Ask::Pages => {
+            Ask::Browsing => {
                 let (events, browser) = (browser.subscribe(), Arc::downgrade(browser));
                 let voice = self.voice.clone();
-                Box::pin(tell_pages(voice, number, browser, events))
-            }
-            Ask::Happenings => {
-                let (voice, events) = (self.voice.clone(), browser.subscribe());
-                Box::pin(tell_happenings(voice, number, events))
+                Box::pin(tell_browsing(voice, number, browser, events))
             }
             Ask::OpenPage { session, address } => {
                 let (sender, answer) = Answer::later();
@@ -488,6 +484,10 @@ impl Caller {
             }
             Ask::ClosePage(page) => {
                 browser.close(page);
+                self.once(number, Ok(()).into())
+            }
+            Ask::HandBack(page) => {
+                browser.hand_back(page);
                 self.once(number, Ok(()).into())
             }
             Ask::BrowserProgram => self.once(number, Ok(programs.find()).into()),
@@ -626,33 +626,52 @@ fn lasting(reader: &BufReader<UnixStream>) -> io::Result<UnixStream> {
     stream.try_clone()
 }
 
-/// Tells which pages there are, whenever something about them has changed.
-async fn tell_pages(voice: Arc<Voice>, number: Number, browser: Weak<Browser>, events: Events) {
-    let mut known = None;
-    while let Some(browser) = browser.upgrade() {
-        let pages = Some(browser.all_pages());
+/// A page is known a moment before it can be shown. `None` if it has gone.
+fn wait_for_view(
+    page: PageId,
+    size: Size,
+    browser: &Weak<Browser>,
+    events: &Events,
+) -> Option<View> {
+    loop {
+        let browser = browser.upgrade()?;
+        if let Some(view) = browser.view(page, size) {
+            return Some(view);
+        }
+        let pages = browser.all_pages();
+        pages.values().flatten().find(|it| it.id == page)?;
         drop(browser);
-        if pages != known {
-            voice.say(number, &pages);
-            known = pages;
-        }
-        loop {
-            match events.next().await {
-                Some(Event::Pages(_) | Event::Died) => break,
-                Some(_) => {}
-                None => return voice.send(&Frame::last(number)),
-            }
-        }
+        while !matches!(events.next_blocking()?, Event::Pages(_) | Event::Died) {}
     }
-    voice.send(&Frame::last(number));
 }
 
-/// Tells what else happens in the browser.
-async fn tell_happenings(voice: Arc<Voice>, number: Number, events: Events) {
-    while let Some(event) = events.next().await {
-        if !matches!(event, Event::Drawn(_) | Event::Pages(_)) {
-            voice.send(&answer(number, &Ok(event)));
+/// Tells which pages there are, and what happens in the browser.
+async fn tell_browsing(voice: Arc<Voice>, number: Number, browser: Weak<Browser>, events: Events) {
+    let mut known = None;
+    let mut event = None;
+    while let Some(browser) = browser.upgrade() {
+        let pages = browser.all_pages();
+        drop(browser);
+        let is_new = known.as_ref() != Some(&pages);
+        if is_new || event.is_some() {
+            let news = match known {
+                None => Browsed::Anew(pages.clone()),
+                Some(_) => Browsed::Changed(event, is_new.then(|| pages.clone())),
+            };
+            // The name of a file may be no text. Then nobody can be told of it.
+            if let Ok(frame) = Frame::new(number, &news) {
+                voice.send(&frame);
+            }
+            known = Some(pages);
         }
+        event = loop {
+            match events.next().await {
+                Some(Event::Drawn(_)) => {}
+                Some(Event::Pages(_)) => break None,
+                Some(event) => break Some(event),
+                None => return voice.send(&Frame::last(number)),
+            }
+        };
     }
     voice.send(&Frame::last(number));
 }

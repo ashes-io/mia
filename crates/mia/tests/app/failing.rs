@@ -15,7 +15,7 @@ fn complaint(desktop: &Desktop) -> (String, String) {
 #[test]
 fn without_a_desktop_mia_says_that_it_needs_one() {
     let desktop = Desktop::new();
-    let mut mia = desktop.command(env!("CARGO_BIN_EXE_mia"));
+    let mut mia = desktop.command(MIA);
     let mia = mia.env_remove("DISPLAY").stderr(Stdio::piped());
     let output = mia.output().unwrap();
     assert!(!output.status.success());
@@ -55,9 +55,8 @@ fn the_report_of_a_crash_is_kept_until_the_next_one() {
     fs::create_dir_all(desktop.data()).unwrap();
     let report = desktop.data().join("crash.txt");
     fs::write(&report, "a report").unwrap();
-    let (mut mia, _) = desktop.open();
-    mia.signal("TERM");
-    assert!(mia.ends().success());
+    let (_mia, window) = desktop.open();
+    desktop.close(&window);
     assert!(!report.exists());
     let kept = fs::read_to_string(desktop.data().join("last-crash.txt"));
     assert_eq!(kept.unwrap(), "a report");

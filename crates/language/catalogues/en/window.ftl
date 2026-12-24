@@ -19,8 +19,7 @@ with-keys = { $name } ({ $keys })
 debugging = Debugging
 debugging-lets-others-in = Every program of yours can see and use this window, because mia was started with --debug.
 
-# A message of the desktop about several things at once.
-several-need-you = { NUMBER($count) } things need you
+# A message of the desktop names the first few things that need the user.
 and-more = and { NUMBER($count) } more
 
 # An agent that has not become ready, or does not begin. Nobody knows for sure why.

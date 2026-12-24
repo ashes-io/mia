@@ -5027,25 +5027,23 @@ dependencies = [
  "gpui-kit",
  "image",
  "jiff 1.1.1",
- "ksni",
  "mia-agents",
  "mia-bridge",
  "mia-browser",
  "mia-domain",
  "mia-engine",
  "mia-language",
+ "mia-link",
  "mia-models",
+ "mia-service",
  "mia-store",
  "mia-terminal",
  "mia-ui",
  "mock-api",
- "notify-rust",
  "raw-window-handle",
  "rustix",
  "serde",
  "serde_json",
- "shlex",
- "signal-hook",
  "tempfile",
  "uuid",
  "x11rb",
@@ -5232,6 +5230,31 @@ version = "0.1.0"
 dependencies = [
  "mia-domain",
  "rustix",
+]
+
+[[package]]
+name = "mia-service"
+version = "0.1.0"
+dependencies = [
+ "jiff 1.1.1",
+ "ksni",
+ "mia-agents",
+ "mia-bridge",
+ "mia-browser",
+ "mia-domain",
+ "mia-engine",
+ "mia-language",
+ "mia-link",
+ "mia-store",
+ "resvg",
+ "rustix",
+ "serde",
+ "serde_json",
+ "shlex",
+ "signal-hook",
+ "tempfile",
+ "uuid",
+ "zbus 5.19.0",
 ]
 
 [[package]]

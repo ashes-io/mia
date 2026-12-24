@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_browser::{DownloadError, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size};
+use mia_browser::{
+    DownloadError, Event::Died, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size,
+};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, Installation, Loss,
     ModelSpec, Profile, Refused, Review, Run, SessionId, Space, Trouble, Workbench, Written,
@@ -26,7 +28,7 @@ use crate::{
     frames::{Frame, Frames, Number},
     hearing::{Again, Hearing, Once},
     meeting::{PATIENCE, Purpose},
-    questions::{Ask, Question, Remark, Seen, SessionNews, TerminalNews},
+    questions::{Ask, Browsed, Pages, Question, Remark, Seen, SessionNews, TerminalNews},
 };
 
 /// The service as a window knows it. Dropping this closes the window for the service.
@@ -48,6 +50,16 @@ pub enum Presence {
     Replaced(Build),
     /// It has said goodbye. Nothing comes any more.
     Ended,
+}
+
+/// What has happened in the browser, in this order, and which pages there are now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Browsing {
+    /// All but what a [view](Service::view) tells, and that pages are others than before. What
+    /// happens while the service is away is lost, except that the browser has died with it.
+    pub events: Vec<mia_browser::Event>,
+    /// Those of all sessions that have any, each oldest first.
+    pub pages: BTreeMap<SessionId, Vec<mia_browser::Page>>,
 }
 
 /// What this end knows of the other.
@@ -248,22 +260,22 @@ impl Service {
         agents.map(|agent| agent.profile()).collect()
     }
 
-    /// Follows the pages of all sessions that have any, each oldest first.
-    pub fn pages(&self) -> Follower<BTreeMap<SessionId, Vec<mia_browser::Page>>> {
-        self.0.follow(Ask::Pages, last)
-    }
-
-    /// Follows what happens in the browser, except for what [`pages`](Self::pages) and
-    /// [`view`](Self::view) tell. What happens while the service is away is lost.
-    pub fn happenings(&self) -> Follower<Vec<mia_browser::Event>> {
-        self.0.follow(Ask::Happenings, |said, feed| {
-            match serde_json::from_slice::<Result<_, Refused>>(said) {
-                Ok(Ok(event)) => feed.tell(|news: &mut Option<Vec<_>>| {
-                    news.get_or_insert_default().push(event);
-                }),
-                Ok(Err(_)) => feed.is_followed(),
-                Err(_) => false,
-            }
+    /// Follows the browser.
+    pub fn browsing(&self) -> Follower<Browsing> {
+        let mut pages = Pages::new();
+        self.0.follow(Ask::Browsing, move |said, feed| {
+            let (event, now) = match serde_json::from_slice(said) {
+                Ok(Browsed::Changed(event, now)) => (event, now),
+                // It may be another service, and then the browser went with the last one.
+                Ok(Browsed::Anew(now)) => ((!pages.is_empty()).then_some(Died), Some(now)),
+                Err(_) => return false,
+            };
+            pages = now.unwrap_or_else(|| mem::take(&mut pages));
+            feed.tell(|news: &mut Option<Browsing>| {
+                let news = news.get_or_insert_default();
+                news.events.extend(event);
+                news.pages.clone_from(&pages);
+            })
         })
     }
 
@@ -279,6 +291,11 @@ impl Service {
 
     pub fn close_page(&self, page: PageId) -> Answer<()> {
         self.0.ask(Ask::ClosePage(page), Refused::Unknown)
+    }
+
+    /// Lets the agent act on a page again.
+    pub fn hand_back_page(&self, page: PageId) -> Answer<()> {
+        self.0.ask(Ask::HandBack(page), Refused::Unknown)
     }
 
     /// Puts a page in front of the user. Its screens end when either end is gone, and at once if

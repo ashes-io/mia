@@ -91,7 +91,8 @@ fn an_icon_in_the_tray_stands_for_the_closed_window() {
     let desktop = Desktop::new();
     let tray = Tray::on(&desktop);
     let work = Work::on(&desktop);
-    let (mut mia, window) = desktop.open();
+    let (_mia, window) = desktop.open();
+    let service = desktop.sees_service();
     work.begins();
     assert!(
         tray.icons.try_recv().is_err(),
@@ -110,5 +111,5 @@ fn an_icon_in_the_tray_stands_for_the_closed_window() {
     tray.choose(&icon, "Quit mia");
     // An agent is at work, so the window asks first.
     desktop.sees_window();
-    assert!(mia.is_running());
+    assert!(service.is_running());
 }

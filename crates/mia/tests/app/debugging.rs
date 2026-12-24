@@ -318,10 +318,16 @@ fn a_mia_that_has_ended_is_found_again_once_it_is_back() {
         json!({"name": "browser_wait", "arguments": never}),
     );
     thread::sleep(Duration::from_secs(1));
-    mia.signal("KILL");
-    mia.ends();
+    desktop.sees_service().signal("KILL");
     let refusal = Tools::result(&tools.answer()).unwrap_err();
     assert!(refusal.contains("has ended"), "{refusal}");
+    // The window starts the service again.
+    tools.wait_for_window(&desktop);
+
+    let service = desktop.sees_service();
+    mia.signal("KILL");
+    mia.ends();
+    service.ends();
     let refusal = tools.call("browser_tabs", json!({})).unwrap_err();
     assert!(refusal.contains("No mia"), "{refusal}");
 

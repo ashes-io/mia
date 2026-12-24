@@ -251,6 +251,13 @@ impl<'a> User<'a> {
         self.cx.run_until_parked();
     }
 
+    /// The service of mia is gone, or back.
+    pub fn miss_service(&mut self, away: Option<Away>) {
+        self.window
+            .update(self.cx, |window, cx| window.miss_service(away, cx));
+        self.cx.run_until_parked();
+    }
+
     /// mia has news.
     pub fn show(&mut self, state: std::result::Result<Workbench, Trouble>) {
         if let Ok(workbench) = &state {
