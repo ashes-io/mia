@@ -534,10 +534,11 @@ impl Composer {
         let l = cx.language();
         let desk = self.desk.read(cx);
         let who = desk.who(session, cx);
+        let is_member = desk.workbench().mission_of(session.id).is_some();
         let invitation = SharedString::from(match desk.question(session.id, cx) {
             Some(Asked::ByItem(_)) => l.or_say_what_you_think().to_owned(),
             // What is said to a worker does not reach the bot itself.
-            _ if session.is_worker() => l.write_to_a_worker_of(&who),
+            _ if session.is_worker() && !is_member => l.write_to_a_worker_of(&who),
             _ => l.write_to(&who),
         });
         if self.invitation != invitation {

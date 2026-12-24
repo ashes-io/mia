@@ -5,20 +5,20 @@ use gpui_kit::{prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Item,
-    ItemId, ItemState, Limit, MessageCommand, MessageId, MissionCommand, MissionId, MissionState,
-    Mode, Need, Outcome, Party, Presence, ProposalCommand, Role, Session, SessionCommand,
-    SessionId, SessionState, Space, Wish, Words, Workbench,
+    ItemId, ItemState, Limit, MessageCommand, MessageId, Mission, MissionCommand, MissionId,
+    MissionState, Mode, Need, Outcome, Party, Presence, ProposalCommand, Role, Session,
+    SessionCommand, SessionId, SessionState, Space, Wish, Words, Workbench,
 };
 
 use super::{
     desk::{Asked, Desk, Shown},
     landing,
-    pane::{Ghost, Held},
+    pane::{Content, Ghost, Held},
     words::joined,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, DecisionCard, Icon, Language, Row, Sign,
-    Tones, asking, declared::steps_bar, portrait, pt, sign,
+    Tones, asking, declared::steps_bar, mission::MissionStands, portrait, pt, sign,
 };
 
 /// How large the picture before an entry is.
@@ -37,7 +37,7 @@ pub fn need(
         Need::Session(session) => dialog(desk, session.id, window, cx),
         Need::Automation { automation: it, .. } => automation(desk, it.id, cx),
         Need::Chain { chain: it, .. } => chain(desk, it.id, Shown::InList, cx),
-        Need::Mission { mission: it, .. } => mission(desk, it.id, cx),
+        Need::Mission { mission: it, .. } => mission(desk, it.id, Shown::InList, cx),
         Need::Proposal(it) => proposal(desk, it.id, cx),
         Need::Unconfirmed { to, messages } => {
             let messages: Vec<_> = messages.iter().map(|message| message.id).collect();
@@ -230,8 +230,14 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
     Some(card.on_open(to_chain(desk, id)))
 }
 
-/// Whether a mission that has stopped by itself may go on.
-pub fn mission(desk: &Entity<Desk>, mission: MissionId, cx: &App) -> Option<DecisionCard> {
+/// Whether a mission that has stopped may go on. If the user has stopped it, they are asked only
+/// where they look at it.
+pub fn mission(
+    desk: &Entity<Desk>,
+    mission: MissionId,
+    shown: Shown,
+    cx: &App,
+) -> Option<DecisionCard> {
     let state = desk.read(cx);
     let workbench = state.workbench();
     let mission = workbench.mission(mission)?;
@@ -239,7 +245,7 @@ pub fn mission(desk: &Entity<Desk>, mission: MissionId, cx: &App) -> Option<Deci
         return None;
     };
     let l = cx.language();
-    let (id, goal) = (mission.id, mission.terms.goal);
+    let id = mission.id;
     let on_answer = {
         let desk = desk.clone();
         move |nth, _: &mut Window, cx: &mut App| {
@@ -256,11 +262,20 @@ pub fn mission(desk: &Entity<Desk>, mission: MissionId, cx: &App) -> Option<Deci
         answers(&[l.let_the_mission_go_on(), l.end_the_mission()]),
         on_answer,
     );
-    let lead = l.party(Party::Bot(mission.space), workbench);
-    let card = asked_by(card, Some(mission.space), lead, state, l);
-    let card = card.since(mission.since()).detail(l.halt(halt)?);
+    let card = card.since(mission.since());
+    let why = l.halt(halt);
+    if shown == Shown::InPlace {
+        let card = card.wide();
+        return Some(match why {
+            Some(why) => card.detail(why),
+            None => card,
+        });
+    }
+    let card = card.detail(why?);
+    let title = l.mission(mission, workbench);
+    let card = asked_by(card, Some(mission.space), title, state, l);
     let desk = desk.clone();
-    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(goal, cx))))
+    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))))
 }
 
 /// Whether a mission that a bot has proposed may begin.
@@ -605,7 +620,7 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
 /// A session that a click opens, with `Ctrl` in a pane of its own, and that can be dragged into
 /// the content area.
 pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row> {
-    let row = session_that(desk, session, opens(desk, session), cx)?;
+    let row = session_that(desk, session, opens(desk, session.into()), cx)?;
     Some(draggable(row, session, desk))
 }
 
@@ -636,17 +651,17 @@ pub fn in_motion(row: Row, desk: &Entity<Desk>, session: SessionId, cx: &App) ->
     row.detail(joined(whose.into_iter().chain([activity])))
 }
 
-/// What a click on something that stands for a session does: it opens it, with `Ctrl` in a pane
-/// beside the others.
+/// What a click on something that stands for a session or a mission does: it opens it, with `Ctrl`
+/// in a pane beside the others.
 pub fn opens(
     desk: &Entity<Desk>,
-    session: SessionId,
+    content: Content,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + use<> {
     let desk = desk.clone();
     move |event, _, cx| {
         desk.update(cx, |desk, cx| match event.modifiers().secondary(cx) {
-            true => desk.open_beside(session, cx),
-            false => desk.open(session, cx),
+            true => desk.open_beside(content, cx),
+            false => desk.open(content, cx),
         });
     }
 }
@@ -689,6 +704,25 @@ pub fn session_that(
     )
 }
 
+/// A mission with something that a click does.
+pub fn mission_that(
+    desk: &Entity<Desk>,
+    mission: &Mission,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Row {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let l = cx.language();
+    let stands = MissionStands::of(mission, workbench, l);
+    let title = l.mission(mission, workbench);
+    let row = Row::new(ElementId::Uuid(mission.id.into()), title, on_click);
+    let picture = owner(workbench.bot(mission.space.bot)).into_any_element();
+    pictured(row, picture, Some(stands.sign), false, cx)
+        .detail(joined([l.about_mission(mission, workbench), stands.words]))
+        .time(l.time_of_mission(mission))
+}
+
 /// One of several workers on an item, below that item, which already says the rest.
 pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
     let known = desk.read(cx).workbench().session(worker)?;
@@ -710,11 +744,15 @@ pub fn owner(bot: Option<&Bot>) -> impl IntoElement + use<> {
     div().flex_none().size(PICTURE).children(portrait)
 }
 
-/// The portrait of the bot a session belongs to, or for a session without one an icon for its
-/// mode.
+/// The portrait of the member whose session it is, or of the bot it belongs to, or for a session
+/// without either an icon for its mode.
 pub fn picture(session: &Session, workbench: &Workbench, size: Rems, cx: &App) -> AnyElement {
-    if let Some(bot) = session.bot().and_then(|bot| workbench.bot(bot)) {
-        return portrait(bot.portrait, size).into_any_element();
+    let mission = workbench.mission_of(session.id);
+    let member = mission.and_then(|mission| mission.member(session.id));
+    let bot = session.bot().and_then(|bot| workbench.bot(bot));
+    let whose = member.map(|member| member.portrait);
+    if let Some(whose) = whose.or(bot.map(|bot| bot.portrait)) {
+        return portrait(whose, size).into_any_element();
     }
     let icon = match session.mode {
         Mode::Chat => Icon::Chat,

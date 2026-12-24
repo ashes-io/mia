@@ -19,6 +19,7 @@ enum Goal {
     Session(SessionId),
     Chain(ChainId),
     Automation(AutomationId),
+    Mission(MissionId),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -202,6 +203,7 @@ impl Goal {
             Self::Session(_) => Icon::Agent,
             Self::Chain(_) => Icon::Messages,
             Self::Automation(_) => Icon::Automations,
+            Self::Mission(_) => Icon::Team,
         };
         let icon = icon.regular().text_color(cx.palette().soft);
         icon.into_any_element()
@@ -213,6 +215,7 @@ impl Goal {
             Self::Session(session) => desk.open(session, cx),
             Self::Chain(chain) => desk.open_chain(chain, cx),
             Self::Automation(automation) => desk.open_automation(automation, cx),
+            Self::Mission(mission) => desk.open(mission, cx),
         }
     }
 }
@@ -250,8 +253,8 @@ impl Teller<'_> {
             Act::Proposed(_, goal) => {
                 self.say(vec![self.item(*goal)], |l, at| l.did_propose_mission(at[0]))
             }
-            Act::Began(id) => self.say(vec![self.goal(*id)], |l, at| l.did_begin_mission(at[0])),
-            Act::Ended(id) => self.say(vec![self.goal(*id)], |l, at| l.did_end_mission(at[0])),
+            Act::Began(id) => self.say(vec![self.mission(*id)], |l, at| l.did_begin_mission(at[0])),
+            Act::Ended(id) => self.say(vec![self.mission(*id)], |l, at| l.did_end_mission(at[0])),
             Act::Planned(id) => {
                 let name = self.automation(*id);
                 self.say(vec![name], |l, at| l.did_set_automation(at[0]))
@@ -336,11 +339,13 @@ impl Teller<'_> {
         }
     }
 
-    /// What a mission is to reach.
-    fn goal(&self, id: MissionId) -> Name {
-        match self.workbench.mission(id) {
-            Some(mission) => self.item(mission.terms.goal),
-            None => Name::plain(self.l.gone_item()),
+    fn mission(&self, id: MissionId) -> Name {
+        let Some(mission) = self.workbench.mission(id) else {
+            return Name::plain(self.l.gone_item());
+        };
+        Name {
+            text: self.l.mission(mission, self.workbench),
+            goal: Some(Goal::Mission(id)),
         }
     }
 

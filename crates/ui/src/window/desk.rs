@@ -197,8 +197,7 @@ impl Memory {
 
     /// Lets go of what no longer exists.
     fn forget_the_gone(&mut self, workbench: &Workbench) {
-        let is_there = |content: &Content| workbench.session(content.session()).is_some();
-        self.panes.retain(is_there);
+        self.panes.retain(|content| content.is_there(workbench));
         self.drafts.retain(|id, _| workbench.session(*id).is_some());
         if let Some(Page::Profile(id)) = self.page
             && workbench.bot(id).is_none()
@@ -468,8 +467,12 @@ impl Desk {
         self.open_side(Panel::Browser, cx);
     }
 
-    /// Who works or talks in a session: its bot, or the agent itself if it has none.
+    /// Who works or talks in a session: the member of a mission whose it is, its bot, or the agent
+    /// itself if it has neither.
     pub fn who(&self, session: &Session, cx: &App) -> SharedString {
+        if self.workbench.mission_of(session.id).is_some() {
+            return cx.language().session(session, &self.workbench).into();
+        }
         let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
         if let Some(bot) = bot {
             return cx.language().bot(bot).into();
@@ -762,7 +765,7 @@ impl Desk {
     fn mind_the_pages(&mut self, cx: &App) {
         let web = self.web.read(cx);
         self.memory.panes.retain(|content| match content {
-            Content::Session(_) => true,
+            Content::Session(_) | Content::Mission { .. } => true,
             Content::Page(_, page) => web.find(*page).is_some(),
         });
     }
@@ -860,14 +863,18 @@ impl Desk {
         self.memory.page
     }
 
-    /// The bot whose sessions the side column has open: that of the session where the user is.
+    /// The bot whose sessions the side column has open: that of the session or the mission where the
+    /// user is.
     pub fn bot(&self) -> Option<&Bot> {
         self.workbench.bot(self.space()?.bot)
     }
 
     /// The space of that bot in which the user is.
     pub fn space(&self) -> Option<Space> {
-        self.current()?.space()
+        match self.shown()? {
+            Content::Mission { mission } => Some(self.workbench.mission(mission)?.space),
+            Content::Session(_) | Content::Page(..) => self.current()?.space(),
+        }
     }
 
     /// Whether everything around the panes belongs to the same bot, so that nobody has to say
@@ -957,21 +964,21 @@ impl Desk {
     }
 
     /// What the active pane shows, unless it asks what to show.
-    fn shown(&self) -> Option<Content> {
+    pub fn shown(&self) -> Option<Content> {
         let panes = &self.memory.panes;
         panes.shown(panes.active()).copied()
     }
 
     /// The session in the active pane, or whose page is there.
     pub fn current(&self) -> Option<&Session> {
-        self.workbench.session(self.shown()?.session())
+        self.workbench.session(self.shown()?.session()?)
     }
 
     /// Whether a session has a pane, or one of its pages.
     pub fn is_open(&self, session: SessionId) -> bool {
         let panes = self.memory.panes.all();
         let mut shown = panes.iter().filter_map(|(_, content)| *content);
-        shown.any(|content| content.session() == session)
+        shown.any(|content| content.session() == Some(session))
     }
 
     pub fn is_current(&self, session: SessionId) -> bool {
@@ -984,7 +991,7 @@ impl Desk {
         panes
             .filter_map(|(_, content)| match content? {
                 Content::Session(session) => self.workbench.session(*session),
-                Content::Page(..) => None,
+                Content::Page(..) | Content::Mission { .. } => None,
             })
             .collect()
     }
@@ -1060,8 +1067,44 @@ impl Desk {
         }
     }
 
+    /// Goes to the pane of a session. If it has none it takes that of one of these `others`, so
+    /// that the user can look at one after the other beside what they come from. If none of them
+    /// has a pane either, it gets one of its own.
+    pub fn open_in_turn(
+        &mut self,
+        session: SessionId,
+        others: &[SessionId],
+        cx: &mut Context<Self>,
+    ) {
+        let content = Content::from(session);
+        let panes = &self.memory.panes;
+        let has_pane = panes.pane_of(&content).is_some();
+        let mut others = others.iter();
+        let other = others.find_map(|other| panes.pane_of(&(*other).into()));
+        match other.filter(|_| !has_pane) {
+            Some(pane) => {
+                self.arrange(|panes, _| panes.bring(content, Target::Into(pane)), cx);
+            }
+            None => self.open_beside(content, cx),
+        }
+    }
+
     /// Goes to where the work on an item can be followed, with the item beside it.
     pub fn open_item(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        self.follow_item(id, Self::open, cx);
+    }
+
+    /// The same, with what the active pane shows left where it is.
+    pub fn open_item_beside(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        self.follow_item(id, Self::open_beside, cx);
+    }
+
+    fn follow_item(
+        &mut self,
+        id: ItemId,
+        open: fn(&mut Self, SessionId, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
         let Some(item) = self.workbench.item(id) else {
             return;
         };
@@ -1072,7 +1115,7 @@ impl Desk {
             };
         };
         let (session, is_only_here) = (session.id, session.item() != Some(id));
-        self.open(session, cx);
+        open(self, session, cx);
         self.item = Some((session, Some(id)));
         // In the Home of its bot nothing else speaks of it.
         if is_only_here {

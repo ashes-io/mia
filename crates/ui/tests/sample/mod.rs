@@ -7,6 +7,7 @@ mod browser;
 mod cast;
 pub mod changes;
 mod exchanges;
+mod missions;
 mod pictures;
 mod talks;
 
@@ -17,7 +18,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub use self::{
-    automations::*, backstage::*, browser::*, cast::*, exchanges::*, pictures::*, talks::*,
+    automations::*, backstage::*, browser::*, cast::*, exchanges::*, missions::*, pictures::*,
+    talks::*,
 };
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
@@ -58,6 +60,12 @@ pub fn panes(columns: &[&[u128]]) -> Value {
     let columns = columns.iter().map(&mut column).collect();
     let root = split("Horizontal", columns);
     json!({ "root": root, "recent": (0..count).collect::<Vec<_>>() })
+}
+
+/// One pane with a mission in it.
+pub fn mission_pane(mission: u128) -> Value {
+    let shows = json!({ "mission": Uuid::from_u128(mission) });
+    json!({ "root": { "Pane": { "id": 0, "shows": shows } }, "recent": [0] })
 }
 
 pub const CELIA: u128 = 1;

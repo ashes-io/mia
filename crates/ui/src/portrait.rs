@@ -11,7 +11,7 @@ use std::{
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use image::{Frame, ImageError, ImageFormat, RgbaImage, imageops::FilterType};
-use mia_domain::{Character, Picture, PictureId, Portrait, Presence, Refused};
+use mia_domain::{Character, Picture, PictureId, Portrait, Refused};
 
 use crate::{
     ActivePalette as _, Palette, STRONG, Sign, TextSize as _, colors::hex, picture, picture::sharp,
@@ -346,15 +346,15 @@ impl RenderOnce for Banner {
 }
 
 /// Says on a banner how things stand.
-pub fn banner_pill(presence: Presence, words: impl Into<SharedString>, cx: &App) -> Div {
+pub fn banner_pill(stands: Option<Sign>, words: impl Into<SharedString>, cx: &App) -> Div {
     let p = cx.palette();
-    let needs_you = presence == Presence::NeedsYou;
+    let needs_you = stands == Some(Sign::NeedsYou);
     let (ground, on) = match (needs_you, p.is_dark) {
         (true, _) => (p.waits.ground, p.waits.on),
         (false, false) => (p.card, p.ink),
         (false, true) => (p.pane, p.ink),
     };
-    let sign = Sign::of(presence).filter(|_| !needs_you);
+    let sign = stands.filter(|_| !needs_you);
     div()
         .h_flex()
         .flex_none()

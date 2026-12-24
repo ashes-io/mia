@@ -18,11 +18,12 @@ mod scenes;
 use std::{path::Path, sync::Arc, time::Duration};
 
 use gpui_kit::{component::ThemeMode, test::TestWindowExt as _, *};
-use mia_domain::{Entry, Live, Matter, Passage, SessionId, Workbench};
+use mia_domain::{Entry, Live, Matter, Passage, Workbench};
 use mia_ui::*;
 use sample::Backstage;
 use scenes::{SCENES, Scene};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 /// What a scene changes behind the window's back.
 impl Global for Backstage {}
@@ -130,13 +131,12 @@ fn take_picture(
     };
     let page = memory.get("page").cloned();
     // mia opens with what waits for the user, but the scene is about this.
-    let session = first_session(&memory).filter(|_| page.is_none());
+    let first = first_pane(&memory).filter(|_| page.is_none());
     workbench.settings.insert("window".into(), memory);
     cx.update(|cx| {
         mia_ui::init(cx);
         cx.set_global(backstage.clone());
-        let session = session.map(Matter::Session);
-        let opening = MainWindow::open(Ok(Arc::new(workbench)), backstage, session, cx);
+        let opening = MainWindow::open(Ok(Arc::new(workbench)), backstage, first, cx);
         cx.spawn(async move |cx| {
             let window = opening.await.expect("the window opens");
             cx.update(|cx| cx.set_global(Shown(window.clone())));
@@ -166,14 +166,18 @@ fn take_picture(
     println!("{}", file.display());
 }
 
-/// The session in the first pane that this memory has.
-fn first_session(memory: &Value) -> Option<SessionId> {
+/// What is in the first pane that this memory has.
+fn first_pane(memory: &Value) -> Option<Matter> {
     let mut node = memory.pointer("/panes/root")?;
     while let Some(first) = node.pointer("/Split/parts/0/node") {
         node = first;
     }
     let shown = node.pointer("/Pane/shows")?;
-    serde_json::from_value(shown.clone()).ok()
+    let id = |id: &Value| serde_json::from_value::<Uuid>(id.clone()).ok();
+    match shown.get("mission") {
+        Some(mission) => id(mission).map(|id| Matter::Mission(id.into())),
+        None => id(shown).map(|id| Matter::Session(id.into())),
+    }
 }
 
 /// Lets every movement come to its end.

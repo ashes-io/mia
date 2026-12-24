@@ -68,3 +68,12 @@ what-judging-means = 判断他人的成果是否合格
 it-only-looks = 只读
 what-looking-means = 不产生改动，仅报告结论
 what-removing-a-duty-does = 所有团队将一并移除该职责，已开始的任务不受影响。
+
+formation-orchestrator = 统筹
+formation-swarm = 蜂群
+formation-teamwork = 攻坚
+formation-workflow = 工作流
+how-an-orchestrator-works = 由{ $bot }分派，成员向其汇报
+how-a-swarm-works = 成员在公共留言板上协作
+how-teamwork-goes = 按里程碑推进，逐关验收
+how-a-workflow-goes = 按脚本执行，结果结构化

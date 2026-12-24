@@ -1,0 +1,277 @@
+//! A team at work on one goal: who is at what, what is done, what it has used, and how they work
+//! together.
+
+mod items;
+mod members;
+mod together;
+mod usage;
+
+use std::collections::HashMap;
+
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use mia_domain::{MissionId, SessionId, Who, Workbench};
+
+use self::usage::By;
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Closeup, Measures as _, TextSize as _,
+    conversation::rounded,
+    mission::{Everybody, Progress},
+    pt, spoken,
+    team::People,
+    window::{
+        desk::{Desk, Shown},
+        entries,
+    },
+};
+
+/// From this width on, in points, the members stand beside the items.
+const ROOM_FOR_TWO: f32 = 640.;
+
+/// How wide the column with the members is.
+const MEMBERS: Rems = pt(320.);
+
+pub struct MissionView {
+    desk: Entity<Desk>,
+    mission: MissionId,
+    /// Those who take part, as far as they run.
+    seen: HashMap<SessionId, Seen>,
+    usage_by: By,
+    has_room: bool,
+}
+
+/// Somebody at work.
+struct Seen {
+    /// What they are at, as far as their agent says it.
+    doing: Option<SharedString>,
+    _changes: Subscription,
+}
+
+/// What the parts of the view are drawn from.
+struct Scene<'a> {
+    workbench: &'a Workbench,
+    mission: &'a mia_domain::Mission,
+    everybody: Everybody<'a>,
+    people: People,
+}
+
+impl MissionView {
+    pub fn new(mission: MissionId, desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        let agents = desk.read(cx).agents().clone();
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
+        let id = cx.entity_id();
+        cx.on_release(move |view, cx| {
+            view.desk
+                .update(cx, |desk, cx| desk.oversee(id, Default::default(), cx));
+        })
+        .detach();
+        Self {
+            desk: desk.clone(),
+            mission,
+            seen: HashMap::new(),
+            usage_by: By::Agent,
+            has_room: true,
+        }
+    }
+
+    /// Looks closely at everybody who runs, to know what they are at.
+    fn watch(&mut self, everybody: &Everybody, cx: &mut Context<Self>) {
+        let running = everybody.running().map(|one| one.session.id);
+        let running: Vec<_> = running.collect();
+        self.seen.retain(|session, _| running.contains(session));
+        for session in &running {
+            if self.seen.contains_key(session) {
+                continue;
+            }
+            let session = *session;
+            let closeup = self.desk.update(cx, |desk, cx| desk.closeup(session, cx));
+            let doing = doing_now(&closeup, cx);
+            // An agent has news a hundred times a second, and seldom does something else.
+            let changes = cx.observe(&closeup, move |view, closeup, cx| {
+                let doing = doing_now(&closeup, cx);
+                if let Some(seen) = view.seen.get_mut(&session)
+                    && seen.doing != doing
+                {
+                    seen.doing = doing;
+                    cx.notify();
+                }
+            });
+            let seen = Seen {
+                doing,
+                _changes: changes,
+            };
+            self.seen.insert(session, seen);
+        }
+        let view = cx.entity_id();
+        let running = running.into_iter().collect();
+        (self.desk).update(cx, |desk, cx| desk.oversee(view, running, cx));
+    }
+
+    /// How far it is, what it has used of its limits, for how long it goes on, and how many may
+    /// work at the same time.
+    fn progress(&self, scene: &Scene, cx: &App) -> Div {
+        let (l, p) = (cx.language(), cx.palette());
+        let (mission, used) = (scene.mission, scene.mission.used());
+        let limits = &mission.terms.limits;
+        let progress = Progress::of(mission, scene.workbench);
+        let part = || div().h_flex().gap(pt(8.));
+        let items = (progress.all > 0).then(|| {
+            part()
+                .flex_1()
+                .min_w(pt(220.))
+                .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
+                .child(progress.bar(cx))
+        });
+        let tokens = match limits.tokens {
+            Some(limit) => {
+                let share = used.tokens() as f32 / limit.max(1) as f32;
+                let words = l.tokens_of_the_limit(&rounded(limit), &rounded(used.tokens()));
+                part()
+                    .flex_1()
+                    .min_w(pt(180.))
+                    .child(spoken(words).flex_none())
+                    .child(meter(share, p.main.ground, cx))
+            }
+            None => part().child(spoken(l.tokens(used.tokens()))),
+        };
+        let time = spoken(l.time_of_mission(mission));
+        let at_once = spoken(l.so_many_at_once(limits.members));
+        div()
+            .h_flex()
+            .flex_none()
+            .flex_wrap()
+            .gap_x(pt(22.))
+            .gap_y(pt(6.))
+            .px(pt(16.))
+            .pb(pt(12.))
+            .second()
+            .text_color(p.soft)
+            .children(items)
+            .child(tokens)
+            .child(part().flex_none().gap(pt(22.)).child(time).child(at_once))
+    }
+
+    /// Finds out how much room there is, which is known only once it has been drawn.
+    fn mind_the_room(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static + use<> {
+        let (view, known) = (cx.weak_entity(), self.has_room);
+        move |parts, window, cx| {
+            let Some(part) = parts.first() else { return };
+            let has_room = cx.points(part.size.width) >= ROOM_FOR_TWO;
+            if has_room != known {
+                let view = view.clone();
+                window.defer(cx, move |_, cx| {
+                    let learn = |view: &mut Self, cx: &mut Context<Self>| {
+                        view.has_room = has_room;
+                        cx.notify();
+                    };
+                    view.update(cx, learn).ok();
+                });
+            }
+        }
+    }
+}
+
+/// What an agent is doing right now, if it says so.
+fn doing_now(closeup: &Entity<Closeup>, cx: &App) -> Option<SharedString> {
+    let activity = closeup.read(cx).live().activity()?;
+    Some(cx.language().activity(&activity))
+}
+
+/// How much of something is used, as thin as a line.
+fn meter(share: f32, color: Rgba, cx: &App) -> Div {
+    let thick = pt(4.);
+    let used = div().h_full().rounded(pt(2.)).bg(color);
+    div()
+        .flex_1()
+        .min_w(pt(44.))
+        .h(thick)
+        .rounded(pt(2.))
+        .bg(cx.palette().track)
+        .child(used.w(relative(share.clamp(0., 1.))))
+}
+
+/// The name of a group, and what else there is to say about it.
+fn group_label(name: impl Into<SharedString>, more: Option<SharedString>, cx: &App) -> Div {
+    let p = cx.palette();
+    div()
+        .h_flex()
+        .h(pt(26.))
+        .gap(pt(6.))
+        .px(pt(8.))
+        .second()
+        .text_color(p.faint)
+        .child(spoken(name))
+        .children(more.map(spoken))
+}
+
+impl Render for MissionView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let workbench = self.desk.read(cx).workbench().clone();
+        let Some(mission) = workbench.mission(self.mission) else {
+            return div().into_any_element();
+        };
+        let everybody = Everybody::of(mission, &workbench);
+        self.watch(&everybody, cx);
+        let runs = everybody
+            .all()
+            .map(|one| Who::Agent(one.session.agent.clone()));
+        let runs: Vec<_> = runs.collect();
+        let scene = Scene {
+            workbench: &workbench,
+            mission,
+            people: People::of(&self.desk, &runs, cx),
+            everybody,
+        };
+        let halt = entries::mission(&self.desk, self.mission, Shown::InPlace, cx);
+        let halt = halt.map(|card| div().flex_none().px(pt(16.)).pb(pt(12.)).child(card));
+        let members = self.members(&scene, cx);
+        let items = self.items(&scene, cx);
+        let usage = self.usage(&scene, cx);
+        let together = together::picture(&scene, cx);
+        let scrolls = |id: &'static str| {
+            div()
+                .id(id)
+                .v_flex()
+                .min_h_0()
+                .overflow_y_scroll()
+                .pb(pt(16.))
+                .gap(pt(12.))
+        };
+        let below = match self.has_room {
+            true => {
+                let left = scrolls("members").flex_none().w(MEMBERS).pl(pt(8.));
+                let right = scrolls("items").flex_1().min_w_0().px(pt(16.));
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(left.child(members).child(usage).children(together))
+                    .child(right.child(items))
+                    .into_any_element()
+            }
+            false => scrolls("members")
+                .flex_1()
+                .px(pt(8.))
+                .child(members)
+                .child(items)
+                .child(usage)
+                .children(together)
+                .into_any_element(),
+        };
+        div()
+            .size_full()
+            .on_children_prepainted(self.mind_the_room(cx))
+            .child(
+                div()
+                    .v_flex()
+                    .size_full()
+                    .child(self.progress(&scene, cx))
+                    .children(halt)
+                    .child(below),
+            )
+            .into_any_element()
+    }
+}

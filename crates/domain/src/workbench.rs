@@ -10,9 +10,9 @@ use serde_json::Value;
 use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
     Halt, Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission,
-    MissionState, Outcome, PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId,
-    Proposal, Role, Session, SessionId, SessionState, Setback, SharedList, Space, UserSettings,
-    Wish,
+    MissionId, MissionState, Outcome, PageId, PageRequest, Party, PictureId, Presence, Project,
+    ProjectId, Proposal, Role, Session, SessionId, SessionState, Setback, SharedList, Space,
+    UserSettings, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -95,6 +95,7 @@ pub enum Matter {
     Item(ItemId),
     Automation(AutomationId),
     Chain(ChainId),
+    Mission(MissionId),
 }
 
 /// Something that goes on without the user.
@@ -156,7 +157,7 @@ impl Need<'_> {
             },
             Self::Automation { automation, .. } => Matter::Automation(automation.id),
             Self::Chain { chain, .. } => Matter::Chain(chain.id),
-            Self::Mission { mission, .. } => Matter::Item(mission.terms.goal),
+            Self::Mission { mission, .. } => Matter::Mission(mission.id),
             Self::Proposal(proposal) => Matter::Session(proposal.session),
             Self::Unconfirmed { messages, .. } => Matter::Chain(messages[0].chain),
             Self::CutOff(workers) => Matter::Session(workers[0].id),

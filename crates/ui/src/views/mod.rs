@@ -12,10 +12,11 @@ mod files;
 mod inbox;
 mod items;
 pub mod messages;
+mod mission;
 mod new_bot;
 pub mod new_item;
 pub mod new_session;
-mod overview;
+pub mod overview;
 mod page;
 mod profile;
 mod projects;
@@ -24,6 +25,7 @@ pub mod settings;
 mod start;
 
 pub use browser::notes;
+pub use mission::MissionView;
 pub use page::PageView;
 pub use session::SessionView;
 

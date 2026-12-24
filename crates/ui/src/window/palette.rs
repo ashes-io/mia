@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter, MissionId,
     MissionSettings, Mode, Need, PageId, Party, Presence, Said, SessionId, Space, TeamSettings,
     Workbench,
 };
@@ -46,6 +46,7 @@ pub enum Goal {
     Home(BotId),
     Setting(Spot),
     Session(SessionId),
+    Mission(MissionId),
     Page(SessionId, PageId),
     Item(ItemId),
     Automation(AutomationId),
@@ -65,6 +66,7 @@ impl From<Matter> for Goal {
             Matter::Item(id) => Self::Item(id),
             Matter::Automation(id) => Self::Automation(id),
             Matter::Chain(id) => Self::Chain(id),
+            Matter::Mission(id) => Self::Mission(id),
         }
     }
 }
@@ -89,7 +91,11 @@ impl Goal {
     fn group(&self) -> Group {
         match self {
             Self::Home(_) | Self::Go(Page::Profile(_)) => Group::Bots,
-            Self::Session(_) | Self::Page(..) | Self::Item(_) | Self::Automation(_) => Group::Work,
+            Self::Session(_)
+            | Self::Mission(_)
+            | Self::Page(..)
+            | Self::Item(_)
+            | Self::Automation(_) => Group::Work,
             Self::Chain(_) => Group::Said,
             Self::Go(_) => Group::Places,
             Self::Setting(_) => Group::Settings,
@@ -264,6 +270,7 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         Goal::Home(bot) => desk.update(cx, |desk, cx| desk.pick(bot, false, cx)),
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
         Goal::Session(session) => desk.update(cx, |desk, cx| desk.open(session, cx)),
+        Goal::Mission(mission) => desk.update(cx, |desk, cx| desk.open(mission, cx)),
         Goal::Page(session, page) => {
             desk.update(cx, |desk, cx| desk.open_page(session, page, cx));
         }
@@ -364,6 +371,12 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
                 .items
                 .iter()
                 .map(|item| l.item_entry(item, workbench)),
+        )
+        .chain(
+            workbench
+                .missions
+                .iter()
+                .map(|mission| l.mission_entry(mission, workbench)),
         )
         .chain(
             workbench
@@ -486,6 +499,15 @@ impl Language {
         let owner = workbench.bot(item.owner.bot).map(|bot| self.bot(bot));
         let about = joined([number].into_iter().chain(owner));
         Entry::new(Goal::Item(item.id), item.title.clone(), about)
+    }
+
+    fn mission_entry(self, mission: &mia_domain::Mission, workbench: &Workbench) -> Entry {
+        let about = self.about_mission(mission, workbench);
+        Entry::new(
+            Goal::Mission(mission.id),
+            self.mission(mission, workbench),
+            joined([self.a_mission(), &about]),
+        )
     }
 
     fn session_entry(self, session: &mia_domain::Session, workbench: &Workbench) -> Entry {
@@ -760,6 +782,7 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             };
         }
         Goal::Page(..) => Icon::Browser,
+        Goal::Mission(_) => Icon::Team,
         Goal::Item(id) => {
             let item = workbench.item(*id);
             let state = item.map(|item| sign(item.state(), pt(14.), cx));
