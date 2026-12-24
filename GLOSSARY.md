@@ -22,21 +22,25 @@ _Avoid_: Harness, provider, model
 A lasting teammate with a name, a job, an identity, a memory and a chosen **Agent**. It belongs to no **Project**.
 _Avoid_: Assistant, persona, agent
 
-**Emblem**:
-The sign by which the user knows a **Bot**: a white shape on a coloured ground, which it keeps for good. A **Worker** has that of its bot. A sign at its corner says how things stand.
-_Avoid_: Face, avatar, icon
+**Portrait**:
+The picture by which the user knows a **Bot**: a drawn character from the set of people or of animals, or a picture of the user's own. A **Worker** has that of its bot.
+_Avoid_: Face, avatar, icon, emblem
 
 **Place**:
-One of the parts of mia that the icons at the left edge lead to: Work, Waits for you, Overview, Messages, Automations, Projects.
+One of the parts of mia that the top of the side column leads to: Waits for you, Overview, Messages, Automations.
 _Avoid_: Room, tab, section
+
+**Side column**:
+The part at the left with the places, the **Bots** with their **Sessions**, and the **Projects**.
+_Avoid_: Sidebar, rail, list
 
 **Side panel**:
 The part at the right that shows what belongs to the active **Session**: the **Items** of its **Bot**, changes, files and the browser.
 _Avoid_: Inspector, drawer, sidebar
 
 **Pane**:
-A part of the content area with tabs of its own, each a **Session** or something that belongs to one. Several stand side by side.
-_Avoid_: Split, tile, view
+A part of the content area that shows one **Session** or one **Page**. The user arranges several of them freely, side by side and one above the other.
+_Avoid_: Split, tile, tab, view, dock
 
 **Identity**:
 The text that says who a **Bot** is, how it works and what it must never do.
