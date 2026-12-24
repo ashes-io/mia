@@ -301,19 +301,24 @@ fn the_text_cursor_is_known_while_someone_can_type() {
     );
 
     let caret = |desktop: &Desktop| desktop.display.screen(desktop.id).unwrap().caret;
+    let nowhere = || field.set_cursor_rectangle(0, 0, 0, 0);
     field.enable();
-    // This is nowhere.
-    field.set_cursor_rectangle(0, 0, 0, 0);
+    nowhere();
     field.commit();
-    // Some programs tell where the text cursor is only when something is composed.
-    assert_eq!(desktop.guest.hears(), ["text: compose \"\""]);
+    // Some programs tell nothing more until this has been answered.
+    assert_eq!(desktop.guest.hears(), ["text: done 1"]);
     assert_eq!(caret(&desktop), None);
     field.set_cursor_rectangle(12, 34, 1, 18);
     field.commit();
-    desktop.guest.hears();
+    assert_eq!(desktop.guest.hears(), ["text: done 2"]);
     let shown = caret(&desktop).expect("someone can type");
     assert_eq!(shown.at, Point { x: 12.0, y: 34.0 });
     assert_eq!((shown.width, shown.height), (1.0, 18.0));
+    // The program has said this of another window.
+    nowhere();
+    field.commit();
+    desktop.guest.hears();
+    assert_eq!(caret(&desktop), Some(shown));
     field.disable();
     field.commit();
     desktop.guest.hears();

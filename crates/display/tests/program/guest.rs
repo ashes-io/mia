@@ -334,8 +334,8 @@ hears!(ZwpTextInputV3, (), |told, _| {
     zwp_text_input_v3::Event::Leave { surface } => {
         told.hear(format!("text: leave {}", name(&surface)));
     },
-    zwp_text_input_v3::Event::PreeditString { text, .. } => {
-        told.hear(format!("text: compose {:?}", text.unwrap_or_default()));
+    zwp_text_input_v3::Event::Done { serial } => {
+        told.hear(format!("text: done {serial}"));
     },
 });
 

@@ -134,8 +134,6 @@ struct PopupWindow {
 struct TextInput {
     object: ZwpTextInputV3,
     commits: u32,
-    /// The program has just moved to another text field.
-    entered: bool,
 }
 
 impl Desk {
@@ -430,14 +428,6 @@ impl Desk {
         });
         let popups = popups.collect();
         self.change(id, |screen| screen.popups = popups);
-    }
-
-    /// Shows text that is being composed in the focused field.
-    fn compose_nothing(&self) {
-        for input in &self.text_inputs {
-            input.object.preedit_string(Some(String::new()), 0, 0);
-            input.object.done(input.commits);
-        }
     }
 }
 
@@ -797,7 +787,6 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for Desk {
             desk.text_inputs.push(TextInput {
                 object: data.init(id, ()),
                 commits: 0,
-                entered: false,
             });
         }
     }
@@ -821,17 +810,10 @@ impl Dispatch<ZwpTextInputV3, ()> for Desk {
             return;
         };
         let caret = match request {
-            Request::Enable => {
-                input.entered = true;
-                return;
-            }
             Request::Commit => {
+                // Chrome tells nothing more until it knows that this has arrived.
                 input.commits += 1;
-                // Chrome says where the text cursor of a new field is only once something is
-                // composed there. Nothing is enough, and the page does not notice.
-                if std::mem::take(&mut input.entered) {
-                    desk.compose_nothing();
-                }
+                input.object.done(input.commits);
                 return;
             }
             Request::Destroy => {
@@ -839,12 +821,14 @@ impl Dispatch<ZwpTextInputV3, ()> for Desk {
                 return;
             }
             Request::Disable => None,
+            // Chrome has only one of these for all its windows, and also those that nobody types
+            // in say where their text cursor is: nowhere.
             Request::SetCursorRectangle {
                 x,
                 y,
                 width,
                 height,
-            } => (height > 0).then_some(Rect {
+            } if height > 0 => Some(Rect {
                 at: Point {
                     x: x.into(),
                     y: y.into(),

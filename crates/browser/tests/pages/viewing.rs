@@ -3,6 +3,8 @@
 use std::{
     fs,
     sync::{Mutex, MutexGuard, PoisonError},
+    thread,
+    time::Duration,
 };
 
 use mia_browser::{
@@ -157,7 +159,7 @@ fn a_page_that_nobody_looks_at_stands_still() {
     let frames = || agent.evaluate(page, "frames").as_u64().unwrap();
     // Asking makes it move a little.
     let before = frames();
-    std::thread::sleep(std::time::Duration::from_millis(1_000));
+    thread::sleep(Duration::from_millis(1_000));
     let asked = frames() - before;
     assert!(asked < 30, "{asked} frames in a second");
 
@@ -193,6 +195,7 @@ fn text_is_typed_and_composed_where_the_user_presses() {
     seen.view.input(Input::Text("你好".into()));
     seen.key("Backspace");
     seen.becomes("line.value", "a你");
+    seen.until(|screen| screen.caret.filter(|now| now.at.x > caret.at.x + 10.0));
     let events = seen.script("window.seen.join(' ')");
     let events = events.as_str().unwrap();
     assert!(
@@ -360,9 +363,12 @@ fn a_view_does_not_flicker_while_the_agent_takes_pictures() {
     let button = seen.agent.find(seen.page, "button \"Send");
     seen.view.resize(Size { scale: 2.0, ..SIZE });
     seen.becomes("devicePixelRatio", 2);
-    let at_rest = seen.until(|screen| {
-        let picture = screen.picture.clone()?;
-        (picture.width == 1800).then_some(picture)
+    // The browser may draw the page more than once until it is sharp.
+    let at_rest = eventually(|| {
+        let picture = || seen.view.screen().picture;
+        let now = picture().filter(|picture| picture.width == 1800)?;
+        thread::sleep(Duration::from_millis(300));
+        (picture().as_ref() == Some(&now)).then_some(now)
     });
     let action = |element| Action::Screenshot {
         page: seen.page,
