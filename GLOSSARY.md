@@ -8,6 +8,10 @@ A desktop workbench in which lasting bots put coding agents to work and show the
 Everything mia knows at one moment: **Projects**, **Bots**, **Sessions**, **Items**, **Messages** and **Automations**. The window is a view of it.
 _Avoid_: Workspace, store, model
 
+**Service**:
+The part of mia that does the work: it has the data, runs the **Agents**, and goes on without a window. There is one for each data folder.
+_Avoid_: Daemon, server, backend
+
 ### Who does the work
 
 **Agent**:
