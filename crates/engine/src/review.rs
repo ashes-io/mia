@@ -254,7 +254,6 @@ impl Core {
         &mut self,
         worker: SessionId,
         helper: Helper,
-        language: String,
         answer: Sender<Draft>,
     ) {
         match self.worktree_of(worker) {
@@ -263,7 +262,7 @@ impl Core {
                 self.in_background(
                     move || material(&git, &worktree, helper),
                     move |core, material| match material {
-                        Ok(material) => core.draft(helper, material, language, answer),
+                        Ok(material) => core.draft(helper, material, answer),
                         Err(error) => drop(answer.try_send(Err(refused(error)))),
                     },
                 );

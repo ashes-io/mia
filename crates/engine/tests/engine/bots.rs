@@ -65,6 +65,19 @@ fn a_bot_knows_who_it_is_and_what_it_has_noted() {
 }
 
 #[test]
+fn a_bot_knows_which_language_the_user_reads() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    bench.does(Command::Set {
+        name: "window".into(),
+        value: serde_json::json!({"language": "Chinese"}),
+    });
+    bench.tell(bot, "Hello");
+    let instructions = bench.stage.enter().setup.instructions;
+    assert!(instructions.contains("mia itself speaks 简体中文"));
+}
+
+#[test]
 fn a_paused_bot_runs_nothing() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");

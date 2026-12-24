@@ -87,12 +87,10 @@ pub enum Ask {
     Draft {
         helper: Helper,
         material: String,
-        language: String,
     },
     DraftAboutChanges {
         worker: SessionId,
         helper: Helper,
-        language: String,
     },
 }
 

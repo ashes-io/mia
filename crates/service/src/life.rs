@@ -393,7 +393,7 @@ impl Life {
 
     /// Tells the user what has begun to need them while they were elsewhere.
     fn call_the_user(&mut self, now: Instant) {
-        let (is_seen, language) = (!self.looked_at.is_empty(), language(&self.known));
+        let (is_seen, language) = (!self.looked_at.is_empty(), Language::of_user(&self.known));
         let notice = self.notices.look(&self.known, is_seen, language, now);
         if let Some(notice) = notice {
             self.noticeboard.show(notice);
@@ -403,7 +403,7 @@ impl Life {
     fn show_tray(&mut self) {
         let expects_one = self.opening.is_some() || Instant::now() < self.stays;
         let is_alone = !expects_one && self.windows.open().is_empty();
-        let language = language(&self.known);
+        let language = Language::of_user(&self.known);
         self.tray.show(is_alone.then_some((&*self.known, language)));
     }
 
@@ -490,13 +490,6 @@ fn cause(error: StartError) -> DataError {
         StartError::Store(mia_store::Error::Damaged(reason)) => DataError::Damaged(reason),
         error => DataError::Unreachable(error.to_string()),
     }
-}
-
-/// The one that the user has chosen in the settings, or that of their system.
-fn language(workbench: &Workbench) -> Language {
-    let memory = workbench.settings.get("window");
-    let chosen = memory.and_then(|memory| Language::deserialize(&memory["language"]).ok());
-    chosen.unwrap_or_else(Language::of_system)
 }
 
 fn value(word: &impl Serialize) -> Value {

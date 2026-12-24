@@ -308,24 +308,17 @@ impl Engine {
         self.ask_for(move |core, answer| core.find_agent(&agent, answer))
     }
 
-    /// Has a helper write a short text for the user, such as a commit message for a diff. It is
-    /// written in `language`, called by its own name. There is always a draft; if whoever should
-    /// have written it could not, that is said in it.
-    pub fn draft(&self, helper: Helper, material: String, language: String) -> Answer<Draft> {
-        self.ask_for(move |core, answer| core.draft(helper, material, language, answer))
+    /// Has a helper write a short text for the user, such as a commit message for a diff, in the
+    /// language of mia. There is always a draft; if whoever should have written it could not, that
+    /// is said in it.
+    pub fn draft(&self, helper: Helper, material: String) -> Answer<Draft> {
+        self.ask_for(move |core, answer| core.draft(helper, material, answer))
     }
 
     /// Like `draft`, about the changes of a worker: a commit message for what is not committed
     /// yet, or the text of a pull request with all of them.
-    pub fn draft_about_changes(
-        &self,
-        worker: SessionId,
-        helper: Helper,
-        language: String,
-    ) -> Answer<Draft> {
-        self.ask_for(move |core, answer| {
-            core.draft_about_changes(worker, helper, language, answer);
-        })
+    pub fn draft_about_changes(&self, worker: SessionId, helper: Helper) -> Answer<Draft> {
+        self.ask_for(move |core, answer| core.draft_about_changes(worker, helper, answer))
     }
 
     /// Ends every agent and terminal, and waits for them up to `limit`. False if some are left

@@ -44,7 +44,6 @@ impl Core {
         &mut self,
         helper: Helper,
         material: String,
-        language: String,
         answer: async_channel::Sender<Result<Draft, Refused>>,
     ) {
         if self.quitting {
@@ -64,11 +63,12 @@ impl Core {
         let cancel = Cancel::new();
         self.drafts.open.insert(id, cancel.clone());
         let (helpers, now) = (self.drafts.helpers.clone(), self.now());
+        let language = self.language();
         let write = move || {
             let job = Job {
                 helper,
                 material: &material,
-                language: &language,
+                language,
             };
             let agent = |choice: Option<&AgentChoice>, prompt: &str, cancel: &Cancel| {
                 writer.write(choice, prompt, cancel)

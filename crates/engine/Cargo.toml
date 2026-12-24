@@ -16,6 +16,7 @@ mia-browser.workspace = true
 mia-domain.workspace = true
 mia-git.workspace = true
 mia-keyring.workspace = true
+mia-language.workspace = true
 mia-models.workspace = true
 mia-program.workspace = true
 mia-store.workspace = true

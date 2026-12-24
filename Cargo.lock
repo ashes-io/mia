@@ -5139,6 +5139,7 @@ dependencies = [
  "mia-domain",
  "mia-git",
  "mia-keyring",
+ "mia-language",
  "mia-models",
  "mia-program",
  "mia-store",

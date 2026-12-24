@@ -16,3 +16,33 @@ service-returns = mia's service has stopped. It is being started again.
 service-stops-again = mia's service has stopped once more, soon after it was started again.
 service-lost = mia's service has stopped and cannot be started again: { $reason }
 service-is-back = mia's service had stopped and runs again. Work that was cut off can go on.
+
+# What mia says on the command line. The columns are those of a terminal, where a Chinese
+# character is as wide as two others.
+usage =
+    usage: mia [OPTIONS] [FOLDER]    open the window, with this folder as a project
+           mia [OPTIONS] quit        end mia, and ask first if something is at work
+           mia [OPTIONS] quit --now  end mia, and cut off what is at work
+           mia [OPTIONS] service     work without a window, as long as there is something to do
+           mia [OPTIONS] mcp         show and operate the mia that runs with --debug, for an MCP client
+           mia --version
+
+    options:
+           --data DATA               keep everything in this folder, apart from any other mia
+           --debug                   let every program of yours see and use the window through
+                                     `mia mcp`, as if it were you. mia does not tell its agents
+                                     of it and refuses them, but they run as you do: with --debug,
+                                     give them only work that you would trust them with yourself
+
+    for agents and for mia itself:
+           mia mcp                   serve mia's tools to the agent that started this
+           mia hook [--wait] EVENT   pass an agent's hook on to mia, or wait for mail
+           mia keep PROGRAM ...      become this program, but end when mia does
+           mia ask SHELL             become this shell and have it tell its environment
+           mia tell                  tell it
+           mia workflow              run the script of a workflow until it needs an agent
+           mia start                 start the service, and return when it can be reached
+           mia serve [SHELL]         be the service in the environment that is there
+           mia window CALL           open a window for this call
+no-home-folder = There is no home folder to keep anything in
+mia-has-just-ended = mia has just ended

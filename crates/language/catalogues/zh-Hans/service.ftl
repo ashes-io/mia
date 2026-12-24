@@ -1,2 +1,2 @@
-service-out-of-reach = 连不上mia的服务，什么也没有做
-service-ended-meanwhile = mia的服务中途断了，请看看这件事做成没有
+service-out-of-reach = 无法连接后台服务，操作未执行
+service-ended-meanwhile = 与后台服务的连接中断，请确认操作是否完成

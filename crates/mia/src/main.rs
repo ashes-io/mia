@@ -18,35 +18,10 @@ use std::{
 
 use complaint::Complaint;
 use mia_bridge::Debugging;
+use mia_language::Language;
 use mia_link::{Build, Called, Caller, End};
 use mia_service::{Call, Desktop, Mia, Reaction, Wish};
 use rustix::process::{Signal, getuid, set_parent_process_death_signal};
-
-const USAGE: &str = "\
-usage: mia [OPTIONS] [FOLDER]    open the window, with this folder as a project
-       mia [OPTIONS] quit        end mia, and ask first if something is at work
-       mia [OPTIONS] quit --now  end mia, and cut off what is at work
-       mia [OPTIONS] service     work without a window, as long as there is something to do
-       mia [OPTIONS] mcp         show and operate the mia that runs with --debug, for an MCP client
-       mia --version
-
-options:
-       --data DATA               keep everything in this folder, apart from any other mia
-       --debug                   let every program of yours see and use the window through
-                                 `mia mcp`, as if it were you. mia does not tell its agents
-                                 of it and refuses them, but they run as you do: with --debug,
-                                 give them only work that you would trust them with yourself
-
-for agents and for mia itself:
-       mia mcp                   serve mia's tools to the agent that started this
-       mia hook [--wait] EVENT   pass an agent's hook on to mia, or wait for mail
-       mia keep PROGRAM ...      become this program, but end when mia does
-       mia ask SHELL             become this shell and have it tell its environment
-       mia tell                  tell it
-       mia workflow              run the script of a workflow until it needs an agent
-       mia start                 start the service, and return when it can be reached
-       mia serve [SHELL]         be the service in the environment that is there
-       mia window CALL           open a window for this call";
 
 /// Which mia is meant, and how it is to run.
 #[derive(Default)]
@@ -85,8 +60,8 @@ impl Options {
         let run = run.map(|run| run.join("mia"));
         let (data, run) = match &self.data {
             None => {
-                let home = dirs::data_dir().ok_or("there is no home folder to keep anything in");
-                let data = home.map_err(Complaint::other)?.join("mia");
+                let nowhere = || Complaint::other(Language::of_system().no_home_folder());
+                let data = dirs::data_dir().ok_or_else(nowhere)?.join("mia");
                 let run = run.unwrap_or_else(|| data.join("run"));
                 (data, run)
             }
@@ -115,7 +90,7 @@ impl Options {
 fn main() -> ExitCode {
     let mut arguments: Vec<OsString> = env::args_os().skip(1).collect();
     let Some(options) = Options::take(&mut arguments) else {
-        eprintln!("{USAGE}");
+        eprintln!("{}", Language::of_system().usage());
         return ExitCode::FAILURE;
     };
     // No command holds anything that is not text, so what is not can only be a folder.
@@ -153,7 +128,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["--help"] => {
-            println!("{USAGE}");
+            println!("{}", Language::of_system().usage());
             ExitCode::SUCCESS
         }
         [word] if !word.starts_with('-') => {
@@ -161,7 +136,7 @@ fn main() -> ExitCode {
             told(folder.and_then(|folder| call(&mia()?, Wish::Show { folder })))
         }
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", Language::of_system().usage());
             ExitCode::FAILURE
         }
     }

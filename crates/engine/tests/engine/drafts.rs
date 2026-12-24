@@ -74,7 +74,6 @@ fn a_text_that_is_being_written_does_not_keep_mia_from_ending() {
 impl Bench {
     fn commit_message(&self) -> Answer<Draft> {
         let diff = "diff --git a/parser.rs b/parser.rs\n+fn parse() {}".into();
-        self.engine
-            .draft(Helper::CommitMessage, diff, "English".into())
+        self.engine.draft(Helper::CommitMessage, diff)
     }
 }

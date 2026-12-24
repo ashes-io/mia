@@ -17,6 +17,7 @@ use mia_domain::{
     MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
     SessionState, TeamSettings, UserSettings, Workbench,
 };
+use mia_language::Language;
 use mia_store::Position;
 use mia_terminal::Terminal;
 use serde::de::DeserializeOwned;
@@ -326,6 +327,11 @@ impl Core {
         value
             .and_then(|value| T::deserialize(value).ok())
             .unwrap_or_default()
+    }
+
+    /// The language in which mia speaks with the user, by its own name.
+    pub fn language(&self) -> &'static str {
+        Language::of_user(self.ledger.workbench()).language_name()
     }
 
     /// Something that an agent wants of mia.

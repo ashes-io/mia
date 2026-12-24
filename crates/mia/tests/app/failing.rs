@@ -45,7 +45,7 @@ fn without_a_driver_for_the_graphics_card_mia_names_the_package() {
     }
     desktop.set("LANG", "zh_CN.UTF-8");
     let (title, complaint) = complaint(&desktop);
-    assert_eq!(title, "mia 打不开窗口");
+    assert_eq!(title, "无法打开 mia 的窗口");
     assert!(complaint.contains("mesa-vulkan-drivers"), "{complaint}");
 }
 

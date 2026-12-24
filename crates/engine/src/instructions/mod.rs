@@ -17,8 +17,13 @@ pub struct Who {
 }
 
 /// What an agent is told when it starts, with or without the tools for the browser. A session of
-/// the user's own needs nothing else from mia.
-pub fn of(role: Role, who: Option<&Who>, browser: bool) -> Result<String, BotFileError> {
+/// the user's own needs nothing else from mia. The user reads mia in `language`.
+pub fn of(
+    role: Role,
+    who: Option<&Who>,
+    browser: bool,
+    language: &str,
+) -> Result<String, BotFileError> {
     let pages = if browser {
         include_str!("browser.md")
     } else {
@@ -49,6 +54,7 @@ pub fn of(role: Role, who: Option<&Who>, browser: bool) -> Result<String, BotFil
         position => format!("Your position: {position}. "),
     };
     text = text
+        .replace("{language}", language)
         .replace("{name}", bot.name.trim())
         .replace("{who}", &(position + bot.job.trim()));
     text += pages;
