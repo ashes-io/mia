@@ -31,3 +31,12 @@ agent-does-not-run = 无法运行
 how-to-install-it = 安装方法
 install-it = 未安装{ $agent }。安装并登录后，才能用它启动会话。
 no-such-program = 找不到程序{ $program }
+
+# On the page of a new bot: to begin with no template.
+someone-else = 空白
+from-an-empty-page = 不用模板，自行设定。
+
+# On the profile of a bot.
+talk-to-it = 对话
+items-done = 已完成
+tokens-today = 今日用量

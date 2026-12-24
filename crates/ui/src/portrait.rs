@@ -216,6 +216,8 @@ pub fn bust(character: Character, size: Rems) -> Img {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stands {
     Left,
+    /// What can be done with it stands in the upper right corner, beside its head.
+    Middle,
     Right,
 }
 
@@ -265,6 +267,10 @@ impl RenderOnce for Banner {
         let words = div().relative().flex_1().min_w_0().h_flex().gap(pt(8.));
         let (bust, words) = match self.stands {
             Stands::Left => (bust.left(ASIDE), words.pl(beside).pr(pt(12.))),
+            Stands::Middle => (
+                bust.left(relative(0.5)).ml(self.height * -0.5),
+                words.self_stretch().items_start().justify_end().p(pt(10.)),
+            ),
             Stands::Right => (bust.right(ASIDE), words.pl(pt(14.)).pr(beside)),
         };
         let dots = svg()

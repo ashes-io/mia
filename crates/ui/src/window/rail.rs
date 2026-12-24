@@ -102,6 +102,7 @@ fn stop(
     let p = cx.palette();
     let selected = match (desk.read(cx).place(), place) {
         (Place::Page(Page::Profile(shown)), Place::Bot(bot)) => shown == bot,
+        (Place::Page(Page::Inbox | Page::Overview), Place::Inbox) => true,
         (here, place) => here == place,
     };
     let desk = desk.clone();

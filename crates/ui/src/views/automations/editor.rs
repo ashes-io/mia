@@ -391,9 +391,14 @@ impl Render for Editor {
                     refused => l.refused(refused),
                 }
             }));
+        let planned = self
+            .filled_in
+            .as_ref()
+            .filter(|_| self.automation.is_some());
+        let is_planned = planned.is_some_and(|it| it.wake == self.when.read(cx).wake(cx));
         let when = self
             .when
-            .update(cx, |when, cx| when.lines(lack.as_ref(), cx));
+            .update(cx, |when, cx| when.lines(lack.as_ref(), is_planned, cx));
         let instructions = Textarea::new(&self.instructions)
             .aria_label(task)
             .list()

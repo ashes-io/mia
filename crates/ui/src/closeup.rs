@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui_kit::{App, Context, EventEmitter, Task};
-use mia_domain::{Event, Inquiry, InquiryId, Live, Refused};
+use mia_domain::{Entry, Event, Inquiry, InquiryId, Live, Passage, Refused};
 use mia_terminal::Terminal;
 
 /// What is new in a session. The first news say how things are.
@@ -200,6 +200,11 @@ impl Closeup {
         Some(now.saturating_duration_since(seen))
     }
 
+    /// What the agent has said last since it was given something, in Markdown.
+    pub fn said_last(&self) -> Option<&str> {
+        said_last(self.events.iter().map(|event| &event.entry), &self.live)
+    }
+
     /// What the agent asks, if it still does.
     pub fn inquiry(&self, id: &InquiryId) -> Option<&Inquiry> {
         self.live.inquiries.iter().find(|inquiry| inquiry.id == *id)
@@ -207,5 +212,62 @@ impl Closeup {
 
     pub fn terminal(&self) -> Option<&Arc<Terminal>> {
         self.terminal.as_ref()
+    }
+}
+
+fn said_last<'a>(
+    entries: impl DoubleEndedIterator<Item = &'a Entry>,
+    live: &'a Live,
+) -> Option<&'a str> {
+    if let Some(Passage::Text(text)) = &live.writing {
+        return Some(text);
+    }
+    let since = entries.rev().take_while(|entry| {
+        !matches!(
+            entry,
+            Entry::User(_) | Entry::Messages(_) | Entry::Woken { .. }
+        )
+    });
+    let mut texts = since.filter_map(|entry| match entry {
+        Entry::Passage(Passage::Text(text)) => Some(text.as_str()),
+        _ => None,
+    });
+    texts.next()
+}
+
+#[cfg(test)]
+mod tests {
+    use mia_domain::Outcome;
+
+    use super::*;
+
+    fn text(text: &str) -> Entry {
+        Entry::Passage(Passage::Text(text.into()))
+    }
+
+    #[test]
+    fn what_was_said_last_is_known_whatever_came_after_it() {
+        let ended = Entry::Ended {
+            outcome: Outcome::Completed,
+            usage: None,
+        };
+        let thought = Entry::Passage(Passage::Reasoning("Hm".into()));
+        let entries = [text("First."), text("Then."), thought, ended];
+        assert_eq!(said_last(entries.iter(), &Live::default()), Some("Then."));
+    }
+
+    #[test]
+    fn what_was_said_before_the_user_spoke_is_old() {
+        let entries = [text("Done."), Entry::User("One more".into())];
+        assert_eq!(said_last(entries.iter(), &Live::default()), None);
+    }
+
+    #[test]
+    fn what_the_agent_is_writing_is_the_latest() {
+        let live = Live {
+            writing: Some(Passage::Text("Half a sen".into())),
+            ..Live::default()
+        };
+        assert_eq!(said_last([text("Done.")].iter(), &live), Some("Half a sen"));
     }
 }

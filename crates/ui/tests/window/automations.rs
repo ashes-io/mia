@@ -195,6 +195,34 @@ async fn the_list_begins_with_what_fails_and_ends_with_what_is_paused(cx: &mut T
 }
 
 #[gpui_kit::test]
+async fn the_next_three_times_are_shown_of_what_has_a_plan(cx: &mut TestAppContext) {
+    let mut user = at_the_page(cx).await;
+    let times = |user: &mut User| -> Vec<_> {
+        let labels = user.names(Role::Label).into_iter();
+        let is_time = |it: &String| {
+            let names = ["Next: ", "After that: ", "Then: "];
+            names.iter().any(|name| it.starts_with(name))
+        };
+        labels.filter(is_time).collect()
+    };
+    click_on(&mut user, "Morning look, Weekdays at 08:30");
+    let planned = times(&mut user);
+    assert_eq!(planned.len(), 3, "{planned:?}");
+    assert!(
+        planned.iter().all(|time| time.ends_with("08:30")),
+        "{planned:?}"
+    );
+    // Another plan says what would come of it.
+    user.click("Interval");
+    assert_eq!(times(&mut user).len(), 4);
+    user.click("Discard");
+
+    // Nobody knows when something will happen on GitHub.
+    user.click("Reviews, Reviewed, checks finished");
+    assert_eq!(times(&mut user), Vec::<String>::new());
+}
+
+#[gpui_kit::test]
 async fn an_automation_can_be_run_paused_and_deleted(cx: &mut TestAppContext) {
     let mut user = at_the_page(cx).await;
     user.click("Reviews, Reviewed, checks finished");
@@ -242,6 +270,7 @@ async fn the_history_leads_to_the_sessions(cx: &mut TestAppContext) {
     let mut user = at_the_page(cx).await;
     click_on(&mut user, "Morning look, Weekdays at 08:30");
     assert!(user.sees("Started by you"));
+    assert!(user.sees("Three pull requests wait for you.") && user.sees("48 s"));
     assert!(user.sees("Missed, because mia was not running"));
     assert!(user.sees("Failed: the model is overloaded"));
     let first = user.see(|window| window.find_all_by_label("Open the session")[0].clone());

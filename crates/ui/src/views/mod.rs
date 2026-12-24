@@ -7,26 +7,29 @@
 mod automations;
 mod browser;
 mod changes;
+mod inbox;
 mod items;
 pub mod messages;
 mod new_bot;
 pub mod new_item;
 pub mod new_session;
+mod overview;
 mod page;
 mod profile;
 mod projects;
 mod session;
 pub mod settings;
+mod start;
 
 pub use page::PageView;
 pub use session::SessionView;
 
-use gpui_kit::{prelude::*, *};
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{BotId, Session, SessionId};
 use uuid::Uuid;
 
 use crate::{
-    ActivePalette as _, Measures as _, pt,
+    ActivePalette as _, Measures as _, TextSize as _, heading, height, pt, spoken,
     window::{
         MEDIUM,
         desk::{Desk, Page, Panel},
@@ -48,9 +51,16 @@ pub struct Pages {
     automations: Option<AnyView>,
     /// So do words that they have not sent yet.
     messages: Option<AnyView>,
+    start: Option<AnyView>,
 }
 
 impl Pages {
+    /// What there is while nothing is open.
+    pub fn start(&mut self, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
+        let open = || start::open(desk, window, cx);
+        self.start.get_or_insert_with(open).clone()
+    }
+
     pub fn open(
         &mut self,
         page: Page,
@@ -68,6 +78,8 @@ impl Pages {
                 };
                 self.new_bot.get_or_insert_with(begin).1.clone()
             }
+            Page::Inbox => inbox::open(desk, cx),
+            Page::Overview => overview::open(desk, cx),
             Page::Messages => {
                 let open = || messages::open(desk, window, cx);
                 self.messages.get_or_insert_with(open).clone()
@@ -146,4 +158,56 @@ fn side_by_side(
         .size_full()
         .children(list)
         .children(entry.map(|entry| div().flex_1().min_w_0().child(entry)))
+}
+
+/// A page: its header, which stays, and what is below it, which scrolls.
+fn page(id: &'static str, head: Div, below: Div) -> Div {
+    let below = below.v_flex().flex_none().px(pt(16.)).pb(pt(16.));
+    div().v_flex().size_full().child(head).child(
+        div()
+            .id(id)
+            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(below),
+    )
+}
+
+/// The name of a page, and beside it how things stand there.
+fn head(name: impl Into<SharedString>, how: impl Into<SharedString>, cx: &App) -> Div {
+    let how = spoken(how).list().text_color(cx.palette().faint);
+    div()
+        .h_flex()
+        .flex_none()
+        .h(height::PAGE)
+        .px(pt(16.))
+        .gap(pt(10.))
+        .child(heading(name))
+        .child(div().flex_1().min_w_0().pt(pt(3.)).child(how))
+}
+
+/// Cards beside each other, all of the same width: as many as fit, but never more than `most`.
+fn beside_each_other<T: Styled + IntoElement>(
+    cards: impl IntoIterator<Item = T>,
+    narrowest: Rems,
+    most: usize,
+) -> Div {
+    const GAP: Rems = pt(12.);
+
+    // One more than there may be would not fit.
+    let share = relative(1. / (most as f32 + 0.5));
+    let placed = |card: T| {
+        let card = card.flex_1().flex_basis(share).min_w(narrowest);
+        // A gap between the lines would show below the last one, where only fillers are.
+        card.mt(GAP).into_any_element()
+    };
+    // They take the room of those that the last line lacks.
+    let fillers = (1..most).map(|_| div().flex_1().flex_basis(share).min_w(narrowest));
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(GAP)
+        .children(cards.into_iter().map(placed))
+        .children(fillers)
 }

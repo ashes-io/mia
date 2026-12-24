@@ -46,6 +46,8 @@ icons! {
     /// Something opens below, or is open.
     Down => "chevron_down",
     Edit => "edit",
+    /// Picks one of several without saying which.
+    Chance => "arrow_shuffle",
     /// Lets a pane fill the stage.
     Enlarge => "arrow_maximize",
     /// Something leads on, or is folded.

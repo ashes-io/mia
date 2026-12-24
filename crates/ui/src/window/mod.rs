@@ -20,7 +20,6 @@ pub mod tell;
 mod title_bar;
 mod trouble;
 mod warning;
-mod welcome;
 pub mod words;
 
 use std::{path::PathBuf, rc::Rc, sync::Arc};
@@ -366,8 +365,8 @@ impl Parts {
         }
         self.page = None;
         if state.is_new() {
-            let welcome = welcome::welcome(&self.desk, cx);
-            return self.part(STAGE).w_full().child(welcome).into_any_element();
+            let start = self.pages.start(&self.desk, window, cx);
+            return self.on_stage(start, cx).into_any_element();
         }
         if state.is_side_wide() {
             self.cover(Some(SIDE), window, cx);
@@ -394,11 +393,12 @@ impl Parts {
             _ => self.pages.open(page, &self.desk, window, cx),
         };
         self.page = Some((page, view.clone()));
-        self.part(STAGE)
-            .w_full()
-            .pane(cx)
-            .overflow_hidden()
-            .child(view)
+        self.on_stage(view, cx)
+    }
+
+    fn on_stage(&self, view: AnyView, cx: &App) -> Div {
+        let stage = self.part(STAGE).w_full().pane(cx).overflow_hidden();
+        stage.child(view)
     }
 
     /// The column, the open sessions and the side panel, as far as there is room.

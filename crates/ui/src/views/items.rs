@@ -13,8 +13,8 @@ use mia_domain::{
 
 use super::new_item;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, button,
-    empty_state, main_button, pt, section_label, spoken,
+    ActiveLanguage as _, ActivePalette as _, HEADING, Icon, Language, STRONG, TextSize as _,
+    button, empty_state, main_button, pt, section_label, sign, spoken,
     window::{
         desk::{Desk, Shown},
         entries, landing,
@@ -118,14 +118,21 @@ impl Items {
             )
         });
         let title = div()
-            .v_flex()
-            .gap(pt(4.))
-            .child(spoken(l.standing(item)).label().text_color(p.faint))
+            .flex()
+            .gap(pt(8.))
             .child(
-                spoken(item.title.clone())
-                    .reading()
-                    .line_height(relative(1.4))
-                    .font_weight(STRONG),
+                div()
+                    .flex_none()
+                    .pt(pt(3.5))
+                    .child(sign(item.state(), pt(14.), cx)),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .min_w_0()
+                    .gap(pt(1.))
+                    .child(spoken(item.title.clone()).title().font_weight(HEADING))
+                    .child(spoken(l.standing(item)).second().text_color(p.faint)),
             );
         let done_means = item.done_means.trim();
         let done_means = (!done_means.is_empty()).then(|| {
@@ -288,29 +295,34 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
         .into_iter()
         .enumerate()
         .map(|(nth, (words, at, answer))| {
-            // A thread with a knot for every step.
+            // A thread that ends at how things stand now, with a knot for every step before.
+            let knot = match nth {
+                0 => sign(item.state(), pt(14.), cx),
+                _ => div()
+                    .absolute()
+                    .top(pt(6.))
+                    .left(pt(4.))
+                    .size(pt(6.))
+                    .rounded_full()
+                    .bg(p.track)
+                    .into_any_element(),
+            };
             let thread = div()
                 .relative()
                 .flex_none()
-                .w(pt(6.))
+                .w(pt(14.))
+                .pt(pt(2.))
                 .child(
                     div()
                         .absolute()
-                        .left(pt(3.))
+                        .left(pt(6.5))
                         .w(pt(1.))
-                        .top(if nth == 0 { pt(6.) } else { pt(0.) })
+                        .top(if nth == 0 { pt(18.) } else { pt(0.) })
                         .when(nth < last, |it| it.bottom_0())
                         .when(nth == last, |it| it.h(pt(6.)))
                         .bg(p.line),
                 )
-                .child(
-                    div()
-                        .absolute()
-                        .top(pt(6.))
-                        .size(pt(6.))
-                        .rounded_full()
-                        .bg(if nth == 0 { p.soft } else { p.line }),
-                );
+                .child(knot);
             let time = l.elapsed(now.duration_since(at));
             div()
                 .flex()
@@ -410,7 +422,7 @@ impl Language {
         }
     }
 
-    fn your_answer(self, answer: &str) -> String {
+    pub fn your_answer(self, answer: &str) -> String {
         match self {
             Self::English => format!("You: {answer}"),
             Self::Chinese => format!("你：{answer}"),

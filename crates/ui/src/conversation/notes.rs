@@ -196,7 +196,7 @@ impl Language {
 
     /// How long something took, to the second as long as that says something. A moment is not
     /// worth a word.
-    pub(super) fn lasted(self, time: SignedDuration) -> Option<String> {
+    pub fn lasted(self, time: SignedDuration) -> Option<String> {
         let seconds = time.as_secs().max(0);
         Some(match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
             (0, 0, 0) => return None,
@@ -212,13 +212,17 @@ impl Language {
     }
 
     pub fn tokens(self, count: u64) -> String {
-        let count = match count {
-            ..1_000 => count.to_string(),
-            1_000..10_000 => format!("{:.1}k", count as f64 / 1_000.),
-            10_000..1_000_000 => format!("{}k", count / 1_000),
-            _ => format!("{:.1}M", count as f64 / 1_000_000.),
-        };
-        self.count_of_tokens(&count)
+        self.count_of_tokens(&rounded(count))
+    }
+}
+
+/// A count as exactly as it matters.
+pub fn rounded(count: u64) -> String {
+    match count {
+        ..1_000 => count.to_string(),
+        1_000..10_000 => format!("{:.1}k", count as f64 / 1_000.),
+        10_000..1_000_000 => format!("{}k", count / 1_000),
+        _ => format!("{:.1}M", count as f64 / 1_000_000.),
     }
 }
 

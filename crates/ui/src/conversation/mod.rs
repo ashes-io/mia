@@ -26,6 +26,7 @@ use gpui_kit::{
 use mia_domain::{Entry, Passage, Session, SessionId};
 
 pub use self::{
+    notes::rounded,
     prose::{Flow, prose},
     said::frame,
 };

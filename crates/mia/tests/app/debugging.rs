@@ -228,7 +228,7 @@ fn an_agent_gets_to_work_and_is_allowed_something() {
     let _mia = desktop.start(&["--debug"]);
     let mut tools = Tools::on(&desktop, &["mcp"]);
     tools.wait_for_window(&desktop);
-    tools.clicks(r#"button "Create a bot""#);
+    tools.clicks(r#"tab "New bot""#);
     tools.fills(r#"textbox "Name""#, "阿青");
     tools.clicks(r#"button "Create 阿青""#);
     tools.waits_for(r#"textbox "Message"#);

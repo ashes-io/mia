@@ -15,9 +15,9 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, PageId,
-    PictureId, ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState,
-    Space, UserSettings, Workbench,
+    Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, NewSession,
+    PageId, PictureId, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
+    SessionState, Space, UserSettings, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -62,7 +62,10 @@ pub enum Place {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Page {
+    /// Everything that waits for the user.
+    Inbox,
     NewBot,
+    Overview,
     Messages,
     Automations,
     Projects,
@@ -270,6 +273,8 @@ pub struct Desk {
     /// The item that the user has opened, and the session that they see it beside.
     item: Option<(SessionId, ItemId)>,
     subject: Option<Subject>,
+    /// The template that the user has picked for a new bot, by its number.
+    template: Option<usize>,
     /// The conversation between bots and workers that the user has opened.
     chain: Option<ChainId>,
     /// A session that is about to begin, and is opened then.
@@ -281,6 +286,8 @@ pub struct Desk {
     keeping: Option<Task<()>>,
     /// The sessions of which more is known than the workbench says.
     closeups: HashMap<SessionId, Watched>,
+    /// Those that are on screen in the overview.
+    overseen: HashSet<SessionId>,
     /// What the user is about to answer.
     replies: HashMap<(Asked, Shown), (Entity<Reply>, Subscription)>,
     /// What the user has answered, but mia has not taken notice of yet.
@@ -359,6 +366,7 @@ impl Desk {
             files: HashMap::new(),
             item: None,
             subject: None,
+            template: None,
             chain: None,
             awaited: None,
             coming: None,
@@ -367,6 +375,7 @@ impl Desk {
             memory,
             keeping: None,
             closeups: HashMap::new(),
+            overseen: HashSet::new(),
             replies: HashMap::new(),
             answered: HashSet::new(),
             refused: None,
@@ -685,6 +694,15 @@ impl Desk {
         watched.closeup.clone()
     }
 
+    /// Looks closely at these sessions too, until others are named here.
+    pub fn oversee(&mut self, sessions: HashSet<SessionId>, cx: &mut Context<Self>) {
+        for session in &sessions {
+            self.closeup(*session, cx);
+        }
+        self.overseen = sessions;
+        self.mind_the_closeups(cx);
+    }
+
     /// The closeup of a session, if there is one.
     pub fn close_look(&self, session: SessionId) -> Option<&Entity<Closeup>> {
         Some(&self.closeups.get(&session)?.closeup)
@@ -695,8 +713,10 @@ impl Desk {
         let asks = |session: &Session| matches!(session.state, SessionState::Asking(_));
         let sessions = self.workbench.sessions.iter();
         let asking: Vec<_> = sessions.filter(|it| asks(it)).map(|it| it.id).collect();
-        let tabs = &self.memory.tabs;
-        (self.closeups).retain(|session, _| tabs.contains(session) || asking.contains(session));
+        let (tabs, overseen) = (&self.memory.tabs, &self.overseen);
+        self.closeups.retain(|session, _| {
+            tabs.contains(session) || asking.contains(session) || overseen.contains(session)
+        });
         for session in asking {
             self.closeup(session, cx);
         }
@@ -753,6 +773,27 @@ impl Desk {
     pub fn begin_automation(&mut self, bot: Option<BotId>, cx: &mut Context<Self>) {
         self.subject = Some(Subject::NewAutomation(bot));
         self.go(Place::Page(Page::Automations), cx);
+    }
+
+    /// Goes to a bot, with its Home open.
+    pub fn pick(&mut self, bot: BotId, cx: &mut Context<Self>) {
+        self.go(Place::Bot(bot), cx);
+        let homes = |space| self.workbench.home(space).map(|home| home.id);
+        let home = self.workbench.spaces_of(bot).find_map(homes);
+        if let Some(home) = home {
+            self.open(home, cx);
+        }
+    }
+
+    /// Goes to where a bot is created, which begins with this template.
+    pub fn begin_bot(&mut self, template: usize, cx: &mut Context<Self>) {
+        self.template = Some(template);
+        self.go(Place::Page(Page::NewBot), cx);
+    }
+
+    /// The template that the user has picked, for the page of the new bot.
+    pub fn take_template(&mut self) -> Option<usize> {
+        self.template.take()
     }
 
     /// Goes back to the list.
@@ -908,6 +949,38 @@ impl Desk {
             Some(_) => self.open(session, cx),
             None => self.awaited = Some(session),
         }
+    }
+
+    /// Begins a session of the user's own, opens it and gives its agent the first words. Tells
+    /// whether it has begun. Words that did not arrive wait in the field of the session.
+    pub fn begin(
+        &mut self,
+        session: NewSession,
+        words: String,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        let id = session.id;
+        self.await_session(id, cx);
+        let started = self.order(SessionCommand::Start(session), cx);
+        cx.spawn(async move |desk, cx| {
+            let has_begun = started.await;
+            if !has_begun || words.trim().is_empty() {
+                return has_begun;
+            }
+            let say = SessionCommand::Say {
+                session: id,
+                text: words.clone(),
+                steer: false,
+            };
+            let said = desk.update(cx, |desk, cx| desk.order(say, cx));
+            if let Ok(said) = said
+                && !said.await
+            {
+                desk.update(cx, |desk, cx| desk.set_draft(id, &words, cx))
+                    .ok();
+            }
+            true
+        })
     }
 
     /// The user has created this bot. `None` if nothing comes of it.
