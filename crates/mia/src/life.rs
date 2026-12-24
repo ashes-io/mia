@@ -8,7 +8,6 @@ use gpui_kit::{
     App, AsyncApp, Entity, GraphicalEnvironment, QuitMode, SharedString, Window, WindowingRequest,
 };
 use jiff::Timestamp;
-use mia_language::Language;
 use mia_ui::{Assets, MainWindow, Warning};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use signal_hook::{
@@ -18,7 +17,7 @@ use signal_hook::{
 
 use crate::{
     Places,
-    complaint::{Complaint, Words as _},
+    complaint::Complaint,
     crash,
     instance::{Call, Desktop, Instance, Visit, Wish},
     startup,
@@ -138,8 +137,7 @@ impl Life {
                 Happening::Visit(visit) => {
                     let Call { wish, desktop } = visit.call.clone();
                     let answer = self.answer(wish, desktop, cx).await;
-                    let l = Language::of_system();
-                    visit.answer(answer.map_err(|complaint| l.no_window(&complaint)));
+                    visit.answer(answer.map_err(|complaint| complaint.to_string()));
                 }
                 Happening::Tray(wish, desktop) => {
                     if let Err(complaint) = self.answer(wish, desktop, cx).await {

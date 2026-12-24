@@ -22,9 +22,9 @@ pub enum Warning {
 /// has taken notice.
 pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
     let l = cx.language();
-    let (text, report) = match desk.read(cx).warning()? {
-        Warning::Crashed(report) => (l.mia_crashed(), Some(report.clone())),
-        Warning::SilentShell(shell) => (l.silent(shell), None),
+    let (text, report): (SharedString, _) = match desk.read(cx).warning()? {
+        Warning::Crashed(report) => (l.mia_crashed().into(), Some(report.clone())),
+        Warning::SilentShell(shell) => (l.silent_shell(shell).into(), None),
         // In Chinese nobody could read it.
         Warning::NoChinese => (NO_CHINESE.into(), None),
     };
@@ -42,7 +42,7 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
             .list()
             .child(spoken(text).min_w_0())
             .children(report.map(|report| {
-                button("report", l.pick("Open the report", "打开报告"))
+                button("report", l.open_the_report())
                     .flex_none()
                     .on_click(move |_, _, cx| cx.open_with_system(&report))
             }))
@@ -73,29 +73,4 @@ pub fn has_chinese(cx: &App) -> bool {
     // What no font has is drawn with the first glyph of one, an empty box.
     let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs);
     glyphs.all(|glyph| glyph.id != GlyphId(0))
-}
-
-impl Language {
-    fn mia_crashed(self) -> SharedString {
-        self.pick(
-            "mia came upon a mistake of its own when it last ran. The report about it contains \
-             nothing of your work.",
-            "mia 上次运行时自己出了错。错误报告里没有你的工作内容。",
-        )
-        .into()
-    }
-
-    fn silent(self, shell: &str) -> SharedString {
-        match self {
-            Self::English => format!(
-                "{shell} did not get through its profile, so mia may not find your agents and \
-                 keys. Repair the profile, or start mia in a terminal."
-            ),
-            Self::Chinese => format!(
-                "{shell} 没能执行完自己的配置文件，mia 可能找不到你的 agent 和密钥。请修好配置\
-                 文件，或者在终端里启动 mia。"
-            ),
-        }
-        .into()
-    }
 }
