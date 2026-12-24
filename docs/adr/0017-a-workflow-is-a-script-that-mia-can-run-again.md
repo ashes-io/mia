@@ -1,6 +1,6 @@
 # A workflow is a script that mia can run again
 
-In a workflow a script leads the team: which agents work, at the same time or one after the other, what each is told, and what form its result has. An agent writes the script, or the user does; it can be kept and used again, and an automation can start it.
+In a workflow a script leads the mission: which agents work, at the same time or one after the other, what each is told, and what form its result has. An agent writes the script, or the user does; it can be kept and used again, and an automation can start it.
 
 The script is written in **Starlark**, a small dialect of Python that runs inside mia. It has the building blocks that Antigravity has as well (`phase`, `log`, `agent`, `parallel`, `pipeline`), so that models know how to write it. It can do nothing else: no files, no network, no clock, no other programs. The same results always lead to the same next step.
 
@@ -8,8 +8,8 @@ So mia never has to keep a running script. It keeps the results, and **runs the 
 
 - An agent gives its result with mia's tool, in the form that the script asks for. mia checks it against that form and tells the agent what is wrong, before the script gets it. Nothing is read out of a text.
 - The language has no endless loop and no recursion, so every script ends. A limit on steps and on agents catches the rest.
-- Agents of a workflow are members like all others: with duty, agent, model, worktree, gates and the limits of the team.
-- The user sees a script before it runs for the first time, and again when it has changed. What runs is what they have seen: mia keeps the text with the team.
+- Agents of a workflow are members like all others: with duty, agent, model, worktree, gates and the limits of the mission.
+- The user sees a script before it runs for the first time, and again when it has changed. What runs is what they have seen: mia keeps the text with the mission.
 - Kept workflows are files, in the project under `.mia/workflows`, where they are shared through its repository, or in mia's own folder for all projects.
 
 ## Considered options
