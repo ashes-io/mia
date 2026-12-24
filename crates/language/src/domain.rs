@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Contents, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState, Mode,
-    NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Refused, Role, Session,
-    SessionState, Verdict, Wish, Words, Workbench,
+    Bot, ChainId, Contents, Dialog, Failure, Fate, Halt, Hurdle, ItemError, Landing, LandingState,
+    Mission, MissionLimit, Mode, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit,
+    Refused, Role, Session, SessionState, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -58,6 +58,23 @@ impl Language {
             (missions > 0).then(|| self.missions_that_go(missions)),
         ];
         self.row(&things.into_iter().flatten().collect::<Vec<_>>())
+    }
+
+    /// What the user is asked when a mission has stopped by itself.
+    pub fn stopped_mission(self, mission: &Mission, workbench: &Workbench) -> String {
+        let goal = workbench.item(mission.terms.goal);
+        self.mission_has_stopped(goal.map_or("", |item| &item.title))
+    }
+
+    /// Why a mission has stopped, as far as the user has not done it.
+    pub fn halt(self, halt: Halt) -> Option<&'static str> {
+        Some(match halt {
+            Halt::Limit(MissionLimit::Turns) => self.mission_out_of_turns(),
+            Halt::Limit(MissionLimit::Tokens) => self.mission_out_of_tokens(),
+            Halt::Limit(MissionLimit::Time) => self.mission_out_of_time(),
+            Halt::Silence => self.mission_is_silent(),
+            Halt::User => return None,
+        })
     }
 
     /// How things are in a session: what came of the job of a worker that rests after it and of
@@ -239,6 +256,7 @@ impl Language {
             Refused::Item(ItemError::Closed) => self.the_item_is_already_closed(),
             Refused::Item(ItemError::NothingToDecide) => self.nothing_is_left_to_decide(),
             Refused::Item(ItemError::WorkersRunning(_)) => self.workers_are_still_on_it(),
+            Refused::InMission => self.belongs_to_a_mission(),
             Refused::Quitting => self.mia_is_about_to_end(),
             Refused::OutOfReach => self.service_out_of_reach(),
             Refused::Unknown => self.service_ended_meanwhile(),

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
 use crate::{
-    AutomationId, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, Outcome, PageNews,
-    Party, Response, SessionId, Words,
+    AutomationId, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, MissionId, Outcome,
+    PageNews, Party, Response, SessionId, Words,
 };
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
@@ -85,6 +85,10 @@ pub enum Act {
     /// Brought an item into this state. It may be in another by now.
     Moved(ItemId, ItemState),
     Stopped(SessionId),
+    /// Began this mission.
+    Began(MissionId),
+    /// Ended the mission that it leads.
+    Ended(MissionId),
     Planned(AutomationId),
     /// Gave up an automation, which had this name.
     Unplanned(String),
@@ -245,6 +249,8 @@ pub enum Nudge {
     ReportMissing,
     /// Someone waits for the answer to this question.
     ReplyMissing(MessageId),
+    /// Everybody in the mission that it leads is silent, and the goal is not reached.
+    Silence,
     /// What has come of what it needed the user for in the browser.
     Pages(Vec<PageNews>),
 }

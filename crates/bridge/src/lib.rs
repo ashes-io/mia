@@ -26,4 +26,7 @@ pub use mia_domain::Until;
 pub use pages::{PageCall, PageNumber, Wait};
 pub use program::{debug, hook, mcp};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
-pub use tools::{Call, ItemChange, ItemUpdate, NewAutomation, NewWake, SendKind, UserQuestion};
+pub use tools::{
+    Call, ItemChange, ItemUpdate, NewAutomation, NewMember, NewPart, NewWake, SendKind,
+    UserQuestion,
+};

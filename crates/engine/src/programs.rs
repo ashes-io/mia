@@ -376,6 +376,7 @@ impl Core {
                     if let Some(session) = self.ledger.edit::<Session>(id) {
                         session.spent.add(today, usage);
                     }
+                    self.use_tokens(id, usage);
                 }
                 let watch = self.programs.get_mut(&id).map(|it| &mut it.stopwatch);
                 let took = watch.and_then(|watch| watch.read(&entry, now));
@@ -440,7 +441,7 @@ impl Core {
                 match &nudge {
                     Nudge::ReplyMissing(question) => self.begins_with(id, *question),
                     Nudge::Pages(news) => session.page_requests.told(news),
-                    Nudge::GoOn | Nudge::ReportMissing => {}
+                    Nudge::GoOn | Nudge::ReportMissing | Nudge::Silence => {}
                 }
                 Entry::Notice(Notice::Nudged(nudge))
             }
@@ -610,7 +611,13 @@ impl Core {
                 .questions
                 .retain(|it| nudge != Nudge::ReplyMissing(*it));
         }
-        let input = Input::new(new_id(), instructions::nudge(&nudge), Author::Other);
+        let mut text = instructions::nudge(&nudge);
+        if nudge == Nudge::Silence
+            && let Some(space) = self.known(id).ok().and_then(Session::space)
+        {
+            text += &self.how_it_goes(space);
+        }
+        let input = Input::new(new_id(), text, Author::Other);
         self.send(id, Sent::Nudge(nudge), input);
     }
 

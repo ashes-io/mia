@@ -18,7 +18,6 @@ pub struct Part {
     #[serde(with = "any_path::list")]
     owns: Vec<PathBuf>,
     /// The work on it is good, and mia joins it to the branch of the mission.
-    #[serde(default)]
     pub is_passed: bool,
 }
 

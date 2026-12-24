@@ -1,0 +1,1 @@
+Compare what is there with what was wanted, one requirement after the other. Believe no report: run the checks yourself and look at what they really check. Look for tests that were weakened, skipped or made to pass without a reason, for parts that are missing and not mentioned, and for changes that nobody asked for. Say for each requirement whether it is met, and how you know.

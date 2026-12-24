@@ -2,9 +2,11 @@
 //! the user decides. mia does what they say, tells the bot, and clears away what nobody needs any
 //! more. By itself it merges, publishes and discards nothing.
 
+use std::collections::HashMap;
+
 use mia_domain::{
     Cancel, Cause, CommitId, Deed, Fate, Item, ItemId, ItemState, Kind, Landing, LandingState,
-    Loss, MailStep, Party, PullRequest, Refused, Review, Session, SessionId, SessionState,
+    Loss, MailStep, Manner, Party, PullRequest, Refused, Review, Session, SessionId, SessionState,
     Snapshot, Standing, Worktree,
 };
 use mia_git::{Error, Git, GitHub};
@@ -19,6 +21,14 @@ use crate::{
 impl Core {
     /// Does what the user wants with a worker's changes, and answers once that is done.
     pub fn deal_with_changes(&mut self, worker: SessionId, deed: Deed, receipt: Receipt) {
+        let decides = matches!(
+            deed,
+            Deed::Merge { .. } | Deed::Propose { .. } | Deed::Discard(_)
+        );
+        let mission = self.ledger.workbench().mission_of(worker);
+        if decides && mission.is_some_and(|mission| !mission.is_over()) {
+            return self.acknowledge(Err(Refused::InMission), receipt);
+        }
         let outcome = match deed {
             Deed::PutOff => self.put_off(worker),
             Deed::SendBack(text) => self.send_back(worker, text),
@@ -120,18 +130,18 @@ impl Core {
         );
     }
 
-    fn hold_worktree(&mut self, worker: SessionId, cancel: Cancel) {
+    pub fn hold_worktree(&mut self, worker: SessionId, cancel: Cancel) {
         self.reviews.hold(worker);
         self.deeds.insert(worker, cancel);
     }
 
-    fn release_worktree(&mut self, worker: SessionId) {
+    pub fn release_worktree(&mut self, worker: SessionId) {
         self.deeds.remove(&worker);
         self.stirred = true;
     }
 
     /// The worktree of a worker whose job is over, if nobody is at work in it.
-    fn free_worktree(&self, worker: SessionId) -> Result<Worktree, Refused> {
+    pub fn free_worktree(&self, worker: SessionId) -> Result<Worktree, Refused> {
         let session = self.known(worker)?;
         let worktree = self.worktree_of(worker)?;
         let program = self.programs.get(&worker);
@@ -200,6 +210,22 @@ impl Core {
         if session.has_open_job() || session.state.is_running() {
             return;
         }
+        if let Some(mission) = self.ledger.workbench().mission_of(worker) {
+            let member = mission.member(worker);
+            let changes = member.map(|member| mission.manner(member)) == Some(Manner::Changes);
+            if !changes
+                && is_spare
+                && let Ok(worktree) = self.free_worktree(worker)
+            {
+                // What it has written was only for itself.
+                let tree = worktree.clone();
+                self.clear_away(worker, worktree, move |git| git.loss(&tree));
+                return;
+            }
+            if !changes || !mission.is_over() {
+                return;
+            }
+        }
         let was = session.landing.clone();
         let is_open = was.as_ref().is_some_and(|landing| !landing.is_over());
         let landing = match review.standing {
@@ -248,12 +274,9 @@ impl Core {
             return;
         }
         let mail = self.waiting_mail();
-        let undecided = with_bot.into_iter().filter(|worker| {
-            let mail = worker
-                .employer()
-                .and_then(|space| mail.get(&Party::Bot(space)));
-            !self.has_first_word(worker, mail)
-        });
+        let undecided = with_bot
+            .into_iter()
+            .filter(|worker| !self.has_first_word(worker, &mail));
         for worker in undecided.map(|worker| worker.id).collect::<Vec<_>>() {
             self.enter_landing(worker, LandingState::Undecided);
         }
@@ -261,12 +284,17 @@ impl Core {
 
     /// Whether the bot of a worker is about to say something about its changes, as far as mia
     /// knows: it is in a turn or will soon be, or another worker of the item is not done.
-    fn has_first_word(&self, worker: &Session, mail: Option<&Waiting>) -> bool {
+    fn has_first_word(&self, worker: &Session, mail: &HashMap<Party, Waiting>) -> bool {
         let workbench = self.ledger.workbench();
-        let employer = worker.employer().filter(|it| !workbench.is_paused(*it));
-        let Some(home) = employer.and_then(|it| workbench.home(it)) else {
+        let superior = workbench.superior(worker).filter(|superior| {
+            let space = workbench.space_of(*superior);
+            space.is_some_and(|space| !workbench.is_paused(space))
+        });
+        let home = superior.and_then(|it| workbench.session(self.reader(it)?));
+        let Some(home) = home else {
             return false;
         };
+        let mail = superior.and_then(|it| mail.get(&it));
         let mut others = worker
             .item()
             .into_iter()
@@ -320,12 +348,13 @@ impl Core {
                 let _ = item.proceed(now);
             }
         }
-        let known = self.known(worker);
-        if let Some((employer, item)) = known.ok().and_then(|it| Some((it.employer()?, it.item())))
+        let workbench = self.ledger.workbench();
+        let session = workbench.session(worker);
+        if let Some((to, item)) = session.and_then(|it| Some((workbench.superior(it)?, it.item())))
         {
             // It follows from what the user does here and now, and from nothing said before.
             let cause = Cause::new(new_id());
-            let (from, to) = (Party::Worker(worker), Party::Bot(employer));
+            let from = Party::Worker(worker);
             let _ = self.store(from, to, Kind::Landing(fate), text, item, cause);
         }
     }
@@ -416,31 +445,47 @@ impl Core {
             return Err(Refused::AtWork);
         }
         self.say(worker, text.into(), false)?;
-        let now = self.now();
-        let session = self.existing(worker)?;
-        if session.verdict.take().is_none() {
-            return Ok(());
+        if self.reopen_job(worker) {
+            let text = "The user has looked at these changes and sent the worker back to its \
+                        job, with words of their own. Another report will come.";
+            self.decide(worker, Fate::SentBack, text.into());
         }
+        Ok(())
+    }
+
+    /// Has a worker go on with its job, which ends with another report. `false` if it is not over
+    /// anyway.
+    pub fn reopen_job(&mut self, worker: SessionId) -> bool {
+        let now = self.now();
+        let session = self.ledger.edit::<Session>(worker);
+        let Some(session) = session.filter(|session| session.verdict.is_some()) else {
+            return false;
+        };
+        session.verdict = None;
         let item = session.item();
         if let Some(program) = self.programs.get_mut(&worker) {
             program.is_done = false;
             program.is_reminded = false;
         }
-        let text = "The user has looked at these changes and sent the worker back to its job, \
-                    with words of their own. Another report will come.";
-        self.decide(worker, Fate::SentBack, text.into());
-        if let Some(item) = item.and_then(|item| self.ledger.edit::<Item>(item))
-            && !matches!(item.state(), ItemState::NeedsYou(_))
-        {
-            item.reopen(now);
-            let _ = item.proceed(now);
+        if let Some(item) = item.and_then(|item| self.ledger.edit::<Item>(item)) {
+            if let Some(part) = &mut item.part {
+                part.is_passed = false;
+            }
+            if !matches!(item.state(), ItemState::NeedsYou(_)) {
+                item.reopen(now);
+                let _ = item.proceed(now);
+            }
         }
-        Ok(())
+        true
     }
 
     fn discuss(&mut self, worker: SessionId, text: String) -> Result<(), Refused> {
-        let employer = self.known(worker)?.employer().ok_or(Refused::Gone)?;
-        let home = self.home(employer)?;
+        let session = self.known(worker)?;
+        let superior = self.ledger.workbench().superior(session);
+        let Some(Party::Bot(superior)) = superior else {
+            return Err(Refused::Gone);
+        };
+        let home = self.home(superior)?;
         self.say(home, text.into(), false)?;
         self.leave_to_bot(worker);
         Ok(())

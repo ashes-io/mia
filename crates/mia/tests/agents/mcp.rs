@@ -9,11 +9,12 @@ use std::{
 
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
-    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, NewWake, PageCall, Responder, SendKind,
-    ToolResult, UserQuestion,
+    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, NewMember, NewPart, NewWake, PageCall,
+    Responder, SendKind, ToolResult, UserQuestion,
 };
-use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule};
+use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule, Space};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 /// A running `mia mcp`, with what it writes to its standard output.
 struct Server {
@@ -603,6 +604,54 @@ fn an_agent_hears_when_its_role_changes() {
     let arguments = json!({"succeeded": true, "text": "x"});
     server.call(1, "report", arguments);
     called(&mia);
+}
+
+#[test]
+fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_leads_one() {
+    let mia = Mia::start();
+    let one = Uuid::from_u128(1);
+    let home = Role::Home(Space::in_project(one.into(), one.into()));
+    let mut server = Server::ready(&mia.bridge.grant(session(1), bot()));
+    let elsewhere = server.tools().len();
+    let mut server = Server::ready(&mia.bridge.grant(session(1), home));
+    assert_eq!(names(&server.tools())[elsewhere..], ["begin_mission"]);
+    server.call(1, "begin_mission", json!({"item": 3}));
+    let (call, _) = called(&mia);
+    assert_eq!(call, Call::BeginMission { item: 3 });
+
+    mia.bridge.offer_lead(session(1));
+    server.next();
+    server.next();
+    let tools = ["add_part", "add_member", "replace_member", "end_mission"];
+    assert_eq!(names(&server.tools())[elsewhere..], tools);
+    let part = json!({"title": "Codec", "done_means": "x", "owns": ["src/a.rs"], "after": [3]});
+    let member = json!({"name": "Reader", "duty": "explore", "task": "Look"});
+    let again = json!({"member": "Reader", "task": "Look again"});
+    let calls = [
+        Call::AddPart(NewPart {
+            title: "Codec".into(),
+            done_means: "x".into(),
+            owns: vec!["src/a.rs".into()],
+            after: vec![3],
+        }),
+        Call::AddMember(NewMember {
+            name: "Reader".into(),
+            duty: "explore".into(),
+            task: "Look".into(),
+            item: None,
+        }),
+        Call::ReplaceMember {
+            member: "Reader".into(),
+            task: "Look again".into(),
+        },
+        Call::EndMission { reached: true },
+    ];
+    let arguments = [part, member, again, json!({"reached": true})];
+    for ((tool, arguments), expected) in tools.into_iter().zip(arguments).zip(calls) {
+        server.call(2, tool, arguments);
+        let (call, _) = called(&mia);
+        assert_eq!(call, expected);
+    }
 }
 
 #[test]

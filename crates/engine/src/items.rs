@@ -1,7 +1,9 @@
 //! Work that is tracked, and what the user has to decide about it.
 
 use mia_bridge::{ItemChange, ItemUpdate, UserQuestion};
-use mia_domain::{Act, Item, ItemCommand, ItemError, ItemId, ItemState, Refused, SessionId, Space};
+use mia_domain::{
+    Act, Item, ItemCommand, ItemError, ItemId, ItemState, Party, Refused, Session, SessionId, Space,
+};
 
 use crate::{
     core::{Core, new_id},
@@ -24,15 +26,40 @@ impl Core {
             ItemCommand::Begin(item) => self.begin_item(item),
             ItemCommand::Answer { item, text } => self.answer(item, &text),
             ItemCommand::Finish(item) => {
-                self.change_item(item, |item, jobs, now| item.finish(jobs, now))
+                self.require_no_goal(item)?;
+                self.pass(item).map(drop)
             }
             ItemCommand::Cancel(item) => {
+                self.require_no_goal(item)?;
                 self.change_item(item, |item, jobs, now| item.cancel(jobs, now))
             }
-            ItemCommand::Reopen(item) => self.change_item(item, |item, _, now| {
-                item.reopen(now);
-                Ok(())
-            }),
+            ItemCommand::Reopen(item) => {
+                self.require_no_part(item)?;
+                self.change_item(item, |item, _, now| {
+                    item.reopen(now);
+                    Ok(())
+                })
+            }
+        }
+    }
+
+    /// Since a part of a mission was closed, others may have begun with the same files.
+    fn require_no_part(&self, item: ItemId) -> Result<(), Refused> {
+        let workbench = self.ledger.workbench();
+        let part = workbench.item(item).and_then(|item| item.part.as_ref());
+        let mission = part.and_then(|part| workbench.mission(part.mission));
+        match mission.is_some_and(|mission| !mission.is_over()) {
+            true => Err(Refused::InMission),
+            false => Ok(()),
+        }
+    }
+
+    /// The goal of a mission is reached or not when that ends.
+    fn require_no_goal(&self, item: ItemId) -> Result<(), Refused> {
+        let mut missions = self.ledger.workbench().missions.iter();
+        match missions.any(|mission| mission.terms.goal == item && !mission.is_over()) {
+            true => Err(Refused::InMission),
+            false => Ok(()),
         }
     }
 
@@ -89,6 +116,20 @@ impl Core {
         Ok(())
     }
 
+    /// An item that was only planned goes on as soon as a worker begins with it.
+    pub fn begin_with_item(&mut self, worker: SessionId) {
+        let now = self.now();
+        let worker = self.known(worker).ok();
+        let item = worker
+            .filter(|worker| worker.has_open_job())
+            .and_then(Session::item);
+        if let Some(item) = item.and_then(|item| self.ledger.edit::<Item>(item))
+            && *item.state() == ItemState::Planned
+        {
+            let _ = item.proceed(now);
+        }
+    }
+
     fn workers_of_item(&self, item: ItemId) -> Vec<SessionId> {
         let workers = self.ledger.workbench().workers(item);
         workers.map(|worker| worker.id).collect()
@@ -100,7 +141,13 @@ impl Core {
         Ok((Act::Created(item.id), told))
     }
 
-    fn add_item(&mut self, id: ItemId, owner: Space, title: String, done_means: String) -> Item {
+    pub fn add_item(
+        &mut self,
+        id: ItemId,
+        owner: Space,
+        title: String,
+        done_means: String,
+    ) -> Item {
         let number = self.ledger.next_item_number();
         let item = Item::new(id, number, title, done_means, owner, self.now());
         self.ledger.add(item.clone());
@@ -125,15 +172,33 @@ impl Core {
                  get a message when they have decided. Leave #{item} open until then."
             ));
         }
-        let outcome = self.change_item(id, |item, jobs, now| match change {
-            ItemChange::Proceed => {
+        let ends = matches!(change, ItemChange::Finish | ItemChange::Cancel);
+        if ends && self.require_no_goal(id).is_err() {
+            return Err(format!(
+                "Nothing was changed: #{item} is the goal of the mission that you lead. End that \
+                 with `end_mission`."
+            ));
+        }
+        let outcome = match change {
+            ItemChange::Proceed => self.change_item(id, |item, _, now| {
                 item.reopen(now);
                 item.proceed(now)
-            }
-            ItemChange::Wait { on } => item.wait(on, now),
-            ItemChange::Finish => item.finish(jobs, now),
-            ItemChange::Cancel => item.cancel(jobs, now),
-        });
+            }),
+            ItemChange::Wait { on } => self.change_item(id, |item, _, now| item.wait(on, now)),
+            ItemChange::Cancel => self.change_item(id, |item, jobs, now| item.cancel(jobs, now)),
+            ItemChange::Finish => match self.pass(id) {
+                Ok(Some(worker)) => {
+                    let name = self.name_of(Party::Worker(worker));
+                    let told = format!(
+                        "mia now joins the work of `{name}` to the branch of the mission. \
+                         #{item} is done as soon as that is through. If something is in the way, \
+                         `{name}` sees to it and reports again."
+                    );
+                    return Ok((Act::Moved(id, ItemState::Done), told));
+                }
+                passed => passed.map(drop),
+            },
+        };
         match outcome {
             Ok(()) => Ok((self.moved(id)?, format!("#{item} is up to date."))),
             Err(Refused::Item(ItemError::WorkersRunning(_))) => Err(format!(

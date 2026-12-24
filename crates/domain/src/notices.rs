@@ -30,7 +30,10 @@ impl NoticeSettings {
 
     pub fn call_for(&self, need: &Need) -> bool {
         match need {
-            Need::Decision { .. } | Need::Page { .. } | Need::Chain { .. } => self.questions,
+            Need::Decision { .. }
+            | Need::Page { .. }
+            | Need::Chain { .. }
+            | Need::Mission { .. } => self.questions,
             Need::Session(session) if matches!(session.state, SessionState::Asking(_)) => {
                 self.questions
             }

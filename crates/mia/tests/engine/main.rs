@@ -4,6 +4,7 @@
 mod automations;
 mod bench;
 mod messages;
+mod missions;
 #[path = "../processes/mod.rs"]
 mod processes;
 mod sessions;

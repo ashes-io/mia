@@ -175,8 +175,10 @@ fn mission(n: u128) -> Mission {
     mission.members.push(Member {
         session: id(1),
         duty: Duty::Custom(id(1)),
+        portrait: Portrait::for_new_bot(None, &[]),
         takes_over: Some(id(2)),
     });
+    mission.use_tokens(id(1), &Usage::default());
     mission.begin_turn(began);
     mission.fall_silent(began);
     mission.stop(at("2026-12-23T10:05:00Z"));

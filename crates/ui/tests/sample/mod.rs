@@ -355,6 +355,39 @@ pub fn stuck(l: Language) -> Workbench {
     workbench
 }
 
+/// The same, but one mission has used up its turns, and in another one nobody goes on.
+pub fn halted(l: Language) -> Workbench {
+    let mut workbench = workbench(l);
+    let mission = |bot, item, minutes| {
+        let worktree = Worktree {
+            repository: "/work/shop-web/.git".into(),
+            path: "/data/worktrees/shop-web/mission".into(),
+            folder: "/data/worktrees/shop-web/mission".into(),
+            branch: "mia/mission".into(),
+            start: CommitId("0199abc".into()),
+            target: Some("main".into()),
+            left_out: 0,
+        };
+        let terms = Terms {
+            goal: id(item),
+            formation: Formation::Orchestrator,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+        };
+        Mission::new(id(item), space(bot), terms, worktree, ago(minutes))
+    };
+    let mut errors = mission(CELIA, 15, 90);
+    errors.terms.limits.turns = 0;
+    errors.begin_turn(ago(8));
+    let mut release = mission(IRIS, 16, 60);
+    for _ in 0..2 {
+        release.fall_silent(ago(5));
+    }
+    workbench.missions = vec![errors, release];
+    workbench
+}
+
 /// The same, but the agents need the user for three things in the browser.
 pub fn browsing(l: Language) -> Workbench {
     let mut workbench = workbench(l);

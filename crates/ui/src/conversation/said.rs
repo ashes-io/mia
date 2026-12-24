@@ -428,6 +428,7 @@ impl Language {
                 Fate::Merged => self.changes_were_merged(),
                 Fate::Discarded => self.changes_were_discarded(),
             },
+            Kind::SentBack => self.sent_back_to_work(),
             Kind::Note => self.mentions_you(),
         }
     }

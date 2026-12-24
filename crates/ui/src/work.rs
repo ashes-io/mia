@@ -88,7 +88,7 @@ impl From<&Act> for Work {
     fn from(act: &Act) -> Self {
         match act {
             Act::LookedAround | Act::Read(_) => Self::Reading,
-            Act::Sent(_) | Act::Stopped(_) => Self::HandingOver,
+            Act::Sent(_) | Act::Stopped(_) | Act::Began(_) | Act::Ended(_) => Self::HandingOver,
             Act::Moved(_, ItemState::NeedsYou(_)) => Self::Asking,
             Act::Created(_) | Act::Moved(..) => Self::Item,
             Act::Planned(_) | Act::Unplanned(_) => Self::Automation,

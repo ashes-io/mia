@@ -651,7 +651,7 @@ impl Language {
         now: Timestamp,
     ) -> (SharedString, Option<Timestamp>) {
         if let Some(need) = need {
-            return (self.what_is_needed(need), Some(need.since()));
+            return (self.what_is_needed(need, workbench), Some(need.since()));
         }
         if bot.paused {
             return (self.takes_a_break().into(), None);
@@ -677,7 +677,7 @@ impl Language {
         (line.into(), last.map(|it| it.since))
     }
 
-    fn what_is_needed(self, need: &Need) -> SharedString {
+    fn what_is_needed(self, need: &Need, workbench: &Workbench) -> SharedString {
         match need {
             Need::Decision { decision, .. } => decision.question.clone().into(),
             Need::Changes { worker, .. } => self.changes_wait(&worker.title).into(),
@@ -687,6 +687,7 @@ impl Language {
                 self.automation_keeps_failing(&automation.plan.name).into()
             }
             Need::Chain { .. } => self.at_limit().into(),
+            Need::Mission { mission, .. } => self.stopped_mission(mission, workbench).into(),
             Need::Unconfirmed { .. } => self.message_may_be_lost().into(),
             Need::CutOff(workers) => self.cut_off(workers.len(), &workers[0].title).into(),
         }

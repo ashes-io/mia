@@ -82,6 +82,7 @@ impl Bench {
             Need::Session(_) => "session",
             Need::Automation { .. } => "automation",
             Need::Chain { .. } => "chain",
+            Need::Mission { .. } => "mission",
             Need::Unconfirmed { .. } => "unconfirmed",
             Need::CutOff(_) => "cut off",
             Need::Page { .. } => "page",
@@ -113,7 +114,7 @@ impl Actor {
     }
 }
 
-fn write(folder: &Path, files: &[(&str, &str)]) {
+pub fn write(folder: &Path, files: &[(&str, &str)]) {
     for (name, content) in files {
         fs::write(folder.join(name), content).unwrap();
     }
@@ -123,7 +124,7 @@ fn read(path: PathBuf) -> String {
     fs::read_to_string(path).unwrap()
 }
 
-fn git(folder: &Path, args: &[&str]) -> String {
+pub fn git(folder: &Path, args: &[&str]) -> String {
     let user = ["-c", "user.name=Lin", "-c", "user.email=lin@example.com"];
     let output = Program::new("git")
         .args(user)

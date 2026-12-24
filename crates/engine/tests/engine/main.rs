@@ -15,6 +15,7 @@ mod github;
 mod items;
 mod landing;
 mod messages;
+mod missions;
 mod modes;
 mod pages;
 mod pictures;

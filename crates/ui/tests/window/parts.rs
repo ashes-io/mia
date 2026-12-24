@@ -11,8 +11,8 @@ use gpui_kit::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     BotCommand, ChainCommand, Command, DataError, ItemCommand, ItemState, MessageCommand,
-    MessageId, Mode, Obstacle, Outcome, PageId, ProjectCommand, Refused, SessionCommand,
-    SessionState, Space, Trouble, Wish, Workbench,
+    MessageId, MissionCommand, Mode, Obstacle, Outcome, PageId, ProjectCommand, Refused,
+    SessionCommand, SessionState, Space, Trouble, Wish, Workbench,
 };
 use mia_ui::*;
 use serde_json::json;
@@ -141,6 +141,23 @@ async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppCo
         MessageCommand::TakeBack(mail()).into(),
         SessionCommand::Resume(id(13)).into(),
         SessionCommand::Resume(id(14)).into(),
+    ];
+    assert_eq!(user.asked(), commands);
+}
+
+#[gpui_kit::test]
+async fn a_mission_that_has_stopped_goes_on_or_ends_as_the_user_says(cx: &mut TestAppContext) {
+    let mut workbench = sample::halted(Language::English);
+    workbench.missions.truncate(1);
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1240., 1600.);
+    assert!(user.sees("The mission “Sort out the error types” has stopped. Go on?"));
+    assert!(user.sees("Its agents have worked as many turns as you allow a mission."));
+    user.click("Go on");
+    user.click("End the mission");
+    let commands = [
+        MissionCommand::Continue(id(15)).into(),
+        MissionCommand::Cancel(id(15)).into(),
     ];
     assert_eq!(user.asked(), commands);
 }

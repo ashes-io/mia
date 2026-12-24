@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::LazyLock};
+use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use mia_domain::{Answer, Cron, Decision, EventKind, MessageId, Role, Schedule};
@@ -120,6 +120,40 @@ pub enum Call {
     /// Say how one of your items is going. If only the user can move it on, use `ask_user`.
     UpdateItem(#[schemars(with = "ItemUpdateArguments")] ItemUpdate),
 
+    /// Begin a mission: several agents, each with a duty, work at one goal, you lead them, and the
+    /// user decides once, at the end, on all that has come of it. For a goal in this project with
+    /// parts that belong into one change. It costs several times as much as one worker, so give a
+    /// single job to a worker.
+    BeginMission {
+        /// The number of the item that says what the goal is and when it is reached.
+        item: u32,
+    },
+
+    /// Add a part to the mission that you lead: an item that one member can finish, and that can
+    /// be checked. Returns its number.
+    AddPart(NewPart),
+
+    /// Add a member to the mission that you lead, and give it a job. This returns at once; the
+    /// member's report arrives later as a new message.
+    AddMember(NewMember),
+
+    /// Give the job of a member to a fresh one, which finds the worktree as the other leaves it.
+    /// The other is stopped. For when a member gets nowhere or has lost its thread.
+    ReplaceMember {
+        /// The name of the member, as in `overview`.
+        member: String,
+        /// The whole job as it is now, with what is done already and what went wrong. The fresh
+        /// member knows nothing else.
+        task: String,
+    },
+
+    /// End the mission that you lead. Members who are still at work are stopped, and the user
+    /// decides what becomes of all that was joined.
+    EndMission {
+        /// Whether the goal is reached. If so, no item of the mission may be open.
+        reached: bool,
+    },
+
     /// Ask the user for something only they can decide. This returns at once; the answer arrives
     /// later, so go on with other work or end your turn.
     AskUser(#[schemars(with = "UserQuestionArguments")] UserQuestion),
@@ -153,6 +187,39 @@ pub enum Call {
 pub enum SendKind {
     Question,
     Note,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewPart {
+    /// A few words that tell it apart from others.
+    pub title: String,
+    /// What must be true for it to be done.
+    pub done_means: String,
+    /// The files and folders that belong to it, from the root of the project. Two open parts can
+    /// own the same only if one comes after the other.
+    #[serde(default)]
+    #[schemars(with = "Vec<String>")]
+    pub owns: Vec<PathBuf>,
+    /// The numbers of the parts that have to be done before anybody begins with this one.
+    #[serde(default)]
+    pub after: Vec<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewMember {
+    /// A word or two that tell it apart from the others.
+    pub name: String,
+    /// What it is there for, as in `overview`.
+    pub duty: String,
+    /// The whole job: what to do, what must be true when it is done, and what to leave alone. The
+    /// member also knows the goal of the mission and its item, but nothing of this conversation.
+    pub task: String,
+    /// The number of the item that the job is for. Whoever changes something needs one.
+    #[serde(default)]
+    #[schemars(with = "u32")]
+    pub item: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -389,8 +456,9 @@ fn moment(text: &str) -> Option<Timestamp> {
     })
 }
 
-/// The names of the tools that a role has, with those of the browser or without.
-pub fn names(role: Role, browser: bool) -> Vec<&'static str> {
+/// The names of the tools that a role has, with those of the browser or without. `leads` says
+/// whether it leads a mission. Nobody else has to read what that takes.
+pub fn names(role: Role, browser: bool, leads: bool) -> Vec<&'static str> {
     let own: &[_] = match role {
         Role::Home(_) | Role::Run { .. } => &[
             "overview",
@@ -410,9 +478,16 @@ pub fn names(role: Role, browser: bool) -> Vec<&'static str> {
         Role::Worker { .. } => &["report", "message_bot", "reply", "read_sender", "ask_user"],
         Role::Direct => &[],
     };
+    let mission: &[_] = match role {
+        Role::Home(_) if leads => &["add_part", "add_member", "replace_member", "end_mission"],
+        Role::Home(space) | Role::Run { space, .. } if space.project.is_some() => {
+            &["begin_mission"]
+        }
+        _ => &[],
+    };
     let pages = ALL.pages.iter().filter(|_| browser);
     let pages = pages.filter_map(|tool| tool["name"].as_str());
-    own.iter().copied().chain(pages).collect()
+    own.iter().chain(mission).copied().chain(pages).collect()
 }
 
 /// Tools as MCP describes them.

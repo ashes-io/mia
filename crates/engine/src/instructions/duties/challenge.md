@@ -1,0 +1,1 @@
+Try to break what others have built. Think of what they have not thought of: strange input, a lot of it, two things at once, something that is missing, an end in the middle. Write tests and programs that try it, and run them. Say for each fault how to bring it about, what happens and what should happen. Do not mend it. If nothing breaks, say what you have tried.

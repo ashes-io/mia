@@ -5,8 +5,9 @@ use gpui_kit::{prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Decided, Dialog,
-    Item, ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Need, Outcome, Party,
-    Presence, Session, SessionCommand, SessionId, SessionState, Wish, Workbench,
+    Item, ItemId, ItemState, Limit, MessageCommand, MessageId, MissionCommand, MissionId,
+    MissionState, Mode, Need, Outcome, Party, Presence, Session, SessionCommand, SessionId,
+    SessionState, Wish, Workbench,
 };
 
 use super::{
@@ -36,6 +37,7 @@ pub fn need(
         Need::Session(session) => dialog(desk, session.id, window, cx),
         Need::Automation { automation: it, .. } => automation(desk, it.id, cx),
         Need::Chain { chain: it, .. } => chain(desk, it.id, Shown::InList, cx),
+        Need::Mission { mission: it, .. } => mission(desk, it.id, cx),
         Need::Unconfirmed { to, messages } => {
             let messages: Vec<_> = messages.iter().map(|message| message.id).collect();
             unconfirmed(desk, *to, &messages, cx)
@@ -225,6 +227,40 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
         _ => card.about(all),
     };
     Some(card.on_open(to_chain(desk, id)))
+}
+
+/// Whether a mission that has stopped by itself may go on.
+pub fn mission(desk: &Entity<Desk>, mission: MissionId, cx: &App) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let mission = workbench.mission(mission)?;
+    let MissionState::Stopped(halt) = mission.state() else {
+        return None;
+    };
+    let l = cx.language();
+    let (id, goal) = (mission.id, mission.terms.goal);
+    let on_answer = {
+        let desk = desk.clone();
+        move |nth, _: &mut Window, cx: &mut App| {
+            let command = match nth {
+                0 => MissionCommand::Continue(id),
+                _ => MissionCommand::Cancel(id),
+            };
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        }
+    };
+    let card = DecisionCard::choice(
+        ElementId::Uuid(id.into()),
+        l.stopped_mission(mission, workbench),
+        answers(&[l.let_the_mission_go_on(), l.end_the_mission()]),
+        on_answer,
+    );
+    let lead = Party::Bot(mission.space);
+    let name = l.party(lead, workbench);
+    let card = asked_by(card, workbench.bot_of(lead), name, state, l);
+    let card = card.since(mission.since()).detail(l.halt(halt)?);
+    let desk = desk.clone();
+    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(goal, cx))))
 }
 
 /// Whether to send messages again that may or may not have reached someone.
