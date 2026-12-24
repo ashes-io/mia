@@ -200,6 +200,7 @@ impl Language {
         let word = match refused {
             Refused::Gone => self.it_no_longer_exists(),
             Refused::Empty => self.there_is_nothing_in_it(),
+            Refused::PictureGone => self.a_picture_is_gone(),
             Refused::NameTaken => self.the_name_is_taken(),
             Refused::Changed => self.someone_else_has_changed_it(),
             Refused::BotPaused => self.the_bot_is_paused(),

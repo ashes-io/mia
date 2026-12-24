@@ -116,7 +116,7 @@ async fn a_recorded_session_of_codex_shows_what_changed_and_what_went_wrong(
     user.click("Go on");
     let go_on = SessionCommand::Say {
         session: id(SESSION),
-        text: "Go on".into(),
+        words: "Go on".into(),
         steer: false,
     };
     assert_eq!(user.asked(), [go_on.into()]);

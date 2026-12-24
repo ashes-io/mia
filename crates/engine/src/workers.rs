@@ -224,7 +224,16 @@ impl Core {
             short
         };
         Some(match entry {
-            Entry::User(text) => format!("The user: {}", shorten(text)),
+            Entry::User(words) if words.pictures.is_empty() => {
+                format!("The user: {}", shorten(&words.text))
+            }
+            Entry::User(words) => {
+                let pictures = words.pictures.len();
+                format!(
+                    "The user, with pictures ({pictures}): {}",
+                    shorten(&words.text)
+                )
+            }
             Entry::Passage(Passage::Text(text)) => shorten(text),
             Entry::Tool { call, end, .. } => format!("{end:?}: {}", shorten(&call.title)),
             Entry::Act(act) => shorten(&self.retell_act(act)?),

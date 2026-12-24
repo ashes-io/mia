@@ -652,3 +652,50 @@ fn errors_are_worded_as_each_provider_words_them() {
         assert_eq!(special["error"][field], "usage_limit_reached");
     }
 }
+
+#[test]
+fn pictures_are_found_in_every_protocol() {
+    let url = "data:image/png;base64,Y2F0";
+    let requests = [
+        (
+            ANTHROPIC,
+            anthropic_request(),
+            "messages",
+            json!([{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "Y2F0"}},
+                {"type": "text", "text": "What is this?"},
+            ]}]),
+        ),
+        (
+            RESPONSES,
+            direct_request(),
+            "input",
+            json!([{"type": "message", "role": "user", "content": [
+                {"type": "input_image", "image_url": url},
+                {"type": "input_text", "text": "What is this?"},
+            ]}]),
+        ),
+        (
+            CHAT,
+            chat_request(),
+            "messages",
+            json!([{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": url}},
+                {"type": "text", "text": "What is this?"},
+            ]}]),
+        ),
+        (
+            GEMINI,
+            gemini_request(),
+            "contents",
+            json!([{"role": "user", "parts": [
+                {"inlineData": {"mimeType": "image/png", "data": "Y2F0"}},
+                {"text": "What is this?"},
+            ]}]),
+        ),
+    ];
+    for (path, mut request, conversation, messages) in requests {
+        request[conversation] = messages;
+        assert_eq!(recorded(path, &request).pictures(), [b"cat"], "{path}");
+    }
+}

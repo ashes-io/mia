@@ -422,8 +422,9 @@ impl Core {
                 let Some(prompt) = session.queue.take(input) else {
                     return;
                 };
-                self.user_spoke(id, prompt.chain, Some(prompt.text.clone()));
-                Entry::User(prompt.text)
+                let text = prompt.words.text.clone();
+                self.user_spoke(id, prompt.chain, Some(text).filter(|it| !it.is_empty()));
+                Entry::User(prompt.words)
             }
             Sent::Run(entry) => {
                 // Whatever the bot sends from now on follows from this, and not from the user.
@@ -594,8 +595,10 @@ impl Core {
             return;
         }
         let session = self.ledger.edit::<Session>(id);
-        if let Some(text) = session.and_then(|session| session.queue.send(prompt)) {
-            self.send(id, Sent::Prompt, prompt, text, Author::User);
+        let words = session.and_then(|session| session.queue.send(prompt));
+        if let (Some(words), Ok(session)) = (words, self.known(id)) {
+            let input = self.users_input(session, prompt, words);
+            self.send(id, Sent::Prompt, input);
         }
     }
 
@@ -606,19 +609,12 @@ impl Core {
                 .questions
                 .retain(|it| nudge != Nudge::ReplyMissing(*it));
         }
-        let text = instructions::nudge(&nudge);
-        self.send(id, Sent::Nudge(nudge), new_id(), text, Author::Other);
+        let input = Input::new(new_id(), instructions::nudge(&nudge), Author::Other);
+        self.send(id, Sent::Nudge(nudge), input);
     }
 
     /// Gives the agent something to read, if it is there.
-    pub fn send(
-        &mut self,
-        id: SessionId,
-        sent: Sent,
-        input: InputId,
-        text: String,
-        author: Author,
-    ) {
+    pub fn send(&mut self, id: SessionId, sent: Sent, input: Input) {
         let now = self.now();
         let Some(program) = self.programs.get_mut(&id) else {
             return;
@@ -627,14 +623,10 @@ impl Core {
             return;
         };
         let connection = connection.clone();
-        program.sent.insert(input, sent);
+        program.sent.insert(input.id, sent);
         program.reacts_by = program.terminal.as_ref().map(|_| now + PATIENCE);
         self.after_saving(move || {
-            connection.send(Input {
-                id: input,
-                text,
-                author,
-            });
+            connection.send(input);
         });
     }
 

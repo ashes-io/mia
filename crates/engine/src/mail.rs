@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
-use mia_agents::Author;
+use mia_agents::{Author, Input};
 use mia_domain::{
     Admission, Cause, Chain, ChainId, Delivery, Entry, Event, ItemId, Kind, Limits, MailStep,
     Message, MessageId, Mode, Outcome, Party, Receiver, Refusal, Session, SessionId, SessionState,
@@ -201,9 +201,8 @@ impl Core {
             return;
         }
         self.advance(&messages, Delivery::HandedOver);
-        let input = new_id();
-        let text = envelopes.join("\n\n");
-        self.send(session, Sent::Mail(messages), input, text, Author::Other);
+        let input = Input::new(new_id(), envelopes.join("\n\n"), Author::Other);
+        self.send(session, Sent::Mail(messages), input);
     }
 
     /// The agent has begun with these messages.

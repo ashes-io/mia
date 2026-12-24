@@ -305,7 +305,9 @@ pub(super) fn highlight(range: Range<usize>, is_current: bool, p: &Palette) -> R
 /// Whether a hit is in what is shown of a long text at first.
 fn is_shown(entry: &Entry, hit: &Hit) -> bool {
     let (text, kind) = match (entry, hit.part) {
-        (Entry::User(text), Part::Words) => return hit.range.end <= beginning(text).len(),
+        (Entry::User(words), Part::Words) => {
+            return hit.range.end <= beginning(&words.text).len();
+        }
         (Entry::Tool { call, .. }, Part::Input) => (&call.input, call.kind),
         (Entry::Tool { call, output, .. }, Part::Output) => (output, call.kind),
         (Entry::Tool { .. }, Part::Changes) => return false,
@@ -328,7 +330,7 @@ fn hits(
         hits.extend(ranges.map(|range| Hit { place, part, range }));
     };
     match entry {
-        Entry::User(text) => look(Part::Words, text, ""),
+        Entry::User(words) => look(Part::Words, &words.text, ""),
         Entry::Passage(Passage::Text(text) | Passage::Reasoning(text)) => {
             look(Part::Words, text, MARKS);
         }

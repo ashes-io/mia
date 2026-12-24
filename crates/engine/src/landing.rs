@@ -415,7 +415,7 @@ impl Core {
         if self.deeds.contains_key(&worker) {
             return Err(Refused::AtWork);
         }
-        self.say(worker, text, false)?;
+        self.say(worker, text.into(), false)?;
         let now = self.now();
         let session = self.existing(worker)?;
         if session.verdict.take().is_none() {
@@ -441,7 +441,7 @@ impl Core {
     fn discuss(&mut self, worker: SessionId, text: String) -> Result<(), Refused> {
         let employer = self.known(worker)?.employer().ok_or(Refused::Gone)?;
         let home = self.home(employer)?;
-        self.say(home, text, false)?;
+        self.say(home, text.into(), false)?;
         self.leave_to_bot(worker);
         Ok(())
     }

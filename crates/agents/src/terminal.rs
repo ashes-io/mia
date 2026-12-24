@@ -279,23 +279,35 @@ impl Pane {
             .iter()
             .position(|input| match (&self.mail, input.author) {
                 (Some(mail), Author::Other) => mail(&input.text),
-                _ => self.type_in(&input.text, state.empty),
+                _ => self.type_in(input, state.empty),
             });
         let given = given.and_then(|nth| state.waiting.remove(nth));
         state.given = given.map(|input| input.id);
     }
 
-    fn type_in(&self, words: &str, empty: Option<Typed>) -> bool {
+    /// Pastes each picture by itself. A program that takes pictures takes the path of one that comes
+    /// alone for the picture.
+    fn type_in(&self, input: &Input, empty: Option<Typed>) -> bool {
         let Some(hold) = self.terminal.hold_input() else {
             return false;
         };
+        let pictures = input.pictures.iter().map(|file| file.display().to_string());
+        let text = Some(input.text.clone()).filter(|text| !text.is_empty());
+        let mut pieces = pictures.chain(text).collect::<Vec<_>>().into_iter();
+        let first = pieces.next().unwrap_or_default();
         let is_empty = empty.is_some_and(|moment| !self.terminal.typed_since(moment));
-        let before = self.terminal.screen().text();
-        if !is_empty || hold.paste(words).is_err() {
+        let mut before = self.terminal.screen().text();
+        if !is_empty || hold.paste(&first).is_err() {
             return false;
         }
         let terminal = self.terminal.clone();
-        thread::spawn(move || press_enter(&hold, &terminal, &before));
+        thread::spawn(move || {
+            for piece in pieces {
+                before = shown(&terminal, &before);
+                let _ = hold.paste(&piece);
+            }
+            press_enter(&hold, &terminal, &before);
+        });
         true
     }
 
@@ -307,6 +319,12 @@ impl Pane {
 /// Sends what has been pasted, once the program shows it and at the pace of a person. An Enter
 /// that comes along with a paste is only another line of it to some.
 pub fn press_enter(hold: &Hold, terminal: &Terminal, before: &str) {
+    shown(terminal, before);
+    hold.press(Key::Enter);
+}
+
+/// Waits until the program shows what has been pasted, and returns the screen as it is then.
+fn shown(terminal: &Terminal, before: &str) -> String {
     for _ in 0..100 {
         if terminal.screen().text() != before {
             break;
@@ -314,7 +332,7 @@ pub fn press_enter(hold: &Hold, terminal: &Terminal, before: &str) {
         thread::sleep(Duration::from_millis(10));
     }
     thread::sleep(PACE);
-    hold.press(Key::Enter);
+    terminal.screen().text()
 }
 
 /// Reads what a program declares, one status after the other.

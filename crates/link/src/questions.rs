@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use mia_browser::{Page, PageId};
 use mia_domain::{
-    AgentId, AutomationId, ChangedFile, Command, Event, Live, SessionId, Space, Trouble,
+    AgentId, AutomationId, ChangedFile, Command, Event, Live, Picture, PictureId, SessionId, Space,
+    Trouble,
 };
 use mia_engine::Position;
 use mia_models::Helper;
@@ -60,6 +61,15 @@ pub enum Ask {
         limit: u32,
     },
     Files(Space),
+    KeepPicture {
+        session: SessionId,
+        id: PictureId,
+        picture: Picture,
+    },
+    Picture {
+        session: SessionId,
+        id: PictureId,
+    },
     /// Like the workbench.
     Browsing,
     OpenPage {

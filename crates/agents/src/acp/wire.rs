@@ -50,7 +50,14 @@ pub struct Introduction {
 #[serde(rename_all = "camelCase", default)]
 pub struct AgentCapabilities {
     pub load_session: bool,
+    pub prompt_capabilities: PromptCapabilities,
     pub session_capabilities: SessionCapabilities,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct PromptCapabilities {
+    pub image: bool,
 }
 
 /// A capability is there if it is an object, even an empty one.

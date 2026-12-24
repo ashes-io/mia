@@ -120,6 +120,10 @@ _Avoid_: Backlog, outbox
 To say something to an **Agent** in the middle of its **Turn**, instead of adding it to the **Queue**. Only the user can.
 _Avoid_: Interject, inject
 
+**Picture**:
+An image that the user gives an **Agent** with their words. mia keeps it with the **Session**, and shows the agent the picture itself or tells it where the file is.
+_Avoid_: Image, attachment, photo
+
 **Transcript**:
 What has happened in a **Session**, entry by entry. It only grows, and leaves out what is still going on.
 _Avoid_: History, log

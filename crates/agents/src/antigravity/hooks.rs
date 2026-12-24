@@ -86,7 +86,8 @@ impl Report {
 /// Gives the model something to read that has come in the meantime.
 pub fn inject<'a>(inputs: impl Iterator<Item = &'a Input>) -> HookOutput {
     let step = |input: &Input| match input.author {
-        Author::User => json!({"userMessage": input.text}),
+        // It takes no pictures here, but can read their files.
+        Author::User => json!({"userMessage": input.clone().with_paths().text}),
         // The model is told that these are not the user's words.
         Author::Other => json!({"systemMessage": {"systemMessage": input.text}}),
     };

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{ChainId, InputId, Outcome};
+use crate::{ChainId, InputId, Outcome, Words};
 
 /// What the user has said in a session and the agent has not begun with, in the order in which
 /// it will get it: one prompt for each turn.
@@ -11,7 +11,8 @@ pub struct Queue(Vec<Prompt>);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prompt {
     pub id: InputId,
-    pub text: String,
+    #[serde(flatten)]
+    pub words: Words,
     pub state: PromptState,
     /// The chain into which the user has written it, if it was one.
     #[serde(default)]
@@ -41,10 +42,10 @@ impl Queue {
         self.0.is_empty()
     }
 
-    pub fn add(&mut self, id: InputId, text: String, chain: Option<ChainId>) {
+    pub fn add(&mut self, id: InputId, words: Words, chain: Option<ChainId>) {
         self.0.push(Prompt {
             id,
-            text,
+            words,
             state: PromptState::Waiting,
             chain,
         });
@@ -57,11 +58,11 @@ impl Queue {
         (!self.is_sent_something()).then_some(waiting.id)
     }
 
-    /// The prompt is about to be given to the agent. Returns its text.
-    pub fn send(&mut self, id: InputId) -> Option<String> {
+    /// The prompt is about to be given to the agent. Returns what the user has said.
+    pub fn send(&mut self, id: InputId) -> Option<Words> {
         let prompt = self.unsent(id)?;
         prompt.state = PromptState::Sent;
-        Some(prompt.text.clone())
+        Some(prompt.words.clone())
     }
 
     /// The agent has begun with the prompt, which leaves the queue.
@@ -134,6 +135,7 @@ impl Queue {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use uuid::Uuid;
 
     use super::{PromptState::*, *};
@@ -146,7 +148,7 @@ mod tests {
     fn queue(states: &[PromptState]) -> Queue {
         let prompts = (1..).zip(states).map(|(n, &state)| Prompt {
             id: id(n),
-            text: n.to_string(),
+            words: n.to_string().into(),
             state,
             chain: None,
         });
@@ -158,6 +160,14 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_that_was_kept_without_pictures_can_still_be_read() {
+        let kept = json!([{"id": id(1), "text": "Test it", "state": "Waiting", "chain": null}]);
+        let read: Queue = serde_json::from_value(kept.clone()).unwrap();
+        assert_eq!(read.prompts()[0].words, "Test it".into());
+        assert_eq!(serde_json::to_value(&read).unwrap(), kept);
+    }
+
+    #[test]
     fn prompts_go_one_at_a_time_in_the_order_they_were_said() {
         let mut queue = Queue::default();
         queue.add(id(1), "Test it".into(), None);
@@ -166,7 +176,7 @@ mod tests {
 
         assert_eq!(queue.send(id(1)), Some("Test it".into()));
         assert_eq!(queue.next(), None);
-        assert_eq!(queue.take(id(1)).unwrap().text, "Test it");
+        assert_eq!(queue.take(id(1)).unwrap().words.text, "Test it");
         assert_eq!(queue.next(), Some(id(2)));
     }
 

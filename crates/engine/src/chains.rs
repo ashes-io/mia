@@ -31,7 +31,7 @@ impl Core {
                     Party::Worker(worker) => self.known(worker)?.id,
                 };
                 self.require_active_bot(session)?;
-                self.add_prompt(session, text.clone(), Some(chain))?;
+                self.add_prompt(session, text.clone().into(), Some(chain))?;
                 let at = self.now();
                 self.let_go_on(chain, Some(Word { to, text, at }))
             }

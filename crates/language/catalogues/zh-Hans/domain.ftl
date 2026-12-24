@@ -30,6 +30,7 @@ starting = 正在启动
 does-not-respond = 没有反应
 it-no-longer-exists = 它已经不存在了
 there-is-nothing-in-it = 里面什么也没有
+a-picture-is-gone = 其中一张图片已不存在
 the-name-is-taken = 这个名字已经有了
 someone-else-has-changed-it = 这期间有人改过它了
 the-bot-is-paused = 这个bot暂停了

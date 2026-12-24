@@ -8,7 +8,7 @@ use std::{
 };
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
-use mia_agents::Author;
+use mia_agents::{Author, Input};
 use mia_bridge::{NewAutomation, NewWake};
 use mia_domain::{
     Act, Automation, AutomationCommand, AutomationId, Cancel, Due, Entry, Failure, Limits,
@@ -449,7 +449,8 @@ impl Core {
             events: run.events.clone(),
         };
         self.note(run, RunResult::Started(session));
-        self.send(session, Sent::Run(entry), new_id(), text, Author::Other);
+        let input = Input::new(new_id(), text, Author::Other);
+        self.send(session, Sent::Run(entry), input);
     }
 
     /// The turn in which the agent of a session worked on a run is over.

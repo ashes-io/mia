@@ -964,8 +964,10 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     let words = workbench.chains.iter().map(|chain| chain.words.len());
     assert_eq!(words.collect::<Vec<_>>(), [1, 0]);
 
-    let [_, _, reviewer] = [(); 3].map(|()| bench.stage.enter());
-    reviewer.begins();
+    // They start at the same time, in any order.
+    let mut workers = [(); 3].map(|()| bench.stage.enter()).into_iter();
+    let reviewer = workers.find(|worker| worker.begins().contains("Review it"));
+    let reviewer = reviewer.expect("one of them has the review");
     let job = json!({"message": workbench.messages.last().unwrap().id.0});
     let sender = reviewer.calls("read_sender", job).unwrap();
     assert!(sender.contains("time for a review"), "{sender}");

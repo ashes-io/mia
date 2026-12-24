@@ -2,7 +2,7 @@
 //! the documentation of the protocol.
 
 use std::{
-    fs::File,
+    fs::{self, File},
     io::{BufRead as _, BufReader, Write as _},
     path::Path,
     process::Command,
@@ -211,12 +211,19 @@ struct Session {
 impl Session {
     fn say(&self, text: &str) -> InputId {
         let id = Uuid::new_v4().into();
-        self.connection.send(Input {
-            id,
-            text: text.into(),
-            author: Author::User,
-        });
+        self.connection
+            .send(Input::new(id, text.into(), Author::User));
         id
+    }
+
+    /// The parts of the prompt that arrives when the user shows this file.
+    #[track_caller]
+    fn show(&mut self, text: &str, picture: &Path) -> Value {
+        self.connection.send(Input {
+            pictures: vec![picture.into()],
+            ..Input::new(Uuid::new_v4().into(), text.into(), Author::User)
+        });
+        self.peer.hears("session/prompt")["params"]["prompt"].take()
     }
 
     /// Says something, and returns the request with which it reaches the agent.
@@ -289,6 +296,28 @@ fn failed(reason: &str) -> Outcome {
         reason: reason.into(),
         retry_at: None,
     }
+}
+
+#[test]
+fn a_picture_goes_to_an_agent_that_takes_it_and_its_path_to_any_other() {
+    let bench = Bench::new();
+    let file = bench.folder.path().join("cat.png");
+    fs::write(&file, b"\x89PNG\r\n\x1a\n and so on").unwrap();
+    let takes = json!({"promptCapabilities": {"image": true}});
+    let (session, ()) = bench.try_open(bench.setup(), |peer| peer.is_opened(takes, json!({})));
+    let image = json!({
+        "type": "image",
+        "mimeType": "image/png",
+        "data": "iVBORw0KGgogYW5kIHNvIG9u",
+    });
+    let words = json!({"type": "text", "text": "What is this?"});
+    let mut session = session.unwrap();
+    assert_eq!(session.show("What is this?", &file), json!([words, image]));
+
+    let bench = Bench::new();
+    let words = format!("What is this?\n{}", file.display());
+    let shown = bench.open().show("What is this?", &file);
+    assert_eq!(shown, json!([{"type": "text", "text": words}]));
 }
 
 #[test]

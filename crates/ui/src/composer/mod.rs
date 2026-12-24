@@ -47,7 +47,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        let draft = desk.read(cx).draft(session).to_owned();
+        let draft = desk.read(cx).draft(session).text;
         let words = cx.new(|cx| {
             let end = draft.len();
             let mut words = TextareaState::new(window, cx)
@@ -142,7 +142,7 @@ impl Composer {
         self.write("", window, cx);
         let say = SessionCommand::Say {
             session: self.session,
-            text: text.to_string(),
+            words: text.to_string().into(),
             steer: at_once,
         };
         let said = self.desk.update(cx, |desk, cx| desk.order(say, cx));
@@ -157,7 +157,7 @@ impl Composer {
 
     /// Lets the user go on writing what the agent has not read yet.
     fn change(&mut self, prompt: &Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        let text = prompt.text.clone();
+        let text = prompt.words.text.clone();
         let take_back = SessionCommand::TakeBack {
             session: self.session,
             prompt: prompt.id,
@@ -193,7 +193,7 @@ impl Composer {
 
     fn keep(&self, text: &str, cx: &mut Context<Self>) {
         self.desk
-            .update(cx, |desk, cx| desk.set_draft(self.session, text, cx));
+            .update(cx, |desk, cx| desk.set_draft(self.session, text.into(), cx));
         cx.notify();
     }
 
@@ -218,7 +218,7 @@ impl Composer {
     fn said(&self, before: bool, cx: &App) -> Option<(Place, String)> {
         let events = self.closeup.read(cx).events();
         let mut said = events.filter_map(|(place, event)| match &event.entry {
-            Entry::User(text) => Some((place, text.clone())),
+            Entry::User(words) => Some((place, words.text.clone())),
             _ => None,
         });
         match (self.recalled, before) {

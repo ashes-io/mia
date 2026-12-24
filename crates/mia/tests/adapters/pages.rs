@@ -106,7 +106,7 @@ impl Shop {
     fn say(&self, text: &str) {
         let command = SessionCommand::Say {
             session: self.session,
-            text: text.into(),
+            words: text.into(),
             steer: false,
         };
         self.engine.send(command).wait().expect("mia does it");

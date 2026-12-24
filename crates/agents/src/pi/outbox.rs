@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Weak};
 
-use mia_domain::InputId;
+use mia_domain::{InputId, Picture};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -113,11 +113,15 @@ impl Outbox {
                 self.unread.push(input.clone());
                 match input.author {
                     // During a turn it is read before the model is asked again.
-                    Author::User => json!({
-                        "type": "prompt",
-                        "message": input.text,
-                        "streamingBehavior": "steer",
-                    }),
+                    Author::User => {
+                        let (text, pictures) = input.clone().read();
+                        json!({
+                            "type": "prompt",
+                            "message": text,
+                            "images": pictures.iter().map(picture).collect::<Vec<_>>(),
+                            "streamingBehavior": "steer",
+                        })
+                    }
                     Author::Other => {
                         order(&json!({"type": "mail", "id": input.id, "text": input.text}))
                     }
@@ -137,6 +141,14 @@ impl Outbox {
             program.send(message);
         }
     }
+}
+
+fn picture(picture: &Picture) -> Value {
+    json!({
+        "type": "image",
+        "data": picture.to_base64(),
+        "mimeType": picture.kind().media_type(),
+    })
 }
 
 /// The command that passes an order on to mia's extension.
@@ -171,11 +183,7 @@ mod tests {
     }
 
     fn input(number: u128, author: Author) -> Input {
-        Input {
-            id: Uuid::from_u128(number).into(),
-            text: "Hello".into(),
-            author,
-        }
+        Input::new(Uuid::from_u128(number).into(), "Hello".into(), author)
     }
 
     #[test]

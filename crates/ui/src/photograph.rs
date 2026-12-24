@@ -12,6 +12,9 @@ use mia_domain::Picture;
 /// No photograph is larger.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 
+/// How many pixels wide and high the picture is at most.
+const SIDE: u32 = 512;
+
 /// Why a file cannot be made into a picture.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NoPicture {
@@ -34,7 +37,7 @@ fn small(bytes: &[u8]) -> image::ImageResult<Option<Picture>> {
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
-    let side = image.width().min(image.height()).min(Picture::SIDE);
+    let side = image.width().min(image.height()).min(SIDE);
     let image = image.resize_to_fill(side, side, FilterType::Lanczos3);
     let mut png = Vec::new();
     let image = DynamicImage::from(image.into_rgba8());
@@ -55,7 +58,7 @@ mod tests {
     const BLUE: Rgb<u8> = Rgb([30, 30, 220]);
 
     fn decoded(picture: &Picture) -> RgbImage {
-        let image = image::load_from_memory(picture.bytes()).unwrap();
+        let image = image::load_from_memory(picture.content()).unwrap();
         image.into_rgb8()
     }
 

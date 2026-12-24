@@ -109,7 +109,7 @@ async fn a_divided_pane_asks_what_to_show(cx: &mut TestAppContext) {
     user.pause();
     let kept = user.kept("window").expect("the draft is kept");
     let drafts = kept["drafts"].as_object().expect("drafts by session");
-    let words: Vec<_> = drafts.values().collect();
+    let words: Vec<_> = drafts.values().map(|words| &words["text"]).collect();
     assert_eq!(words, ["Go on"], "the keyboard is in the field at once");
     user.press("ctrl-shift-w");
 

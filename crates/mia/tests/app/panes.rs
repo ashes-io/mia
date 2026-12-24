@@ -108,7 +108,7 @@ fn side_by_side(desktop: &Desktop, mock: &MockApi) {
         session.project = Some(project.id);
         session.mode = mode;
         session.name_after(&title);
-        session.queue.add(Uuid::new_v4().into(), title, None);
+        session.queue.add(Uuid::new_v4().into(), title.into(), None);
         session
     });
     let pane = |n: usize| json!({"Pane": {"id": n, "shows": sessions[n].id}});

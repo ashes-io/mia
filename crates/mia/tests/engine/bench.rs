@@ -257,7 +257,7 @@ impl Bench {
     pub fn say(&self, session: SessionId, text: &str) {
         self.does(SessionCommand::Say {
             session,
-            text: text.into(),
+            words: text.into(),
             steer: false,
         });
     }

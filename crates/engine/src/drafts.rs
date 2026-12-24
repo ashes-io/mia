@@ -173,11 +173,7 @@ impl Writer {
         let written = opened.map_err(|error| obstacle(error).to_string());
         let written = written.and_then(|connection| {
             cancel.on_cancel(move || drop(sender.send(None)));
-            connection.send(Input {
-                id: new_id(),
-                text: prompt.into(),
-                author: Author::User,
-            });
+            connection.send(Input::new(new_id(), prompt.into(), Author::User));
             let reply = reply(&updates);
             drop(connection);
             // It is gone when it says so.

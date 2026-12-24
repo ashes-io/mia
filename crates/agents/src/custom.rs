@@ -38,6 +38,8 @@ impl Agent for CustomAgent {
             takes_settings: true,
             reports_usage: false,
             tools_from_the_start: true,
+            // The agent says itself once it runs whether it does.
+            takes_pictures: true,
         };
         // Its user can only make mia's tools known to it themself.
         let terminal = Capabilities {
@@ -46,6 +48,7 @@ impl Agent for CustomAgent {
             takes_settings: false,
             reports_usage: false,
             tools_from_the_start: false,
+            takes_pictures: false,
         };
         Profile {
             id: self.id.clone(),
