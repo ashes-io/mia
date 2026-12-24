@@ -492,7 +492,10 @@ async fn unsaved_words_are_still_there_after_a_look_elsewhere(cx: &mut TestAppCo
 async fn what_goes_with_a_bot_is_said_before_it_is_deleted(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
     user.click("Delete…");
-    assert!(user.sees("Delete Celia?"));
+    let goes = "This goes with it: 5 sessions with everything said there, 4 open items. Its folders \
+        with its identity and its notes stay, and so does work of its workers that has not been \
+        merged.";
+    assert_eq!(user.hears_about("Delete Celia?").as_deref(), Some(goes));
     user.click("Keep Celia");
     assert_eq!(user.asked(), []);
     user.click("Delete…");

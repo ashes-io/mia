@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState, Mode, NoReport,
-    Obstacle, Outcome, Party, PermissionMode, Permit, Refused, Role, Session, SessionState,
-    Verdict, Wish, Workbench,
+    Bot, ChainId, Contents, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState, Mode,
+    NoReport, Obstacle, Outcome, Party, PermissionMode, Permit, Refused, Role, Session,
+    SessionState, Verdict, Wish, Workbench,
 };
 
 use crate::Language;
@@ -32,6 +32,23 @@ impl Language {
         } else {
             bot.name.clone()
         }
+    }
+
+    /// What there is in some spaces that goes with them.
+    pub fn contents(self, contents: Contents) -> String {
+        let Contents {
+            sessions,
+            open_items,
+            automations,
+            missions,
+        } = contents;
+        let things = [
+            (sessions > 0).then(|| self.sessions_that_go(sessions)),
+            (open_items > 0).then(|| self.open_items_that_go(open_items)),
+            (automations > 0).then(|| self.automations_that_go(automations)),
+            (missions > 0).then(|| self.missions_that_go(missions)),
+        ];
+        self.row(&things.into_iter().flatten().collect::<Vec<_>>())
     }
 
     /// How things are in a session: what came of the job of a worker that rests after it and of

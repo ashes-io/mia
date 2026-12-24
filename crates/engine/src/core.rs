@@ -14,8 +14,8 @@ use mia_bridge::{Ask, Bridge, Call, Request};
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live,
-    MissionSettings, NoReport, NoticeSettings, Profile, Refused, SessionId, SessionState,
-    TeamSettings, UserSettings, Workbench,
+    MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
+    SessionState, TeamSettings, UserSettings, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -73,6 +73,9 @@ pub struct Core {
     pub receipts: Vec<Receipt>,
     /// Something has changed that may let a session go on.
     pub stirred: bool,
+    /// The projects in which something has begun by itself, the one with the latest beginning
+    /// last. The others go first when there is a place again.
+    pub turns: Vec<Option<ProjectId>>,
     /// When the next session has waited long enough.
     pub due: Option<Timestamp>,
     /// When the next question has been open for too long.

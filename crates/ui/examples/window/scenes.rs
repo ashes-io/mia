@@ -212,7 +212,7 @@ pub const SCENES: &[Scene] = &[
     },
     Scene {
         name: "removal",
-        state: usual,
+        state: with_bots_in_a_project,
         memory: || json!({ "place": { "Page": "Projects" } }),
         acts: &[|window, cx| {
             let project = ElementId::Uuid(Uuid::from_u128(1));
@@ -1438,6 +1438,25 @@ fn reviewing() -> Value {
     memory["side_open"] = json!(true);
     memory["panel"] = json!("Changes");
     memory
+}
+
+/// Two bots have come to the first project, where one of them has something open and planned.
+fn with_bots_in_a_project(l: Language) -> State {
+    let mut state = with_automations(l);
+    let workbench = state.workbench.as_mut().unwrap();
+    let in_project = |bot| Space::in_project(id(bot), id(1));
+    for (n, bot) in [(301, CELIA), (302, ROWAN)] {
+        let home = Role::Home(in_project(bot));
+        let home = sample::session(n, home, "", SessionState::Idle(None), 5);
+        workbench.sessions.push(home);
+    }
+    workbench.automations[0].space = in_project(CELIA);
+    for item in &mut workbench.items {
+        if item.owner == Space::without_project(id(CELIA)) {
+            item.owner = in_project(CELIA);
+        }
+    }
+    state
 }
 
 /// Something wakes the bots, and one of those fails.

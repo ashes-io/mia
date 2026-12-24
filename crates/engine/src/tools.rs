@@ -80,7 +80,9 @@ impl Core {
         let others = others.map(|other| {
             let is_paused = workbench.is_paused(space.of(other.id));
             let paused = if is_paused { " (paused)" } else { "" };
-            format!("{}: {}{paused}", other.name, other.job)
+            let about = [&*other.position, &*other.job].map(str::trim);
+            let about: Vec<_> = about.into_iter().filter(|it| !it.is_empty()).collect();
+            format!("{}: {}{paused}", other.name, about.join(". "))
         });
         let (open, over): (Vec<_>, Vec<_>) =
             workers_in(workbench, space).partition(|worker| worker.has_open_job());

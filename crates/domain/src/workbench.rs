@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Automation, AutomationId, Bot, BotId, Chain, ChainId, Decision, Delivery, Item, ItemId,
-    ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, Outcome, PageId,
+    Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery, Item,
+    ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, Outcome, PageId,
     PageRequest, Party, PictureId, Presence, Project, ProjectId, Role, Session, SessionId,
     SessionState, Setback, SharedList, Space, UserSettings, Wish,
 };
@@ -256,15 +256,39 @@ impl Workbench {
     /// All spaces of a bot: the one without a project first, then those in projects in the order
     /// in which it came there. In a project it has one as long as it has a Home there.
     pub fn spaces_of(&self, bot: BotId) -> impl Iterator<Item = Space> {
-        let homes = self
-            .sessions
-            .iter()
-            .filter_map(|session| match session.role {
-                Role::Home(space) => Some(space),
-                _ => None,
-            });
-        let in_projects = homes.filter(move |space| space.bot == bot && space.project.is_some());
+        let in_projects = self
+            .with_home()
+            .filter(move |space| space.bot == bot && space.project.is_some());
         std::iter::once(Space::without_project(bot)).chain(in_projects)
+    }
+
+    fn with_home(&self) -> impl Iterator<Item = Space> {
+        let roles = self.sessions.iter().map(|session| session.role);
+        roles.filter_map(|role| match role {
+            Role::Home(space) => Some(space),
+            _ => None,
+        })
+    }
+
+    /// The spaces of all bots in a project, in the order in which they came there.
+    pub fn spaces_in(&self, project: ProjectId) -> impl Iterator<Item = Space> {
+        self.with_home()
+            .filter(move |space| space.project == Some(project))
+    }
+
+    /// What is lost if these spaces go.
+    pub fn contents_of(&self, spaces: &[Space]) -> Contents {
+        let sessions = self.sessions.iter().filter_map(Session::space);
+        let open = self.items.iter().filter(|item| !item.is_closed());
+        let automations = self.automations.iter().map(|it| it.space);
+        let missions = self.missions.iter().map(|it| it.space);
+        let is_there = |space: &Space| spaces.contains(space);
+        Contents {
+            sessions: sessions.filter(is_there).count(),
+            open_items: open.map(|item| item.owner).filter(is_there).count(),
+            automations: automations.filter(is_there).count(),
+            missions: missions.filter(is_there).count(),
+        }
     }
 
     pub fn has_space(&self, space: Space) -> bool {
@@ -1317,6 +1341,35 @@ mod tests {
         assert!(!workbench.is_paused(space_in(7, 2)));
         workbench.bots[0].paused = true;
         assert_eq!(presence(&workbench), [Presence::Paused; 3]);
+    }
+
+    #[test]
+    fn what_would_be_lost_with_a_project_is_counted_over_all_its_bots() {
+        let mut open = item(1, 1);
+        open.owner = space_in(7, 1);
+        let mut over = item(2, 1);
+        over.owner = space_in(7, 2);
+        over.finish(0, at(3)).unwrap();
+        let workbench = Workbench {
+            items: vec![open, over, item(4, 1)],
+            sessions: vec![
+                session(10, Role::Home(space_in(7, 1)), SessionState::Working),
+                session(11, Role::Home(space(1)), SessionState::Working),
+                session(12, Role::Home(space_in(7, 2)), SessionState::Working),
+                worker(13, 1, None, SessionState::Working),
+                session(14, Role::Direct, SessionState::Working),
+            ],
+            ..Default::default()
+        };
+        let there: Vec<_> = workbench.spaces_in(id(7)).collect();
+        assert_eq!(there, [space_in(7, 1), space_in(7, 2)]);
+        let goes = Contents {
+            sessions: 2,
+            open_items: 1,
+            ..Contents::default()
+        };
+        assert_eq!(workbench.contents_of(&there), goes);
+        assert_eq!(workbench.contents_of(&[]), Contents::default());
     }
 
     #[test]

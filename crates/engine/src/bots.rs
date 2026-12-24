@@ -23,9 +23,7 @@ impl Core {
                 seen,
                 text,
             } => {
-                if !self.ledger.workbench().has_space(space) {
-                    return Err(Refused::Gone);
-                }
+                self.require_space(space)?;
                 self.write_bot_file(space, &file, seen.as_deref(), &text)?;
                 if file == BotFile::Identity {
                     for home in self.homes_of(space.bot) {
@@ -42,6 +40,25 @@ impl Core {
                 self.pause_or_go_on(bot);
                 Ok(())
             }
+            BotCommand::PauseIn { space, paused } => {
+                self.require_space(space)?;
+                let known: &mut Bot = self.ledger.edit(space.bot).ok_or(Refused::Gone)?;
+                match paused {
+                    true => known.paused_in.insert(space.project),
+                    false => known.paused_in.remove(&space.project),
+                };
+                self.pause_or_go_on_in(space);
+                Ok(())
+            }
+            BotCommand::Join { bot, project } => {
+                self.home(Space::in_project(bot, project)).map(drop)
+            }
+            BotCommand::Leave { bot, project } => {
+                let space = Space::in_project(bot, project);
+                self.require_space(space)?;
+                self.clear(space);
+                Ok(())
+            }
             BotCommand::Delete(bot) => self.delete_bot(bot),
             BotCommand::Tell { space, text } => {
                 if text.trim().is_empty() {
@@ -51,6 +68,11 @@ impl Core {
                 self.say(home, text.into(), false)
             }
         }
+    }
+
+    fn require_space(&self, space: Space) -> Result<(), Refused> {
+        let is_there = self.ledger.workbench().has_space(space);
+        is_there.then_some(()).ok_or(Refused::Gone)
     }
 
     fn create_bot(&mut self, bot: Bot, identity: &str) -> Result<(), Refused> {
@@ -95,6 +117,11 @@ impl Core {
     fn edit_bot(&mut self, bot: Bot) -> Result<(), Refused> {
         self.check_bot(&bot)?;
         let known: &mut Bot = self.ledger.edit(bot.id).ok_or(Refused::Gone)?;
+        // Where it is paused is up to other commands, of which whoever edits it may not know yet.
+        let bot = Bot {
+            paused_in: known.paused_in.clone(),
+            ..bot
+        };
         let before = std::mem::replace(known, bot.clone());
         if bot.paused && !before.paused {
             self.pause_or_go_on(bot.id);
@@ -135,8 +162,9 @@ impl Core {
         }
         if let Some(program) = self.programs.get_mut(&home) {
             program.outdated |= before.browser != bot.browser
-                || (&before.name, &before.job, &before.mode, &before.agent.agent)
-                    != (&bot.name, &bot.job, &bot.mode, &bot.agent.agent);
+                || (&before.name, &before.position, &before.job)
+                    != (&bot.name, &bot.position, &bot.job)
+                || (&before.mode, &before.agent.agent) != (&bot.mode, &bot.agent.agent);
         }
         self.apply_settings(home);
         Ok(())
@@ -144,17 +172,30 @@ impl Core {
 
     fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
         self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
-        let spaces: Vec<_> = self.ledger.workbench().spaces_of(bot).collect();
-        for space in spaces {
-            self.withdraw_mail_to(space);
+        for space in self.spaces_of(bot) {
+            self.clear(space);
         }
-        for session in self.sessions_of_bot(bot) {
+        self.ledger.delete_bot(bot);
+        Ok(())
+    }
+
+    /// Forgets all that there is in a space, and with its Home the space itself. The files of the
+    /// bot stay.
+    pub fn clear(&mut self, space: Space) {
+        // What the workers say when they are stopped goes to the Home, so that is the last one.
+        let home = self.ledger.workbench().home(space).map(|home| home.id);
+        let others = self.sessions_in(space).into_iter();
+        for session in others.filter(|session| Some(*session) != home) {
             self.delete_session(session);
+        }
+        self.withdraw_mail_to(space);
+        if let Some(home) = home {
+            self.delete_session(home);
         }
         let now = self.now();
         let items = self.ledger.workbench().items.iter();
         let items: Vec<_> = items
-            .filter(|item| item.owner.bot == bot && !item.is_closed())
+            .filter(|item| item.owner == space && !item.is_closed())
             .map(|item| item.id)
             .collect();
         for item in items {
@@ -164,7 +205,7 @@ impl Core {
         }
         let automations = self.ledger.workbench().automations.iter();
         let automations: Vec<_> = automations
-            .filter(|automation| automation.space.bot == bot)
+            .filter(|automation| automation.space == space)
             .map(|automation| automation.id)
             .collect();
         for automation in automations {
@@ -172,14 +213,15 @@ impl Core {
         }
         let missions = self.ledger.workbench().missions.iter();
         let missions: Vec<_> = missions
-            .filter(|mission| mission.space.bot == bot)
+            .filter(|mission| mission.space == space)
             .map(|mission| mission.id)
             .collect();
         for mission in missions {
             self.ledger.delete_mission(mission);
         }
-        self.ledger.delete_bot(bot);
-        Ok(())
+        if let Some(bot) = self.ledger.edit::<Bot>(space.bot) {
+            bot.paused_in.remove(&space.project);
+        }
     }
 
     /// The session in which a bot and the user talk in this space, which the bot has from then on.
@@ -231,19 +273,25 @@ impl Core {
             .collect()
     }
 
-    /// Ends what runs in the spaces of a bot that are paused now, and lets go on in the others
-    /// what was cut off.
+    fn spaces_of(&self, bot: BotId) -> Vec<Space> {
+        self.ledger.workbench().spaces_of(bot).collect()
+    }
+
     fn pause_or_go_on(&mut self, bot: BotId) {
-        let spaces: Vec<_> = self.ledger.workbench().spaces_of(bot).collect();
-        for space in spaces {
-            if self.ledger.workbench().is_paused(space) {
-                for session in self.sessions_in(space) {
-                    self.end_program(session, false);
-                }
-            } else {
-                self.give_up_late_runs(space);
-                self.resume_workers(space);
+        for space in self.spaces_of(bot) {
+            self.pause_or_go_on_in(space);
+        }
+    }
+
+    /// Ends what runs in a space if it is paused now, or else lets go on what was cut off.
+    fn pause_or_go_on_in(&mut self, space: Space) {
+        if self.ledger.workbench().is_paused(space) {
+            for session in self.sessions_in(space) {
+                self.end_program(session, false);
             }
+        } else {
+            self.give_up_late_runs(space);
+            self.resume_workers(space);
         }
     }
 

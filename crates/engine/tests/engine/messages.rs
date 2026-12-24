@@ -584,6 +584,12 @@ fn what_the_user_writes_into_a_chain_belongs_to_it_and_lets_it_go_on() {
     };
     assert_eq!(say(chain, " "), Err(Refused::Empty));
     assert_eq!(say(new_id(), "Hello"), Err(Refused::Gone));
+    let to_a_stranger = bench.tries(ChainCommand::Say {
+        chain,
+        to: Party::Bot(space(bench.bot("Linus"))),
+        text: "Hello".into(),
+    });
+    assert_eq!(to_a_stranger, Err(Refused::Gone));
     say(chain, "It is urgent").unwrap();
     let grace = bench.stage.enter();
     // The user goes before everyone else.

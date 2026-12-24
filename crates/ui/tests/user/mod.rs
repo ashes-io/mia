@@ -95,6 +95,16 @@ impl<'a> User<'a> {
         })
     }
 
+    /// What a screen reader adds to this name, such as what a dialog says below its question.
+    pub fn hears_about(&mut self, name: &str) -> Option<String> {
+        self.see(|window| {
+            let found = window.find_all_by_label(name);
+            found
+                .iter()
+                .find_map(|it| it.description().map(str::to_owned))
+        })
+    }
+
     /// Lets the user think for a second.
     pub fn pause(&mut self) {
         self.cx.executor().advance_clock(Duration::from_secs(1));

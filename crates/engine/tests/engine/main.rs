@@ -28,5 +28,6 @@ mod sessions;
 #[path = "../../../browser/tests/common/site.rs"]
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod site;
+mod spaces;
 mod watching;
 mod workers;

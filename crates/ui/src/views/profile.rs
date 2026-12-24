@@ -270,7 +270,8 @@ impl Profile {
             return;
         };
         let name = l.bot(bot);
-        let goes = l.what_goes(&workbench, id);
+        let spaces: Vec<_> = workbench.spaces_of(id).collect();
+        let goes = l.bot_goes_with(&l.contents(workbench.contents_of(&spaces)));
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let desk = desk.clone();
             dialog
@@ -718,66 +719,6 @@ impl Language {
         match self {
             Self::English => format!("Delete {bot}?"),
             Self::Chinese => format!("删除{}？", amid(bot).trim_end()),
-        }
-    }
-
-    /// What is lost with a bot, and what is not.
-    fn what_goes(self, workbench: &Workbench, bot: BotId) -> String {
-        let sessions = workbench.sessions.iter();
-        let sessions = sessions
-            .filter(|session| session.bot() == Some(bot))
-            .count();
-        let automations = workbench.automations.iter();
-        let automations = automations.filter(|it| it.space.bot == bot).count();
-        let items = workbench.items.iter();
-        let items = items
-            .filter(|item| item.owner.bot == bot && !item.is_closed())
-            .count();
-        let count = |count: usize, one: &str, many: &str| match count {
-            1 => format!("1 {one}"),
-            _ => format!("{count} {many}"),
-        };
-        match self {
-            Self::English => {
-                let mut goes = Vec::new();
-                if sessions > 0 {
-                    let sessions = count(sessions, "session", "sessions");
-                    goes.push(format!(
-                        "{sessions} with everything said there will be deleted."
-                    ));
-                }
-                if automations > 0 {
-                    let automations = count(automations, "automation", "automations");
-                    goes.push(format!("{automations} will be deleted."));
-                }
-                if items > 0 {
-                    let items = count(items, "open item", "open items");
-                    goes.push(format!("{items} will be canceled."));
-                }
-                goes.push(
-                    "Its folder with its identity and memory stays, and so does work of its \
-                     workers that has not been merged."
-                        .into(),
-                );
-                goes.join(" ")
-            }
-            Self::Chinese => {
-                let mut goes = Vec::new();
-                if sessions > 0 {
-                    goes.push(format!("{sessions} 个会话和里面的全部内容"));
-                }
-                if automations > 0 {
-                    goes.push(format!("{automations} 个自动化"));
-                }
-                let mut words = String::new();
-                if !goes.is_empty() {
-                    words += &format!("会删除 {}。", goes.join("、"));
-                }
-                if items > 0 {
-                    words += &format!("{items} 个没结束的事项会被取消。");
-                }
-                words + "存着身份和记忆的文件夹会留下，worker 还没合并的改动也会留下。"
-            }
         }
     }
 }

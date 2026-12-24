@@ -8,15 +8,17 @@ use mia_agents::{
 };
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentId, AgentPreferences, AgentSettings, Bot, Cancel, Installation, Mode, ModelSpec, Obstacle,
-    Refused, Role, Session, SessionId, TrustedFolder, Variable, Worktree,
+    AgentId, AgentPreferences, AgentSettings, Cancel, Installation, Mode, ModelSpec, Obstacle,
+    Refused, Role, Session, SessionId, Space, TrustedFolder, Variable, Worktree,
 };
 use mia_git::Git;
 use mia_keyring::Secret;
-use mia_store::SpaceFolder;
 use mia_terminal::{Palette, Size, Terminal};
 
-use crate::{core::Core, instructions};
+use crate::{
+    core::Core,
+    instructions::{self, Who},
+};
 
 /// Takes the answer to a question that somebody has asked the engine.
 pub type Sender<T> = async_channel::Sender<Result<T, Refused>>;
@@ -32,8 +34,7 @@ pub struct Launch {
     worktree: Option<Worktree>,
     /// Where all worktrees are.
     worktrees: PathBuf,
-    /// The bot that works or talks here, and what it remembers in this space.
-    bot: Option<(Bot, SpaceFolder)>,
+    who: Option<Who>,
     session: SessionId,
     role: Role,
     mode: Mode,
@@ -72,11 +73,10 @@ impl Launch {
             return Err(Obstacle::Failed("nobody wants it any more".into()));
         }
         mia_store::create_folder(&self.private).map_err(failed)?;
-        let bot = self.bot.as_ref().map(|(bot, folder)| (bot, folder));
         let access = self.bridge.grant(self.session, self.role);
         self.bridge.offer_browser(self.session, self.browser);
         let setup = Setup {
-            instructions: instructions::of(self.role, bot, self.browser)
+            instructions: instructions::of(self.role, self.who.as_ref(), self.browser)
                 .map_err(|error| Obstacle::Failed(error.to_string()))?,
             folder,
             private: self.private,
@@ -115,12 +115,6 @@ impl Core {
             return Err(Obstacle::NoSuchMode);
         }
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
-        let bot = session
-            .space()
-            .and_then(|space| Some((self.ledger.workbench().bot(space.bot)?, space)))
-            .map(|(bot, space)| Ok((bot.clone(), self.ledger.space_folder(space)?)))
-            .transpose()
-            .map_err(failed)?;
         let cancel = Cancel::default();
         Ok(Launch {
             git: self.git(cancel.clone()),
@@ -130,7 +124,7 @@ impl Core {
             agent,
             installation: agents.agents.remove(id).unwrap_or_default(),
             folder: self.folder(session)?,
-            bot,
+            who: self.who(session).map_err(failed)?,
             session: session.id,
             role: session.role,
             mode: session.mode,
@@ -141,6 +135,27 @@ impl Core {
             bridge: self.bridge.clone(),
             program: self.program.clone(),
         })
+    }
+
+    /// The bot that works or talks in a session, if there is one.
+    fn who(&self, session: &Session) -> io::Result<Option<Who>> {
+        let workbench = self.ledger.workbench();
+        let Some(space) = session.space() else {
+            return Ok(None);
+        };
+        let Some(bot) = workbench.bot(space.bot) else {
+            return Ok(None);
+        };
+        let project = space.project.and_then(|project| workbench.project(project));
+        let project = project.map(|project| {
+            let everywhere = self.ledger.space_folder(Space::without_project(bot.id))?;
+            io::Result::Ok((project.clone(), everywhere))
+        });
+        Ok(Some(Who {
+            bot: bot.clone(),
+            folder: self.ledger.space_folder(space)?,
+            project: project.transpose()?,
+        }))
     }
 
     /// How the agent of a session is to be set.

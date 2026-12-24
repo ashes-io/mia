@@ -12,7 +12,7 @@ use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     BotCommand, ChainCommand, Command, DataError, ItemCommand, ItemState, MessageCommand,
     MessageId, Mode, Obstacle, Outcome, PageId, ProjectCommand, Refused, SessionCommand,
-    SessionState, Trouble, Wish, Workbench,
+    SessionState, Space, Trouble, Wish, Workbench,
 };
 use mia_ui::*;
 use serde_json::json;
@@ -578,6 +578,28 @@ async fn projects_are_added_trusted_and_removed(cx: &mut TestAppContext) {
         user.asked()[1..],
         [trust.into(), ProjectCommand::Remove(id(2)).into()]
     );
+}
+
+#[gpui_kit::test]
+async fn what_bots_have_in_a_project_is_said_before_it_is_removed(cx: &mut TestAppContext) {
+    let mut workbench = english();
+    let space = Space::in_project(id(CELIA), id(1));
+    let done = SessionState::Idle(None);
+    let home = sample::session(300, mia_domain::Role::Home(space), "", done, 5);
+    workbench.sessions.push(home);
+    workbench.items[3].owner = space;
+    let mut user = User::of(workbench, cx).await;
+    user.click("Projects");
+    user.click("Remove shop-web");
+    let goes = "What the bots have there goes with it: 1 session with everything said there, 1 open \
+        item. The folder and everything in it stay as they are, and so do the notes of the bots.";
+    let heard = user.hears_about("Remove shop-web from mia?");
+    assert_eq!(heard.as_deref(), Some(goes));
+    user.click("Keep it");
+    user.click("Remove stream-kit");
+    let goes = "The folder and everything in it stay as they are.";
+    let heard = user.hears_about("Remove stream-kit from mia?");
+    assert_eq!(heard.as_deref(), Some(goes));
 }
 
 #[gpui_kit::test]
