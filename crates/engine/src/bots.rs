@@ -100,6 +100,9 @@ impl Core {
         if bot.paused && !before.paused {
             self.end_programs_of_bot(bot.id);
         }
+        if bot.browser != before.browser {
+            self.offer_browser(bot.id, bot.browser);
+        }
         let Some(home) = self.ledger.workbench().home(bot.id).map(|home| home.id) else {
             return Ok(());
         };
@@ -122,8 +125,9 @@ impl Core {
             session.permission = bot.permission;
         }
         if let Some(program) = self.programs.get_mut(&home) {
-            program.outdated |= (&before.name, &before.job, &before.mode, &before.agent.agent)
-                != (&bot.name, &bot.job, &bot.mode, &bot.agent.agent);
+            program.outdated |= before.browser != bot.browser
+                || (&before.name, &before.job, &before.mode, &before.agent.agent)
+                    != (&bot.name, &bot.job, &bot.mode, &bot.agent.agent);
         }
         self.apply_settings(home);
         Ok(())

@@ -153,6 +153,7 @@ impl Language {
                 let what = self.cut_off(&workers[0].title, workers.len());
                 (what, joined(titles.take(NAMED)))
             }
+            Need::Page { session, request } => (self.wish(&request.wish), whose(session)),
         }
     }
 

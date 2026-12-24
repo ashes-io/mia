@@ -40,6 +40,8 @@ pub struct Launch {
     private: PathBuf,
     resume: Option<String>,
     pub settings: Settings,
+    /// Whether it gets the tools for the browser.
+    browser: bool,
     bridge: Arc<Bridge>,
     program: PathBuf,
 }
@@ -71,8 +73,10 @@ impl Launch {
         }
         mia_store::create_folder(&self.private).map_err(failed)?;
         let bot = self.bot.as_ref().map(|(bot, folder)| (bot, folder));
+        let access = self.bridge.grant(self.session, self.role);
+        self.bridge.offer_browser(self.session, self.browser);
         let setup = Setup {
-            instructions: instructions::of(self.role, bot)
+            instructions: instructions::of(self.role, bot, self.browser)
                 .map_err(|error| Obstacle::Failed(error.to_string()))?,
             folder,
             private: self.private,
@@ -80,7 +84,7 @@ impl Launch {
             settings: self.settings,
             mia: Mia {
                 program: self.program,
-                access: self.bridge.grant(self.session, self.role),
+                access,
             },
             cancel: self.cancel,
         };
@@ -133,6 +137,7 @@ impl Core {
             private: self.private.join(session.id.to_string()),
             resume: session.native_id.clone(),
             settings: self.settings_for(session),
+            browser: self.has_browser(session),
             bridge: self.bridge.clone(),
             program: self.program.clone(),
         })
@@ -154,7 +159,7 @@ impl Core {
 
     /// Where the agent of a session works, unless it is a worker: that has a worktree of this
     /// folder. Only a project that the user trusts has one.
-    fn folder(&self, session: &Session) -> Result<TrustedFolder, Obstacle> {
+    pub fn folder(&self, session: &Session) -> Result<TrustedFolder, Obstacle> {
         match session.role {
             Role::Home(bot) | Role::Run { bot, .. } => {
                 let folder = self.ledger.bot_folder(bot).map_err(failed)?;

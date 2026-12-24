@@ -216,10 +216,10 @@ impl Run {
             by_agent.map(|page| page.owner)
         };
         let refused = asked.and_then(|owner| self.house.sessions.check_host(owner, address).err());
-        if let Some(Refusal::NeedsApproval(approval)) = refused {
+        if let Some(Refusal::NeedsPermit(permit)) = refused {
             self.change(|state| {
                 if let Some(page) = state.pages.get_mut(&page) {
-                    page.kept_from = Some(Refusal::NeedsApproval(approval));
+                    page.kept_from = Some(Refusal::NeedsPermit(permit));
                 }
             });
             // This leaves the page where it is.

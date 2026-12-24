@@ -1069,6 +1069,7 @@ mod tests {
                 mode: None,
                 permission: PermissionMode::Ask,
                 paused: false,
+                browser: true,
             }],
             sessions: (1..=7).map(session).collect(),
             items: vec![item],

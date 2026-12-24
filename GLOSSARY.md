@@ -116,6 +116,10 @@ _Avoid_: Tab, target
 Who may act on a **Page** right now: the **Agent** or the user. The other one can only look.
 _Avoid_: Lock, focus
 
+**Permit**:
+What the user has allowed the **Agent** of one **Session** in the **Browser** beyond what all may do: to open **Pages** of a host in a private network, or to give files to a site.
+_Avoid_: Approval, exception
+
 ### Keeping track
 
 **Item**:

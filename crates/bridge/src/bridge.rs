@@ -19,7 +19,7 @@ use mia_domain::{Role, SessionId};
 use uuid::Uuid;
 
 use crate::{
-    Ask, HookOutput, Request, Responder, mcp,
+    Ask, HookOutput, Request, Responder, mcp, tools,
     wire::{Hello, Lines, Purpose, SOCKET, Sender, TOKEN, Welcome},
 };
 
@@ -41,6 +41,8 @@ struct Shared {
 struct Entry {
     token: String,
     role: Role,
+    /// Whether it has the tools of the browser too.
+    browser: bool,
     connections: Vec<Arc<Sender>>,
     /// Those of the connections that want to know when the tools change.
     listeners: Vec<Arc<Sender>>,
@@ -90,7 +92,7 @@ impl Bridge {
         Ok(Self { shared, socket })
     }
 
-    /// Lets the agent of `session` in, with the tools of `role`. Returns the environment
+    /// Lets the agent of `session` in, with the tools of `role` alone. Returns the environment
     /// variables that `mia mcp` and `mia hook` need. Whatever was granted to the session before
     /// is revoked.
     ///
@@ -102,6 +104,7 @@ impl Bridge {
         let entry = Entry {
             token: token.clone(),
             role,
+            browser: false,
             connections: Vec::new(),
             listeners: Vec::new(),
         };
@@ -111,9 +114,22 @@ impl Bridge {
 
     /// Gives a session the tools of another role, and tells its agent.
     pub fn change_role(&self, session: SessionId, role: Role) {
+        self.change_tools(session, |entry| entry.role = role);
+    }
+
+    /// Lets a session use the browser from now on, or not any more, and tells its agent.
+    pub fn offer_browser(&self, session: SessionId, offered: bool) {
+        self.change_tools(session, |entry| entry.browser = offered);
+    }
+
+    fn change_tools(&self, session: SessionId, change: impl FnOnce(&mut Entry)) {
         let listeners = match self.shared.sessions().get_mut(&session) {
             Some(entry) => {
-                entry.role = role;
+                let before = (entry.role, entry.browser);
+                change(entry);
+                if before == (entry.role, entry.browser) {
+                    return;
+                }
                 entry.listeners.clone()
             }
             None => return,
@@ -210,10 +226,11 @@ pub struct Connection<'a> {
 }
 
 impl Connection<'_> {
-    /// `None` once the session has ended.
-    pub fn role(&self) -> Option<Role> {
+    /// The names of the tools it has now, or `None` once the session has ended.
+    pub fn tools(&self) -> Option<Vec<&'static str>> {
         let sessions = self.shared.sessions();
-        sessions.get(&self.session).map(|entry| entry.role)
+        let entry = sessions.get(&self.session)?;
+        Some(tools::names(entry.role, entry.browser))
     }
 
     pub fn ask(&self, ask: Ask) {

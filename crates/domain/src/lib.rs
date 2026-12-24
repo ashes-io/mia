@@ -20,6 +20,7 @@ mod mailbox;
 mod message;
 mod model;
 mod outline;
+mod page;
 mod portrait;
 mod queue;
 mod review;
@@ -57,6 +58,7 @@ pub use mailbox::{Hold, Receiver, Step};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use outline::{Outline, Thing};
+pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
 pub use portrait::{Animal, Character, Person, Portrait};
 pub use queue::{Prompt, PromptState, Queue};
 pub use review::{

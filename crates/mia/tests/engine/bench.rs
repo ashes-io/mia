@@ -208,6 +208,7 @@ impl Bench {
                 mode: Some(mode),
                 permission: PermissionMode::FullAccess,
                 paused: false,
+                browser: true,
             },
             identity: "You are patient.".into(),
         });

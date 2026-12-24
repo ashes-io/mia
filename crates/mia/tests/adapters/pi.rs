@@ -65,7 +65,8 @@ const TERMINAL: OwnInterface = OwnInterface {
 };
 
 fn prepare(protocol: &str, url: &str, home: &Path) -> Vec<(String, String)> {
-    let models = ["usual", "small", "large"].map(|id| json!({"id": id, "reasoning": true}));
+    let models = ["usual", "small", "large"]
+        .map(|id| json!({"id": id, "reasoning": true, "input": ["text", "image"]}));
     let provider = |api: &str, path: &str| json!({"baseUrl": format!("{url}{path}"), "api": api, "apiKey": "dummy", "models": models});
     let models = json!({"providers": {
         "anthropic-messages": provider("anthropic-messages", ""),

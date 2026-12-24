@@ -2,7 +2,8 @@
 
 use std::{fs, path::PathBuf};
 
-use mia_browser::{Action, Approval, Event, Input, Key, PageId, Refusal, Rules, Size, Until};
+use mia_browser::{Action, Event, Input, Key, PageId, Refusal, Rules, Size, Until};
+use mia_domain::Permit;
 use serde_json::{Value, json};
 
 use crate::common::{Agent, PLENTY, Site, browser, eventually, folder};
@@ -294,13 +295,13 @@ fn files_are_uploaded_from_the_sessions_folder_once_the_user_agrees() {
         let answer = upload(Some(field), outside.clone());
         assert_eq!(answer, Err(Refusal::OutsideFolder(outside)));
     }
-    let approval = Approval::Upload {
+    let permit = Permit::Upload {
         files: vec![notes.clone()],
         to: "127.0.0.1".into(),
     };
-    let asked = Err(Refusal::NeedsApproval(approval.clone()));
+    let asked = Err(Refusal::NeedsPermit(permit.clone()));
     assert_eq!(upload(Some(field), notes.clone()), asked);
-    agent.browser.allow(agent.session, approval);
+    agent.allow(permit);
     let button = agent.find(page, "button \"Upload");
     assert!(matches!(
         upload(Some(button), notes.clone()),
@@ -403,5 +404,5 @@ fn an_action_ends_at_once_when_the_user_takes_over() {
     };
     let view = agent.browser.view(page, size).unwrap();
     view.input(Input::KeyDown(Key::parse("Escape").unwrap()));
-    assert_eq!(endless.recv().unwrap(), Err(Refusal::UserHasControl));
+    assert_eq!(endless.recv().unwrap(), Err(Refusal::UserHasControl(page)));
 }

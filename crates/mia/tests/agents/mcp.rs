@@ -9,7 +9,7 @@ use std::{
 
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
-    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, NewWake, Responder, SendKind,
+    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, NewWake, PageCall, Responder, SendKind,
     ToolResult, UserQuestion,
 };
 use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule};
@@ -603,6 +603,29 @@ fn an_agent_hears_when_its_role_changes() {
     let arguments = json!({"succeeded": true, "text": "x"});
     server.call(1, "report", arguments);
     called(&mia);
+}
+
+#[test]
+fn the_browser_is_offered_and_taken_away_beside_the_tools_of_the_role() {
+    let mia = Mia::start();
+    let mut server = Server::ready(&mia.bridge.grant(session(1), worker()));
+    let own = server.tools().len();
+    mia.bridge.offer_browser(session(1), true);
+    assert_eq!(server.next()["method"], "notifications/tools/list_changed");
+    let tools = server.tools();
+    let (_, pages) = tools.split_at(own);
+    assert_eq!(pages.len(), 17);
+    let is_page_tool = |name: &&str| name.starts_with("browser_");
+    assert!(names(pages).iter().all(is_page_tool), "{pages:?}");
+    server.call(1, "browser_tabs", json!({}));
+    let (call, responder) = called(&mia);
+    assert_eq!(call, Call::Page(PageCall::BrowserTabs {}));
+    responder.send(ToolResult::ok("none")).unwrap();
+    server.next();
+
+    mia.bridge.offer_browser(session(1), false);
+    server.next();
+    assert_eq!(server.tools().len(), own);
 }
 
 #[test]

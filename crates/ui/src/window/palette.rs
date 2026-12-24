@@ -67,7 +67,8 @@ impl Goal {
             Need::Changes {
                 worker: session, ..
             }
-            | Need::Session(session) => Self::Session(session.id),
+            | Need::Session(session)
+            | Need::Page { session, .. } => Self::Session(session.id),
             Need::Automation { automation, .. } => Self::Automation(automation.id),
             Need::Chain { chain, .. } => Self::Chain(chain.id),
             Need::Unconfirmed { messages, .. } => Self::Chain(messages[0].chain),
@@ -236,6 +237,12 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                     goal: Goal::of(need),
                     name: l.cut_off(&workers[0].title, workers.len()),
                     about: l.pick("Session", "会话").into(),
+                    also: "",
+                },
+                Need::Page { session, request } => Entry {
+                    goal: Goal::of(need),
+                    name: l.wish(&request.wish),
+                    about: l.session(session, workbench),
                     also: "",
                 },
             })

@@ -160,6 +160,7 @@ pub fn project(path: &Path) -> TrustedFolder {
         name: "解码器".into(),
         path: path.into(),
         trusted: true,
+        lasting_logins: false,
     };
     project.folder().unwrap()
 }

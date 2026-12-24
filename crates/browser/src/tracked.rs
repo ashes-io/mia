@@ -128,7 +128,7 @@ impl Tracked {
     pub fn held_by_agent(&self) -> Result<(), Refusal> {
         match self.page.control {
             Control::Agent => Ok(()),
-            Control::User { .. } => Err(Refusal::UserHasControl),
+            Control::User { .. } => Err(Refusal::UserHasControl(self.page.id)),
         }
     }
 

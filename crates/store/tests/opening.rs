@@ -22,6 +22,7 @@ fn project(name: &str) -> Project {
         name: name.into(),
         path: "/work".into(),
         trusted: false,
+        lasting_logins: false,
     }
 }
 

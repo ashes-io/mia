@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState,
-    Landing, LandingState, Limit, Message, MessageId, Outcome, Party, Project, ProjectId, Role,
-    Session, SessionId, SessionState, Setback, SharedList,
+    Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, Project,
+    ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -70,6 +70,11 @@ pub enum Need<'a> {
     },
     /// Workers whose jobs were cut off when mia ended.
     CutOff(Vec<&'a Session>),
+    /// An agent cannot do something in the browser by itself. It goes on with what it can.
+    Page {
+        session: &'a Session,
+        request: &'a PageRequest,
+    },
 }
 
 /// Something that goes on without the user.
@@ -111,6 +116,7 @@ impl Need<'_> {
             Self::Chain { chain, .. } => chain.since(),
             Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
             Self::CutOff(workers) => earliest(workers.iter().map(|worker| worker.since)),
+            Self::Page { request, .. } => request.since,
         }
     }
 
@@ -119,7 +125,7 @@ impl Need<'_> {
         match self {
             Self::Decision { item, .. } => item.owner == bot,
             Self::Changes { worker, .. } => worker.bot() == Some(bot),
-            Self::Session(session) => session.bot() == Some(bot),
+            Self::Session(session) | Self::Page { session, .. } => session.bot() == Some(bot),
             Self::Automation { automation, .. } => automation.bot == bot,
             Self::Chain { chain, .. } => workbench.bots_in(chain.id).contains(&bot),
             Self::Unconfirmed { to, .. } => workbench.bot_of(*to) == Some(bot),
@@ -290,7 +296,11 @@ impl Workbench {
             .filter(|session| self.is_cut_off(session) && (bot.is_none() || session.bot() == bot));
         let cut_off: Vec<_> = cut_off.collect();
         let cut_off = (!cut_off.is_empty()).then_some(Need::CutOff(cut_off));
-        let needs = chains.chain(unconfirmed).chain(cut_off);
+        let pages = self.sessions.iter().flat_map(|session| {
+            let requests = session.page_requests.open().iter();
+            requests.map(move |request| Need::Page { session, request })
+        });
+        let needs = chains.chain(unconfirmed).chain(cut_off).chain(pages);
         needs
             .filter(|need| bot.is_none_or(|bot| need.concerns(bot, self)))
             .collect()
@@ -424,8 +434,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Dialog, Face, Failure, Kind, Limits, MessageId, Party,
-        PermissionMode, Plan, Planner, RunIn, Schedule, Verdict, Wake, Watch,
+        AgentChoice, AgentId, Dialog, Face, Failure, Kind, Limits, MessageId, PageId, Party,
+        PermissionMode, Permit, Plan, Planner, RunIn, Schedule, Verdict, Wake, Watch, Wish,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -453,6 +463,7 @@ mod tests {
             mode: None,
             permission: PermissionMode::Ask,
             paused: false,
+            browser: true,
         }
     }
 
@@ -941,6 +952,40 @@ mod tests {
             vec![third],
         ];
         assert_eq!(needs(&workbench), expected);
+    }
+
+    #[test]
+    fn what_an_agent_asks_for_in_the_browser_is_a_need_of_its_own() {
+        let nas = Permit::Host { host: "nas".into() };
+        let private = Wish::Permit(nas.clone());
+        let login = Wish::Page {
+            page: PageId(3),
+            reason: Some("Sign in, please.".into()),
+        };
+        let mut home = session(1, Role::Home(id(1)), SessionState::Working);
+        home.page_requests.ask(private.clone(), at(5));
+        home.page_requests.ask(login.clone(), at(6));
+        let mut workbench = Workbench {
+            bots: vec![bot(1), bot(2)],
+            sessions: vec![home],
+            ..Workbench::default()
+        };
+        let asked = |workbench: &Workbench, bot| {
+            let needs = workbench.overview(bot, at(9)).needs_you;
+            let asked = needs.iter().map(|need| match need {
+                Need::Page { request, .. } => (request.wish.clone(), request.since),
+                other => panic!("{other:?}"),
+            });
+            asked.collect::<Vec<_>>()
+        };
+        let both = vec![(private.clone(), at(5)), (login.clone(), at(6))];
+        assert_eq!(asked(&workbench, None), both);
+        assert_eq!(asked(&workbench, Some(id(1))), both);
+        assert_eq!(asked(&workbench, Some(id(2))), []);
+        assert_eq!(workbench.eyes(&bot(1), at(9)), Eyes::NeedsYou);
+
+        workbench.sessions[0].page_requests.decide(&nas, true);
+        assert_eq!(asked(&workbench, None), [(login, at(6))]);
     }
 
     #[test]

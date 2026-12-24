@@ -150,6 +150,7 @@ mod tests {
             mode: None,
             permission: PermissionMode::Ask,
             paused: false,
+            browser: true,
         }
     }
 

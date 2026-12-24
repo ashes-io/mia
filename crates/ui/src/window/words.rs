@@ -4,8 +4,8 @@ use gpui_kit::SharedString;
 use jiff::Timestamp;
 use mia_domain::{
     Bot, ChainId, Dialog, Failure, Fate, ItemError, Landing, LandingState, Mode, NoReport,
-    Obstacle, Outcome, Party, PermissionMode, Refused, Role, Session, SessionState, Verdict,
-    Workbench,
+    Obstacle, Outcome, Party, PermissionMode, Permit, Refused, Role, Session, SessionState,
+    Verdict, Wish, Workbench,
 };
 
 use super::desk::{Page, Panel};
@@ -140,6 +140,32 @@ impl Language {
             (Self::Chinese, _) => format!("mia 退出时，{count} 个 worker 被打断了"),
         }
         .into()
+    }
+
+    /// What an agent needs the user for in the browser.
+    pub fn wish(self, wish: &Wish) -> SharedString {
+        match wish {
+            Wish::Permit(Permit::Host { host }) => self.page_of_host(host).into(),
+            Wish::Permit(Permit::Upload { files, to }) => {
+                self.upload(&self.files(files), to).into()
+            }
+            Wish::Page { reason, .. } => match reason {
+                Some(reason) => reason.clone().into(),
+                None => self.page_wanted_back().into(),
+            },
+        }
+    }
+
+    /// What to know before a wish is granted.
+    pub fn about_wish(self, wish: &Wish) -> SharedString {
+        match wish {
+            Wish::Permit(Permit::Host { .. }) => self.page_of_host_about().into(),
+            Wish::Permit(Permit::Upload { files, .. }) => {
+                let paths: Vec<_> = files.iter().map(|file| file.to_string_lossy()).collect();
+                paths.join("\n").into()
+            }
+            Wish::Page { .. } => self.page_in_your_hands().into(),
+        }
     }
 
     /// What an agent is doing, as far as it has said so.

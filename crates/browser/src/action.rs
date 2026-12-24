@@ -1,9 +1,9 @@
 use std::{path::PathBuf, time::Duration};
 
-use mia_domain::SessionId;
+use mia_domain::{PageId, SessionId, Until};
 use serde_json::json;
 
-use crate::{PageId, Refusal, browser::Core};
+use crate::{Refusal, browser::Core};
 
 /// Something an agent does with its pages. Elements are named by the numbers in the last
 /// `Snapshot` of their page.
@@ -91,21 +91,6 @@ pub enum Action {
         page: PageId,
         reason: String,
     },
-}
-
-/// What an agent waits for on a page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Until {
-    /// The page has finished loading.
-    Loaded,
-    /// The page is at this address.
-    Address(String),
-    /// An element matches this CSS selector.
-    Present(String),
-    /// No element matches this CSS selector.
-    Absent(String),
-    /// This JavaScript expression is true.
-    Script(String),
 }
 
 /// What an action tells the agent.

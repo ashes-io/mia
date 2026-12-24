@@ -2,10 +2,11 @@
 
 use std::{fs, path::PathBuf};
 
+use mia_domain::Permit;
 use serde_json::{Value, json};
 
 use crate::{
-    Approval, Event, Key, Refusal,
+    Event, Key, Refusal,
     address::host,
     visit::{LOAD, PATIENCE, Visit, not_usable},
 };
@@ -146,11 +147,11 @@ impl Visit {
             .collect::<Result<Vec<_>, _>>()?;
         let address = self.look(|page| page.page.address.clone())?;
         let to = host(&address).unwrap_or_default();
-        let approval = Approval::Upload {
+        let permit = Permit::Upload {
             files: files.clone(),
             to: to.to_owned(),
         };
-        self.house.sessions.check(self.session, approval)?;
+        self.house.sessions.check(self.session, permit)?;
 
         let params = json!({ "files": files, "backendNodeId": node });
         let given = self.call(&link, "DOM.setFileInputFiles", params);

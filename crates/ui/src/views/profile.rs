@@ -16,11 +16,11 @@ use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Workbench};
 
 use super::automations;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, TextSize as _,
     bot::{Files, Setup, Who, setup_lines},
     button, empty_state, form, form_name, icon_button,
     language::amid,
-    problem_note, spoken,
+    problem_note, spoken, switch,
     window::desk::{Desk, Page, Place},
 };
 
@@ -337,6 +337,19 @@ impl Profile {
         )
     }
 
+    /// Whether it can use the browser.
+    fn browser(&self, bot: &Bot, cx: &mut Context<Self>) -> FormLine {
+        let l = cx.language();
+        let name = l.bot_uses_browser();
+        let toggle = switch("browser", name, bot.browser).on_change(cx.listener(
+            |this, on: &bool, _, cx| {
+                let on = *on;
+                this.change(cx, |bot| bot.browser = on);
+            },
+        ));
+        FormLine::new(name, toggle).hint(l.bot_uses_browser_about())
+    }
+
     /// One of the two files that every bot has.
     fn file(
         &self,
@@ -539,6 +552,7 @@ impl Render for Profile {
                 cx,
             )
         };
+        let browser = self.browser(&bot, cx);
         let who = self.who(&bot, wide, cx);
         let (beside, above) = match wide {
             true => (Some(who), None),
@@ -596,7 +610,7 @@ impl Render for Profile {
             .children(above)
             .children(as_page)
             .child(form_name(l.pick("How it works", "怎么运行"), None, cx))
-            .child(form(lines, cx))
+            .child(form(lines.into_iter().chain([browser]), cx))
             .child(self.automations(cx))
             .children(problem.map(|problem| problem_note(problem, cx)))
             .child(identity)

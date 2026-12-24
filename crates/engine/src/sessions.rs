@@ -90,6 +90,12 @@ impl Core {
                 self.after_saving(move || connection.answer(&inquiry, response));
                 Ok(())
             }
+            Permit {
+                session,
+                permit,
+                allowed,
+            } => self.permit(session, &permit, allowed),
+            HandBack { session, page } => self.hand_back(session, page),
             Change {
                 session,
                 selection,
@@ -383,9 +389,16 @@ impl Core {
             if program.outdated && !program.has_draft() {
                 return at_once(Step::End { restart: true });
             }
-            if let Some(nudge) = program.nudge {
-                return at_once(Step::Nudge(nudge));
+            if let Some(nudge) = &program.nudge {
+                return at_once(Step::Nudge(nudge.clone()));
             }
+        }
+        let news = session.page_requests.news();
+        if !news.is_empty() {
+            return at_once(match program {
+                Some(_) => Step::Nudge(Nudge::Pages(news.to_vec())),
+                None => Step::Start,
+            });
         }
         if let Some(prompt) = session.queue.next() {
             return at_once(match program {

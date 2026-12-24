@@ -31,15 +31,16 @@ mod tree;
 mod view;
 mod visit;
 
-pub use action::{Action, Answer, Until};
+pub use action::{Action, Answer};
 pub use browser::Browser;
 pub use events::{Event, Events};
 pub use keys::Key;
 pub use mia_display::{Button, Modifiers, Picture, Point, Pointer, Popup, Rect, Screen, Size};
-pub use page::{Control, Dialog, DialogKind, Menu, Page, PageId, WantsFiles};
+pub use mia_domain::{PageId, Until};
+pub use page::{Control, Dialog, DialogKind, Menu, Page, WantsFiles};
 pub use program::{NoBrowser, Program, Source};
 pub use programs::{DownloadError, Fetch, Fetched, Programs};
-pub use refusal::{Approval, Refusal};
+pub use refusal::Refusal;
 pub use session::Rules;
 pub use view::{Go, Input, View};
 

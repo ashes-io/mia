@@ -11,7 +11,8 @@ use gpui_kit::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     BotCommand, ChainCommand, Command, ItemCommand, ItemState, MessageCommand, MessageId, Mode,
-    Obstacle, Outcome, ProjectCommand, Refused, SessionCommand, SessionState, Workbench,
+    Obstacle, Outcome, PageId, ProjectCommand, Refused, SessionCommand, SessionState, Wish,
+    Workbench,
 };
 use mia_ui::*;
 use serde_json::json;
@@ -99,6 +100,55 @@ async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppCo
         SessionCommand::Resume(id(14)).into(),
     ];
     assert_eq!(user.asked(), commands);
+}
+
+#[gpui_kit::test]
+async fn the_user_allows_what_agents_may_do_in_the_browser(cx: &mut TestAppContext) {
+    let mut workbench = sample::browsing(Language::English);
+    let mut user = User::of(workbench.clone(), cx).await;
+    assert!(user.sees("Inbox, Five things need you"));
+    let list = user.find("Merge").bounds().center();
+    user.turn_wheel(list, -600.);
+    assert!(user.sees("Please sign in to the shop's test account."));
+    user.click("Give it back");
+    let login = SessionCommand::HandBack {
+        session: id(13),
+        page: PageId(3),
+    };
+    assert_eq!(user.asked(), [login.into()]);
+
+    let (session, sessions) = (id(14), &mut workbench.sessions);
+    let asker = sessions.iter_mut().find(|it| it.id == session);
+    let requests = &mut asker.unwrap().page_requests;
+    let permits: Vec<_> = (requests.open().iter())
+        .map(|request| match &request.wish {
+            Wish::Permit(permit) => permit.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let command = |nth: usize, allowed| {
+        let permit = permits[nth].clone();
+        Command::from(SessionCommand::Permit {
+            session,
+            permit,
+            allowed,
+        })
+    };
+    requests.decide(&permits[1], true);
+    let only_printer = workbench.clone();
+    user.show(Ok(only_printer));
+    assert!(user.sees("Open pages of printer.local?"));
+    user.click("Do not allow");
+    assert_eq!(user.asked().last(), Some(&command(0, false)));
+
+    let mut only_photo = sample::browsing(Language::English);
+    let mut sessions = only_photo.sessions.iter_mut();
+    let asker = sessions.find(|it| it.id == session).unwrap();
+    asker.page_requests.decide(&permits[0], false);
+    user.show(Ok(only_photo));
+    assert!(user.sees("Upload cart.png to forms.example.com?"));
+    user.click("Allow");
+    assert_eq!(user.asked().last(), Some(&command(1, true)));
 }
 
 #[gpui_kit::test]

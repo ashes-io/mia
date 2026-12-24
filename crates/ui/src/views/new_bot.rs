@@ -224,6 +224,7 @@ impl NewBot {
                 mode: setup.mode,
                 permission: setup.permission,
                 paused: false,
+                browser: true,
             },
         };
         let habit = self.habit(cx).filter(|_| draft.has_habit);

@@ -20,6 +20,13 @@ pub struct Bot {
     pub permission: PermissionMode,
     /// Nothing runs for a paused bot.
     pub paused: bool,
+    /// Whether it and its workers can use the browser.
+    #[serde(default = "yes")]
+    pub browser: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// One of the Markdown files that belong to a bot. The user and the bot may both change them at
@@ -94,6 +101,10 @@ pub struct Project {
     pub name: String,
     pub path: PathBuf,
     pub trusted: bool,
+    /// Pages of its sessions open in the browser's lasting profile, where logins stay. All such
+    /// projects share it.
+    #[serde(default)]
+    pub lasting_logins: bool,
 }
 
 impl Project {
@@ -131,6 +142,7 @@ mod tests {
             name: "Decoder".into(),
             path: "/work/decoder".into(),
             trusted: false,
+            lasting_logins: false,
         };
         assert_eq!(project.folder(), None);
         project.trusted = true;

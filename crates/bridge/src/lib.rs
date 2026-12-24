@@ -17,7 +17,8 @@ mod tools;
 mod wire;
 
 pub use bridge::Bridge;
-pub use pages::{PageCall, PageNumber, Until, Wait};
+pub use mia_domain::Until;
+pub use pages::{PageCall, PageNumber, Wait};
 pub use program::{hook, mcp};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
 pub use tools::{Call, ItemChange, ItemUpdate, NewAutomation, NewWake, SendKind, UserQuestion};

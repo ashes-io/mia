@@ -43,6 +43,9 @@ macro_rules! every_scenario {
             the_tools_of_mia_can_be_used_at_once_and_without_approval
             the_models_on_offer_take_the_options_they_list
         }
+        $crate::every_scenario! { $subject, pages =>
+            a_page_is_used_and_the_user_takes_it_over
+        }
     };
     ($subject:expr, $module:ident => $($scenario:ident)*) => {
         $(#[test]
