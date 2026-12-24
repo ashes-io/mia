@@ -133,9 +133,8 @@ impl Agent for Codex {
 
 /// The server, with what mia adds to the user's configuration.
 fn command(cli: &Cli, setup: &Setup) -> Command {
-    let folder = setup.folder.path();
     let variables = setup.mia.access.each_ref().map(|(name, _)| *name);
-    let mut command = cli.command(folder);
+    let mut command = cli.session_command(setup);
     // Strings and lists have the same form in JSON as in TOML.
     for (key, value) in [
         ("mcp_servers.mia.command", json!(setup.mia.program)),
@@ -164,11 +163,9 @@ fn command(cli: &Cli, setup: &Setup) -> Command {
     }
     // Otherwise Codex would write this into the user's configuration as soon as it may change
     // files.
-    let name = json!(folder.to_string_lossy());
+    let name = json!(setup.folder.path().to_string_lossy());
     let trust = format!(r#"projects={{{name}={{trust_level="trusted"}}}}"#);
-    command
-        .args(["--config", &trust])
-        .envs(setup.mia.access.iter().cloned());
+    command.args(["--config", &trust]);
     command
 }
 

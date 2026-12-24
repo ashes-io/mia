@@ -94,15 +94,14 @@ impl Agent for Pi {
         match view {
             View::Chat => {
                 let reporter = reporter(Mode::Chat)?;
-                let mut command = cli.command(folder);
+                let mut command = cli.session_command(&setup);
                 command
                     .args(["--mode", "rpc"])
                     // Pi begins a new conversation if this one is gone, and the extension says so.
                     .args(resume.into_iter().flat_map(|id| ["--session-id", id]))
                     .args(arguments(&setup)?)
                     .args(extension(&setup.private, IN_CHAT)?)
-                    .env(OPTIONS, options.to_string())
-                    .envs(setup.mia.access);
+                    .env(OPTIONS, options.to_string());
                 let is_resumed = resume.is_some();
                 let chat =
                     chat::Chat::open(command, is_resumed, setup.settings, &setup.cancel, reporter)?;

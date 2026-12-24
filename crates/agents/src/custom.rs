@@ -68,8 +68,8 @@ impl Agent for CustomAgent {
         match (view, self.mode) {
             (View::Chat, Mode::Chat) => {
                 let reporter = reporter(Mode::Chat)?;
-                let mut command = cli.command(setup.folder.path());
-                command.args(&self.arguments).envs(setup.mia.access.clone());
+                let mut command = cli.session_command(&setup);
+                command.args(&self.arguments);
                 let chat = acp::Chat::open(command, setup, Box::new(NoQuirks), reporter)?;
                 Ok(Box::new(chat))
             }

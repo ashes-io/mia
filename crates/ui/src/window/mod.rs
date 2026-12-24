@@ -5,6 +5,7 @@ pub mod desk;
 mod divider;
 pub mod entries;
 pub mod landing;
+mod leaving;
 mod news;
 mod palette;
 mod rail;
@@ -19,7 +20,7 @@ mod trouble;
 mod welcome;
 pub mod words;
 
-use std::{rc::Rc, sync::Arc};
+use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     base::FocusTrapElement as _,
@@ -27,7 +28,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::Workbench;
+use mia_domain::{ProjectCommand, Workbench};
 
 use self::{
     column::Column,
@@ -56,6 +57,8 @@ actions!(
         /// Moves the keyboard to the next part of the window.
         NextPart,
         PreviousPart,
+        /// Ends mia with everything it runs.
+        Quit,
     ]
 );
 
@@ -98,6 +101,8 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("f6", NextPart, short),
         KeyBinding::new("shift-f6", PreviousPart, short),
         KeyBinding::new("ctrl-f6", NextPart, Some(KEYS)),
+        KeyBinding::new("ctrl-q", Quit, short),
+        KeyBinding::new("ctrl-shift-q", Quit, Some(KEYS)),
     ]);
     let places = [
         "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
@@ -131,6 +136,7 @@ pub struct MainWindow {
     host: Rc<dyn Host>,
     content: Result<Parts, Trouble>,
     focus: FocusHandle,
+    handle: AnyWindowHandle,
 }
 
 /// The parts of the window, from left to right.
@@ -206,13 +212,27 @@ impl MainWindow {
             window.focus(&nearest.unwrap_or_else(|| this.focus.clone()), cx);
         })
         .detach();
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let parts = this.read_with(cx, |this, _| this.desk().cloned());
+            match parts {
+                Ok(Some(desk)) => leaving::may_close(&desk, window, cx),
+                _ => true,
+            }
+        });
         let host: Rc<dyn Host> = Rc::new(host);
         let content = state.map(|workbench| Parts::new(workbench, host.clone(), cx));
         Self {
             host,
             content,
             focus,
+            handle: window.window_handle(),
         }
+    }
+
+    /// The window that shows this.
+    pub fn handle(&self) -> AnyWindowHandle {
+        self.handle
     }
 
     /// Shows what mia knows now, or why it cannot go on.
@@ -227,6 +247,27 @@ impl MainWindow {
             (Err(trouble), _) => self.content = Err(trouble),
         }
         cx.notify();
+    }
+
+    /// Makes a folder one of the user's projects, and shows them.
+    pub fn add_project(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.at_desk(cx, |desk, cx| {
+            desk.send(ProjectCommand::Add(folder), cx);
+            desk.go(Place::Page(Page::Projects), cx);
+        });
+    }
+
+    /// Ends mia. If that cuts something off, the user is asked first.
+    pub fn quit(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.desk().cloned() {
+            // What is asked is drawn with the window, which has to be free for that.
+            Some(desk) => window.defer(cx, move |window, cx| leaving::quit(&desk, window, cx)),
+            None => cx.quit(),
+        }
+    }
+
+    fn desk(&self) -> Option<&Entity<Desk>> {
+        Some(&self.content.as_ref().ok()?.desk)
     }
 }
 
@@ -543,6 +584,7 @@ impl Render for MainWindow {
                 this.at_desk(cx, |desk, cx| desk.toggle_side(cx))
             }))
             .on_action(cx.listener(|this, _: &FindText, _, cx| this.at_desk(cx, Desk::find)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.go(Place::Page(Page::Settings), cx))
             }))

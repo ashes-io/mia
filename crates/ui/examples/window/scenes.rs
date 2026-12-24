@@ -157,6 +157,12 @@ pub const SCENES: &[Scene] = &[
         }],
     },
     Scene {
+        name: "quitting",
+        state: usual,
+        memory: || opened(&[13, 12]),
+        acts: &[|window, cx| window.press("ctrl-q", cx)],
+    },
+    Scene {
         name: "welcome",
         state: nothing_yet,
         memory: || json!({}),

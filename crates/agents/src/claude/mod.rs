@@ -80,14 +80,13 @@ impl Agent for Claude {
         match view {
             View::Chat => {
                 let reporter = reporter(Mode::Chat)?;
-                let mut command = cli.command(setup.folder.path());
+                let mut command = cli.session_command(&setup);
                 command
                     .args(HEADLESS)
                     // Without this the user could not change to full access later.
                     .arg("--allow-dangerously-skip-permissions")
                     .args(arguments(&setup, None))
-                    .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")
-                    .envs(setup.mia.access);
+                    .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1");
                 let chat = chat::Chat::open(command, setup.settings, &setup.cancel, reporter)?;
                 Ok(Box::new(chat))
             }

@@ -9,6 +9,7 @@ mod changes;
 mod composer;
 mod conversation;
 mod items;
+mod leaving;
 mod messages;
 mod modes;
 mod parts;

@@ -12,3 +12,49 @@
  
          let Some(mut ximc) = state.ximc.take() else {
              log::error!("bug: xim connection not set");
+--- a/src/gpui_platform_linux.rs
++++ b/src/gpui_platform_linux.rs
+@@ -3,4 +3,6 @@
+ mod fast;
+ mod linux;
+ 
++#[cfg(feature = "wayland")]
++pub use linux::wayland::use_activation_token;
+ pub use linux::{current_platform, linux_platform};
+--- a/src/linux/wayland.rs
++++ b/src/linux/wayland.rs
+@@ -16,6 +16,18 @@
+ 
+ use gpui::CursorStyle;
+ 
++static ACTIVATION_TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
++
++/// Has the next window that is activated come to the front with this token, which another program
++/// has passed on. A compositor may turn down a token that this program asks for by itself.
++pub fn use_activation_token(token: String) {
++    *ACTIVATION_TOKEN.lock().unwrap() = Some(token);
++}
++
++fn take_activation_token() -> Option<String> {
++    ACTIVATION_TOKEN.lock().unwrap().take()
++}
++
+ pub(super) fn to_shape(style: CursorStyle) -> Shape {
+     match style {
+         CursorStyle::Arrow => Shape::Default,
+--- a/src/linux/wayland/window.rs
++++ b/src/linux/wayland/window.rs
+@@ -1929,7 +1929,12 @@
+ 
+     fn activate(&self) {
+         let state = self.borrow();
+-        if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
++        if let (Some(activation), Some(token)) =
++            (&state.globals.activation, super::take_activation_token())
++        {
++            activation.activate(token, &state.surface);
++        } else if let (Some(activation), Some(app_id)) =
++            (&state.globals.activation, state.app_id.clone())
+         {
+             let token = activation.get_activation_token(
+                 &state.globals.qh,

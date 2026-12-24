@@ -58,6 +58,10 @@ RUN cd /usr/local/bin \
     && sed -i '1s|.*|#!/usr/local/bin/javascript|' "$(readlink -f pi)" \
     && codex --version && pi --version
 
+# A Wayland desktop that needs no graphics card.
+RUN apt-get update && apt-get install -y --no-install-recommends sway \
+    && rm -rf /var/lib/apt/lists/* && sway --version
+
 # Cache volumes mounted on these paths inherit the unprivileged owner.
 RUN useradd --create-home --uid 1000 mia \
     && mkdir -p /target /usr/local/cargo/registry \

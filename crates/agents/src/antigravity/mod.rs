@@ -69,12 +69,8 @@ impl Agent for Antigravity {
                 let reporter = reporter(Mode::Chat)?;
                 // The server is named when the session begins.
                 prepare(&setup, &json!({}))?;
-                let mut command = cli.command(setup.folder.path());
-                command
-                    .arg("acp")
-                    .arg("--add-dir")
-                    .arg(&setup.private)
-                    .envs(setup.mia.access.clone());
+                let mut command = cli.session_command(&setup);
+                command.arg("acp").arg("--add-dir").arg(&setup.private);
                 Ok(Box::new(chat::Chat::open(command, setup, reporter)?))
             }
             View::Terminal(start) => {

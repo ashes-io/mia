@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use super::{
     desk::{Desk, Page, Place},
+    leaving,
     news::news,
     palette,
 };
@@ -43,7 +44,13 @@ pub fn title_bar(desk: &Entity<Desk>, window: &Window, cx: &App) -> impl IntoEle
                 desk.update(cx, |desk, cx| desk.go(place, cx));
             })
     };
+    let closing = desk.clone();
     TitleBar::new()
+        .on_close_window(move |_, window, cx| {
+            if leaving::may_close(&closing, window, cx) {
+                window.remove_window();
+            }
+        })
         .h(px(44.))
         .pl(px(20.))
         .bg(p.canvas)

@@ -61,6 +61,13 @@ Nothing on screen is a cartoon: no animals, no faces, no mascots, no emoji as si
 - **A card that asks** is raised, with a radius of 14: emblem, name and item of who asks, the question in 16, below it what it is about in a well (a branch with its size, a command with the reason for it), and the answers. The one that is meant to be given is coral; the others are filled in grey. They stand side by side and wrap, no wider than their words. What an answer applies to is said in its tooltip. Whoever wants to use their own words finds a small button at the end.
 - **It stands also where it stopped the work**, in the conversation, as the same card without its first line. Answering it in one place answers it in both. Only the answers that the agent offers are there.
 
+## Coming and going
+
+- There is one mia. Starting it again brings its window to the front, and `mia <folder>` adds the folder as a project.
+- **Closing the window** ends mia if nothing goes on. While an agent works, a limit is about to end or an automation is planned, mia goes on without it. The first time that happens, mia says so before the window closes: what goes on, how to get the window back, and a button to quit instead. After that it closes without a word.
+- **The way back** is to start mia again, which works on every desktop. Where there is a tray, mia's mark is in it for as long as the window is closed: a press opens the window, and the menu says how things stand, opens and quits.
+- **Quitting** (`Ctrl Q`, search, the tray, or the menu that a launcher has for mia's icon) asks only if it cuts something off, and names it. When the system or the desktop ends mia, nobody is asked.
+
 ## Conversation
 
 - **One stream.** Everybody stands at the left with an emblem of 34, a name in their colour, a tag for what they are or what this message is, and the time. The user too, under the name and picture they have chosen. Messages of the same person within five minutes stand below each other without repeating who it is; then the time appears under the pointer.
@@ -211,4 +218,5 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Enter`, `Ctrl Enter` | send, or while the agent works, wait and say it at once | |
 | `Escape` | stop the agent's turn | |
 | `Ctrl ,` | settings | |
+| `Ctrl Q` | quit mia | `Ctrl Shift Q` |
 | arrow keys | move within a list or a row of tabs, or move the edge that has focus | |

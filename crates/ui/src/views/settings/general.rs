@@ -118,14 +118,14 @@ impl General {
                     .problem(font.problem().map(|problem| l.complaint(problem))),
                 FormLine::new(l.pick("Shortcuts of mia", "mia 的快捷键"), keys)
                     .hint(l.pick(
-                        "Ctrl K, Ctrl 1 to Ctrl 9, Ctrl , and F6.",
-                        "Ctrl K、Ctrl 1 到 Ctrl 9、Ctrl , 和 F6。",
+                        "Ctrl K, Ctrl Q, Ctrl 1 to Ctrl 9, Ctrl , and F6.",
+                        "Ctrl K、Ctrl Q、Ctrl 1 到 Ctrl 9、Ctrl , 和 F6。",
                     ))
                     .note(Some(
                         spoken(l.pick(
-                            "mia always takes Ctrl Shift with K, F, W or B, Ctrl Tab and Ctrl F6. \
+                            "mia always takes Ctrl Shift with K, F, W, B or Q, Ctrl Tab and Ctrl F6. \
                              All other keys go to the program.",
-                            "Ctrl Shift 加 K、F、W、B，以及 Ctrl Tab、Ctrl F6 始终归 mia。其他按键\
+                            "Ctrl Shift 加 K、F、W、B、Q，以及 Ctrl Tab、Ctrl F6 始终归 mia。其他按键\
                              都交给里面的程序。",
                         ))
                         .label()
