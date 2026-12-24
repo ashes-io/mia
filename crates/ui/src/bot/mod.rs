@@ -13,7 +13,7 @@ pub use self::{
     files::Files,
     paper::Paper,
     portrait::portrait,
-    setup::{Setup, setup_lines},
+    setup::{Setup, below_agent, look_again, model_part, obstacle_note, setup_lines, way_lines},
     templates::TEMPLATES,
     who::Who,
 };

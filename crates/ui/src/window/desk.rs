@@ -2,6 +2,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    path::Path,
     rc::Rc,
     sync::Arc,
     time::Duration,
@@ -13,16 +14,16 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AgentSettings, AutomationId, Bot, BotCommand, BotId, ChainId, Command, Decision, InquiryId,
-    Item, ItemCommand, ItemId, ItemState, Mode, ProviderId, Refused, Response, Session,
+    AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, ChainId, Command, Decision,
+    InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, ProviderId, Refused, Response, Session,
     SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, agents::Agents, bot::Files,
-    choose_appearance, choose_language, closeup::Change, views,
+    ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, agents::Agents,
+    bot::Files, choose_appearance, choose_language, closeup::Change, views,
 };
 
 /// Where what the window remembers is kept among the settings.
@@ -76,6 +77,9 @@ pub enum Spot {
     Model(ProviderId, usize),
     Helpers,
     Limits,
+    Agents,
+    Agent(AgentId),
+    NewAgent,
 }
 
 /// What the side panel can show about the current session.
@@ -123,6 +127,10 @@ struct Memory {
     side_width: f32,
     /// What finished before this moment is no news.
     news_seen: Timestamp,
+    /// The height of letters in a terminal, in pixels.
+    terminal_font: u32,
+    /// Whether mia's short keys work in a terminal, too.
+    takes_keys: bool,
     /// What the user has written in a session, but not sent.
     drafts: HashMap<SessionId, String>,
 }
@@ -143,6 +151,8 @@ impl Default for Memory {
             column_width: 310.,
             side_width: 400.,
             news_seen: Timestamp::UNIX_EPOCH,
+            terminal_font: TerminalTheme::FONT_SIZE,
+            takes_keys: false,
             drafts: HashMap::new(),
         }
     }
@@ -251,6 +261,11 @@ pub fn remembered_frame(workbench: &Workbench) -> Option<Frame> {
     Memory::in_settings(workbench).frame
 }
 
+fn agent_settings(kept: Option<&Value>) -> AgentSettings {
+    kept.and_then(|kept| AgentSettings::deserialize(kept).ok())
+        .unwrap_or_default()
+}
+
 impl Desk {
     pub fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<Self>) -> Self {
         let mut memory = Memory::in_settings(&workbench);
@@ -264,9 +279,10 @@ impl Desk {
             }
         })
         .detach();
+        let agent_settings = agent_settings(workbench.settings.get(AgentSettings::NAME));
         let mut desk = Self {
             workbench,
-            agents: cx.new(|_| Agents::new(host.clone())),
+            agents: cx.new(|_| Agents::new(host.clone(), agent_settings)),
             files: HashMap::new(),
             item: None,
             subject: None,
@@ -293,10 +309,6 @@ impl Desk {
 
     /// Takes in what mia knows now.
     pub fn show(&mut self, workbench: Arc<Workbench>, cx: &mut Context<Self>) {
-        let agents = |workbench: &Workbench| workbench.settings.get(AgentSettings::NAME).cloned();
-        if agents(&self.workbench) != agents(&workbench) {
-            self.agents.update(cx, Agents::look_again);
-        }
         self.workbench = workbench;
         if let Some(session) = self.awaited
             && self.workbench.session(session).is_some()
@@ -310,6 +322,7 @@ impl Desk {
         let known = &self.workbench.settings;
         self.changed_settings
             .retain(|name, value| known.get(*name) != Some(value));
+        self.mind_the_agents(cx);
         self.memory.forget_the_gone(&self.workbench);
         self.mind_the_replies(cx);
         self.changed(cx);
@@ -353,9 +366,13 @@ impl Desk {
 
     /// How the user runs their agents.
     pub fn agent_settings(&self) -> AgentSettings {
-        let kept = self.workbench.settings.get(AgentSettings::NAME).cloned();
-        kept.and_then(|kept| serde_json::from_value(kept).ok())
-            .unwrap_or_default()
+        agent_settings(self.setting(AgentSettings::NAME))
+    }
+
+    fn mind_the_agents(&self, cx: &mut Context<Self>) {
+        let settings = self.agent_settings();
+        self.agents
+            .update(cx, |agents, cx| agents.heed(settings, cx));
     }
 
     /// Has something done that the user wants.
@@ -382,6 +399,7 @@ impl Desk {
     pub fn refuse(&mut self, refused: Refused, cx: &mut Context<Self>) {
         self.answered.clear();
         self.changed_settings.clear();
+        self.mind_the_agents(cx);
         self.refused = Some(refused);
         cx.notify();
     }
@@ -523,6 +541,7 @@ impl Desk {
 
     pub fn set(&mut self, name: &'static str, value: Value, cx: &mut Context<Self>) {
         self.changed_settings.insert(name, value.clone());
+        self.mind_the_agents(cx);
         let name = name.into();
         self.send(Command::Set { name, value }, cx);
         cx.notify();
@@ -826,6 +845,30 @@ impl Desk {
         self.changed(cx);
     }
 
+    /// Where mia keeps its data.
+    pub fn folder(&self) -> &Path {
+        self.host.folder()
+    }
+
+    pub fn terminal_font(&self) -> u32 {
+        self.memory.terminal_font
+    }
+
+    pub fn set_terminal_font(&mut self, size: u32, cx: &mut Context<Self>) {
+        self.memory.terminal_font = size;
+        self.changed(cx);
+    }
+
+    /// Whether mia's short keys work in a terminal, too. The programs there do without them then.
+    pub fn takes_keys(&self) -> bool {
+        self.memory.takes_keys
+    }
+
+    pub fn set_takes_keys(&mut self, takes_keys: bool, cx: &mut Context<Self>) {
+        self.memory.takes_keys = takes_keys;
+        self.changed(cx);
+    }
+
     pub fn column_width(&self) -> f32 {
         self.memory.column_width
     }
@@ -987,7 +1030,11 @@ mod tests {
             Task::ready(())
         }
 
-        fn agents(&self) -> Vec<Profile> {
+        fn folder(&self) -> &Path {
+            Path::new("/")
+        }
+
+        fn agents(&self, _: &AgentSettings) -> Vec<Profile> {
             Vec::new()
         }
 

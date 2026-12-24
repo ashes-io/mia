@@ -261,14 +261,18 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
             also: "",
         }))
         .chain(l.deed_entries(state))
-        .chain(settings(state, l))
+        .chain(settings(state, l, cx))
         .filter_map(|entry| {
             let about = format!("{} {}", entry.about, entry.also);
             Some((fit(query, &entry.name, &about)?, entry))
         })
         .collect();
-    // Of two that fit alike, the one with less besides what was typed is meant.
-    entries.sort_by_key(|(fit, entry)| (Reverse(*fit), entry.name.chars().count()));
+    // Of two that fit alike, the one with less besides what was typed is meant. Settings are
+    // changed more seldom than anything else is done.
+    entries.sort_by_key(|(fit, entry)| {
+        let is_setting = matches!(entry.goal, Goal::Setting(_));
+        (Reverse(*fit), is_setting, entry.name.chars().count())
+    });
     entries.truncate(SHOWN);
 
     let mut entries: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
@@ -281,15 +285,17 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
 }
 
 /// Whatever can be set, each leading to its place in the settings.
-fn settings(desk: &Desk, l: Language) -> impl Iterator<Item = Entry> {
+fn settings(desk: &Desk, l: Language, cx: &App) -> impl Iterator<Item = Entry> {
     let models = desk.setting(Settings::NAME).map(Settings::deserialize);
     let models = models.and_then(Result::ok).unwrap_or_default();
-    places::all(&models, l).into_iter().map(|setting| Entry {
-        goal: Goal::Setting(setting.spot),
-        name: setting.name,
-        about: setting.about,
-        also: setting.also,
-    })
+    places::all(&models, desk.agents().read(cx).profiles(), l)
+        .into_iter()
+        .map(|setting| Entry {
+            goal: Goal::Setting(setting.spot),
+            name: setting.name,
+            about: setting.about,
+            also: setting.also,
+        })
 }
 
 /// The bot whose name the query begins with, and what follows the name.

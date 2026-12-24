@@ -1,6 +1,7 @@
 //! Everything in the settings that goes by a name, so that it can be found by it.
 
 use gpui_kit::*;
+use mia_domain::Profile;
 use mia_models::{Helper, Settings};
 
 use super::{Part, limits::Bound};
@@ -20,7 +21,7 @@ pub struct Setting {
 }
 
 /// All settings, from the first part to the last.
-pub fn all(models: &Settings, l: Language) -> Vec<Setting> {
+pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
     let settings = l.pick("Settings", "设置");
     let mut all = Vec::new();
     for part in Part::ALL {
@@ -48,9 +49,50 @@ pub fn all(models: &Settings, l: Language) -> Vec<Setting> {
                         l.pick("Language", "语言"),
                         "language english chinese 语言 英文 中文 简体",
                     ),
+                    (
+                        l.pick("Size of letters in a terminal", "终端里的字号"),
+                        "terminal font size letters 终端 字号 字体 大小",
+                    ),
+                    (
+                        l.pick("Shortcuts in a terminal", "终端里的快捷键"),
+                        "terminal keys shortcuts keyboard 终端 快捷键 按键 键盘",
+                    ),
+                    (
+                        l.pick("Your data", "你的数据"),
+                        "data folder files backup path 数据 文件夹 目录 备份",
+                    ),
                 ] {
                     all.push(setting(Spot::General, name, within.clone(), also));
                 }
+            }
+            Part::Agents => {
+                for (name, also) in [
+                    (
+                        l.pick("Default agent", "默认 agent"),
+                        "default agent first 默认",
+                    ),
+                    (
+                        l.pick("Chat or Terminal", "聊天或终端"),
+                        "mode shown chat terminal 模式 显示 聊天 终端",
+                    ),
+                ] {
+                    all.push(setting(Spot::Agents, name, within.clone(), also));
+                }
+                all.push(setting(
+                    Spot::NewAgent,
+                    l.add_an_agent(),
+                    within.clone(),
+                    "add new custom agent command acp 添加 自定义 命令",
+                ));
+                all.extend(agents.iter().map(|agent| {
+                    setting(
+                        Spot::Agent(agent.id.clone()),
+                        &agent.name,
+                        within.clone(),
+                        "agent program path environment variable model permission install 路径 \
+                         环境变量 模型 权限 安装",
+                    )
+                }));
             }
             Part::Providers => {
                 all.push(setting(
@@ -129,6 +171,7 @@ impl Part {
     fn also(self) -> &'static str {
         match self {
             Self::General => "general look 通用 外观",
+            Self::Agents => "agent cli install mode permission environment 安装 模式 权限 环境变量",
             Self::Providers => {
                 "api key keyring address header proxy timeout retry 密钥 密钥环 地址 请求头 代理 \
                  超时 重试"

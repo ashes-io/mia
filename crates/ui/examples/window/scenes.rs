@@ -252,6 +252,42 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "agents",
+        state: with_agents,
+        memory: || set_at(json!("Agents")),
+        acts: &[],
+    },
+    Scene {
+        name: "agent",
+        state: with_agents,
+        memory: || set_at(json!({ "Agent": "claude" })),
+        acts: &[],
+    },
+    Scene {
+        name: "agent-variables",
+        state: with_agents,
+        memory: || set_at(json!({ "Agent": "claude" })),
+        acts: &[|window, cx| go_on(2000., window, cx)],
+    },
+    Scene {
+        name: "own-agent",
+        state: with_agents,
+        memory: || set_at(json!({ "Agent": "house" })),
+        acts: &[],
+    },
+    Scene {
+        name: "new-agent",
+        state: usual,
+        memory: || set_at(json!("NewAgent")),
+        acts: &[],
+    },
+    Scene {
+        name: "missing-agent",
+        state: usual,
+        memory: || set_at(json!({ "Agent": "pi" })),
+        acts: &[],
+    },
+    Scene {
         name: "limits",
         state: usual,
         memory: || set_at(json!("Limits")),
@@ -1163,6 +1199,35 @@ fn with_models(l: Language) -> State {
     let (name, value) = models::stored(&models::many());
     if let Ok(workbench) = &mut state.workbench {
         workbench.settings.insert(name, value);
+    }
+    state
+}
+
+/// With an agent that is run in a way of its own.
+fn with_agents(l: Language) -> State {
+    let mut state = usual(l);
+    let settings = json!({
+        "default": "claude",
+        "agents": { "claude": {
+            "mode": "Terminal",
+            "selection": { "model": "opus", "options": { "effort": "high" } },
+            "environment": {
+                "API_TOKEN": "Secret",
+                "HTTPS_PROXY": { "Text": "http://localhost:3128" },
+            },
+        } },
+        "custom": [{
+            "id": "house",
+            "name": l.pick("House agent", "自家 agent"),
+            "program": "house",
+            "arguments": ["acp", "--model=small"],
+            "mode": "Chat",
+        }],
+    });
+    if let Ok(workbench) = &mut state.workbench {
+        workbench
+            .settings
+            .insert(AgentSettings::NAME.into(), settings);
     }
     state
 }

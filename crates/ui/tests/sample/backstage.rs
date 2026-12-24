@@ -3,6 +3,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
+    path::Path,
     rc::Rc,
     sync::Arc,
     time::Duration,
@@ -13,7 +14,7 @@ use mia_domain::*;
 use mia_terminal::Terminal;
 use mia_ui::{Closeup, Earlier, Excerpt, Host, News};
 
-use super::{Cast, cast};
+use super::{Cast, added, cast};
 
 /// How many entries of a transcript are known at first, and how many come with each step back.
 pub const PAGE: usize = 100;
@@ -30,6 +31,12 @@ pub struct Talk {
     pub terminal: Option<Arc<Terminal>>,
 }
 
+/// Where an agent is, and the models it offers.
+type Findings = (
+    Result<Installation, Obstacle>,
+    Result<Vec<ModelSpec>, Refused>,
+);
+
 /// Tells the window what goes on in the sessions, and notes what the user wants done.
 #[derive(Clone)]
 pub struct Backstage {
@@ -37,6 +44,8 @@ pub struct Backstage {
     /// Why nothing is done that the user wants, unless it is.
     pub refuses: Rc<RefCell<Option<Refused>>>,
     pub agents: Rc<RefCell<Vec<Cast>>>,
+    /// What comes of any agent that the user has added.
+    pub added: Rc<RefCell<Findings>>,
     /// The files of the bots.
     pub files: Rc<RefCell<HashMap<BotId, BTreeMap<BotFile, String>>>>,
     /// What came of the automations, the newest first.
@@ -51,6 +60,13 @@ impl Default for Backstage {
             sent: Rc::default(),
             refuses: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
+            added: Rc::new(RefCell::new((
+                Ok(Installation {
+                    program: "/usr/bin/mine".into(),
+                    version: None,
+                }),
+                Ok(Vec::new()),
+            ))),
             files: Rc::default(),
             runs: Rc::default(),
             talks: Rc::default(),
@@ -64,6 +80,15 @@ impl Backstage {
         let backstage = Self::default();
         backstage.talks.borrow_mut().extend(talks);
         backstage
+    }
+
+    fn known(&self, agent: &AgentId) -> Findings {
+        let agents = self.agents.borrow();
+        let known = agents.iter().find(|it| it.profile.id == *agent);
+        match known {
+            Some(it) => (it.found.clone(), it.models.clone()),
+            None => self.added.borrow().clone(),
+        }
     }
 
     /// Something goes on in a session.
@@ -131,21 +156,22 @@ impl Host for Backstage {
         Task::ready(Ok(()))
     }
 
-    fn agents(&self) -> Vec<Profile> {
+    fn folder(&self) -> &Path {
+        Path::new("/home/you/.local/share/mia")
+    }
+
+    fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
         let agents = self.agents.borrow();
-        agents.iter().map(|it| it.profile.clone()).collect()
+        let known = agents.iter().map(|it| it.profile.clone());
+        known.chain(settings.custom.iter().map(added)).collect()
     }
 
     fn find(&self, agent: &AgentId, _: &mut App) -> Task<Result<Installation, Obstacle>> {
-        let agents = self.agents.borrow();
-        let known = agents.iter().find(|it| it.profile.id == *agent);
-        Task::ready(known.expect("mia knows the agent").found.clone())
+        Task::ready(self.known(agent).0)
     }
 
     fn models(&self, agent: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
-        let agents = self.agents.borrow();
-        let known = agents.iter().find(|it| it.profile.id == *agent);
-        Task::ready(known.expect("mia knows the agent").models.clone())
+        Task::ready(self.known(agent).1)
     }
 
     fn runs(

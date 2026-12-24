@@ -23,7 +23,8 @@ use gpui_kit::{
     component::{ActiveTheme as _, ThemeMode},
 };
 use jiff::SignedDuration;
-use mia_domain::{Limits, OptionKind, OptionSpec, OptionValue, Workbench};
+use mia_domain::*;
+use mia_keyring::Secret;
 use mia_models::{
     CallError, Cancel, Helper, KeySource, Model, ModelOption, Protocol, Provider, Proxy, Runner,
     Settings, presets,
@@ -73,7 +74,25 @@ async fn theme_and_language_change_at_once(cx: &mut TestAppContext) {
     user.click("Dark");
     assert_eq!(user.cx.read(|cx| cx.theme().mode), ThemeMode::Dark);
     user.click("简体中文");
-    assert!(user.sees("mia 的外观和语言。"));
+    assert!(user.sees("mia 的外观、语言，以及在这台机器上的行为。"));
+}
+
+#[gpui_kit::test]
+async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestAppContext) {
+    let mut user = in_settings("General", Settings::default(), cx).await;
+    assert!(user.sees("/home/you/.local/share/mia"));
+    user.fill("Size of letters", "99");
+    user.press("enter");
+    let problem = "This must be a whole number from 8 to 32.";
+    assert_eq!(user.names(Role::Alert), [problem]);
+    user.fill("Size of letters", "16");
+    user.click("Go to mia");
+    user.pause();
+    let kept = user.kept("window").unwrap();
+    assert_eq!(
+        (&kept["terminal_font"], &kept["takes_keys"]),
+        (&json!(16), &json!(true))
+    );
 }
 
 #[gpui_kit::test]
@@ -842,6 +861,29 @@ async fn every_helper_has_a_model_of_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_helper_can_be_a_certain_agent_with_a_model_of_its_own(cx: &mut TestAppContext) {
+    let mut user = in_settings("Helpers", Settings::default(), cx).await;
+    let runner = |user: &User| {
+        let kept = user.kept(Settings::NAME).expect("something was kept");
+        let settings = serde_json::from_value::<Settings>(kept).unwrap();
+        settings.helpers.runner(Helper::RunSummary)
+    };
+    user.click_in("Run summaries", "An agent");
+    assert_eq!(runner(&user), Runner::Agent(None));
+    user.click_in("Run summaries", "Default agent");
+    user.click("Claude Code");
+    let mut choice = AgentChoice {
+        agent: AgentId("claude".into()),
+        selection: Selection::default(),
+    };
+    assert_eq!(runner(&user), Runner::Agent(Some(choice.clone())));
+    user.click_in("Run summaries", "Model");
+    user.click("Haiku");
+    choice.selection.model = Some("haiku".into());
+    assert_eq!(runner(&user), Runner::Agent(Some(choice)));
+}
+
+#[gpui_kit::test]
 async fn a_helper_whose_model_was_removed_says_so(cx: &mut TestAppContext) {
     let mut settings = with_providers([provider(1, "House")]);
     let gone = Runner::Model {
@@ -868,7 +910,11 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
     let mut user = in_settings("General", with_providers([house]), cx).await;
     for (words, found, there) in [
         ("commit", "Commit messages", "Titles"),
-        ("深色", "Theme", "How mia looks and speaks."),
+        (
+            "深色",
+            "Theme",
+            "How mia looks, speaks and works on this machine.",
+        ),
         ("cotta", "cottage-1", "What mia sends"),
         ("house", "House", "How mia reaches this provider."),
         ("proxy", "Providers", "Add a provider"),
@@ -949,4 +995,208 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
     expected.sessions = 4;
     expected.tokens_per_day = None;
     assert_eq!(limits(&user), expected);
+}
+
+// Agents
+
+fn agent_settings(user: &User) -> AgentSettings {
+    let kept = user.kept(AgentSettings::NAME).expect("something was kept");
+    serde_json::from_value(kept).unwrap()
+}
+
+const CLAUDE: &str = "Claude Code, 2.1.357  ·  /usr/bin/claude";
+
+#[gpui_kit::test]
+async fn an_agent_that_is_missing_leads_to_its_own_guide(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    assert!(user.sees(CLAUDE));
+    user.click("Pi, Not installed");
+    user.click("How to install it");
+    let guide = user.cx.opened_url();
+    assert_eq!(guide.as_deref(), Some("https://example.com/pi"));
+
+    let installed = Installation {
+        program: "/usr/bin/pi".into(),
+        version: Some(Version(1, 11, 0)),
+    };
+    user.backstage.agents.borrow_mut()[2].found = Ok(installed);
+    user.click("Look again");
+    assert!(user.sees("1.11.0  ·  /usr/bin/pi"));
+}
+
+#[gpui_kit::test]
+async fn what_is_usual_for_an_agent_is_kept_at_once(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    user.click("First installed");
+    user.click("Codex");
+    user.click_in("Shown as", "Terminal");
+    let claude = AgentId("claude".into());
+    let mut expected = AgentSettings {
+        mode: Mode::Terminal,
+        default: Some(AgentId("codex".into())),
+        ..AgentSettings::default()
+    };
+    assert_eq!(agent_settings(&user), expected);
+
+    user.click(CLAUDE);
+    user.click_in("Shown as", "Chat");
+    user.click("Model");
+    user.click("Sonnet");
+    user.click("Edits files freely, Asks only before it runs a command");
+    let preferences = AgentPreferences {
+        mode: Some(Mode::Chat),
+        permission: PermissionMode::AcceptEdits,
+        selection: Selection {
+            model: Some("sonnet".into()),
+            ..Selection::default()
+        },
+        ..AgentPreferences::default()
+    };
+    expected.agents.insert(claude, preferences);
+    assert_eq!(agent_settings(&user), expected);
+}
+
+#[gpui_kit::test]
+async fn a_program_is_named_by_its_whole_path(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    user.click(CLAUDE);
+    user.fill("Path", "bin/claude");
+    user.press("enter");
+    let problem = "Write the whole path, beginning with /.";
+    assert_eq!(user.names(Role::Alert), [problem]);
+    assert_eq!(user.kept(AgentSettings::NAME), None);
+
+    let missing = Obstacle::NotInstalled("/opt/claude".into());
+    user.backstage.agents.borrow_mut()[0].found = Err(missing);
+    user.fill("Path", "/opt/claude");
+    let claude = AgentId("claude".into());
+    let program = |user: &User| {
+        let agents = agent_settings(user).agents;
+        agents.get(&claude).and_then(|it| it.program.clone())
+    };
+    assert_eq!(program(&user), Some("/opt/claude".into()));
+    // The user may still be typing.
+    assert!(user.sees("Looking for it…"));
+    user.pause();
+    assert!(user.sees("There is no program at this path."));
+    user.fill("Path", "");
+    assert_eq!(program(&user), None);
+}
+
+#[gpui_kit::test]
+async fn any_program_can_be_added_as_an_agent(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    user.click("Add an agent");
+    user.click("Add");
+    assert_eq!(user.names(Role::Alert), ["Fill this in."; 2]);
+    user.fill("Name", "Claude Code");
+    user.fill("Program", "bin/mine");
+    user.click("Add");
+    let problems = [
+        "Something else has this name.",
+        "Write the whole path, beginning with /.",
+    ];
+    assert_eq!(user.names(Role::Alert), problems);
+    assert_eq!(user.kept(AgentSettings::NAME), None);
+
+    user.fill("Name", "Mine");
+    user.fill("Program", "mine");
+    user.fill("Arguments", "acp\n--model=small one\n");
+    user.click("Add");
+    let custom = |user: &User| agent_settings(user).custom;
+    let mut mine = CustomAgent {
+        id: custom(&user)[0].id.clone(),
+        name: "Mine".into(),
+        program: "mine".into(),
+        arguments: vec!["acp".into(), "--model=small one".into()],
+        mode: Mode::Chat,
+    };
+    assert_eq!(custom(&user), [mine.clone()]);
+    assert!(user.sees("Looking for it…"));
+    user.pause();
+    assert!(user.sees("It answers  ·  /usr/bin/mine"));
+    assert!(user.sees("Asks first, Before it changes a file or runs a command"));
+
+    user.click_in("Shown as", "Terminal");
+    user.fill("Arguments", "");
+    mine.mode = Mode::Terminal;
+    mine.arguments.clear();
+    assert_eq!(custom(&user), [mine]);
+    user.pause();
+    assert!(user.sees("/usr/bin/mine"));
+    assert!(user.sees("Only the agent itself decides that."));
+
+    user.click("Agents");
+    assert!(user.sees("Mine, /usr/bin/mine"));
+}
+
+#[gpui_kit::test]
+async fn an_added_agent_that_does_not_answer_says_so_and_can_be_removed(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let refused = Refused::Agent(Obstacle::Refused("mine: unknown option".into()));
+    user.backstage.added.borrow_mut().1 = Err(refused);
+    user.click("Add an agent");
+    user.fill("Name", "Mine");
+    user.fill("Program", "mine");
+    user.click("Add");
+    user.pause();
+    let [said] = &user.names(Role::Alert)[..] else {
+        panic!("{}", user.everything());
+    };
+    assert!(said.contains("mine: unknown option"), "{said}");
+
+    user.click("Agents");
+    user.click("First installed");
+    user.click("Mine");
+    user.click("Mine, /usr/bin/mine");
+    user.click("Remove Mine…");
+    user.click("Remove Mine");
+    user.wait_to_see("Add an agent");
+    assert_eq!(agent_settings(&user), AgentSettings::default());
+    assert!(!user.sees("Mine, /usr/bin/mine"));
+}
+
+#[test]
+fn a_secret_variable_goes_to_the_keyring_and_a_plain_one_to_the_settings() {
+    let printed = Desktop::start().run("add_variables");
+    assert!(!reveals_the_key(&printed), "{printed}");
+}
+
+#[gpui_kit::test]
+#[ignore = "started by another test"]
+async fn add_variables(cx: &mut TestAppContext) {
+    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    user.click(CLAUDE);
+    user.fill("Variable", "2 fast");
+    user.click("Add the variable");
+    let problem = "Use letters, digits and _, and no digit first.";
+    assert_eq!(user.names(Role::Alert), [problem]);
+
+    let claude = AgentId("claude".into());
+    let environment = |user: &User| agent_settings(user).agents[&claude].environment.clone();
+    user.fill("Variable", "TOKEN");
+    user.fill("Value", KEY);
+    assert!(!reveals_the_key(&user.everything()));
+    user.click("Add the variable");
+    user.wait_to_see("In the system keyring");
+    assert!(!reveals_the_key(&user.everything()));
+    assert_eq!(environment(&user)["TOKEN"], Variable::Secret);
+    let secret = Secret::variable(&claude, "TOKEN");
+    assert_eq!(secret.find().unwrap().as_deref(), Some(KEY.as_bytes()));
+
+    user.click("Keep the value secret");
+    user.fill("Variable", "PLACE");
+    user.fill("Value", "over there");
+    user.press("enter");
+    assert!(user.sees("over there"));
+    let place = Variable::Text("over there".into());
+    assert_eq!(environment(&user)["PLACE"], place);
+
+    user.click("Remove TOKEN");
+    assert!(!environment(&user).contains_key("TOKEN"));
+    user.wait(|_| {
+        // The keyring may refuse to delete a secret while somebody else asks for it.
+        thread::sleep(Duration::from_millis(500));
+        secret.find() == Ok(None)
+    });
 }

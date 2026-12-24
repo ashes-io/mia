@@ -26,7 +26,7 @@ pub use field::{Named, select, text_field};
 pub use find::{Find, FindBar};
 pub use form::{FormLine, LiveLines, LiveText, form, form_name, problem_note, switch};
 pub use model::{model_choice, model_control};
-pub use options::option_control;
+pub use options::{long_choice, option_control};
 pub use reply::{Replied, Reply};
 pub use row::{Row, section_label};
 pub use tabs::{SessionTab, choice, panel_tabs, session_tabs};

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{AppContext as _, TestAppContext};
-use mia_domain::{AgentId, Obstacle, Version};
+use mia_domain::{AgentId, AgentSettings, Obstacle, Version};
 use mia_ui::Agents;
 
 use crate::sample::Backstage;
@@ -11,7 +11,7 @@ use crate::sample::Backstage;
 #[gpui_kit::test]
 fn an_agent_is_looked_for_once_until_the_user_wants_it_again(cx: &mut TestAppContext) {
     let backstage = Backstage::default();
-    let agents = cx.new(|_| Agents::new(Rc::new(backstage.clone())));
+    let agents = cx.new(|_| Agents::new(Rc::new(backstage.clone()), AgentSettings::default()));
     let claude = AgentId("claude".into());
     let installation = |cx: &mut TestAppContext| {
         agents.update(cx, |agents, cx| agents.installation(&claude, cx).cloned())
@@ -39,7 +39,7 @@ fn an_agent_is_looked_for_once_until_the_user_wants_it_again(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn the_models_of_an_agent_are_known_after_the_first_question(cx: &mut TestAppContext) {
-    let agents = cx.new(|_| Agents::new(Rc::new(Backstage::default())));
+    let agents = cx.new(|_| Agents::new(Rc::new(Backstage::default()), AgentSettings::default()));
     let names = |cx: &mut TestAppContext| {
         agents.update(cx, |agents, cx| {
             let models = agents.models(&AgentId("claude".into()), cx)?;

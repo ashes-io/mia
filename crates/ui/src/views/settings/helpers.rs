@@ -1,13 +1,16 @@
 //! Who does the small writing jobs.
 
+use std::rc::Rc;
+
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{ModelSpec, ProviderId, Selection};
+use mia_domain::{AgentChoice, ModelSpec, PermissionMode, ProviderId, Selection};
 use mia_models::{Helper, Model, Provider, Runner, Settings};
 
 use super::{head, setup::Setup};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _, button, choice,
-    form, model_choice, spoken,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _,
+    bot::{self, below_agent},
+    button, choice, form, long_choice, model_choice, spoken,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -17,6 +20,8 @@ use crate::{
 pub fn open(desk: &Entity<Desk>, setup: &Entity<Setup>, cx: &mut App) -> AnyView {
     cx.new(|cx| {
         cx.observe(setup, |_, _, cx| cx.notify()).detach();
+        let agents = desk.read(cx).agents().clone();
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         Helpers {
             desk: desk.clone(),
             setup: setup.clone(),
@@ -92,8 +97,14 @@ impl Helpers {
             .w_full()
             .gap(px(8.))
             .child(whom);
-        if who != Who::Model {
-            return FormLine::new(name, control).hint(about);
+        let line = |control: Div| FormLine::new(name, control).hint(about);
+        match (who, &runner) {
+            (Who::Agent, Runner::Agent(chosen)) => {
+                let (agent, gone) = self.agent(helper, chosen.as_ref(), l, window, cx);
+                return line(control.child(agent)).problem(gone);
+            }
+            (Who::Model, _) => {}
+            _ => return line(control),
         }
 
         let offers = offers(self.setup.read(cx).settings());
@@ -112,8 +123,7 @@ impl Helpers {
                     desk.update(cx, |desk, cx| desk.open_settings(Spot::Models, cx));
                 },
             );
-            let line = FormLine::new(name, control.child(add));
-            return line.hint(about).problem(gone);
+            return line(control.child(add)).problem(gone);
         }
         let specs: Vec<_> = offers.iter().map(|offer| offer.spec.clone()).collect();
         let this = cx.entity().downgrade();
@@ -132,9 +142,78 @@ impl Helpers {
         let chosen = chosen.unwrap_or_default();
         let id = ("model", helper as usize);
         let model = model_choice(id, &specs, &chosen, set, window, cx);
-        FormLine::new(name, control.child(model))
-            .hint(about)
-            .problem(gone)
+        line(control.child(model)).problem(gone)
+    }
+
+    /// Which agent does a job, and with which model. Only one that has Chat can.
+    fn agent(
+        &self,
+        helper: Helper,
+        chosen: Option<&AgentChoice>,
+        l: Language,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Div, Option<&'static str>) {
+        let profiles = self.desk.read(cx).agents().read(cx).profiles().iter();
+        let profiles: Vec<_> = profiles.filter(|it| it.chat.is_some()).cloned().collect();
+        let profile = chosen.and_then(|it| profiles.iter().find(|known| known.id == it.agent));
+        let known: Vec<_> = std::iter::once(None)
+            .chain(profiles.iter().map(|it| Some(it.id.clone())))
+            .collect();
+        let names = profiles.iter().map(|it| it.name.clone().into());
+        let names: Vec<SharedString> =
+            std::iter::once(l.pick("Default agent", "默认 agent").into())
+                .chain(names)
+                .collect();
+        let nth = known
+            .iter()
+            .position(|it| it.as_ref() == chosen.map(|it| &it.agent));
+        let shown = nth.map_or(l.pick("Choose an agent", "选择 agent").into(), |nth| {
+            names[nth].clone()
+        });
+        let page = cx.entity();
+        let agent = long_choice(
+            "agent",
+            shown,
+            names,
+            nth,
+            move |nth, _, cx| {
+                let chosen = known[nth].clone().map(|agent| AgentChoice {
+                    agent,
+                    selection: Selection::default(),
+                });
+                page.update(cx, |page, cx| page.set(helper, Runner::Agent(chosen), cx));
+            },
+            cx,
+        );
+        let model = chosen.zip(profile).map(|(chosen, profile)| {
+            let setup = bot::Setup {
+                agent: chosen.clone(),
+                mode: None,
+                permission: PermissionMode::default(),
+            };
+            let page = cx.entity();
+            let set = move |setup: bot::Setup, _: &mut Window, cx: &mut App| {
+                let runner = Runner::Agent(Some(setup.agent));
+                page.update(cx, |page, cx| page.set(helper, runner, cx));
+            };
+            let id = ("agent-model", helper as usize);
+            below_agent(id, &self.desk, &setup, profile, Rc::new(set), window, cx)
+        });
+        let gone = nth.is_none().then(|| {
+            l.pick(
+                "The agent chosen here has been removed. Choose another one.",
+                "这里选的 agent 已经移除，请另选一个。",
+            )
+        });
+        let control = div()
+            .v_flex()
+            .items_start()
+            .w_full()
+            .gap(px(8.))
+            .child(agent)
+            .children(model);
+        (control, gone)
     }
 }
 
