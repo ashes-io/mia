@@ -23,15 +23,19 @@ A lasting teammate with a name, a job, an identity, a memory and a chosen **Agen
 _Avoid_: Assistant, persona, agent
 
 **Emblem**:
-The sign by which the user knows a **Bot**: a white shape on a ground of two colours, which it keeps for good. A **Worker** has that of its bot. Its state stands around it.
+The sign by which the user knows a **Bot**: a white shape on a coloured ground, which it keeps for good. A **Worker** has that of its bot. A sign at its corner says how things stand.
 _Avoid_: Face, avatar, icon
 
-**Room**:
-Where everything about one **Bot** is found: its Home **Session** and its **Items**. mia has a room of its own for what belongs to all of them.
-_Avoid_: Column, sidebar, server
+**Place**:
+One of the parts of mia that the icons at the left edge lead to: Work, Waits for you, Overview, Messages, Automations, Projects.
+_Avoid_: Room, tab, section
+
+**Side panel**:
+The part at the right that shows what belongs to the active **Session**: the **Items** of its **Bot**, changes, files and the browser.
+_Avoid_: Inspector, drawer, sidebar
 
 **Pane**:
-A part of the content area that shows one **Session** or one panel. Several stand side by side.
+A part of the content area with tabs of its own, each a **Session** or something that belongs to one. Several stand side by side.
 _Avoid_: Split, tile, view
 
 **Identity**:
