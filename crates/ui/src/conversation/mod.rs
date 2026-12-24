@@ -9,6 +9,7 @@ mod rows;
 mod said;
 mod steps;
 mod texts;
+mod turns;
 
 use std::{cell::RefCell, collections::HashSet, rc::Rc, time::Duration};
 
@@ -31,7 +32,7 @@ pub use self::{
 
 use self::{
     find::Finding,
-    rows::{Row, Rows, Step},
+    rows::{Earlier, Row, Rows, Step},
     texts::{TextOf, Texts},
 };
 use crate::{
@@ -134,15 +135,15 @@ impl Conversation {
                 if self.scroller.read(cx).item_count() > 0 {
                     self.tell_aloud(added, cx);
                 }
+                let may_fold = self.may_fold(window, cx);
                 self.hold_still(window, cx);
                 self.settle(added, cx);
                 let closeup = self.closeup.read(cx);
                 let events = closeup.events();
                 let known = events.len() - added;
                 let before = self.rows.all().len();
-                let changed = self
-                    .rows
-                    .follow(events.skip(known).map(entry), closeup.live());
+                let entries = events.skip(known).map(entry);
+                let changed = self.rows.follow(entries, closeup.live(), may_fold);
                 let after = self.rows.all().len();
                 self.scroller.update(cx, |scroller, cx| {
                     scroller.splice(after.min(before)..before, after.saturating_sub(before), cx);
@@ -153,9 +154,16 @@ impl Conversation {
             }
             Change::Earlier(added) => {
                 let earlier = self.closeup.read(cx).events().take(added).map(entry);
-                let rows = self.rows.precede(earlier);
-                self.scroller
-                    .update(cx, |scroller, cx| scroller.prepend(rows, cx));
+                let Earlier {
+                    before,
+                    gone,
+                    within,
+                } = self.rows.precede(earlier);
+                self.scroller.update(cx, |scroller, cx| {
+                    scroller.prepend(before, cx);
+                    scroller.splice(before + 1..before + 1 + gone, within, cx);
+                    scroller.remeasure_items(before..before + 1, cx);
+                });
                 self.on_screen.borrow_mut().clear();
                 self.find_in_earlier(added, cx);
             }
@@ -233,7 +241,8 @@ impl Conversation {
         };
         let is_first = nth == 0;
         let content = match row {
-            Row::Entry(place) => self.entry(place, cx),
+            Row::Entry(place) | Row::Said(place) | Row::Aside(place) => self.entry(place, cx),
+            Row::Turn(turn) => self.turn(nth, &turn, cx),
             Row::Steps(steps) => {
                 let is_last = nth + 2 == self.rows.all().len();
                 self.steps(&steps, is_last, cx)

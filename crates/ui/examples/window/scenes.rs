@@ -877,11 +877,18 @@ pub const SCENES: &[Scene] = &[
     },
     // One session
     Scene {
+        name: "talk-over",
+        state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
+        memory: || opened(&[SHOWN]),
+        acts: &[go_back],
+    },
+    Scene {
         name: "talk-steps",
         state: |l| talking(l, SessionState::Idle(None), sample::decoder(l)),
         memory: || opened(&[SHOWN]),
         acts: &[
             go_back,
+            |window, cx| window.click("turn", cx),
             go_back,
             |window, cx| window.within(("work", 1_usize)).click("summary", cx),
             |window, cx| window.within(("step", 1_usize)).click("line", cx),

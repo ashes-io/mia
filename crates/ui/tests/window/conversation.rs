@@ -83,7 +83,10 @@ impl User<'_> {
 async fn a_recorded_session_of_claude_reads_as_a_conversation(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), over(recorded::claude()), cx).await;
     assert!(user.sees("You: Mark this as approved"));
+    assert!(!user.sees("Ran touch /work/approved.txt, not allowed"));
+    user.click("Took 2 s · ran 1 command");
     assert!(user.sees("Ran touch /work/approved.txt, not allowed"));
+    user.click("Took 5 s");
     assert!(user.sees("Which colour?"));
     assert!(user.sees("Blue"));
     // What the user did not allow is told once.
@@ -103,6 +106,7 @@ async fn a_recorded_session_of_codex_shows_what_changed_and_what_went_wrong(
         other => panic!("{other:?}"),
     };
     let mut user = looking_at(failed, over(events), cx).await;
+    user.click("Took 3 s · changed 1 file");
     user.click("Changed /work/hello.txt");
     assert!(user.sees("/work/hello.txt, new, 1 added, 0 removed"));
     assert!(user.sees("+ written by the agent"));
@@ -123,6 +127,7 @@ async fn a_recorded_session_of_codex_shows_what_changed_and_what_went_wrong(
 #[gpui_kit::test]
 async fn a_recorded_session_of_pi_keeps_its_thoughts_folded(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), over(recorded::pi()), cx).await;
+    user.click("Took 2 s · ran 1 command");
     assert!(user.sees("Thought: I should use a tool."));
     user.click("Ran rm -rf /workspace/victim && echo removed");
     assert!(user.sees("Output: removed"));
@@ -134,6 +139,7 @@ async fn a_recorded_session_of_pi_keeps_its_thoughts_folded(cx: &mut TestAppCont
 async fn a_recorded_session_of_antigravity_says_how_it_ended_and_goes_on(cx: &mut TestAppContext) {
     let stopped = SessionState::Stopped { interrupted: true };
     let mut user = looking_at(stopped, over(recorded::antigravity()), cx).await;
+    user.click("Took 1 s · ran 1 command");
     assert!(user.sees("Ran sleep 60, cut off"));
     assert!(user.sees("Interrupted, 1 s"));
     assert!(user.sees("The agent's program ended unexpectedly, with code 7"));
@@ -180,6 +186,8 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
 #[gpui_kit::test]
 async fn whatever_else_happens_is_told_in_a_line(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), sample::notices(Language::English), cx).await;
+    user.click("Took 24 s · read 1 file, ran 2 commands");
+    user.click("What was done");
     for words in [
         "The conversation went on in the agent's own interface. The agent remembers what was said \
          there, but it is not shown here.",
@@ -426,7 +434,8 @@ async fn the_wheel_passes_over_code_and_tables(cx: &mut TestAppContext) {
     for _ in 0..60 {
         user.scroll(60.);
     }
-    assert!(user.sees("Read 3 files"));
+    let turn = "Took 1 min 12 s · read 3 files, changed 1 file, ran 2 commands, 1 failed";
+    assert!(user.sees(turn));
 }
 
 #[gpui_kit::test]
@@ -717,9 +726,10 @@ async fn what_is_folded_away_is_found_too(cx: &mut TestAppContext) {
         })
         .after(1, tool(test, ToolEnd::Succeeded, &lines.join("\n")))
         .after(1, thinks("Hm.\n\nThe **odd** thing is the border."))
-        .after(1, says("Done"));
+        .after(1, says("Done"))
+        .after(1, done(1000, 100));
     let mut user = looking_at(idle(), script.over(), cx).await;
-    assert!(!user.sees("Ran cargo test"));
+    assert!(!user.sees("Read 5 files, ran 1 command"));
     user.press("ctrl-f");
     user.type_in("number 3 ");
     assert!(user.sees("1 of 1"));

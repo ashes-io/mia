@@ -108,3 +108,8 @@ program-was-killed = The agent's program was killed
 turn-failed-because = The turn failed: { $reason }
 match-of = { NUMBER($nth) } of { NUMBER($count) }
 match-of-more = { NUMBER($nth) } of { NUMBER($count) } …
+
+# A turn that is over, folded into one line.
+turn-took = Took { $time }
+turn-took-for = Took { $time } · { $work }
+turn-without-a-trace = What was done

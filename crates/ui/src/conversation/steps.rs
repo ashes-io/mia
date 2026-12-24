@@ -13,7 +13,7 @@ use gpui_kit::{
     *,
 };
 use jiff::SignedDuration;
-use mia_domain::{Entry, Inquiry, Passage, Response, Subject, ToolCall, ToolEnd, ToolKind};
+use mia_domain::{Act, Entry, Inquiry, Passage, Response, Subject, ToolCall, ToolEnd, ToolKind};
 
 use super::{
     Conversation, TextOf,
@@ -68,6 +68,40 @@ enum More {
     Allowed(ToolCall),
 }
 
+/// What counts when several steps are summed up.
+pub(super) enum Counted<'a> {
+    /// So many things done with mia's own tools, other than those for the browser.
+    Acts(usize),
+    /// Something done with a page.
+    Browser,
+    Tool(&'a ToolCall, Option<ToolEnd>),
+    Thought,
+}
+
+impl<'a> Counted<'a> {
+    /// `None` if the entry is no work, or is told by itself.
+    pub(super) fn of(entry: &'a Entry) -> Option<Self> {
+        Some(match entry {
+            Entry::Tool { call, end, .. } => Self::Tool(call, Some(*end)),
+            Entry::Passage(Passage::Reasoning(_)) => Self::Thought,
+            Entry::Act(Act::Page(_)) => Self::Browser,
+            _ => return None,
+        })
+    }
+}
+
+impl Told {
+    fn work(&self) -> Option<Counted<'_>> {
+        Some(match self {
+            Self::Acts(acts) if acts.in_browser() => Counted::Browser,
+            Self::Acts(acts) => Counted::Acts(acts.count()),
+            Self::More(More::Tool { call, end, .. }) => Counted::Tool(call, *end),
+            Self::More(More::Thought { .. }) => Counted::Thought,
+            Self::More(More::Allowed(_)) => return None,
+        })
+    }
+}
+
 impl Conversation {
     pub(super) fn steps(
         &mut self,
@@ -87,7 +121,8 @@ impl Conversation {
         };
         let summary = folds.then(|| {
             let summed_up = if is_open { &told[..] } else { &told[..untold] };
-            let words = cx.language().work(summed_up.iter().map(|(_, told)| told));
+            let words = summed_up.iter().filter_map(|(_, told)| told.work());
+            let words = capitalized(&cx.language().work(words));
             self.summary(start, words, is_open, cx)
         });
         let lines: Vec<_> = (told.into_iter().skip(untold))
@@ -110,7 +145,7 @@ impl Conversation {
     /// The place of the first step, by which a stretch of work is known.
     pub(super) fn start(&self, steps: &[Step], cx: &App) -> Place {
         match steps.first() {
-            Some(Step::Entry(place)) => *place,
+            Some(Step::Entry(place) | Step::Act(place)) => *place,
             // The first entry that comes of it will have this place.
             _ => (self.closeup.read(cx).events().next_back()).map_or(0, |(place, _)| place + 1),
         }
@@ -121,7 +156,7 @@ impl Conversation {
         let closeup = self.closeup.read(cx);
         let live = closeup.live();
         let event = |step: &Step| match step {
-            Step::Entry(place) => closeup.event(*place),
+            Step::Entry(place) | Step::Act(place) => closeup.event(*place),
             _ => None,
         };
         let entry = |step: &Step| event(step).map(|event| &event.entry);
@@ -176,12 +211,15 @@ impl Conversation {
                     }
                     _ => None,
                 },
+                Step::Act(_) => None,
             }
         };
         let workbench = self.desk.read(cx).workbench();
         let mut told = Vec::<(Step, Told)>::new();
         for step in steps {
-            if let (Step::Entry(place), Some(Entry::Act(act))) = (step, entry(step)) {
+            if let (Step::Entry(place) | Step::Act(place), Some(Entry::Act(act))) =
+                (step, entry(step))
+            {
                 let next = Acts::new(*place, act, cx.language(), workbench);
                 if let Some((_, Told::Acts(acts))) = told.last_mut()
                     && acts.join(&next)
@@ -220,7 +258,9 @@ impl Conversation {
         let p = cx.palette();
         let is_open = self.open_steps.contains(&step);
         let id = match &step {
-            Step::Entry(place) => ElementId::from(("step", place.unsigned_abs())),
+            Step::Entry(place) | Step::Act(place) => {
+                ElementId::from(("step", place.unsigned_abs()))
+            }
             Step::Thinking => "thinking".into(),
             Step::Running(call) => ElementId::Name(call.clone().into()),
         };
@@ -512,7 +552,12 @@ impl Cut {
 }
 
 /// A line that opens and closes what is below it.
-fn line(id: &'static str, name: impl Into<SharedString>, is_open: bool, cx: &App) -> base::Button {
+pub(super) fn line(
+    id: &'static str,
+    name: impl Into<SharedString>,
+    is_open: bool,
+    cx: &App,
+) -> base::Button {
     let p = cx.palette();
     base::Button::new(id)
         .accessibility_label(name)
@@ -530,7 +575,7 @@ fn line(id: &'static str, name: impl Into<SharedString>, is_open: bool, cx: &App
         .hover(|line| line.bg(p.hover))
 }
 
-fn chevron(is_open: bool, cx: &App) -> component::Icon {
+pub(super) fn chevron(is_open: bool, cx: &App) -> component::Icon {
     let icon = match is_open {
         true => Icon::Down,
         false => Icon::Forward,
@@ -543,6 +588,13 @@ pub(super) fn tells_more(call: &ToolCall) -> bool {
     let input = call.input.trim();
     let only = input.split_once(": ").map_or(input, |(_, value)| value);
     !input.is_empty() && only != call.title.trim()
+}
+
+/// The text as the beginning of a line.
+pub(super) fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 fn first_line(text: &str) -> String {
@@ -565,15 +617,15 @@ fn hint<'a>(mut lines: impl Iterator<Item = &'a str>) -> String {
 
 impl Language {
     /// What several steps came to.
-    fn work<'a>(self, steps: impl Iterator<Item = &'a Told>) -> String {
+    pub(super) fn work<'a>(self, steps: impl Iterator<Item = Counted<'a>>) -> String {
         let mut calls = HashMap::<ToolKind, HashSet<(&str, usize)>>::new();
         let (mut acts, mut failed, mut thoughts) = (0, 0, 0);
         let mut in_browser = false;
-        for (nth, told) in steps.enumerate() {
-            match told {
-                Told::Acts(done) if done.in_browser() => in_browser = true,
-                Told::Acts(done) => acts += done.count(),
-                Told::More(More::Tool { call, end, .. }) => {
+        for (nth, work) in steps.enumerate() {
+            match work {
+                Counted::Acts(count) => acts += count,
+                Counted::Browser => in_browser = true,
+                Counted::Tool(call, end) => {
                     // The same file read twice is still one file.
                     let which = match call.kind {
                         ToolKind::Read | ToolKind::Edit => 0,
@@ -581,10 +633,9 @@ impl Language {
                     };
                     let calls = calls.entry(call.kind).or_default();
                     calls.insert((&call.title, which));
-                    failed += usize::from(*end == Some(ToolEnd::Failed));
+                    failed += usize::from(end == Some(ToolEnd::Failed));
                 }
-                Told::More(More::Thought { .. }) => thoughts += 1,
-                Told::More(More::Allowed(_)) => {}
+                Counted::Thought => thoughts += 1,
             }
         }
         let count = |kind| calls.get(&kind).map_or(0, HashSet::len);
@@ -629,10 +680,7 @@ impl Language {
         if failed > 0 {
             said.push(self.how_many_failed(failed));
         }
-        let line = said.join(self.between_clauses());
-        let mut letters = line.chars();
-        let first = letters.next().into_iter().flat_map(char::to_uppercase);
-        first.chain(letters).collect()
+        said.join(self.between_clauses())
     }
 
     /// What a tool does or did.
@@ -681,7 +729,7 @@ impl Language {
 mod tests {
     use mia_domain::{ToolCall, ToolEnd, ToolKind};
 
-    use super::{Cut, LINES, More, Told, hint};
+    use super::{Counted, Cut, LINES, hint};
     use crate::Language;
 
     #[test]
@@ -711,46 +759,44 @@ mod tests {
 
     #[test]
     fn work_is_summed_up_in_a_line() {
-        let tool = |kind, title: &str, end| {
-            Told::More(More::Tool {
-                call: ToolCall {
-                    id: String::new(),
-                    kind,
-                    title: title.into(),
-                    input: String::new(),
-                    changes: Vec::new(),
-                },
-                output: String::new(),
-                end: Some(end),
-                took: None,
-            })
+        let call = |kind, title: &str| ToolCall {
+            id: String::new(),
+            kind,
+            title: title.into(),
+            input: String::new(),
+            changes: Vec::new(),
         };
-        let thought = || {
-            Told::More(More::Thought {
-                text: "Hm".into(),
-                is_over: true,
-            })
-        };
-        let steps = [
-            thought(),
-            tool(ToolKind::Read, "a.rs", ToolEnd::Succeeded),
-            tool(ToolKind::Read, "b.rs", ToolEnd::Succeeded),
-            tool(ToolKind::Read, "a.rs", ToolEnd::Succeeded),
-            tool(ToolKind::Run, "cargo test", ToolEnd::Failed),
-            tool(ToolKind::Run, "cargo test", ToolEnd::Succeeded),
-            tool(ToolKind::Edit, "a.rs", ToolEnd::Succeeded),
+        let calls = [
+            (call(ToolKind::Read, "a.rs"), ToolEnd::Succeeded),
+            (call(ToolKind::Read, "b.rs"), ToolEnd::Succeeded),
+            (call(ToolKind::Read, "a.rs"), ToolEnd::Succeeded),
+            (call(ToolKind::Run, "cargo test"), ToolEnd::Failed),
+            (call(ToolKind::Run, "cargo test"), ToolEnd::Succeeded),
+            (call(ToolKind::Edit, "a.rs"), ToolEnd::Succeeded),
         ];
+        let steps = || {
+            let calls = calls
+                .iter()
+                .map(|(call, end)| Counted::Tool(call, Some(*end)));
+            std::iter::once(Counted::Thought).chain(calls)
+        };
         assert_eq!(
-            Language::English.work(steps.iter()),
-            "Read 2 files, changed 1 file, ran 2 commands, 1 failed"
+            Language::English.work(steps()),
+            "read 2 files, changed 1 file, ran 2 commands, 1 failed"
         );
         assert_eq!(
-            Language::Chinese.work(steps.iter()),
+            Language::Chinese.work(steps()),
             "读了 2 个文件，改了 1 个文件，运行了 2 条命令，1 次失败"
         );
+        let few = |steps: Vec<Counted>| Language::English.work(steps.into_iter());
+        assert_eq!(few(vec![Counted::Thought]), "thought about it");
         assert_eq!(
-            Language::English.work([thought()].iter()),
-            "Thought about it"
+            few(vec![Counted::Thought, Counted::Acts(1)]),
+            "did one thing in mia"
+        );
+        assert_eq!(
+            few(vec![Counted::Browser, Counted::Browser]),
+            "used the browser"
         );
     }
 }
