@@ -73,6 +73,9 @@ pub enum SessionUpdate {
     AgentThoughtChunk(Chunk),
     ToolCall(Tool),
     ToolCallUpdate(Tool),
+    Plan {
+        entries: Value,
+    },
     UsageUpdate {
         used: u64,
         size: u64,

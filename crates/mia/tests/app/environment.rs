@@ -2,7 +2,7 @@
 
 use std::{fs, process::Command};
 
-use crate::{desktop::*, work::Work};
+use crate::{desktop::*, script, work::Work};
 
 /// Starts mia with an empty `PATH` and this profile for its login shell.
 fn start(desktop: &mut Desktop, shell: &str, profile: &str) -> Mia {
@@ -74,13 +74,9 @@ fn in_a_terminal_the_shell_is_not_asked() {
     let asked = desktop.home().join("asked");
     let shell = desktop.home().join("shell");
     // Whoever runs a command with it, as `script` does below, gets a shell that works.
-    let program = format!(
-        "#!/bin/sh\n[ \"$1\" = -c ] || touch '{}'\nexec /bin/sh \"$@\"\n",
-        asked.display()
-    );
-    fs::write(&shell, program).unwrap();
-    let made = Command::new("chmod").arg("+x").arg(&shell).status();
-    assert!(made.unwrap().success());
+    let asks = asked.display();
+    let commands = format!("[ \"$1\" = -c ] || touch '{asks}'\nexec /bin/sh \"$@\"");
+    script::write(&shell, &commands);
     desktop.set("SHELL", text(&shell));
 
     // `script` runs it on a terminal.

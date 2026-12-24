@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
-    Admission, Cause, Chain, ChainId, Delivery, Entry, Event, ItemId, Kind, Limits, Message,
-    MessageId, Mode, Outcome, Party, Receiver, Refusal, Session, SessionId, SessionState, Step,
+    Admission, Cause, Chain, ChainId, Delivery, Entry, Event, ItemId, Kind, Limits, MailStep,
+    Message, MessageId, Mode, Outcome, Party, Receiver, Refusal, Session, SessionId, SessionState,
 };
 use uuid::Uuid;
 
@@ -139,7 +139,7 @@ impl Core {
     }
 
     /// What to do now with the mail that waits for a session.
-    pub fn next_mail_step(&self, session: &Session, mail: &Waiting) -> Step {
+    pub fn next_mail_step(&self, session: &Session, mail: &Waiting) -> MailStep {
         self.receiver(session).next_step(mail.wakes, self.now())
     }
 

@@ -1,12 +1,12 @@
 #![allow(dead_code)] // Each test file uses its own part of these helpers.
 
 pub mod github;
+mod script;
 
 use std::{
     env,
     ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -147,9 +147,7 @@ impl User {
     }
 
     pub fn script(&self, path: &Path, commands: &str) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, format!("#!/bin/sh\n{commands}\n")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        script::write(path, commands);
     }
 }
 

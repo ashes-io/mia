@@ -1,9 +1,8 @@
 //! `mia mcp` for whoever debugs mia: a real client, a real mia and a real desktop.
 
 use std::{
-    fs::{self, Permissions},
+    fs,
     io::{BufRead as _, BufReader, Write as _},
-    os::unix::fs::PermissionsExt as _,
     process::{Child, ChildStdin, Stdio},
     sync::mpsc::{self, Receiver},
     thread,
@@ -15,7 +14,7 @@ use image::RgbImage;
 use mock_api::{Answer, MockApi};
 use serde_json::{Value, json};
 
-use crate::{codex::Codex, desktop::*, work::Work};
+use crate::{codex::Codex, desktop::*, script, work::Work};
 
 /// An MCP client with the tools of `mia mcp`.
 struct Tools {
@@ -337,14 +336,13 @@ fn a_program_that_mia_has_started_is_not_let_in() {
     // An agent that has found out how to look into mia.
     let agent = desktop.home().join("agent");
     let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browser_tabs"}}"#;
-    let script = format!(
-        "#!/bin/sh\necho '{call}' | env -u MIA_SOCKET '{mia}' mcp > '{said}.part'\n\
-         mv '{said}.part' '{said}'\n",
+    let commands = format!(
+        "echo '{call}' | env -u MIA_SOCKET '{mia}' mcp > '{said}.part'\n\
+         mv '{said}.part' '{said}'",
         mia = env!("CARGO_BIN_EXE_mia"),
         said = text(&said),
     );
-    fs::write(&agent, script).unwrap();
-    fs::set_permissions(&agent, Permissions::from_mode(0o700)).unwrap();
+    script::write(&agent, &commands);
     let _work = Work::with_program(&desktop, &agent);
 
     let _mia = desktop.start(&["--debug"]);

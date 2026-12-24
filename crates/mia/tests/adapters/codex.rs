@@ -10,7 +10,8 @@ use mia_agents::{Author, Settings};
 use mia_bridge::ToolResult;
 use mia_domain::{
     ChangeKind, Effect, Entry, Hunk, Inquiry, Line, Mode, Notice, OptionValue, Outcome, Passage,
-    PermissionMode, Selection, Signal, Subject as About, ToolCall, ToolEnd, ToolKind, Update,
+    PermissionMode, Selection, Signal, StepState, Subject as About, ToolCall, ToolEnd, ToolKind,
+    Update,
 };
 use mia_terminal::Key;
 use mock_api::{Answer, Failure, Message, Usage};
@@ -184,6 +185,42 @@ fn outputs(updates: &[Update]) -> Vec<(ToolEnd, String)> {
         _ => None,
     };
     entries(updates).into_iter().filter_map(output).collect()
+}
+
+#[test]
+fn the_steps_that_codex_names_are_told() {
+    // Codex has a tool for it, which it offers only if the user wants that.
+    const NAMES_STEPS: Subject = Subject {
+        prepare: |url, home| {
+            let variables = configure(url, home, "gpt-6.1-sol");
+            let file = home.join(".codex/config.toml");
+            let config = fs::read_to_string(&file).unwrap();
+            fs::write(file, config + "[tools.update_plan]\nenabled = true\n").unwrap();
+            variables
+        },
+        ..CODEX
+    };
+    let bench = Bench::new(&NAMES_STEPS);
+    let steps_are = |steps: [&str; 2]| {
+        let [read, write] = steps;
+        let steps = json!([
+            {"step": "Read the file", "status": read},
+            {"step": "Write it anew", "status": write},
+        ]);
+        ("update_plan", json!({"plan": steps}))
+    };
+    let calls = [["in_progress", "pending"], ["completed", "in_progress"]];
+    plan(&bench, calls.map(steps_are));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Do both");
+    let updates = session.turn();
+    let named = |read, write| vec![("Read the file", read), ("Write it anew", write)];
+    let expected = [
+        named(StepState::Now, StepState::Ahead),
+        named(StepState::Done, StepState::Now),
+    ];
+    assert_eq!(steps(&updates), expected, "{updates:#?}");
 }
 
 #[test]

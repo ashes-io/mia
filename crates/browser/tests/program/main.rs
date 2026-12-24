@@ -2,11 +2,10 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../../../git/tests/common/script.rs"]
+mod script;
 
-use std::{
-    env, fs, io::Write as _, os::unix::fs::PermissionsExt as _, path::Path, process::Command,
-    sync::mpsc,
-};
+use std::{env, fs, io::Write as _, process::Command, sync::mpsc};
 
 use common::{Agent, PLENTY, Site, eventually, folder, processes};
 use mia_browser::{
@@ -155,7 +154,7 @@ fn a_browser_that_does_not_start_is_explained_in_its_own_words() {
     assert_eq!(open(&agent, "form"), Err(refusal));
 
     let broken = folder.join("broken");
-    write_program(&broken, "echo 'cannot open libmissing.so' >&2; exit 3");
+    script::write(&broken, "echo 'cannot open libmissing.so' >&2; exit 3");
     browser.programs().choose(Some(broken));
     let said = "cannot open libmissing.so".into();
     let refusal = Refusal::NoBrowser(NoBrowser::Failed { said });
@@ -358,9 +357,4 @@ fn archive() -> Vec<u8> {
         .unwrap();
     write!(archive, "#!/bin/sh\nexec {CHROME} \"$@\"\n").unwrap();
     archive.finish().unwrap().into_inner()
-}
-
-fn write_program(path: &Path, script: &str) {
-    fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }

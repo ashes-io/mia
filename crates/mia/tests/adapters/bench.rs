@@ -18,7 +18,7 @@ use mia_agents::{
 use mia_bridge::{Ask, Bridge, Call, HookInput, HookOutput, Responder, ToolResult};
 use mia_domain::{
     Cancel, Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection,
-    Signal, TrustedFolder, Update,
+    Signal, StepState, TrustedFolder, Update,
 };
 use mia_terminal::{Command, Key, Palette, Size, State, Terminal};
 use mock_api::MockApi;
@@ -388,6 +388,15 @@ pub fn entries(updates: &[Update]) -> Vec<Entry> {
         _ => None,
     };
     updates.iter().filter_map(entry).collect()
+}
+
+/// The steps, each time the agent has named them.
+pub fn steps(updates: &[Update]) -> Vec<Vec<(&str, StepState)>> {
+    let named = updates.iter().filter_map(|update| match update {
+        Update::Steps(steps) => Some(steps.iter().map(|step| (step.text.as_str(), step.state))),
+        _ => None,
+    });
+    named.map(Iterator::collect).collect()
 }
 
 pub fn signals(updates: &[Update]) -> Vec<Signal> {

@@ -15,6 +15,8 @@ mod pi;
 #[path = "../processes/mod.rs"]
 mod processes;
 mod scenarios;
+#[path = "../../../git/tests/common/script.rs"]
+mod script;
 #[path = "../../../browser/tests/common/site.rs"]
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod site;

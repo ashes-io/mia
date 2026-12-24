@@ -76,6 +76,8 @@ pub enum News {
     Reasoning { turn_id: String, delta: String },
     #[serde(rename = "item/commandExecution/outputDelta")]
     Output { item_id: String, delta: String },
+    #[serde(rename = "turn/plan/updated")]
+    Plan { turn_id: String, plan: Value },
     #[serde(rename = "thread/tokenUsage/updated")]
     Usage {
         thread_id: String,

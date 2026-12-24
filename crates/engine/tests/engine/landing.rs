@@ -2,7 +2,6 @@
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::Command as Program,
 };
@@ -12,7 +11,7 @@ use mia_domain::*;
 use mia_models::Helper;
 use serde_json::json;
 
-use crate::{agent::*, bench::*};
+use crate::{agent::*, bench::*, script};
 
 /// A worker that has reported and left changes, while its bot is still in a turn.
 struct Done {
@@ -583,7 +582,7 @@ impl Bench {
             "case \"$1 $2\" in\n\
              'pr list') echo '[]';;\n\
              'pr create') cat > \"$STAGE/body\"; echo https://github.com/ashes/decoder/pull/12;;\n\
-             'pr view') echo '{view}';;\n\
+             'pr view') echo '{view}'; touch \"$STAGE/viewed\";;\n\
              esac\n"
         ));
     }
@@ -604,6 +603,8 @@ impl Bench {
             text: "It parses.".into(),
         };
         self.tries_with(done.worker, propose).unwrap();
+        // The engine looks at it right away, and must not see what the test does with it later.
+        wait_until(|| self.folder.path().join("viewed").exists());
         git(&done.folder, &["rev-parse", "HEAD"])
     }
 }
@@ -672,11 +673,8 @@ fn a_merge_is_completed_even_if_the_bot_is_deleted_meanwhile() {
     done.home.reads();
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     let hook = done.project.join(".git/hooks/pre-commit");
-    let waits =
-        "#!/bin/sh\ntouch \"$GIT_DIR/began\"\nuntil [ -e \"$GIT_DIR/go\" ]; do sleep 0.01; done\n";
-    fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    fs::write(&hook, waits).unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let waits = r#"touch "$GIT_DIR/began"; until [ -e "$GIT_DIR/go" ]; do sleep 0.01; done"#;
+    script::write(&hook, waits);
     let private = git(&done.folder, &["rev-parse", "--absolute-git-dir"]);
     let private = PathBuf::from(private);
     let deed = Deed::Merge {

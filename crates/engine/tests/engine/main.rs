@@ -19,6 +19,8 @@ mod pages;
 mod projects;
 mod quitting;
 mod recovery;
+#[path = "../../../git/tests/common/script.rs"]
+mod script;
 mod secrets;
 mod sessions;
 #[path = "../../../browser/tests/common/site.rs"]

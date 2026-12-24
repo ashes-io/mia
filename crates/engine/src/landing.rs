@@ -4,8 +4,8 @@
 
 use mia_domain::{
     Cancel, Cause, CommitId, Deed, Fate, Item, ItemId, ItemState, Kind, Landing, LandingState,
-    Loss, Party, PullRequest, Refused, Review, Session, SessionId, SessionState, Snapshot,
-    Standing, Step, Worktree,
+    Loss, MailStep, Party, PullRequest, Refused, Review, Session, SessionId, SessionState,
+    Snapshot, Standing, Worktree,
 };
 use mia_git::{Error, Git, GitHub};
 
@@ -283,7 +283,7 @@ impl Core {
                 program.is_some_and(Program::is_sent_something)
                     || home.queue.next().is_some()
                     || mail.is_some_and(|mail| {
-                        !matches!(self.next_mail_step(home, mail), Step::Hold(_))
+                        !matches!(self.next_mail_step(home, mail), MailStep::Hold(_))
                     })
             }
         }

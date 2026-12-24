@@ -23,7 +23,7 @@ use super::{
     server::{Client, Server, request},
     wire::{self, Limits, Message, News, Request, Tokens, TurnStatus},
 };
-use crate::{Author, Connection, Input, Settings, program::Said, reporter::Reporter};
+use crate::{Author, Connection, Input, Settings, describe, program::Said, reporter::Reporter};
 
 pub struct Conversation {
     client: Arc<Client>,
@@ -395,6 +395,11 @@ impl Reader {
             }
             News::Reasoning { turn_id, delta } if self.is_now(&turn_id) => {
                 self.tell(Update::Writing(Passage::Reasoning(delta)));
+            }
+            News::Plan { turn_id, plan } if self.is_now(&turn_id) => {
+                if let Some(steps) = describe::steps(&plan, "step") {
+                    self.tell(Update::Steps(steps));
+                }
             }
             News::Output { item_id, delta } => self.shared.reporter.printed(&item_id, &delta),
             News::Usage {

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use mia_domain::{
-    self as domain, AgentId, AgentSettings, BotId, ChainId, InputId, Limits, Loss, MessageId, Mode,
+    AgentId, AgentSettings, BotId, ChainId, InputId, Limits, Loss, MailStep, MessageId, Mode,
     NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
     Session, SessionCommand, SessionId, SessionState, Signal,
 };
@@ -420,9 +420,9 @@ impl Core {
         }
         if let Some(mail) = session.receives_for().and_then(|party| mail.get(&party)) {
             let step = match self.next_mail_step(session, mail) {
-                domain::Step::Deliver => Some(Step::Mail(mail.messages.clone())),
-                domain::Step::Resume => Some(Step::Start),
-                domain::Step::Hold(_) => None,
+                MailStep::Deliver => Some(Step::Mail(mail.messages.clone())),
+                MailStep::Resume => Some(Step::Start),
+                MailStep::Hold(_) => None,
             };
             if let Some(step) = step {
                 return Some(Next {

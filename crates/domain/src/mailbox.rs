@@ -14,7 +14,7 @@ pub struct Receiver<'a> {
 
 /// What to do now with the mail waiting for a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
+pub enum MailStep {
     /// Start a turn with everything that is waiting.
     Deliver,
     /// Start the program again, then deliver.
@@ -48,19 +48,19 @@ impl Receiver<'_> {
     }
 
     /// `wakes` says whether any waiting message is one that wakes its receiver.
-    pub fn next_step(&self, wakes: bool, now: Timestamp) -> Step {
+    pub fn next_step(&self, wakes: bool, now: Timestamp) -> MailStep {
         match self.state {
-            SessionState::Unknown => Step::Hold(Hold::UnknownState),
-            SessionState::Starting => Step::Hold(Hold::Starting),
-            SessionState::CannotStart(_) => Step::Hold(Hold::CannotStart),
-            SessionState::Working => Step::Hold(Hold::Working),
-            SessionState::Asking(dialog) => Step::Hold(Hold::DialogOpen(*dialog)),
-            _ if !wakes => Step::Hold(Hold::OnlyNotes),
-            SessionState::Stopped { .. } => Step::Resume,
-            SessionState::Idle(Some(Outcome::Interrupted)) => Step::Hold(Hold::StoppedByUser),
-            state if state.waits_until(now).is_some() => Step::Hold(Hold::LimitReached),
-            SessionState::Idle(_) if self.is_typed_to() => Step::Hold(Hold::UserIsTyping),
-            SessionState::Idle(_) => Step::Deliver,
+            SessionState::Unknown => MailStep::Hold(Hold::UnknownState),
+            SessionState::Starting => MailStep::Hold(Hold::Starting),
+            SessionState::CannotStart(_) => MailStep::Hold(Hold::CannotStart),
+            SessionState::Working => MailStep::Hold(Hold::Working),
+            SessionState::Asking(dialog) => MailStep::Hold(Hold::DialogOpen(*dialog)),
+            _ if !wakes => MailStep::Hold(Hold::OnlyNotes),
+            SessionState::Stopped { .. } => MailStep::Resume,
+            SessionState::Idle(Some(Outcome::Interrupted)) => MailStep::Hold(Hold::StoppedByUser),
+            state if state.waits_until(now).is_some() => MailStep::Hold(Hold::LimitReached),
+            SessionState::Idle(_) if self.is_typed_to() => MailStep::Hold(Hold::UserIsTyping),
+            SessionState::Idle(_) => MailStep::Deliver,
         }
     }
 }
@@ -74,7 +74,7 @@ mod tests {
 
     const NOW: Timestamp = Timestamp::UNIX_EPOCH;
 
-    fn step(state: SessionState) -> Step {
+    fn step(state: SessionState) -> MailStep {
         Receiver {
             state: &state,
             has_draft: false,
@@ -92,34 +92,34 @@ mod tests {
         };
         let later = NOW + SignedDuration::from_mins(5);
         let cases = [
-            (Idle(None), Step::Deliver),
-            (Idle(Some(Outcome::Completed)), Step::Deliver),
-            (Idle(Some(failed(None))), Step::Deliver),
-            (Idle(Some(failed(Some(NOW)))), Step::Deliver),
+            (Idle(None), MailStep::Deliver),
+            (Idle(Some(Outcome::Completed)), MailStep::Deliver),
+            (Idle(Some(failed(None))), MailStep::Deliver),
+            (Idle(Some(failed(Some(NOW)))), MailStep::Deliver),
             (
                 Idle(Some(failed(Some(later)))),
-                Step::Hold(Hold::LimitReached),
+                MailStep::Hold(Hold::LimitReached),
             ),
             (
                 Idle(Some(Outcome::Interrupted)),
-                Step::Hold(Hold::StoppedByUser),
+                MailStep::Hold(Hold::StoppedByUser),
             ),
-            (Working, Step::Hold(Hold::Working)),
+            (Working, MailStep::Hold(Hold::Working)),
             (
                 Asking(Dialog::Approval),
-                Step::Hold(Hold::DialogOpen(Dialog::Approval)),
+                MailStep::Hold(Hold::DialogOpen(Dialog::Approval)),
             ),
             (
                 Asking(Dialog::Question),
-                Step::Hold(Hold::DialogOpen(Dialog::Question)),
+                MailStep::Hold(Hold::DialogOpen(Dialog::Question)),
             ),
-            (Stopped { interrupted: false }, Step::Resume),
-            (Stopped { interrupted: true }, Step::Resume),
-            (Unknown, Step::Hold(Hold::UnknownState)),
-            (Starting, Step::Hold(Hold::Starting)),
+            (Stopped { interrupted: false }, MailStep::Resume),
+            (Stopped { interrupted: true }, MailStep::Resume),
+            (Unknown, MailStep::Hold(Hold::UnknownState)),
+            (Starting, MailStep::Hold(Hold::Starting)),
             (
                 CannotStart(Obstacle::NotTrusted),
-                Step::Hold(Hold::CannotStart),
+                MailStep::Hold(Hold::CannotStart),
             ),
         ];
         for (state, expected) in cases {
@@ -138,7 +138,10 @@ mod tests {
                 has_draft: false,
                 keeps_drafts: true,
             };
-            assert_eq!(receiver.next_step(false, NOW), Step::Hold(Hold::OnlyNotes));
+            assert_eq!(
+                receiver.next_step(false, NOW),
+                MailStep::Hold(Hold::OnlyNotes)
+            );
         }
     }
 
@@ -152,9 +155,9 @@ mod tests {
         };
         assert_eq!(
             receiver.next_step(true, NOW),
-            Step::Hold(Hold::UserIsTyping)
+            MailStep::Hold(Hold::UserIsTyping)
         );
         receiver.keeps_drafts = true;
-        assert_eq!(receiver.next_step(true, NOW), Step::Deliver);
+        assert_eq!(receiver.next_step(true, NOW), MailStep::Deliver);
     }
 }

@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 
 use super::{Form, MODE, Quirks, greeting::Greeting, options::Options, tools, wire::*};
 use crate::{
-    Connection, Input, Mia, OpenError, Settings, Setup, program::Program, reporter::Reporter,
+    Connection, Input, Mia, OpenError, Settings, Setup, describe, program::Program,
+    reporter::Reporter,
 };
 
 pub struct Chat {
@@ -402,6 +403,11 @@ impl Shared {
             SessionUpdate::AgentThoughtChunk(chunk) => self.write(state, chunk, Passage::Reasoning),
             SessionUpdate::ToolCall(news) | SessionUpdate::ToolCallUpdate(news) => {
                 self.tool(state, news);
+            }
+            SessionUpdate::Plan { entries } => {
+                if let Some(steps) = describe::steps(&entries, "content") {
+                    self.tell(Update::Steps(steps));
+                }
             }
             SessionUpdate::UsageUpdate { used, size } => self.tell(Update::Context(Context {
                 model: state.options.model(),

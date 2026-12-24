@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use mia_agents::Author;
 use mia_domain::{
     Dialog, Effect, Entry, Line, Mode, Notice, OptionValue, Outcome, PermissionMode, Selection,
-    Signal, ToolEnd, Update,
+    Signal, StepState, ToolEnd, Update,
 };
 use mia_terminal::{Key, KeyPress};
 use mock_api::{Answer, Failure};
@@ -69,6 +69,40 @@ fn selection(model: &str, effort: &str) -> Selection {
 
 crate::every_scenario!(CLAUDE);
 crate::every_scenario_on_a_terminal!(CLAUDE);
+
+#[test]
+fn the_steps_that_claude_code_names_are_told() {
+    let mut bench = Bench::new(&CLAUDE);
+    // Only some models have the tools for this by themselves.
+    let tools = ("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into());
+    bench.cli.environment.push(tools);
+    let create = |subject: &str| json!({"subject": subject, "description": "All of it"});
+    let update = |id: &str, status: &str| json!({"taskId": id, "status": status});
+    for (tool, input) in [
+        ("TaskCreate", create("Read the file")),
+        ("TaskCreate", create("Write it anew")),
+        ("TaskUpdate", update("1", "in_progress")),
+        ("TaskUpdate", update("1", "completed")),
+    ] {
+        bench.mock.agent.push(Answer::new().call(tool, input));
+    }
+    bench.mock.agent.push(Answer::new().text("Done."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Do both");
+    let updates = session.turn();
+    let named = |read| vec![("Read the file", read), ("Write it anew", StepState::Ahead)];
+    let expected = [
+        vec![("Read the file", StepState::Ahead)],
+        named(StepState::Ahead),
+        named(StepState::Now),
+        named(StepState::Done),
+    ];
+    assert_eq!(steps(&updates), expected, "{updates:#?}");
+    // The tools that keep them are not shown.
+    let has_tool = |entry: &Entry| matches!(entry, Entry::Tool { .. });
+    assert!(!entries(&updates).iter().any(has_tool), "{updates:#?}");
+}
 
 #[test]
 fn an_edit_is_shown_where_it_was_made_in_the_file() {

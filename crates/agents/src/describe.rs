@@ -1,6 +1,6 @@
 //! How tools and their work are put into words that any agent's user can read.
 
-use mia_domain::{Hunk, Line};
+use mia_domain::{Hunk, Line, Step, StepState};
 use serde_json::Value;
 
 /// The input of a tool, one named value after the other.
@@ -30,6 +30,28 @@ pub fn tool_name(name: &str) -> String {
         .strip_prefix("mcp__")
         .and_then(|name| name.split_once("__"));
     parts.map_or_else(|| name.into(), |(server, tool)| format!("{server}: {tool}"))
+}
+
+/// The steps that an agent has listed, each with a status and its words in the field `text`.
+/// `None` if that is no such list.
+pub fn steps(list: &Value, text: &str) -> Option<Vec<Step>> {
+    let step = |step: &Value| {
+        Some(Step {
+            text: step[text].as_str()?.into(),
+            state: step_state(&step["status"])?,
+        })
+    };
+    list.as_array()?.iter().map(step).collect()
+}
+
+/// The status of a step, for which all agents have the same words.
+pub fn step_state(status: &Value) -> Option<StepState> {
+    match status.as_str()? {
+        "pending" => Some(StepState::Ahead),
+        "in_progress" | "inProgress" => Some(StepState::Now),
+        "completed" => Some(StepState::Done),
+        _ => None,
+    }
 }
 
 /// The lines of a file that is written as a whole.
