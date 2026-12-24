@@ -34,8 +34,7 @@ use self::{
     texts::{TextOf, Texts},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Language, Surfaces as _, TextSize as _,
-    asking, button,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _, asking, button,
     closeup::{Change, Place},
     composer::Composer,
     pt, spoken,
@@ -331,9 +330,9 @@ impl Conversation {
                         .list()
                         .child(spoken(l.cannot_go_back(&l.refused(refused))))
                         .child(
-                            button("again", l.pick("Try again", "再试一次")).on_click(
-                                move |_, _, cx| closeup.update(cx, Closeup::load_earlier),
-                            ),
+                            button("again", l.try_again()).on_click(move |_, _, cx| {
+                                closeup.update(cx, Closeup::load_earlier)
+                            }),
                         ),
                 ),
         )
@@ -360,7 +359,7 @@ impl Render for Conversation {
         )
         .with_row_style(StyleRefinement::default().px_0().pb_0())
         .with_list_style(StyleRefinement::default().pt_0().pb(pt(16.)))
-        .with_jump_button_label(l.pick("To the end", "到最后"));
+        .with_jump_button_label(l.to_the_end());
         let find_bar = self.find_bar().map(|bar| {
             div()
                 .flex()
@@ -375,7 +374,7 @@ impl Render for Conversation {
         div()
             .id("conversation")
             .role(Role::Region)
-            .aria_label(l.pick("Conversation", "对话"))
+            .aria_label(l.the_conversation())
             .test_support()
             .track_focus(&self.focus)
             .v_flex()
@@ -414,19 +413,10 @@ impl Render for Conversation {
 
 /// Copies a text, and shows for a moment that it has.
 fn copy_button(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -> Clipboard {
-    let name = cx.language().pick("Copy", "复制");
+    let name = cx.language().copy();
     Clipboard::new(id)
         .value(text)
         .small()
         .tooltip(name)
         .accessibility_label(name)
-}
-
-impl Language {
-    fn cannot_go_back(self, reason: &str) -> String {
-        match self {
-            Self::English => format!("What came before cannot be loaded: {reason}"),
-            Self::Chinese => format!("更早的内容加载不了：{reason}"),
-        }
-    }
 }

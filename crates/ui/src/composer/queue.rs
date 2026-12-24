@@ -48,7 +48,7 @@ pub fn queue(
                 div()
                     .id("queue")
                     .role(Role::List)
-                    .aria_label(cx.language().pick("Waiting to be read", "等 agent 读的话"))
+                    .aria_label(cx.language().waiting_to_be_read())
                     .test_support()
                     .v_flex()
                     .py(pt(4.))
@@ -69,7 +69,7 @@ impl Queue<'_> {
     /// Why nothing goes on by itself, and the way on.
     fn why_held(&self, first: &Prompt, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let send = button("go on", l.pick("Send the first one", "发送第一条"));
+        let send = button("go on", l.send_the_first_one());
         div()
             .h_flex()
             .gap(pt(8.))
@@ -91,13 +91,10 @@ impl Queue<'_> {
         let p = cx.palette();
         let text = prompt.text.trim();
         let (icon, state) = match prompt.state {
-            PromptState::Waiting => (Icon::Waiting, l.pick("waits", "在等")),
-            PromptState::Held => (Icon::Pause, l.pick("held back", "暂停中")),
-            PromptState::Sent => (Icon::Send, l.pick("on its way", "正在送达")),
-            PromptState::Unconfirmed => (
-                Icon::Problem,
-                l.pick("may not have arrived", "可能没有送到"),
-            ),
+            PromptState::Waiting => (Icon::Waiting, l.prompt_waits()),
+            PromptState::Held => (Icon::Pause, l.prompt_is_held_back()),
+            PromptState::Sent => (Icon::Send, l.prompt_is_on_its_way()),
+            PromptState::Unconfirmed => (Icon::Problem, l.may_not_have_arrived()),
         };
         let says_state = matches!(prompt.state, PromptState::Sent | PromptState::Unconfirmed);
         let first_line = text.lines().next().unwrap_or_default().to_owned();
@@ -132,7 +129,7 @@ impl Queue<'_> {
         };
         let change = self.on_change.clone().map(|on_change| {
             let prompt = prompt.clone();
-            act("change", Icon::Edit, l.pick("Change", "修改"))
+            act("change", Icon::Edit, l.change_this())
                 .on_click(move |_, window, cx| on_change(&prompt, window, cx))
         });
         let take_back = SessionCommand::TakeBack {
@@ -142,15 +139,9 @@ impl Queue<'_> {
         div()
             .h_flex()
             .flex_none()
-            .child(
-                act("now", Icon::Send, l.pick("Say it now", "现在就说"))
-                    .on_click(self.send_now(prompt)),
-            )
+            .child(act("now", Icon::Send, l.say_it_now()).on_click(self.send_now(prompt)))
             .children(change)
-            .child(
-                act("take back", Icon::Close, l.pick("Take back", "撤回"))
-                    .on_click(self.order(take_back)),
-            )
+            .child(act("take back", Icon::Close, l.take_back()).on_click(self.order(take_back)))
     }
 
     fn send_now(&self, prompt: &Prompt) -> impl Fn(&ClickEvent, &mut Window, &mut App) + use<> {
@@ -172,23 +163,12 @@ impl Queue<'_> {
 impl Language {
     fn held_back(self, state: &SessionState) -> &'static str {
         match state {
-            SessionState::Idle(Some(Outcome::Failed { .. })) => self.pick(
-                "Held back, because the last turn failed",
-                "先不发送，因为上一回合失败了",
-            ),
-            SessionState::Idle(Some(Outcome::Interrupted)) => self.pick(
-                "Held back, because the last turn was stopped",
-                "先不发送，因为上一回合被停下了",
-            ),
-            SessionState::Stopped { interrupted: true } | SessionState::CannotStart(_) => self
-                .pick(
-                    "Held back, because the agent was cut off",
-                    "先不发送，因为 agent 中断了",
-                ),
-            _ => self.pick(
-                "Held back until a turn succeeds",
-                "先不发送，等有一回合顺利结束",
-            ),
+            SessionState::Idle(Some(Outcome::Failed { .. })) => self.held_back_after_a_failure(),
+            SessionState::Idle(Some(Outcome::Interrupted)) => self.held_back_after_a_stop(),
+            SessionState::Stopped { interrupted: true } | SessionState::CannotStart(_) => {
+                self.held_back_after_a_cut()
+            }
+            _ => self.held_back_until_a_success(),
         }
     }
 }

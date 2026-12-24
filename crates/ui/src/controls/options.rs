@@ -122,11 +122,7 @@ fn switch(value: Option<&OptionValue>, on_change: Report, cx: &App) -> impl Into
         Some(OptionValue::Switch(on)) => Some(*on),
         _ => None,
     };
-    let labels = [
-        l.pick("Default", "默认"),
-        l.pick("On", "开"),
-        l.pick("Off", "关"),
-    ];
+    let labels = [l.default(), l.switch_on(), l.off()];
     let chosen = values.iter().position(|it| *it == value).unwrap_or(0);
     choice(
         "switch",
@@ -281,32 +277,20 @@ fn name(spec: &OptionSpec, value: &OptionValue) -> SharedString {
 impl Language {
     /// What stands where nothing is chosen.
     fn unchosen(self, spec: &OptionSpec) -> SharedString {
-        let default = self.pick("Default", "默认");
-        match (&spec.default, self) {
-            (None, _) => default.into(),
-            (Some(value), Self::English) => format!("{default} ({})", name(spec, value)).into(),
-            (Some(value), Self::Chinese) => format!("{default}（{}）", name(spec, value)).into(),
+        match &spec.default {
+            None => self.default().into(),
+            Some(value) => self.default_is(&name(spec, value)).into(),
         }
     }
 
-    fn wrong(self, error: &OptionError) -> SharedString {
-        match (error, self) {
-            (OptionError::OutOfRange { min, max }, Self::English) => {
-                format!("Has to be between {min} and {max}").into()
+    fn wrong(self, error: &OptionError) -> String {
+        match error {
+            OptionError::OutOfRange { min, max } => self.has_to_be_between(*min, *max),
+            OptionError::OffStep { min, step } => self.goes_up_in_steps(*min, *step),
+            OptionError::WrongType => self.has_to_be_a_number().into(),
+            OptionError::NoSuchOption | OptionError::NotAChoice => {
+                self.model_does_not_take_this().into()
             }
-            (OptionError::OutOfRange { min, max }, Self::Chinese) => {
-                format!("要在 {min} 和 {max} 之间").into()
-            }
-            (OptionError::OffStep { min, step }, Self::English) => {
-                format!("Goes up from {min} in steps of {step}").into()
-            }
-            (OptionError::OffStep { min, step }, Self::Chinese) => {
-                format!("从 {min} 开始，每次增加 {step}").into()
-            }
-            (OptionError::WrongType, _) => self.pick("Has to be a number", "要填一个数字").into(),
-            (OptionError::NoSuchOption | OptionError::NotAChoice, _) => self
-                .pick("The model does not take this", "模型不接受这个值")
-                .into(),
         }
     }
 }

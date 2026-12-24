@@ -1,112 +1,70 @@
 use jiff::civil::Time;
 use mia_domain::{Plan, RunIn, Schedule, Wake, Weekly};
+use mia_language::Language as Words;
 
 use crate::Language;
 
 /// A bot to begin with. Everything about it can be changed.
 pub struct Template {
-    name: Bilingual,
+    name: Text,
     /// What it is for, in one sentence.
-    job: Bilingual,
-    identity: Bilingual,
+    job: Text,
+    identity: Text,
     /// What it could do without being told.
     habit: Option<Habit>,
 }
 
 /// Something a bot does at nine o'clock on some days.
 pub struct Habit {
-    name: Bilingual,
-    instructions: Bilingual,
+    name: Text,
+    instructions: Text,
     /// Monday comes first.
     days: [bool; 7],
 }
 
-type Bilingual = (&'static str, &'static str);
+type Text = fn(Words) -> &'static str;
 
 /// What developers need most often, the most useful one first.
 pub const TEMPLATES: [Template; 5] = [
     Template {
-        name: ("Builder", "开发"),
-        job: (
-            "Builds features and fixes bugs, up to a change that is ready to merge.",
-            "实现功能、修 bug，一直做到改动可以合并。",
-        ),
-        identity: (
-            include_str!("templates/builder.en.md"),
-            include_str!("templates/builder.zh.md"),
-        ),
+        name: Words::builder,
+        job: Words::builder_job,
+        identity: Words::builder_identity,
         habit: None,
     },
     Template {
-        name: ("Reviewer", "审查"),
-        job: (
-            "Reads every change before it goes in, and says what has to be different.",
-            "在合并之前读每一处改动，说清楚哪里必须改。",
-        ),
-        identity: (
-            include_str!("templates/reviewer.en.md"),
-            include_str!("templates/reviewer.zh.md"),
-        ),
+        name: Words::reviewer,
+        job: Words::reviewer_job,
+        identity: Words::reviewer_identity,
         habit: Some(Habit {
-            name: ("Open pull requests", "看待审的 PR"),
-            instructions: (
-                "Look at the pull requests that are open, in every project you know. Review \
-                 those that have changed since you last looked, and tell me which of them wait \
-                 for me.",
-                "看一下你知道的每个项目里还开着的 pull request。上次看过之后又有改动的，审查一遍，再告诉我哪些在等我。",
-            ),
+            name: Words::reviewer_habit,
+            instructions: Words::reviewer_habit_instructions,
             days: WORKDAYS,
         }),
     },
     Template {
-        name: ("Docs keeper", "文档"),
-        job: (
-            "Keeps the documentation true, whatever changes in the code.",
-            "不管代码怎么变，都让文档保持正确。",
-        ),
-        identity: (
-            include_str!("templates/writer.en.md"),
-            include_str!("templates/writer.zh.md"),
-        ),
+        name: Words::docs_keeper,
+        job: Words::docs_keeper_job,
+        identity: Words::docs_keeper_identity,
         habit: Some(Habit {
-            name: ("Check the documentation", "核对文档"),
-            instructions: (
-                "Compare the documentation with everything that has been merged since your last \
-                 visit. Put right what is clear, and ask me about the rest all at once.",
-                "把文档和你上次看过之后合并的改动对一遍。清楚的直接改好，其余的一次问完。",
-            ),
+            name: Words::docs_keeper_habit,
+            instructions: Words::docs_keeper_habit_instructions,
             days: [true, false, false, false, false, false, false],
         }),
     },
     Template {
-        name: ("Release manager", "发版"),
-        job: (
-            "Prepares new versions and brings them out without surprises.",
-            "准备新版本，稳稳当当地发出去。",
-        ),
-        identity: (
-            include_str!("templates/releaser.en.md"),
-            include_str!("templates/releaser.zh.md"),
-        ),
+        name: Words::release_manager,
+        job: Words::release_manager_job,
+        identity: Words::release_manager_identity,
         habit: None,
     },
     Template {
-        name: ("Issue sorter", "整理 issue"),
-        job: (
-            "Goes through new issues, finds out what is behind them and says what matters.",
-            "过一遍新来的 issue，查清楚原因，告诉你哪些要紧。",
-        ),
-        identity: (
-            include_str!("templates/sorter.en.md"),
-            include_str!("templates/sorter.zh.md"),
-        ),
+        name: Words::issue_sorter,
+        job: Words::issue_sorter_job,
+        identity: Words::issue_sorter_identity,
         habit: Some(Habit {
-            name: ("New issues", "新来的 issue"),
-            instructions: (
-                "Go through the issues that are new or have new comments since you last looked, \
-                 and tell me which of them need me.",
-                "过一遍上次看过之后新来的、或者有新评论的 issue，告诉我哪些需要我处理。",
-            ),
+            name: Words::issue_sorter_habit,
+            instructions: Words::issue_sorter_habit_instructions,
             days: WORKDAYS,
         }),
     },
@@ -116,16 +74,16 @@ const WORKDAYS: [bool; 7] = [true, true, true, true, true, false, false];
 
 impl Template {
     pub fn name(&self, l: Language) -> &'static str {
-        l.pick(self.name.0, self.name.1)
+        (self.name)(*l)
     }
 
     pub fn job(&self, l: Language) -> &'static str {
-        l.pick(self.job.0, self.job.1)
+        (self.job)(*l)
     }
 
     /// Who the bot is and how it works, in Markdown.
     pub fn identity(&self, l: Language) -> &'static str {
-        l.pick(self.identity.0, self.identity.1)
+        (self.identity)(*l)
     }
 
     pub fn habit(&self) -> Option<&Habit> {
@@ -141,9 +99,9 @@ impl Habit {
         let schedule = Schedule::Cron(Weekly { time, days }.cron()?);
         let grace = schedule.usual_grace();
         Some(Plan {
-            name: l.pick(self.name.0, self.name.1).into(),
+            name: (self.name)(*l).into(),
             wake: Wake::At { schedule, grace },
-            instructions: l.pick(self.instructions.0, self.instructions.1).into(),
+            instructions: (self.instructions)(*l).into(),
             run_in: RunIn::Home,
             precheck: None,
         })

@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 use mia_domain::Decision;
 
-use crate::{ActiveLanguage as _, Language};
+use crate::ActiveLanguage as _;
 
 /// Some questions, and what the user has picked and written so far. A
 /// [`DecisionCard`](super::DecisionCard) shows them. Whoever asks keeps this, so that nothing is
@@ -39,7 +39,7 @@ impl Reply {
                 TextareaState::new(window, cx)
                     .auto_grow(1, 8)
                     .submit_on_enter(true)
-                    .placeholder(cx.language().own_words())
+                    .placeholder(cx.language().in_your_own_words())
             });
             let changes = cx.subscribe(&words, move |reply, _, event, cx| match event {
                 InputEvent::Change => reply.write(nth, cx),
@@ -135,11 +135,5 @@ impl Reply {
         if let Some(answer) = self.answer(cx) {
             cx.emit(answer);
         }
-    }
-}
-
-impl Language {
-    pub(super) fn own_words(self) -> &'static str {
-        self.pick("In your own words", "用自己的话说")
     }
 }

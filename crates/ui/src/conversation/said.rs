@@ -93,8 +93,8 @@ impl Conversation {
     ) -> impl IntoElement {
         let l = cx.language();
         let label = match is_whole {
-            false => l.pick("Show all", "显示全部"),
-            true => l.pick("Show less", "收起"),
+            false => l.show_all(),
+            true => l.show_less(),
         };
         use gpui_kit::component::button::ButtonVariants as _;
         button("rest", label)
@@ -115,10 +115,7 @@ impl Conversation {
         let p = cx.palette();
         let workbench = self.desk.read(cx).workbench().clone();
         let Some(message) = workbench.message(id) else {
-            let gone = l.pick(
-                "A message that mia no longer has",
-                "一条 mia 已经没有的消息",
-            );
+            let gone = l.message_is_lost();
             let gone = spoken(gone).list().text_color(p.faint).py(pt(6.));
             return gone.into_any_element();
         };
@@ -146,7 +143,7 @@ impl Conversation {
         let p = cx.palette();
         let picture = Icon::Automations.regular();
         let picture = picture.flex_none().text_color(p.faint);
-        let how = l.pick("wakes the bot", "唤醒了 bot");
+        let how = l.wakes_the_bot();
         let state = self.text(TextOf::Entry(place), instructions, cx);
         let events = events.iter().enumerate().map(|(nth, event)| {
             let what = l.happened(event);
@@ -285,69 +282,55 @@ pub(super) fn beginning(text: &str) -> &str {
 }
 
 impl Language {
-    fn you_said(self, text: &str) -> String {
-        match self {
-            Self::English => format!("You: {text}"),
-            Self::Chinese => format!("你：{text}"),
-        }
-    }
-
     /// What the sender does with a message.
     pub fn message(self, message: &Message) -> &'static str {
         match message.kind {
-            Kind::Job => self.pick("hands out a job", "交代任务"),
-            Kind::Question => self.pick("asks", "问"),
+            Kind::Job => self.hands_out_a_job(),
+            Kind::Question => self.asks(),
             Kind::Reply {
                 automatic: false, ..
-            } => self.pick("replies", "回复"),
+            } => self.replies(),
             Kind::Reply {
                 automatic: true, ..
-            } => self.pick("cannot answer, says mia", "没法回答（mia 代为说明）"),
-            Kind::Handoff => self.pick("hands this over", "转交"),
-            Kind::Report(Verdict::Succeeded) => self.pick("reports: done", "报告：完成了"),
-            Kind::Report(Verdict::Failed) => self.pick("reports: not done", "报告：没有完成"),
-            Kind::Report(Verdict::Missing(_)) => {
-                self.pick("has not reported, says mia", "没有交报告（mia 代为说明）")
-            }
+            } => self.cannot_answer_says_mia(),
+            Kind::Handoff => self.hands_this_over(),
+            Kind::Report(Verdict::Succeeded) => self.reports_done(),
+            Kind::Report(Verdict::Failed) => self.reports_not_done(),
+            Kind::Report(Verdict::Missing(_)) => self.has_not_reported_says_mia(),
             Kind::Landing(fate) => match fate {
-                Fate::PutOff => self.pick("changes put off", "改动先放着"),
-                Fate::SentBack => self.pick("sent back to work", "被退回继续改"),
-                Fate::Proposed => self.pick("changes are in a pull request", "改动已提 PR"),
-                Fate::Merged => self.pick("changes merged", "改动已合并"),
-                Fate::Discarded => self.pick("changes discarded", "改动已丢弃"),
+                Fate::PutOff => self.changes_were_put_off(),
+                Fate::SentBack => self.sent_back_to_work(),
+                Fate::Proposed => self.changes_were_proposed(),
+                Fate::Merged => self.changes_were_merged(),
+                Fate::Discarded => self.changes_were_discarded(),
             },
-            Kind::Note => self.pick("mentions", "告知"),
+            Kind::Note => self.mentions_you(),
         }
     }
 
     fn detail(self, detail: &Detail) -> String {
-        match self {
-            Self::English => detail.words(),
-            Self::Chinese => match detail {
-                Detail::Draft => "草稿".into(),
-                Detail::Merged => "已合并".into(),
-                Detail::NotMerged => "没有合并".into(),
-                Detail::Approved => "批准".into(),
-                Detail::ChangesRequested => "要求修改".into(),
-                Detail::ChecksPassed => "通过了".into(),
-                Detail::ChecksFailed(checks) => format!("没有通过：{}", checks.join("、")),
-                Detail::Label(label) => label.clone(),
-            },
+        match detail {
+            Detail::Draft => self.is_a_draft().into(),
+            Detail::Merged => self.was_merged().into(),
+            Detail::NotMerged => self.was_not_merged().into(),
+            Detail::Approved => self.approved().into(),
+            Detail::ChangesRequested => self.changes_requested().into(),
+            Detail::ChecksPassed => self.checks_passed().into(),
+            Detail::ChecksFailed(checks) => self.checks_failed(&self.row(checks)),
+            Detail::Label(label) => label.clone(),
         }
     }
 
     pub fn event(self, kind: EventKind) -> &'static str {
         match kind {
-            EventKind::PullRequestOpened => self.pick("pull request opened", "新的 pull request"),
-            EventKind::PullRequestReviewed => self.pick("reviewed", "有了审查意见"),
-            EventKind::PullRequestCommented | EventKind::IssueCommented => {
-                self.pick("new comment", "新评论")
-            }
-            EventKind::PullRequestClosed => self.pick("pull request closed", "pull request 已关闭"),
-            EventKind::ChecksFinished => self.pick("checks finished", "检查跑完了"),
-            EventKind::IssueOpened => self.pick("issue opened", "新的 issue"),
-            EventKind::IssueLabeled => self.pick("new label", "加了标签"),
-            EventKind::IssueAssigned => self.pick("assigned to you", "分配给了你"),
+            EventKind::PullRequestOpened => self.pull_request_opened(),
+            EventKind::PullRequestReviewed => self.reviewed(),
+            EventKind::PullRequestCommented | EventKind::IssueCommented => self.comment_is_new(),
+            EventKind::PullRequestClosed => self.pull_request_closed(),
+            EventKind::ChecksFinished => self.checks_finished(),
+            EventKind::IssueOpened => self.issue_opened(),
+            EventKind::IssueLabeled => self.label_is_new(),
+            EventKind::IssueAssigned => self.assigned_to_you(),
         }
     }
 

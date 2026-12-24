@@ -20,9 +20,30 @@ needs-you = { $count ->
 
 # Times are short: how long ago something happened, or how long it still takes.
 just-now = now
+seconds = { NUMBER($count) } s
 minutes = { NUMBER($count) } min
 hours = { NUMBER($count) } h
 days = { NUMBER($count) } d
 
 # Between things that stand in a row.
 between-things = ,{" "}
+
+# What counts as long as nothing else is chosen.
+default-is = Default ({ $value })
+
+# Between the parts of a sentence, such as the things that somebody did one after the other.
+between-clauses = ,{" "}
+# Such as 1 h 5 min.
+larger-and-smaller = { $larger } { $smaller }
+count-of-tokens = { $count } tokens
+
+# On buttons, and next to fields.
+cancel = Cancel
+default = Default
+look-again = Look again
+looking-for-it = Looking for it…
+name = Name
+not-installed = Not installed
+off = Off
+shown-as = Shown as
+try-again = Try again

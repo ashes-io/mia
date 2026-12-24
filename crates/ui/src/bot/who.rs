@@ -35,11 +35,11 @@ impl Who<'_> {
     ) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let name = l.pick("Name", "名字");
-        let job = l.pick("What it is for", "负责什么");
+        let name = l.name();
+        let job = l.what_it_is_for();
         let problem = self.problem.map(|problem| match problem {
-            Refused::NameTaken => l.pick("Another bot has this name", "已经有 bot 叫这个名字了"),
-            _ => l.pick("It needs a name to be called by", "得先有个名字，才好叫它"),
+            Refused::NameTaken => l.another_bot_has_this_name(),
+            _ => l.bot_needs_a_name(),
         });
         // The fields say their names themselves.
         let line = |name: &'static str| {
