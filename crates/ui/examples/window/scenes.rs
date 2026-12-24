@@ -252,10 +252,93 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(&[13, 12]),
         acts: &[|window, cx| window.press("ctrl-q", cx)],
     },
+    // The start
     Scene {
-        name: "welcome",
+        name: "start-without-project",
         state: nothing_yet,
         memory: || json!({}),
+        acts: &[],
+    },
+    Scene {
+        name: "start",
+        state: nobody_yet,
+        memory: || json!({}),
+        acts: &[],
+    },
+    Scene {
+        name: "start-setup",
+        state: nobody_yet,
+        memory: || json!({}),
+        acts: &[
+            |window, cx| {
+                let wish = "Make the checkout two columns, and one on phones";
+                window.input(
+                    cx.language().pick(wish, "把结算页改成两栏，手机上还是一栏"),
+                    cx,
+                )
+            },
+            |window, cx| window.within("start").click("setup", cx),
+        ],
+    },
+    // Everybody, and what waits
+    Scene {
+        name: "overview",
+        state: busy,
+        memory: || at("Overview"),
+        acts: &[],
+    },
+    Scene {
+        name: "overview-needs",
+        state: busy,
+        memory: || at("Overview"),
+        acts: &[|window, cx| {
+            let needs = cx.language().pick("Waits for you 2", "等你 2");
+            click("window", needs, window, cx)
+        }],
+    },
+    Scene {
+        name: "overview-crowded",
+        state: |l| State {
+            workbench: Ok(crowded(l)),
+            ..busy(l)
+        },
+        memory: || at("Overview"),
+        acts: &[],
+    },
+    Scene {
+        name: "overview-nobody",
+        state: nobody_yet,
+        memory: || at("Overview"),
+        acts: &[],
+    },
+    Scene {
+        name: "waits",
+        state: usual,
+        memory: || at("Inbox"),
+        acts: &[],
+    },
+    Scene {
+        name: "waits-stuck",
+        state: |l| State {
+            workbench: Ok(sample::stuck(l)),
+            ..usual(l)
+        },
+        memory: || at("Inbox"),
+        acts: &[],
+    },
+    Scene {
+        name: "waits-crowded",
+        state: |l| State {
+            workbench: Ok(crowded(l)),
+            ..usual(l)
+        },
+        memory: || at("Inbox"),
+        acts: &[],
+    },
+    Scene {
+        name: "waits-nothing",
+        state: nobody_yet,
+        memory: || at("Inbox"),
         acts: &[],
     },
     Scene {
@@ -594,16 +677,16 @@ pub const SCENES: &[Scene] = &[
             |window, cx| {
                 let reviewer = cx.language().pick(
                     "Reviewer, Reads every change before it goes in, and says what has to be \
-                     different.",
-                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。",
+                     different., Weekdays at 09:00",
+                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。, 工作日 09:00",
                 );
                 reveal("details", reviewer, window, cx)
             },
             |window, cx| {
                 let reviewer = cx.language().pick(
                     "Reviewer, Reads every change before it goes in, and says what has to be \
-                     different.",
-                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。",
+                     different., Weekdays at 09:00",
+                    "审查, 在合并之前读每一处改动，说清楚哪里必须改。, 工作日 09:00",
                 );
                 click("details", reviewer, window, cx)
             },
@@ -632,6 +715,12 @@ pub const SCENES: &[Scene] = &[
         state: at_home,
         memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
         acts: &[],
+    },
+    Scene {
+        name: "profile-looks",
+        state: at_home,
+        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        acts: &[|window, cx| window.within("profile").click("change-looks", cx)],
     },
     Scene {
         name: "profile-automations",
@@ -1212,6 +1301,53 @@ pub fn usual(l: Language) -> State {
     }
 }
 
+/// Everybody has said something by now.
+fn busy(l: Language) -> State {
+    let said = [
+        (
+            14,
+            l.pick(
+                "The timeout is written down in **three places**, and they differ: 30 s, 45 s and \
+                 none at all in `client.rs`. I look at who calls it before I say what to change.",
+                "超时时间写在**三个地方**，还不一样：30 秒、45 秒，`client.rs` 里干脆没有。\
+                 我先看看谁在调用它，再说该怎么改。",
+            ),
+        ),
+        (
+            15,
+            l.pick(
+                "`ReadError` now names what went wrong instead of where: `Truncated`, `TooLarge` \
+                 and `NotText`. Next come the places that match on it.",
+                "`ReadError` 现在说的是出了什么错，不再是错在哪里：`Truncated`、`TooLarge` 和 \
+                 `NotText`。接下来改匹配它的地方。",
+            ),
+        ),
+        (
+            151,
+            l.pick(
+                "I begin with `flush`, because every other error of the writer comes from there.",
+                "我先从 `flush` 开始，写入端的其他错误都是从那里来的。",
+            ),
+        ),
+        (
+            100 + sample::IRIS,
+            l.pick(
+                "The tag is set and the packages are built. As soon as CI is through, I ask you \
+                 whether 0.9 may go out.",
+                "标签打好了，安装包也构建完了。等 CI 跑完，我就来问你 0.9 能不能发。",
+            ),
+        ),
+    ];
+    let said = said.map(|(session, words)| {
+        let talk = sample::Script::since(2).after(0, sample::says(words));
+        (id(session), talk.over())
+    });
+    State {
+        backstage: Backstage::with(sample::talks(l).into_iter().chain(said)),
+        ..usual(l)
+    }
+}
+
 /// The first worker has left changes that can be looked through, and its bot may have asked about
 /// the item.
 fn landed(l: Language, has_asked: bool) -> State {
@@ -1431,6 +1567,17 @@ fn nothing_yet(_: Language) -> State {
     }
 }
 
+/// There are projects, and nothing has happened in them.
+fn nobody_yet(l: Language) -> State {
+    State {
+        workbench: Ok(Workbench {
+            projects: sample::workbench(l).projects,
+            ..Workbench::default()
+        }),
+        backstage: Backstage::default(),
+    }
+}
+
 fn twelve_bots(mut workbench: Workbench) -> Workbench {
     let portraits = |bots: &[Bot]| bots.iter().map(|bot| bot.portrait).collect::<Vec<_>>();
     for n in workbench.bots.len()..12 {
@@ -1512,6 +1659,11 @@ fn crash() -> Crash {
 fn opened(sessions: &[u128]) -> Value {
     let sessions: Vec<_> = sessions.iter().map(|n| Uuid::from_u128(*n)).collect();
     json!({ "tabs": sessions, "recent": sessions })
+}
+
+/// A window with this page open.
+fn at(page: &str) -> Value {
+    json!({ "place": { "Page": page } })
 }
 
 /// A window with this page of the settings open.

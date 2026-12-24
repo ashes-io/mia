@@ -4,9 +4,9 @@
 use gpui_kit::{prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Item,
-    ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Outcome, Party, Presence, Session,
-    SessionCommand, SessionId, SessionState, Wish, Workbench,
+    Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Decided, Dialog,
+    Item, ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Need, Outcome, Party,
+    Presence, Session, SessionCommand, SessionId, SessionState, Wish, Workbench,
 };
 
 use super::{
@@ -21,6 +21,31 @@ use crate::{
 
 /// How large the picture before an entry is.
 pub const PICTURE: Rems = pt(26.);
+
+/// What the user is needed for, to be dealt with on the spot. `None` if that is over by now.
+pub fn need(
+    desk: &Entity<Desk>,
+    need: &Need,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<DecisionCard> {
+    match need {
+        Need::Decision { item, .. } => decision(desk, item, Shown::InList, window, cx),
+        Need::Changes { worker, .. } => landing::changes(desk, worker.id, cx),
+        Need::Session(session) => dialog(desk, session.id, window, cx),
+        Need::Automation { automation: it, .. } => automation(desk, it.id, cx),
+        Need::Chain { chain: it, .. } => chain(desk, it.id, Shown::InList, cx),
+        Need::Unconfirmed { to, messages } => {
+            let messages: Vec<_> = messages.iter().map(|message| message.id).collect();
+            unconfirmed(desk, *to, &messages, cx)
+        }
+        Need::CutOff(workers) => {
+            let workers: Vec<_> = workers.iter().map(|worker| worker.id).collect();
+            cut_off(desk, &workers, cx)
+        }
+        Need::Page { session, request } => page(desk, session.id, &request.wish, cx),
+    }
+}
 
 /// The question an item has for the user, unless it has none.
 pub fn decision(
@@ -454,6 +479,28 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
             .time(l.elapsed(Timestamp::now().duration_since(item.since())))
             .selected(worker.is_some_and(|worker| state.is_current(worker.id))),
     )
+}
+
+/// Something that the user has decided, the `nth` of several. It leads to its item.
+pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> Row {
+    let workbench = desk.read(cx).workbench();
+    let l = cx.language();
+    let item = decided.item;
+    let bot = workbench.bot(item.owner.bot).map(|bot| l.bot(bot));
+    let answer = l.your_answer(decided.answer);
+    let id = item.id;
+    let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
+    let row = {
+        let desk = desk.clone();
+        Row::new(
+            ElementId::named_usize("decided", nth),
+            decided.decision.question.clone(),
+            move |_, _, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx)),
+        )
+    };
+    pictured(row, picture, Some(Sign::Done), desk.read(cx), cx)
+        .detail(joined(bot.into_iter().chain([answer])))
+        .time(l.elapsed(Timestamp::now().duration_since(decided.at)))
 }
 
 pub fn session(desk: &Entity<Desk>, session: SessionId, cx: &App) -> Option<Row> {

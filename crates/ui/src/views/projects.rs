@@ -11,9 +11,11 @@ use gpui_kit::{
 };
 use mia_domain::{Project, ProjectCommand};
 
+use super::{head, page};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
-    button, heading, icon_button, main_button, pt, spoken, text_field, window::desk::Desk,
+    button, icon_button, main_button, pt, spoken, text_field,
+    window::desk::{Desk, Page},
 };
 
 /// The folders the user has added, and whether agents may start in them.
@@ -168,7 +170,8 @@ impl Projects {
             .flex()
             .items_center()
             .gap(pt(12.))
-            .p(pt(12.))
+            .px(pt(14.))
+            .py(pt(10.))
             .child(Icon::Projects.regular().flex_none().text_color(p.soft))
             .child(
                 div()
@@ -212,30 +215,11 @@ impl Render for Projects {
         let add = cx.listener(|projects, _: &ClickEvent, window, cx| projects.add(window, cx));
         let choose =
             cx.listener(|projects, _: &ClickEvent, window, cx| projects.choose(window, cx));
-        div().id("projects").size_full().overflow_y_scroll().child(
+        page(
+            "projects",
+            head(l.page(Page::Projects), l.what_projects_are(), cx),
             div()
-                .v_flex()
-                .w_full()
-                .max_w(pt(620.))
-                .mx_auto()
-                .px(pt(20.))
-                .pt(pt(22.))
-                .pb(pt(20.))
                 .gap(pt(12.))
-                .child(
-                    div()
-                        .v_flex()
-                        .gap(pt(4.))
-                        .child(heading(l.pick("Projects", "项目")))
-                        .child(
-                            spoken(l.pick(
-                                "The folders your bots may work in.",
-                                "bot 可以在这些文件夹里干活。",
-                            ))
-                            .list()
-                            .text_color(p.soft),
-                        ),
-                )
                 .child(
                     div()
                         .flex()

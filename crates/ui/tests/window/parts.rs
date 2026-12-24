@@ -612,7 +612,7 @@ async fn projects_are_added_trusted_and_removed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_first_start_leads_to_a_project_and_then_to_a_bot(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
-    assert!(user.sees("Put your coding agents to work"));
+    assert!(user.sees("What is there to do today?"));
     user.click("Add a project");
     assert_eq!(chosen(&mut user, "rail").unwrap(), "Projects");
 
@@ -622,7 +622,7 @@ async fn a_first_start_leads_to_a_project_and_then_to_a_bot(cx: &mut TestAppCont
         ..Default::default()
     }));
     user.click("Inbox");
-    user.click("Create a bot");
+    user.click("New bot");
     assert_eq!(chosen(&mut user, "rail").unwrap(), "New bot");
 }
 

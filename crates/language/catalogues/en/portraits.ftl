@@ -52,3 +52,10 @@ character = { $name ->
     [wolf] Wolf
    *[other] Somebody else
 }
+# On the button in the banner of a bot, and the whole of it for those who only hear it.
+change-looks = Change its looks
+# Has chance pick one.
+anybody = Anybody
+people = People
+animals = Animals
+close = Close

@@ -1,8 +1,12 @@
-use jiff::civil::Time;
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use jiff::{Timestamp, civil::Time, tz::TimeZone};
 use mia_domain::{Bot, Character, Person, Plan, Portrait, RunIn, Schedule, Wake, Weekly};
 use mia_language::Language as Words;
 
-use crate::Language;
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Banner, HEADING, Language, Stands, Surfaces as _,
+    TextSize as _, Tones, pt,
+};
 
 /// A bot to begin with. Everything about it can be changed.
 pub struct Template {
@@ -95,6 +99,51 @@ impl Template {
 
     pub fn habit(&self) -> Option<&Habit> {
         self.habit.as_ref()
+    }
+
+    /// When a bot that begins with it starts to work, in a few words.
+    fn starts(&self, l: Language) -> String {
+        match self.habit().and_then(|habit| habit.plan(l)) {
+            Some(plan) => l.wake(&plan.wake, Timestamp::now(), &TimeZone::system()),
+            None => l.when_told_to().into(),
+        }
+    }
+
+    /// All that its card says.
+    pub fn spoken(&self, l: Language) -> String {
+        let (name, job, starts) = (self.name(l), self.job(l), self.starts(l));
+        format!("{name}, {job}, {starts}")
+    }
+
+    /// Draws it on a card: on the banner of `character`, who would be the bot, what it is called
+    /// and when it starts, and below what it is for.
+    pub fn on_card<T: Styled + ParentElement>(&self, card: T, character: Character, cx: &App) -> T {
+        let l = cx.language();
+        let tones = Tones::of(character, cx.palette());
+        let starts = div().second().text_color(tones.soft_on_banner());
+        let banner = Banner::new(character, pt(74.), Stands::Right).tops_card();
+        card.v_flex()
+            .items_stretch()
+            .justify_start()
+            .card(cx)
+            .child(
+                banner.child(
+                    div()
+                        .v_flex()
+                        .min_w_0()
+                        .child(div().title().font_weight(HEADING).child(self.name(l)))
+                        .child(starts.child(self.starts(l))),
+                ),
+            )
+            .child(
+                div()
+                    .px(pt(14.))
+                    .pt(pt(11.))
+                    .pb(pt(14.))
+                    .detail()
+                    .text_color(cx.palette().soft)
+                    .child(self.job(l)),
+            )
     }
 }
 

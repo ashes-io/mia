@@ -13,14 +13,16 @@ use gpui_kit::{
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Space, Workbench};
 
-use super::automations;
+use super::{automations, head};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language,
     Measures as _, Surfaces as _, TextSize as _,
     bot::{Files, Setup, Who, setup_lines},
-    button, empty_state, form, form_name, height, icon_button,
+    button,
+    conversation::rounded,
+    empty_state, form, form_name, height, icon_button,
     language::amid,
-    problem_note, pt, radius, spoken, switch,
+    main_button, problem_note, pt, radius, spoken, switch,
     window::desk::{Desk, Page, Place},
 };
 
@@ -307,25 +309,37 @@ impl Profile {
                     desk.update(cx, |desk, cx| desk.send(command, cx));
                 })
         };
-        let delete = button("delete", l.pick("Delete…", "删除…"))
-            .icon(Icon::Remove.regular())
+        let delete = l.pick("Delete…", "删除…");
+        let delete = icon_button("delete", Icon::Remove.regular(), delete)
             .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx)));
+        let talk = {
+            let desk = self.desk.clone();
+            main_button("talk", l.talk_to_it())
+                .icon(Icon::Chat.filled())
+                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.pick(id, cx)))
+        };
         let buttons = div()
             .h_flex()
             .flex_wrap()
             .gap(pt(6.))
-            .mt(pt(4.))
+            .children(self.is_page.then_some(talk))
             .child(pause)
             .child(delete);
         let this = cx.weak_entity();
+        let bots = &self.desk.read(cx).workbench().bots;
+        let others = bots.iter().filter(|other| other.id != id);
         let who = Who {
             portrait: bot.portrait,
+            others: others.map(|other| other.portrait).collect(),
             name: &self.name,
             problem: self.problem.as_ref(),
             job: &self.job,
         };
         who.show(
-            [buttons.into_any_element()],
+            [
+                buttons.into_any_element(),
+                self.tally(id, cx).into_any_element(),
+            ],
             wide,
             move |portrait, _, cx| {
                 this.update(cx, |this, cx| {
@@ -335,6 +349,42 @@ impl Profile {
             },
             cx,
         )
+    }
+
+    /// How much it has done, and what that has cost today.
+    fn tally(&self, bot: BotId, cx: &App) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let p = cx.palette();
+        let today = Timestamp::now()
+            .to_zoned_datetime(TimeZone::system())
+            .date();
+        let tally = self.desk.read(cx).workbench().tally(bot, today);
+        let part = |number: SharedString, name: &'static str| {
+            div()
+                .id(name)
+                .role(gpui_kit::Role::Label)
+                .aria_label(format!("{name}: {number}"))
+                .test_support()
+                .flex_auto()
+                .px(pt(12.))
+                .py(pt(9.))
+                .card(cx)
+                .child(div().heading().child(number))
+                .child(
+                    div()
+                        .second()
+                        .whitespace_nowrap()
+                        .text_color(p.faint)
+                        .child(name),
+                )
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(pt(8.))
+            .child(part(tally.done.to_string().into(), l.items_done()))
+            .child(part(tally.in_progress.to_string().into(), l.in_progress()))
+            .child(part(rounded(tally.tokens).into(), l.tokens_today()))
     }
 
     /// Whether it can use the browser.
@@ -579,11 +629,9 @@ impl Render for Profile {
             .relative()
             .v_flex()
             .w_full()
-            .max_w(pt(620.))
-            .mx_auto()
             .gap(pt(12.))
             .map(|it| match self.is_page {
-                true => it.px(pt(20.)).pt(pt(22.)).pb(pt(32.)),
+                true => it.px(pt(16.)).pb(pt(32.)),
                 false => it.p(pt(12.)),
             })
             .children(above)
@@ -595,10 +643,11 @@ impl Render for Profile {
             .child(identity)
             .child(memory)
             .children(topics);
-        div()
+        let profile = div()
             .id("profile")
             .flex()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .children(beside)
             .child(
                 div()
@@ -609,7 +658,16 @@ impl Render for Profile {
                     .h_full()
                     .overflow_y_scroll()
                     .child(content),
-            )
+            );
+        let head = self.is_page.then(|| {
+            let page = l.page(Page::Profile(self.bot));
+            head(page, l.changes_count_at_once(), cx)
+        });
+        div()
+            .v_flex()
+            .size_full()
+            .children(head)
+            .child(profile)
             .into_any_element()
     }
 }

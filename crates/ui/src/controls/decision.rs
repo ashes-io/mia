@@ -40,6 +40,7 @@ pub struct DecisionCard {
     evidence: Option<AnyElement>,
     also: Vec<(SharedString, Vec<Answer>, OnAnswer)>,
     wide: bool,
+    bare: bool,
     disabled: bool,
     slides_in: bool,
 }
@@ -98,6 +99,7 @@ impl DecisionCard {
             evidence: None,
             also: Vec::new(),
             wide: false,
+            bare: false,
             disabled: false,
             slides_in: false,
         }
@@ -123,6 +125,13 @@ impl DecisionCard {
     /// What it is about, where everything around belongs to the one who asks.
     pub fn about(mut self, about: impl Into<SharedString>) -> Self {
         self.head = Some(Head::About(about.into()));
+        self
+    }
+
+    /// Lies in a card already, which says who asks.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self.head = None;
         self
     }
 
@@ -209,7 +218,11 @@ impl RenderOnce for DecisionCard {
             .children(command)
             .children(evidence);
 
-        let body = div().v_flex().px(pt(16.)).pt(pt(14.)).pb(pt(16.));
+        let body = div().v_flex();
+        let body = match self.bare {
+            true => body,
+            false => body.px(pt(16.)).pt(pt(14.)).pb(pt(16.)),
+        };
         let body = match self.matter {
             Matter::Choice {
                 question,
@@ -269,7 +282,7 @@ impl RenderOnce for DecisionCard {
             .test_support()
             .relative()
             .v_flex()
-            .card(cx)
+            .when(!self.bare, |it| it.card(cx))
             .text_color(p.ink)
             .children(head)
             .child(body)

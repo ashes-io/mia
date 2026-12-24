@@ -251,8 +251,14 @@ impl When {
     }
 
     /// The lines of a [`form`](crate::form) in which the user describes it, with what is wrong
-    /// with it if they are to know.
-    pub fn lines(&self, lack: Option<&Lack>, cx: &mut Context<Self>) -> Vec<FormLine> {
+    /// with it if they are to know. The next times are said unless it `is_planned` like this
+    /// already, for then the page shows them.
+    pub fn lines(
+        &self,
+        lack: Option<&Lack>,
+        is_planned: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<FormLine> {
         let l = cx.language();
         let wake = self.wake(cx);
         let kinds = KINDS.map(|kind| l.occasion(kind));
@@ -282,7 +288,9 @@ impl When {
             Kind::Event => self.on_event(cx).into_any_element(),
             Kind::Cron => self.expression(cx).into_any_element(),
         });
-        let next = wake.ok().and_then(|wake| l.what_comes_next(&wake));
+        let says = |wake: &Wake| !is_planned || matches!(wake, Wake::On(_));
+        let next = wake.ok().filter(says);
+        let next = next.and_then(|wake| l.what_comes_next(&wake));
         let next = next.map(|next| spoken(next).list().text_color(cx.palette().soft));
         let when = FormLine::new(l.pick("When", "什么时候"), control)
             .note(next)

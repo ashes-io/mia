@@ -7,16 +7,17 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Automation, AutomationCommand, AutomationId, BotId, Planner, Presence, Run, Wake, Workbench,
+    Automation, AutomationCommand, AutomationId, BotId, Outcome, Planner, Presence, Run, RunIn,
+    RunResult, Wake, Workbench,
 };
 
 use self::editor::Editor;
-use super::{has_room_for_both, side_by_side};
+use super::{has_room_for_both, head, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, Sign, Surfaces as _,
-    TextSize as _, button, empty_state, form_name, heading, height, icon_button,
+    ActiveLanguage as _, ActivePalette as _, Banner, Icon, Language, Row, Sign, Stands,
+    Surfaces as _, TextSize as _, Tones, button, empty_state, form_name, height, icon_button,
     language::amid,
-    main_button, portrait, problem_note, pt, section_label, spoken,
+    main_button, problem_note, pt, section_label, sign, small_heading, spoken,
     window::{
         desk::{Desk, Page, Place, Subject},
         entries,
@@ -100,40 +101,19 @@ impl Automations {
                 .child(section_label(name, automations.len(), cx))
                 .children(rows)
         });
-        let desk = self.desk.clone();
-        let new = icon_button(
-            "new-automation",
-            Icon::Add,
-            l.pick("New automation", "新自动化"),
-        );
-        let new = new.on_click(move |_, _, cx| {
-            desk.update(cx, |desk, cx| desk.begin_automation(None, cx));
-        });
-        div()
-            .v_flex()
-            .size_full()
-            .child(
-                div()
-                    .h_flex()
-                    .pl(pt(16.))
-                    .pr(pt(8.))
-                    .pt(pt(12.))
-                    .child(heading(l.pick("Automations", "自动化")).flex_1())
-                    .child(new),
-            )
-            .child(
-                div()
-                    .id("automations")
-                    .role(Role::List)
-                    .aria_label(l.pick("Automations", "自动化"))
-                    .test_support()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(pt(6.))
-                    .pb(pt(12.))
-                    .children(groups),
-            )
+        div().v_flex().size_full().child(
+            div()
+                .id("automations")
+                .role(Role::List)
+                .aria_label(l.pick("Automations", "自动化"))
+                .test_support()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(pt(6.))
+                .pb(pt(12.))
+                .children(groups),
+        )
     }
 
     /// What stands there as long as nothing wakes any bot.
@@ -196,7 +176,25 @@ impl Render for Automations {
         let shown = subject.or_else(|| has_room.then(first).flatten());
         let detail = shown.map(|subject| self.detail(subject, window, cx));
         let list = (has_room || detail.is_none()).then(|| self.list(shown, cx));
-        side_by_side(list, detail, cx).into_any_element()
+        let begins = workbench.automations.iter().filter(|it| !it.paused).count();
+        let desk = self.desk.clone();
+        let new = main_button("new-automation", cx.language().new_automation())
+            .icon(Icon::Add.regular())
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.begin_automation(None, cx));
+            });
+        let l = cx.language();
+        div()
+            .v_flex()
+            .size_full()
+            .child(head(l.page(Page::Automations), l.begin_by_themselves(begins), cx).child(new))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(side_by_side(list, detail, cx)),
+            )
+            .into_any_element()
     }
 }
 
@@ -357,24 +355,28 @@ impl Detail {
         let workbench = self.desk.read(cx).workbench();
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let bot = workbench.bot(automation.space.bot);
-        let picture = bot.map(|bot| portrait(bot.portrait, pt(30.)));
         let name = bot.map(|bot| l.bot(bot)).unwrap_or_default();
-        let whose = match automation.planned_by {
-            Planner::User => name.clone(),
-            Planner::Bot => l.planned_itself(&name),
+        let whose = match automation.plan.run_in {
+            RunIn::Home => l.woken_for_this(&name),
+            RunIn::NewSession => l.woken_in_a_new_session(&name),
+        };
+        let planned = match automation.planned_by {
+            Planner::User => None,
+            Planner::Bot => Some(l.planned_itself(&name)),
         };
         let (id, paused, is_running) = (automation.id, automation.paused, automation.is_running());
-        let next = match (&automation.plan.wake, automation.next_run(&zone)) {
-            _ if is_running => l.pick("At work now", "正在进行").into(),
-            _ if paused => l
-                .pick(
-                    "Paused. It only runs when you start it.",
-                    "已暂停，只有你启动时才运行。",
-                )
-                .into(),
-            (Wake::On(_), _) => l.pick("Waits for the next event", "等下一件事发生").into(),
-            (Wake::At { .. }, Some(at)) => l.next_time(at, now, &zone),
-            (Wake::At { .. }, None) => l.pick("Its time is over", "时间已经过去了").into(),
+        let runs: Vec<_> = automation.next_runs(&zone).take(3).collect();
+        let stands = match automation.plan.wake {
+            _ if is_running => Some(l.pick("At work now", "正在进行")),
+            _ if paused => Some(l.pick(
+                "Paused. It only runs when you start it.",
+                "已暂停，只有你启动时才运行。",
+            )),
+            Wake::On(_) => Some(l.pick("Waits for the next event", "等下一件事发生")),
+            Wake::At { .. } if runs.is_empty() => {
+                Some(l.pick("Its time is over", "时间已经过去了"))
+            }
+            Wake::At { .. } => None,
         };
         let trouble = automation.complaint().map(|setback| {
             div()
@@ -414,29 +416,61 @@ impl Detail {
                 let title = title.clone();
                 move |this, _, window, cx| this.delete(id, &title, window, cx)
             }));
+        let about = joined(
+            [Some(whose), planned, stands.map(Into::into)]
+                .into_iter()
+                .flatten(),
+        );
+        let banner = bot.map(|bot| {
+            let character = bot.portrait.tones();
+            let soft = Tones::of(character, p).soft_on_banner();
+            let words = div()
+                .v_flex()
+                .min_w_0()
+                .gap(pt(2.))
+                .child(spoken(l.wake(&automation.plan.wake, now, &zone)).heading())
+                .child(spoken(about).list().text_color(soft));
+            Banner::new(character, pt(92.), Stands::Right).child(words)
+        });
+        let times = runs.into_iter().zip([l.next(), l.after_that(), l.then()]);
+        let times: Vec<_> = times
+            .enumerate()
+            .map(|(nth, (at, name))| {
+                let time = div()
+                    .id(("time", nth))
+                    .role(gpui_kit::Role::Label)
+                    .aria_label(format!("{name}: {}", l.moment(at, now, &zone)))
+                    .test_support()
+                    .flex_1()
+                    .min_w(pt(120.))
+                    .px(pt(13.))
+                    .py(pt(10.))
+                    .child(div().second().text_color(p.faint).child(name))
+                    .child(div().title().child(l.moment(at, now, &zone)));
+                match nth {
+                    0 => time.card(cx),
+                    _ => time.well(cx),
+                }
+            })
+            .collect();
+        let times =
+            (!times.is_empty()).then(|| div().flex().flex_wrap().gap(pt(8.)).children(times));
         div()
             .v_flex()
             .gap(pt(12.))
-            .child(
-                div().h_flex().gap(pt(10.)).children(picture).child(
-                    div()
-                        .v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(heading(title))
-                        .child(spoken(joined([whose, next])).list().text_color(p.soft)),
-                ),
-            )
-            .children(trouble)
             .child(
                 div()
                     .h_flex()
                     .flex_wrap()
                     .gap(pt(6.))
+                    .child(small_heading(title).flex_1().min_w(pt(160.)))
                     .children((!is_running).then_some(run))
                     .child(pause)
                     .child(delete),
             )
+            .children(trouble)
+            .children(banner)
+            .children(times)
     }
 
     /// The plan, with what saves it at the end of its name.
@@ -484,6 +518,19 @@ impl Detail {
                 let what = l.event(event.kind);
                 joined([&format!("#{} {}", event.number, event.title), what])
             });
+            let result = l.result(&run.result);
+            let (stands, said) = (Sign::from(&run.result), run.said.clone());
+            // That it went well is said by the sign.
+            let (words, said) = match (stands, said) {
+                (Sign::Done, Some(said)) => (said, None),
+                (_, said) => (result.clone(), said),
+            };
+            let said = said.map(|said| spoken(said).list().text_color(p.soft).truncate());
+            let took = run.took.and_then(|took| l.lasted(took));
+            let took = took.map(|took| {
+                let took = spoken(took).label().text_color(p.faint);
+                took.flex_none().pt(pt(6.))
+            });
             let about = by_hand.into_iter().chain(events);
             let about = about.map(|it| spoken(it).label().text_color(p.faint).truncate());
             let open = session.map(|session| {
@@ -498,14 +545,20 @@ impl Detail {
             div()
                 .id(("run", nth))
                 .role(Role::Group)
-                .aria_label(l.moment(run.at, now, &zone))
+                .aria_label(format!("{}, {result}", l.moment(run.at, now, &zone)))
                 .test_support()
                 .flex()
                 .flex_wrap()
-                .gap_x(pt(12.))
-                .px(pt(12.))
-                .py(pt(6.))
+                .gap_x(pt(10.))
+                .px(pt(14.))
+                .py(pt(8.))
                 .when(nth > 0, |it| it.border_t_1().border_color(p.line))
+                .child(
+                    div()
+                        .flex_none()
+                        .pt(pt(6.))
+                        .child(sign(stands, pt(14.), cx)),
+                )
                 .child(
                     div()
                         .flex_none()
@@ -530,9 +583,11 @@ impl Detail {
                                 .min_w_0()
                                 .pt(pt(4.))
                                 .gap(pt(2.))
-                                .child(spoken(l.result(&run.result)).list())
+                                .child(spoken(words).list().truncate())
+                                .children(said)
                                 .children(about),
                         )
+                        .children(took)
                         .children(open),
                 )
         });
@@ -569,10 +624,8 @@ impl Render for Detail {
         let page = div()
             .v_flex()
             .w_full()
-            .max_w(pt(620.))
-            .mx_auto()
-            .px(pt(20.))
-            .pt(pt(16.))
+            .px(pt(16.))
+            .pt(pt(4.))
             .pb(pt(32.))
             .gap(pt(12.))
             .children(back.map(|back| div().flex().child(back)))
@@ -606,19 +659,27 @@ fn editor(
     cx.new(|cx| Editor::new(automation, bot, desk, window, cx))
 }
 
+impl From<&RunResult> for Sign {
+    fn from(result: &RunResult) -> Self {
+        match result {
+            RunResult::Checking | RunResult::Started(_) => Self::AtWork,
+            RunResult::Waiting(_) => Self::Waiting,
+            RunResult::Ended { outcome, .. } => match outcome {
+                Outcome::Completed => Self::Done,
+                Outcome::Interrupted => Self::Stopped,
+                Outcome::Failed { .. } => Self::Failed,
+            },
+            RunResult::Missed | RunResult::Skipped => Self::Stopped,
+            RunResult::Failed(_) => Self::Failed,
+        }
+    }
+}
+
 impl Language {
     fn planned_itself(self, bot: &str) -> String {
         match self {
             Self::English => format!("Set by {bot}"),
             Self::Chinese => format!("{}自己定的", amid(bot).trim_start()),
-        }
-    }
-
-    fn next_time(self, at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
-        let moment = self.moment(at, now, zone);
-        match self {
-            Self::English => format!("Next: {moment}"),
-            Self::Chinese => format!("下一次：{moment}"),
         }
     }
 

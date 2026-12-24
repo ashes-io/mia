@@ -50,3 +50,8 @@ character = { $name ->
     [wolf] 狼
    *[other] 另一位
 }
+change-looks = 更换形象
+anybody = 随机
+people = 人物
+animals = 动物
+close = 关闭

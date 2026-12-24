@@ -10,11 +10,13 @@ mod changes;
 mod composer;
 mod conversation;
 mod forms;
+mod inbox;
 mod items;
 mod leaving;
 mod messages;
 mod modes;
 mod notices;
+mod overview;
 mod parts;
 mod recorded;
 #[path = "../../../git/tests/common/mod.rs"]
@@ -22,6 +24,7 @@ mod repository;
 mod review;
 #[path = "../sample/mod.rs"]
 mod sample;
+mod start;
 mod status;
 #[path = "../user/mod.rs"]
 mod user;

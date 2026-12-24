@@ -1,4 +1,5 @@
 use gpui_kit::{
+    base,
     component::{
         StyledExt as _, WindowExt as _,
         input::{InputEvent, InputState, TextareaState},
@@ -10,12 +11,12 @@ use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, Refused, Space};
 use uuid::Uuid;
 
+use super::{beside_each_other, head};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, Measures as _,
-    Surfaces as _, TextSize as _, Tile,
+    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, Measures as _,
+    Surfaces as _, TextSize as _,
     bot::{Paper, Setup, TEMPLATES, Who, free_portraits, setup_lines},
-    button, form, form_name, heading, height, main_button, portrait, pt, radius, spoken, switch,
-    tiles,
+    button, form, form_name, height, main_button, pt, radius, spoken, switch,
     window::{
         desk::{Desk, Page, Place},
         words::joined,
@@ -61,8 +62,8 @@ struct Draft {
 impl NewBot {
     fn new(id: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l = cx.language();
-        cx.observe(desk, |this, _, cx| {
-            this.follow(cx);
+        cx.observe_in(desk, window, |this, _, window, cx| {
+            this.follow(window, cx);
             cx.notify();
         })
         .detach();
@@ -100,7 +101,7 @@ impl NewBot {
                 identity: cx.new(|cx| Paper::new(l.pick("Identity", "身份"), identity, cx)),
             }
         });
-        Self {
+        let mut new_bot = Self {
             desk: desk.clone(),
             id,
             name,
@@ -110,11 +111,18 @@ impl NewBot {
             setup: None,
             template: Some(0),
             drafts,
-        }
+        };
+        new_bot.follow(window, cx);
+        new_bot
     }
 
-    /// Goes to the bot once it is there, unless the user is elsewhere by now.
-    fn follow(&mut self, cx: &mut Context<Self>) {
+    /// Takes the template that the user has picked elsewhere. Goes to the bot once it is there,
+    /// unless they are elsewhere by now.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(template) = self.desk.update(cx, |desk, _| desk.take_template()) {
+            self.template = Some(template);
+            self.name.update(cx, |name, cx| name.focus(window, cx));
+        }
         let (desk, id) = (self.desk.clone(), self.id);
         let state = desk.read(cx);
         if state.workbench().bot(id).is_none() || self.creating.take().is_none() {
@@ -123,18 +131,7 @@ impl NewBot {
         if state.place() != Place::Page(Page::NewBot) {
             return;
         }
-        let home = state
-            .workbench()
-            .home(Space::without_project(id))
-            .map(|home| home.id);
-        cx.defer(move |cx| {
-            desk.update(cx, |desk, cx| {
-                desk.go(Place::Bot(id), cx);
-                if let Some(home) = home {
-                    desk.open(home, cx);
-                }
-            });
-        });
+        cx.defer(move |cx| desk.update(cx, |desk, cx| desk.pick(id, cx)));
     }
 
     fn draft(&self) -> &Draft {
@@ -267,7 +264,6 @@ impl NewBot {
         let create = main_button("create", l.create(name.trim()))
             .w_full()
             .h(height::ROW)
-            .mt(pt(4.))
             .on_click(cx.listener(|this, _, window, cx| this.create(window, cx)));
         let words = l.pick(
             "It begins when you tell it something, and everything about it can be changed later.",
@@ -275,7 +271,9 @@ impl NewBot {
         );
         let hint = spoken(words).label().text_center().text_color(p.faint);
         let this = cx.weak_entity();
+        let bots = &self.desk.read(cx).workbench().bots;
         let who = Who {
+            others: bots.iter().map(|bot| bot.portrait).collect(),
             portrait: self.portrait(cx),
             name: &self.name,
             problem: self.problem.as_ref(),
@@ -295,37 +293,54 @@ impl NewBot {
         )
     }
 
-    fn templates(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Bots to begin with, each as whom it would be, and at last nobody in particular.
+    fn templates(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let portraits = free_portraits(&self.desk.read(cx).workbench().bots);
-        let known = TEMPLATES.iter().zip(portraits);
-        let known = known.map(|(template, looks)| Tile {
-            picture: Some(portrait(looks, pt(28.)).into_any_element()),
-            title: template.name(l).into(),
-            detail: template.job(l).into(),
-        });
-        let nothing = Tile {
-            picture: Some(Icon::Edit.regular().into_any_element()),
-            title: l.pick("Someone else", "另一位").into(),
-            detail: l
-                .pick("Begins with an empty page.", "从一张白纸开始。")
-                .into(),
+        let p = cx.palette();
+        let chosen = self.template.unwrap_or(TEMPLATES.len());
+        let ring = || {
+            let ring = div().absolute().inset(pt(-4.));
+            let ring = ring.rounded(radius::CARD + pt(4.));
+            ring.border_2().border_color(p.blue.sign)
         };
-        let this = cx.weak_entity();
-        tiles(
-            "templates",
-            l.pick("Begin with", "从谁开始"),
-            known.chain([nothing]).collect::<Vec<_>>(),
-            Some(self.template.unwrap_or(TEMPLATES.len())),
-            if narrow { 1 } else { 2 },
-            move |nth, _, cx| {
-                this.update(cx, |this, cx| {
-                    this.template = (nth < TEMPLATES.len()).then_some(nth);
-                    cx.notify();
+        let radio = |nth: usize, name: String| {
+            let this = cx.weak_entity();
+            base::Radio::new(nth)
+                .accessibility_label(name)
+                .checked(nth == chosen)
+                .on_change(move |_, _, _, cx| {
+                    this.update(cx, |this, cx| {
+                        this.template = (nth < TEMPLATES.len()).then_some(nth);
+                        cx.notify();
+                    })
+                    .ok();
                 })
-                .ok();
-            },
-            cx,
+                .keyboard_ring(cx)
+                .cursor_pointer()
+                .relative()
+                .children((nth == chosen).then(ring))
+        };
+        let portraits = free_portraits(&self.desk.read(cx).workbench().bots);
+        let cards = TEMPLATES.iter().zip(portraits).enumerate();
+        let cards = cards.map(|(nth, (template, portrait))| {
+            let card = radio(nth, template.spoken(l));
+            template.on_card(card, portrait.tones(), cx)
+        });
+        let (name, about) = (l.someone_else(), l.from_an_empty_page());
+        let nobody = radio(TEMPLATES.len(), format!("{name}, {about}"))
+            .v_flex()
+            .justify_center()
+            .gap(pt(2.))
+            .p(pt(14.))
+            .card(cx)
+            .child(div().title().child(name))
+            .child(div().detail().text_color(p.soft).child(about));
+        let cards: Vec<_> = cards.chain([nobody]).collect();
+        let name = l.pick("Begin with", "从谁开始");
+        div().child(form_name(name, None, cx)).child(
+            base::RadioGroup::new("templates")
+                .aria_label(name)
+                .child(beside_each_other(cards, pt(240.), 6)),
         )
     }
 
@@ -397,7 +412,6 @@ impl NewBot {
 impl Render for NewBot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let p = cx.palette();
         let room = cx.points(window.viewport_size().width);
         let (wide, narrow) = (room >= WIDE, room < NARROW);
         let setup = self.setup(cx).map(|setup| {
@@ -419,18 +433,6 @@ impl Render for NewBot {
             lines.extend(self.habit_line(cx));
             form(lines, cx)
         });
-        let title = div()
-            .v_flex()
-            .gap(pt(4.))
-            .child(heading(l.pick("New bot", "新建 bot")))
-            .child(
-                spoken(l.pick(
-                    "A teammate that stays, with a job, a memory and a way of working.",
-                    "一个会一直在的队友：有分工，有记忆，有自己的做事方式。",
-                ))
-                .list()
-                .text_color(p.soft),
-            );
         let who = self.who(wide, cx);
         let (beside, above) = match wide {
             true => (Some(who), None),
@@ -439,33 +441,30 @@ impl Render for NewBot {
         let page = div()
             .v_flex()
             .w_full()
-            .max_w(pt(620.))
-            .mx_auto()
-            .px(pt(20.))
-            .pt(pt(22.))
+            .px(pt(16.))
             .pb(pt(32.))
             .gap(pt(12.))
-            .child(title)
             .children(above)
-            .child(form_name(l.pick("Begin with", "从谁开始"), None, cx))
-            .child(self.templates(narrow, cx))
+            .child(self.templates(cx))
             .child(form_name(l.pick("How it works", "怎么运行"), None, cx))
             .children(setup)
             .child(self.identity(cx));
         div()
             .id("new-bot")
-            .flex()
+            .v_flex()
             .size_full()
-            .children(beside)
+            .child(head(l.page(Page::NewBot), l.what_a_bot_is(), cx))
             .child(
-                div()
-                    .id("details")
-                    .test_support()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(page),
+                div().flex().flex_1().min_h_0().children(beside).child(
+                    div()
+                        .id("details")
+                        .test_support()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_y_scroll()
+                        .child(page),
+                ),
             )
     }
 }

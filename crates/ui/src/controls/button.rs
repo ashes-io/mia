@@ -89,6 +89,12 @@ pub fn main_icon_button(
     icon_button(id, icon, name).primary()
 }
 
+/// Sending alone is a circle.
+pub fn circle(button: Button) -> Button {
+    let size = pt(28.);
+    Styled::rounded(button.size(size), size / 2.)
+}
+
 /// A quiet button that shows a current setting and lets the user change it.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
     let label = label.into();

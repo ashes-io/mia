@@ -201,8 +201,16 @@ impl Column {
         let card = |card: DecisionCard| div().pb(pt(6.)).child(card).into_any_element();
         let line = match line {
             Line::Inbox { needs } => {
-                let new = Icon::NewSession;
-                let new = icon_button("new-session", new, l.pick("New session", "新会话"));
+                let new = icon_button("new-session", Icon::NewSession, l.new_session());
+                let page = |id: &'static str, page: Page, icon: Icon| {
+                    let desk = desk.clone();
+                    let go = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        desk.update(cx, |desk, cx| desk.go(Place::Page(page), cx));
+                    };
+                    icon_button(id, icon.regular(), l.page(page)).on_click(go)
+                };
+                let overview = page("overview", Page::Overview, Icon::Overview);
+                let inbox = page("waits-for-you", Page::Inbox, Icon::Enlarge);
                 let desk = desk.clone();
                 div()
                     .h_flex()
@@ -212,6 +220,8 @@ impl Column {
                     .pt(pt(12.))
                     .pb(pt(6.))
                     .child(small_heading(l.needs_you(*needs)).flex_1().min_w_0())
+                    .child(overview)
+                    .child(inbox)
                     .child(new.on_click(move |_, window, cx| new_session::open(&desk, window, cx)))
                     .into_any_element()
             }

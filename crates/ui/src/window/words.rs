@@ -8,7 +8,9 @@ use crate::Language;
 impl Language {
     pub fn page(self, page: Page) -> &'static str {
         match page {
+            Page::Inbox => self.waits_for_you(),
             Page::NewBot => self.pick("New bot", "新建 bot"),
+            Page::Overview => self.overview(),
             Page::Messages => self.pick("Messages", "消息"),
             Page::Automations => self.pick("Automations", "自动化"),
             Page::Projects => self.pick("Projects", "项目"),

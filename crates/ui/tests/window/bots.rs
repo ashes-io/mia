@@ -1,11 +1,13 @@
 //! Creating bots, and changing them.
 
+use std::sync::Arc;
+
 use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
 use mia_ui::Language;
 
 use crate::{
-    sample::{self, id},
+    sample::{self, Backstage, id},
     user::User,
 };
 
@@ -31,7 +33,7 @@ fn with(bot: Bot) -> Result<Workbench, Trouble> {
 #[gpui_kit::test]
 async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Celia");
     user.click("Create Celia");
 
@@ -52,7 +54,7 @@ async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_bot_can_be_told_something_before_it_is_ready(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Celia");
     user.press("enter ctrl-k");
     user.type_in("Celia, prepare the release");
@@ -68,7 +70,7 @@ async fn a_bot_can_be_told_something_before_it_is_ready(cx: &mut TestAppContext)
 #[gpui_kit::test]
 async fn a_bot_that_cannot_be_created_leaves_the_keyboard_to_the_palette(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Celia");
     user.backstage.refuses.replace(Some(Refused::NameTaken));
     // The answer comes when the palette is open already.
@@ -86,7 +88,7 @@ async fn a_bot_that_is_ready_late_does_not_take_the_keyboard_from_the_palette(
     cx: &mut TestAppContext,
 ) {
     let mut user = User::of(Workbench::default(), cx).await;
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Celia");
     user.press("enter ctrl-k");
     user.type_in("Celia, prepare");
@@ -124,9 +126,11 @@ async fn a_bot_that_is_not_ready_waits_while_the_user_looks_elsewhere(cx: &mut T
 async fn a_new_bot_can_have_the_habit_of_its_template(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.resize(1400., 2400.);
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Paige");
-    user.click("Docs keeper, Keeps the documentation true, whatever changes in the code.");
+    let keeper = "Docs keeper, Keeps the documentation true, whatever changes in the code., \
+                  Mondays at 09:00";
+    user.click(keeper);
     user.click("Check the documentation");
     user.click("Create Paige");
     let asked = user.asked();
@@ -144,7 +148,7 @@ async fn a_new_bot_can_have_the_habit_of_its_template(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_bot_without_a_name_is_not_created(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
-    user.click("Create a bot");
+    user.click("New bot");
     user.click("Create the bot");
     assert!(user.sees("It needs a name to be called by"));
     assert_eq!(user.asked(), []);
@@ -163,12 +167,14 @@ async fn a_bot_without_a_name_is_not_created(cx: &mut TestAppContext) {
 async fn everything_about_a_new_bot_can_be_chosen(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.resize(1400., 2400.);
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Rowan");
     let reviewer = "Reviewer, Reads every change before it goes in, and says what has to be \
-                    different.";
+                    different., Weekdays at 09:00";
     user.click(reviewer);
+    user.click("Change its looks");
     user.click("Fox");
+    user.click("Close");
     user.click("Codex, 0.180.0");
     user.click("Terminal");
     user.click("Edits files freely, Asks only before it runs a command");
@@ -190,14 +196,16 @@ async fn what_was_written_for_one_template_is_still_there_after_trying_another(
 ) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.resize(1400., 2400.);
-    user.click("Create a bot");
+    user.click("New bot");
     user.type_in("Celia");
     user.click("Someone else, Begins with an empty page.");
     user.click("What it is for");
     user.type_in("Waters the plants.");
     user.click("Write it");
     user.type_in("You are gentle.");
-    user.click("Issue sorter, Goes through new issues, finds out what is behind them and says what matters.");
+    let sorter = "Issue sorter, Goes through new issues, finds out what is behind them and says \
+                  what matters., Weekdays at 09:00";
+    user.click(sorter);
     user.click("Someone else, Begins with an empty page.");
     user.click("Create Celia");
     let (bot, identity) = created(&user);
@@ -211,7 +219,7 @@ async fn what_was_written_for_one_template_is_still_there_after_trying_another(
 async fn an_agent_that_is_missing_is_shown_with_what_to_do(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.resize(1400., 2000.);
-    user.click("Create a bot");
+    user.click("New bot");
     user.click("Pi, Not installed");
     let help = "Pi is not installed. Install it and sign in there once; until then nothing can \
                 start with it.";
@@ -234,9 +242,10 @@ async fn an_agent_that_is_missing_is_shown_with_what_to_do(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 async fn the_agent_of_the_newest_bot_is_tried_first_and_missing_ones_last(cx: &mut TestAppContext) {
-    let mut user = User::of(Workbench::default(), cx).await;
-    user.backstage.agents.borrow_mut()[0].found = Err(Obstacle::NotInstalled("claude".into()));
-    user.click("Create a bot");
+    let backstage = Backstage::default();
+    backstage.agents.borrow_mut()[0].found = Err(Obstacle::NotInstalled("claude".into()));
+    let mut user = User::with(Ok(Arc::default()), backstage, cx).await;
+    user.click("New bot");
     user.type_in("Celia");
     user.press("enter");
     let (mut first, _) = created(&user);
@@ -292,7 +301,9 @@ fn edited(user: &User) -> Vec<Bot> {
 async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
     user.act(|window, _| window.activate_window());
+    user.click("Change its looks");
     user.click("Witch");
+    user.click("Close");
     user.click("Edits files freely, Asks only before it runs a command");
     user.click("Name");
     user.press("ctrl-a");
@@ -316,6 +327,37 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
         ..before
     };
     assert_eq!(edits.last(), Some(&expected));
+}
+
+#[gpui_kit::test]
+async fn chance_picks_somebody_whom_no_other_bot_is(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    let bots = sample::workbench(Language::English).bots;
+    let taken: Vec<_> = bots.iter().map(|bot| bot.portrait).collect();
+    user.click("Change its looks");
+    user.click("Anybody");
+    // Whoever does not like the first one goes on.
+    user.click("Anybody");
+    let picked: Vec<_> = edited(&user).iter().map(|bot| bot.portrait).collect();
+    assert_eq!(picked.len(), 2);
+    assert_ne!(picked[0], picked[1]);
+    assert!(picked.iter().all(|it| !taken.contains(it)), "{picked:?}");
+}
+
+#[gpui_kit::test]
+async fn a_profile_says_how_much_the_bot_does_and_leads_to_it(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    let workbench = sample::workbench(Language::English);
+    let done = workbench
+        .items
+        .iter()
+        .filter(|item| item.owner.bot == id(sample::CELIA) && *item.state() == ItemState::Done);
+    assert!(user.sees(&format!("Done: {}", done.count())));
+    let labels = user.names(gpui_kit::Role::Label);
+    assert!(labels.iter().any(|it| it.starts_with("Tokens today: ")));
+    user.click("Talk to it");
+    assert!(!user.sees("Talk to it"));
+    assert!(user.sees("Message"));
 }
 
 #[gpui_kit::test]
@@ -362,6 +404,9 @@ async fn another_agent_begins_a_new_conversation_only_if_the_user_agrees(cx: &mu
 #[gpui_kit::test]
 async fn the_files_of_a_bot_can_be_corrected(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
+    // Beside each of the two that are there stands when somebody last changed it.
+    let times = user.names(gpui_kit::Role::Label);
+    assert_eq!(times.iter().filter(|name| *name == "2 h").count(), 2);
     user.click("Change Identity");
     user.press("ctrl-a");
     user.type_in("You build bridges.");
