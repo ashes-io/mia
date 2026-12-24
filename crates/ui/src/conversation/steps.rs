@@ -16,7 +16,9 @@ use jiff::SignedDuration;
 use mia_domain::{Entry, Inquiry, Passage, Response, Subject, ToolCall, ToolEnd, ToolKind};
 
 use super::{
-    Conversation, TextOf, copy_button,
+    Conversation, TextOf,
+    acts::Acts,
+    copy_button,
     find::Part,
     prose::{Flow, prose},
     rows::Step,
@@ -43,6 +45,13 @@ const DIFF_LINES: usize = 60;
 
 /// A step with all that is known of it.
 enum Told {
+    /// They lead to what they were about.
+    Acts(Acts),
+    /// It opens to everything that is known about it.
+    More(More),
+}
+
+enum More {
     Tool {
         call: ToolCall,
         output: String,
@@ -82,7 +91,10 @@ impl Conversation {
             self.summary(start, words, is_open, cx)
         });
         let lines: Vec<_> = (told.into_iter().skip(untold))
-            .map(|(step, told)| self.step(step, told, cx))
+            .map(|(step, told)| match told {
+                Told::Acts(acts) => self.acts(acts, cx),
+                Told::More(more) => self.step(step, more, cx),
+            })
             .collect();
         div()
             .id(("work", start.unsigned_abs()))
@@ -122,10 +134,10 @@ impl Conversation {
                 _ => None,
             })
             .collect();
-        let tell = |step: &Step| -> Option<Told> {
+        let tell = |step: &Step| -> Option<More> {
             match step {
                 Step::Thinking => match &live.writing {
-                    Some(Passage::Reasoning(text)) => Some(Told::Thought {
+                    Some(Passage::Reasoning(text)) => Some(More::Thought {
                         text: text.clone(),
                         is_over: false,
                     }),
@@ -133,7 +145,7 @@ impl Conversation {
                 },
                 Step::Running(id) => {
                     let running = live.running.iter().find(|it| it.call.id == *id)?;
-                    Some(Told::Tool {
+                    Some(More::Tool {
                         call: running.call.clone(),
                         output: running.output.clone(),
                         end: None,
@@ -142,13 +154,13 @@ impl Conversation {
                     })
                 }
                 Step::Entry(_) => match entry(step)? {
-                    Entry::Tool { call, end, output } => Some(Told::Tool {
+                    Entry::Tool { call, end, output } => Some(More::Tool {
                         call: call.clone(),
                         output: output.clone(),
                         end: Some(*end),
                         took: event(step)?.took,
                     }),
-                    Entry::Passage(Passage::Reasoning(text)) => Some(Told::Thought {
+                    Entry::Passage(Passage::Reasoning(text)) => Some(More::Thought {
                         text: text.clone(),
                         is_over: true,
                     }),
@@ -160,14 +172,28 @@ impl Conversation {
                             },
                         response: Response::Approval(_),
                     } if !known_calls.contains(call.id.as_str()) => {
-                        Some(Told::Allowed(call.clone()))
+                        Some(More::Allowed(call.clone()))
                     }
                     _ => None,
                 },
             }
         };
-        let told = steps.iter().map(|step| Some((step.clone(), tell(step)?)));
-        told.flatten().collect()
+        let workbench = self.desk.read(cx).workbench();
+        let mut told = Vec::<(Step, Told)>::new();
+        for step in steps {
+            if let (Step::Entry(place), Some(Entry::Act(act))) = (step, entry(step)) {
+                let next = Acts::new(*place, act, cx.language(), workbench);
+                if let Some((_, Told::Acts(acts))) = told.last_mut()
+                    && acts.join(&next)
+                {
+                    continue;
+                }
+                told.push((step.clone(), Told::Acts(next)));
+            } else if let Some(more) = tell(step) {
+                told.push((step.clone(), Told::More(more)));
+            }
+        }
+        told
     }
 
     fn summary(
@@ -189,7 +215,7 @@ impl Conversation {
             .child(div().min_w_0().truncate().child(words))
     }
 
-    fn step(&mut self, step: Step, told: Told, cx: &mut Context<Self>) -> AnyElement {
+    fn step(&mut self, step: Step, more: More, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
         let is_open = self.open_steps.contains(&step);
@@ -198,14 +224,17 @@ impl Conversation {
             Step::Thinking => "thinking".into(),
             Step::Running(call) => ElementId::Name(call.clone().into()),
         };
-        let took = match &told {
-            Told::Tool { took, .. } => took.and_then(|took| l.lasted(took)),
+        let took = match &more {
+            More::Tool { took, .. } => took.and_then(|took| l.lasted(took)),
             _ => None,
         };
-        let (name, picture, title, end) = match &told {
-            Told::Tool { call, end, .. } => {
+        let (name, picture, title, end) = match &more {
+            More::Tool { call, end, .. } => {
                 let title = first_line(&call.title);
-                let is_code = !matches!(call.kind, ToolKind::Search | ToolKind::Other);
+                let is_code = !matches!(
+                    call.kind,
+                    ToolKind::Search | ToolKind::Mia | ToolKind::Other
+                );
                 let name = l.tool(call.kind, end.is_none(), &title, *end);
                 let name = match &took {
                     Some(took) if end.is_some() => [&name[..], took].join(l.between_clauses()),
@@ -226,7 +255,7 @@ impl Conversation {
                     },
                 )
             }
-            Told::Thought { text, is_over } => {
+            More::Thought { text, is_over } => {
                 let hint = if *is_over {
                     hint(text.lines())
                 } else {
@@ -236,15 +265,15 @@ impl Conversation {
                 let title = div().min_w_0().truncate().child(name.clone());
                 (name, work_icon(Work::Thinking, cx), title, None)
             }
-            Told::Allowed(call) => {
+            More::Allowed(call) => {
                 let name = l.answered(&first_line(&call.title));
                 let title = div().min_w_0().truncate().child(name.clone());
                 let picture = Icon::Permission.filled().text_color(p.plain.sign);
                 (name, picture, title, None)
             }
         };
-        let changes = match &told {
-            Told::Tool { call, .. } => &call.changes[..],
+        let changes = match &more {
+            More::Tool { call, .. } => &call.changes[..],
             _ => &[],
         };
         let found = match &step {
@@ -254,16 +283,7 @@ impl Conversation {
                 .map(|part| (*place, part)),
             _ => None,
         };
-        let is_due = found.is_some_and(|(place, part)| self.take_due(place, part));
-        // Brings the line on the screen.
-        let bring = is_due.then(|| {
-            canvas(
-                |bounds, window, _| window.request_autoscroll(bounds),
-                |_, (), _, _| {},
-            )
-            .absolute()
-            .size_full()
-        });
+        let bring = found.and_then(|(place, part)| self.bring(place, part));
         let toggle = {
             let step = step.clone();
             cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -309,7 +329,7 @@ impl Conversation {
                 .pb(pt(8.))
                 .border_l_1()
                 .border_color(p.line)
-                .children(self.everything(&step, told, cx))
+                .children(self.everything(&step, more, cx))
         });
         div()
             .id(id)
@@ -319,12 +339,24 @@ impl Conversation {
             .into_any_element()
     }
 
+    /// Brings the line it is laid over on the screen, if that is due for what was found in it.
+    pub(super) fn bring(&mut self, place: Place, part: Part) -> Option<impl IntoElement + use<>> {
+        self.take_due(place, part).then(|| {
+            canvas(
+                |bounds, window, _| window.request_autoscroll(bounds),
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full()
+        })
+    }
+
     /// All that is known of a step.
-    fn everything(&mut self, step: &Step, told: Told, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn everything(&mut self, step: &Step, more: More, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let l = cx.language();
         let p = cx.palette();
-        let (call, output) = match told {
-            Told::Thought { text, is_over } => {
+        let (call, output) = match more {
+            More::Thought { text, is_over } => {
                 let (of, flow) = match step {
                     Step::Entry(place) => (TextOf::Entry(*place), Flow::Still),
                     _ => (TextOf::Writing, Flow::Streaming),
@@ -334,8 +366,8 @@ impl Conversation {
                 let text = div().list().line_height(relative(1.6)).text_color(p.soft);
                 return vec![text.child(prose(&state, flow, cx)).into_any_element()];
             }
-            Told::Allowed(call) => (call, String::new()),
-            Told::Tool { call, output, .. } => (call, output),
+            More::Allowed(call) => (call, String::new()),
+            More::Tool { call, output, .. } => (call, output),
         };
         let kind = call.kind;
         let mut all = Vec::new();
@@ -535,10 +567,13 @@ impl Language {
     /// What several steps came to.
     fn work<'a>(self, steps: impl Iterator<Item = &'a Told>) -> String {
         let mut calls = HashMap::<ToolKind, HashSet<(&str, usize)>>::new();
-        let (mut failed, mut thoughts) = (0, 0);
+        let (mut acts, mut failed, mut thoughts) = (0, 0, 0);
+        let mut in_browser = false;
         for (nth, told) in steps.enumerate() {
             match told {
-                Told::Tool { call, end, .. } => {
+                Told::Acts(done) if done.in_browser() => in_browser = true,
+                Told::Acts(done) => acts += done.count(),
+                Told::More(More::Tool { call, end, .. }) => {
                     // The same file read twice is still one file.
                     let which = match call.kind {
                         ToolKind::Read | ToolKind::Edit => 0,
@@ -548,8 +583,8 @@ impl Language {
                     calls.insert((&call.title, which));
                     failed += usize::from(*end == Some(ToolEnd::Failed));
                 }
-                Told::Thought { .. } => thoughts += 1,
-                Told::Allowed(_) => {}
+                Told::More(More::Thought { .. }) => thoughts += 1,
+                Told::More(More::Allowed(_)) => {}
             }
         }
         let count = |kind| calls.get(&kind).map_or(0, HashSet::len);
@@ -582,6 +617,12 @@ impl Language {
         .into_iter()
         .filter_map(|(count, words)| (count > 0).then_some(words))
         .collect();
+        if in_browser {
+            said.push(self.did_use_browser().into());
+        }
+        if acts > 0 {
+            said.push(self.did_things(acts));
+        }
         if said.is_empty() && thoughts > 0 {
             said.push(self.thought_about_it().into());
         }
@@ -607,8 +648,8 @@ impl Language {
             (ToolKind::Run, false) => self.has_run(title),
             (ToolKind::Fetch, true) => self.opening(title),
             (ToolKind::Fetch, false) => self.has_opened(title),
-            (ToolKind::Other, true) => self.using(title),
-            (ToolKind::Other, false) => self.has_used(title),
+            (ToolKind::Mia | ToolKind::Other, true) => self.using(title),
+            (ToolKind::Mia | ToolKind::Other, false) => self.has_used(title),
         };
         match end.and_then(|end| self.end(end)) {
             None => doing,
@@ -640,7 +681,7 @@ impl Language {
 mod tests {
     use mia_domain::{ToolCall, ToolEnd, ToolKind};
 
-    use super::{Cut, LINES, Told, hint};
+    use super::{Cut, LINES, More, Told, hint};
     use crate::Language;
 
     #[test]
@@ -670,21 +711,25 @@ mod tests {
 
     #[test]
     fn work_is_summed_up_in_a_line() {
-        let tool = |kind, title: &str, end| Told::Tool {
-            call: ToolCall {
-                id: String::new(),
-                kind,
-                title: title.into(),
-                input: String::new(),
-                changes: Vec::new(),
-            },
-            output: String::new(),
-            end: Some(end),
-            took: None,
+        let tool = |kind, title: &str, end| {
+            Told::More(More::Tool {
+                call: ToolCall {
+                    id: String::new(),
+                    kind,
+                    title: title.into(),
+                    input: String::new(),
+                    changes: Vec::new(),
+                },
+                output: String::new(),
+                end: Some(end),
+                took: None,
+            })
         };
-        let thought = || Told::Thought {
-            text: "Hm".into(),
-            is_over: true,
+        let thought = || {
+            Told::More(More::Thought {
+                text: "Hm".into(),
+                is_over: true,
+            })
         };
         let steps = [
             thought(),

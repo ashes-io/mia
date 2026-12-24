@@ -1,5 +1,6 @@
 //! One session as a conversation: what was said and done, and what goes on now.
 
+mod acts;
 mod aloud;
 mod find;
 mod notes;

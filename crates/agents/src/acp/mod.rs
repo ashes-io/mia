@@ -21,7 +21,7 @@ use serde_json::Value;
 pub use chat::Chat;
 pub use form::Form;
 pub use greeting::models;
-pub use wire::{Status, Tool};
+pub use wire::{Kind, Status, Tool};
 
 /// What sets one agent apart from the others. The defaults suit an agent of which nothing else is
 /// known than that it speaks the protocol.

@@ -456,8 +456,10 @@ pub fn home(l: Language) -> Talk {
         )
         .after(1, done(3_100, 180))
         .after(60 * 24, Entry::Messages(vec![MessageId(3)]))
+        .after(5, Entry::Act(Act::Created(id(15))))
+        .after(1, Entry::Act(Act::Read(Party::Worker(id(14)))))
         .after(
-            7,
+            1,
             says(l.pick(
                 "Two findings, both small. I have made an item for the second one.",
                 "两处问题，都不大。第二处我已经建了事项。",

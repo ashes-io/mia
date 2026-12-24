@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use mia_bridge::{Call, ToolResult};
-use mia_domain::{BotId, Item, ItemState, SessionId};
+use mia_domain::{Act, BotId, Entry, Event, ItemState, SessionId};
 
 use crate::{
     automations,
@@ -14,8 +14,9 @@ use crate::{
     workers::{describe, workers_of},
 };
 
-/// What a tool tells the model: what came of the call, or why nothing did.
-pub type Told = Result<String, String>;
+/// What was done, for the transcript, and what the model is told of it. Or else why nothing was
+/// done, which only the model is told.
+pub type Told = Result<(Act, String), String>;
 
 /// How many workers whose job is over are still listed.
 const FINISHED_WORKERS: usize = 10;
@@ -23,7 +24,10 @@ const FINISHED_WORKERS: usize = 10;
 impl Core {
     pub fn call(&mut self, session: SessionId, call: Call) -> ToolResult {
         match self.carry_out(session, call) {
-            Ok(text) => ToolResult::ok(text),
+            Ok((act, text)) => {
+                self.record(session, Event::new(self.now(), Entry::Act(act)));
+                ToolResult::ok(text)
+            }
             Err(text) => ToolResult::error(text),
         }
     }
@@ -32,7 +36,7 @@ impl Core {
         let known = self.known(session).map_err(|_| "This session is over.")?;
         let bot = known.bot().ok_or("This session has no bot.")?;
         match call {
-            Call::Overview {} => Ok(self.overview(bot)),
+            Call::Overview {} => Ok((Act::LookedAround, self.overview(bot))),
             Call::StartWorker {
                 project,
                 task,
@@ -88,7 +92,7 @@ impl Core {
         let items = items.filter(|item| item.owner == bot && !item.is_closed());
         let items = items.map(|item| {
             let (number, title) = (item.number, &item.title);
-            let (state, done) = (in_words(item), &item.done_means);
+            let (state, done) = (in_words(item.state()), &item.done_means);
             format!("#{number} {title}: {state}. Done means: {done}")
         });
         let automations = workbench.automations.iter();
@@ -117,8 +121,8 @@ fn section(text: &mut String, title: &str, lines: impl Iterator<Item = String>) 
     text.push('\n');
 }
 
-fn in_words(item: &Item) -> String {
-    match item.state() {
+pub fn in_words(state: &ItemState) -> String {
+    match state {
         ItemState::Planned => "planned".into(),
         ItemState::InProgress => "in progress".into(),
         ItemState::Waiting { on } => format!("waiting for {on}"),

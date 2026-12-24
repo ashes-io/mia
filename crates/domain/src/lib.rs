@@ -72,8 +72,8 @@ pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
 pub use transcript::{
-    ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,
-    ToolEnd, ToolKind, Usage,
+    Act, ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, PageAct, Passage,
+    ToolCall, ToolEnd, ToolKind, Usage,
 };
 pub use trouble::{DataError, Trouble};
 pub use workbench::{Need, Overview, UnderWay, Work, Workbench};

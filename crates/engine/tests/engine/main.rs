@@ -1,6 +1,7 @@
 //! The engine as the window and the agents see it: commands go in, and what comes of them is
 //! seen in the workbench, in the sessions and at the agents. The agents are played by the tests.
 
+mod acts;
 mod agent;
 mod automations;
 mod bench;

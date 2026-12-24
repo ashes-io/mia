@@ -26,13 +26,13 @@ const KNOWN: [(&str, ToolKind, &str); 8] = [
 pub fn call(id: String, name: &str, input: &Value) -> ToolCall {
     let known = KNOWN.iter().find(|(known, ..)| *known == name);
     let (kind, title) = match known {
-        Some((_, kind, field)) => (*kind, input[field].as_str()),
-        None => (ToolKind::Other, None),
+        Some((_, kind, field)) => (*kind, input[field].as_str().unwrap_or(name).into()),
+        None => describe::tool(name),
     };
     ToolCall {
         id,
         kind,
-        title: title.map_or_else(|| describe::tool_name(name), Into::into),
+        title,
         input: describe::input(input),
         changes: plan(name, input).into_iter().collect(),
     }

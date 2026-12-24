@@ -15,6 +15,7 @@ pub fn call(tool: &Tool) -> ToolCall {
             Kind::Search => ToolKind::Search,
             Kind::Execute => ToolKind::Run,
             Kind::Fetch => ToolKind::Fetch,
+            Kind::Mia => ToolKind::Mia,
             Kind::Other => ToolKind::Other,
         },
         title: title.cloned().unwrap_or_default(),

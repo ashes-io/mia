@@ -4,7 +4,10 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
-use crate::{ChainId, GitHubEvent, Inquiry, MessageId, Outcome, PageNews, Response};
+use crate::{
+    AutomationId, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, Outcome, PageNews,
+    Party, Response, SessionId,
+};
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,6 +57,7 @@ pub enum Entry {
         /// What the tool gave back. Empty if nothing did, or if `call.changes` says it all.
         output: String,
     },
+    Act(Act),
     /// The user has answered the agent.
     Answered {
         inquiry: Inquiry,
@@ -66,6 +70,43 @@ pub enum Entry {
         /// What that took, if the agent says so.
         usage: Option<Usage>,
     },
+}
+
+/// What an agent has done with one of mia's own tools. mia knows that by itself, so all that is
+/// named here can be looked up and opened.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Act {
+    /// Read what there is to work with.
+    LookedAround,
+    /// Read what somebody else has said and done.
+    Read(Party),
+    /// Sent a message, which may also be a job, an item handed over or a report.
+    Sent(MessageId),
+    Created(ItemId),
+    /// Brought an item into this state. It may be in another by now.
+    Moved(ItemId, ItemState),
+    Stopped(SessionId),
+    Planned(AutomationId),
+    /// Gave up an automation, which had this name.
+    Unplanned(String),
+    Page(PageAct),
+}
+
+/// What an agent has done with one of its pages in the browser.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PageAct {
+    /// Opened this address.
+    Opened(String),
+    /// Read what a page shows or says, or waited until it did.
+    Read,
+    /// Clicked, typed, scrolled or answered a dialog.
+    Used,
+    RanScript,
+    /// Gave files with these names to a page.
+    Uploaded(Vec<String>),
+    /// Gave a page to the user.
+    HandedOver,
+    Closed,
 }
 
 /// Text in Markdown.
@@ -102,6 +143,8 @@ pub enum ToolKind {
     /// Runs a command.
     Run,
     Fetch,
+    /// Asks something of mia. What was done is an [`Act`], so only a call that failed is told.
+    Mia,
     Other,
 }
 
