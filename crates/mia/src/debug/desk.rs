@@ -12,14 +12,16 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, MouseButton, Pixels, Point, Role,
     Window, point, px, size,
 };
-use mia_bridge::{Button, DebugCall, MiaCall, PageCall, Spot, Surface, ToolResult, Until};
+use mia_bridge::{
+    Button, DebugCall, DebugQuestion, MiaCall, PageCall, Spot, Surface, ToolResult, Until,
+};
 use serde_json::{Value, json};
 
 use super::{
     elements::{self, Element, Numbers},
     hands, picture,
 };
-use crate::life::x11_window;
+use crate::window::x11_window;
 
 /// How long the window has to come to rest after something was done in it.
 const REST: Duration = Duration::from_secs(2);
@@ -28,25 +30,28 @@ const REST: Duration = Duration::from_secs(2);
 const MOMENT: Duration = Duration::from_millis(50);
 
 /// Shows a window to somebody who cannot see it, and does there what they want.
-pub struct Desk<W> {
-    /// Finds the one to show. There is none while it is closed.
-    window: W,
+pub struct Desk {
+    window: AnyWindowHandle,
     numbers: RefCell<Numbers>,
 }
 
 /// Why something was not done, in words for an agent.
 pub type Refusal = String;
 
-impl<W: Fn(&AsyncApp) -> Option<AnyWindowHandle>> Desk<W> {
-    pub fn new(window: W) -> Self {
+impl Desk {
+    pub fn new(window: AnyWindowHandle) -> Self {
         Self {
             window,
             numbers: RefCell::default(),
         }
     }
 
-    pub async fn answer(&self, call: DebugCall, cx: &mut AsyncApp) -> Result<ToolResult, Refusal> {
-        match call {
+    pub async fn answer(
+        &self,
+        question: DebugQuestion,
+        cx: &mut AsyncApp,
+    ) -> Result<ToolResult, Refusal> {
+        match question.read()? {
             DebugCall::Page(call) => self.use_page(call, cx).await,
             DebugCall::Mia(MiaCall::MiaMouse {
                 at,
@@ -85,9 +90,8 @@ impl<W: Fn(&AsyncApp) -> Option<AnyWindowHandle>> Desk<W> {
     ) -> Result<ToolResult, Refusal> {
         match call {
             PageCall::BrowserTabs {} => {
-                // The window may be closed.
-                let pages: Vec<_> = self.on_window(cx, brief).into_iter().collect();
-                Ok(told(&json!({ "pages": pages })))
+                let page = self.on_window(cx, brief)?;
+                Ok(told(&json!({ "pages": [page] })))
             }
             PageCall::BrowserSnapshot {
                 page,
@@ -196,13 +200,8 @@ impl<W: Fn(&AsyncApp) -> Option<AnyWindowHandle>> Desk<W> {
         cx: &mut AsyncApp,
         look: impl FnOnce(&mut Window, &mut App) -> T,
     ) -> Result<T, Refusal> {
-        let closed = || {
-            "mia runs without a window, because it was closed. To open it, start mia again with \
-             the same `--data`"
-        };
-        let window = (self.window)(cx).ok_or_else(closed)?;
-        let looked = window.update(cx, |_, window, cx| look(window, cx));
-        looked.map_err(|_| closed().into())
+        let looked = self.window.update(cx, |_, window, cx| look(window, cx));
+        looked.map_err(|_| "the window has closed".into())
     }
 
     /// Finds an element that was seen before.

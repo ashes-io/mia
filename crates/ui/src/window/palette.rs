@@ -13,8 +13,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Mode, Need, PageId,
-    Presence, SessionId, Space, Wish, Workbench,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter, Mode, Need,
+    PageId, Presence, SessionId, Space, Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
@@ -62,23 +62,14 @@ pub enum Goal {
     Do(Deed),
 }
 
-impl Goal {
-    /// Where the user can do something about a need.
-    pub fn of(need: &Need) -> Self {
-        match need {
-            Need::Decision { item, .. } => Self::Item(item.id),
-            Need::Changes {
-                worker: session, ..
-            }
-            | Need::Session(session) => Self::Session(session.id),
-            Need::Page { session, request } => match request.wish {
-                Wish::Page { page, .. } => Self::Page(session.id, page),
-                Wish::Permit(_) => Self::Session(session.id),
-            },
-            Need::Automation { automation, .. } => Self::Automation(automation.id),
-            Need::Chain { chain, .. } => Self::Chain(chain.id),
-            Need::Unconfirmed { messages, .. } => Self::Chain(messages[0].chain),
-            Need::CutOff(workers) => Self::Session(workers[0].id),
+impl From<Matter> for Goal {
+    fn from(matter: Matter) -> Self {
+        match matter {
+            Matter::Session(id) => Self::Session(id),
+            Matter::Page(session, page) => Self::Page(session, page),
+            Matter::Item(id) => Self::Item(id),
+            Matter::Automation(id) => Self::Automation(id),
+            Matter::Chain(id) => Self::Chain(id),
         }
     }
 }
@@ -240,13 +231,13 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 | Need::Session(session) => l.session_entry(session, workbench),
                 Need::Automation { automation, .. } => l.automation_entry(automation, workbench),
                 Need::Chain { chain, .. } => Entry {
-                    goal: Goal::of(need),
+                    goal: need.matter().into(),
                     name: l.at_limit().into(),
                     about: l.bots_in(chain.id, workbench).into(),
                     also: "",
                 },
                 Need::Unconfirmed { to, messages } => Entry {
-                    goal: Goal::of(need),
+                    goal: need.matter().into(),
                     name: l
                         .did_it_arrive(messages.len(), &l.party(*to, workbench))
                         .into(),
@@ -254,13 +245,13 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                     also: "",
                 },
                 Need::CutOff(workers) => Entry {
-                    goal: Goal::of(need),
+                    goal: need.matter().into(),
                     name: l.cut_off(workers.len(), &workers[0].title).into(),
                     about: l.pick("Session", "会话").into(),
                     also: "",
                 },
                 Need::Page { session, request } => Entry {
-                    goal: Goal::of(need),
+                    goal: need.matter().into(),
                     name: l.wish(&request.wish).into(),
                     about: l.session(session, workbench).into(),
                     also: "",

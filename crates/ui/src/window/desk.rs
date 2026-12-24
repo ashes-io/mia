@@ -26,7 +26,7 @@ use super::{
     keys::{self, Chosen, Keys, Shortcut},
     pane::Content,
     panes::{Edge, PaneId, Panes, Room, Target},
-    warning::{Warning, has_chinese},
+    warning::{Away, Warning, has_chinese},
 };
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
@@ -287,6 +287,8 @@ pub struct Desk {
     answered: HashSet<Asked>,
     /// Why the last thing the user wanted was not done.
     refused: Option<Refused>,
+    /// The service that does the work is gone.
+    away: Option<Away>,
     /// What the user should know about mia itself, until they have read it.
     warnings: Vec<Warning>,
     /// Settings the user has changed, of which mia has not taken notice yet.
@@ -348,7 +350,7 @@ impl Desk {
             }
         })
         .detach();
-        let browser_program = cx.new(|_| BrowserProgram::new(browser));
+        let browser_program = cx.new(|cx| BrowserProgram::new(browser, cx));
         cx.subscribe(&browser_program, |desk, _, _: &LookedAgain, cx| {
             desk.web.update(cx, Web::forget_refusals);
         })
@@ -375,6 +377,7 @@ impl Desk {
             replies: HashMap::new(),
             answered: HashSet::new(),
             refused: None,
+            away: None,
             warnings,
             changed_settings: BTreeMap::new(),
             covers: Covers::default(),
@@ -540,6 +543,18 @@ impl Desk {
         if self.refused.take().is_some() {
             cx.notify();
         }
+    }
+
+    pub fn miss_service(&mut self, away: Option<Away>, cx: &mut Context<Self>) {
+        self.away = away;
+        if self.away.is_none() {
+            (self.browser_program).update(cx, BrowserProgram::look_again);
+        }
+        cx.notify();
+    }
+
+    pub fn away(&self) -> Option<&Away> {
+        self.away.as_ref()
     }
 
     /// Tells the user something about mia itself.
@@ -1373,6 +1388,7 @@ mod tests {
     use std::{cell::RefCell, collections::BTreeMap};
 
     use gpui_kit::{Bounds, TestAppContext, WeakEntity, point, px, size};
+    use mia_browser::{DownloadError, NoBrowser, Program, Refusal, Size};
     use mia_domain::{
         AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
         PermissionMode, Portrait, Profile, Role, Run, Written,
@@ -1381,7 +1397,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::{Browser, TellReview};
+    use crate::{Browser, BrowserView, TellFetched, TellReview};
 
     type Sent = Rc<RefCell<Vec<Command>>>;
 
@@ -1437,6 +1453,54 @@ mod tests {
         }
     }
 
+    /// No page is ever opened here.
+    struct Nowhere;
+
+    impl Browser for Nowhere {
+        fn watch(&self, _: WeakEntity<Web>, _: &mut App) -> Task<()> {
+            Task::ready(())
+        }
+
+        fn pages(&self, _: SessionId) -> Vec<mia_browser::Page> {
+            Vec::new()
+        }
+
+        fn open(
+            &self,
+            _: SessionId,
+            _: Option<&str>,
+            _: &mut App,
+        ) -> Task<Result<PageId, Refusal>> {
+            Task::ready(Err(Refusal::BrowserEnded))
+        }
+
+        fn close(&self, _: PageId) {}
+
+        fn hand_back(&self, _: PageId) {}
+
+        fn view(
+            &self,
+            _: PageId,
+            _: Size,
+            _: WeakEntity<Web>,
+            _: &mut App,
+        ) -> Option<Box<dyn BrowserView>> {
+            None
+        }
+
+        fn find(&self, _: &mut App) -> Task<Option<Result<Program, NoBrowser>>> {
+            Task::ready(None)
+        }
+
+        fn download(&self, _: TellFetched, _: &mut App) -> Task<()> {
+            unreachable!("nobody wants a browser")
+        }
+
+        fn check(&self, _: &mut App) -> Task<Result<Option<String>, DownloadError>> {
+            unreachable!("there is no browser")
+        }
+    }
+
     /// Notes what the user wants, and knows nothing more about any session.
     struct Clerk(Sent);
 
@@ -1445,6 +1509,8 @@ mod tests {
             self.0.borrow_mut().push(command);
             Task::ready(Ok(()))
         }
+
+        fn quit(&self, _: &mut App) {}
 
         fn watch(&self, _: SessionId, _: WeakEntity<Closeup>, _: &mut App) -> Task<()> {
             Task::ready(())
@@ -1509,7 +1575,7 @@ mod tests {
         }
 
         fn browser(&self) -> Rc<dyn Browser> {
-            Rc::new(Arc::new(mia_browser::Browser::new("/nowhere".into())))
+            Rc::new(Nowhere)
         }
     }
 

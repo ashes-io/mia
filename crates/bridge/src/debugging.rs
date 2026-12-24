@@ -142,11 +142,24 @@ pub struct Debugging {
 /// serve this program.
 type Greeting = Result<String, String>;
 
-/// The only line that the other side sends.
-#[derive(Serialize, Deserialize)]
-struct Question {
+/// The only line that the other side sends: which tool is to do what.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DebugQuestion {
     tool: String,
     arguments: Value,
+}
+
+impl DebugQuestion {
+    /// What is wanted. Otherwise this is advice for whoever asks.
+    pub fn read(self) -> Result<DebugCall, String> {
+        let Self { tool, arguments } = self;
+        let definition = definitions().iter().find(|it| it["name"] == tool);
+        if tool.starts_with("browser_") {
+            tools::read(&tool, arguments, definition).map(DebugCall::Page)
+        } else {
+            tools::read(&tool, arguments, definition).map(DebugCall::Mia)
+        }
+    }
 }
 
 impl Debugging {
@@ -157,7 +170,7 @@ impl Debugging {
     pub fn open(
         folder: &Path,
         data: &Path,
-        mia: impl Fn(DebugCall, Responder<ToolResult>) + Send + Sync + 'static,
+        mia: impl Fn(DebugQuestion, Responder<ToolResult>) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let data = data.display().to_string();
         let listener = Listener::open(folder, SOCKET, move |stream| {
@@ -177,7 +190,7 @@ impl Debugging {
 fn answer(
     stream: &UnixStream,
     data: &str,
-    mia: impl Fn(DebugCall, Responder<ToolResult>),
+    mia: impl Fn(DebugQuestion, Responder<ToolResult>),
 ) -> Option<()> {
     stream.set_read_timeout(Some(LIMIT)).ok()?;
     stream.set_write_timeout(Some(LIMIT)).ok()?;
@@ -190,17 +203,12 @@ fn answer(
     };
     sender.send(&greeting);
     greeting.ok()?;
-    let Question { tool, arguments } = lines.receive()?;
+    let question = lines.receive()?;
     stream.set_read_timeout(None).ok()?;
     let answer = Responder::new(move |result: Option<ToolResult>| {
         sender.send(&result.unwrap_or_else(|| ToolResult::error("mia could not do this")))
     });
-    match parse(&tool, arguments) {
-        Ok(call) => mia(call, answer),
-        Err(advice) => {
-            let _ = answer.send(ToolResult::error(advice));
-        }
-    }
+    mia(question, answer);
     // The connection is needed until the answer has gone out, and the other side then ends it.
     while lines.next().is_some() {}
     Some(())
@@ -229,15 +237,6 @@ fn definitions() -> &'static [Value] {
         tools
     });
     &TOOLS_THERE_ARE
-}
-
-fn parse(tool: &str, arguments: Value) -> Result<DebugCall, String> {
-    let definition = definitions().iter().find(|it| it["name"] == tool);
-    if tool.starts_with("browser_") {
-        tools::read(tool, arguments, definition).map(DebugCall::Page)
-    } else {
-        tools::read(tool, arguments, definition).map(DebugCall::Mia)
-    }
 }
 
 /// An MCP server for whoever debugs mia. It looks for the mia anew with each call, so that this
@@ -276,7 +275,7 @@ impl<F: Fn() -> Vec<PathBuf> + Send + Sync + 'static> mcp::Server for Debugger<F
 
     fn call(&self, tool: &str, arguments: Value, answer: Responder<ToolResult>) {
         let folders = self.folders.clone();
-        let question = Question {
+        let question = DebugQuestion {
             tool: tool.into(),
             arguments,
         };
@@ -291,7 +290,7 @@ impl<F: Fn() -> Vec<PathBuf> + Send + Sync + 'static> mcp::Server for Debugger<F
 }
 
 /// Asks the mia that listens in one of the folders.
-fn ask(folders: &[PathBuf], question: &Question) -> Result<ToolResult, String> {
+fn ask(folders: &[PathBuf], question: &DebugQuestion) -> Result<ToolResult, String> {
     let mut found = Vec::new();
     let mut refusal = None;
     for mia in folders.iter().filter_map(|folder| Mia::reach(folder)) {
@@ -342,7 +341,7 @@ impl Mia {
         }))
     }
 
-    fn ask(mut self, question: &Question) -> Result<ToolResult, String> {
+    fn ask(mut self, question: &DebugQuestion) -> Result<ToolResult, String> {
         let _ = self.stream.set_read_timeout(Some(PATIENCE));
         let asked = Instant::now();
         Sender::new(self.stream).send(question);

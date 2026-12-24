@@ -3,20 +3,22 @@
 use std::{
     io::{self, BufRead as _, BufReader, Write as _},
     net::{TcpListener, TcpStream},
+    sync::{Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
 use mia_browser::{
-    Button, Event, Go, Input, Modifiers, NoBrowser, Page, PageId, Point, Pointer, Refusal, Screen,
-    Size,
+    Action, Button, Control, Event, Go, Input, Modifiers, NoBrowser, Page, PageId, Point, Pointer,
+    Refusal, Screen, Size,
 };
 use mia_domain::SessionId;
-use mia_link::Service;
+use mia_link::{Browsing, Service};
 
 use crate::{
+    agent::PATIENCE,
     bench::new_id,
-    house::{House, Sees},
+    house::{House, Sees, admit},
 };
 
 const SIZE: Size = Size {
@@ -88,11 +90,11 @@ fn a_page_is_seen_and_used_in_a_window() {
     let house = House::new();
     let window = house.window();
     let session = new_id();
-    let pages = Sees::new(window.pages());
-    assert!(pages.next().is_empty());
+    let browsing = Sees::new(window.browsing());
+    assert_eq!(browsing.next(), Browsing::default());
     let page = open(&window, session, &site());
     let is_there = |it: &Page| it.id == page && it.title == "Blue";
-    pages.until(|pages| pages.len() == 1 && pages[&session].iter().any(is_there));
+    browsing.until(|it| it.pages.len() == 1 && it.pages[&session].iter().any(is_there));
 
     let (view, screens) = window.view(page, SIZE);
     let screens = Sees::new(screens);
@@ -127,7 +129,7 @@ fn a_page_is_seen_and_used_in_a_window() {
     assert!(theirs.is_over());
 
     window.close_page(page).wait().unwrap();
-    pages.until(|pages| pages.is_empty());
+    browsing.until(|it| it.pages.is_empty());
     let (_view, nothing) = window.view(page, SIZE);
     assert!(Sees::new(nothing).is_over());
 }
@@ -136,7 +138,7 @@ fn a_page_is_seen_and_used_in_a_window() {
 fn what_happens_in_the_browser_is_told_to_all_windows() {
     let house = House::new();
     let (window, other) = (house.window(), house.window());
-    let (here, there) = (window.happenings(), other.happenings());
+    let (here, there) = (window.browsing(), other.browsing());
     let session = new_id();
     let page = open(&window, session, &site());
     let (view, screens) = window.view(page, SIZE);
@@ -146,9 +148,72 @@ fn what_happens_in_the_browser_is_told_to_all_windows() {
     let press = Pointer::Press(Button::Right);
     view.input(Input::Pointer(middle, press, Modifiers::default()));
     let is_menu = |event: &Event| matches!(event, Event::Menu(it, _) if *it == page);
-    for happenings in [here, there] {
-        Sees::new(happenings).until(|events| events.iter().any(is_menu));
+    for browsing in [here, there] {
+        Sees::new(browsing).until(|it| it.events.iter().any(is_menu));
     }
+}
+
+#[test]
+fn a_page_of_an_agent_is_known_as_soon_as_a_window_hears_of_it() {
+    let house = House::new();
+    let window = house.window();
+    let browsing = Sees::new(window.browsing());
+    let session = new_id();
+    let open = Action::Open {
+        address: site(),
+        page: None,
+    };
+    let browser = house.bench.engine.browser();
+    browser.act(session, open, |opened| drop(opened.unwrap()));
+    let mut opened = None;
+    let there = browsing.until(|it| {
+        opened = it.events.iter().find_map(|event| match event {
+            Event::Opened(owner, page) if *owner == session => Some(*page),
+            _ => None,
+        });
+        opened.is_some()
+    });
+    let page = opened.unwrap();
+    assert_eq!(there.pages[&session][0].id, page);
+
+    // It can be shown now, or in a moment.
+    let (view, screens) = window.view(page, SIZE);
+    Sees::new(screens).until(|screen| is(screen, SIZE, BLUE));
+    let is_under = |it: &Browsing, control: Control| it.pages[&session][0].control == control;
+    view.take_control();
+    browsing.until(|it| is_under(it, Control::User { asked: None }));
+    window.hand_back_page(page).wait().unwrap();
+    let back = Event::HandedBack(session, page);
+    browsing.until(|it| it.events.contains(&back) && is_under(it, Control::Agent));
+}
+
+#[test]
+fn a_window_learns_that_the_browser_has_died_with_the_service() {
+    let house = House::new();
+    let (is_back, back) = mpsc::channel();
+    let back = Mutex::new(back);
+    let revive = move || {
+        let back = back.lock().unwrap().recv_timeout(PATIENCE);
+        back.map_err(io::Error::other)
+    };
+    let window = house.window_with(revive, |_, _| {});
+    let browsing = Sees::new(window.browsing());
+    open(&window, new_id(), &site());
+    browsing.until(|it| !it.pages.is_empty());
+
+    let House {
+        bench,
+        windows,
+        run,
+        ..
+    } = house;
+    drop(windows);
+    let bench = bench.restart();
+    let (windows, _heard) = admit(run.path());
+    windows.show(Ok(bench.engine.clone()));
+    is_back.send(()).unwrap();
+    let news = browsing.until(|it| it.events.contains(&Event::Died));
+    assert!(news.pages.is_empty());
 }
 
 #[test]

@@ -8,7 +8,6 @@ pub mod keys;
 pub mod landing;
 mod leaving;
 mod news;
-mod notices;
 mod palette;
 pub mod pane;
 mod panes;
@@ -24,7 +23,7 @@ mod trouble;
 mod warning;
 pub mod words;
 
-use std::{path::PathBuf, rc::Rc, sync::Arc};
+use std::{rc::Rc, sync::Arc};
 
 use gpui_kit::{
     base::FocusTrapElement as _,
@@ -32,12 +31,13 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{ProjectCommand, Trouble, Workbench};
+use mia_domain::{Matter, Trouble, Workbench};
 
 use self::{
     column::Column,
     desk::{Covers, Desk, Frame, Page, Place, Steps, remembered_frame},
     divider::{Divider, GAP},
+    palette::Goal,
     pane::Content,
     panes::{Edge, PaneId, Panes, Room},
     side::Side,
@@ -48,7 +48,7 @@ use crate::{
     TextSize as _, Zoom, height, pt, terminal::FindText, views::Pages,
 };
 
-pub use self::{notices::Notices, palette::Goal, warning::Warning};
+pub use self::warning::{Away, Warning};
 
 actions!(
     mia,
@@ -107,7 +107,6 @@ const SIDE_WIDTHS: divider::Widths = 260. ..=600.;
 const STAGE_WIDTH: f32 = 400.;
 
 pub(crate) fn init(cx: &mut App) {
-    cx.set_app_identity("mia", "mia");
     crate::conversation::init(cx);
     keys::init(cx);
 }
@@ -253,17 +252,21 @@ impl MainWindow {
         self.at_desk(cx, |desk, cx| desk.warn(warning, cx));
     }
 
-    /// Makes a folder one of the user's projects, and shows them.
-    pub fn add_project(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        self.at_desk(cx, |desk, cx| {
-            desk.send(ProjectCommand::Add(folder), cx);
-            desk.go(Place::Page(Page::Projects), cx);
-        });
+    /// Says that the service is gone and what becomes of it, or, with `None`, that it is there.
+    /// What the window shows stays as it was.
+    pub fn miss_service(&mut self, away: Option<Away>, cx: &mut Context<Self>) {
+        self.at_desk(cx, |desk, cx| desk.miss_service(away, cx));
     }
 
-    /// Shows what the user has followed a notice for.
-    pub fn follow(&self, goal: Goal, window: &mut Window, cx: &mut Context<Self>) {
+    /// Shows the projects, such as after one was added from outside.
+    pub fn show_projects(&mut self, cx: &mut Context<Self>) {
+        self.at_desk(cx, |desk, cx| desk.go(Place::Page(Page::Projects), cx));
+    }
+
+    /// Shows what the user has followed a notice for, or else everything that needs them.
+    pub fn follow(&self, matter: Option<Matter>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(desk) = self.desk() {
+            let goal = matter.map_or(Goal::Go(Place::Inbox), Goal::from);
             palette::pursue(goal, desk, window, cx);
         }
     }
@@ -273,7 +276,7 @@ impl MainWindow {
         match self.desk().cloned() {
             // What is asked is drawn with the window, which has to be free for that.
             Some(desk) => window.defer(cx, move |window, cx| leaving::quit(&desk, window, cx)),
-            None => cx.quit(),
+            None => self.host.quit(cx),
         }
     }
 

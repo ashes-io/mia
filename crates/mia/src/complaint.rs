@@ -6,13 +6,16 @@ use std::{
 };
 
 use mia_language::Language;
-use notify_rust::{Hint, Notification};
 
 /// Why there is no window. What is quoted is in the words of the system.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Complaint {
     /// mia was started where no desktop is.
     NoDesktop,
+    /// Someone wants to quit where no desktop is, and has to be asked first.
+    AtWork,
+    /// Someone wants to debug a mia that was not started for that.
+    NotDebugged,
     /// The desktop does not let mia in.
     ClosedDesktop(String),
     /// There is a desktop, but no way to draw on it.
@@ -29,17 +32,10 @@ impl Complaint {
     /// Tells whoever has started mia. Without a terminal they see it as a message of the desktop,
     /// if that can show one.
     pub fn tell(&self) {
-        eprintln!("mia: {self}");
-        if io::stderr().is_terminal() {
-            return;
-        }
-        let _ = Notification::new()
-            .appname("mia")
-            .summary(Language::of_system().cannot_open_window())
-            .body(&self.to_string())
-            .icon("mia")
-            .hint(Hint::DesktopEntry("mia".into()))
-            .show();
+        tell(
+            Language::of_system().cannot_open_window(),
+            &self.to_string(),
+        );
     }
 }
 
@@ -48,11 +44,27 @@ impl Display for Complaint {
         let l = Language::of_system();
         match self {
             Self::NoDesktop => f.write_str(l.no_desktop()),
+            Self::AtWork => f.write_str(l.quitting_cuts_off()),
+            Self::NotDebugged => f.write_str(l.not_debugged()),
             Self::ClosedDesktop(reason) => f.write_str(&l.closed_desktop(reason)),
             Self::NoGraphics(reason) => f.write_str(&l.no_graphics(reason)),
             Self::Other(reason) => f.write_str(reason),
         }
     }
+}
+
+/// Tells the user why the window they want does not open yet.
+pub fn tell_of_older_mia() {
+    let l = Language::of_system();
+    tell(l.opens_later(), l.older_mia_works());
+}
+
+fn tell(title: &str, words: &str) {
+    eprintln!("mia: {words}");
+    if io::stderr().is_terminal() {
+        return;
+    }
+    let _ = mia_service::show_notice(title, words);
 }
 
 impl From<io::Error> for Complaint {

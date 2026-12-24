@@ -90,7 +90,11 @@ async fn quitting_names_what_it_cuts_off(cx: &mut TestAppContext) {
     assert!(says(&mut user, question));
     user.click("继续工作");
     assert!(!says(&mut user, question));
-    assert!(is_open(&mut user));
+    assert!(!user.backstage.has_quit.get());
+
+    user.press("ctrl-q");
+    user.click("退出 mia");
+    assert!(user.backstage.has_quit.get());
 }
 
 #[gpui_kit::test]
@@ -121,6 +125,7 @@ async fn the_palette_quits_too_and_asks_only_if_something_is_at_work(cx: &mut Te
     user.show(Ok(idle));
     user.press("ctrl-q");
     assert!(!user.sees("Quit in the middle of work?"));
+    assert!(user.backstage.has_quit.get());
     // An automation keeps mia going, though nothing is at work.
     assert!(!close(&mut user));
     assert!(user.sees("mia keeps working"));

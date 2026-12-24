@@ -4,14 +4,14 @@ use std::{
 };
 
 use jiff::Timestamp;
-use serde::Deserialize as _;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Item, ItemId, ItemState,
-    Landing, LandingState, Limit, Message, MessageId, Mission, Outcome, PageRequest, Party,
-    PictureId, Presence, Project, ProjectId, Role, Session, SessionId, SessionState, Setback,
-    SharedList, Space, UserSettings,
+    Automation, AutomationId, Bot, BotId, Chain, ChainId, Decision, Delivery, Item, ItemId,
+    ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, Outcome, PageId,
+    PageRequest, Party, PictureId, Presence, Project, ProjectId, Role, Session, SessionId,
+    SessionState, Setback, SharedList, Space, UserSettings, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -80,6 +80,16 @@ pub enum Need<'a> {
     },
 }
 
+/// Something that the user can open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Matter {
+    Session(SessionId),
+    Page(SessionId, PageId),
+    Item(ItemId),
+    Automation(AutomationId),
+    Chain(ChainId),
+}
+
 /// Something that goes on without the user.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Work<'a> {
@@ -120,6 +130,25 @@ impl Need<'_> {
             Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
             Self::CutOff(workers) => earliest(workers.iter().map(|worker| worker.since)),
             Self::Page { request, .. } => request.since,
+        }
+    }
+
+    /// Where the user can do something about it.
+    pub fn matter(&self) -> Matter {
+        match self {
+            Self::Decision { item, .. } => Matter::Item(item.id),
+            Self::Changes {
+                worker: session, ..
+            }
+            | Self::Session(session) => Matter::Session(session.id),
+            Self::Page { session, request } => match request.wish {
+                Wish::Page { page, .. } => Matter::Page(session.id, page),
+                Wish::Permit(_) => Matter::Session(session.id),
+            },
+            Self::Automation { automation, .. } => Matter::Automation(automation.id),
+            Self::Chain { chain, .. } => Matter::Chain(chain.id),
+            Self::Unconfirmed { messages, .. } => Matter::Chain(messages[0].chain),
+            Self::CutOff(workers) => Matter::Session(workers[0].id),
         }
     }
 

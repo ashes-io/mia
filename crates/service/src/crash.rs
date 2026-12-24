@@ -88,7 +88,7 @@ mod tests {
         assert_eq!(left_behind(folder.path()), Some(last.clone()));
         let report = fs::read_to_string(&last).unwrap();
         for words in [
-            "crates/mia/src/crash.rs:",
+            "crates/service/src/crash.rs:",
             "Thread: the first",
             "a_report_says_where",
         ] {

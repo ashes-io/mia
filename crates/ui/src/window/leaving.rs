@@ -31,8 +31,8 @@ pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool
     // Whoever presses Enter without reading loses nothing.
     let focus = close.clone();
     window.close_all_dialogs(cx);
-    window.open_alert_dialog(cx, move |dialog, _, _| {
-        let desk = desk.clone();
+    window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let (desk, host) = (desk.clone(), desk.read(cx).host().clone());
         let quit = button("quit", l.pick("Quit mia", "退出 mia"));
         let close =
             main_button("close", l.pick("Close the window", "关闭窗口")).track_focus(&close);
@@ -41,7 +41,7 @@ pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool
             .description(explanation.clone())
             .footer(
                 DialogFooter::new()
-                    .child(quit.on_click(|_, _, cx| cx.quit()))
+                    .child(quit.on_click(move |_, _, cx| host.quit(cx)))
                     .child(close.on_click(move |_, window, cx| {
                         desk.update(cx, Desk::learn_that_mia_goes_on);
                         window.remove_window();
@@ -54,15 +54,19 @@ pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool
 
 /// Ends mia. If that cuts something off, the user is asked first.
 pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
-    let workbench = desk.read(cx).workbench().clone();
+    let (workbench, host) = (
+        desk.read(cx).workbench().clone(),
+        desk.read(cx).host().clone(),
+    );
     let under_way = workbench.under_way(Timestamp::now());
     if under_way.at_work.is_empty() {
-        return cx.quit();
+        return host.quit(cx);
     }
     let l = cx.language();
     let loss = l.cuts_off(&under_way, &workbench);
     window.close_all_dialogs(cx);
     window.open_alert_dialog(cx, move |dialog, _, _| {
+        let host = host.clone();
         dialog
             .confirm()
             .title(l.pick("Quit in the middle of work?", "工作还没做完，要退出吗？"))
@@ -72,8 +76,8 @@ pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
                     .ok_text(l.pick("Quit mia", "退出 mia"))
                     .cancel_text(l.pick("Keep working", "继续工作")),
             )
-            .on_ok(|_, _, cx| {
-                cx.quit();
+            .on_ok(move |_, _, cx| {
+                host.quit(cx);
                 true
             })
     });

@@ -88,6 +88,10 @@ _Avoid_: Subagent, child
 The folder and branch a **Worker** has to itself, apart from the user's own checkout.
 _Avoid_: Checkout, sandbox
 
+**Leftover**:
+A **Worktree** that belongs to no **Session** any more, with work in it that is nowhere else.
+_Avoid_: Orphan, stale worktree
+
 **Target**:
 The branch a **Worktree** was started from, and into which its work is merged. For a **Member** it is the branch of the **Mission**.
 _Avoid_: Base, parent

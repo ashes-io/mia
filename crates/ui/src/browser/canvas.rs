@@ -311,7 +311,7 @@ impl PageCanvas {
         match &self.view {
             Some(view) if is_other_size => view.resize(size),
             Some(_) => {}
-            None => self.view = self.web.read(cx).view(self.page, size),
+            None => self.view = Web::view(&self.web, self.page, size, cx),
         }
         let Some(view) = &self.view else { return };
         let screen = view.screen();

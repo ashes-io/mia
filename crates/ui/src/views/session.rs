@@ -80,8 +80,18 @@ impl SessionView {
         }
     }
 
-    /// Gives the keyboard to whatever the user talks to the agent with.
-    pub fn take_focus(&mut self, cx: &mut Context<Self>) {
+    /// Gives the keyboard to whatever the user talks to the agent with. If that is on screen it
+    /// happens at once, so that the next key goes there.
+    pub fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.desk.read(cx).workbench().session(self.session);
+        let speaks = match session.map(|session| session.mode) {
+            Some(Mode::Chat) => self.conversation.as_ref().map(|it| it.focus_handle(cx)),
+            Some(Mode::Terminal) => self.pane.as_ref().map(|it| it.focus_handle(cx)),
+            None => None,
+        };
+        if let Some(focus) = speaks {
+            return window.focus(&focus, cx);
+        }
         self.wants_focus = true;
         cx.notify();
     }

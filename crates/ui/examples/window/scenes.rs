@@ -228,9 +228,30 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(17),
         acts: &[|_, cx| {
             let report = "/home/you/.local/share/mia/last-crash.txt".into();
-            let window = cx.global::<Shown>().0.clone();
-            window.update(cx, |window, cx| window.warn(Warning::Crashed(report), cx));
+            tell(cx, |window, cx| window.warn(Warning::Crashed(report), cx));
         }],
+    },
+    Scene {
+        name: "service-gone",
+        state: usual,
+        memory: || opened(17),
+        acts: &[|_, cx| {
+            tell(cx, |window, cx| {
+                window.miss_service(Some(Away::Returning), cx)
+            });
+        }],
+    },
+    Scene {
+        name: "service-lost",
+        state: usual,
+        memory: || opened(17),
+        acts: &[|_, cx| tell(cx, |window, cx| window.miss_service(Some(Away::Again), cx))],
+    },
+    Scene {
+        name: "service-back",
+        state: usual,
+        memory: || opened(17),
+        acts: &[|_, cx| tell(cx, |window, cx| window.warn(Warning::Returned, cx))],
     },
     Scene {
         name: "refusal",
@@ -1296,6 +1317,12 @@ pub const SCENES: &[Scene] = &[
         ],
     },
 ];
+
+/// mia tells the window something about itself.
+fn tell(cx: &mut App, act: impl FnOnce(&mut MainWindow, &mut gpui_kit::Context<MainWindow>)) {
+    let window = cx.global::<Shown>().0.clone();
+    window.update(cx, act);
+}
 
 pub fn usual(l: Language) -> State {
     State {

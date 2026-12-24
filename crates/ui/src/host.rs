@@ -20,6 +20,9 @@ pub trait Host: 'static {
     /// Does what the user wants done. What comes of it is shown like any other change.
     fn send(&self, command: Command, cx: &mut App) -> Task<Result<(), Refused>>;
 
+    /// Ends mia with everything it runs, and the window with it.
+    fn quit(&self, cx: &mut App);
+
     /// Lets a closeup [hear](Closeup::hear) how things are in a session, and then whatever is new
     /// there, until the task is dropped.
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()>;

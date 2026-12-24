@@ -1,4 +1,4 @@
-use std::{any::Any, rc::Rc};
+use std::rc::Rc;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_browser::{DownloadError, Fetched, NoBrowser, Program, Source};
@@ -15,7 +15,9 @@ use crate::{
 /// download goes on wherever the user is.
 pub struct BrowserProgram {
     browser: Rc<dyn Browser>,
-    found: Result<Program, NoBrowser>,
+    /// `None` until mia has looked for one.
+    found: Option<Result<Program, NoBrowser>>,
+    looking: Option<Task<()>>,
     download: Option<Download>,
     failure: Option<DownloadError>,
     newer: Option<Result<Option<String>, DownloadError>>,
@@ -29,31 +31,44 @@ impl EventEmitter<LookedAgain> for BrowserProgram {}
 
 struct Download {
     progress: Fetched,
-    /// Dropping these ends it.
-    _kept: (Box<dyn Any>, Task<()>),
+    /// Dropping this ends it.
+    _kept: Task<()>,
 }
 
 impl BrowserProgram {
-    pub fn new(browser: Rc<dyn Browser>) -> Self {
-        Self {
-            found: browser.find(),
+    pub fn new(browser: Rc<dyn Browser>, cx: &mut Context<Self>) -> Self {
+        let mut program = Self {
             browser,
+            found: None,
+            looking: None,
             download: None,
             failure: None,
             newer: None,
             checking: None,
-        }
+        };
+        program.look_again(cx);
+        program
     }
 
-    /// The browser that opens the next page if none runs, or why there is none.
-    pub fn found(&self) -> &Result<Program, NoBrowser> {
-        &self.found
+    /// The browser that opens the next page if none runs, or why there is none. `None` until mia
+    /// has looked for one.
+    pub fn found(&self) -> Option<&Result<Program, NoBrowser>> {
+        self.found.as_ref()
     }
 
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
-        self.found = self.browser.find();
-        cx.emit(LookedAgain);
-        cx.notify();
+        let found = self.browser.find(cx);
+        self.looking = Some(cx.spawn(async move |program, cx| {
+            let found = found.await;
+            program
+                .update(cx, |program, cx| {
+                    program.found = found.or(program.found.take());
+                    program.looking = None;
+                    cx.emit(LookedAgain);
+                    cx.notify();
+                })
+                .ok();
+        }));
     }
 
     /// Fetches the newest Chrome for Testing.
@@ -62,21 +77,13 @@ impl BrowserProgram {
             return;
         }
         self.failure = None;
-        let (sender, news) = async_channel::unbounded();
-        let download = self.browser.download(Box::new(move |fetched| {
-            // Nobody listens any more once it was canceled.
-            let _ = sender.try_send(fetched);
-        }));
-        let following = cx.spawn(async move |program, cx| {
-            while let Ok(fetched) = news.recv().await {
-                if program.update(cx, |it, cx| it.hear(fetched, cx)).is_err() {
-                    break;
-                }
-            }
-        });
+        let program = cx.weak_entity();
+        let tell = move |fetched, cx: &mut App| {
+            program.update(cx, |it, cx| it.hear(fetched, cx)).ok();
+        };
         self.download = Some(Download {
             progress: Fetched::Part { bytes: 0, total: 0 },
-            _kept: (download, following),
+            _kept: self.browser.download(Box::new(tell), cx),
         });
         cx.notify();
     }
@@ -146,8 +153,9 @@ impl BrowserProgram {
 pub fn browser_setup(desk: &Entity<Desk>, cx: &App) -> Div {
     let program = desk.read(cx).browser_program();
     match program.read(cx).found() {
-        Err(reason) => no_browser(reason, desk, cx),
-        Ok(found) => {
+        None => div(),
+        Some(Err(reason)) => no_browser(reason, desk, cx),
+        Some(Ok(found)) => {
             let l = cx.language();
             let path = found.path.display().to_string();
             let path = spoken(path).code().text_color(cx.palette().soft);

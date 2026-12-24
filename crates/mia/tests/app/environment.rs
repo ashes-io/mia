@@ -42,12 +42,11 @@ fn a_profile_may_talk_ask_and_leave_something_running() {
         set -o noclobber
     ";
     let profile = profile(&work) + noise;
-    let mia = start(&mut desktop, "/bin/bash", &profile);
+    let _mia = start(&mut desktop, "/bin/bash", &profile);
     work.begins();
-    // mia is where it was started, and not where the profile went.
-    let here = std::env::current_dir().unwrap();
-    let there = fs::read_link(format!("/proc/{}/cwd", mia.id())).unwrap();
-    assert_eq!(there, here);
+    // mia works where the user is at home, and not where the profile went.
+    let there = fs::read_link(desktop.sees_service().process().join("cwd")).unwrap();
+    assert_eq!(there, desktop.home());
 }
 
 #[test]
@@ -80,7 +79,7 @@ fn in_a_terminal_the_shell_is_not_asked() {
     desktop.set("SHELL", text(&shell));
 
     // `script` runs it on a terminal.
-    let mia = env!("CARGO_BIN_EXE_mia");
+    let mia = MIA;
     let mut terminal = desktop.command("script");
     let mut terminal = terminal.args(["-qec", mia, "/dev/null"]).spawn().unwrap();
     desktop.sees_window();
@@ -95,7 +94,7 @@ fn nothing_of_the_environment_is_written_down() {
     let mut mia = start(&mut desktop, "/bin/bash", "export TOKEN=not-for-others");
     desktop.set("PATH", "/usr/bin:/bin");
     desktop.sees_window();
-    mia.signal("TERM");
+    desktop.sees_service().signal("TERM");
     assert!(mia.ends().success());
     let found = Command::new("grep")
         .args(["-r", "not-for-others"])

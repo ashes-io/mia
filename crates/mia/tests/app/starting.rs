@@ -24,11 +24,13 @@ fn a_folder_becomes_a_project_whether_mia_runs_or_not() {
     let (one, two) = (desktop.folder("one"), desktop.folder("two"));
     let mut first = desktop.start(&[text(&one)]);
     let window = desktop.sees_window();
+    let service = desktop.sees_service();
     assert!(desktop.start(&[text(&two)]).ends().success());
     // Once more changes nothing.
     assert!(desktop.start(&[text(&two)]).ends().success());
     desktop.close(&window);
     assert!(first.ends().success());
+    service.ends();
 
     let (_, workbench) = Store::open(&desktop.data()).unwrap();
     let projects: Vec<_> = workbench
@@ -65,8 +67,11 @@ fn of_two_mias_started_at_the_same_moment_one_stays() {
 fn what_a_killed_mia_leaves_behind_is_no_obstacle() {
     let desktop = Desktop::new();
     let (mut first, _) = desktop.open();
+    let service = desktop.sees_service();
     first.signal("KILL");
+    service.signal("KILL");
     assert!(!first.ends().success());
+    service.ends();
     desktop.sees_no_window();
     let (mut next, _) = desktop.open();
     next.goes_on();

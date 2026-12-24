@@ -16,7 +16,6 @@ with-keys = { $name }（{ $keys }）
 debugging = 调试中
 debugging-lets-others-in = mia是用--debug启动的，你的任何程序都能查看和操作这个窗口。
 
-several-need-you = 有{ $count }件事需要你
 and-more = 还有{ $count }件
 
 agent-does-not-respond = agent没有反应

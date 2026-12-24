@@ -21,22 +21,22 @@ fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 image = { version = "0.25", default-features = false, features = ["png"] }
 jiff = { version = "1", features = ["serde"] }
-ksni = { version = "0.3", default-features = false, features = ["async-io"] }
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
 # included. This compiles that level out.
 log = { version = "0.4", features = ["max_level_debug"] }
-notify-rust = "4.19"
 oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
 percent-encoding = "2"
 raw-window-handle = "0.6"
+resvg = { version = "0.49", default-features = false }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = "1.1"
 schemars = "1"
-smithay = { version = "=0.7.1", default-features = false, features = ["wayland_frontend"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 shlex = "2"
 signal-hook = "0.4"
+smithay = { version = "=0.7.1", default-features = false, features = ["wayland_frontend"] }
 similar = "2.7"
 starlark = "=0.14.3"
 sys-locale = "0.3"
@@ -60,8 +60,10 @@ mia-engine = { path = "crates/engine" }
 mia-git = { path = "crates/git" }
 mia-keyring = { path = "crates/keyring" }
 mia-language = { path = "crates/language" }
+mia-link = { path = "crates/link" }
 mia-models = { path = "crates/models" }
 mia-program = { path = "crates/program" }
+mia-service = { path = "crates/service" }
 mia-store = { path = "crates/store" }
 mia-terminal = { path = "crates/terminal" }
 mia-ui = { path = "crates/ui" }

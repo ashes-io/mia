@@ -1,7 +1,7 @@
 //! The mia behind the window, as a test or a picture needs it.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     future,
     path::Path,
@@ -48,6 +48,8 @@ type Findings = (
 #[derive(Clone)]
 pub struct Backstage {
     pub sent: Rc<RefCell<Vec<Command>>>,
+    /// The user has decided to end mia.
+    pub has_quit: Rc<Cell<bool>>,
     /// Why nothing is done that the user wants, unless it is.
     pub refuses: Rc<RefCell<Option<Refused>>>,
     pub agents: Rc<RefCell<Vec<Cast>>>,
@@ -76,6 +78,7 @@ impl Default for Backstage {
     fn default() -> Self {
         Self {
             sent: Rc::default(),
+            has_quit: Rc::default(),
             refuses: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
             reviews: Rc::default(),
@@ -202,6 +205,10 @@ impl Host for Backstage {
         }
         files.insert(file, text);
         Task::ready(Ok(()))
+    }
+
+    fn quit(&self, _: &mut App) {
+        self.has_quit.set(true);
     }
 
     fn follow_review(&self, session: SessionId, tell: TellReview, cx: &mut App) -> Task<()> {

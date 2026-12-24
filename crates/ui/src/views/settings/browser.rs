@@ -67,7 +67,11 @@ impl Page {
         let program = self.desk.read(cx).browser_program();
         let state = program.read(cx);
         let is_ours = |found: &Program| matches!(found.source, Source::Downloaded { .. });
-        if state.progress().is_some() || !state.found().as_ref().is_ok_and(is_ours) {
+        if state.progress().is_some()
+            || !state
+                .found()
+                .is_some_and(|it| it.as_ref().is_ok_and(is_ours))
+        {
             return None;
         }
         let name = l.newer_version();

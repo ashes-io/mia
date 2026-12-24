@@ -6,10 +6,9 @@ mod canvas;
 mod keys;
 mod layers;
 mod program;
-mod real;
 mod web;
 
-use std::{any::Any, path::PathBuf};
+use std::path::PathBuf;
 
 use gpui_kit::{App, SharedString, Task, WeakEntity};
 use mia_browser::{
@@ -25,8 +24,11 @@ pub use program::{BrowserProgram, browser_setup};
 pub(crate) use program::{LookedAgain, no_browser};
 pub use web::{Note, Web};
 
-/// The browser behind the window. [`mia_browser::Browser`] is one, in an `Arc`; its documentation
-/// says what each of these does.
+/// Hears how far a download is.
+pub type TellFetched = Box<dyn Fn(Fetched, &mut App)>;
+
+/// The browser behind the window. [`mia_browser::Browser`] says in more words what each of these
+/// does.
 pub trait Browser: 'static {
     /// Lets `web` [hear](Web::hear) all that happens in the browser until the task is dropped.
     fn watch(&self, web: WeakEntity<Web>, cx: &mut App) -> Task<()>;
@@ -44,13 +46,21 @@ pub trait Browser: 'static {
 
     fn hand_back(&self, page: PageId);
 
-    fn view(&self, page: PageId, size: Size) -> Option<Box<dyn BrowserView>>;
+    /// `web` hears whenever the page has [drawn](mia_browser::Event::Drawn) something.
+    fn view(
+        &self,
+        page: PageId,
+        size: Size,
+        web: WeakEntity<Web>,
+        cx: &mut App,
+    ) -> Option<Box<dyn BrowserView>>;
 
-    /// The browser that would be used now.
-    fn find(&self) -> Result<Program, NoBrowser>;
+    /// The browser that would be used now, or why there is none. `None` if nobody can say so at
+    /// this moment.
+    fn find(&self, cx: &mut App) -> Task<Option<Result<Program, NoBrowser>>>;
 
-    /// `tell` is called on another thread. Dropping what this returns ends the download.
-    fn download(&self, tell: Box<dyn FnMut(Fetched) + Send>) -> Box<dyn Any>;
+    /// Dropping the task ends the download.
+    fn download(&self, tell: TellFetched, cx: &mut App) -> Task<()>;
 
     /// The version that is newer than the downloaded copy, if there is one.
     fn check(&self, cx: &mut App) -> Task<Result<Option<String>, DownloadError>>;

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
-use gpui_kit::{ClipboardItem, Context, EventEmitter, Task};
+use gpui_kit::{App, ClipboardItem, Context, Entity, EventEmitter, Task};
 use mia_browser::{Control, Event, Page, PageId, Refusal, Size};
 use mia_domain::SessionId;
 
@@ -21,6 +21,8 @@ struct Pages {
     open: Vec<Page>,
     /// The one in front, which is always one of them.
     front: Option<PageId>,
+    /// The one that comes to the front as soon as it is among them.
+    wanted: Option<PageId>,
     opening: Option<Task<()>>,
     /// Why the last page the user wanted could not be opened.
     refusal: Option<Refusal>,
@@ -114,6 +116,7 @@ impl Web {
             pages.lost = None;
         }
         pages.open = open;
+        pages.bring_the_wanted();
     }
 
     /// The pages of a session, oldest first.
@@ -143,11 +146,9 @@ impl Web {
     }
 
     fn bring_to_front(&mut self, session: SessionId, page: PageId) {
-        if let Some(pages) = self.sessions.get_mut(&session)
-            && pages.open.iter().any(|open| open.id == page)
-        {
-            pages.front = Some(page);
-        }
+        let pages = self.sessions.entry(session).or_default();
+        pages.wanted = Some(page);
+        pages.bring_the_wanted();
     }
 
     /// Opens a page for the user, and brings it to the front. Without an address it is empty.
@@ -219,7 +220,23 @@ impl Web {
     }
 
     /// Puts a page in front of the user. `None` if it has gone.
-    pub fn view(&self, page: PageId, size: Size) -> Option<Box<dyn BrowserView>> {
-        self.browser.view(page, size)
+    pub fn view(
+        web: &Entity<Self>,
+        page: PageId,
+        size: Size,
+        cx: &mut App,
+    ) -> Option<Box<dyn BrowserView>> {
+        let browser = web.read(cx).browser.clone();
+        browser.view(page, size, web.downgrade(), cx)
+    }
+}
+
+impl Pages {
+    fn bring_the_wanted(&mut self) {
+        let is_open = |page: &PageId| self.open.iter().any(|open| open.id == *page);
+        if let Some(page) = self.wanted.filter(is_open) {
+            self.front = Some(page);
+            self.wanted = None;
+        }
     }
 }

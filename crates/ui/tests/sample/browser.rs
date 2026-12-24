@@ -1,7 +1,6 @@
 //! A browser without pages of its own: it shows what it is given and notes what the user does.
 
 use std::{
-    any::Any,
     cell::{Cell, RefCell},
     collections::HashMap,
     path::PathBuf,
@@ -16,7 +15,7 @@ use mia_browser::{
     Pointer, Program, Refusal, Screen, Size, Source,
 };
 use mia_domain::SessionId;
-use mia_ui::{Browser, BrowserView, Web};
+use mia_ui::{Browser, BrowserView, TellFetched, Web};
 
 /// What the user has done with the browser.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,8 +35,6 @@ pub enum Did {
 pub struct Scripted(Rc<Script>);
 
 type Paint = fn(Size) -> Picture;
-/// Takes in how far a download is.
-type Tell = Box<dyn FnMut(Fetched) + Send>;
 
 struct Script {
     pages: RefCell<HashMap<SessionId, Vec<Page>>>,
@@ -55,7 +52,7 @@ struct Script {
     /// So many times something has begun to show a page.
     views: Cell<u32>,
     last: Cell<u32>,
-    download: RefCell<Option<Tell>>,
+    download: RefCell<Option<Sender<Fetched>>>,
     /// What there is in place of the downloaded copy.
     newer: RefCell<Result<Option<String>, DownloadError>>,
     events: (Sender<Event>, Receiver<Event>),
@@ -169,8 +166,9 @@ impl Scripted {
 
     /// The download is this far now. False if nobody waits for it.
     pub fn fetches(&self, fetched: Fetched) -> bool {
-        let mut download = self.0.download.borrow_mut();
-        download.as_mut().map(|tell| tell(fetched)).is_some()
+        let download = self.0.download.borrow();
+        let is_told = |download: &Sender<_>| download.try_send(fetched).is_ok();
+        download.as_ref().is_some_and(is_told)
     }
 
     /// The page that is seen, and how large.
@@ -265,7 +263,13 @@ impl Browser for Scripted {
         self.tell(Event::HandedBack(self.0.owner(page), page));
     }
 
-    fn view(&self, page: PageId, size: Size) -> Option<Box<dyn BrowserView>> {
+    fn view(
+        &self,
+        page: PageId,
+        size: Size,
+        _: WeakEntity<Web>,
+        _: &mut App,
+    ) -> Option<Box<dyn BrowserView>> {
         if !self.0.is_ready.get() {
             return None;
         }
@@ -276,26 +280,22 @@ impl Browser for Scripted {
         Some(Box::new(Seen { script, page, nth }))
     }
 
-    fn find(&self) -> Result<Program, NoBrowser> {
-        self.0.found.borrow().clone()
+    fn find(&self, _: &mut App) -> Task<Option<Result<Program, NoBrowser>>> {
+        Task::ready(Some(self.0.found.borrow().clone()))
     }
 
-    fn download(&self, tell: Tell) -> Box<dyn Any> {
-        self.0.download.replace(Some(tell));
-        Box::new(Under(self.0.clone()))
+    fn download(&self, tell: TellFetched, cx: &mut App) -> Task<()> {
+        let (sender, news) = async_channel::unbounded();
+        self.0.download.replace(Some(sender));
+        cx.spawn(async move |cx| {
+            while let Ok(fetched) = news.recv().await {
+                cx.update(|cx| tell(fetched, cx));
+            }
+        })
     }
 
     fn check(&self, _: &mut App) -> Task<Result<Option<String>, DownloadError>> {
         Task::ready(self.0.newer.borrow().clone())
-    }
-}
-
-/// A download under way.
-struct Under(Rc<Script>);
-
-impl Drop for Under {
-    fn drop(&mut self) {
-        self.0.download.take();
     }
 }
 
