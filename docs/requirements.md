@@ -12,4 +12,4 @@ What the user has asked mia to be. Changing any of these is the user's decision.
 - Communication among bots, and between bots and the agents they run, is a designed part of the product with defined behaviour, not a side effect of shared files or terminals.
 - Visual quality counts as much as function: the workbench has to be beautiful as well as complete.
 - mia has a built-in browser, based on Chromium and shown inside its window. Every agent can use it through tools that mia injects into the session. It is the one place where web content is rendered; mia's own interface stays native.
-- mia itself offers an MCP interface for debugging: through it, an agent or any other MCP client sees what mia shows and holds, and uses it as a user would.
+- mia itself offers an MCP interface for debugging: through it, an agent or any other MCP client sees what mia shows and holds, and uses it as a user would. It and the browser tools are one set: the same server, the same way to look at something and to act on it.
