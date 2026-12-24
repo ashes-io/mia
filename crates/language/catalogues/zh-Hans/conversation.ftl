@@ -84,3 +84,7 @@ program-was-killed = agent的程序被杀掉了
 turn-failed-because = 这一回合失败了：{ $reason }
 match-of = 第{ $nth }处，共{ $count }处
 match-of-more = 第{ $nth }处，共{ $count }处 …
+
+turn-took = 用时{ $time }
+turn-took-for = 用时{ $time } · { $work }
+turn-without-a-trace = 做了什么

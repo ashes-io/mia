@@ -189,10 +189,14 @@ impl Conversation {
         let Some(hit) = finding.current.map(|nth| finding.hits[nth].clone()) else {
             return;
         };
-        let Some(row) = self.rows.of(hit.place) else {
+        finding.is_due = true;
+        let Some(mut row) = self.rows.of(hit.place) else {
             return;
         };
-        finding.is_due = true;
+        if let Row::Turn(_) = self.rows.all()[row] {
+            self.toggle_turn(row, cx);
+            row = self.rows.of(hit.place).unwrap_or(row);
+        }
         let step = Step::Entry(hit.place);
         if let Row::Steps(steps) = &self.rows.all()[row] {
             let start = self.start(steps, cx);
