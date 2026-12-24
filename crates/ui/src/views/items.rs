@@ -8,13 +8,13 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     Decision, Item, ItemCommand, ItemId, ItemState, Role as SessionRole, Session, SessionCommand,
-    SessionId, Space, Workbench,
+    SessionId, Workbench,
 };
 
-use super::new_item;
+use super::bot_items::BotItems;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, HEADING, Icon, Language, STRONG, TextSize as _,
-    button, empty_state, main_button, pt, section_label, sign, spoken,
+    button, main_button, pt, section_label, sign, spoken,
     window::{
         desk::{Desk, Shown},
         entries, landing,
@@ -22,23 +22,34 @@ use crate::{
     },
 };
 
-/// The item that is worked on in the current session or that the user has opened. In the Home of
-/// a bot, all the items of that bot.
+/// The item that is worked on in the current session or that the user has opened, or else all that
+/// the bot of the session has to do.
 pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        Items(desk.clone())
+        Items {
+            desk: desk.clone(),
+            all: None,
+        }
     })
     .into()
 }
 
-/// Whether the item of the session waits for the user, who may decide it here.
+/// Whether the user should have this beside the session: with the Home of a bot all that the bot
+/// has to do, and with a worker the item that waits for them.
 pub fn matters(workbench: &Workbench, session: &Session) -> bool {
+    if matches!(session.role, SessionRole::Home(_)) {
+        return true;
+    }
     let item = session.item().and_then(|item| workbench.item(item));
     item.is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_)))
 }
 
-struct Items(Entity<Desk>);
+struct Items {
+    desk: Entity<Desk>,
+    /// Kept while an item is open, so that the list is found as it was left.
+    all: Option<Entity<BotItems>>,
+}
 
 /// How the user ends the work on an item.
 #[derive(Clone, Copy)]
@@ -60,13 +71,13 @@ impl Items {
     /// Ends the work on an item. Workers that are still at it are stopped, if the user agrees.
     fn end(&self, item: ItemId, end: End, window: &mut Window, cx: &mut App) {
         let l = cx.language();
-        let workbench = self.0.read(cx).workbench().clone();
+        let workbench = self.desk.read(cx).workbench().clone();
         let Some(known) = workbench.item(item) else {
             return;
         };
         let at_it = workbench.workers(item).filter(|it| it.has_open_job());
         let at_it: Vec<SessionId> = at_it.map(|worker| worker.id).collect();
-        let desk = self.0.clone();
+        let desk = self.desk.clone();
         if at_it.is_empty() {
             return desk.update(cx, |desk, cx| desk.send(end.command(item), cx));
         }
@@ -104,19 +115,15 @@ impl Items {
     ) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let is_at_home = (self.0.read(cx).current())
-            .is_some_and(|session| matches!(session.role, SessionRole::Home(_)));
-        let back = is_at_home.then(|| {
-            let desk = self.0.clone();
-            let name = l.all_items();
-            div().flex().ml(pt(-6.)).child(
-                button("all", name)
-                    .icon(Icon::Back.regular())
-                    .ghost()
-                    .px(pt(6.))
-                    .on_click(move |_, _, cx| desk.update(cx, Desk::leave_item)),
-            )
-        });
+        let back = {
+            let desk = self.desk.clone();
+            button("all", l.all_items())
+                .icon(Icon::Back.regular())
+                .ghost()
+                .px(pt(6.))
+                .on_click(move |_, _, cx| desk.update(cx, Desk::leave_item))
+        };
+        let back = div().flex().ml(pt(-6.)).child(back);
         let title = div()
             .flex()
             .gap(pt(8.))
@@ -156,20 +163,20 @@ impl Items {
                 .children(
                     sessions
                         .into_iter()
-                        .filter_map(|session| entries::session(&self.0, session, cx)),
+                        .filter_map(|session| entries::session(&self.desk, session, cx)),
                 )
         });
-        let question = entries::decision(&self.0, item, Shown::InPlace, window, cx);
+        let question = entries::decision(&self.desk, item, Shown::InPlace, window, cx);
         // A question of the bot stands for the changes as well.
         let undecided = workbench.workers(item.id).filter(|it| it.is_undecided());
         let changes: Vec<_> = undecided
             .filter(|_| question.is_none())
-            .filter_map(|worker| landing::changes(&self.0, worker.id, cx))
+            .filter_map(|worker| landing::changes(&self.desk, worker.id, cx))
             .collect();
         div()
             .v_flex()
             .gap(pt(12.))
-            .children(back)
+            .child(back)
             .child(title)
             .children(done_means)
             .children(question)
@@ -195,14 +202,14 @@ impl Items {
             }
         };
         if item.is_closed() {
-            let begin = begin(&self.0);
+            let begin = begin(&self.desk);
             return row.child(
                 button("reopen", l.take_it_up_again())
                     .on_click(move |_, _, cx| begin(Some(ItemCommand::Reopen(id)), cx)),
             );
         }
         let begin = matches!(item.state(), ItemState::Planned).then(|| {
-            let begin = begin(&self.0);
+            let begin = begin(&self.desk);
             main_button("begin", l.begin_now()).on_click(move |_, _, cx| begin(None, cx))
         });
         let end = |id_of_button: &'static str, name: &'static str, end: End| {
@@ -213,47 +220,6 @@ impl Items {
         row.children(begin)
             .child(end("finish", l.it_is_done(), End::Finish))
             .child(end("cancel", l.drop_it(), End::Cancel))
-    }
-
-    /// All the items of a bot, the open ones first.
-    fn all(
-        &self,
-        space: Space,
-        workbench: &Workbench,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let l = cx.language();
-        let items = workbench.items.iter().filter(|item| item.owner == space);
-        let (closed, open): (Vec<&Item>, Vec<&Item>) = items.rev().partition(|it| it.is_closed());
-        let group = |name: &'static str, items: Vec<&Item>| {
-            (!items.is_empty()).then(|| {
-                let rows = items.iter().filter_map(|item| {
-                    let worker = workbench.workers(item.id).next_back();
-                    entries::item(&self.0, item.id, worker.map(|it| it.id), cx)
-                });
-                div()
-                    .v_flex()
-                    .mx(pt(-8.))
-                    .child(section_label(name, items.len(), cx))
-                    .children(rows)
-            })
-        };
-        let none = (open.is_empty() && closed.is_empty()).then(|| {
-            let title = l.no_items_yet();
-            let hint = l.what_an_item_is();
-            empty_state(title, hint, cx).w_full().py(pt(32.))
-        });
-        let desk = self.0.clone();
-        let new = button("new-item", l.new_item())
-            .icon(Icon::Add.regular())
-            .on_click(move |_, window, cx| new_item::open(space, &desk, window, cx));
-        div()
-            .v_flex()
-            .gap(pt(8.))
-            .child(div().flex().child(new))
-            .children(none)
-            .children(group(l.open_items(), open))
-            .children(group(l.closed_items(), closed))
     }
 }
 
@@ -348,29 +314,27 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
 
 impl Render for Items {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let desk = self.0.read(cx);
+        let desk = self.desk.read(cx);
         let workbench = desk.workbench().clone();
-        let role = desk.current().map(|session| session.role);
-        let item = desk.item().map(|item| item.id);
-        let content = match (item.and_then(|item| workbench.item(item)), role) {
-            (Some(item), _) => self.item(item, &workbench, window, cx).into_any_element(),
-            (None, Some(SessionRole::Home(space))) => {
-                self.all(space, &workbench, cx).into_any_element()
-            }
-            _ => {
-                let title = l.no_item();
-                let hint = l.session_has_no_item();
-                return empty_state(title, hint, cx).size_full().into_any_element();
-            }
-        };
+        let space = desk.space();
+        if let Some(item) = desk.item().and_then(|item| workbench.item(item.id)) {
+            let item = self.item(item, &workbench, window, cx);
+            return div()
+                .id("item")
+                .test_support()
+                .size_full()
+                .overflow_y_scroll()
+                .p(pt(12.))
+                .child(item)
+                .into_any_element();
+        }
+        self.all.take_if(|all| Some(all.read(cx).space()) != space);
+        if let (None, Some(space)) = (&self.all, space) {
+            self.all = Some(cx.new(|cx| BotItems::new(space, &self.desk, cx)));
+        }
         div()
-            .id("item")
-            .test_support()
             .size_full()
-            .overflow_y_scroll()
-            .p(pt(12.))
-            .child(content)
+            .children(self.all.clone())
             .into_any_element()
     }
 }

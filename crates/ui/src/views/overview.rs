@@ -17,7 +17,7 @@ use crate::{
     conversation::{Flow, prose},
     declared::steps_line,
     empty_state, main_button, pt, spoken,
-    window::{desk::Desk, entries, words::joined},
+    window::{PageHeader, desk::Desk, entries, words::joined},
 };
 
 /// The narrowest card on which a question can be read and answered.
@@ -89,7 +89,7 @@ impl Overview {
         })
     }
 
-    fn top(&self, active: &[Active], cx: &mut Context<Self>) -> Div {
+    fn top(&self, active: &[Active], cx: &mut Context<Self>) -> PageHeader {
         let l = cx.language();
         let at_work = active.iter().filter(|it| matches!(it, Active::AtWork(_)));
         let (at_work, needs) = (at_work.count(), needs(active));
@@ -106,7 +106,7 @@ impl Overview {
             },
             cx,
         );
-        head(l.overview(), l.who_is_at_work(at_work, needs), cx).child(shown)
+        head(l.overview(), l.who_is_at_work(at_work, needs), &self.desk).child(shown)
     }
 
     fn card(

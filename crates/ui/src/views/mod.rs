@@ -5,8 +5,10 @@
 //! `Desk` it is given, observes it, and sends commands through it.
 
 mod automations;
+mod bot_items;
 mod browser;
 mod changes;
+mod files;
 mod inbox;
 mod items;
 pub mod messages;
@@ -30,9 +32,9 @@ use mia_domain::{BotId, Session, SessionId};
 use uuid::Uuid;
 
 use crate::{
-    ActivePalette as _, Measures as _, TextSize as _, heading, height, pt, spoken,
+    ActivePalette as _, Measures as _, pt,
     window::{
-        MEDIUM,
+        MEDIUM, PageHeader,
         desk::{Desk, Page, Panel},
     },
 };
@@ -43,7 +45,7 @@ pub fn init(cx: &mut App) {
     page::init(cx);
 }
 
-/// Opens the pages. Each takes all the room beside the rail.
+/// Opens the pages. Each takes the place of the panes.
 #[derive(Default)]
 pub struct Pages {
     /// The new bot that the user has begun to describe. It waits while they look elsewhere.
@@ -109,10 +111,10 @@ pub fn session(
 /// A panel is about whichever session is the current one.
 pub fn panel(panel: Panel, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     match panel {
-        Panel::Changes => changes::open(desk, window, cx),
-        Panel::Browser => browser::open(desk, window, cx),
         Panel::Items => items::open(desk, window, cx),
-        Panel::Profile => profile::open(desk, window, cx),
+        Panel::Changes => changes::open(desk, window, cx),
+        Panel::Files => files::open(desk, window, cx),
+        Panel::Browser => browser::open(desk, window, cx),
     }
 }
 
@@ -162,7 +164,7 @@ fn side_by_side(
 }
 
 /// A page: its header, which stays, and what is below it, which scrolls.
-fn page(id: &'static str, head: Div, below: Div) -> Div {
+fn page(id: &'static str, head: impl IntoElement, below: Div) -> Div {
     let below = below.v_flex().flex_none().px(pt(16.)).pb(pt(16.));
     div().v_flex().size_full().child(head).child(
         div()
@@ -175,17 +177,13 @@ fn page(id: &'static str, head: Div, below: Div) -> Div {
     )
 }
 
-/// The name of a page, and beside it how things stand there.
-fn head(name: impl Into<SharedString>, how: impl Into<SharedString>, cx: &App) -> Div {
-    let how = spoken(how).list().text_color(cx.palette().faint);
-    div()
-        .h_flex()
-        .flex_none()
-        .h(height::PAGE)
-        .px(pt(16.))
-        .gap(pt(10.))
-        .child(heading(name))
-        .child(div().flex_1().min_w_0().pt(pt(3.)).child(how))
+/// The top of a page: its name, and beside it how things stand there.
+fn head(
+    name: impl Into<SharedString>,
+    how: impl Into<SharedString>,
+    desk: &Entity<Desk>,
+) -> PageHeader {
+    PageHeader::new(desk, name).about(how)
 }
 
 /// Cards beside each other, all of the same width: as many as fit, but never more than `most`.

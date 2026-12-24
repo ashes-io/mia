@@ -17,8 +17,9 @@ use mia_domain::{Mode, PageId, SessionId};
 use super::{
     desk::Desk,
     divider::GAP,
+    frame::moves_window,
     keys::Shortcut,
-    pane::{self, Content, Ghost, Held, Seen},
+    pane::{self, Content, Ghost, Held, Seat, Seen},
     panes::{Border, Layout, PaneId, Panes, Room, Target},
 };
 use crate::{
@@ -159,6 +160,12 @@ impl Stage {
         self.active = active;
     }
 
+    /// The user has come back from a page, and the keyboard comes with them.
+    pub fn come_back(&mut self, cx: &mut Context<Self>) {
+        self.has_moved = true;
+        cx.notify();
+    }
+
     /// Gives the keyboard to the active pane. False if nothing there can take it.
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) -> bool {
         let shown = self.active.1.map(|(content, _)| content);
@@ -276,11 +283,7 @@ impl Stage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Placed> {
-        let room = Room {
-            area,
-            gap: cx.pixels(GAP),
-            least: size(cx.pixels(LEAST.width), cx.pixels(LEAST.height)),
-        };
+        let room = room(area, cx);
         self.desk.update(cx, |desk, _| desk.set_room(room));
         let (panes, is_dragging) = self.arrangement(&room, cx);
         let layout = panes.layout(&room);
@@ -305,7 +308,7 @@ impl Stage {
             }
             let is_ringed = !panes.is_alone() && *pane == panes.active();
             let shows = panes.shown(*pane).copied();
-            let content = self.pane(*pane, shows, place.size, window, cx);
+            let content = self.pane(*pane, shows, *place, window, cx);
             placed.push((content, bounds));
             if is_ringed {
                 ringed = Some((ring(cx), bounds.dilate(cx.pixels(RING))));
@@ -328,20 +331,30 @@ impl Stage {
         &mut self,
         pane: PaneId,
         shows: Option<Content>,
-        size: Size<Pixels>,
+        place: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let l = cx.language();
-        let is_pointed = self.pointed == Some(pane);
-        let width = cx.points(size.width);
+        let size = place.size;
+        let seat = {
+            let desk = self.desk.read(cx);
+            let has_side = desk.side().is_some() && !desk.is_side_covering();
+            let is_at_top = place.top() - self.area.top() < px(1.);
+            Seat {
+                width: cx.points(size.width),
+                is_pointed: self.pointed == Some(pane),
+                is_first: is_at_top && place.left() - self.area.left() < px(1.),
+                is_last: is_at_top && !has_side && self.area.right() - place.right() < px(1.),
+            }
+        };
         let title = pane::title_of(shows, self.desk.read(cx), cx);
         let is_alone = self.desk.read(cx).panes().is_alone();
-        let header = pane::header(&self.desk, pane, width, is_pointed, cx)
+        let header = pane::header(&self.desk, pane, seat, cx)
             .id("header")
             .test_support();
         let header = match is_alone {
-            true => header,
+            true => moves_window(header, height::HEADER).into_any_element(),
             false => {
                 let (desk, stage) = (self.desk.clone(), cx.weak_entity());
                 let view = shows.and_then(|content| self.view(content));
@@ -349,16 +362,19 @@ impl Stage {
                     view,
                     size: gpui_kit::size(size.width, size.height - cx.pixels(height::HEADER)),
                 });
-                header.cursor_grab().on_drag(
-                    Held::Pane(pane),
-                    move |held: &Held, grip, _: &mut Window, cx: &mut App| {
-                        let held = *held;
-                        stage
-                            .update(cx, |stage, _| stage.dragged = Some((held, None)))
-                            .ok();
-                        Ghost::new(&desk, shows, seen.clone(), grip.x, cx)
-                    },
-                )
+                header
+                    .cursor_grab()
+                    .on_drag(
+                        Held::Pane(pane),
+                        move |held: &Held, grip, _: &mut Window, cx: &mut App| {
+                            let held = *held;
+                            stage
+                                .update(cx, |stage, _| stage.dragged = Some((held, None)))
+                                .ok();
+                            Ghost::new(&desk, shows, seen.clone(), grip.x, cx)
+                        },
+                    )
+                    .into_any_element()
             }
         };
         let content = match shows {
@@ -390,7 +406,6 @@ impl Stage {
             }
             None => pane::chooser(&self.desk, pane, cx).into_any_element(),
         };
-        let has_header = shows.is_some() || !is_alone;
         let frame = self.frame(pane, window, cx);
         let (focus, below) = (frame.focus.clone(), frame.content.clone());
         div()
@@ -416,7 +431,7 @@ impl Stage {
                     .v_flex()
                     .w(size.width)
                     .h(size.height)
-                    .children(has_header.then_some(header))
+                    .child(header)
                     .child(div().flex_1().min_h_0().track_focus(&below).child(content)),
             )
             .into_any_element()
@@ -503,6 +518,15 @@ impl Stage {
                     .on_drag(Grabbed(border), |_, _, _, cx| cx.new(|_| EmptyView));
                 (element.into_any_element(), bounds)
             })
+    }
+}
+
+/// What an area offers to the panes.
+pub fn room(area: Bounds<Pixels>, cx: &App) -> Room {
+    Room {
+        area,
+        gap: cx.pixels(GAP),
+        least: size(cx.pixels(LEAST.width), cx.pixels(LEAST.height)),
     }
 }
 

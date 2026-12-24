@@ -1,10 +1,11 @@
 # Where one looks for something or gives a command.
 
-look-or-tell = Search, or tell a bot what to do
+search-or-tell = Search, or tell a bot
 nothing-by-this-name = Nothing goes by that name.
 go-to = Go to
-one-session = Session
-one-automation = Automation
+items-and-sessions = Items and sessions
+what-was-said = What was said
+commands = Commands
 what-a-profile-holds = Identity, memory, agent
 profile-of = Profile of { $name }
 show-or-hide-side-panel = Show or hide the side panel
@@ -22,8 +23,8 @@ new-bot = New bot
 profile = Profile
 changes = Changes
 items = Items
+files-of-bot = Files
 projects = Projects
-inbox = Inbox
 
 # At the bell.
 recently-finished = Recently finished

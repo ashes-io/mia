@@ -28,11 +28,9 @@ const SIGNS: [(&str, &[u8]); 9] = drawings![
     "ring",
 ];
 
-const MARK: [(&str, &[u8]); 3] = drawings!["mark": "left", "right", "both"];
-
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        let own = SIGNS.iter().chain(&MARK).find(|(name, _)| *name == path);
+        let own = SIGNS.iter().find(|(name, _)| *name == path);
         if let Some(dots) = portrait::dots(path) {
             return Ok(Some(Cow::Owned(dots.into_bytes())));
         }

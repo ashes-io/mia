@@ -407,14 +407,16 @@ async fn the_newest_stays_in_sight_unless_the_user_reads_something_else(cx: &mut
 
     user.scroll(3000.);
     assert!(user.sees("To the end"));
-    let place = user.height_of("You: Question 28");
+    let mut questions = (0..30).map(|n| format!("You: Question {n}"));
+    let question = questions.find(|it| user.sees(it)).expect("one is in sight");
+    let place = user.height_of(&question);
     for n in 0..60 {
         text.push_str(&format!("Paragraph {n} of what the agent is writing.\n\n"));
         user.tell(Vec::new(), writing(&text));
     }
     let entry = Script::since(0).after(0, says(&text)).over().events;
     user.tell(entry, Live::default());
-    assert_eq!(user.height_of("You: Question 28"), place);
+    assert_eq!(user.height_of(&question), place);
 
     user.click("To the end");
     assert!(user.sees("Working"));
@@ -517,18 +519,12 @@ async fn an_agent_gets_the_answer_from_either_place_once(cx: &mut TestAppContext
     let talk = sample::publish(Language::English);
     let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
     let question = "May Claude Code run this command?";
-    let cards = user.see(|window| {
-        let found = window.find_all_by_label(question);
-        found
-            .iter()
-            .filter(|it| it.role() == Some(Role::Group))
-            .count()
-    });
-    assert_eq!(cards, 2);
+    assert!(user.sees(question));
     assert!(user.sees("npm publish --access public ./docs/api"));
     let allow = "Allow from now on, in this session, npm publish *";
     user.click_in("conversation", allow);
-    user.click_in("column", allow);
+    user.click("Waits for you, One thing needs you");
+    user.click_in("inbox", allow);
     let answer = SessionCommand::Answer {
         session: id(SESSION),
         inquiry: InquiryId("publish".into()),
@@ -548,7 +544,7 @@ async fn several_questions_are_answered_where_the_work_stopped(cx: &mut TestAppC
     };
     let talk = Script::since(9).after(0, user("Fix it")).now(live);
     let mut user = looking_at(SessionState::Asking(Dialog::Question), talk, cx).await;
-    user.press("ctrl-shift-w");
+    user.click("Waits for you, One thing needs you");
     assert!(user.sees("Where should this be released?"));
     user.click("An error of its own");
     user.click("0.9");

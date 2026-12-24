@@ -6,6 +6,7 @@ use std::{rc::Rc, sync::Arc, thread};
 
 use gpui_kit::*;
 use mia_browser::{Action, Browser, Event};
+use mia_domain::Matter;
 use mia_ui::{ActiveLanguage as _, Assets, MainWindow};
 use serde_json::{Value, json};
 
@@ -32,6 +33,8 @@ fn main() {
     let memory = arguments.next().unwrap_or_else(|| "{}".into());
     let mut memory: Value = serde_json::from_str(&memory).expect("it is JSON");
     memory["panes"] = sample::panes(&[&[SESSION]]);
+    memory["panel"] = json!("Browser");
+    memory["side_open"] = json!(true);
     // It closes without a question, though agents work.
     memory["knows_mia_goes_on"] = json!(true);
 
@@ -58,7 +61,9 @@ fn main() {
         workbench.settings.insert("window".into(), memory);
         let mut backstage = Backstage::with(sample::talks(l));
         backstage.real_browser = Some(Rc::new(Real(behind)));
-        MainWindow::open(Ok(Arc::new(workbench)), backstage, cx).detach_and_log_err(cx);
+        let session = Matter::Session(sample::id(SESSION));
+        MainWindow::open(Ok(Arc::new(workbench)), backstage, Some(session), cx)
+            .detach_and_log_err(cx);
     });
 
     // Closing the window leaves no program behind.

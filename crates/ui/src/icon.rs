@@ -93,6 +93,7 @@ icons! {
     Minimize => "subtract",
     OnePane => "square",
     Restore => "square_multiple",
+    SideColumn => "panel_left",
     SidePane => "panel_right",
     SplitDown => "split_horizontal",
     SplitRight => "split_vertical",

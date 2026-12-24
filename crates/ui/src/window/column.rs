@@ -1,457 +1,694 @@
-//! What goes on with everyone or with one bot: what needs the user first, then the rest.
+//! The side column: mia's name, the search, the places, the bots with their sessions, the
+//! projects with the user's own sessions, what has been used today, and the user.
 
-use std::collections::{HashMap, HashSet};
-
-use gpui_kit::{
-    base::ScrollBounce,
-    component::{StyledExt as _, Theme, scroll::Scrollbar},
-    prelude::*,
-    *,
-};
-use jiff::Timestamp;
+use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    AutomationId, Bot, BotCommand, BotId, ChainId, ItemId, MessageId, Need, Party, SessionId,
-    Space, Wish, Work,
+    Bot, BotCommand, BotId, Item, Need, Presence, Project, Role as SessionRole, Session, SessionId,
+    Space, TileColor, Workbench,
 };
 
 use super::{
-    desk::{Desk, Page, Place, Shown},
-    entries, landing,
-    tell::{Tell, To},
+    desk::{Desk, Page},
+    entries,
+    frame::{debugged, moves_window},
+    keys::Shortcut,
+    news::news,
+    palette,
+    pane::{Ghost, Held},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, KeyboardRing as _, Language,
-    STRONG, TextSize as _, empty_state, height, icon_button, portrait, pt, radius, section_label,
-    small_heading, spoken,
-    views::{new_item, new_session},
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, STRONG, Sign,
+    Surfaces as _, TextSize as _,
+    colors::agent_color,
+    count_badge, height, icon_button, mark, portrait, pt, radius, sign, spoken, user_picture,
+    views::{new_session, settings},
 };
+
+/// How long a finished worker stays among the sessions of its bot.
+const STAYS: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
 pub struct Column {
     desk: Entity<Desk>,
-    bot: Option<BotId>,
-    lines: Vec<Line>,
-    list: ListState,
-    unfolded: HashSet<Group>,
-    /// Where the user says something to a bot, kept with what they have begun to write.
-    tells: HashMap<BotId, Entity<Tell>>,
-}
-
-/// What stands below each other in the column.
-#[derive(Clone, Debug, PartialEq)]
-enum Line {
-    Inbox {
-        needs: usize,
-    },
-    Bot(BotId),
-    Home(SessionId),
-    Decision(ItemId),
-    /// The changes of a worker that wait for a decision.
-    Changes(SessionId),
-    Dialog(SessionId),
-    Automation(AutomationId),
-    Chain(ChainId),
-    Unconfirmed(Party, Vec<MessageId>),
-    CutOff(Vec<SessionId>),
-    /// What an agent needs in the browser.
-    Page(SessionId, Wish),
-    Group(Group, usize),
-    Item(ItemId, Option<SessionId>),
-    /// One of several workers on the item above it.
-    Worker(SessionId),
-    Session(SessionId),
-    Nothing,
-    End,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Group {
-    InProgress,
-    Waiting,
-    Planned,
-    Quiet,
-    Closed,
-}
-
-impl Group {
-    /// What is over or has not begun is folded until the user asks for it.
-    fn folds(self) -> bool {
-        matches!(self, Self::Planned | Self::Quiet | Self::Closed)
-    }
+    scroll: ScrollHandle,
 }
 
 impl Column {
     pub fn new(desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
-        cx.observe(desk, |column, _, cx| {
-            column.follow(cx);
-            cx.notify();
-        })
-        .detach();
-        // Everything may have another height now.
-        cx.observe_global::<Theme>(|column, _| column.list.remeasure())
-            .detach();
-        let mut column = Self {
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        let agents = desk.read(cx).agents().clone();
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
+        Self {
             desk: desk.clone(),
-            bot: None,
-            lines: Vec::new(),
-            list: ListState::new(0, ListAlignment::Top, px(400.)),
-            unfolded: HashSet::new(),
-            tells: HashMap::new(),
-        };
-        column.follow(cx);
-        column
+            scroll: ScrollHandle::new(),
+        }
     }
 
-    /// Brings the lines up to date. Those that stay keep their place on the screen.
-    fn follow(&mut self, cx: &mut Context<Self>) {
-        let bot = self.desk.read(cx).bot().map(|bot| bot.id);
-        let lines = self.lines_for(bot, cx);
-        if bot != self.bot {
-            self.bot = bot;
-            self.list.reset(lines.len());
-        } else {
-            let same = |(old, new): &(&Line, &Line)| old == new;
-            let before = self.lines.iter().zip(&lines).take_while(same).count();
-            let after = (self.lines[before..].iter().rev())
-                .zip(lines[before..].iter().rev())
-                .take_while(same)
-                .count();
-            let old = before..self.lines.len() - after;
-            self.list.splice(old, lines.len() - after - before);
-            self.list.remeasure();
-        }
-        self.lines = lines;
-    }
-
-    fn lines_for(&self, bot: Option<BotId>, cx: &App) -> Vec<Line> {
-        let workbench = self.desk.read(cx).workbench();
-        let overview = workbench.overview(bot, Timestamp::now());
-        let mut lines = vec![match bot {
-            Some(bot) => Line::Bot(bot),
-            None => Line::Inbox {
-                needs: overview.needs_you.len(),
-            },
-        }];
-        lines.extend(overview.needs_you.iter().map(|need| match need {
-            Need::Decision { item, .. } => Line::Decision(item.id),
-            Need::Changes { worker, .. } => Line::Changes(worker.id),
-            Need::Session(session) => Line::Dialog(session.id),
-            Need::Automation { automation, .. } => Line::Automation(automation.id),
-            Need::Chain { chain, .. } => Line::Chain(chain.id),
-            Need::Unconfirmed { to, messages } => {
-                Line::Unconfirmed(*to, messages.iter().map(|message| message.id).collect())
-            }
-            Need::CutOff(workers) => Line::CutOff(workers.iter().map(|worker| worker.id).collect()),
-            Need::Page { session, request } => Line::Page(session.id, request.wish.clone()),
-        }));
-        let spaces = bot.into_iter().flat_map(|bot| workbench.spaces_of(bot));
-        let homes = spaces.filter_map(|space| workbench.home(space));
-        lines.extend(homes.map(|home| Line::Home(home.id)));
-
-        let work = |works: Vec<Work>| -> Vec<Vec<Line>> {
-            let lines = |work| match work {
-                Work::Session(session) => vec![Line::Session(session.id)],
-                Work::Item { item, workers } => match &workers[..] {
-                    [] => vec![Line::Item(item.id, None)],
-                    [worker] => vec![Line::Item(item.id, Some(worker.id))],
-                    several => std::iter::once(Line::Item(item.id, None))
-                        .chain(several.iter().map(|worker| Line::Worker(worker.id)))
-                        .collect(),
-                },
-            };
-            works.into_iter().map(lines).collect()
-        };
-        let closed = |item: &mia_domain::Item| vec![Line::Item(item.id, None)];
-        let quiet = |session: &mia_domain::Session| vec![Line::Session(session.id)];
-        for (group, entries) in [
-            (Group::InProgress, work(overview.in_progress)),
-            (Group::Waiting, work(overview.waiting)),
-            (Group::Planned, work(overview.planned)),
-            (
-                Group::Quiet,
-                overview.quiet.into_iter().map(quiet).collect(),
-            ),
-            (
-                Group::Closed,
-                overview.closed.into_iter().map(closed).collect(),
-            ),
-        ] {
-            if entries.is_empty() {
-                continue;
-            }
-            lines.push(Line::Group(group, entries.len()));
-            if !group.folds() || self.unfolded.contains(&group) {
-                lines.extend(entries.into_iter().flatten());
-            }
-        }
-        if lines.len() == 1 {
-            lines.push(Line::Nothing);
-        }
-        lines.push(Line::End);
-        lines
-    }
-
-    fn line(
-        &mut self,
-        line: &Line,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let desk = &self.desk.clone();
+    /// The window is moved by this, as by its title bar elsewhere. The name of mia leads from
+    /// any page back to the panes.
+    fn head(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let card = |card: DecisionCard| div().pb(pt(6.)).child(card).into_any_element();
-        let line = match line {
-            Line::Inbox { needs } => {
-                let new = icon_button("new-session", Icon::NewSession, l.new_session());
-                let page = |id: &'static str, page: Page, icon: Icon| {
-                    let desk = desk.clone();
-                    let go = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                        desk.update(cx, |desk, cx| desk.go(Place::Page(page), cx));
-                    };
-                    icon_button(id, icon.regular(), l.page(page)).on_click(go)
-                };
-                let overview = page("overview", Page::Overview, Icon::Overview);
-                let inbox = page("waits-for-you", Page::Inbox, Icon::Enlarge);
-                let desk = desk.clone();
-                div()
-                    .h_flex()
-                    .w_full()
-                    .gap(pt(6.))
-                    .px(pt(8.))
-                    .pt(pt(12.))
-                    .pb(pt(6.))
-                    .child(small_heading(l.needs_you(*needs)).flex_1().min_w_0())
-                    .child(overview)
-                    .child(inbox)
-                    .child(new.on_click(move |_, window, cx| new_session::open(&desk, window, cx)))
-                    .into_any_element()
-            }
-            Line::Bot(bot) => {
-                let bot = desk.read(cx).workbench().bot(*bot)?.clone();
-                self.bot_head(&bot, window, cx).into_any_element()
-            }
-            // The same session may stand above, because it needs the user.
-            Line::Home(session) => div()
-                .id("home")
-                .child(entries::home(desk, *session, cx)?)
-                .into_any_element(),
-            Line::Decision(item) => {
-                let workbench = desk.read(cx).workbench().clone();
-                let item = workbench.item(*item)?;
-                card(entries::decision(desk, item, Shown::InList, window, cx)?)
-            }
-            Line::Changes(worker) => card(landing::changes(desk, *worker, cx)?),
-            Line::Dialog(session) => card(entries::dialog(desk, *session, window, cx)?),
-            Line::Automation(automation) => card(entries::automation(desk, *automation, cx)?),
-            Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
-            Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
-            Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),
-            Line::Page(session, wish) => card(entries::page(desk, *session, wish, cx)?),
-            Line::Group(group, count) if group.folds() => {
-                self.fold(*group, *count, cx).into_any_element()
-            }
-            Line::Group(group, count) => {
-                section_label(l.group(*group), *count, cx).into_any_element()
-            }
-            Line::Item(item, worker) => entries::item(desk, *item, *worker, cx)?.into_any_element(),
-            Line::Worker(session) => div()
-                .pl(pt(22.))
-                .child(entries::worker(desk, *session, cx)?)
-                .into_any_element(),
-            Line::Session(session) => entries::session(desk, *session, cx)?.into_any_element(),
-            Line::Nothing => self.nothing(cx).into_any_element(),
-            Line::End => div().h(pt(12.)).into_any_element(),
-        };
-        Some(line)
+        let desk = self.desk.clone();
+        let fold = icon_button("fold", Icon::SideColumn, l.fold_side_column())
+            .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
+        let desk = self.desk.clone();
+        let name = base::Button::new("back-to-sessions")
+            .accessibility_label(l.back_to_sessions())
+            .on_click(move |_, _, cx| desk.update(cx, Desk::show_panes))
+            .keyboard_ring(cx)
+            .gap(pt(9.))
+            .child(mark(pt(20.)))
+            .child(spoken("mia").title());
+        let head = div()
+            .h_flex()
+            .size_full()
+            .gap(pt(9.))
+            .pl(pt(8.))
+            .child(name)
+            .children(debugged(&**self.desk.read(cx).host(), cx))
+            .child(div().flex_1())
+            .child(fold);
+        moves_window(head, pt(32.))
     }
 
-    /// Who the bot is, and what the user can give it to do.
-    fn bot_head(
-        &mut self,
-        bot: &Bot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    /// The head while the parts of the settings stand below it.
+    fn back(&self, cx: &App) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let desk = self.desk.clone();
+        let back = icon_button("back", Icon::Back, l.leave_settings()).on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.go_or_leave(Page::Settings, cx));
+        });
+        let head = div()
+            .h_flex()
+            .size_full()
+            .gap(pt(9.))
+            .pl(pt(4.))
+            .child(back)
+            .child(spoken(l.page(Page::Settings)).title());
+        moves_window(head, pt(32.))
+    }
+
+    fn search(&self, cx: &App) -> impl IntoElement + use<> {
+        let p = cx.palette();
+        let words = cx.language().search_or_tell();
+        let keys = self.desk.read(cx).keys(Shortcut::Search);
+        let keys = keys.first();
+        let keys = keys.map(|keys| div().flex_none().label().child(keys.to_string()));
+        let desk = self.desk.clone();
+        base::Button::new("search")
+            .accessibility_label(words)
+            .on_click(move |_, window, cx| palette::open(&desk, window, cx))
+            .keyboard_ring(cx)
+            .flex_none()
+            .w_full()
+            .h(pt(32.))
+            .px(pt(10.))
+            .gap(pt(9.))
+            .rounded(radius::CONTROL)
+            .bg(p.tile)
+            .text_color(p.faint)
+            .hover(|field| field.bg(p.ground_hover))
+            .child(Icon::Search.regular().flex_none())
+            .child(div().flex_1().min_w_0().truncate().text_left().child(words))
+            .children(keys)
+    }
+
+    fn places(&self, cx: &App) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let now = Timestamp::now();
+        let needs = workbench.overview(None, now).needs_you.len();
+        let active = workbench.active(now).len();
+        let automations = workbench.automations.iter().filter(|it| !it.paused).count();
+        let number = |count: usize| {
+            let number = div().label().text_color(cx.palette().faint);
+            (count > 0).then(|| number.child(count.to_string()).into_any_element())
+        };
+        let waits = (needs > 0).then(|| count_badge(needs, cx).into_any_element());
+        let spoken = match needs {
+            0 => l.page(Page::Inbox).into(),
+            _ => l
+                .place_that_waits(&l.needs_you(needs), l.page(Page::Inbox))
+                .into(),
+        };
+        div()
+            .id("places")
+            .role(Role::Navigation)
+            .test_support()
+            .v_flex()
+            .flex_none()
+            .w_full()
+            .gap(pt(1.))
+            .child(self.place(Page::Inbox, Icon::Inbox, spoken, waits, cx))
+            .children(
+                [
+                    (Page::Overview, Icon::Overview, active),
+                    (Page::Messages, Icon::Messages, 0),
+                    (Page::Automations, Icon::Automations, automations),
+                ]
+                .map(|(page, icon, count)| {
+                    self.place(page, icon, l.page(page).into(), number(count), cx)
+                }),
+            )
+    }
+
+    /// 30 high. `spoken` says more than the name that is shown.
+    fn place(
+        &self,
+        page: Page,
+        icon: Icon,
+        spoken: SharedString,
+        number: Option<AnyElement>,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let is_open = self.desk.read(cx).page() == Some(page);
+        let name = cx.language().page(page);
+        let desk = self.desk.clone();
+        let row = base::Button::new(name)
+            .accessibility_label(spoken)
+            .aria_selected(is_open)
+            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go_or_leave(page, cx)))
+            .keyboard_ring(cx)
+            .flex_none()
+            .w_full()
+            .h(pt(30.))
+            .px(pt(8.))
+            .gap(pt(10.))
+            .list()
+            .child(icon.when_on(is_open).flex_none())
+            .child(div().flex_1().min_w_0().truncate().text_left().child(name))
+            .children(number);
+        raised(row, is_open, cx)
+    }
+
+    fn bots(&self, cx: &App) -> Vec<AnyElement> {
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let now = Timestamp::now();
+        let needs = workbench.overview(None, now).needs_you;
+        let open = state.bot().map(|bot| bot.id);
+        let mut rows = Vec::new();
+        for bot in &workbench.bots {
+            rows.push(self.bot(bot, &needs, cx));
+            if open == Some(bot.id) {
+                let spaces = workbench.spaces_of(bot.id).map(|space| {
+                    let workers = workers_of(space, workbench, now);
+                    self.group(workbench.home(space), workers, cx)
+                });
+                let spaces = div().v_flex().flex_none().children(spaces);
+                rows.push(spaces.pt(pt(2.)).pb(pt(6.)).into_any_element());
+            }
+        }
+        if workbench.bots.is_empty() {
+            rows.push(self.first_bot(cx));
+        }
+        rows
+    }
+
+    /// 44 high: the portrait, the name, and the one line of what the bot is at or asks.
+    fn bot(&self, bot: &Bot, needs: &[Need], cx: &App) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let desk = self.desk.clone();
-        let (id, paused) = (bot.id, bot.paused);
-        let (icon, name) = match paused {
-            true => (Icon::Play, l.pick("Let it go on", "让它继续")),
-            false => (Icon::Pause, l.pick("Pause", "暂停")),
-        };
-        let act = |act: fn(BotId, &Entity<Desk>, &mut Window, &mut App)| {
-            let desk = desk.clone();
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| act(id, &desk, window, cx)
-        };
-        let profile = icon_button("profile", Icon::Profile, l.pick("Profile", "档案")).on_click(
-            act(|bot, desk, _, cx| {
-                let profile = Place::Page(Page::Profile(bot));
-                desk.update(cx, |desk, cx| desk.go(profile, cx));
-            }),
-        );
-        let new_item = icon_button("new-item", Icon::Add, l.pick("New item", "新事项")).on_click(
-            act(|bot, desk, window, cx| {
-                new_item::open(Space::without_project(bot), desk, window, cx);
-            }),
-        );
-        let pause = icon_button("pause", icon, name).on_click({
-            let desk = desk.clone();
-            move |_, _, cx| {
-                let command = BotCommand::Pause {
-                    bot: id,
-                    paused: !paused,
-                };
-                desk.update(cx, |desk, cx| desk.send(command, cx));
-            }
-        });
-        let tell = self.tells.entry(id);
-        let tell = tell.or_insert_with(|| cx.new(|cx| Tell::new(To::Home(id), &desk, window, cx)));
-        div()
-            .v_flex()
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let now = Timestamp::now();
+        let presence = workbench.presence(bot, now);
+        let need = needs.iter().find(|need| need.concerns(bot.id, workbench));
+        let (line, since) = l.what_it_is_at(bot, need, workbench, now);
+        let time = since.map(|since| l.elapsed(now.duration_since(since)));
+        let name = l.bot(bot);
+        let spoken = format!("{name}, {}", l.presence(presence));
+        let is_asked = presence == Presence::NeedsYou;
+        let homes = |space| workbench.home(space).map(|home| home.id);
+        let home = workbench.spaces_of(bot.id).find_map(homes);
+        let row = base::Button::new(ElementId::Uuid(bot.id.into()))
+            .accessibility_label(spoken)
+            .on_click({
+                let (desk, bot) = (self.desk.clone(), bot.id);
+                move |event, _, cx| {
+                    let beside = event.modifiers().secondary(cx);
+                    desk.update(cx, |desk, cx| desk.pick(bot, beside, cx));
+                }
+            })
+            .keyboard_ring(cx)
+            .flex_none()
             .w_full()
-            .gap(pt(8.))
-            .px(pt(8.))
-            .pt(pt(12.))
-            .pb(pt(10.))
+            .h(height::DOUBLE)
+            .pl(pt(7.))
+            .pr(pt(9.))
+            .gap(pt(10.))
+            .hover(|row| row.bg(p.ground_hover))
+            .child(portrait(bot.portrait, pt(30.)))
             .child(
                 div()
-                    .h_flex()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
                     .items_start()
-                    .gap(pt(8.))
-                    .child(portrait(bot.portrait, pt(28.)))
                     .child(
                         div()
-                            .v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(small_heading(l.bot(bot)).truncate())
-                            .child(
-                                spoken(bot.job.clone())
-                                    .list()
-                                    .text_color(p.soft)
-                                    .line_clamp(2),
-                            ),
+                            .w_full()
+                            .truncate()
+                            .text_left()
+                            .list()
+                            .font_weight(STRONG)
+                            .child(name),
                     )
-                    .child(profile)
-                    .child(pause),
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_left()
+                            .second()
+                            .text_color(if is_asked { p.soft } else { p.faint })
+                            .child(line),
+                    ),
             )
-            .child(
-                div()
-                    .h_flex()
-                    .items_start()
-                    .gap(pt(6.))
-                    .child(div().flex_1().min_w_0().child(tell.clone()))
-                    .child(new_item),
-            )
+            .children(time.map(|time| div().flex_none().label().text_color(p.faint).child(time)))
+            .children(Sign::of(presence).map(|it| sign(it, pt(14.), cx)));
+        let row = Styled::rounded(row, radius::CARD);
+        match home {
+            Some(home) => row
+                .on_drag(Held::Content(home.into()), self.ghost(home))
+                .into_any_element(),
+            None => row.into_any_element(),
+        }
     }
 
-    /// The head of a group that the user can fold and unfold.
-    fn fold(&self, group: Group, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    /// What floats under the pointer while a session is dragged out of the column.
+    fn ghost(
+        &self,
+        session: SessionId,
+    ) -> impl Fn(&Held, Point<Pixels>, &mut Window, &mut App) -> Entity<Ghost> + use<> {
+        let desk = self.desk.clone();
+        move |_, grip, _, cx| Ghost::new(&desk, Some(session.into()), None, grip.x, cx)
+    }
+
+    /// What a bot has in one space, below the Home that stands for it.
+    fn group<'a>(
+        &self,
+        heading: Option<&Session>,
+        sessions: impl Iterator<Item = &'a Session>,
+        cx: &App,
+    ) -> Div {
+        div()
+            .v_flex()
+            .flex_none()
+            .children(heading.and_then(|it| self.session(it, pt(29.), cx)))
+            .children(sessions.filter_map(|it| self.session(it, pt(47.), cx)))
+    }
+
+    /// 27 high, set in below its bot or its project.
+    fn session(&self, session: &Session, inset: Rems, cx: &App) -> Option<AnyElement> {
         let l = cx.language();
         let p = cx.palette();
-        let unfolded = self.unfolded.contains(&group);
-        let icon = match unfolded {
-            true => Icon::Down,
-            false => Icon::Forward,
+        let state = self.desk.read(cx);
+        let now = Timestamp::now();
+        let workbench = state.workbench();
+        let is_open = state.page().is_none() && state.is_current(session.id);
+        let of_state = |presence| Sign::of(presence).map(|it| sign(it, pt(14.), cx));
+        let (picture, name, stands) = match session.role {
+            SessionRole::Home(space) => {
+                let project = space.project.and_then(|it| workbench.project(it));
+                let (icon, name) = match project {
+                    Some(project) => (Icon::Projects, project.name.clone()),
+                    None => (Icon::Home, l.home_session().into()),
+                };
+                let icon = icon.when_on(is_open).into_any_element();
+                (icon, name, of_state(workbench.presence_in(space, now)))
+            }
+            _ => {
+                let picture = match of_state(Presence::of(&session.state, now)) {
+                    Some(sign) => sign,
+                    None if session.verdict.is_some() => sign(Sign::Done, pt(14.), cx),
+                    None => Icon::Chat.regular().into_any_element(),
+                };
+                (picture, l.session(session, workbench), None)
+            }
         };
-        let column = cx.entity();
-        div().pt(pt(6.)).child(
-            gpui_kit::base::Button::new(ElementId::named_usize("group", group as usize))
-                .accessibility_label(format!("{}, {count}", l.group(group)))
-                .aria_expanded(unfolded)
-                .keyboard_ring(cx)
-                .on_click(move |_, _, cx| {
-                    column.update(cx, |column, cx| {
-                        if !column.unfolded.remove(&group) {
-                            column.unfolded.insert(group);
-                        }
-                        column.follow(cx);
-                        cx.notify();
-                    });
-                })
+        let time = l.elapsed(now.duration_since(session.since));
+        let spoken = format!("{name}, {}, {time}", l.progress(session, now));
+        let id = session.id;
+        let row = base::Button::new(ElementId::Uuid(id.into()))
+            .accessibility_label(spoken)
+            .aria_selected(is_open)
+            .on_click(entries::opens(&self.desk, id))
+            .on_drag(Held::Content(id.into()), self.ghost(id))
+            .keyboard_ring(cx)
+            .w_full()
+            .h(height::ROW)
+            .px(pt(9.))
+            .gap(pt(9.))
+            .list()
+            .child(
+                div()
+                    .flex_none()
+                    .w(pt(16.))
+                    .flex()
+                    .justify_center()
+                    .child(picture),
+            )
+            .child(div().flex_1().min_w_0().truncate().text_left().child(name))
+            .child(div().flex_none().label().text_color(p.faint).child(time))
+            .children(stands);
+        Some(
+            div()
+                .flex_none()
                 .w_full()
-                .h(height::SMALL)
-                .px(pt(8.))
-                .gap(pt(4.))
-                .rounded(radius::CONTROL)
-                .label()
-                .font_weight(STRONG)
-                .text_color(p.faint)
-                .hover(|fold| fold.bg(p.hover))
-                .child(l.group(group))
-                .child(icon.regular())
-                .child(div().flex_1())
-                .child(count.to_string()),
+                .pl(inset)
+                .child(raised(row, is_open, cx))
+                .into_any_element(),
         )
     }
 
-    fn nothing(&self, cx: &App) -> impl IntoElement {
+    /// Where the bots will be.
+    fn first_bot(&self, cx: &App) -> AnyElement {
         let l = cx.language();
-        let (title, hint) = match self.bot {
-            Some(_) => (
-                l.pick("Nothing going on", "现在没有事"),
-                l.pick(
-                    "Give it something to do, and it shows up here.",
-                    "交给它一件事，就会出现在这里。",
-                ),
-            ),
-            None => (
-                l.pick("All quiet", "一切安静"),
-                l.pick(
-                    "What your bots work on and what they need from you shows up here.",
-                    "bot 在做的事、需要你决定的事，都会出现在这里。",
-                ),
-            ),
-        };
-        empty_state(title, hint, cx).w_full().pt(pt(68.))
+        let p = cx.palette();
+        let desk = self.desk.clone();
+        let row = base::Button::new("first-bot")
+            .accessibility_label(l.create_bot())
+            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::NewBot, cx)))
+            .keyboard_ring(cx)
+            .flex_none()
+            .w_full()
+            .h(height::DOUBLE)
+            .px(pt(9.))
+            .gap(pt(12.))
+            .hover(|row| row.bg(p.ground_hover))
+            .child(Icon::Add.regular().text_color(p.faint))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
+                    .child(div().list().font_weight(STRONG).child(l.create_bot()))
+                    .child(div().second().text_color(p.faint).child(l.name_is_enough())),
+            );
+        Styled::rounded(row, radius::CARD).into_any_element()
     }
+
+    fn projects(&self, cx: &App) -> Vec<AnyElement> {
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let own = |project: Option<&Project>| {
+            let project = project.map(|project| project.id);
+            let sessions = workbench.sessions.iter();
+            let own = sessions
+                .filter(move |it| matches!(it.role, SessionRole::Direct) && it.project == project);
+            own.filter_map(|session| self.session(session, pt(21.), cx))
+        };
+        let mut rows = Vec::new();
+        for project in &workbench.projects {
+            rows.push(self.project(project, cx));
+            rows.extend(own(Some(project)));
+        }
+        rows.extend(own(None));
+        rows
+    }
+
+    fn project(&self, project: &Project, cx: &App) -> AnyElement {
+        let p = cx.palette();
+        let name: SharedString = project.name.clone().into();
+        let desk = self.desk.clone();
+        let row = base::Button::new(ElementId::Uuid(project.id.into()))
+            .accessibility_label(name.clone())
+            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::Projects, cx)))
+            .keyboard_ring(cx)
+            .flex_none()
+            .w_full()
+            .h(pt(29.))
+            .px(pt(8.))
+            .gap(pt(10.))
+            .list()
+            .text_color(p.soft)
+            .hover(|row| row.bg(p.ground_hover))
+            .child(Icon::Projects.regular().flex_none())
+            .child(div().flex_1().min_w_0().truncate().text_left().child(name));
+        Styled::rounded(row, radius::CONTROL).into_any_element()
+    }
+
+    /// The bots and the projects, which alone in the column can be scrolled.
+    fn lists(&self, cx: &App) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let new_bot = {
+            let desk = self.desk.clone();
+            icon_button("add-bot", Icon::Add, l.page(Page::NewBot))
+                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::NewBot, cx)))
+        };
+        let new_session = {
+            let desk = self.desk.clone();
+            icon_button("new-session", Icon::Add, l.new_session())
+                .on_click(move |_, window, cx| new_session::open(&desk, window, cx))
+        };
+        let rows = |id: &'static str| div().id(id).v_flex().flex_none().w_full();
+        div()
+            .id("lists")
+            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(heading_of(l.bots(), new_bot, cx))
+            .child(rows("of-bots").children(self.bots(cx)))
+            .child(heading_of(l.projects(), new_session, cx))
+            .child(rows("of-projects").children(self.projects(cx)))
+    }
+
+    /// What all agents together have used today, each with its share of the bar, and the button
+    /// that lets every bot pause.
+    fn today(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let l = cx.language();
+        let p = cx.palette();
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let today = Timestamp::now()
+            .to_zoned_datetime(TimeZone::system())
+            .date();
+        let used = workbench.used(today);
+        let all: u64 = used.iter().map(|(_, tokens)| tokens).sum();
+        if workbench.bots.is_empty() && all == 0 {
+            return None;
+        }
+        let agents = state.agents().read(cx);
+        let shares = used.into_iter().map(|(agent, tokens)| {
+            let color = agents
+                .profile(&agent)
+                .map_or(TileColor::Graphite, |it| it.tile.color);
+            let mut share = div().h_full().rounded_full().bg(agent_color(color));
+            share.style().flex_grow = Some(tokens as f32);
+            share
+        });
+        let are_paused = workbench.bots.iter().all(|bot| bot.paused);
+        let (icon, name) = match are_paused {
+            true => (Icon::Play, l.all_go_on()),
+            false => (Icon::Pause, l.all_pause()),
+        };
+        let desk = self.desk.clone();
+        let bots: Vec<BotId> = workbench.bots.iter().map(|bot| bot.id).collect();
+        let pause = (!bots.is_empty()).then(|| {
+            icon_button("pause", icon, name).on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| {
+                    for bot in &bots {
+                        let paused = !are_paused;
+                        desk.send(BotCommand::Pause { bot: *bot, paused }, cx);
+                    }
+                });
+            })
+        });
+        Some(
+            div()
+                .v_flex()
+                .flex_none()
+                .px(pt(6.))
+                .pt(pt(6.))
+                .pb(pt(10.))
+                .gap(pt(2.))
+                .child(
+                    div()
+                        .h_flex()
+                        .h(height::SMALL)
+                        .justify_between()
+                        .second()
+                        .text_color(p.faint)
+                        .child(spoken(l.used_today(&l.tokens(all))))
+                        .children(pause),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .h(pt(3.))
+                        .gap(pt(2.))
+                        .when(all == 0, |bar| bar.rounded_full().bg(p.track))
+                        .children(shares),
+                ),
+        )
+    }
+
+    fn user(&self, cx: &App) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let in_settings = self.desk.read(cx).page() == Some(Page::Settings);
+        let user = self.desk.read(cx).user();
+        let you = SharedString::from(user.name.unwrap_or_else(|| l.you().into()));
+        let desk = self.desk.clone();
+        let settings = icon_button(
+            "settings",
+            Icon::Settings.when_on(in_settings),
+            l.page(Page::Settings),
+        )
+        .on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.go_or_leave(Page::Settings, cx));
+        });
+        div()
+            .h_flex()
+            .flex_none()
+            .h(pt(32.))
+            .pl(pt(6.))
+            .gap(pt(9.))
+            .child(user_picture(&you, user.picture, pt(22.), cx))
+            .child(div().flex_1().min_w_0().truncate().child(you))
+            .child(news(&self.desk, cx))
+            .child(settings)
+    }
+}
+
+/// The workers and runs of a bot in one of its spaces. Whoever has finished goes after a day, or
+/// when its item ends.
+fn workers_of(
+    space: Space,
+    workbench: &Workbench,
+    now: Timestamp,
+) -> impl Iterator<Item = &Session> {
+    let is_there = move |session: &&Session| {
+        if session.state.is_running() || session.state.needs_user(now) {
+            return true;
+        }
+        let item = session.item().and_then(|item| workbench.item(item));
+        let is_over = item.is_some_and(Item::is_closed);
+        !is_over && now.duration_since(session.since) < STAYS
+    };
+    let sessions = workbench.sessions.iter();
+    let workers = sessions
+        .filter(move |it| it.space() == Some(space) && !matches!(it.role, SessionRole::Home(_)));
+    workers.filter(is_there)
+}
+
+/// Of all rows in the column only the one that is open lies on a raised card.
+fn raised(row: base::Button, is_open: bool, cx: &App) -> base::Button {
+    let p = cx.palette();
+    match is_open {
+        true => row.card(cx).text_color(p.ink).font_weight(STRONG),
+        false => Styled::rounded(row, radius::CONTROL)
+            .text_color(p.soft)
+            .hover(|row| row.bg(p.ground_hover)),
+    }
+}
+
+/// The name of a group of rows, with a button that adds to it.
+fn heading_of(name: &'static str, add: impl IntoElement, cx: &App) -> Div {
+    div()
+        .h_flex()
+        .flex_none()
+        .h(pt(24.))
+        .mt(pt(14.))
+        .mb(pt(2.))
+        .pl(pt(8.))
+        .pr(pt(1.))
+        .justify_between()
+        .second()
+        .font_weight(STRONG)
+        .text_color(cx.palette().faint)
+        .child(spoken(name))
+        .child(add)
 }
 
 impl Render for Column {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // A frame can come before the news of the change. What it showed of the place the user has
-        // left would take the keyboard and be gone with it in the next one.
-        if self.desk.read(cx).bot().map(|bot| bot.id) != self.bot {
-            self.follow(cx);
-        }
-        let column = cx.weak_entity();
-        let lines = list(self.list.clone(), move |nth, window, cx| {
-            let line = column.update(cx, |column, cx| {
-                let line = column.lines.get(nth)?.clone();
-                column.line(&line, window, cx)
-            });
-            line.ok()
-                .flatten()
-                .unwrap_or_else(|| div().into_any_element())
-        });
-        div()
+        let l = cx.language();
+        let in_settings = self.desk.read(cx).page() == Some(Page::Settings);
+        let column = div()
             .id("column")
             .role(Role::Region)
-            .aria_label(cx.language().pick("Overview", "概览"))
-            .test_support()
-            .relative()
-            .size_full()
-            .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
-                "down" => window.focus_next(cx),
-                "up" => window.focus_prev(cx),
-                _ => {}
+            .aria_label(match in_settings {
+                true => l.page(Page::Settings),
+                false => l.places_bots_projects(),
             })
-            .child(
-                ScrollBounce::new("bounce", &self.list, lines.size_full().px(pt(6.)))
-                    .enabled(false),
-            )
-            .child(Scrollbar::vertical(&self.list))
+            .test_support()
+            .v_flex()
+            .size_full();
+        if in_settings {
+            let parts = div()
+                .id("parts")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(settings::parts(&self.desk, cx));
+            return column.child(self.back(cx)).child(parts);
+        }
+        column
+            .child(self.head(cx))
+            .child(div().flex_none().h(pt(6.)))
+            .child(self.search(cx))
+            .child(div().flex_none().h(pt(6.)))
+            .child(self.places(cx))
+            .child(self.lists(cx))
+            .children(self.today(cx))
+            .child(self.user(cx))
     }
 }
 
 impl Language {
-    fn group(self, group: Group) -> &'static str {
-        match group {
-            Group::InProgress => self.pick("In progress", "进行中"),
-            Group::Waiting => self.pick("Waiting", "等待外部"),
-            Group::Planned => self.pick("Planned", "计划中"),
-            Group::Quiet => self.pick("Other sessions", "其他会话"),
-            Group::Closed => self.pick("Closed", "已结束"),
+    /// The one line below the name of a bot, and since when that is so.
+    fn what_it_is_at(
+        self,
+        bot: &Bot,
+        need: Option<&Need>,
+        workbench: &Workbench,
+        now: Timestamp,
+    ) -> (SharedString, Option<Timestamp>) {
+        if let Some(need) = need {
+            return (self.what_is_needed(need), Some(need.since()));
+        }
+        if bot.paused {
+            return (self.takes_a_break().into(), None);
+        }
+        let own = || {
+            workbench
+                .sessions
+                .iter()
+                .filter(|it| it.bot() == Some(bot.id))
+        };
+        let working = own()
+            .filter(|it| it.state.is_running())
+            .max_by_key(|it| it.since);
+        if let Some(session) = working {
+            let line = match session.role {
+                SessionRole::Home(_) => self.doing(&session.state, now),
+                _ => self.session(session, workbench),
+            };
+            return (line.into(), Some(session.since));
+        }
+        let last = own().max_by_key(|it| it.since);
+        let line = last.map_or(self.bot_ready().into(), |it| self.progress(it, now));
+        (line.into(), last.map(|it| it.since))
+    }
+
+    fn what_is_needed(self, need: &Need) -> SharedString {
+        match need {
+            Need::Decision { decision, .. } => decision.question.clone().into(),
+            Need::Changes { worker, .. } => self.changes_wait(&worker.title).into(),
+            Need::Session(session) => self.doing(&session.state, Timestamp::now()).into(),
+            Need::Page { request, .. } => self.wish(&request.wish).into(),
+            Need::Automation { automation, .. } => {
+                self.automation_keeps_failing(&automation.plan.name).into()
+            }
+            Need::Chain { .. } => self.at_limit().into(),
+            Need::Unconfirmed { .. } => self.message_may_be_lost().into(),
+            Need::CutOff(workers) => self.cut_off(workers.len(), &workers[0].title).into(),
         }
     }
 }

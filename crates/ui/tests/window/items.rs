@@ -1,6 +1,6 @@
 //! Items, what bots are told, and the user's own sessions.
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
 use mia_ui::Language;
 
@@ -23,8 +23,7 @@ fn numbered(number: u128) -> ItemId {
 #[gpui_kit::test]
 async fn the_way_of_an_item_from_a_question_to_its_end(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Celia, Needs you");
-    user.click("Fix the stream decoder");
+    user.open("stream decoder");
     assert!(user.sees("#12  ·  Needs you  ·  12 min"));
     assert!(user.sees("Characters split between two chunks arrive whole, and a test shows it."));
     assert!(user.sees("Asked you: All tests pass. Merge into main now?"));
@@ -60,9 +59,7 @@ async fn the_way_of_an_item_from_a_question_to_its_end(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 async fn whoever_drops_an_item_knows_that_its_workers_stop(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.press("ctrl-k");
-    user.type_in("Sort out the error types");
-    user.press("enter");
+    user.open("Sort out the error types");
     user.press("ctrl-shift-b");
     user.click("Items");
     user.click("Drop it");
@@ -82,9 +79,7 @@ async fn whoever_drops_an_item_knows_that_its_workers_stop(cx: &mut TestAppConte
 #[gpui_kit::test]
 async fn an_item_without_a_worker_opens_beside_the_home_of_its_bot(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.press("ctrl-k");
-    user.type_in("Split up the settings");
-    user.press("enter");
+    user.open("Split up the settings");
     assert!(user.sees("#18  ·  Planned  ·  2 d"));
     user.click("Begin now");
     assert_eq!(user.asked(), [ItemCommand::Begin(numbered(18)).into()]);
@@ -92,7 +87,8 @@ async fn an_item_without_a_worker_opens_beside_the_home_of_its_bot(cx: &mut Test
     // From there, all the items of the bot are one step away.
     user.click("All items");
     assert!(user.sees("New item"));
-    user.click("Speed up the start, #9  ·  Celia, 1 h");
+    user.click("Closed, 1");
+    user.click("Speed up the start, #9, 1 h");
     assert!(user.sees("#9  ·  Done  ·  1 h"));
 }
 
@@ -115,9 +111,7 @@ async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
     assert_eq!(*begin, ItemCommand::Begin(item.id).into());
 
     user.backstage.sent.borrow_mut().clear();
-    user.press("ctrl-k");
-    user.type_in("new item for docs");
-    user.press("enter");
+    user.open("new item for docs");
     user.type_in("Explain the grid");
     user.click("Note it for later");
     let asked = user.asked();
@@ -135,27 +129,25 @@ async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut Test
     let mut user = user(cx).await;
     user.click("Celia, Needs you");
     user.backstage.refuses.replace(Some(Refused::Quitting));
-    user.click("Tell Celia something…");
+    // The keyboard is in the field already.
     user.type_in("Merge it tomorrow");
     user.press("enter");
     user.backstage.refuses.replace(None);
     user.press("enter");
     user.press("enter");
 
-    let tell = Command::from(BotCommand::Tell {
-        space: sample::space(CELIA),
-        text: "Merge it tomorrow".into(),
+    let say = Command::from(SessionCommand::Say {
+        session: id(100 + CELIA),
+        words: "Merge it tomorrow".into(),
+        steer: false,
     });
-    assert_eq!(user.asked(), [tell.clone(), tell]);
-    // The answer will come in the Home, so that is on the stage now.
-    assert!(user.names(gpui_kit::Role::Group).contains(&"Celia".into()));
+    assert_eq!(user.asked(), [say.clone(), say]);
 }
 
 #[gpui_kit::test]
-async fn a_paused_bot_is_told_nothing(cx: &mut TestAppContext) {
+async fn an_item_for_a_paused_bot_is_only_noted(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
     user.click("Otto, Paused");
-    assert!(user.sees("Otto is paused"));
     user.click("New item");
     user.type_in("Remove the old parser");
     assert!(!user.sees("Begin now"));
@@ -189,10 +181,11 @@ async fn a_session_of_ones_own_starts_with_the_chosen_agent(cx: &mut TestAppCont
     session.title = "Something new".into();
     workbench.sessions.push(session);
     user.show(Ok(workbench));
-    assert!(
-        user.names(gpui_kit::Role::Group)
-            .contains(&"Something new".into())
-    );
+    let is_there = |window: &mut gpui_kit::Window| {
+        let stage = window.within("stage");
+        !stage.find_all_by_label("Something new").is_empty()
+    };
+    assert!(user.see(is_there));
 }
 
 #[gpui_kit::test]

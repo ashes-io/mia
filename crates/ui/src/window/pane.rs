@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     desk::Desk,
     entries,
+    frame::{column_button, window_buttons},
     panes::{Edge, PaneId, Panes, Target},
     words::joined,
 };
@@ -75,9 +76,25 @@ impl Held {
     }
 }
 
-/// The header of a pane that is `width` points wide. It has all buttons if the pane is active or
-/// the pointer is over it.
-pub fn header(desk: &Entity<Desk>, pane: PaneId, width: f32, is_pointed: bool, cx: &App) -> Div {
+/// What the header of a pane has to know about its place.
+#[derive(Clone, Copy, Debug)]
+pub struct Seat {
+    /// In points.
+    pub width: f32,
+    /// Whether the pointer is over the pane.
+    pub is_pointed: bool,
+    /// Whether it is at the upper left corner of the content area, where a side column that is
+    /// folded away is brought back.
+    pub is_first: bool,
+    /// Whether it is at the upper right corner of the window, where the buttons of that are.
+    pub is_last: bool,
+}
+
+/// The header of a pane. It has all buttons if the pane is active or the pointer is over it.
+pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
+    let Seat {
+        width, is_pointed, ..
+    } = seat;
     let l = cx.language();
     let state = desk.read(cx);
     let panes = state.panes();
@@ -87,8 +104,15 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, width: f32, is_pointed: bool, c
     let modes = session
         .filter(|session| content == Some(session.id.into()) && width >= ROOM_FOR_MODES)
         .map(|session| modes(desk, session, cx));
+    let column = seat.is_first.then(|| column_button(desk, cx)).flatten();
+    // What asks what to show, though there is nothing else, says so below.
+    let has_name = content.is_some() || !panes.is_alone();
     let head = head()
-        .child(name(content, state, cx))
+        .children(column)
+        .child(match has_name {
+            true => name(content, state, cx),
+            false => div().flex_1(),
+        })
         .children(session.and_then(|it| standing(it, width >= ROOM_FOR_WORDS, cx)))
         .children(modes);
     let arrange = |change: fn(&mut Panes<Content>, PaneId)| {
@@ -111,7 +135,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, width: f32, is_pointed: bool, c
     });
     let side = || {
         let desk = desk.clone();
-        icon_button("side", Icon::SidePane, l.side_panel())
+        icon_button("side-panel", Icon::SidePane, l.side_panel())
             .selected(state.side().is_some())
             .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side))
     };
@@ -141,7 +165,10 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, width: f32, is_pointed: bool, c
         let more = icon_button("more", Icon::More, l.go_to_pane());
         buttons.child(more.on_click(arrange(Panes::activate)))
     };
-    head.child(buttons)
+    let of_window = seat.is_last.then(|| window_buttons(desk));
+    head.when(seat.is_last, |head| head.pr_0())
+        .child(buttons)
+        .children(of_window)
 }
 
 fn head() -> Div {

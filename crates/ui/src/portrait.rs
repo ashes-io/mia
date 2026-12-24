@@ -14,8 +14,8 @@ use image::{Frame, ImageError, ImageFormat, RgbaImage, imageops::FilterType};
 use mia_domain::{Character, Picture, PictureId, Portrait, Presence, Refused};
 
 use crate::{
-    ActivePalette as _, Measures as _, Palette, STRONG, Sign, TextSize as _, colors::hex, pt,
-    radius, sign,
+    ActivePalette as _, Palette, STRONG, Sign, TextSize as _, colors::hex, picture, picture::sharp,
+    pt, radius, sign,
 };
 
 /// The colours of a bot in the theme in use.
@@ -172,8 +172,7 @@ enum Shown {
     Own(PictureId),
 }
 
-/// Somebody so many pixels of the screen wide and high. Each size is made once and kept, and is
-/// drawn as it is: the graphics card would skip pixels of a picture that is much too large.
+/// Somebody so many pixels of the screen wide and high.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Painted {
     shown: Shown,
@@ -181,10 +180,7 @@ struct Painted {
 }
 
 impl Painted {
-    async fn paint(
-        self,
-        own: Option<Found>,
-    ) -> std::result::Result<Arc<RenderImage>, ImageCacheError> {
+    async fn paint(self, own: Option<Found>) -> picture::Drawn {
         let own = match own {
             Some(found) => found.await.ok(),
             None => None,
@@ -208,7 +204,7 @@ impl Painted {
 
 impl Asset for Painted {
     type Source = Self;
-    type Output = std::result::Result<Arc<RenderImage>, ImageCacheError>;
+    type Output = picture::Drawn;
 
     fn load(source: Self, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let own = match source.shown {
@@ -223,12 +219,7 @@ impl Asset for Painted {
 }
 
 fn painted(shown: Shown, size: Rems) -> Img {
-    let picture = move |window: &mut Window, cx: &mut App| {
-        let side = f32::from(cx.pixels(size)) * window.scale_factor();
-        let side = side.round().max(1.) as u32;
-        window.use_asset::<Painted>(&Painted { shown, side }, cx)
-    };
-    img(picture).flex_none().size(size)
+    sharp::<Painted>(size, move |side| Painted { shown, side })
 }
 
 /// From this size on a portrait is seen as a whole.

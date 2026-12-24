@@ -136,6 +136,6 @@ impl Render for Inbox {
             .child(beside_each_other(cards, narrowest, 2))
             .children(in_progress)
             .children(decided);
-        page("inbox", head(l.waits_for_you(), how, cx), below).into_any_element()
+        page("inbox", head(l.waits_for_you(), how, desk), below).into_any_element()
     }
 }

@@ -215,6 +215,7 @@ impl Language {
             Shortcut::DivideRight => self.shortcut_divide_right(),
             Shortcut::DivideDown => self.shortcut_divide_down(),
             Shortcut::FillArea => self.let_pane_fill_the_area(),
+            Shortcut::SideColumn => self.side_column(),
             Shortcut::SidePanel => self.shortcut_side_panel(),
             Shortcut::NextPart => self.shortcut_next_part(),
             Shortcut::PreviousPart => self.shortcut_previous_part(),

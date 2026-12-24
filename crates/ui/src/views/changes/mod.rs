@@ -16,7 +16,7 @@ use self::review::Review;
 use crate::{
     ActiveLanguage as _, empty_state, pt, section_label,
     window::{
-        desk::{Desk, Panel, Place},
+        desk::{Desk, Panel},
         entries,
     },
 };
@@ -54,8 +54,7 @@ impl Changes {
         self.reviews.retain(|session, _| desk.is_open(*session));
         let current = desk.current().filter(|it| it.worktree.is_some());
         let current = current.map(|session| session.id);
-        let is_on_screen =
-            desk.side() == Some(Panel::Changes) && !matches!(desk.place(), Place::Page(_));
+        let is_on_screen = desk.side() == Some(Panel::Changes) && desk.page().is_none();
         let shown = current.filter(|_| is_on_screen);
         if let Some(session) = shown {
             let review = || cx.new(|cx| Review::new(session, &self.desk, cx));

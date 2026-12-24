@@ -34,7 +34,7 @@ use mia_link::{Build, Presence, Reply, Service};
 use mia_models::{Draft, Helper};
 use mia_service::{Call, Desktop, Mia, Request, Wish, Word};
 use mia_ui::{
-    Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News, TellReview, Warning,
+    Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News, Page, TellReview, Warning,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
@@ -145,11 +145,17 @@ async fn show(
         stops_again,
         window: RefCell::default(),
     });
-    let opening = cx.update(|cx| MainWindow::open(state, Behind(link.clone()), cx));
+    let followed = match call.wish {
+        Wish::Follow(matter) => matter,
+        Wish::Show { .. } | Wish::Quit => None,
+    };
+    let opening = cx.update(|cx| MainWindow::open(state, Behind(link.clone()), followed, cx));
     let window = opening.await.map_err(quoted(Complaint::NoGraphics))?;
     link.window.replace(Some(window.downgrade()));
     come_to_front(&window, &call.desktop, true, cx);
-    link.see_to(call.wish, cx);
+    if followed.is_none() {
+        link.see_to(call.wish, cx);
+    }
     link.tell_of_a_crash(cx);
     link.follow(words, cx);
     Ok(link)
@@ -295,7 +301,7 @@ impl Link {
             Wish::Show { folder: None } => {}
             // The service has made it a project already.
             Wish::Show { folder: Some(_) } => {
-                window.update(cx, |window, cx| window.show_projects(cx));
+                window.update(cx, |window, cx| window.go(Page::Projects, cx));
             }
             Wish::Follow(about) => in_window(&window, cx, |shown, cx| {
                 window.update(cx, |window, cx| window.follow(about, shown, cx));

@@ -15,7 +15,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Measures as _, Named, TextSize as _,
     bot::{Setup, setup_lines},
     button, form, main_button, pt, select, spoken,
-    window::desk::{Desk, Page, Place},
+    window::desk::{Desk, Page},
 };
 
 /// What the next session of the user is going to be: where it works, and how its agent is run.
@@ -161,7 +161,7 @@ impl Beginning {
                 l.no_project_yet(),
                 main_button("add-project", l.add_a_project()).on_click(move |_, window, cx| {
                     window.close_dialog(cx);
-                    desk.update(cx, |desk, cx| desk.go(Place::Page(Page::Projects), cx));
+                    desk.update(cx, |desk, cx| desk.go(Page::Projects, cx));
                 }),
             ),
         };

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    Role, TestAppContext,
+    Modifiers, Role, TestAppContext,
     component::ThemeMode,
     point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
@@ -26,15 +26,6 @@ fn english() -> Workbench {
     sample::workbench(Language::English)
 }
 
-/// The names of the tabs in this list of tabs.
-fn tabs(user: &mut User, list: &'static str) -> Vec<String> {
-    user.see(|window| {
-        let tabs = window.within(list).find_all_by_role(Role::Tab);
-        let names = tabs.iter().filter_map(|it| it.label());
-        names.map(str::to_owned).collect()
-    })
-}
-
 /// The names of the open sessions.
 fn open(user: &mut User) -> Vec<String> {
     let panes = |window: &mut gpui_kit::Window| {
@@ -52,6 +43,24 @@ fn is_pane(path: &[gpui_kit::ElementId]) -> bool {
         .is_some_and(|id| id.to_string().starts_with("pane"))
 }
 
+/// The names of the buttons in the side column, from top to bottom.
+fn column(user: &mut User) -> Vec<String> {
+    user.see(|window| {
+        let buttons = window.within("column").find_all_by_role(Role::Button);
+        let names = buttons.iter().filter_map(|it| it.label());
+        names.map(str::to_owned).collect()
+    })
+}
+
+/// The place in the side column that is open.
+fn place(user: &mut User) -> Option<String> {
+    user.see(|window| {
+        let places = window.within("places").find_all_by_role(Role::Button);
+        let open = places.iter().find(|it| it.selected() == Some(true))?;
+        open.label().map(str::to_owned)
+    })
+}
+
 /// The name of the tab in this list that is chosen.
 fn chosen(user: &mut User, list: &'static str) -> Option<String> {
     user.see(|window| {
@@ -65,7 +74,7 @@ fn chosen(user: &mut User, list: &'static str) -> Option<String> {
 async fn a_decision_is_made_on_the_spot_and_makes_room_for_the_next(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     assert!(user.sees("All tests pass. Merge into main now?"));
-    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("Waits for you, Two things need you"));
     user.click("Merge");
     user.click("Merge");
     let answer = ItemCommand::Answer {
@@ -79,7 +88,7 @@ async fn a_decision_is_made_on_the_spot_and_makes_room_for_the_next(cx: &mut Tes
     item.unwrap().proceed(sample::ago(0)).unwrap();
     user.show(Ok(later));
     assert!(!user.sees("All tests pass. Merge into main now?"));
-    assert!(user.sees("Inbox, One thing needs you"));
+    assert!(user.sees("Waits for you, One thing needs you"));
 }
 
 #[gpui_kit::test]
@@ -89,7 +98,7 @@ async fn an_agent_that_cannot_start_says_why(cx: &mut TestAppContext) {
     let obstacle = Obstacle::NotInstalled("pi".into());
     docs.unwrap().state = SessionState::CannotStart(obstacle);
     let mut user = User::of(workbench, cx).await;
-    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("Waits for you, Two things need you"));
     assert!(user.sees("The agent cannot start"));
     assert!(user.sees("pi is not installed"));
 }
@@ -100,7 +109,7 @@ async fn an_agent_that_does_not_respond_leads_the_user_to_it(cx: &mut TestAppCon
     let docs = (workbench.sessions.iter_mut()).find(|session| session.id == id(17));
     docs.unwrap().state = SessionState::Unresponsive;
     let mut user = User::of(workbench, cx).await;
-    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("Waits for you, Two things need you"));
     assert!(user.sees("The agent does not respond"));
     assert!(user.sees("It may be asking you something in its own interface"));
     user.click("Have a look");
@@ -111,7 +120,7 @@ async fn an_agent_that_does_not_respond_leads_the_user_to_it(cx: &mut TestAppCon
 async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppContext) {
     let mut user = User::of(sample::stuck(Language::English), cx).await;
     user.resize(1240., 1600.);
-    assert!(user.sees("Inbox, Five things need you"));
+    assert!(user.sees("Waits for you, Five things need you"));
     assert!(user.sees("This has gone on for long without you. Go on?"));
     assert!(user.sees("Did Rowan get this message?"));
     assert!(user.sees("mia ended while 2 workers were at work"));
@@ -140,7 +149,7 @@ async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppCo
 async fn the_user_allows_what_agents_may_do_in_the_browser(cx: &mut TestAppContext) {
     let mut workbench = sample::browsing(Language::English);
     let mut user = User::of(workbench.clone(), cx).await;
-    assert!(user.sees("Inbox, Five things need you"));
+    assert!(user.sees("Waits for you, Five things need you"));
     let list = user.find("Merge").bounds().center();
     user.turn_wheel(list, -600.);
     assert!(user.sees("Please sign in to the shop's test account."));
@@ -186,49 +195,123 @@ async fn the_user_allows_what_agents_may_do_in_the_browser(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-async fn the_rail_names_every_place_in_both_languages(cx: &mut TestAppContext) {
+async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.press("ctrl-1");
     assert_eq!(
-        tabs(&mut user, "rail"),
+        column(&mut user),
         [
-            "Inbox, Two things need you",
+            "Fold the side column away",
+            "Back to the sessions",
+            "Search, or tell a bot",
+            "Waits for you, Two things need you",
+            "Overview",
+            "Messages",
+            "Automations",
+            "New bot",
             "Celia, Needs you",
             "Rowan, Working",
             "Iris, Idle",
             "Docs, Needs you",
             "Otto, Paused",
-            "New bot",
-            "Messages",
-            "Automations",
-            "Projects",
+            "New session",
+            "shop-web",
+            "Try out the new parser, Finished its turn, 3 h",
+            "stream-kit",
+            "Let everybody pause",
+            "Recently finished, with news",
+            "Settings",
         ]
     );
-
-    user.click("Theme and language");
-    user.click("简体中文");
-    assert_eq!(tabs(&mut user, "rail")[0], "收件箱，2 件事等你决定");
     assert_eq!(
-        tabs(&mut user, "rail")[6..],
-        ["新建 bot", "消息", "自动化", "项目"]
+        place(&mut user).unwrap(),
+        "Waits for you, Two things need you",
+        "mia opens with what waits"
     );
+
+    user.press("ctrl-,");
+    user.click("简体中文");
+    user.click("离开设置");
+    let names = column(&mut user);
+    assert_eq!(
+        names[3..8],
+        ["等你，2 件事等你决定", "总览", "消息", "自动化", "新建 bot"]
+    );
+    assert_eq!(names[8], "Celia, 等你");
 }
 
 #[gpui_kit::test]
-async fn a_bot_shows_what_it_does_and_can_be_paused(cx: &mut TestAppContext) {
+async fn picking_a_bot_shows_its_sessions_and_leads_to_its_home(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.click("Celia, Needs you");
-    assert!(user.sees("Talk with Celia, shop-web  ·  Finished its turn, 30 min"));
+    assert_eq!(open(&mut user), ["Celia"]);
+    assert_eq!(place(&mut user), None);
+    let sessions = |user: &mut User| {
+        let names = column(user);
+        let from = names
+            .iter()
+            .position(|it| it == "Celia, Needs you")
+            .unwrap();
+        let to = names.iter().position(|it| it == "Rowan, Working").unwrap();
+        names[from + 1..to].to_vec()
+    };
+    assert_eq!(
+        sessions(&mut user),
+        [
+            "Home, Finished its turn, 30 min",
+            "Fix the stream decoder, Finished its turn, 12 min",
+            "Test four-byte emoji, Working, 4 min",
+            "Name the errors of the reader, Working, 9 min",
+            "Name the errors of the writer, The agent gives no signal, 2 min",
+        ]
+    );
+    user.click("Test four-byte emoji, Working, 4 min");
+    assert_eq!(open(&mut user), ["Test four-byte emoji"]);
+    user.click("Rowan, Working");
+    assert_eq!(open(&mut user), ["Rowan"]);
+    assert_eq!(sessions(&mut user), [""; 0]);
+    user.click_holding(Modifiers::control(), "Celia, Needs you");
+    assert_eq!(open(&mut user), ["Rowan", "Celia"]);
+}
+
+#[gpui_kit::test]
+async fn one_button_lets_every_bot_pause_and_go_on(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.click("Let everybody pause");
+    let pause = |bot: &mia_domain::Bot, paused| {
+        BotCommand::Pause {
+            bot: bot.id,
+            paused,
+        }
+        .into()
+    };
+    let all = |paused| -> Vec<Command> {
+        let bots = english().bots;
+        bots.iter().map(|bot| pause(bot, paused)).collect()
+    };
+    assert_eq!(user.asked(), all(true));
+
+    let mut paused = english();
+    paused.bots.iter_mut().for_each(|bot| bot.paused = true);
+    user.show(Ok(paused));
+    user.click("Let everybody go on");
+    assert_eq!(user.asked()[5..], all(false));
+}
+
+#[gpui_kit::test]
+async fn the_panel_of_a_bot_says_what_waits_and_lets_the_bot_pause(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.click("Celia, Needs you");
+    assert_eq!(chosen(&mut user, "panels").unwrap(), "Items");
     assert!(user.sees("Merge"));
-    assert!(!user.sees("Look at it"), "that is for another bot");
-    user.click("Pause");
+    user.click_in("side", "Pause");
     let pause = BotCommand::Pause {
         bot: id(CELIA),
         paused: true,
     };
 
-    user.press("ctrl-6");
-    user.click("Let it go on");
+    user.click("Otto, Paused");
+    assert!(!user.sees("Merge"), "that is for another bot");
+    user.click_in("side", "Let it go on");
     let go_on = BotCommand::Pause {
         bot: id(OTTO),
         paused: false,
@@ -258,20 +341,19 @@ async fn a_session_at_its_limit_says_when_it_can_go_on_and_needs_the_user_then(
         workbench
     };
     let mut user = User::of(limited(SignedDuration::from_mins(39)), cx).await;
-    assert!(user.sees("Nothing needs you"));
-    assert!(user.sees("Parser, shop-web  ·  Can go on in 39 min, 5 min"));
+    assert!(user.sees("Waits for you"));
+    assert!(user.sees("Parser, Can go on in 39 min, 5 min"));
 
     user.show(Ok(limited(SignedDuration::from_millis(50))));
     std::thread::sleep(Duration::from_millis(60));
     user.cx.executor().advance_clock(Duration::from_secs(20));
-    assert!(user.sees("One thing needs you"));
-    assert!(user.sees("The last turn failed"));
+    assert!(user.sees("Waits for you, One thing needs you"));
 }
 
 #[gpui_kit::test]
 async fn the_mode_changes_once_mia_has_changed_it(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Review pull request 214, #14  ·  Rowan, 6 min");
+    user.open("214");
     assert_eq!(chosen(&mut user, "mode").unwrap(), "Chat");
     user.click("Chat");
     user.click("Terminal");
@@ -292,30 +374,24 @@ async fn the_mode_changes_once_mia_has_changed_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_side_panel_opens_for_a_decision_and_closes(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Review pull request 214, #14  ·  Rowan, 6 min");
-    assert!(!user.sees("Close the side panel"));
-    user.click("Celia  ·  Fix the stream decoder");
+    let has_panel = |user: &mut User| user.see(|window| window.try_find("side")).is_some();
+    user.open("214");
+    assert!(!has_panel(&mut user));
+    user.open("stream decoder");
     assert_eq!(chosen(&mut user, "panels").unwrap(), "Items");
     assert!(user.sees("Characters split between two chunks arrive whole, and a test shows it."));
 
     user.click("Changes");
     assert!(user.sees("Nothing to look through"));
-    user.click("Close the side panel");
-    assert!(!user.sees("Changes"));
+    user.click("Side panel");
+    assert!(!has_panel(&mut user));
     user.press("ctrl-shift-b");
     assert_eq!(chosen(&mut user, "panels").unwrap(), "Changes");
 }
 
 #[gpui_kit::test]
 async fn in_a_narrow_side_panel_no_tab_lies_below_a_button(cx: &mut TestAppContext) {
-    for (language, side, buttons) in [
-        (
-            "English",
-            "About the session",
-            ["Enlarge", "Close the side panel"],
-        ),
-        ("Chinese", "关于这个会话", ["放大", "关闭侧栏"]),
-    ] {
+    for (language, side) in [("English", "About the session"), ("Chinese", "关于此会话")] {
         let memory = json!({
             "language": language, "panes": sample::panes(&[&[13]]),
             "panel": "Changes", "side_open": true, "side_width": 300.,
@@ -324,8 +400,9 @@ async fn in_a_narrow_side_panel_no_tab_lies_below_a_button(cx: &mut TestAppConte
         user.resize(1400., 900.);
         let side = user.find(side).bounds();
         assert_eq!(side.size.width, px(300.), "{language}");
-        let first = user.find(buttons[0]).bounds().left();
-        assert!(first < user.find(buttons[1]).bounds().left());
+        // Those of the window, unless the desktop draws them elsewhere.
+        let buttons = user.see(|window| window.try_find("minimize"));
+        let first = buttons.map_or(side.right(), |it| it.bounds().left());
         let tabs = user.see(|window| window.within("panels").find_all_by_role(Role::Tab));
         assert_eq!(tabs.len(), 4);
         for tab in tabs {
@@ -344,9 +421,11 @@ async fn a_narrow_window_puts_the_side_panel_and_the_column_over_the_session(
     cx: &mut TestAppContext,
 ) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia  ·  Fix the stream decoder");
+    user.open("stream decoder");
     let stage = |user: &mut User| user.see(|window| window.find("stage")).bounds();
+    let has_column = |user: &mut User| user.see(|window| window.try_find("column")).is_some();
     user.resize(1000., 760.);
+    assert!(has_column(&mut user));
     assert!(
         !user.sees("Close the side panel"),
         "nothing covers the session unasked"
@@ -357,19 +436,62 @@ async fn a_narrow_window_puts_the_side_panel_and_the_column_over_the_session(
     assert_eq!(stage(&mut user), before);
     user.click("Close the side panel");
 
-    user.press("ctrl-1");
     user.resize(800., 700.);
-    assert!(!user.sees("Merge"));
+    assert!(!has_column(&mut user));
     let before = stage(&mut user);
-    user.click("Inbox, Two things need you");
-    assert!(user.sees("Merge"));
+    user.click("Side column");
+    assert!(has_column(&mut user));
     assert_eq!(stage(&mut user), before);
     user.press("escape");
-    assert!(!user.sees("Merge"));
+    assert!(!has_column(&mut user));
+    user.click("Side column");
     user.click("Rowan, Working");
-    user.click("Review pull request 214, #14, 6 min");
-    assert_eq!(open(&mut user), ["Review pull request 214"]);
-    assert!(user.see(|window| window.try_find("column")).is_none());
+    assert_eq!(open(&mut user), ["Rowan"]);
+    assert!(!has_column(&mut user), "it goes once something is picked");
+}
+
+#[gpui_kit::test]
+async fn the_side_column_folds_away_and_comes_back(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    let has_column = |user: &mut User| user.see(|window| window.try_find("column")).is_some();
+    user.click("Fold the side column away");
+    assert!(!has_column(&mut user));
+    user.click("Side column");
+    assert!(has_column(&mut user));
+    user.press("ctrl-b");
+    assert!(!has_column(&mut user));
+    user.open("214");
+    user.click("Side column");
+    assert!(has_column(&mut user), "a pane has the way back, too");
+}
+
+#[gpui_kit::test]
+async fn the_parts_of_the_settings_stand_in_the_side_column_while_it_is_there(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(english(), cx).await;
+    user.press("ctrl-,");
+    assert_eq!(column(&mut user), ["Leave the settings"]);
+    user.click("Agents");
+    assert_eq!(chosen(&mut user, "column").as_deref(), Some("Agents"));
+
+    user.press("ctrl-b");
+    assert_eq!(chosen(&mut user, "settings").as_deref(), Some("Agents"));
+    user.click("Browser");
+    user.press("ctrl-b");
+    assert_eq!(chosen(&mut user, "column").as_deref(), Some("Browser"));
+    user.click("Leave the settings");
+    assert_eq!(column(&mut user)[0], "Fold the side column away");
+}
+
+#[gpui_kit::test]
+async fn the_name_of_mia_leads_back_to_the_panes(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.click("Overview");
+    assert!(user.see(|window| window.try_find("stage")).is_none());
+    user.click("Back to the sessions");
+    assert_eq!(place(&mut user), None);
+    assert!(user.see(|window| window.try_find("stage")).is_some());
 }
 
 #[gpui_kit::test]
@@ -396,20 +518,16 @@ async fn the_palette_finds_a_session_by_a_part_of_its_chinese_name(cx: &mut Test
     user.type_in("字节");
     user.press("enter");
     assert_eq!(open(&mut user), ["补四字节表情的测试"]);
-    assert!(!user.sees("搜索，或向 bot 分派工作, 补四"));
+    assert!(!user.sees("搜索或吩咐, 补四"));
 }
 
 #[gpui_kit::test]
 async fn the_palette_goes_everywhere_and_does_what_the_window_can(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.press("ctrl-k");
-    user.type_in("rowan");
-    user.press("enter");
-    assert_eq!(chosen(&mut user, "rail").unwrap(), "Rowan, Working");
+    user.open("rowan");
+    assert_eq!(open(&mut user), ["Rowan"]);
 
-    user.press("ctrl-k");
-    user.type_in("214");
-    user.press("enter");
+    user.open("214");
     assert_eq!(open(&mut user), ["Review pull request 214"]);
 
     user.press("ctrl-k");
@@ -424,20 +542,18 @@ async fn the_palette_goes_everywhere_and_does_what_the_window_can(cx: &mut TestA
     user.press("ctrl-k");
     user.type_in("stream-kit");
     user.press("enter");
-    assert_eq!(chosen(&mut user, "rail").unwrap(), "Projects");
+    assert!(user.sees("The folders your bots may work in"));
 
-    user.press("ctrl-k");
-    user.type_in("收件箱");
-    user.press("enter");
-    assert_eq!(
-        chosen(&mut user, "rail").unwrap(),
-        "Inbox, Two things need you"
-    );
+    user.open("总览");
+    assert_eq!(place(&mut user).unwrap(), "Overview");
 
-    // The third entry that fits.
+    // One that is not the first that fits.
     user.press("ctrl-k");
     user.type_in("theme");
-    user.press("down down enter");
+    let entries = user.names(Role::ListBoxOption);
+    let dark = entries.iter().position(|it| it == "Dark theme, Commands");
+    user.press(&["down"].repeat(dark.unwrap()).join(" "));
+    user.press("enter");
     let dark = user
         .cx
         .update(|cx| cx.palette().ink == Palette::of(ThemeMode::Dark).ink);
@@ -525,17 +641,17 @@ async fn enter_does_nothing_to_words_that_lead_nowhere(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 async fn escape_empties_the_palette_and_then_leaves_it(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Review pull request 214, #14  ·  Rowan, 6 min");
+    user.open("214");
     user.press("ctrl-k");
     user.type_in("zzz");
     assert!(
-        user.sees("Tell Celia: zzz"),
+        user.sees("Tell Celia: zzz, Commands"),
         "a bot may still know what is meant"
     );
     user.press("escape");
-    assert!(user.sees("Inbox, Go to"));
+    assert!(user.sees("Waits for you, Go to"));
     user.press("escape");
-    assert!(!user.sees("Inbox, Go to"));
+    assert!(!user.sees("Waits for you, Go to"));
     user.press("ctrl-shift-w");
     assert!(user.sees("No session open"));
 }
@@ -544,7 +660,7 @@ async fn escape_empties_the_palette_and_then_leaves_it(cx: &mut TestAppContext) 
 async fn projects_are_added_trusted_and_removed(cx: &mut TestAppContext) {
     let folder = std::env::temp_dir();
     let mut user = User::of(english(), cx).await;
-    user.click("Projects");
+    user.click("shop-web");
     user.click("Path of the folder");
     user.type_in("/no/such/folder");
     user.press("enter");
@@ -589,7 +705,7 @@ async fn what_bots_have_in_a_project_is_said_before_it_is_removed(cx: &mut TestA
     workbench.sessions.push(home);
     workbench.items[3].owner = space;
     let mut user = User::of(workbench, cx).await;
-    user.click("Projects");
+    user.click("shop-web");
     user.click("Remove shop-web");
     let goes = "What the bots have there goes with it: 1 session with everything said there, 1 open \
         item. The folder and everything in it stay as they are, and so do the notes of the bots.";
@@ -607,16 +723,15 @@ async fn a_first_start_leads_to_a_project_and_then_to_a_bot(cx: &mut TestAppCont
     let mut user = User::of(Workbench::default(), cx).await;
     assert!(user.sees("What is there to do today?"));
     user.click("Add a project");
-    assert_eq!(chosen(&mut user, "rail").unwrap(), "Projects");
+    assert!(user.sees("The folders your bots may work in"));
 
     let projects = english().projects;
     user.show(Ok(Workbench {
         projects,
         ..Default::default()
     }));
-    user.click("Inbox");
-    user.click("New bot");
-    assert_eq!(chosen(&mut user, "rail").unwrap(), "New bot");
+    user.click_in("column", "Create a bot");
+    assert!(user.sees("A teammate that stays, with a job, a memory and a way of working"));
 }
 
 #[gpui_kit::test]
@@ -667,7 +782,7 @@ fn part(user: &mut User) -> Option<&'static str> {
             .flat_map(|role| window.find_all_by_role(role))
             .find(|it| it.focused() == Some(true))?;
         let around: Vec<_> = focused.path().iter().map(|id| id.to_string()).collect();
-        let parts = ["rail", "column", "stage", "side"];
+        let parts = ["column", "stage", "side"];
         parts
             .into_iter()
             .find(|part| around.iter().any(|id| id == part))
@@ -677,15 +792,15 @@ fn part(user: &mut User) -> Option<&'static str> {
 #[gpui_kit::test]
 async fn what_covers_the_session_has_the_keyboard_until_it_is_put_away(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia  ·  Fix the stream decoder");
+    user.open("stream decoder");
     user.resize(800., 700.);
-    user.press("ctrl-2");
+    user.press("ctrl-b");
     for _ in 0..12 {
         assert_eq!(part(&mut user), Some("column"));
         user.press("tab");
     }
     user.press("escape");
-    assert!(!user.sees("Merge"));
+    assert!(!user.sees("Celia, Needs you"));
 
     user.press("ctrl-shift-b");
     for _ in 0..12 {
@@ -704,44 +819,48 @@ async fn what_covers_the_session_has_the_keyboard_until_it_is_put_away(cx: &mut 
 #[gpui_kit::test]
 async fn f6_goes_from_part_to_part(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia  ·  Fix the stream decoder");
+    user.open("stream decoder");
     let mut walk = |key: &str| {
         user.press(key);
         part(&mut user)
     };
-    // The keyboard has followed the click to the session.
-    let parts = ["side", "rail", "column", "stage"].map(Some);
-    assert_eq!([(); 4].map(|_| walk("f6")), parts);
-    let back = ["column", "rail", "side"].map(Some);
+    // The keyboard is in the session that was opened.
+    let parts = ["side", "column", "stage"].map(Some);
+    assert_eq!([(); 3].map(|_| walk("f6")), parts);
+    let back = ["column", "side", "stage"].map(Some);
     assert_eq!([(); 3].map(|_| walk("shift-f6")), back);
 }
 
 #[gpui_kit::test]
 async fn the_column_is_as_wide_as_the_user_makes_it(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    let edge = "Width of the column";
+    let edge = "Width of the side column";
     let width =
         |user: &mut User| f32::from(user.see(|window| window.find("column")).bounds().size.width);
-    assert_eq!(width(&mut user), 256.);
+    assert_eq!(width(&mut user), 232.);
 
     let from = user.find(edge).bounds().center();
     user.act(|window, cx| window.drag(from, from + gpui_kit::point(px(60.), px(0.)), cx));
-    assert_eq!(width(&mut user), 316.);
+    assert_eq!(width(&mut user), 292.);
     user.click(edge);
     user.press("left left");
-    assert_eq!(width(&mut user), 284.);
+    assert_eq!(width(&mut user), 260.);
     let from = user.find(edge).bounds().center();
     user.act(|window, cx| window.drag(from, from + gpui_kit::point(px(900.), px(0.)), cx));
     assert_eq!(user.find(edge).numeric_value(), Some(400.));
     user.act(|window, cx| window.double_click("column-edge", cx));
-    assert_eq!(width(&mut user), 256.);
+    assert_eq!(width(&mut user), 232.);
 }
 
 #[gpui_kit::test]
 async fn the_window_opens_as_it_was_left(cx: &mut TestAppContext) {
-    let mut user = User::of(english(), cx).await;
-    user.click("Review pull request 214, #14  ·  Rowan, 6 min");
-    user.click("Celia, Needs you");
+    let mut quiet = english();
+    quiet.items.clear();
+    quiet.sessions.retain(|session| session.id == id(14));
+    let mut user = User::of(quiet.clone(), cx).await;
+    user.open("214");
+    user.press("ctrl-\\");
+    user.press("ctrl-b");
     user.resize(1240., 780.);
     user.cx.executor().advance_clock(Duration::from_secs(1));
     user.cx.run_until_parked();
@@ -751,9 +870,9 @@ async fn the_window_opens_as_it_was_left(cx: &mut TestAppContext) {
     };
     assert_eq!(name, "window");
 
-    let mut user = User::who_remembers(value.clone(), english(), cx).await;
-    assert_eq!(open(&mut user), ["Review pull request 214"]);
-    assert_eq!(chosen(&mut user, "rail").unwrap(), "Celia, Needs you");
+    let mut user = User::who_remembers(value.clone(), quiet, cx).await;
+    assert_eq!(open(&mut user), ["Review pull request 214", "New pane"]);
+    assert!(user.see(|window| window.try_find("column")).is_none());
     let viewport = user.see(|window| window.viewport_size());
     assert_eq!(viewport, size(px(1240.), px(780.)));
 }
@@ -787,9 +906,10 @@ async fn of_very_many_items_only_those_in_sight_are_drawn(cx: &mut TestAppContex
         workbench.items.push(item);
     }
     let mut user = User::of(workbench, cx).await;
-    let rows = user.see(|window| window.within("column").find_all_by_role(Role::Button).len());
+    user.click("Celia, Needs you");
+    let rows = user.see(|window| window.within("side").find_all_by_role(Role::Button).len());
     assert!((10..80).contains(&rows), "{rows} rows");
-    assert!(user.names(Role::Button).len() < 100);
+    assert!(user.names(Role::Button).len() < 140);
 }
 
 #[gpui_kit::test]
@@ -828,7 +948,7 @@ async fn what_mia_does_not_do_is_said_with_the_reason(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_whole_window_is_made_larger_and_smaller_with_keys(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    let height = |user: &mut User| f32::from(user.find("Settings").bounds().size.height);
+    let height = |user: &mut User| f32::from(user.find("Waits for you").bounds().size.height);
     let usual = height(&mut user);
     let mut grows = |keys: &str| {
         user.press(keys);
@@ -843,5 +963,6 @@ async fn the_whole_window_is_made_larger_and_smaller_with_keys(cx: &mut TestAppC
     user.pause();
     let memory = user.kept("window").expect("something was kept");
     let mut user = User::who_remembers(memory, english(), user.cx).await;
+    user.open("Waits for you");
     assert_eq!((height(&mut user) / usual * 100.).round(), 90.);
 }

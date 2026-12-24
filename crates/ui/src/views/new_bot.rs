@@ -18,7 +18,7 @@ use crate::{
     bot::{Paper, Setup, TEMPLATES, Who, free_portraits, setup_lines},
     button, form, form_name, height, main_button, pt, radius, spoken, switch,
     window::{
-        desk::{Desk, Page, Place},
+        desk::{Desk, Page},
         words::joined,
     },
 };
@@ -124,10 +124,10 @@ impl NewBot {
         if state.workbench().bot(id).is_none() || self.creating.take().is_none() {
             return;
         }
-        if state.place() != Place::Page(Page::NewBot) {
+        if state.page() != Some(Page::NewBot) {
             return;
         }
-        cx.defer(move |cx| desk.update(cx, |desk, cx| desk.pick(id, cx)));
+        cx.defer(move |cx| desk.update(cx, |desk, cx| desk.pick(id, false, cx)));
     }
 
     fn draft(&self) -> &Draft {
@@ -436,7 +436,7 @@ impl Render for NewBot {
             .id("new-bot")
             .v_flex()
             .size_full()
-            .child(head(l.page(Page::NewBot), l.what_a_bot_is(), cx))
+            .child(head(l.page(Page::NewBot), l.what_a_bot_is(), &self.desk))
             .child(
                 div().flex().flex_1().min_h_0().children(beside).child(
                     div()

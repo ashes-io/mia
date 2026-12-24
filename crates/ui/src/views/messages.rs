@@ -15,19 +15,18 @@ use mia_domain::{
     Party, Said, Word, Workbench,
 };
 
-use super::{has_room_for_both, side_by_side};
+use super::{has_room_for_both, head, side_by_side};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, STRONG, Sign, Surfaces as _,
     TextSize as _, Tones, button, choice, circle,
     conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
-    empty_state, heading, height, icon_button, main_icon_button, portrait, pt, small_button,
-    spoken,
+    empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken,
     standing::clock,
     tag,
     window::{
-        desk::{Desk, Shown},
+        desk::{Desk, Page, Shown},
         entries::{self, PICTURE},
-        tell::{Tell, To},
+        tell::Tell,
         words::joined,
     },
 };
@@ -93,30 +92,25 @@ impl Messages {
             let rows = rows.map(|(id, row)| row.selected(shown == Some(id)));
             rows.collect()
         });
-        div()
-            .v_flex()
-            .size_full()
-            .child(
-                div()
-                    .h_flex()
-                    .h(height::SMALL)
-                    .px(pt(16.))
-                    .mt(pt(12.))
-                    .mb(pt(8.))
-                    .child(heading(l.messages())),
-            )
-            .child(
-                div()
-                    .id("conversations")
-                    .role(Role::List)
-                    .aria_label(l.conversations())
-                    .test_support()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(rows.track_scroll(&self.list).size_full().px(pt(6.)))
-                    .child(Scrollbar::vertical(&self.list)),
-            )
+        div().v_flex().size_full().child(
+            div()
+                .id("conversations")
+                .role(Role::List)
+                .aria_label(l.conversations())
+                .test_support()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(rows.track_scroll(&self.list).size_full().px(pt(6.)))
+                .child(Scrollbar::vertical(&self.list)),
+        )
+    }
+
+    fn page(&self, below: impl IntoElement, cx: &App) -> Div {
+        let l = cx.language();
+        let head = head(l.page(Page::Messages), l.what_bots_say(), &self.desk);
+        let below = div().flex_1().min_h_0().child(below);
+        div().v_flex().size_full().child(head).child(below)
     }
 }
 
@@ -129,7 +123,8 @@ impl Render for Messages {
         if conversations.is_empty() {
             let title = l.nobody_has_written_yet();
             let hint = l.what_messages_are();
-            return empty_state(title, hint, cx).size_full().into_any_element();
+            let nobody = empty_state(title, hint, cx).size_full();
+            return self.page(nobody, cx).into_any_element();
         }
         let has_room = has_room_for_both(window, cx);
         let chosen = state.chain();
@@ -138,7 +133,8 @@ impl Render for Messages {
         let shown = chosen.or(first.map(|it| it.chain.id));
         let talk = shown.map(|chain| self.talk(chain, window, cx));
         let list = (has_room || talk.is_none()).then(|| self.rows(shown, cx));
-        side_by_side(list, talk, cx).into_any_element()
+        self.page(side_by_side(list, talk, cx), cx)
+            .into_any_element()
     }
 }
 
@@ -360,10 +356,12 @@ impl Talk {
     }
 
     fn address(&mut self, to: Party, window: &mut Window, cx: &mut Context<Self>) {
-        let to = To::Chain(self.chain, to);
         match &self.tell {
             Some(tell) => tell.update(cx, |tell, cx| tell.address(to, window, cx)),
-            None => self.tell = Some(cx.new(|cx| Tell::new(to, &self.desk, window, cx))),
+            None => {
+                let new = |cx: &mut Context<_>| Tell::new(self.chain, to, &self.desk, window, cx);
+                self.tell = Some(cx.new(new));
+            }
         }
     }
 

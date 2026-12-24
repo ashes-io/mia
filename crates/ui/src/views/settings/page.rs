@@ -3,7 +3,7 @@
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
-use super::SEARCH_WIDTH;
+use super::{SEARCH_WIDTH, WINDOW_BUTTONS_WIDTH};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Measures as _, STRONG, Sign,
     TextSize as _, heading, height, icon_button, pt, radius, sign, spoken,
@@ -93,8 +93,11 @@ impl RenderOnce for Page {
             .min_h(height::PAGE)
             .gap(pt(10.))
             .pl(pt(16.))
-            // The search has its place there.
-            .pr(pt(SEARCH_WIDTH + 26.))
+            // The search and the buttons of the window have their place there.
+            .pr(pt(match is_narrow {
+                true => SEARCH_WIDTH + 26.,
+                false => SEARCH_WIDTH + WINDOW_BUTTONS_WIDTH + 26.,
+            }))
             .children(self.back)
             .child(heading(self.name.clone()).min_w_0().truncate())
             .when(!is_narrow, |header| {

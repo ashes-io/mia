@@ -179,10 +179,6 @@ impl Palette {
     }
 }
 
-/// Of mia's own mark: its left arch, its right one, and where both are. It alone wears a colour
-/// near the one that means that the user is needed.
-pub(crate) const MARK: [Rgba; 3] = [hex(0xFF5630), hex(0xFFB199), hex(0xD63A1E)];
-
 /// Under the white letter of an agent.
 pub(crate) const fn agent_color(color: TileColor) -> Rgba {
     match color {

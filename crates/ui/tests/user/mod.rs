@@ -52,14 +52,15 @@ impl<'a> User<'a> {
         cx: &'a mut TestAppContext,
     ) -> Self {
         let shown = state.as_deref().cloned().unwrap_or_default();
+        let had_panes = (shown.settings.get("window")).is_some_and(|it| it.get("panes").is_some());
         let opening = cx.update(|cx| {
             mia_ui::init(cx);
             choose_language(Some(Language::English), cx);
-            MainWindow::open(state, backstage.clone(), cx)
+            MainWindow::open(state, backstage.clone(), None, cx)
         });
         let window = opening.await.expect("the window opens");
         let handle = *cx.windows().last().expect("the window is open");
-        let user = Self {
+        let mut user = Self {
             cx,
             window,
             handle,
@@ -67,6 +68,16 @@ impl<'a> User<'a> {
             backstage,
         };
         user.cx.run_until_parked();
+        // mia opens with what waits for the user, if anything does. Whoever had sessions open goes
+        // on to them.
+        if had_panes {
+            let go_on = |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                if window.try_find("stage").is_none() {
+                    window.click("back-to-sessions", cx);
+                }
+            };
+            user.act(go_on);
+        }
         user
     }
 
@@ -137,6 +148,13 @@ impl<'a> User<'a> {
             let names = found.iter().filter_map(|it| it.label());
             names.map(str::to_owned).collect()
         })
+    }
+
+    /// Searches for something and goes to what is found first.
+    pub fn open(&mut self, what: &str) {
+        self.press("ctrl-k");
+        self.type_in(what);
+        self.press("enter");
     }
 
     pub fn click(&mut self, name: &str) {

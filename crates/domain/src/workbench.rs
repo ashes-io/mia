@@ -3,14 +3,14 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
 };
 
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery, Item,
-    ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, Outcome, PageId,
-    PageRequest, Party, PictureId, Presence, Project, ProjectId, Role, Session, SessionId,
+    AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
+    Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, Outcome,
+    PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId, Role, Session, SessionId,
     SessionState, Setback, SharedList, Space, UserSettings, Wish,
 };
 
@@ -385,6 +385,18 @@ impl Workbench {
             .count()
     }
 
+    /// The tokens that each agent has used on a day, in an order that stays the same. Those that
+    /// have used none are not there.
+    pub fn used(&self, day: Date) -> Vec<(AgentId, u64)> {
+        let mut used = BTreeMap::<&AgentId, u64>::new();
+        for session in &self.sessions {
+            *used.entry(&session.agent.agent).or_default() += session.spent.on(day);
+        }
+        let used = used.into_iter().filter(|(_, tokens)| *tokens > 0);
+        used.map(|(agent, tokens)| (agent.clone(), tokens))
+            .collect()
+    }
+
     /// What goes on by itself, now or later.
     pub fn under_way(&self, now: Timestamp) -> UnderWay<'_> {
         let those = |which: &dyn Fn(&Session) -> bool| -> Vec<_> {
@@ -575,8 +587,8 @@ mod tests {
     use super::*;
     use crate::{
         AgentChoice, AgentId, Dialog, Failure, Kind, Limits, MessageId, PageId, Party,
-        PermissionMode, Permit, Plan, Planner, Portrait, RunIn, Schedule, Verdict, Wake, Watch,
-        Wish,
+        PermissionMode, Permit, Plan, Planner, Portrait, RunIn, Schedule, Usage, Verdict, Wake,
+        Watch, Wish,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -724,6 +736,34 @@ mod tests {
             quiet: overview.quiet.into_iter().map(session).collect(),
             closed: overview.closed.into_iter().map(item).collect(),
         }
+    }
+
+    #[test]
+    fn what_was_used_today_is_counted_for_each_agent() {
+        let today = "2026-05-02".parse().unwrap();
+        let spends = |n, agent: &str, day: &str, tokens| {
+            let mut session = session(n, Role::Direct, SessionState::Working);
+            session.agent.agent = AgentId(agent.into());
+            let usage = Usage {
+                input: tokens,
+                cached: 1_000,
+                output: 1,
+            };
+            session.spent.add(day.parse().unwrap(), &usage);
+            session
+        };
+        let workbench = Workbench {
+            sessions: vec![
+                spends(1, "pi", "2026-05-02", 10),
+                spends(2, "codex", "2026-05-02", 20),
+                spends(3, "pi", "2026-05-02", 30),
+                spends(4, "claude", "2026-05-01", 40),
+            ],
+            ..Default::default()
+        };
+        let used = [("codex", 21), ("pi", 42)];
+        let used = used.map(|(agent, tokens)| (AgentId(agent.into()), tokens));
+        assert_eq!(workbench.used(today), used);
     }
 
     #[test]

@@ -400,7 +400,7 @@ impl Gallery {
             .child(row().children(works).child(pills))
             .child(
                 row()
-                    .child(mark(pt(28.)))
+                    .children([16., 20., 48.].map(|size| mark(pt(size))))
                     .child(user_picture(l.pick("Lin", "林"), None, pt(28.), cx))
                     .children(agents),
             )

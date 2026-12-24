@@ -55,7 +55,7 @@ fn merge() -> Command {
 async fn changes_are_merged_from_the_card_that_asks_about_them(cx: &mut TestAppContext) {
     let workbench = unasked(landed(Verdict::Succeeded));
     let mut user = User::of(workbench, cx).await;
-    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("Waits for you, Two things need you"));
     let question = "The work is done. What becomes of the changes?";
     assert!(user.sees(question));
     assert!(user.sees("3 files  ·  +40 −7"));
@@ -74,9 +74,9 @@ async fn changes_are_decided_on_beside_the_work_of_their_item(cx: &mut TestAppCo
     let mut workbench = unasked(landed(Verdict::Succeeded));
     let mut user = User::of(workbench.clone(), cx).await;
     user.resize(1400., 1600.);
-    user.click("Celia  ·  Fix the stream decoder");
+    user.open("stream decoder");
     user.click("Items");
-    let worker = "Fix the stream decoder, Celia  ·  shop-web  ·  Done  ·  ";
+    let worker = "Fix the stream decoder, shop-web  ·  Done  ·  ";
     assert!(user.sees(&format!("{worker}Changes wait for you, 12 min")));
     user.click_in("item", "Merge into main");
     assert_eq!(user.asked(), [merge()]);
@@ -99,7 +99,7 @@ async fn work_that_was_not_finished_is_said_to_be(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_question_about_an_item_comes_with_the_changes_of_its_workers(cx: &mut TestAppContext) {
     let mut user = User::of(landed(Verdict::Succeeded), cx).await;
-    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("Waits for you, Two things need you"));
     assert!(user.sees("All tests pass. Merge into main now?"));
     assert!(user.sees("Fix the stream decoder  ·  3 files  ·  +40 −7"));
     user.click("Merge into main");
@@ -156,6 +156,7 @@ async fn what_keeps_changes_from_being_merged_is_named(cx: &mut TestAppContext) 
         ),
     ] {
         user.backstage.refuses.replace(Some(hurdle.into()));
+        user.open("Waits for you");
         user.click("Merge into main");
         assert!(user.sees(&format!("That was not done: {words}")));
     }

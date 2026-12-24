@@ -48,7 +48,7 @@ async fn a_name_is_enough_for_a_new_bot(cx: &mut TestAppContext) {
     // It is there, and the user is with it.
     user.show(with(bot));
     assert!(user.sees("Celia"));
-    assert!(user.sees("Talk with Celia, Waits for your first word, now"));
+    assert!(user.sees("Home, Waits for your first word, now"));
 }
 
 #[gpui_kit::test]
@@ -110,7 +110,7 @@ async fn a_bot_that_is_not_ready_waits_while_the_user_looks_elsewhere(cx: &mut T
     let mut user = User::of(sample::workbench(Language::English), cx).await;
     user.click("New bot");
     user.type_in("Willow");
-    user.press("ctrl-1");
+    user.open("Overview");
     assert!(!user.sees("Create Willow"));
     user.click("New bot");
     user.click("Create Willow");
@@ -333,7 +333,8 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
 async fn chance_picks_somebody_whom_no_other_bot_is(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
     let bots = sample::workbench(Language::English).bots;
-    let taken: Vec<_> = bots.iter().map(|bot| bot.portrait).collect();
+    let others = bots.iter().filter(|bot| bot.id != id(sample::CELIA));
+    let taken: Vec<_> = others.map(|bot| bot.portrait).collect();
     user.click("Change its looks");
     user.click("Anybody");
     // Whoever does not like the first one goes on.
@@ -514,7 +515,7 @@ async fn unsaved_words_are_still_there_after_a_look_elsewhere(cx: &mut TestAppCo
     user.click("Change Identity");
     user.press("ctrl-a");
     user.type_in("You build bridges.");
-    user.click("Inbox, Two things need you");
+    user.click("Waits for you, Two things need you");
     user.click("Rowan, Working");
     user.click("Profile");
     user.click("Celia, Needs you");
@@ -549,25 +550,10 @@ async fn what_goes_with_a_bot_is_said_before_it_is_deleted(cx: &mut TestAppConte
 #[gpui_kit::test]
 async fn a_profile_is_found_by_typing(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
-    user.press("ctrl-k");
-    user.type_in("profile of rowan");
-    user.press("enter");
+    user.open("profile of rowan");
     user.click("What it is for");
     user.press("ctrl-a");
     user.type_in("Reads everything.");
     user.press("enter");
     assert_eq!(edited(&user).last().unwrap().id, id(sample::ROWAN));
-}
-
-#[gpui_kit::test]
-async fn the_side_panel_shows_whose_session_it_is(cx: &mut TestAppContext) {
-    let mut user = at_the_profile(cx).await;
-    user.click("Inbox, Two things need you");
-    // Its panel is open already, because an item waits for the user.
-    user.click("Celia  ·  Fix the stream decoder");
-    user.click("Profile");
-    assert!(user.sees("Change Identity"));
-    user.click("Open as a page");
-    assert!(user.sees("Change Identity"));
-    assert!(!user.sees("Open as a page"));
 }

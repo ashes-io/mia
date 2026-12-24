@@ -38,8 +38,8 @@ pub enum Away {
     Lost(String),
 }
 
-/// A band between the title bar and everything else, which covers nothing. It stays until the
-/// user has taken notice, or for as long as the service is gone.
+/// A band above everything else, which covers nothing. It stays until the user has taken notice,
+/// or for as long as the service is gone.
 pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
     let l = cx.language();
     let state = desk.read(cx);

@@ -252,7 +252,7 @@ async fn a_changed_plan_waits_until_it_is_saved(cx: &mut TestAppContext) {
     assert!(!user.sees("Save"));
     user.click("Saturday");
     // The user looks at something else, and comes back.
-    user.press("ctrl-1");
+    user.open("Overview");
     user.click("Automations");
     user.click("Save");
     match &user.asked()[..] {
