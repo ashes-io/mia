@@ -31,6 +31,11 @@ use crate::{
     },
 };
 
+/// Sets up the keys that work in one view only.
+pub fn init(cx: &mut App) {
+    changes::init(cx);
+}
+
 /// Opens the pages. Each takes all the room beside the rail.
 #[derive(Default)]
 pub struct Pages {
@@ -98,7 +103,8 @@ pub fn panel(panel: Panel, desk: &Entity<Desk>, window: &mut Window, cx: &mut Ap
 /// The panel that holds something the user should see now, if there is one. The side panel
 /// opens itself for it.
 pub fn panel_that_matters(workbench: &Workbench, session: &Session) -> Option<Panel> {
-    items::matters(workbench, session).then_some(Panel::Items)
+    let item = items::matters(workbench, session).then_some(Panel::Items);
+    item.or_else(|| session.is_undecided().then_some(Panel::Changes))
 }
 
 /// Whether there is room for a list and one entry of it side by side.

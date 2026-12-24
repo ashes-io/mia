@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
 use mia_domain::{
-    Answer, Command, Deed, Extent, Failure, Hurdle, Item, ItemState, Landing, Obstacle, Presence,
-    Session, SessionId, Verdict,
+    Answer, Deed, Extent, Failure, Hurdle, Item, ItemState, Landing, Obstacle, Presence, Session,
+    SessionId, Verdict,
 };
 
 use super::{desk::Desk, entries::owner, words::joined};
@@ -15,6 +15,8 @@ use crate::{ActiveLanguage as _, DecisionCard, Language};
 #[derive(Clone, Copy)]
 enum Choice {
     Merge,
+    Show,
+    Propose,
     PutOff,
 }
 
@@ -85,7 +87,8 @@ pub fn with_changes(
 fn choices(worker: &Session) -> Vec<Choice> {
     let target = worker.worktree.as_ref().and_then(|it| it.target.as_ref());
     let merge = target.map(|_| Choice::Merge);
-    merge.into_iter().chain([Choice::PutOff]).collect()
+    let others = [Choice::Show, Choice::Propose, Choice::PutOff];
+    merge.into_iter().chain(others).collect()
 }
 
 fn decide(
@@ -97,15 +100,12 @@ fn decide(
     let (desk, id) = (desk.clone(), worker.id);
     let (seen, message) = (landing.extent.snapshot.clone(), worker.title.clone());
     move |nth, _, cx| {
-        let deed = match choices[nth] {
-            Choice::Merge => Deed::Merge {
-                seen: seen.clone(),
-                message: message.clone(),
-            },
-            Choice::PutOff => Deed::PutOff,
-        };
-        desk.update(cx, |desk, cx| {
-            desk.send(Command::Changes { worker: id, deed }, cx);
+        let (seen, message) = (seen.clone(), message.clone());
+        desk.update(cx, |desk, cx| match choices[nth] {
+            Choice::Merge => desk.land(id, Deed::Merge { seen, message }, cx),
+            Choice::Show => desk.show_changes(id, cx),
+            Choice::Propose => desk.propose(id, cx),
+            Choice::PutOff => desk.land(id, Deed::PutOff, cx),
         });
     }
 }
@@ -131,6 +131,8 @@ impl Language {
         let text = match (choice, self) {
             (Choice::Merge, Self::English) => format!("Merge into {target}"),
             (Choice::Merge, Self::Chinese) => format!("合并到 {target}"),
+            (Choice::Show, _) => self.pick("Show changes", "看看改动").into(),
+            (Choice::Propose, _) => self.pick("Open a pull request", "提 PR").into(),
             (Choice::PutOff, _) => self.pick("Not yet", "先放着").into(),
         };
         let is_done = worker.verdict == Some(Verdict::Succeeded);
@@ -142,7 +144,7 @@ impl Language {
     }
 
     /// How large changes are.
-    fn extent(self, extent: &Extent) -> SharedString {
+    pub fn extent(self, extent: &Extent) -> SharedString {
         let Extent {
             files,
             added,

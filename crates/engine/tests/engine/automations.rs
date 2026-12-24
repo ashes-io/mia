@@ -620,9 +620,11 @@ fn a_bot_that_was_paused_goes_on_only_with_what_is_not_too_late_and_the_others_n
     });
     let home = bench.home(grace);
     assert_eq!(results, [RunResult::Started(home), RunResult::Checking]);
+    // It is checked once, and not again.
+    let times = || fs::read_to_string(bench.folder.path().join("work/checked")).unwrap_or_default();
+    eventually(|| !times().is_empty());
     a_while();
-    let times = fs::read_to_string(bench.folder.path().join("work/checked"));
-    assert_eq!(times.unwrap(), "\n");
+    assert_eq!(times(), "\n");
     other.ends(Outcome::Completed);
     bench.sees_end(others, "2026-12-23T10:00:00Z");
 }

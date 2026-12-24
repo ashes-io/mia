@@ -75,7 +75,6 @@ async fn changes_are_decided_on_beside_the_work_of_their_item(cx: &mut TestAppCo
     let mut user = User::of(workbench.clone(), cx).await;
     user.resize(1400., 1600.);
     user.click("Celia  ·  Fix the stream decoder");
-    user.click("Side panel");
     user.click("Items");
     let worker = "Fix the stream decoder, Celia  ·  shop-web  ·  Done  ·  ";
     assert!(user.sees(&format!("{worker}Changes wait for you, 12 min")));

@@ -159,6 +159,19 @@ Chat and Terminal cannot be exchanged in the middle of a turn. The choice is dim
 - An agent such as Claude Code is a tile with a white letter, 30 in the settings and 16 beside a model: C on `#E8703A`, X on `#3B4152`, π on `#7C5CFF`, A on `#2F6BFF`. A project is an icon of a folder. The user is a circle, with an initial or a picture.
 - **mia's own mark** is an `m` of two arches that overlap, in `#FF5630`, `#FFB199` and where both are `#D63A1E`, the one exception to the rule of coral, because it is mia's signature.
 
+## Review
+
+What a session has changed in its worktree, in the panel Changes, while it changes it.
+
+- **On top** stands how much it is and whether it fits into the branch it is for. What the user had not committed when the work began is not in it: one faint line says so here, and nothing else does.
+- **The files** are a tree: folders first, and folders that hold nothing but a folder share a line with it. A sign tells what happened to a file, and the colour of added or removed only goes with it.
+- **One file is open**, line by line. What is the same is folded, and long lines are broken. From 720 pixels on the files stand beside the lines instead of above them, and from 840 pixels for the lines alone, before and after stand side by side.
+- **Seen** is a mark on exactly this content. Once the worker changes the file again, the mark is gone.
+- **The user stays where they are**, at their file and line, while the worker goes on.
+- **Comments** stand below the lines they are about, and wait there. They go out together, as one message to the worker or to its bot, and while there are any, nothing else is offered.
+- **At the foot** stands what can be done now, the likely thing first: merge, or have a conflict resolved, then a pull request, and the rest behind "More". What needs words opens a form in the same place, where a helper can write them and the user has the last word. Why something was not done stands there too.
+- **Discarding** says what would be lost for good, counted, before the button that does it.
+
 ## Colour
 
 | Name | Light | Dark | Use |
@@ -261,7 +274,11 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Alt Shift` with an arrow | move the pane in that direction | `Ctrl Alt Shift` with it |
 | `Alt 1` … `Alt 9` | the answer with that number | |
 | `Ctrl Shift Enter` | let the pane fill the content area, and back | the same |
-| `Ctrl F` | find in the session | `Ctrl Shift F` |
+| `Ctrl F` | find in the session, or in the open file of a review | `Ctrl Shift F` |
+| `F7`, `Shift F7` | the next or previous change of the review beside the session, and on into the next file | |
+| `Space` | in a review, the file is seen, and the next one opens | |
+| `Enter` | in the files of a review, to the lines | |
+| `C` | in the lines of a review, a comment on the selected lines or on the current change | |
 | `Enter`, `Ctrl Enter` | send, or while the agent works, wait and say it at once | |
 | `Escape` | stop the agent's turn | |
 | `Ctrl ,` | settings | |

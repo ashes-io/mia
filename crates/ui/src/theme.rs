@@ -314,12 +314,17 @@ fn css(color: Rgba) -> String {
     format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
 }
 
+/// Shows that something has the keyboard which cannot tell that by itself.
+pub(crate) fn focus_ring(cx: &App) -> Vec<BoxShadow> {
+    inner_edge(cx.palette().blue.sign, px(1.5))
+}
+
 /// Shows where the keyboard is.
 pub trait KeyboardRing: InteractiveElement + Sized {
     /// Draws a blue ring just inside the element's edge, where no scrolling parent can cut it
     /// off, while the element has focus and the user is on the keyboard.
     fn keyboard_ring(self, cx: &App) -> Self {
-        let ring = inner_edge(cx.palette().blue.sign, px(1.5));
+        let ring = focus_ring(cx);
         self.focus_visible(|style| style.shadow(ring))
     }
 }

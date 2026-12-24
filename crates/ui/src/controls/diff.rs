@@ -34,9 +34,8 @@ pub fn count_lines(changes: &[FileChange]) -> (usize, usize) {
 }
 
 /// How many lines were added and removed, in as little room as possible.
-pub fn line_counts(changes: &[FileChange], cx: &App) -> Div {
+pub fn line_counts((added, removed): (usize, usize), cx: &App) -> Div {
     let p = cx.palette();
-    let (added, removed) = count_lines(changes);
     let count = |sign: &str, count: usize, color| {
         (count > 0).then(|| div().text_color(color).child(format!("{sign}{count}")))
     };
@@ -58,7 +57,8 @@ fn file(
     let l = cx.language();
     let p = cx.palette();
     let what = l.change(&change.kind);
-    let (added, removed) = count_lines(std::slice::from_ref(change));
+    let counts = count_lines(std::slice::from_ref(change));
+    let (added, removed) = counts;
     let hunks = hunks.iter().enumerate().map(|(nth, (hunk, lines))| {
         let (mut before, mut after) = hunk.start.unzip();
         let next = |number: &mut Option<u32>| {
@@ -144,7 +144,7 @@ fn file(
                     what.map(|what| div().flex_none().label().text_color(p.faint).child(what)),
                 )
                 .child(div().flex_1())
-                .child(line_counts(std::slice::from_ref(change), cx)),
+                .child(line_counts(counts, cx)),
         )
         .when(has_lines, |file| {
             file.child(div().v_flex().py(pt(6.)).code().children(hunks))
@@ -153,7 +153,7 @@ fn file(
 
 impl Language {
     /// What happened to a file apart from an ordinary change.
-    fn change(self, kind: &ChangeKind) -> Option<SharedString> {
+    pub(crate) fn change(self, kind: &ChangeKind) -> Option<SharedString> {
         let word = match kind {
             ChangeKind::Edited => return None,
             ChangeKind::Created => self.pick("new", "新建"),
@@ -168,7 +168,13 @@ impl Language {
         Some(word.into())
     }
 
-    fn changed_file(self, path: &str, what: Option<&str>, added: usize, removed: usize) -> String {
+    pub(crate) fn changed_file(
+        self,
+        path: &str,
+        what: Option<&str>,
+        added: usize,
+        removed: usize,
+    ) -> String {
         let what = what.map(|what| format!(", {what}")).unwrap_or_default();
         match self {
             Self::English => format!("{path}{what}, {added} added, {removed} removed"),

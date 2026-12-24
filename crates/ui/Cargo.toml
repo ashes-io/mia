@@ -23,6 +23,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+mia-git.workspace = true
 mia-store.workspace = true
 mock-api.workspace = true
 tempfile.workspace = true

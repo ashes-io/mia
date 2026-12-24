@@ -25,7 +25,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Sign,
     Surfaces as _, TextSize as _, Work,
     closeup::Place,
-    controls::{diff, line_counts},
+    controls::{count_lines, diff, line_counts},
     height, pt, radius, sign, spoken, work_icon,
 };
 
@@ -280,7 +280,7 @@ impl Conversation {
             .children(bring)
             .child(picture)
             .child(title)
-            .children((!changes.is_empty()).then(|| line_counts(changes, cx)))
+            .children((!changes.is_empty()).then(|| line_counts(count_lines(changes), cx)))
             .children(end.map(|(end, word)| {
                 div()
                     .h_flex()
