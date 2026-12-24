@@ -1,7 +1,7 @@
 //! What windows see of the engine, and what they have it do.
 
 use std::{
-    io,
+    fs, io,
     sync::{Arc, mpsc},
     time::Duration,
 };
@@ -40,7 +40,7 @@ fn a_window_does_and_sees_what_the_engine_does() {
     assert!(talk.next().events.is_empty());
     let say = SessionCommand::Say {
         session,
-        text: "Hello".into(),
+        words: "Hello".into(),
         steer: false,
     };
     window.send(say).wait().unwrap();
@@ -56,6 +56,21 @@ fn a_window_does_and_sees_what_the_engine_does() {
     assert_eq!(gone, Err(Refused::Gone));
     let last = workbench.until(|it| it.as_ref().unwrap().sessions.is_empty());
     assert_eq!(last, Ok(house.bench.now()));
+}
+
+#[test]
+fn a_window_gives_the_service_a_picture_and_gets_it_back() {
+    let house = House::new();
+    let window = house.window();
+    let (session, _actor) = house.bench.session();
+    let content = [b"\x89PNG\r\n\x1a\n".to_vec(), (0..=255).collect()].concat();
+    let picture = Picture::new(content).unwrap();
+    let id = new_id();
+    let kept = window.keep_picture(session, id, picture.clone()).wait();
+    assert_eq!(fs::read(kept.unwrap()).unwrap(), picture.content());
+    assert_eq!(window.picture(session, id).wait(), Ok(picture));
+    let gone = window.picture(session, new_id()).wait();
+    assert_eq!(gone, Err(Refused::PictureGone));
 }
 
 #[test]

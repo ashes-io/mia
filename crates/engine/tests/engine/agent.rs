@@ -114,6 +114,7 @@ impl Agent for ScriptedAgent {
             takes_settings: true,
             reports_usage: true,
             tools_from_the_start: true,
+            takes_pictures: true,
         };
         Profile {
             id: AgentId(self.id.into()),
@@ -128,6 +129,7 @@ impl Agent for ScriptedAgent {
             guide: Some("https://example.com/scripted".into()),
             terminal: (self.id != OTHER).then(|| Capabilities {
                 keeps_drafts: false,
+                takes_pictures: false,
                 takes_settings: self.id == SUPPLE,
                 ..capabilities.clone()
             }),

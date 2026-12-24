@@ -222,11 +222,22 @@ impl Shared {
 
 impl Connection for Conversation {
     fn send(&self, input: Input) {
-        let Input { id, text, author } = input;
+        let Input {
+            id,
+            text,
+            pictures,
+            author,
+        } = input;
         match author {
             Author::User => {
-                let text = json!([{"type": "text", "text": text, "text_elements": []}]);
-                let input = json!({"clientUserMessageId": id, "input": text});
+                let pictures = pictures.iter();
+                let mut parts: Vec<_> = pictures
+                    .map(|file| json!({"type": "localImage", "path": file}))
+                    .collect();
+                if !text.is_empty() {
+                    parts.push(json!({"type": "text", "text": text, "text_elements": []}));
+                }
+                let input = json!({"clientUserMessageId": id, "input": parts});
                 let mut state = lock(&self.shared.state);
                 let request = self.shared.start_turn(&mut state, input);
                 self.client.send(&request);

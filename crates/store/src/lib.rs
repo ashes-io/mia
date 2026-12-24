@@ -1,12 +1,11 @@
 //! Keeps what mia knows from one start to the next: everything in one SQLite database, except
-//! the identity and the memories of each bot, which are Markdown files beside it, and the user's
-//! own pictures.
+//! the identity and the memories of each bot, which are Markdown files beside it, and pictures.
 
 mod pictures;
 mod schema;
 mod space_folder;
 mod store;
 
-pub use pictures::picture_file;
+pub use pictures::{find_picture, keep_picture, picture_file};
 pub use space_folder::{BotFileError, SpaceFolder, create_folder};
 pub use store::{Change, Error, Page, Position, Store};

@@ -7,14 +7,14 @@ use std::{
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, Mission, MissionId,
-    PictureId, Project, ProjectId, Run, Session, SessionId, Space, Workbench,
+    Picture, PictureId, Project, ProjectId, Run, Session, SessionId, Space, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
-    pictures,
+    pictures::{self, find_picture, keep_picture},
     schema::{STEPS, migrate},
     space_folder::{SpaceFolder, create_folder},
 };
@@ -202,12 +202,12 @@ impl Store {
 
     /// Keeps a picture until mia starts the next time, and for as long as the workbench names it.
     /// What was kept under this id before is never replaced.
-    pub fn keep_picture(&self, picture: PictureId, png: &[u8]) -> io::Result<()> {
-        pictures::keep(&self.folder, picture, png)
+    pub fn keep_picture(&self, id: PictureId, picture: &Picture) -> io::Result<()> {
+        keep_picture(&pictures::folder_in(&self.folder), id, picture).map(drop)
     }
 
-    pub fn has_picture(&self, picture: PictureId) -> bool {
-        pictures::picture_file(&self.folder, picture).exists()
+    pub fn has_picture(&self, id: PictureId) -> bool {
+        find_picture(&pictures::folder_in(&self.folder), id).is_some()
     }
 }
 

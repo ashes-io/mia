@@ -17,7 +17,7 @@ use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, NewSession,
     PageId, PictureId, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
-    SessionState, Space, UserSettings, Workbench,
+    SessionState, Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -154,7 +154,7 @@ struct Memory {
     /// The shortcuts that have other keys than usual.
     keys: Chosen,
     /// What the user has written in a session, but not sent.
-    drafts: HashMap<SessionId, String>,
+    drafts: HashMap<SessionId, Words>,
 }
 
 impl Default for Memory {
@@ -1044,7 +1044,7 @@ impl Desk {
     pub fn begin(
         &mut self,
         session: NewSession,
-        words: String,
+        words: Words,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let id = session.id;
@@ -1052,19 +1052,19 @@ impl Desk {
         let started = self.order(SessionCommand::Start(session), cx);
         cx.spawn(async move |desk, cx| {
             let has_begun = started.await;
-            if !has_begun || words.trim().is_empty() {
+            if !has_begun || words.is_empty() {
                 return has_begun;
             }
             let say = SessionCommand::Say {
                 session: id,
-                text: words.clone(),
+                words: words.clone(),
                 steer: false,
             };
             let said = desk.update(cx, |desk, cx| desk.order(say, cx));
             if let Ok(said) = said
                 && !said.await
             {
-                desk.update(cx, |desk, cx| desk.set_draft(id, &words, cx))
+                desk.update(cx, |desk, cx| desk.set_draft(id, words, cx))
                     .ok();
             }
             true
@@ -1339,16 +1339,20 @@ impl Desk {
     }
 
     /// What the user has written in a session, but not sent.
-    pub fn draft(&self, session: SessionId) -> &str {
-        self.memory.drafts.get(&session).map_or("", String::as_str)
+    pub fn draft(&self, session: SessionId) -> Words {
+        self.memory
+            .drafts
+            .get(&session)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Nobody else shows it, so nothing is drawn again.
-    pub fn set_draft(&mut self, session: SessionId, text: &str, cx: &mut Context<Self>) {
-        if text.is_empty() {
+    pub fn set_draft(&mut self, session: SessionId, words: Words, cx: &mut Context<Self>) {
+        if words == Words::default() {
             self.memory.drafts.remove(&session);
         } else {
-            self.memory.drafts.insert(session, text.to_owned());
+            self.memory.drafts.insert(session, words);
         }
         self.keep_soon(cx);
     }

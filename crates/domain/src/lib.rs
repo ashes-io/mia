@@ -27,6 +27,7 @@ mod notices;
 mod outline;
 mod page;
 mod part;
+mod picture;
 mod portrait;
 mod presence;
 mod queue;
@@ -40,6 +41,7 @@ mod team;
 mod transcript;
 mod trouble;
 mod user;
+mod words;
 mod workbench;
 mod worktree;
 
@@ -80,6 +82,7 @@ pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
 pub use part::{Part, PartError};
+pub use picture::{Picture, PictureKind};
 pub use portrait::{Animal, Character, Person, Portrait};
 pub use presence::Presence;
 pub use queue::{Prompt, PromptState, Queue};
@@ -101,6 +104,7 @@ pub use transcript::{
     ToolCall, ToolEnd, ToolKind, Usage,
 };
 pub use trouble::{DataError, Trouble};
-pub use user::{Picture, UserSettings};
+pub use user::UserSettings;
+pub use words::Words;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
 pub use worktree::{CommitId, Worktree};

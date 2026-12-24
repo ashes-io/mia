@@ -46,7 +46,7 @@ async fn words_are_enough_to_begin(cx: &mut TestAppContext) {
     );
     let say = SessionCommand::Say {
         session: session.id,
-        text: WISH.into(),
+        words: WISH.into(),
         steer: false,
     };
     assert_eq!(then, [say.into()]);
@@ -86,7 +86,7 @@ async fn words_stay_when_the_session_does_not_begin(cx: &mut TestAppContext) {
     user.press("enter");
     let said = user.asked().split_off(before);
     assert!(
-        matches!(&said[..], [_, Command::Session(SessionCommand::Say { text, .. })] if text == WISH),
+        matches!(&said[..], [_, Command::Session(SessionCommand::Say { words, .. })] if words.text == WISH),
         "{said:#?}"
     );
 }

@@ -14,7 +14,8 @@ use mia_browser::{
 };
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, Installation, Loss,
-    ModelSpec, Profile, Refused, Review, Run, SessionId, Space, Trouble, Workbench, Written,
+    ModelSpec, Picture, PictureId, Profile, Refused, Review, Run, SessionId, Space, Trouble,
+    Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{Draft, Helper};
@@ -250,6 +251,26 @@ impl Service {
     /// What is in the files of a bot now, as seen from this space.
     pub fn files(&self, space: Space) -> Answer<Vec<(BotFile, Written)>> {
         self.look(Ask::Files(space))
+    }
+
+    /// Keeps a picture with a session, so that the user can speak of it there. Returns its file on
+    /// the machine of the service.
+    pub fn keep_picture(
+        &self,
+        session: SessionId,
+        id: PictureId,
+        picture: Picture,
+    ) -> Answer<PathBuf> {
+        let keep = Ask::KeepPicture {
+            session,
+            id,
+            picture,
+        };
+        self.0.ask(keep, Refused::Unknown)
+    }
+
+    pub fn picture(&self, session: SessionId, id: PictureId) -> Answer<Picture> {
+        self.look(Ask::Picture { session, id })
     }
 
     /// Every agent there is with these settings, whether it is installed or not. Both ends have

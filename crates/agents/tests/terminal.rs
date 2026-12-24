@@ -91,11 +91,7 @@ fn open(script: &str) -> Session {
 impl Session {
     fn send(&self, text: &str, author: Author) -> Update {
         let id = Uuid::new_v4().into();
-        self.connection.send(Input {
-            id,
-            text: text.into(),
-            author,
-        });
+        self.connection.send(Input::new(id, text.into(), author));
         Update::Taken(id)
     }
 
@@ -163,6 +159,19 @@ fn a_program_that_declares_what_it_does_is_told_things() {
     let heard = session.heard(2);
     assert!(heard[0].contains("<mia-message>"), "{heard:?}");
     assert!(heard[1].contains("Hello"), "{heard:?}");
+}
+
+#[test]
+fn each_picture_is_a_paste_of_its_own_before_the_words() {
+    let session = open("status idle; hear");
+    let pictures = ["/data/a.png", "/data/b.jpg"].map(PathBuf::from);
+    session.connection.send(Input {
+        pictures: pictures.into(),
+        ..Input::new(Uuid::new_v4().into(), "Which is it?".into(), Author::User)
+    });
+    let pasted = ["/data/a.png", "/data/b.jpg", "Which is it?"];
+    let pasted = pasted.map(|text| format!("\u{1b}[200~{text}\u{1b}[201~"));
+    assert_eq!(session.heard(1), [pasted.concat()]);
 }
 
 #[test]

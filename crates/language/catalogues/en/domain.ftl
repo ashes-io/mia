@@ -30,6 +30,7 @@ starting = Starting
 does-not-respond = Does not respond
 it-no-longer-exists = it no longer exists
 there-is-nothing-in-it = there is nothing in it
+a-picture-is-gone = a picture that belongs to it is gone
 the-name-is-taken = the name is taken
 someone-else-has-changed-it = someone else has changed it meanwhile
 the-bot-is-paused = the bot is paused

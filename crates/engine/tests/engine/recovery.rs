@@ -35,11 +35,11 @@ fn what_was_sent_but_not_confirmed_is_not_sent_again_by_itself() {
     let bench = Bench::new();
     let (session, agent) = bench.session();
     // Not waiting for the answer, so that only the agent tells when this has happened.
-    let text = "Delete the old branch".into();
+    let words = "Delete the old branch".into();
     let steer = false;
     bench.engine.send(SessionCommand::Say {
         session,
-        text,
+        words,
         steer,
     });
     agent.is_sent();

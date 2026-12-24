@@ -116,6 +116,31 @@ fn a_database_in_the_first_format_still_opens() {
 }
 
 #[test]
+fn what_the_user_wrote_before_there_were_pictures_stays() {
+    let folder = tempfile::tempdir().unwrap();
+    let old = Connection::open(folder.path().join("mia.db")).unwrap();
+    old.execute_batch(include_str!("../src/schema/1.sql"))
+        .unwrap();
+    old.execute_batch(include_str!("format-1.sql")).unwrap();
+    let session = "00000000-0000-0000-0000-000000000003";
+    let said = r#"{"at":"2026-12-23T09:00:00Z","entry":{"User":"Fix the \"decoder\""}}"#;
+    let event = "INSERT INTO events (session, data) VALUES (?1, ?2)";
+    old.execute(event, [session, said]).unwrap();
+    let window = format!(r#"{{"zoom":1.25,"drafts":{{"{session}":"And then"}}}}"#);
+    let setting = "INSERT INTO settings VALUES ('window', ?1)";
+    old.execute(setting, [window]).unwrap();
+    old.pragma_update(None, "user_version", 1).unwrap();
+    drop(old);
+
+    let (store, state) = Store::open(folder.path()).unwrap();
+    let transcript = store.transcript(state.sessions[0].id, None, 1).unwrap();
+    let words = json!({"User": {"text": "Fix the \"decoder\""}});
+    assert_eq!(transcript.events[0]["entry"], words);
+    let expected = json!({"zoom": 1.25, "drafts": {session: {"text": "And then"}}});
+    assert_eq!(state.settings["window"], expected);
+}
+
+#[test]
 fn what_bots_did_before_they_had_spaces_in_projects_belongs_to_no_project() {
     let folder = tempfile::tempdir().unwrap();
     let old = Connection::open(folder.path().join("mia.db")).unwrap();

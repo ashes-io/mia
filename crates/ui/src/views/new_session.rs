@@ -119,7 +119,7 @@ impl Beginning {
         self.is_beginning = true;
         cx.notify();
         let desk = &self.desk;
-        let begun = desk.update(cx, |desk, cx| desk.begin(session, words, cx));
+        let begun = desk.update(cx, |desk, cx| desk.begin(session, words.into(), cx));
         cx.spawn(async move |this, cx| {
             let has_begun = begun.await;
             this.update(cx, |this, cx| {

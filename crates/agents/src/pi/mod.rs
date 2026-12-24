@@ -38,7 +38,7 @@ const THINKING: &str = "thinking";
 
 impl Agent for Pi {
     fn profile(&self) -> Profile {
-        let capabilities = Capabilities {
+        let chat = Capabilities {
             permissions: vec![
                 PermissionMode::Ask,
                 PermissionMode::AcceptEdits,
@@ -48,6 +48,7 @@ impl Agent for Pi {
             takes_settings: true,
             reports_usage: true,
             tools_from_the_start: true,
+            takes_pictures: true,
         };
         Profile {
             id: AgentId("pi".into()),
@@ -59,8 +60,11 @@ impl Agent for Pi {
             program: "pi".into(),
             needs: Some(Version(1, 11, 0)),
             guide: Some("https://pi.dev".into()),
-            chat: Some(capabilities.clone()),
-            terminal: Some(capabilities),
+            terminal: Some(Capabilities {
+                takes_pictures: false,
+                ..chat.clone()
+            }),
+            chat: Some(chat),
         }
     }
 

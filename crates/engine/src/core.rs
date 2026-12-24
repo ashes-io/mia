@@ -263,7 +263,7 @@ impl Core {
                 Command::Automation(command) => self.automation_command(command),
                 Command::Set { name, value } => self.set(name, value),
                 Command::KeepPicture { id, picture } => {
-                    let kept = self.ledger.keep_picture(id, picture.bytes());
+                    let kept = self.ledger.keep_picture(id, &picture);
                     kept.map_err(|error| Refused::NotWritten(error.to_string()))
                 }
                 // The data is open. What could not be saved is tried again after every command.

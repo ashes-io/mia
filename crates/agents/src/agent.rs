@@ -1,9 +1,13 @@
-use std::{io, path::Path, path::PathBuf, sync::Arc};
+use std::{
+    fs, io, mem,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Crash, InputId, InquiryId, ModelSpec, PermissionMode, Profile, Response, Selection,
-    TrustedFolder, Update,
+    Cancel, Crash, InputId, InquiryId, ModelSpec, PermissionMode, Picture, Profile, Response,
+    Selection, TrustedFolder, Update,
 };
 use mia_terminal::{Command, Terminal};
 
@@ -113,7 +117,50 @@ pub enum View<'a> {
 pub struct Input {
     pub id: InputId,
     pub text: String,
+    /// The files of the pictures that belong to it. There are none for an agent without
+    /// [`Capabilities::takes_pictures`](mia_domain::Capabilities::takes_pictures).
+    pub pictures: Vec<PathBuf>,
     pub author: Author,
+}
+
+impl Input {
+    /// One without pictures.
+    pub fn new(id: InputId, text: String, author: Author) -> Self {
+        Self {
+            id,
+            text,
+            pictures: Vec::new(),
+            author,
+        }
+    }
+
+    /// Says below the text where the pictures are, and leaves them out otherwise. An agent can look
+    /// at the files with its own tools.
+    pub fn with_paths(mut self) -> Self {
+        for picture in mem::take(&mut self.pictures) {
+            self.name(&picture);
+        }
+        self
+    }
+
+    /// The text and the content of the pictures. One that cannot be read is named in the text.
+    pub(crate) fn read(mut self) -> (String, Vec<Picture>) {
+        let mut pictures = Vec::new();
+        for file in mem::take(&mut self.pictures) {
+            match fs::read(&file).ok().and_then(Picture::new) {
+                Some(picture) => pictures.push(picture),
+                None => self.name(&file),
+            }
+        }
+        (self.text, pictures)
+    }
+
+    fn name(&mut self, file: &Path) {
+        if !self.text.is_empty() {
+            self.text.push('\n');
+        }
+        self.text += &file.to_string_lossy();
+    }
 }
 
 /// Whose words an input holds. The agent is told, if it can make the difference.

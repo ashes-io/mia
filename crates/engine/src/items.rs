@@ -59,7 +59,7 @@ impl Core {
             words += &format!("\n\n- [ ] {}", item.done_means.trim());
         }
         let home = self.home(item.owner)?;
-        self.say(home, words, false)?;
+        self.say(home, words.into(), false)?;
         self.change_item(id, |item, _, now| item.proceed(now))
     }
 
@@ -85,7 +85,7 @@ impl Core {
         };
         let question = decision.question.replace('\n', "\n> ");
         let words = format!("> {question}\n> (#{number})\n\n{text}");
-        self.add_prompt(session, words, None)?;
+        self.add_prompt(session, words.into(), None)?;
         Ok(())
     }
 

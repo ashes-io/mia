@@ -70,6 +70,9 @@ pub struct Capabilities {
     pub reports_usage: bool,
     /// mia's tools are there from the first turn, and not only from the second.
     pub tools_from_the_start: bool,
+    /// Its model sees the pictures that come with the user's words. Otherwise the words say where
+    /// their files are.
+    pub takes_pictures: bool,
 }
 
 /// Where the user has an agent.

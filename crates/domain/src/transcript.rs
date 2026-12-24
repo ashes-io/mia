@@ -6,7 +6,7 @@ use similar::{ChangeTag, TextDiff};
 
 use crate::{
     AutomationId, ChainId, GitHubEvent, Inquiry, ItemId, ItemState, MessageId, Outcome, PageNews,
-    Party, Response, SessionId,
+    Party, Response, SessionId, Words,
 };
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
@@ -37,8 +37,7 @@ impl Event {
 /// [`Live`](crate::Live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Entry {
-    /// The user's own words.
-    User(String),
+    User(Words),
     /// Messages that were delivered together.
     Messages(Vec<MessageId>),
     /// An automation has woken the bot.

@@ -48,7 +48,7 @@ impl Core {
                     return Err(Refused::Empty);
                 }
                 let home = self.home(space)?;
-                self.say(home, text, false)
+                self.say(home, text.into(), false)
             }
         }
     }

@@ -36,7 +36,7 @@ fn a_restart_in_the_middle_of_a_turn_costs_that_turn_and_nothing_else() {
         panic!("{:#?}", left.queue);
     };
     assert_eq!(
-        (&*held.text, held.state),
+        (&*held.words.text, held.state),
         ("Then commit them", PromptState::Held)
     );
 

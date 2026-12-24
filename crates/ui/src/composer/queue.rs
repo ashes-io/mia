@@ -89,7 +89,7 @@ impl Queue<'_> {
     fn line(&self, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let text = prompt.text.trim();
+        let text = prompt.words.text.trim();
         let (icon, state) = match prompt.state {
             PromptState::Waiting => (Icon::Waiting, l.prompt_waits()),
             PromptState::Held => (Icon::Pause, l.prompt_is_held_back()),
@@ -125,7 +125,7 @@ impl Queue<'_> {
             icon_button(id, icon.regular(), name)
                 .small()
                 .size(pt(20.))
-                .accessibility_label(format!("{name}: {}", prompt.text.trim()))
+                .accessibility_label(format!("{name}: {}", prompt.words.text.trim()))
         };
         let change = self.on_change.clone().map(|on_change| {
             let prompt = prompt.clone();

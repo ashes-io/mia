@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, Loss, MessageId, Mode, Obstacle, PageId, Party, PermissionMode, Permit, Picture,
-    PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space,
+    PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -50,7 +50,7 @@ pub enum SessionCommand {
     /// is to `steer` that turn. What is said during a known limit waits for the end of that.
     Say {
         session: SessionId,
-        text: String,
+        words: Words,
         steer: bool,
     },
     /// Has a prompt of the queue go now, whatever state it is in and also during a known limit.
@@ -320,6 +320,8 @@ pub enum Refused {
     Empty,
     #[error("another one has this name")]
     NameTaken,
+    #[error("a picture is no longer there")]
+    PictureGone,
     #[error("the bot is paused")]
     BotPaused,
     #[error("someone else has changed it meanwhile")]

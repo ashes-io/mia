@@ -471,6 +471,12 @@ impl Caller {
                     voice.send(&answer(number, &files));
                 })
             }
+            Ask::KeepPicture {
+                session,
+                id,
+                picture,
+            } => self.once(number, engine.keep_picture(session, id, picture)),
+            Ask::Picture { session, id } => self.once(number, engine.picture(session, id)),
             Ask::Browsing => {
                 let (events, browser) = (browser.subscribe(), Arc::downgrade(browser));
                 let voice = self.voice.clone();

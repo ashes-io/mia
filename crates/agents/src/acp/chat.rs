@@ -9,8 +9,8 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, PermissionMode, Response,
-    Running, Signal, Subject, ToolEnd, Update, Usage,
+    Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage, PermissionMode, Picture,
+    Response, Running, Signal, Subject, ToolEnd, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -36,6 +36,7 @@ struct Shared {
     session: String,
     /// The agent can go on with the conversation in another program.
     can_resume: bool,
+    takes_pictures: bool,
     state: Mutex<State>,
 }
 
@@ -160,6 +161,7 @@ impl Chat {
             quirks,
             session: id,
             can_resume: can_load || can_resume,
+            takes_pictures: agent.prompt_capabilities.image,
             state: Mutex::new(state),
         });
         reporter.tell(Update::Signal(Signal::Ready));
@@ -309,9 +311,15 @@ impl Shared {
         if self.can_resume {
             self.tell(Update::NativeId(self.session.clone()));
         }
-        let instructions = state.instructions.take();
-        let texts = instructions.iter().chain([&input.text]);
-        let prompt: Vec<_> = texts.map(|text| block(text)).collect();
+        let input = match self.takes_pictures {
+            true => input,
+            false => input.with_paths(),
+        };
+        let (text, pictures) = input.read();
+        let texts = [state.instructions.take(), Some(text)];
+        let texts = texts.iter().flatten().filter(|text| !text.is_empty());
+        let mut prompt: Vec<_> = texts.map(|text| block(text)).collect();
+        prompt.extend(pictures.iter().map(picture));
         let request = self.request(state, "session/prompt", json!({"prompt": prompt}));
         state.turn = Some(Turn {
             request,
@@ -570,6 +578,14 @@ fn server(mia: &Mia) -> Value {
 
 fn block(text: &str) -> Value {
     json!({"type": "text", "text": text})
+}
+
+fn picture(picture: &Picture) -> Value {
+    json!({
+        "type": "image",
+        "mimeType": picture.kind().media_type(),
+        "data": picture.to_base64(),
+    })
 }
 
 fn selected(option: &str) -> Value {

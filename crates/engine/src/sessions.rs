@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, ChainId, InputId, Limits, Loss, MailStep, MessageId, Mode, NewSession,
     NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run, Session,
-    SessionCommand, SessionId, SessionState, Signal,
+    SessionCommand, SessionId, SessionState, Signal, Words,
 };
 
 use crate::{
@@ -45,9 +45,9 @@ impl Core {
             Start(new) => self.start_session(new),
             Say {
                 session,
-                text,
+                words,
                 steer,
-            } => self.say(session, text, steer),
+            } => self.say(session, words, steer),
             SendNow { session, prompt } => {
                 if !self.existing(session)?.queue.put_first(prompt) {
                     return Err(Refused::Gone);
@@ -137,12 +137,13 @@ impl Core {
     }
 
     /// The user speaks in a session.
-    pub fn say(&mut self, id: SessionId, text: String, steer: bool) -> Result<(), Refused> {
-        if text.trim().is_empty() {
+    pub fn say(&mut self, id: SessionId, words: Words, steer: bool) -> Result<(), Refused> {
+        if words.is_empty() {
             return Err(Refused::Empty);
         }
         self.require_active_bot(id)?;
-        let prompt = self.add_prompt(id, text, None)?;
+        self.check_pictures(id, &words)?;
+        let prompt = self.add_prompt(id, words, None)?;
         if steer {
             self.steer(id, prompt);
         }
@@ -153,13 +154,13 @@ impl Core {
     pub fn add_prompt(
         &mut self,
         id: SessionId,
-        text: String,
+        words: Words,
         chain: Option<ChainId>,
     ) -> Result<InputId, Refused> {
         let prompt = new_id();
         let session = self.existing(id)?;
-        session.name_after(&text);
-        session.queue.add(prompt, text, chain);
+        session.name_after(&words.text);
+        session.queue.add(prompt, words, chain);
         self.try_again(id);
         self.stirred = true;
         Ok(prompt)

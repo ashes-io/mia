@@ -62,7 +62,7 @@ fn steering_reaches_the_agent_in_the_middle_of_its_turn() {
     agent.begins();
     bench.does(SessionCommand::Say {
         session,
-        text: "Only the parser".into(),
+        words: "Only the parser".into(),
         steer: true,
     });
     bench.say(session, "Then commit it");
@@ -83,7 +83,7 @@ fn an_agent_that_takes_a_steering_word_only_after_its_turn_gets_nothing_else_mea
     agent.begins();
     bench.does(SessionCommand::Say {
         session,
-        text: "Only the parser".into(),
+        words: "Only the parser".into(),
         steer: true,
     });
     bench.say(session, "Then commit it");
@@ -189,7 +189,7 @@ fn an_interrupt_ends_the_turn_and_holds_what_was_not_begun() {
     agent.begins();
     bench.does(SessionCommand::Say {
         session,
-        text: "Faster".into(),
+        words: "Faster".into(),
         steer: true,
     });
     agent.is_sent();
@@ -296,7 +296,7 @@ fn a_program_that_dies_leaves_its_input_unconfirmed_and_is_told_to_go_on_when_re
     agent.begins();
     bench.does(SessionCommand::Say {
         session,
-        text: "Faster".into(),
+        words: "Faster".into(),
         steer: true,
     });
     agent.is_sent();
@@ -326,7 +326,8 @@ fn a_program_that_dies_leaves_its_input_unconfirmed_and_is_told_to_go_on_when_re
 /// The id of a prompt that is in the queue.
 #[track_caller]
 fn queued(bench: &Bench, session: SessionId, text: &str) -> InputId {
-    let is_queued = |prompt: &&Prompt| prompt.text == text && prompt.state != PromptState::Sent;
+    let is_queued =
+        |prompt: &&Prompt| prompt.words == text.into() && prompt.state != PromptState::Sent;
     let find = |workbench: &Workbench| {
         let session = workbench.session(session)?;
         let prompt = session.queue.prompts().iter().find(is_queued)?;

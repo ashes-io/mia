@@ -291,7 +291,7 @@ impl Bench {
     pub fn say(&self, session: SessionId, text: &str) {
         self.does(SessionCommand::Say {
             session,
-            text: text.into(),
+            words: text.into(),
             steer: false,
         });
     }
@@ -388,7 +388,7 @@ pub fn limited(milliseconds: i64) -> Outcome {
 /// The states of what is in the queue of a session, with the texts.
 pub fn queue(session: &Session) -> Vec<(&str, PromptState)> {
     let prompts = session.queue.prompts().iter();
-    prompts.map(|it| (&*it.text, it.state)).collect()
+    prompts.map(|it| (&*it.words.text, it.state)).collect()
 }
 
 /// The world of the tests, with a stand-in for `gh` that finds its part in `stage`.

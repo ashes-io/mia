@@ -17,8 +17,8 @@ use mia_agents::{
 };
 use mia_bridge::{Ask, Bridge, Call, HookInput, HookOutput, Responder, ToolResult};
 use mia_domain::{
-    Cancel, Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection,
-    Signal, Space, StepState, TrustedFolder, Update,
+    Cancel, Capabilities, Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role,
+    Selection, Signal, Space, StepState, TrustedFolder, Update,
 };
 use mia_terminal::{Command, Key, Palette, Size, State, Terminal};
 use mock_api::MockApi;
@@ -148,6 +148,13 @@ impl Bench {
         }
     }
 
+    /// What this agent can do.
+    pub fn abilities(&self, mode: Mode) -> Capabilities {
+        let profile = self.agent.profile();
+        let abilities = profile.capabilities(mode);
+        abilities.expect("the agent has this mode").clone()
+    }
+
     pub fn private(&self) -> PathBuf {
         self.root.path().join("private")
     }
@@ -256,12 +263,20 @@ impl Session {
 
     pub fn send(&self, text: &str, author: Author) -> InputId {
         let id = Uuid::new_v4().into();
-        self.agent().send(Input {
-            id,
-            text: text.into(),
-            author,
-        });
+        self.agent().send(Input::new(id, text.into(), author));
         id
+    }
+
+    /// The user shows a picture and says something about it, or nothing.
+    pub fn show(&self, picture: &Path, text: &str, abilities: &Capabilities) {
+        let input = Input {
+            pictures: vec![picture.into()],
+            ..Input::new(Uuid::new_v4().into(), text.into(), Author::User)
+        };
+        self.agent().send(match abilities.takes_pictures {
+            true => input,
+            false => input.with_paths(),
+        });
     }
 
     /// Until this is dropped, mia gets no further than the next update, as if all that the agent

@@ -12,7 +12,7 @@ use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, ChangedFile, Command, Event, Installation, Live, Loss,
-    ModelSpec, Profile, Refused, Review, Run, SessionId, Space, Workbench,
+    ModelSpec, Picture, PictureId, Profile, Refused, Review, Run, SessionId, Space, Workbench,
 };
 use mia_models::{Draft, Helper};
 use mia_store::{Error, Position, SpaceFolder, Store};
@@ -225,6 +225,22 @@ impl Engine {
     /// What would be lost if the changes of a worker were discarded.
     pub fn loss(&self, worker: SessionId) -> Answer<Loss> {
         self.ask_for(move |core, answer| core.loss(worker, answer))
+    }
+
+    /// Keeps a picture that the user is about to show to the agent of a session, for as long as
+    /// there is the session. `id` is a new one. Returns the file, which the agent can read.
+    pub fn keep_picture(
+        &self,
+        session: SessionId,
+        id: PictureId,
+        picture: Picture,
+    ) -> Answer<PathBuf> {
+        self.ask_for(move |core, answer| core.keep_picture(session, id, picture, answer))
+    }
+
+    /// A picture that was kept with a session.
+    pub fn picture(&self, session: SessionId, id: PictureId) -> Answer<Picture> {
+        self.ask_for(move |core, answer| core.show_picture(session, id, answer))
     }
 
     /// Up to `limit` entries of a transcript that come before others.

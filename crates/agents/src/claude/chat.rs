@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Approval, Cancel, Context, Effect, Entry, Inquiry, InquiryId, Notice, Outcome, Passage,
-    Response, Retry, Running, Signal, Subject, Update, Usage,
+    Picture, Response, Retry, Running, Signal, Subject, Update, Usage,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -110,13 +110,14 @@ impl Chat {
 
 impl Connection for Chat {
     fn send(&self, input: Input) {
+        let (id, author) = (input.id, input.author);
         let mut message = json!({
             "type": "user",
-            "uuid": input.id,
-            "message": {"role": "user", "content": input.text},
+            "uuid": id,
+            "message": {"role": "user", "content": content(input)},
             "parent_tool_use_id": null,
         });
-        match input.author {
+        match author {
             Author::User => message["origin"] = json!({"kind": "human"}),
             // The model is told that this is no user input, and a slash is no command.
             Author::Other => {
@@ -429,6 +430,27 @@ impl Reader {
     fn tell(&self, update: Update) {
         self.reporter.tell(update);
     }
+}
+
+/// What the user says or shows. Only a text by itself can be a command.
+fn content(input: Input) -> Value {
+    let (text, pictures) = input.read();
+    if pictures.is_empty() {
+        return json!(text);
+    }
+    let picture = |picture: &Picture| {
+        let source = json!({
+            "type": "base64",
+            "media_type": picture.kind().media_type(),
+            "data": picture.to_base64(),
+        });
+        json!({"type": "image", "source": source})
+    };
+    let mut blocks: Vec<_> = pictures.iter().map(picture).collect();
+    if !text.is_empty() {
+        blocks.push(json!({"type": "text", "text": text}));
+    }
+    json!(blocks)
 }
 
 fn sum<'a>(models: impl Iterator<Item = &'a ModelUsage>) -> Usage {

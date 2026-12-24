@@ -2,6 +2,7 @@
 
 use std::{fs, thread, time::Duration};
 
+use image::{Rgb, RgbImage};
 use mia_agents::{Author, OpenError, Settings};
 use mia_bridge::{Call, ToolResult};
 use mia_domain::{
@@ -21,6 +22,7 @@ macro_rules! every_scenario {
         $crate::every_scenario! { $subject, scenarios =>
             an_answer_is_streamed_and_then_recorded
             a_file_the_agent_writes_is_shown_as_a_change
+            a_picture_is_seen
             an_allowed_tool_runs
             a_denied_tool_does_not_run
             what_is_allowed_for_the_session_is_not_asked_again
@@ -116,6 +118,50 @@ pub fn an_answer_is_streamed_and_then_recorded(subject: &Subject) {
     };
     assert_eq!(updates.iter().rev().find_map(context), Some(125));
     assert!(mentions(&bench.mock.agent.requests()[0], "Say hello"));
+}
+
+pub fn a_picture_is_seen(subject: &Subject) {
+    a_picture_is_seen_in(subject, Mode::Chat);
+}
+
+/// The model gets the picture itself, or can at least open its file.
+pub fn a_picture_is_seen_in(subject: &Subject, mode: Mode) {
+    let bench = Bench::new(subject);
+    for text in ["A flag.", "The same one."] {
+        bench.mock.agent.push(Answer::new().text(text));
+    }
+    let flag = RgbImage::from_fn(60, 40, |x, _| match x {
+        0..20 => Rgb([0, 80, 160]),
+        20..40 => Rgb([255, 255, 255]),
+        _ => Rgb([220, 40, 50]),
+    });
+    let file = bench.private().join("flag.png");
+    flag.save(&file).unwrap();
+    let mut session = bench.open_in(mode, bench.setup());
+
+    let abilities = bench.abilities(mode);
+    session.show(&file, "What is this?", &abilities);
+    session.turn();
+    session.show(&file, "", &abilities);
+    session.turn();
+
+    let requests = bench.mock.agent.requests();
+    let [first, second] = &requests[..] else {
+        panic!("{requests:#?}");
+    };
+    assert!(mentions(first, "What is this?"), "{first:#?}");
+    let path = file.to_str().unwrap();
+    for (request, count) in [(first, 1), (second, 2)] {
+        let seen = request.pictures();
+        let seen = seen.iter().map(|it| image::load_from_memory(it).unwrap());
+        assert!(seen.into_iter().all(|it| it.into_rgb8() == flag));
+        let found = (request.pictures().len(), mentions(request, path));
+        let is_seen = match abilities.takes_pictures {
+            true => found.0 == count,
+            false => found == (0, true),
+        };
+        assert!(is_seen, "{found:?} after {count} in {request:#?}");
+    }
 }
 
 pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {

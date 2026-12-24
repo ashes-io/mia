@@ -120,7 +120,7 @@ async fn the_user_goes_on_typing_after_a_change_of_mode(cx: &mut TestAppContext)
     user.press("enter");
     let say = SessionCommand::Say {
         session: id(SESSION),
-        text: "And commit it".into(),
+        words: "And commit it".into(),
         steer: false,
     };
     assert_eq!(user.asked(), [say.into()]);

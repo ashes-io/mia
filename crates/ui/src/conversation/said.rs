@@ -29,7 +29,7 @@ impl Conversation {
             return div().into_any_element();
         };
         match event.entry {
-            Entry::User(text) => self.users_words(place, &text, cx),
+            Entry::User(words) => self.users_words(place, &words.text, cx),
             Entry::Messages(messages) => {
                 let messages: Vec<_> = (messages.into_iter())
                     .map(|message| self.message(place, message, cx))

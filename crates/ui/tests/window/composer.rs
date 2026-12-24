@@ -35,7 +35,7 @@ impl User<'_> {
 fn say(text: &str, steer: bool) -> Command {
     SessionCommand::Say {
         session: id(SESSION),
-        text: text.into(),
+        words: text.into(),
         steer,
     }
     .into()

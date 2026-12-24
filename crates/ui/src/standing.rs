@@ -77,7 +77,7 @@ pub fn standing(
             let go_on = l.pick("Go on", "继续");
             let command = SessionCommand::Say {
                 session: session.id,
-                text: go_on.into(),
+                words: go_on.into(),
                 steer: false,
             };
             Some(way_out(desk, question, None, vec![(go_on, command.into())]))

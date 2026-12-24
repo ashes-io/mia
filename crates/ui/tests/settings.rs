@@ -1394,7 +1394,7 @@ async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
         Command::KeepPicture { id: kept, picture } if kept == id => Some(picture),
         _ => None,
     });
-    let kept = image::load_from_memory(kept.unwrap().bytes()).unwrap();
+    let kept = image::load_from_memory(kept.unwrap().content()).unwrap();
     assert_eq!((kept.width(), kept.height()), (300, 300));
     assert_eq!(user.names(Role::Alert), [""; 0]);
     assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));

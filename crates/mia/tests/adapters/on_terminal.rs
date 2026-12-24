@@ -10,7 +10,7 @@ use mock_api::{Answer, Failure};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::bench::*;
+use crate::{bench::*, scenarios::a_picture_is_seen_in};
 
 /// Has every scenario run as a test of its own.
 #[macro_export]
@@ -28,6 +28,7 @@ macro_rules! every_scenario_on_a_terminal {
             mail_that_comes_during_a_turn_is_read
             mail_does_not_follow_a_turn_the_user_stops
             words_of_the_user_from_elsewhere_leave_a_draft_alone
+            a_picture_of_the_user_from_elsewhere_is_seen
             the_user_begins_another_conversation
             a_conversation_changes_its_mode_and_goes_on
             a_conversation_that_does_not_exist_does_not_open
@@ -47,9 +48,7 @@ fn own(subject: &Subject) -> &OwnInterface {
 
 /// Mail reaches the agent while the user has something half-typed.
 fn keeps_drafts(bench: &Bench) -> bool {
-    let profile = bench.agent.profile();
-    let abilities = profile.capabilities(Mode::Terminal);
-    abilities.expect("the agent has a terminal").keeps_drafts
+    bench.abilities(Mode::Terminal).keeps_drafts
 }
 
 /// How the last turn ended.
@@ -106,6 +105,10 @@ pub fn a_turn_the_user_starts_is_followed(subject: &Subject) {
     let is_shown = |entry: &Entry| !matches!(entry, Entry::Ended { usage: Some(_), .. });
     assert!(!entries(&updates).iter().any(is_shown), "{updates:#?}");
     assert!(mentions(&bench.mock.agent.requests()[0], "Say hello"));
+}
+
+pub fn a_picture_of_the_user_from_elsewhere_is_seen(subject: &Subject) {
+    a_picture_is_seen_in(subject, Mode::Terminal);
 }
 
 pub fn an_approval_is_given_on_the_terminal(subject: &Subject) {
