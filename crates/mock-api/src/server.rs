@@ -15,8 +15,9 @@ use crate::{
     reply::Step,
 };
 
-/// How long a test waits for requests before it is told what there is.
-const PATIENCE: Duration = Duration::from_secs(30);
+/// How long a test waits for requests before it fails. Far more than any agent takes, even on a
+/// busy machine.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The beginning of a JSON document that never ends.
 const MALFORMED: &str = "{\"oops";
@@ -82,9 +83,21 @@ impl MockApi {
     }
 
     /// Waits until the server has received `count` requests of any kind, and returns all it has.
-    /// After 30 seconds it returns what there is.
+    /// If they do not come, the test fails.
+    #[track_caller]
     pub fn wait_for(&self, count: usize) -> Vec<Received> {
-        self.shared.wait_for(count, |received| Some(received))
+        self.shared
+            .wait_for(count, PATIENCE, |received| Some(received))
+    }
+
+    /// Waits for the requests that come after the first `seen`, however long that takes.
+    pub fn after(&self, seen: usize) -> Vec<Received> {
+        let state = self
+            .shared
+            .changed
+            .wait_while(self.shared.state(), |state| state.received.len() <= seen)
+            .expect("no thread panics while it holds the state");
+        state.received[seen..].to_vec()
     }
 }
 
@@ -134,11 +147,12 @@ impl Script {
         self.wait_for(0)
     }
 
-    /// Waits until there have been `count` requests, and returns all there are.
-    /// After 30 seconds it returns what there is.
+    /// Waits until there have been `count` requests, and returns all there are. If they do not
+    /// come, the test fails.
+    #[track_caller]
     pub fn wait_for(&self, count: usize) -> Vec<Request> {
         self.shared
-            .wait_for(count, |received| match (self.kind, received) {
+            .wait_for(count, PATIENCE, |received| match (self.kind, received) {
                 (Kind::Agent, Received::Agent(request))
                 | (Kind::Plain, Received::Plain(request)) => Some(request),
                 _ => None,
@@ -227,13 +241,23 @@ impl Shared {
         result
     }
 
-    fn wait_for<T: Clone>(&self, count: usize, pick: impl Fn(&Received) -> Option<&T>) -> Vec<T> {
+    #[track_caller]
+    fn wait_for<T: Clone>(
+        &self,
+        count: usize,
+        patience: Duration,
+        pick: impl Fn(&Received) -> Option<&T>,
+    ) -> Vec<T> {
         let waiting = |state: &mut State| state.received.iter().filter_map(&pick).count() < count;
         let (state, _) = self
             .changed
-            .wait_timeout_while(self.state(), PATIENCE, waiting)
+            .wait_timeout_while(self.state(), patience, waiting)
             .expect("no thread panics while it holds the state");
-        state.received.iter().filter_map(&pick).cloned().collect()
+        let requests: Vec<_> = state.received.iter().filter_map(&pick).cloned().collect();
+        drop(state);
+        let there = requests.len();
+        assert!(there >= count, "only {there} of {count} requests have come");
+        requests
     }
 
     /// Blocks until the name is released. Returns whether the server is still running.
@@ -368,7 +392,17 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::MockApi;
+
+    #[test]
+    #[should_panic(expected = "only 0 of 1 requests have come")]
+    fn a_request_that_does_not_come_fails_the_test() {
+        let mock = MockApi::start();
+        mock.shared
+            .wait_for(1, Duration::ZERO, |received| Some(received));
+    }
 
     // The other tests start programs, and a program that is just starting holds on to every open
     // port for a moment. This one is kept apart from them.

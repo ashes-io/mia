@@ -26,7 +26,7 @@ use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     base::FocusTrapElement as _,
-    component::{StyledExt as _, TitleBar, window_corner_radii},
+    component::{StyledExt as _, TitleBar, WindowExt as _, window_corner_radii},
     prelude::*,
     *,
 };
@@ -371,9 +371,10 @@ impl Parts {
         self.desk.update(cx, Desk::put_column_away);
     }
 
-    /// Notes which part covers the stage now, and gives it the keyboard when it is new there.
+    /// Notes which part covers the stage now, and gives it the keyboard when it is new there. That
+    /// waits as long as a dialog has the keyboard.
     fn cover(&mut self, part: Option<usize>, window: &mut Window, cx: &mut App) {
-        if self.covering == part {
+        if self.covering == part || window.has_active_dialog(cx) {
             return;
         }
         self.covering = part;

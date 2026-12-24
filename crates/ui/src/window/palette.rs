@@ -319,7 +319,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
     entries.truncate(SHOWN);
 
     let mut entries: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
-    match addressed(query, workbench, l) {
+    match addressed(query, state.bots_to_tell(), l) {
         // Whoever begins with the name of a bot speaks to it.
         Some((bot, text)) => entries.insert(0, l.tell_entry(bot, text)),
         None => entries.extend(workbench.bots.iter().map(|bot| l.tell_entry(bot, query))),
@@ -344,11 +344,11 @@ fn settings(desk: &Desk, l: Language, cx: &App) -> impl Iterator<Item = Entry> {
 /// The bot whose name the query begins with, and what follows the name.
 fn addressed<'a, 'q>(
     query: &'q str,
-    workbench: &'a Workbench,
+    mut bots: impl Iterator<Item = &'a mia_domain::Bot>,
     l: Language,
 ) -> Option<(&'a mia_domain::Bot, &'q str)> {
     let query = query.strip_prefix('@').unwrap_or(query);
-    workbench.bots.iter().find_map(|bot| {
+    bots.find_map(|bot| {
         let name = l.bot(bot);
         let end = query
             .char_indices()
@@ -592,7 +592,7 @@ fn item(entry: Entry, desk: &Entity<Desk>) -> CommandItem {
             .min_w_0()
             .h(height::SMALL)
             .gap(pt(8.))
-            .child(picture(&entry.goal, desk.read(cx).workbench(), cx))
+            .child(picture(&entry.goal, desk.read(cx), cx))
             .child(div().list().truncate().child(entry.name.clone()))
             .child(div().flex_1())
             .child(
@@ -619,10 +619,12 @@ fn state(goal: &Goal, workbench: &Workbench) -> Option<Sign> {
     Sign::of(presence)
 }
 
-fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
+fn picture(goal: &Goal, desk: &Desk, cx: &App) -> AnyElement {
+    let workbench = desk.workbench();
     let icon = match goal {
         Goal::Go(Place::Bot(id)) | Goal::Tell(id, _) => {
-            return owner(*id, workbench).into_any_element();
+            let bot = desk.bots_to_tell().find(|bot| bot.id == *id);
+            return owner(bot).into_any_element();
         }
         Goal::Session(id) => {
             return match workbench.session(*id) {

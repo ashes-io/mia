@@ -258,6 +258,8 @@ pub struct Desk {
     chain: Option<ChainId>,
     /// A session that is about to begin, and is opened then.
     awaited: Option<SessionId>,
+    /// The bot that the user has just created, until mia knows it.
+    coming: Option<Bot>,
     memory: Memory,
     kept: Memory,
     keeping: Option<Task<()>>,
@@ -342,6 +344,7 @@ impl Desk {
             subject: None,
             chain: None,
             awaited: None,
+            coming: None,
             host,
             kept: memory.clone(),
             memory,
@@ -377,6 +380,8 @@ impl Desk {
             self.awaited = None;
             self.open(session, cx);
         }
+        let workbench = &self.workbench;
+        self.coming.take_if(|bot| workbench.bot(bot.id).is_some());
         // Whatever mia thinks of the answer, it knows it by now.
         self.answered
             .retain(|asked| matches!(asked, Asked::BySession(..)));
@@ -824,6 +829,17 @@ impl Desk {
             Some(_) => self.open(session, cx),
             None => self.awaited = Some(session),
         }
+    }
+
+    /// The user has created this bot. `None` if nothing comes of it.
+    pub fn await_bot(&mut self, bot: Option<Bot>) {
+        self.coming = bot;
+    }
+
+    /// The bots that can be told something. One that the user has just created is among them: mia
+    /// does one thing after the other, and so knows it by then.
+    pub fn bots_to_tell(&self) -> impl Iterator<Item = &Bot> {
+        self.workbench.bots.iter().chain(&self.coming)
     }
 
     /// Passes the user's words on to a bot, and goes to where it answers. Tells whether it has

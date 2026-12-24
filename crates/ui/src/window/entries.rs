@@ -445,7 +445,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
         };
         Row::new(ElementId::Uuid(id.into()), item.title.clone(), open)
     };
-    let picture = owner(item.owner, workbench).into_any_element();
+    let picture = owner(workbench.bot(item.owner)).into_any_element();
     Some(
         pictured(row, picture, Some(stands), state, cx)
             .detail(joined(details.into_iter().flatten()))
@@ -514,9 +514,8 @@ fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Optio
 }
 
 /// The portrait of whoever owns something.
-pub fn owner(bot: BotId, workbench: &Workbench) -> impl IntoElement + use<> {
-    let portrait = |bot: &Bot| portrait(bot.portrait, PICTURE);
-    let portrait = workbench.bot(bot).map(portrait);
+pub fn owner(bot: Option<&Bot>) -> impl IntoElement + use<> {
+    let portrait = bot.map(|bot| portrait(bot.portrait, PICTURE));
     div().flex_none().size(PICTURE).children(portrait)
 }
 
