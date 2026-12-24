@@ -14,7 +14,7 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc, time::Duration};
 use gpui_kit::{
     base::TextSelection,
     component::{
-        Sizable as _, StyledExt as _,
+        Sizable as _, StyledExt as _, Theme,
         clipboard::Clipboard,
         message_scroller::{MessageScroller, MessageScrollerState},
     },
@@ -34,16 +34,14 @@ use self::{
     texts::{TextOf, Texts},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Language, TextSize as _, asking, button,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Language, Surfaces as _, TextSize as _,
+    asking, button,
     closeup::{Change, Place},
     composer::Composer,
-    spoken,
+    pt, spoken,
     standing::standing,
     window::desk::{Desk, Finds, Shown},
 };
-
-/// How wide text gets at most.
-const MEASURE: Pixels = px(740.);
 
 /// The entries before the ones that are known are loaded once this many rows or less are left
 /// above.
@@ -93,6 +91,12 @@ impl Conversation {
         })
         .detach();
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
+        // Everything may have another height now.
+        cx.observe_global::<Theme>(|this, cx| {
+            this.scroller
+                .update(cx, |scroller, cx| scroller.remeasure(cx));
+        })
+        .detach();
         let composer = cx.new(|cx| Composer::new(session, desk, &closeup, window, cx));
         let mut conversation = Self {
             desk: desk.clone(),
@@ -250,12 +254,10 @@ impl Conversation {
                 on_screen.borrow_mut().insert(nth);
             })
             .id(nth)
-            .flex()
-            .justify_center()
             .w_full()
-            .px(px(24.))
-            .when(is_first, |row| row.pt(px(24.)))
-            .child(div().w_full().max_w(MEASURE).min_w_0().child(content))
+            .px(pt(16.))
+            .when(is_first, |row| row.pt(pt(16.)))
+            .child(content)
             .into_any_element()
     }
 
@@ -277,7 +279,7 @@ impl Conversation {
             Some(since) => card.since(since),
             None => card,
         };
-        div().py(px(10.)).child(card).into_any_element()
+        div().py(pt(8.)).child(card).into_any_element()
     }
 
     /// Below everything that was said.
@@ -296,7 +298,7 @@ impl Conversation {
         };
         let state = self.text(of, text, cx);
         div()
-            .py(px(8.))
+            .py(pt(6.))
             .reading()
             .child(prose(&state, flow, cx))
             .into_any_element()
@@ -306,14 +308,13 @@ impl Conversation {
     fn failure(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let refused = self.closeup.read(cx).failure()?;
         let l = cx.language();
-        let p = cx.palette();
         let closeup = self.closeup.clone();
         Some(
             div()
                 .id("earlier")
                 .role(Role::Alert)
                 .absolute()
-                .top(px(10.))
+                .top(pt(8.))
                 .left_0()
                 .right_0()
                 .flex()
@@ -322,15 +323,11 @@ impl Conversation {
                     div()
                         .h_flex()
                         .occlude()
-                        .gap(px(10.))
-                        .pl(px(14.))
-                        .pr(px(6.))
-                        .py(px(6.))
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.raised)
-                        .shadow_md()
+                        .gap(pt(8.))
+                        .pl(pt(12.))
+                        .pr(pt(6.))
+                        .py(pt(6.))
+                        .floating(cx)
                         .list()
                         .child(spoken(l.cannot_go_back(&l.refused(refused))))
                         .child(
@@ -362,15 +359,15 @@ impl Render for Conversation {
             cx.processor(|this, nth, window, cx| this.row(nth, window, cx)),
         )
         .with_row_style(StyleRefinement::default().px_0().pb_0())
-        .with_list_style(StyleRefinement::default().pt_0().pb(px(20.)))
+        .with_list_style(StyleRefinement::default().pt_0().pb(pt(16.)))
         .with_jump_button_label(l.pick("To the end", "到最后"));
         let find_bar = self.find_bar().map(|bar| {
             div()
                 .flex()
                 .flex_none()
                 .justify_end()
-                .px(px(14.))
-                .py(px(8.))
+                .px(pt(12.))
+                .py(pt(6.))
                 .border_b_1()
                 .border_color(p.line)
                 .child(bar.clone())
@@ -389,7 +386,7 @@ impl Render for Conversation {
                     this.composer.update(cx, |composer, cx| composer.stop(cx));
                 }
             }))
-            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().jade_tint))
+            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().selected))
             .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
                 this.composer
                     .update(cx, |composer, cx| composer.name_files(files, window, cx));
@@ -406,19 +403,11 @@ impl Render for Conversation {
             )
             .child(
                 div()
-                    .flex()
                     .flex_none()
-                    .justify_center()
-                    .px(px(14.))
-                    .pb(px(14.))
-                    .child(
-                        div()
-                            .w_full()
-                            // Its text stands under that of the conversation.
-                            .max_w(MEASURE + px(20.))
-                            .min_w_0()
-                            .child(self.composer.clone()),
-                    ),
+                    // Its text stands under that of the conversation.
+                    .px(pt(8.))
+                    .pb(pt(8.))
+                    .child(self.composer.clone()),
             )
     }
 }

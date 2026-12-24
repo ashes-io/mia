@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TerminalTheme,
-    TextSize as _, button, choice, form, form_name, spoken, text_field, window::desk::Desk,
+    TextSize as _, button, choice, form, form_name, pt, spoken, text_field, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -93,8 +93,8 @@ impl General {
         let font = self.font.read(cx);
         let size = div()
             .h_flex()
-            .gap(px(8.))
-            .child(div().w(px(72.)).child(text_field(font.input(), name, cx)))
+            .gap(pt(6.))
+            .child(div().w(pt(60.)).child(text_field(font.input(), name, cx)))
             .child(
                 div()
                     .list()
@@ -144,7 +144,7 @@ impl General {
         let control = div()
             .v_flex()
             .items_start()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(path)
             .child(open);
         form(
@@ -164,7 +164,7 @@ impl Render for General {
         let l = cx.language();
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(head(
                 l.pick("General", "通用"),
                 l.pick(

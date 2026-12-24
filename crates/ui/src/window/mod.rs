@@ -35,12 +35,13 @@ use mia_domain::{ProjectCommand, Workbench};
 use self::{
     column::Column,
     desk::{Covers, Desk, Frame, Page, Place, remembered_frame},
-    divider::Divider,
+    divider::{Divider, GAP},
     side::Side,
     stage::Stage,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, TextSize as _, terminal::FindText, views::Pages,
+    ActiveLanguage as _, ActivePalette as _, Host, Measures as _, PLAIN, Surfaces as _,
+    TextSize as _, Zoom, height, pt, terminal::FindText, views::Pages,
 };
 
 pub use self::{
@@ -64,6 +65,10 @@ actions!(
         /// Moves the keyboard to the next part of the window.
         NextPart,
         PreviousPart,
+        /// Make everything larger, smaller, or as large as usual.
+        Larger,
+        Smaller,
+        UsualSize,
         /// Ends mia with everything it runs.
         Quit,
     ]
@@ -83,14 +88,14 @@ const KEYS_OUTSIDE_TERMINALS: &str = "MainWindow && !Terminal";
 /// Where those work that belong to it unless the user wants otherwise.
 const SHORT_KEYS: &str = "MainWindow && (!Terminal || takes_keys)";
 
-/// Below this width the side panel covers the stage.
-const WIDE: Pixels = px(1100.);
+/// Below this width in points the side panel covers the stage.
+const WIDE: f32 = 1100.;
 /// Below this width the column covers it too, when it is asked for.
-pub(crate) const MEDIUM: Pixels = px(860.);
+pub(crate) const MEDIUM: f32 = 860.;
 
-const COLUMN_WIDTHS: divider::Widths = 240. ..=480.;
-const SIDE_WIDTHS: divider::Widths = 300. ..=720.;
-const STAGE_WIDTH: f32 = 480.;
+const COLUMN_WIDTHS: divider::Widths = 190. ..=400.;
+const SIDE_WIDTHS: divider::Widths = 260. ..=600.;
+const STAGE_WIDTH: f32 = 400.;
 
 pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("mia", "mia");
@@ -109,6 +114,10 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("f6", NextPart, short),
         KeyBinding::new("shift-f6", PreviousPart, short),
         KeyBinding::new("ctrl-f6", NextPart, Some(KEYS)),
+        KeyBinding::new("ctrl-=", Larger, Some(KEYS)),
+        KeyBinding::new("ctrl-+", Larger, Some(KEYS)),
+        KeyBinding::new("ctrl--", Smaller, Some(KEYS)),
+        KeyBinding::new("ctrl-0", UsualSize, Some(KEYS)),
         KeyBinding::new("ctrl-q", Quit, short),
         KeyBinding::new("ctrl-shift-q", Quit, Some(KEYS)),
     ]);
@@ -372,7 +381,7 @@ impl Parts {
 
     /// Everything beside the rail.
     fn main(&mut self, window: &mut Window, cx: &mut Context<MainWindow>) -> AnyElement {
-        let room = window.viewport_size().width;
+        let room = cx.points(window.viewport_size().width);
         let covers = Covers {
             column: room < MEDIUM,
             side: room < WIDE,
@@ -408,15 +417,20 @@ impl Parts {
             _ => self.pages.open(page, &self.desk, window, cx),
         };
         self.page = Some((page, view.clone()));
-        self.part(STAGE).w_full().child(view)
+        self.part(STAGE)
+            .w_full()
+            .pane(cx)
+            .overflow_hidden()
+            .child(view)
     }
 
     /// The column, the open sessions and the side panel, as far as there is room.
-    fn sessions(&self, room: Pixels, covers: Covers, cx: &App) -> Div {
+    fn sessions(&self, room: f32, covers: Covers, cx: &App) -> Div {
         let l = cx.language();
         let p = cx.palette();
         let state = self.desk.read(cx);
-        let column = self.part(COLUMN).child(self.column.clone());
+        let column = self.part(COLUMN).pane(cx).bg(p.ground).overflow_hidden();
+        let column = column.child(self.column.clone());
         let main = div().relative().flex().size_full();
         if covers.column && state.current().is_none() {
             return main.child(column.w_full());
@@ -427,6 +441,8 @@ impl Parts {
             .part(STAGE)
             .flex_1()
             .min_w_0()
+            .pane(cx)
+            .overflow_hidden()
             .child(self.stage.clone());
         let main = main
             .when(!covers.column, |main| {
@@ -436,10 +452,10 @@ impl Parts {
                     name: l.pick("Width of the column", "栏的宽度"),
                     width: column_width,
                     widths: COLUMN_WIDTHS,
-                    usual: 310.,
+                    usual: 256.,
                     before_part: false,
                 };
-                main.child(column.flex_none().w(px(column_width)))
+                main.child(column.flex_none().w(pt(column_width)))
                     .child(edge.on_resize(
                         move |width, cx| {
                             desk.update(cx, |desk, cx| desk.set_column_width(width, cx));
@@ -457,9 +473,9 @@ impl Parts {
                 .bottom_0()
                 .max_w_full()
                 .occlude()
-                .bg(p.panel)
-                .border_color(p.line)
-                .shadow_lg()
+                .floating(cx)
+                .bg(if part == COLUMN { p.ground } else { p.pane })
+                .overflow_hidden()
                 .child(content.focus_trap("covering", &self.focus[part]))
         };
         match self.covering {
@@ -470,15 +486,15 @@ impl Parts {
                     .absolute()
                     .inset_0()
                     .occlude()
-                    .bg(p.canvas.alpha(0.6))
+                    .bg(p.ground.alpha(0.6))
                     .on_click(move |_, _, cx| desk.update(cx, Desk::put_column_away));
                 let column = over(COLUMN, self.column.clone().into());
                 main.child(curtain)
-                    .child(column.left_0().w(px(column_width)).border_r_1())
+                    .child(column.left_0().w(pt(column_width)))
             }
             Some(_) => {
                 let side = over(SIDE, self.side.clone().into());
-                main.child(side.right_0().w(px(state.side_width())).border_l_1())
+                main.child(side.right_0().w(pt(state.side_width())))
             }
             None if state.current().is_some() && state.side().is_some() => {
                 let desk = self.desk.clone();
@@ -487,11 +503,11 @@ impl Parts {
                     name: l.pick("Width of the side panel", "侧栏的宽度"),
                     width: state.side_width(),
                     widths: SIDE_WIDTHS,
-                    usual: 400.,
+                    usual: 284.,
                     before_part: true,
                 };
                 // The stage keeps its room; what is left is for the panel.
-                let left = f32::from(room - rail::WIDTH) - column_width - STAGE_WIDTH;
+                let left = room - rail::WIDTH - column_width - STAGE_WIDTH;
                 let width = state.side_width().min(left.max(*SIDE_WIDTHS.start()));
                 main.child(edge.on_resize(
                     move |width, cx| desk.update(cx, |desk, cx| desk.set_side_width(width, cx)),
@@ -500,7 +516,9 @@ impl Parts {
                 .child(
                     self.part(SIDE)
                         .flex_none()
-                        .w(px(width))
+                        .w(pt(width))
+                        .pane(cx)
+                        .overflow_hidden()
                         .child(self.side.clone()),
                 )
             }
@@ -517,7 +535,7 @@ impl Render for MainWindow {
             Err(trouble) => div()
                 .v_flex()
                 .size_full()
-                .child(TitleBar::new().h(px(44.)).bg(p.canvas))
+                .child(TitleBar::new().h(height::HEAD).bg(p.ground))
                 .child(div().flex_1().min_h_0().child(trouble::trouble(
                     trouble,
                     self.host.clone(),
@@ -546,13 +564,8 @@ impl Render for MainWindow {
                                     .flex_1()
                                     .min_w_0()
                                     .h_full()
-                                    .overflow_hidden()
-                                    .rounded_tl(px(12.))
-                                    .rounded_br(corners.bottom_right)
-                                    .border_t_1()
-                                    .border_l_1()
-                                    .border_color(p.line)
-                                    .bg(p.panel)
+                                    .pr(GAP)
+                                    .pb(GAP)
                                     .child(main),
                             ),
                     );
@@ -572,9 +585,10 @@ impl Render for MainWindow {
             .rounded_tr(corners.top_right)
             .rounded_bl(corners.bottom_left)
             .rounded_br(corners.bottom_right)
-            .bg(p.canvas)
+            .bg(p.ground)
             .text_color(p.ink)
-            .name()
+            .list()
+            .font_weight(PLAIN)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if let Ok(parts) = &this.content
                     && event.keystroke.key == "escape"
@@ -604,6 +618,15 @@ impl Render for MainWindow {
             }))
             .on_action(cx.listener(|this, _: &ToggleSide, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.toggle_side(cx))
+            }))
+            .on_action(cx.listener(|this, _: &Larger, _, cx| {
+                this.at_desk(cx, |desk, cx| desk.set_zoom(desk.zoom().larger(), cx))
+            }))
+            .on_action(cx.listener(|this, _: &Smaller, _, cx| {
+                this.at_desk(cx, |desk, cx| desk.set_zoom(desk.zoom().smaller(), cx))
+            }))
+            .on_action(cx.listener(|this, _: &UsualSize, _, cx| {
+                this.at_desk(cx, |desk, cx| desk.set_zoom(Zoom::default(), cx))
             }))
             .on_action(cx.listener(|this, _: &FindText, _, cx| this.at_desk(cx, Desk::find)))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))

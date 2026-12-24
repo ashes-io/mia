@@ -3,9 +3,8 @@
 use std::num::NonZeroU32;
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, IndexPath, StyledExt as _,
+        IndexPath, StyledExt as _,
         button::ButtonVariants as _,
         select::{SelectEvent, SelectItem, SelectState},
     },
@@ -24,8 +23,8 @@ use super::{
     words::{Problem, whole},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, button,
-    choice, form, form_name, icon_button, select, text_field,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveText, TextSize as _,
+    button, choice, form, form_name, icon_button, pt, select, text_field,
     window::desk::{Desk, Spot},
 };
 
@@ -90,7 +89,7 @@ impl Render for ProviderPage {
             .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(way_back(
                 Spot::Providers,
                 l.pick("Providers", "服务商"),
@@ -105,7 +104,7 @@ impl Render for ProviderPage {
             .child(self.form.clone())
             .child(form_name(l.pick("Models", "模型"), None, cx))
             .child(models)
-            .child(div().flex().pt(px(10.)).child(remove))
+            .child(div().flex().pt(pt(8.)).child(remove))
             .into_any_element()
     }
 }
@@ -507,7 +506,7 @@ impl ProviderForm {
             let nth = header.nth;
             let remove = icon_button(
                 ("remove-header", nth),
-                IconName::X,
+                Icon::Close,
                 l.pick("Remove the header", "删除这个请求头"),
             )
             .on_click(cx.listener(move |form, _, _, cx| form.remove_header(nth, cx)));
@@ -518,7 +517,7 @@ impl ProviderForm {
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(6.))
+                    .gap(pt(6.))
                     .child(text_field(text.input(), name, cx).code())
                     .children(problem.map(|problem| crate::problem_note(problem, cx)))
             };
@@ -526,7 +525,7 @@ impl ProviderForm {
                 .id(("header", nth))
                 .flex()
                 .w_full()
-                .gap(px(8.))
+                .gap(pt(6.))
                 .child(half(&header.name_field, l.pick("Header", "请求头")))
                 .child(half(&header.value_field, l.pick("Value", "内容")))
                 .child(remove)
@@ -541,7 +540,7 @@ impl ProviderForm {
             .v_flex()
             .items_start()
             .w_full()
-            .gap(px(8.))
+            .gap(pt(6.))
             .children(headers)
             .child(add);
         let way = choice(
@@ -564,8 +563,8 @@ impl ProviderForm {
             let problem = text.problem().map(|problem| l.complaint(problem));
             let field = div()
                 .h_flex()
-                .gap(px(8.))
-                .child(div().w(px(80.)).child(text_field(text.input(), name, cx)))
+                .gap(pt(6.))
+                .child(div().w(pt(68.)).child(text_field(text.input(), name, cx)))
                 .child(seconds(unit));
             FormLine::new(name, field).problem(problem)
         };
@@ -631,10 +630,10 @@ impl Render for ProviderForm {
             "more",
             l.pick("Headers, limits, proxy", "请求头、上限、代理"),
         )
-        .icon(Icon::new(match is_open {
-            true => IconName::ChevronDown,
-            false => IconName::ChevronRight,
-        }))
+        .icon(match is_open {
+            true => Icon::Down.regular(),
+            false => Icon::Forward.regular(),
+        })
         .ghost()
         .aria_expanded(is_open)
         .on_click(cx.listener(move |form, _, _, cx| {
@@ -643,11 +642,11 @@ impl Render for ProviderForm {
         }));
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(self.connection(l, cx))
             .child(form_name(l.pick("Key", "密钥"), None, cx))
             .child(form(key, cx))
-            .child(div().flex().ml(px(-8.)).pt(px(6.)).child(more))
+            .child(div().flex().ml(pt(-6.)).pt(pt(6.)).child(more))
             .children(is_open.then(|| self.details(l, cx)))
     }
 }

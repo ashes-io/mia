@@ -1,52 +1,54 @@
-//! What mia brings along: its fonts, the faces of bots, and icons.
+//! What mia brings along: its fonts, its icons, the faces of bots and the signs of states.
 
 use std::borrow::Cow;
 
-use gpui_kit::{assets::AllAssets, *};
+use gpui_kit::{assets::Assets as LibraryAssets, *};
+
+use crate::icon;
 
 /// The font of the interface.
-pub const SANS: &str = "Instrument Sans";
+pub const SANS: &str = "Figtree";
 /// The font of code and terminals.
 pub const MONO: &str = "JetBrains Mono";
 
 /// Where faces and icons come from. Give it to `Application::with_assets`.
 pub struct Assets;
 
-macro_rules! faces {
-    ($($name:literal),* $(,)?) => {
+macro_rules! drawings {
+    ($folder:literal: $($name:literal),* $(,)?) => {
         [$((
-            concat!("faces/", $name, ".svg"),
-            include_bytes!(concat!("../assets/faces/", $name, ".svg")).as_slice(),
+            concat!($folder, "/", $name, ".svg"),
+            include_bytes!(concat!("../assets/", $folder, "/", $name, ".svg")).as_slice(),
         )),*]
     };
 }
 
-const FACES: [(&str, &[u8]); 10] = faces![
-    "pointed",
-    "round",
-    "tall",
-    "folded",
-    "eyes-working",
-    "eyes-idle",
-    "eyes-needs-you",
-    "eyes-failed",
-    "eyes-paused",
-    "eyes-unknown",
+const FACES: [(&str, &[u8]); 5] = drawings![
+    "faces": "pointed", "round", "tall", "folded", "eyes",
 ];
+
+const SIGNS: [(&str, &[u8]); 8] = drawings![
+    "signs": "at-work", "needs-you", "waiting", "planned", "done", "failed", "stopped", "unknown",
+];
+
+const MARK: [(&str, &[u8]); 1] = [("mark.svg", include_bytes!("../assets/mark.svg"))];
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        match FACES.iter().find(|(name, _)| *name == path) {
-            Some((_, svg)) => Ok(Some(Cow::Borrowed(svg))),
-            None => AllAssets.load(path),
+        let own = FACES
+            .iter()
+            .chain(&SIGNS)
+            .chain(&MARK)
+            .find(|(name, _)| *name == path);
+        match own.map(|(_, svg)| *svg).or_else(|| icon::load(path)) {
+            Some(svg) => Ok(Some(Cow::Borrowed(svg))),
+            // What the component library draws itself and mia has nothing for.
+            None => LibraryAssets.load(path),
         }
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let faces = FACES.iter().map(|(name, _)| *name);
-        let mut found = AllAssets.list(path)?;
-        found.extend(faces.filter(|name| name.starts_with(path)).map(Into::into));
-        Ok(found)
+        LibraryAssets.list(path)
     }
 }
 
@@ -61,9 +63,7 @@ macro_rules! fonts {
 pub(crate) fn init(cx: &mut App) {
     cx.text_system()
         .add_fonts(fonts![
-            "InstrumentSans-Regular",
-            "InstrumentSans-Medium",
-            "InstrumentSans-SemiBold",
+            "Figtree",
             "JetBrainsMono-Regular",
             "JetBrainsMono-Bold",
         ])

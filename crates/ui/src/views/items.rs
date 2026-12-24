@@ -1,8 +1,6 @@
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, StyledExt as _, WindowExt as _, button::ButtonVariants as _,
-        dialog::DialogButtonProps,
+        StyledExt as _, WindowExt as _, button::ButtonVariants as _, dialog::DialogButtonProps,
     },
     prelude::*,
     *,
@@ -15,8 +13,8 @@ use mia_domain::{
 
 use super::new_item;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, empty_state,
-    main_button, section_label, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, button,
+    empty_state, main_button, pt, section_label, spoken,
     window::{
         desk::{Desk, Shown},
         entries, landing,
@@ -111,29 +109,29 @@ impl Items {
         let back = is_at_home.then(|| {
             let desk = self.0.clone();
             let name = l.pick("All items", "全部事项");
-            div().flex().ml(px(-6.)).child(
+            div().flex().ml(pt(-6.)).child(
                 button("all", name)
-                    .icon(Icon::new(IconName::ChevronLeft))
+                    .icon(Icon::Back.regular())
                     .ghost()
-                    .px(px(6.))
+                    .px(pt(6.))
                     .on_click(move |_, _, cx| desk.update(cx, Desk::leave_item)),
             )
         });
         let title = div()
             .v_flex()
-            .gap(px(4.))
+            .gap(pt(4.))
             .child(spoken(l.standing(item)).label().text_color(p.faint))
             .child(
                 spoken(item.title.clone())
                     .reading()
                     .line_height(relative(1.4))
-                    .font_weight(FontWeight::MEDIUM),
+                    .font_weight(STRONG),
             );
         let done_means = item.done_means.trim();
         let done_means = (!done_means.is_empty()).then(|| {
             div()
                 .v_flex()
-                .gap(px(2.))
+                .gap(pt(2.))
                 .child(
                     spoken(l.pick("Done when", "怎样算完成"))
                         .label()
@@ -150,7 +148,7 @@ impl Items {
         let sessions = (!sessions.is_empty()).then(|| {
             div()
                 .v_flex()
-                .mx(px(-10.))
+                .mx(pt(-8.))
                 .child(section_label(
                     l.pick("Sessions", "会话"),
                     sessions.len(),
@@ -171,7 +169,7 @@ impl Items {
             .collect();
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .children(back)
             .child(title)
             .children(done_means)
@@ -186,7 +184,7 @@ impl Items {
     fn deeds(&self, item: &Item, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let id = item.id;
-        let row = div().flex().flex_wrap().gap(px(8.));
+        let row = div().flex().flex_wrap().gap(pt(6.));
         let begin = |desk: &Entity<Desk>| {
             let desk = desk.clone();
             move |first: Option<ItemCommand>, cx: &mut App| {
@@ -237,7 +235,7 @@ impl Items {
                 });
                 div()
                     .v_flex()
-                    .mx(px(-10.))
+                    .mx(pt(-8.))
                     .child(section_label(name, items.len(), cx))
                     .children(rows)
             })
@@ -249,15 +247,15 @@ impl Items {
                  so can you.",
                 "事项是一直跟到完成的事。bot 会自己建，你也可以建。",
             );
-            empty_state(title, hint, cx).w_full().py(px(40.))
+            empty_state(title, hint, cx).w_full().py(pt(32.))
         });
         let desk = self.0.clone();
         let new = button("new-item", l.pick("New item", "新事项"))
-            .icon(Icon::new(IconName::Plus))
+            .icon(Icon::Add.regular())
             .on_click(move |_, window, cx| new_item::open(bot, &desk, window, cx));
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(div().flex().child(new))
             .children(none)
             .children(group(l.pick("Open", "没结束的"), open))
@@ -294,37 +292,37 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
             let thread = div()
                 .relative()
                 .flex_none()
-                .w(px(7.))
+                .w(pt(6.))
                 .child(
                     div()
                         .absolute()
-                        .left(px(3.))
-                        .w(px(1.))
-                        .top(if nth == 0 { px(8.) } else { px(0.) })
+                        .left(pt(3.))
+                        .w(pt(1.))
+                        .top(if nth == 0 { pt(6.) } else { pt(0.) })
                         .when(nth < last, |it| it.bottom_0())
-                        .when(nth == last, |it| it.h(px(8.)))
+                        .when(nth == last, |it| it.h(pt(6.)))
                         .bg(p.line),
                 )
                 .child(
                     div()
                         .absolute()
-                        .top(px(6.))
-                        .size(px(7.))
+                        .top(pt(6.))
+                        .size(pt(6.))
                         .rounded_full()
                         .bg(if nth == 0 { p.soft } else { p.line }),
                 );
             let time = l.elapsed(now.duration_since(at));
             div()
                 .flex()
-                .gap(px(10.))
+                .gap(pt(8.))
                 .child(thread)
                 .child(
                     div()
                         .v_flex()
                         .flex_1()
                         .min_w_0()
-                        .pb(px(10.))
-                        .gap(px(2.))
+                        .pb(pt(8.))
+                        .gap(pt(2.))
                         .child(spoken(words).list())
                         .children(answer.map(|it| spoken(it).list().text_color(p.soft))),
                 )
@@ -337,11 +335,11 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
             .aria_label(l.pick("History", "经过"))
             .test_support()
             .v_flex()
-            .gap(px(6.))
+            .gap(pt(6.))
             .child(
                 div()
                     .label()
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(STRONG)
                     .text_color(p.faint)
                     .child(l.pick("History", "经过")),
             )
@@ -375,7 +373,7 @@ impl Render for Items {
             .test_support()
             .size_full()
             .overflow_y_scroll()
-            .p(px(14.))
+            .p(pt(12.))
             .child(content)
             .into_any_element()
     }

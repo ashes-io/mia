@@ -1,10 +1,15 @@
-use gpui_kit::{assets::IconName, base::SelectableText, component::Icon, prelude::*, *};
+use gpui_kit::{base::SelectableText, prelude::*, *};
 
-use crate::{ActivePalette as _, TextSize as _};
+use crate::{ActivePalette as _, Icon, TextSize as _, pt};
 
 /// The one heading of a view.
 pub fn heading(text: impl Into<SharedString>) -> impl Styled + IntoElement {
     read_out(Role::Heading, text.into()).heading()
+}
+
+/// The name of a place or panel, over what is in it.
+pub fn small_heading(text: impl Into<SharedString>) -> impl Styled + IntoElement {
+    read_out(Role::Heading, text.into()).place()
 }
 
 /// Text that stands for itself, and that screen readers find. Text inside a control needs none
@@ -14,11 +19,7 @@ pub fn spoken(text: impl Into<SharedString>) -> impl Styled + IntoElement {
 }
 
 /// A quiet line beside what matters more.
-pub fn note<W: Into<SharedString>>(
-    icon: IconName,
-    words: W,
-    cx: &App,
-) -> impl IntoElement + use<W> {
+pub fn note<W: Into<SharedString>>(icon: Icon, words: W, cx: &App) -> impl IntoElement + use<W> {
     let p = cx.palette();
     let words = words.into();
     div()
@@ -27,17 +28,11 @@ pub fn note<W: Into<SharedString>>(
         .aria_label(words.clone())
         .test_support()
         .flex()
-        .gap(px(8.))
-        .py(px(6.))
+        .gap(pt(7.))
+        .py(pt(5.))
         .list()
         .text_color(p.soft)
-        .child(
-            Icon::new(icon)
-                .size(px(14.))
-                .mt(px(3.))
-                .flex_none()
-                .text_color(p.faint),
-        )
+        .child(icon.regular().mt(pt(1.)).flex_none().text_color(p.faint))
         .child(
             div()
                 .min_w_0()

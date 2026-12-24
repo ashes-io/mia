@@ -26,10 +26,9 @@ mod words;
 use std::rc::Rc;
 
 use gpui_kit::{
-    assets::IconName,
     base,
     component::{
-        Icon, StyledExt as _, WindowExt as _,
+        StyledExt as _, WindowExt as _,
         button::ButtonVariants as _,
         dialog::DialogButtonProps,
         input::{InputEvent, InputState},
@@ -40,8 +39,9 @@ use gpui_kit::{
 
 use self::{places::Setting, setup::Setup, words::Problem};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, LiveText, Row,
-    TextSize as _, button, heading, spoken, text_field,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
+    Measures as _, Row, STRONG, TextSize as _, button, heading, height, pt, radius, spoken,
+    text_field,
     window::{
         MEDIUM,
         desk::{Desk, Spot},
@@ -194,7 +194,7 @@ impl Settings {
         let l = cx.language();
         if found.is_empty() {
             let nothing = l.pick("No setting goes by that name.", "没有这样的设置。");
-            return div().child(spoken(nothing).name().text_color(cx.palette().faint));
+            return div().child(spoken(nothing).list().text_color(cx.palette().faint));
         }
         let rows = found
             .into_iter()
@@ -206,7 +206,7 @@ impl Settings {
                 });
                 Row::new(nth, it.name, go).detail(it.about)
             });
-        div().v_flex().mx(px(-10.)).children(rows)
+        div().v_flex().mx(pt(-8.)).children(rows)
     }
 
     /// The parts of the settings, beside the page or, where there is little room, above it.
@@ -228,21 +228,19 @@ impl Settings {
                 .h_flex()
                 .justify_start()
                 .flex_none()
-                .h(px(34.))
-                .px(px(10.))
-                .gap(px(10.))
-                .rounded(px(8.))
+                .h(height::ROW)
+                .px(pt(8.))
+                .gap(pt(8.))
+                .rounded(radius::CONTROL)
                 .map(|tab| match selected {
-                    true => tab.bg(p.canvas).text_color(p.ink),
-                    false => (tab.text_color(p.soft)).hover(|tab| tab.bg(p.canvas.alpha(0.5))),
+                    true => tab.bg(p.selected).text_color(p.ink).font_weight(STRONG),
+                    false => (tab.text_color(p.soft)).hover(|tab| tab.bg(p.hover)),
                 })
-                .child(Icon::new(part.icon()).size(px(16.)).flex_none())
-                .child(div().name().truncate().child(l.part(part)))
+                .child(part.icon().when_on(selected).flex_none())
+                .child(div().list().truncate().child(l.part(part)))
         });
         let tabs = base::Tabs::new("settings").children(parts);
-        let icon = Icon::new(IconName::Search)
-            .size(px(14.))
-            .text_color(p.faint);
+        let icon = Icon::Search.regular().text_color(p.faint);
         let name = l.pick("Search the settings", "搜索设置");
         let search = text_field(&self.search, name, cx)
             .prefix(icon)
@@ -251,27 +249,27 @@ impl Settings {
         match narrow {
             false => side
                 .flex_col()
-                .w(px(208.))
+                .w(pt(172.))
                 .h_full()
-                .px(px(10.))
-                .pt(px(28.))
-                .gap(px(12.))
+                .px(pt(8.))
+                .pt(pt(22.))
+                .gap(pt(10.))
                 .border_r_1()
                 .child(search)
-                .child(tabs.axis(Axis::Vertical).v_flex().gap(px(2.))),
+                .child(tabs.axis(Axis::Vertical).v_flex().gap(pt(2.))),
             true => side
                 .items_center()
                 .w_full()
-                .px(px(14.))
-                .py(px(8.))
-                .gap(px(8.))
+                .px(pt(12.))
+                .py(pt(6.))
+                .gap(pt(6.))
                 .border_b_1()
-                .child(div().w(px(150.)).flex_none().child(search))
+                .child(div().w(pt(124.)).flex_none().child(search))
                 .child(
                     tabs.h_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(4.))
+                        .gap(pt(4.))
                         .track_scroll(&self.parts)
                         .overflow_x_scroll(),
                 ),
@@ -281,7 +279,7 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let narrow = window.viewport_size().width < MEDIUM;
+        let narrow = cx.points(window.viewport_size().width) < MEDIUM;
         let page = match self.found(cx) {
             Some(found) => self.results(found, cx).into_any_element(),
             None => self.page(window, cx).into_any_element(),
@@ -299,11 +297,11 @@ impl Render for Settings {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(740.))
+                    .max_w(pt(620.))
                     .mx_auto()
-                    .px(px(24.))
-                    .pt(px(if narrow { 20. } else { 28. }))
-                    .pb(px(40.))
+                    .px(pt(20.))
+                    .pt(pt(if narrow { 20. } else { 28. }))
+                    .pb(pt(32.))
                     .child(page),
             );
         div()
@@ -341,15 +339,15 @@ impl Part {
         Self::Limits,
     ];
 
-    fn icon(self) -> IconName {
+    fn icon(self) -> Icon {
         match self {
-            Self::General => IconName::Settings2,
-            Self::Agents => IconName::Bot,
-            Self::Browser => IconName::Globe,
-            Self::Providers => IconName::Plug,
-            Self::Models => IconName::Sparkles,
-            Self::Helpers => IconName::PenLine,
-            Self::Limits => IconName::Gauge,
+            Self::General => Icon::Settings,
+            Self::Agents => Icon::Agent,
+            Self::Browser => Icon::Browser,
+            Self::Providers => Icon::Provider,
+            Self::Models => Icon::Model,
+            Self::Helpers => Icon::Writing,
+            Self::Limits => Icon::Limits,
         }
     }
 
@@ -385,9 +383,9 @@ impl Spot {
 fn head(title: impl Into<SharedString>, about: &'static str, cx: &App) -> Div {
     div()
         .v_flex()
-        .gap(px(4.))
+        .gap(pt(4.))
         .child(heading(title))
-        .child(spoken(about).name().text_color(cx.palette().soft))
+        .child(spoken(about).list().text_color(cx.palette().soft))
 }
 
 /// A line with a text field that takes effect at once.
@@ -406,10 +404,10 @@ fn live_line(
 fn well(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .h_flex()
-        .gap(px(6.))
+        .gap(pt(6.))
         .list()
-        .text_color(cx.palette().jade)
-        .child(Icon::new(IconName::Check).size(px(14.)).flex_none())
+        .text_color(cx.palette().blue.text)
+        .child(Icon::Done.regular().flex_none())
         .child(spoken(text))
 }
 
@@ -452,10 +450,10 @@ fn way_back(
 ) -> impl IntoElement {
     let (desk, name) = (desk.clone(), name.into());
     // Its text stands where the heading beneath it begins.
-    div().flex().ml(px(-8.)).mb(px(-6.)).child(
+    div().flex().ml(pt(-6.)).mb(pt(-6.)).child(
         button("back", name.clone())
             .accessibility_label(cx.language().back_to(&name))
-            .icon(Icon::new(IconName::ChevronLeft))
+            .icon(Icon::Back.regular())
             .ghost()
             .on_click(move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.open_settings(to.clone(), cx));

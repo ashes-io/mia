@@ -13,8 +13,8 @@ use std::{
 };
 
 use mia_domain::{
-    AgentId, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
-    PermissionMode, Profile, Version,
+    AgentId, AgentTile, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
+    PermissionMode, Profile, TileColor, Version,
 };
 use serde_json::{Value, json};
 
@@ -52,6 +52,10 @@ impl Agent for Pi {
         Profile {
             id: AgentId("pi".into()),
             name: "Pi".into(),
+            tile: AgentTile {
+                letter: 'π',
+                color: TileColor::Violet,
+            },
             program: "pi".into(),
             needs: Some(Version(1, 11, 0)),
             guide: Some("https://pi.dev".into()),

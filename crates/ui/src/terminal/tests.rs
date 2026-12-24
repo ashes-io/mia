@@ -17,6 +17,17 @@ use mia_terminal::{Command, Palette, Size, Terminal};
 
 use super::{TerminalPane, TerminalPaneEvent, TerminalTheme};
 
+/// How wide and high a cell is.
+const CELL: (f32, f32) = (7., 18.);
+
+/// How large a window is whose pane has so many cells.
+fn window_of(columns: usize, lines: usize) -> gpui_kit::Size<Pixels> {
+    size(
+        px(CELL.0 * columns as f32 + 20.),
+        px(CELL.1 * lines as f32 + 16.),
+    )
+}
+
 /// A window that is filled by a pane of 60 by 10 cells.
 struct Shown {
     window: AnyWindowHandle,
@@ -55,7 +66,7 @@ async fn show(terminal: &Arc<Terminal>, cx: &mut TestAppContext) -> Shown {
     let window = opening.await.expect("window opens");
     let pane = window.root(cx).expect("window is open");
     let window = window.into();
-    cx.simulate_window_resize(window, size(px(60. * 8. + 20.), px(10. * 21. + 16.)));
+    cx.simulate_window_resize(window, window_of(60, 10));
     let mut shown = Shown {
         window,
         pane,
@@ -69,8 +80,8 @@ async fn show(terminal: &Arc<Terminal>, cx: &mut TestAppContext) -> Shown {
 /// The middle of a cell in the window.
 fn cell(line: usize, column: usize) -> Point<Pixels> {
     point(
-        px(10. + 8. * column as f32 + 4.),
-        px(8. + 21. * line as f32 + 10.),
+        px(10. + CELL.0 * (column as f32 + 0.5)),
+        px(8. + CELL.1 * (line as f32 + 0.5)),
     )
 }
 
@@ -185,7 +196,7 @@ async fn the_program_fills_the_pane(cx: &mut TestAppContext) {
     shown.wait_for_line("10 60");
     let window = shown.window;
     // Part of a cell is not a cell.
-    let smaller = size(px(30. * 8. + 20. + 7.), px(5. * 21. + 16. + 20.));
+    let smaller = window_of(30, 5) + size(px(6.), px(17.));
     shown.cx.simulate_window_resize(window, smaller);
     shown.wait_for_line("5 30");
 }

@@ -1,11 +1,13 @@
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
 use super::spoken;
-use crate::{ActivePalette as _, KeyboardRing as _, TextSize as _};
+use crate::{
+    ActivePalette as _, KeyboardRing as _, PLAIN, STRONG, TextSize as _, height, pt, radius,
+};
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// One entry of a list that can be opened: 34 pixels high, or 52 with a second line.
+/// One entry of a list that can be opened: 27 points high, or 42 with a second line.
 #[derive(IntoElement)]
 pub struct Row {
     id: ElementId,
@@ -82,14 +84,18 @@ impl RenderOnce for Row {
             .keyboard_ring(cx)
             .w_full()
             .justify_start()
-            .h(px(if two_lines { 52. } else { 34. }))
-            .px(px(10.))
-            .gap(px(10.))
-            .rounded(px(8.))
+            .h(if two_lines {
+                height::DOUBLE
+            } else {
+                height::ROW
+            })
+            .px(pt(8.))
+            .gap(pt(8.))
+            .rounded(radius::CONTROL)
             .text_color(p.ink)
             .map(|row| match self.selected {
-                true => row.bg(p.canvas),
-                false => row.hover(|row| row.bg(p.canvas.alpha(0.5))),
+                true => row.bg(p.selected).font_weight(STRONG),
+                false => row.hover(|row| row.bg(p.hover)),
             })
             .children(self.icon)
             .child(
@@ -97,14 +103,13 @@ impl RenderOnce for Row {
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(if two_lines {
-                        title.name()
-                    } else {
-                        title.list()
+                    .child(match two_lines {
+                        true => title.list().font_weight(STRONG),
+                        false => title.list(),
                     })
                     .children(
                         self.detail
-                            .map(|text| div().truncate().label().text_color(p.faint).child(text)),
+                            .map(|text| div().truncate().second().text_color(p.soft).child(text)),
                     ),
             )
             .children(
@@ -119,13 +124,17 @@ pub fn section_label(text: impl Into<SharedString>, count: usize, cx: &App) -> D
     div()
         .h_flex()
         .w_full()
-        .justify_between()
-        .px(px(10.))
-        .pt(px(16.))
-        .pb(px(6.))
-        .label()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(cx.palette().faint)
+        .gap(pt(6.))
+        .px(pt(8.))
+        .pt(pt(12.))
+        .pb(pt(4.))
+        .second()
+        .font_weight(STRONG)
+        .text_color(cx.palette().ink)
         .child(spoken(text))
-        .child(spoken(count.to_string()))
+        .child(
+            spoken(count.to_string())
+                .font_weight(PLAIN)
+                .text_color(cx.palette().faint),
+        )
 }

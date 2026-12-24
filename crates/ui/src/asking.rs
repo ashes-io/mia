@@ -7,9 +7,10 @@ use mia_domain::{
 };
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, DecisionCard, Language, TextSize as _,
+    ActiveLanguage as _, DecisionCard, Language, Surfaces as _, TextSize as _,
     controls::diff,
     language::amid,
+    pt,
     window::desk::{Asked, Desk, Shown},
 };
 
@@ -124,17 +125,15 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
     if text.len() < call.input.trim_end().len() {
         text.push_str(" …");
     }
-    let p = cx.palette();
     Some(
         div()
             .id("input")
             .role(Role::Label)
             .aria_label(text.clone())
             .test_support()
-            .px(px(10.))
-            .py(px(6.))
-            .rounded(px(6.))
-            .bg(p.raised)
+            .px(pt(8.))
+            .py(pt(6.))
+            .well(cx)
             .code()
             .child(SelectableText::new("text", text).in_paint_order())
             .into_any_element(),

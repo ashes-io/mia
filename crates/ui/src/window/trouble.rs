@@ -6,8 +6,8 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::Command;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Language, TextSize as _, button, face::sleeper,
-    main_button, spoken,
+    ActiveLanguage as _, ActivePalette as _, Host, Language, TextSize as _, button, main_button,
+    mark, pt, spoken,
 };
 
 /// mia cannot work with its data.
@@ -44,22 +44,22 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
         .overflow_y_scroll()
         .v_flex()
         .items_center()
-        .p(px(24.))
+        .p(pt(20.))
         .child(div().flex_1())
         .child(
             div()
                 .v_flex()
                 .items_center()
-                .max_w(px(440.))
+                .max_w(pt(360.))
                 .text_center()
-                .child(sleeper(px(56.), cx))
-                .child(div().heading().mt(px(14.)).child(what))
-                .child(spoken(advice).name().mt(px(6.)).text_color(p.soft))
+                .child(mark(pt(40.)))
+                .child(div().heading().mt(pt(12.)).child(what))
+                .child(spoken(advice).list().mt(pt(6.)).text_color(p.soft))
                 .children(reason.map(|reason| {
                     spoken(reason)
                         .code()
                         .label()
-                        .mt(px(12.))
+                        .mt(pt(10.))
                         .max_w_full()
                         .text_color(p.faint)
                 }))
@@ -68,8 +68,8 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
                         .h_flex()
                         .flex_wrap()
                         .justify_center()
-                        .gap(px(8.))
-                        .mt(px(20.))
+                        .gap(pt(6.))
+                        .mt(pt(16.))
                         .child(
                             main_button("retry", l.pick("Try again", "再试一次"))
                                 .on_click(move |_, _, cx| host.send(Command::Retry, cx).detach()),

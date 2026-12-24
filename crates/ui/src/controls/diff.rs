@@ -1,7 +1,7 @@
 use gpui_kit::{base::SelectableText, component::StyledExt as _, prelude::*, *};
 use mia_domain::{ChangeKind, FileChange, Hunk, Line};
 
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _};
+use crate::{ActiveLanguage as _, ActivePalette as _, Language, Surfaces as _, TextSize as _, pt};
 
 /// What was done to files, or would be, line by line. Of more than `limit` lines only the first
 /// are shown.
@@ -17,7 +17,7 @@ pub fn diff(changes: &[FileChange], limit: usize, cx: &App) -> Div {
             .collect();
         file(nth, change, &hunks, cx)
     });
-    div().v_flex().w_full().gap(px(8.)).children(files)
+    div().v_flex().w_full().gap(pt(6.)).children(files)
 }
 
 /// How many lines were added and removed.
@@ -43,10 +43,10 @@ pub fn line_counts(changes: &[FileChange], cx: &App) -> Div {
     div()
         .h_flex()
         .flex_none()
-        .gap(px(6.))
+        .gap(pt(6.))
         .label()
-        .children(count("+", added, p.added))
-        .children(count("−", removed, p.removed))
+        .children(count("+", added, p.green.text))
+        .children(count("−", removed, p.red.text))
 }
 
 fn file(
@@ -72,13 +72,13 @@ fn file(
                     next(&mut before);
                     (" ", text, next(&mut after), None)
                 }
-                Line::Added(text) => ("+", text, next(&mut after), Some(p.added_tint)),
-                Line::Removed(text) => ("−", text, next(&mut before), Some(p.removed_tint)),
+                Line::Added(text) => ("+", text, next(&mut after), Some(p.added_line)),
+                Line::Removed(text) => ("−", text, next(&mut before), Some(p.removed_line)),
             };
             let color = match line {
                 Line::Same(_) => p.faint,
-                Line::Added(_) => p.added,
-                Line::Removed(_) => p.removed,
+                Line::Added(_) => p.green.text,
+                Line::Removed(_) => p.red.text,
             };
             div()
                 .id(nth)
@@ -89,12 +89,12 @@ fn file(
                 .w_full()
                 .children(number.map(|number| {
                     let number = div().child(number.to_string()).text_color(p.faint);
-                    number.flex_none().w(px(36.)).text_right()
+                    number.flex_none().w(pt(28.)).text_right()
                 }))
                 .child(
                     div()
                         .flex_none()
-                        .w(px(22.))
+                        .w(pt(18.))
                         .text_center()
                         .text_color(color)
                         .child(sign),
@@ -103,7 +103,7 @@ fn file(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .pr(px(10.))
+                        .pr(pt(8.))
                         .child(SelectableText::new("text", text.clone()).in_paint_order()),
                 )
                 .when_some(background, |row, color| row.bg(color))
@@ -112,7 +112,7 @@ fn file(
             .id(("hunk", nth))
             .v_flex()
             .when(nth > 0, |hunk| {
-                hunk.mt(px(6.)).pt(px(6.)).border_t_1().border_color(p.line)
+                hunk.mt(pt(6.)).pt(pt(6.)).border_t_1().border_color(p.line)
             })
             .children(rows)
     });
@@ -125,17 +125,14 @@ fn file(
         .v_flex()
         .w_full()
         .overflow_hidden()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.raised)
+        .group_card(cx)
         .child(
             div()
                 .h_flex()
-                .gap(px(8.))
-                .px(px(10.))
-                .py(px(5.))
-                .bg(p.canvas.alpha(0.5))
+                .gap(pt(6.))
+                .px(pt(8.))
+                .py(pt(4.))
+                .bg(p.well)
                 .child(
                     div()
                         .min_w_0()
@@ -150,7 +147,7 @@ fn file(
                 .child(line_counts(std::slice::from_ref(change), cx)),
         )
         .when(has_lines, |file| {
-            file.child(div().v_flex().py(px(6.)).code().children(hunks))
+            file.child(div().v_flex().py(pt(6.)).code().children(hunks))
         })
 }
 

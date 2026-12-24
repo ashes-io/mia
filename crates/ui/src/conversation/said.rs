@@ -1,14 +1,9 @@
 //! What the user, other bots and automations say, and how the user has answered.
 
-use gpui_kit::{
-    assets::IconName,
-    component::{Icon, StyledExt as _},
-    prelude::*,
-    *,
-};
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{
-    Detail, Entry, EventKind, Eyes, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
-    Subject, Verdict,
+    Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Presence,
+    Response, Subject, Verdict,
 };
 
 use super::{
@@ -18,8 +13,8 @@ use super::{
     rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Language, TextSize as _, button,
-    closeup::Place, spoken,
+    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, Language, STRONG, TextSize as _,
+    button, closeup::Place, pt, radius, spoken,
 };
 
 /// So much of what the user says is shown before they ask for the rest. They know it, and are
@@ -72,15 +67,16 @@ impl Conversation {
             .test_support()
             .v_flex()
             .items_end()
-            .pt(px(22.))
-            .pb(px(10.))
+            .pt(pt(18.))
+            .pb(pt(8.))
             .child(
                 div()
-                    .max_w(relative(0.86))
-                    .px(px(14.))
-                    .py(px(8.))
-                    .rounded(px(12.))
-                    .bg(p.canvas)
+                    .max_w(relative(0.74))
+                    .px(pt(11.))
+                    .py(pt(6.))
+                    .rounded(radius::PANE)
+                    .rounded_br(pt(3.))
+                    .bg(p.said)
                     .reading()
                     .child(self.found_text("words", shown, 0, place, Part::Words, cx)),
             )
@@ -123,13 +119,13 @@ impl Conversation {
                 "A message that mia no longer has",
                 "一条 mia 已经没有的消息",
             );
-            let gone = spoken(gone).list().text_color(p.faint).py(px(8.));
+            let gone = spoken(gone).list().text_color(p.faint).py(pt(6.));
             return gone.into_any_element();
         };
         let sender = workbench.bot_of(message.from);
         let sender = sender.and_then(|bot| workbench.bot(bot));
         let name = l.party(message.from, &workbench);
-        let face = sender.map(|bot| BotFace::new("sender", bot.face, Eyes::Idle, px(22.)));
+        let face = sender.map(|bot| BotFace::new("sender", bot.face, Presence::Idle, pt(18.)));
         let how = l.message(message);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
         framed(("message", id.0), face, name, how, cx)
@@ -148,7 +144,7 @@ impl Conversation {
     ) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let picture = Icon::new(IconName::CalendarClock).size(px(16.));
+        let picture = Icon::Automations.regular();
         let picture = picture.flex_none().text_color(p.faint);
         let how = l.pick("wakes the bot", "唤醒了 bot");
         let state = self.text(TextOf::Entry(place), instructions, cx);
@@ -213,16 +209,17 @@ impl Conversation {
             .id(("answered", place.unsigned_abs()))
             .flex()
             .justify_end()
-            .py(px(10.))
+            .py(pt(8.))
             .child(
                 div()
                     .v_flex()
-                    .gap(px(8.))
-                    .max_w(relative(0.86))
-                    .px(px(14.))
-                    .py(px(8.))
-                    .rounded(px(12.))
-                    .bg(p.canvas)
+                    .gap(pt(6.))
+                    .max_w(relative(0.74))
+                    .px(pt(11.))
+                    .py(pt(6.))
+                    .rounded(radius::PANE)
+                    .rounded_br(pt(3.))
+                    .bg(p.said)
                     .children(pairs),
             )
             .into_any_element()
@@ -241,14 +238,14 @@ pub fn frame<Id: Into<ElementId>>(
         .aria_label(name)
         .test_support()
         .v_flex()
-        .my(px(10.))
-        .px(px(14.))
-        .pt(px(10.))
-        .pb(px(12.))
-        .gap(px(6.))
-        .rounded(px(10.))
+        .my(pt(8.))
+        .px(pt(12.))
+        .pt(pt(8.))
+        .pb(pt(10.))
+        .gap(pt(6.))
+        .rounded(radius::WELL)
         .border_1()
-        .border_color(cx.palette().line)
+        .border_color(cx.palette().strong_line)
 }
 
 /// A frame that begins with who says it and how.
@@ -262,16 +259,10 @@ fn framed<Id: Into<ElementId>, Picture: IntoElement>(
     frame(id, format!("{name} {how}"), cx).child(
         div()
             .h_flex()
-            .gap(px(8.))
+            .gap(pt(6.))
             .list()
             .children(picture)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(name),
-            )
+            .child(div().min_w_0().truncate().font_weight(STRONG).child(name))
             .child(div().flex_none().text_color(cx.palette().faint).child(how)),
     )
 }

@@ -1,12 +1,13 @@
 //! What happens around the conversation: how turns end, and what else is worth a line.
 
-use gpui_kit::{assets::IconName, base::SelectableText, component::StyledExt as _, prelude::*, *};
+use gpui_kit::{base::SelectableText, component::StyledExt as _, prelude::*, *};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{Crash, Entry, Notice, Nudge, Outcome, PageNews, Passage, Permit, Usage};
 
 use super::{Conversation, copy_button};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, closeup::Place, note, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, TextSize as _, closeup::Place, height,
+    note, pt, radius, spoken,
 };
 
 impl Conversation {
@@ -15,15 +16,15 @@ impl Conversation {
         let p = cx.palette();
         match notice {
             Notice::Compacted => {
-                let rule = || div().flex_1().h(px(1.)).bg(p.line);
+                let rule = || div().flex_1().h(pt(1.)).bg(p.line);
                 let words = l.pick(
                     "The agent summed up what came before, to make room",
                     "为了腾出空间，agent 把之前的内容概括了",
                 );
                 div()
                     .h_flex()
-                    .py(px(16.))
-                    .gap(px(12.))
+                    .py(pt(12.))
+                    .gap(pt(10.))
                     .label()
                     .text_color(p.faint)
                     .child(rule())
@@ -37,9 +38,9 @@ impl Conversation {
                      what was said there, but it is not shown here.",
                     "对话在 agent 自己的界面里继续过。那里说的话 agent 都记得，但这里看不到。",
                 );
-                note(IconName::SquareTerminal, words, cx).into_any_element()
+                note(Icon::Terminal, words, cx).into_any_element()
             }
-            Notice::Remark(words) => note(IconName::Info, words.clone(), cx).into_any_element(),
+            Notice::Remark(words) => note(Icon::Info, words.clone(), cx).into_any_element(),
             Notice::Nudged(nudge) => {
                 let words = match nudge {
                     Nudge::GoOn => l.pick(
@@ -56,16 +57,16 @@ impl Conversation {
                     ),
                     Nudge::Pages(news) => {
                         let news = news.iter().map(|news| {
-                            note(IconName::Globe, l.page_news(news), cx).into_any_element()
+                            note(Icon::Browser, l.page_news(news), cx).into_any_element()
                         });
                         return div().v_flex().children(news).into_any_element();
                     }
                 };
-                note(IconName::Info, words, cx).into_any_element()
+                note(Icon::Info, words, cx).into_any_element()
             }
             Notice::Crashed(crash) => div()
                 .v_flex()
-                .child(note(IconName::CircleAlert, l.crashed(crash), cx))
+                .child(note(Icon::Problem, l.crashed(crash), cx))
                 .children(last_words(place, crash, cx))
                 .into_any_element(),
         }
@@ -111,13 +112,13 @@ impl Conversation {
         div()
             .id(("end", place.unsigned_abs()))
             .v_flex()
-            .pt(px(2.))
-            .pb(px(10.))
+            .pt(pt(2.))
+            .pb(pt(8.))
             .child(
                 div()
                     .h_flex()
-                    .gap(px(6.))
-                    .min_h(px(28.))
+                    .gap(pt(6.))
+                    .min_h(height::SMALL)
                     .label()
                     .text_color(p.faint)
                     .when(!line.is_empty(), |row| {
@@ -165,12 +166,12 @@ pub(super) fn last_words(
             .role(Role::Group)
             .aria_label(words.clone())
             .test_support()
-            .ml(px(22.))
-            .mb(px(8.))
-            .px(px(12.))
-            .py(px(8.))
-            .rounded(px(8.))
-            .bg(p.canvas.alpha(0.6))
+            .ml(pt(18.))
+            .mb(pt(6.))
+            .px(pt(10.))
+            .py(pt(6.))
+            .rounded(radius::CONTROL)
+            .bg(p.well)
             .code()
             .child(SelectableText::new("words", words).in_paint_order())
     })

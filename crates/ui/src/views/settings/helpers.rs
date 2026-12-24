@@ -10,7 +10,7 @@ use super::{head, setup::Setup};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _,
     bot::{self, below_agent},
-    button, choice, form, long_choice, model_choice, spoken,
+    button, choice, form, long_choice, model_choice, pt, spoken,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -95,7 +95,7 @@ impl Helpers {
             .v_flex()
             .items_start()
             .w_full()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(whom);
         let line = |control: Div| FormLine::new(name, control).hint(about);
         match (who, &runner) {
@@ -210,7 +210,7 @@ impl Helpers {
             .v_flex()
             .items_start()
             .w_full()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(agent)
             .children(model);
         (control, gone)
@@ -264,7 +264,7 @@ impl Render for Helpers {
         let lines = Helper::ALL.map(|helper| self.line(helper, l, window, cx));
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(head(
                 l.pick("Helpers", "代写"),
                 l.pick(

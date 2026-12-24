@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::{
-    assets::IconName,
     base,
     component::{
-        Icon, StyledExt as _, WindowExt as _,
+        StyledExt as _, WindowExt as _,
         dialog::DialogButtonProps,
         input::{InputEvent, InputState, TextareaState},
     },
@@ -16,18 +15,19 @@ use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Workbench};
 
 use super::automations;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language,
+    Measures as _, Surfaces as _, TextSize as _,
     bot::{Files, Setup, Who, setup_lines},
-    button, empty_state, form, form_name, icon_button,
+    button, empty_state, form, form_name, height, icon_button,
     language::amid,
-    problem_note, spoken, switch,
+    problem_note, pt, radius, spoken, switch,
     window::desk::{Desk, Page, Place},
 };
 
 /// Below this width the page stands in one column.
-const WIDE: Pixels = px(960.);
+const WIDE: f32 = 960.;
 /// Below this width tiles stand one below the other.
-const NARROW: Pixels = px(620.);
+const NARROW: f32 = 620.;
 
 /// Who the bot of the current session is, in the side panel.
 pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
@@ -291,15 +291,19 @@ impl Profile {
     fn who(&self, bot: &Bot, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let (id, paused) = (bot.id, bot.paused);
-        let eyes = self.desk.read(cx).workbench().eyes(bot, Timestamp::now());
+        let presence = self
+            .desk
+            .read(cx)
+            .workbench()
+            .presence(bot, Timestamp::now());
         let pause = {
             let desk = self.desk.clone();
             let (icon, name) = match paused {
-                true => (IconName::Play, l.pick("Let it go on", "让它继续")),
-                false => (IconName::Pause, l.pick("Pause", "暂停")),
+                true => (Icon::Play, l.pick("Let it go on", "让它继续")),
+                false => (Icon::Pause, l.pick("Pause", "暂停")),
             };
             button("pause", name)
-                .icon(Icon::new(icon))
+                .icon(icon.regular())
                 .on_click(move |_, _, cx| {
                     let command = BotCommand::Pause {
                         bot: id,
@@ -309,19 +313,19 @@ impl Profile {
                 })
         };
         let delete = button("delete", l.pick("Delete…", "删除…"))
-            .icon(Icon::new(IconName::Trash))
+            .icon(Icon::Remove.regular())
             .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx)));
         let buttons = div()
             .h_flex()
             .flex_wrap()
-            .gap(px(8.))
-            .mt(px(4.))
+            .gap(pt(6.))
+            .mt(pt(4.))
             .child(pause)
             .child(delete);
         let this = cx.weak_entity();
         let who = Who {
             face: bot.face,
-            eyes,
+            presence,
             name: &self.name,
             problem: self.problem.as_ref(),
             job: &self.job,
@@ -366,16 +370,16 @@ impl Profile {
         let is_shown = holds || text.is_none();
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_end()
-                    .gap(px(10.))
+                    .gap(pt(8.))
                     .child(
                         form_name(name, Some(about), cx)
-                            .flex_basis(px(220.))
+                            .flex_basis(pt(184.))
                             .flex_grow(1.)
                             .min_w_0(),
                     )
@@ -392,7 +396,6 @@ impl Profile {
     /// What wakes the bot without the user.
     fn automations(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let p = cx.palette();
         let workbench = self.desk.read(cx).workbench().clone();
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let all = workbench.automations.iter();
@@ -412,28 +415,20 @@ impl Profile {
             ),
             false => l.pick("What wakes it without you.", "不用你开口，它也会被唤醒。"),
         };
-        let list = (!rows.is_empty()).then(|| {
-            div()
-                .v_flex()
-                .p(px(4.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(p.line)
-                .bg(p.raised)
-                .children(rows)
-        });
+        let list =
+            (!rows.is_empty()).then(|| div().v_flex().p(pt(4.)).group_card(cx).children(rows));
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_end()
-                    .gap(px(10.))
+                    .gap(pt(8.))
                     .child(
                         form_name(l.pick("Automations", "自动化"), Some(about), cx)
-                            .flex_basis(px(220.))
+                            .flex_basis(pt(184.))
                             .flex_grow(1.)
                             .min_w_0(),
                     )
@@ -450,20 +445,15 @@ impl Profile {
         if topics.is_empty() {
             return None;
         }
-        let mut list = div()
-            .v_flex()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.raised);
+        let mut list = div().v_flex().group_card(cx);
         for (nth, topic) in topics.into_iter().enumerate() {
             if nth > 0 {
-                list = list.child(div().h(px(1.)).bg(p.line));
+                list = list.child(div().h(pt(1.)).bg(p.line));
             }
             let is_open = self.unfolded.contains(&topic);
             let icon = match is_open {
-                true => IconName::ChevronDown,
-                false => IconName::ChevronRight,
+                true => Icon::Down,
+                false => Icon::Forward,
             };
             let file = BotFile::Topic(topic.clone());
             let toggle = {
@@ -489,19 +479,19 @@ impl Profile {
                 .flex_1()
                 .min_w_0()
                 .justify_start()
-                .gap(px(8.))
-                .h(px(28.))
-                .rounded(px(6.))
-                .child(Icon::new(icon).size(px(14.)).text_color(p.faint))
-                .child(div().name().truncate().child(topic));
+                .gap(pt(6.))
+                .h(height::SMALL)
+                .rounded(radius::CONTROL)
+                .child(icon.regular().text_color(p.faint))
+                .child(div().list().truncate().child(topic));
             list = list.child(
                 div()
                     .v_flex()
-                    .px(px(14.))
-                    .py(px(6.))
-                    .gap(px(8.))
-                    .child(div().h_flex().gap(px(8.)).child(head).children(buttons))
-                    .children(text.map(|text| text.pl(px(22.)).pb(px(8.)))),
+                    .px(pt(12.))
+                    .py(pt(6.))
+                    .gap(pt(6.))
+                    .child(div().h_flex().gap(pt(6.)).child(head).children(buttons))
+                    .children(text.map(|text| text.pl(pt(18.)).pb(pt(6.)))),
             );
         }
         let about = l.pick(
@@ -511,7 +501,7 @@ impl Profile {
         Some(
             div()
                 .v_flex()
-                .gap(px(10.))
+                .gap(pt(8.))
                 .child(form_name(l.pick("Topics", "专题"), Some(about), cx))
                 .child(list),
         )
@@ -519,13 +509,7 @@ impl Profile {
 }
 
 fn sheet(text: Stateful<Div>, cx: &App) -> Stateful<Div> {
-    let p = cx.palette();
-    text.px(px(18.))
-        .py(px(14.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.raised)
+    text.px(pt(14.)).py(pt(12.)).group_card(cx)
 }
 
 impl Render for Profile {
@@ -535,7 +519,7 @@ impl Render for Profile {
         let Some(bot) = self.bot(&workbench).cloned() else {
             return div().into_any_element();
         };
-        let room = window.viewport_size().width;
+        let room = cx.points(window.viewport_size().width);
         let wide = self.is_page && room >= WIDE;
         let narrow = !self.is_page || room < NARROW;
         let lines = {
@@ -583,10 +567,10 @@ impl Render for Profile {
         let problem = self.files.read(cx).problem().map(|it| l.refused(it));
         let (desk, id) = (self.desk.clone(), self.bot);
         let as_page = (!self.is_page).then(|| {
-            div().absolute().top(px(22.)).right(px(22.)).child(
+            div().absolute().top(pt(18.)).right(pt(18.)).child(
                 icon_button(
                     "as-page",
-                    IconName::Maximize2,
+                    Icon::Enlarge.regular(),
                     l.pick("Open as a page", "用整页打开"),
                 )
                 .on_click(move |_, _, cx| {
@@ -600,12 +584,12 @@ impl Render for Profile {
             .relative()
             .v_flex()
             .w_full()
-            .max_w(px(740.))
+            .max_w(pt(620.))
             .mx_auto()
-            .gap(px(14.))
+            .gap(pt(12.))
             .map(|it| match self.is_page {
-                true => it.px(px(24.)).pt(px(28.)).pb(px(40.)),
-                false => it.p(px(14.)),
+                true => it.px(pt(20.)).pt(pt(22.)).pb(pt(32.)),
+                false => it.p(pt(12.)),
             })
             .children(above)
             .children(as_page)

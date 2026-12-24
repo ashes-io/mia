@@ -1,11 +1,11 @@
 //! How items and sessions appear in lists: as a card while they need the user, as a row
 //! otherwise.
 
-use gpui_kit::{assets::IconName, component::Icon, prelude::*, *};
+use gpui_kit::{prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Eyes, Item,
-    ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Outcome, Party, Session,
+    Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Dialog, Item,
+    ItemId, ItemState, Limit, MessageCommand, MessageId, Mode, Outcome, Party, Presence, Session,
     SessionCommand, SessionId, SessionState, Wish, Workbench,
 };
 
@@ -15,12 +15,12 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Language, Row, asking,
-    language::amid,
+    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Icon, Language, Row, asking,
+    language::amid, pt,
 };
 
 /// How large the picture before an entry is.
-pub const PICTURE: Pixels = px(26.);
+pub const PICTURE: Rems = pt(26.);
 
 /// The question an item has for the user, unless it has none.
 pub fn decision(
@@ -51,7 +51,7 @@ pub fn decision(
     let bot = workbench.bot(item.owner).filter(|_| state.bot().is_none());
     let bot = bot.map(|bot| cx.language().bot(bot));
     let about = joined(bot.into_iter().chain([item.title.clone().into()]));
-    let picture = owner(item.owner, Eyes::NeedsYou, workbench);
+    let picture = owner(item.owner, Presence::NeedsYou, workbench);
     let desk = desk.clone();
     Some(
         card.asker(picture, about)
@@ -158,7 +158,7 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
     let desk = desk.clone();
     Some(
         card.since(setback.since)
-            .asker(owner(automation.bot, Eyes::Failed, workbench), about)
+            .asker(owner(automation.bot, Presence::Failed, workbench), about)
             .detail(detail)
             .disabled(automation.is_running())
             .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx))),
@@ -211,7 +211,7 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
         return Some(card);
     }
     let picture = workbench.bots_in(id).first().copied();
-    let picture = picture.map(|bot| owner(bot, Eyes::NeedsYou, workbench));
+    let picture = picture.map(|bot| owner(bot, Presence::NeedsYou, workbench));
     Some(
         card.asker(div().children(picture), l.bots_in(id, workbench))
             .on_open(to_chain(desk, id)),
@@ -259,7 +259,7 @@ pub fn unconfirmed(
             answers,
             on_answer,
         )
-        .asker(owner(bot, Eyes::NeedsYou, workbench), receiver)
+        .asker(owner(bot, Presence::NeedsYou, workbench), receiver)
         .detail(detail)
         .on_open(to_chain(desk, first.chain)),
     )
@@ -296,7 +296,7 @@ pub fn cut_off(desk: &Entity<Desk>, workers: &[SessionId], cx: &App) -> Option<D
     };
     let question = l.cut_off(&l.session(first, workbench), workers.len());
     let id = first.id;
-    let picture = owner(first.bot()?, Eyes::NeedsYou, workbench);
+    let picture = owner(first.bot()?, Presence::NeedsYou, workbench);
     let desk = desk.clone();
     Some(
         DecisionCard::choice("cut-off", question, answers(&[answer]), on_answer)
@@ -391,14 +391,14 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     };
     let number = SharedString::from(format!("#{}", item.number));
     let details = [Some(number), bot.map(|bot| l.bot(bot)), news];
-    let eyes = match item.state() {
+    let presence = match item.state() {
         ItemState::InProgress | ItemState::Waiting { .. } => workbench
             .workers(item.id)
-            .map(|worker| Eyes::of(&worker.state, Timestamp::now()))
+            .map(|worker| Presence::of(&worker.state, Timestamp::now()))
             .max(),
         _ => None,
     };
-    let picture = owner(item.owner, eyes.unwrap_or(Eyes::Idle), workbench);
+    let picture = owner(item.owner, presence.unwrap_or(Presence::Idle), workbench);
     let id = item.id;
     let desk = desk.clone();
     Some(
@@ -470,21 +470,21 @@ fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Optio
 }
 
 /// The face of whoever owns something.
-pub fn owner(bot: BotId, eyes: Eyes, workbench: &Workbench) -> impl IntoElement + use<> {
-    let face = |bot: &Bot| BotFace::new("face", bot.face, eyes, PICTURE);
+pub fn owner(bot: BotId, presence: Presence, workbench: &Workbench) -> impl IntoElement + use<> {
+    let face = |bot: &Bot| BotFace::new("face", bot.face, presence, PICTURE);
     let face = workbench.bot(bot).map(face);
     div().flex_none().size(PICTURE).children(face)
 }
 
 /// The face of the bot a session belongs to, or for a session without one a sign of its mode.
-pub fn portrait(session: &Session, workbench: &Workbench, size: Pixels, cx: &App) -> AnyElement {
+pub fn portrait(session: &Session, workbench: &Workbench, size: Rems, cx: &App) -> AnyElement {
     if let Some(bot) = session.bot().and_then(|bot| workbench.bot(bot)) {
-        let eyes = Eyes::of(&session.state, Timestamp::now());
-        return BotFace::new("face", bot.face, eyes, size).into_any_element();
+        let presence = Presence::of(&session.state, Timestamp::now());
+        return BotFace::new("face", bot.face, presence, size).into_any_element();
     }
     let icon = match session.mode {
-        Mode::Chat => IconName::MessageSquare,
-        Mode::Terminal => IconName::SquareTerminal,
+        Mode::Chat => Icon::Chat,
+        Mode::Terminal => Icon::Terminal,
     };
     div()
         .flex()
@@ -492,7 +492,7 @@ pub fn portrait(session: &Session, workbench: &Workbench, size: Pixels, cx: &App
         .items_center()
         .justify_center()
         .size(size)
-        .child(Icon::new(icon).size(px(16.)).text_color(cx.palette().faint))
+        .child(icon.regular().text_color(cx.palette().faint))
         .into_any_element()
 }
 

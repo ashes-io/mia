@@ -11,7 +11,9 @@ use gpui_kit::{
 use mia_domain::{Bot, BotId, ChainCommand, ChainId, Party, Workbench};
 
 use super::desk::Desk;
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, language::amid};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, height, language::amid,
+};
 
 /// Where the words of the user go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,9 +137,9 @@ impl Render for Tell {
         Textarea::new(&self.words)
             .aria_label(self.hint.clone())
             .small()
-            .min_h(px(28.))
-            .name()
-            .bg(cx.palette().raised)
+            .min_h(height::SMALL)
+            .list()
+            .bg(cx.palette().card)
             .disabled(is_paused)
     }
 }

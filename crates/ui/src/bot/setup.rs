@@ -7,7 +7,8 @@ use mia_domain::{
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _, Tile,
-    agents::Agents, button, choice, model_control, problem_note, spoken, tiles, window::desk::Desk,
+    agents::Agents, button, choice, model_control, problem_note, pt, spoken, tiles,
+    window::desk::Desk,
 };
 
 /// How an agent is run, for a bot or in a session of the user's own.
@@ -339,13 +340,13 @@ pub fn obstacle_note(
     div()
         .v_flex()
         .items_start()
-        .gap(px(8.))
+        .gap(pt(6.))
         .child(spoken(words).list().text_color(cx.palette().soft))
         .child(
             div()
                 .h_flex()
                 .flex_wrap()
-                .gap(px(8.))
+                .gap(pt(6.))
                 .children(guide)
                 .child(look_again(l.pick("Look again", "再找一次"), agents)),
         )
@@ -382,12 +383,12 @@ pub fn model_part(
                 window,
                 cx,
             );
-            div().w_full().pt(px(4.)).child(control).into_any_element()
+            div().w_full().pt(pt(4.)).child(control).into_any_element()
         }
         Some(Err(refused)) => div()
             .v_flex()
             .items_start()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(problem_note(l.no_models(&refused), cx))
             .child(look_again(l.pick("Try again", "再试一次"), &agents))
             .into_any_element(),

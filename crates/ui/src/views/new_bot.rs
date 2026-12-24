@@ -7,15 +7,14 @@ use gpui_kit::{
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Eyes, Face, Plan, Refused};
+use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Face, Plan, Presence, Refused};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, FormLine, Language, TextSize as _, Tile,
+    ActiveLanguage as _, ActivePalette as _, BotFace, FormLine, Icon, Language, Measures as _,
+    Surfaces as _, TextSize as _, Tile,
     bot::{Paper, Setup, TEMPLATES, Who, setup_lines},
-    button,
-    face::sleeper,
-    form, form_name, heading, main_button, spoken, switch, tiles,
+    button, form, form_name, heading, height, main_button, pt, radius, spoken, switch, tiles,
     window::{
         desk::{Desk, Page, Place},
         words::joined,
@@ -23,9 +22,9 @@ use crate::{
 };
 
 /// Below this width everything stands in one column.
-const WIDE: Pixels = px(960.);
+const WIDE: f32 = 960.;
 /// Below this width tiles stand one below the other.
-const NARROW: Pixels = px(620.);
+const NARROW: f32 = 620.;
 
 /// Where the user creates a bot, which will have this id.
 pub fn open(id: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -173,15 +172,15 @@ impl NewBot {
         let control = div()
             .flex()
             .w_full()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(toggle.flex_none())
             .child(
                 div()
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.))
-                    .child(div().name().child(joined([plan.name, when])))
+                    .gap(pt(2.))
+                    .child(div().list().child(joined([plan.name, when])))
                     .child(
                         spoken(plan.instructions)
                             .label()
@@ -265,14 +264,14 @@ impl NewBot {
         let face = self.face(cx);
         let name = self.name.read(cx).value();
         // It wants a name, and rests once it has one.
-        let eyes = match name.trim() {
-            "" => Eyes::NeedsYou,
-            _ => Eyes::Idle,
+        let presence = match name.trim() {
+            "" => Presence::NeedsYou,
+            _ => Presence::Idle,
         };
         let create = main_button("create", l.create(name.trim()))
             .w_full()
-            .h(px(34.))
-            .mt(px(4.))
+            .h(height::ROW)
+            .mt(pt(4.))
             .on_click(cx.listener(|this, _, window, cx| this.create(window, cx)));
         let words = l.pick(
             "It begins when you tell it something, and everything about it can be changed later.",
@@ -282,7 +281,7 @@ impl NewBot {
         let this = cx.weak_entity();
         let who = Who {
             face,
-            eyes,
+            presence,
             name: &self.name,
             problem: self.problem.as_ref(),
             job: &self.draft().job,
@@ -308,13 +307,13 @@ impl NewBot {
         let known = known.map(|(nth, (template, face))| {
             let id = ElementId::named_usize("template", nth);
             Tile {
-                picture: Some(BotFace::new(id, face, Eyes::Idle, px(36.)).into_any_element()),
+                picture: Some(BotFace::new(id, face, Presence::Idle, pt(28.)).into_any_element()),
                 title: template.name(l).into(),
                 detail: template.job(l).into(),
             }
         });
         let nothing = Tile {
-            picture: Some(sleeper(px(36.), cx).flex_none().into_any_element()),
+            picture: Some(Icon::Edit.regular().into_any_element()),
             title: l.pick("Someone else", "另一位").into(),
             detail: l
                 .pick("Begins with an empty page.", "从一张白纸开始。")
@@ -365,23 +364,22 @@ impl NewBot {
         );
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(
                 div()
                     .flex()
                     .items_end()
                     .justify_between()
-                    .gap(px(14.))
+                    .gap(pt(12.))
                     .child(form_name(l.pick("Identity", "身份"), Some(about), cx).min_w_0())
                     .child(toggle.flex_none()),
             )
             .child(match (is_edited, is_empty) {
                 (true, _) => paper.into_any_element(),
                 (false, true) => div()
-                    .p(px(18.))
-                    .rounded(px(10.))
+                    .p(pt(14.))
+                    .rounded(radius::WELL)
                     .border_1()
-                    .border_dashed()
                     .border_color(p.line)
                     .text_center()
                     .child(
@@ -395,12 +393,9 @@ impl NewBot {
                     )
                     .into_any_element(),
                 (false, false) => div()
-                    .px(px(18.))
-                    .py(px(14.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(p.line)
-                    .bg(p.raised)
+                    .px(pt(14.))
+                    .py(pt(12.))
+                    .group_card(cx)
                     .child(paper)
                     .into_any_element(),
             })
@@ -411,7 +406,7 @@ impl Render for NewBot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let room = window.viewport_size().width;
+        let room = cx.points(window.viewport_size().width);
         let (wide, narrow) = (room >= WIDE, room < NARROW);
         let setup = self.setup(cx).map(|setup| {
             let this = cx.weak_entity();
@@ -434,14 +429,14 @@ impl Render for NewBot {
         });
         let title = div()
             .v_flex()
-            .gap(px(4.))
+            .gap(pt(4.))
             .child(heading(l.pick("New bot", "新建 bot")))
             .child(
                 spoken(l.pick(
                     "A teammate that stays, with a job, a memory and a way of working.",
                     "一个会一直在的队友：有分工，有记忆，有自己的做事方式。",
                 ))
-                .name()
+                .list()
                 .text_color(p.soft),
             );
         let who = self.who(wide, cx);
@@ -452,12 +447,12 @@ impl Render for NewBot {
         let page = div()
             .v_flex()
             .w_full()
-            .max_w(px(740.))
+            .max_w(pt(620.))
             .mx_auto()
-            .px(px(24.))
-            .pt(px(28.))
-            .pb(px(40.))
-            .gap(px(14.))
+            .px(pt(20.))
+            .pt(pt(22.))
+            .pb(pt(32.))
+            .gap(pt(12.))
             .child(title)
             .children(above)
             .child(form_name(l.pick("Begin with", "从谁开始"), None, cx))

@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    assets::IconName,
     component::{Selectable as _, StyledExt as _, tooltip::Tooltip},
     prelude::*,
     *,
@@ -12,8 +11,8 @@ use mia_domain::{Mode, Profile, Session, SessionId, SessionState};
 
 use super::{desk::Desk, entries, status::Status};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, SessionTab, TextSize as _, choice,
-    empty_state, icon_button, session_tabs,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, SessionTab, TextSize as _,
+    choice, empty_state, height, icon_button, pt, session_tabs,
     views::{self, SessionView},
 };
 
@@ -88,7 +87,7 @@ impl Stage {
         self.views.entry(session).or_insert_with(open).clone()
     }
 
-    /// 44 pixels high, like the head of the side panel beside it.
+    /// 36 points high, like the head of the side panel beside it.
     fn head(&self, current: &Session, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
@@ -97,7 +96,7 @@ impl Stage {
         let ids: Vec<_> = state.tabs().map(|session| session.id).collect();
         let selected = ids.iter().position(|id| state.is_current(*id));
         let tabs = state.tabs().map(|session| SessionTab {
-            picture: entries::portrait(session, workbench, px(18.), cx),
+            picture: entries::portrait(session, workbench, pt(15.), cx),
             title: l.session(session, workbench),
         });
         let (select, close) = {
@@ -158,9 +157,9 @@ impl Stage {
             .track_focus(&self.head)
             .h_flex()
             .flex_none()
-            .h(px(44.))
-            .gap(px(8.))
-            .px(px(10.))
+            .h(height::HEAD)
+            .gap(pt(6.))
+            .px(pt(8.))
             .border_b_1()
             .border_color(p.line)
             .child(tabs)
@@ -168,14 +167,14 @@ impl Stage {
             .children((ids.len() > 1).then(|| {
                 icon_button(
                     "grid",
-                    IconName::LayoutGrid,
+                    Icon::Overview,
                     l.pick("Watch up to four at once", "同时看最多四个"),
                 )
                 .selected(state.is_grid())
                 .on_click(act(Desk::toggle_grid))
             }))
             .child(
-                icon_button("side", IconName::PanelRight, l.pick("Side panel", "侧栏"))
+                icon_button("side", Icon::SidePane, l.pick("Side panel", "侧栏"))
                     .selected(state.side().is_some())
                     .on_click(act(Desk::toggle_side)),
             )
@@ -183,13 +182,13 @@ impl Stage {
 
     /// Show that the tab row goes on where it is cut off.
     fn fades(&self, cx: &App) -> impl Iterator<Item = Div> + use<> {
-        let panel = cx.palette().panel;
+        let pane = cx.palette().pane;
         let hidden_before = -self.tabs.offset().x;
         let hidden_after = self.tabs.max_offset().x - hidden_before;
         let fade = |angle| {
-            let from = linear_color_stop(panel.alpha(0.), 0.);
-            let gradient = linear_gradient(angle, from, linear_color_stop(panel, 1.));
-            div().absolute().top_0().bottom_0().w(px(28.)).bg(gradient)
+            let from = linear_color_stop(pane.alpha(0.), 0.);
+            let gradient = linear_gradient(angle, from, linear_color_stop(pane, 1.));
+            div().absolute().top_0().bottom_0().w(pt(22.)).bg(gradient)
         };
         [
             (hidden_before > px(1.)).then(|| fade(270.).left_0()),
@@ -236,13 +235,13 @@ impl Stage {
                 div()
                     .h_flex()
                     .flex_none()
-                    .h(px(28.))
-                    .px(px(14.))
-                    .gap(px(6.))
+                    .h(height::SMALL)
+                    .px(pt(12.))
+                    .gap(pt(6.))
                     .label()
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(STRONG)
                     .text_color(if current { p.ink } else { p.faint })
-                    .when(current, |head| head.bg(p.canvas))
+                    .when(current, |head| head.bg(p.hover))
                     .child(div().truncate().children(title)),
             )
             .child(div().flex_1().min_h_0().child(view))
@@ -277,7 +276,7 @@ impl Render for Stage {
                     }
                     for (nth, session) in row.iter().enumerate() {
                         if nth > 0 {
-                            tiles = tiles.child(div().w(px(1.)).h_full().bg(p.line));
+                            tiles = tiles.child(div().w(pt(1.)).h_full().bg(p.line));
                         }
                         tiles = tiles.child(self.tile(*session, window, cx));
                     }

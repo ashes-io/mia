@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
-use crate::{ActivePalette as _, KeyboardRing as _, TextSize as _};
+use crate::{ActivePalette as _, KeyboardRing as _, STRONG, TextSize as _, pt, radius};
 
 /// One of several things to choose from, with a line that explains it.
 pub struct Tile {
@@ -34,17 +34,16 @@ pub fn tiles(
             .keyboard_ring(cx)
             .flex()
             .min_w_0()
-            .gap(px(10.))
-            .px(px(10.))
-            .py(px(8.))
-            .rounded(px(8.))
+            .gap(pt(8.))
+            .px(pt(8.))
+            .py(pt(6.))
+            .rounded(radius::WELL)
             .border_1()
             .cursor_pointer()
             .map(|it| match is_chosen {
-                true => it.bg(p.jade_tint).border_color(p.jade),
-                false => {
-                    (it.bg(p.raised).border_color(p.line)).hover(|it| it.bg(p.hovered(p.raised)))
-                }
+                true => it.bg(p.selected).border_color(p.blue.sign),
+                false => (it.bg(p.card).border_color(p.strong_line))
+                    .hover(|it| it.bg(p.card.blend(p.hover))),
             })
             .children(tile.picture)
             .child(
@@ -52,11 +51,11 @@ pub fn tiles(
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.))
+                    .gap(pt(2.))
                     .child(
                         div()
-                            .name()
-                            .font_weight(FontWeight::MEDIUM)
+                            .list()
+                            .font_weight(STRONG)
                             .text_color(p.ink)
                             .child(tile.title),
                     )
@@ -68,6 +67,6 @@ pub fn tiles(
         .w_full()
         .grid()
         .grid_cols(columns)
-        .gap(px(8.))
+        .gap(pt(6.))
         .children(tiles)
 }

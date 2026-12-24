@@ -16,8 +16,8 @@ use std::{
 use mia_agents::{Agent, Cli, Connection, Input, OpenError, Settings, Setup, Updates, View};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    AgentId, Capabilities, Crash, Entry, InquiryId, Mode, ModelSpec, Notice, Outcome, Passage,
-    PermissionMode, Profile, Response, Signal, Update, Version,
+    AgentId, AgentTile, Capabilities, Crash, Entry, InquiryId, Mode, ModelSpec, Notice, Outcome,
+    Passage, PermissionMode, Profile, Response, Signal, TileColor, Update, Version,
 };
 use mia_terminal::{Command, Terminal};
 use serde_json::{Value, json};
@@ -118,6 +118,10 @@ impl Agent for ScriptedAgent {
         Profile {
             id: AgentId(self.id.into()),
             name: self.id.into(),
+            tile: AgentTile {
+                letter: 'S',
+                color: TileColor::Sky,
+            },
             // It is never run, but asked for its version.
             program: "git".into(),
             needs: Some(Version(1, 0, 0)),

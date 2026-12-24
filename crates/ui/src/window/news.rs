@@ -1,7 +1,6 @@
 //! What has finished while the user was looking elsewhere.
 
 use gpui_kit::{
-    assets::IconName,
     component::{StyledExt as _, popover::Popover},
     prelude::*,
     *,
@@ -10,7 +9,8 @@ use jiff::Timestamp;
 
 use super::{desk::Desk, entries};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, TextSize as _, icon_button, section_label, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, TextSize as _, icon_button, pt, section_label,
+    spoken,
 };
 
 /// How many are worth telling at once.
@@ -34,14 +34,14 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let (seen, shown) = (desk.clone(), desk.clone());
     let list = Popover::new("news")
         .anchor(Anchor::TopRight)
-        .trigger(icon_button("bell", IconName::Bell, name))
+        .trigger(icon_button("bell", Icon::News, name))
         .on_open_change(move |open, _, cx| {
             // What was marked stays marked until the user has had time to see it.
             if !open {
                 seen.update(cx, |desk, cx| desk.see_news(Timestamp::now(), cx));
             }
         })
-        .p(px(8.))
+        .p(pt(6.))
         .content(move |_, _, cx| {
             let rows: Vec<_> = items
                 .iter()
@@ -50,18 +50,18 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
             let popover = cx.entity();
             div()
                 .v_flex()
-                .w(px(320.))
+                .w(pt(264.))
                 .text_color(cx.palette().ink)
                 .child(
                     section_label(l.pick("Recently finished", "最近完成"), rows.len(), cx)
-                        .pt(px(4.)),
+                        .pt(pt(4.)),
                 )
                 .when(rows.is_empty(), |list| {
                     list.child(
                         spoken(l.pick("Nothing has finished yet.", "还没有完成的事项。"))
                             .list()
-                            .px(px(10.))
-                            .pb(px(8.))
+                            .px(pt(8.))
+                            .pb(pt(6.))
                             .text_color(cx.palette().faint),
                     )
                 })
@@ -73,12 +73,12 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     div().relative().child(list).children(unseen.then(|| {
         div()
             .absolute()
-            .top(px(4.))
-            .right(px(5.))
-            .size(px(8.))
+            .top(pt(4.))
+            .right(pt(4.))
+            .size(pt(6.))
             .rounded_full()
             .border_1()
-            .border_color(p.canvas)
-            .bg(p.jade)
+            .border_color(p.ground)
+            .bg(p.blue.sign)
     }))
 }

@@ -8,8 +8,8 @@ mod wire;
 use std::path::Path;
 
 use mia_domain::{
-    AgentId, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, PermissionMode,
-    Profile, Version,
+    AgentId, AgentTile, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec,
+    PermissionMode, Profile, TileColor, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -48,6 +48,10 @@ impl Agent for Claude {
         Profile {
             id: AgentId("claude".into()),
             name: "Claude Code".into(),
+            tile: AgentTile {
+                letter: 'C',
+                color: TileColor::Orange,
+            },
             program: "claude".into(),
             needs: Some(Version(2, 1, 357)),
             guide: Some("https://code.claude.com/docs/en/setup".into()),

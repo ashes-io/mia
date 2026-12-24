@@ -6,15 +6,17 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Eyes, Face, Refused};
+use mia_domain::{Face, Presence, Refused};
 
 use super::{face_picker, portrait};
-use crate::{ActiveLanguage as _, ActivePalette as _, TextSize as _, problem_note, text_field};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, TextSize as _, height, problem_note, pt, text_field,
+};
 
 /// Who a bot is.
 pub struct Who<'a> {
     pub face: Face,
-    pub eyes: Eyes,
+    pub presence: Presence,
     pub name: &'a Entity<InputState>,
     /// What is wrong with the name.
     pub problem: Option<&'a Refused>,
@@ -42,31 +44,31 @@ impl Who<'_> {
         // The fields say their names themselves.
         let line = |name: &'static str| {
             let name = div().label().text_color(p.soft).child(name);
-            div().v_flex().gap(px(4.)).child(name)
+            div().v_flex().gap(pt(4.)).child(name)
         };
         let words = div()
             .v_flex()
             .min_w_0()
-            .gap(px(12.))
+            .gap(pt(10.))
             .child(
                 line(name)
-                    .child(text_field(self.name, name, cx).h(px(34.)))
+                    .child(text_field(self.name, name, cx).h(height::ROW))
                     .children(problem.map(|problem| problem_note(problem, cx))),
             )
-            .child(line(job).child(Textarea::new(self.job).aria_label(job).name().bg(p.raised)))
+            .child(line(job).child(Textarea::new(self.job).aria_label(job).list().bg(p.card)))
             .children(below);
         let portrait =
-            portrait(self.face, self.eyes, cx).child(face_picker(self.face, on_face, cx));
+            portrait(self.face, self.presence, cx).child(face_picker(self.face, on_face, cx));
         if wide {
             return div()
                 .id("who")
                 .v_flex()
                 .flex_none()
-                .w(px(320.))
+                .w(pt(264.))
                 .h_full()
                 .overflow_y_scroll()
-                .gap(px(18.))
-                .p(px(20.))
+                .gap(pt(14.))
+                .p(pt(16.))
                 .border_r_1()
                 .border_color(p.line)
                 .child(portrait)
@@ -77,9 +79,9 @@ impl Who<'_> {
             .flex()
             .flex_wrap()
             .items_start()
-            .gap(px(20.))
-            .child(portrait.flex_basis(px(260.)).flex_grow(1.))
-            .child(words.flex_basis(px(260.)).flex_grow(1.5))
+            .gap(pt(16.))
+            .child(portrait.flex_basis(pt(216.)).flex_grow(1.))
+            .child(words.flex_basis(pt(216.)).flex_grow(1.5))
             .into_any_element()
     }
 }

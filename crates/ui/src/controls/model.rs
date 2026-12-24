@@ -12,7 +12,7 @@ use gpui_kit::{
 use mia_domain::{ModelSpec, OptionSpec, Selection};
 
 use super::{option_control, select};
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _};
+use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, pt};
 
 type Report = Rc<dyn Fn(Selection, &mut Window, &mut App)>;
 
@@ -140,7 +140,7 @@ fn control(
         .id(id)
         .v_flex()
         .w_full()
-        .gap(px(8.))
+        .gap(pt(6.))
         .child(line(name, model, cx))
         .children(options)
         .children(unknown)
@@ -151,7 +151,7 @@ fn line(name: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> D
     div()
         .h_flex()
         .w_full()
-        .gap(px(10.))
+        .gap(pt(8.))
         .child(
             div()
                 .flex_1()

@@ -1,14 +1,11 @@
 use std::rc::Rc;
 
-use gpui_kit::{
-    assets::IconName,
-    base,
-    component::{Icon, StyledExt as _},
-    prelude::*,
-    *,
-};
+use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
-use crate::{ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, TextSize as _};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, STRONG,
+    Surfaces as _, TextSize as _, height, pt, radius,
+};
 
 /// Two or three choices side by side, one of which is always chosen, for use on a panel.
 /// `on_choose` is told which one the user wants.
@@ -23,9 +20,9 @@ pub fn choice(
     let options = options.into_iter().map(|option| {
         let option: SharedString = option.into();
         let look = move |tab: base::Tab, chosen| {
-            let tab = tab.h(px(24.)).px(px(10.)).rounded(px(4.));
+            let tab = tab.h(pt(20.)).px(pt(8.)).rounded(pt(5.)).second();
             match chosen {
-                true => tab.bg(p.raised).shadow_xs(),
+                true => tab.thumb(cx),
                 false => tab,
             }
         };
@@ -33,14 +30,14 @@ pub fn choice(
     });
     tabs(id, options, chosen, on_choose, cx)
         .flex_none()
-        .h(px(28.))
-        .p(px(2.))
-        .rounded(px(6.))
-        .bg(p.canvas)
+        .h(height::SMALL)
+        .p(pt(2.))
+        .rounded(radius::CONTROL)
+        .bg(p.selected)
 }
 
-/// Tabs that say what a panel shows. They are 44 pixels high, like the head of the panel, and
-/// draw its lower edge. Their text starts 8 pixels in.
+/// Tabs that say what a panel shows. They are 36 points high, like the head of the panel, and
+/// draw its lower edge. Their text starts 7 points in.
 pub fn panel_tabs(
     id: impl Into<ElementId>,
     names: impl IntoIterator<Item = &'static str>,
@@ -51,29 +48,24 @@ pub fn panel_tabs(
     let p = cx.palette();
     let names = names.into_iter().map(|name| {
         let look = move |tab: base::Tab, selected| {
-            let tab = tab.relative().h(px(28.)).px(px(8.)).rounded(px(6.));
-            let underline = div()
-                .absolute()
-                .left(px(8.))
-                .right(px(8.))
-                .bottom(px(-9.))
-                .h(px(2.))
-                .bg(p.ink);
-            tab.when(selected, |tab| tab.child(underline))
+            let tab = tab.h(height::SMALL).px(pt(7.)).rounded(radius::CONTROL);
+            match selected {
+                true => tab.bg(p.selected),
+                false => tab.hover(|tab| tab.bg(p.hover)),
+            }
         };
         (name.into(), look, div().child(name))
     });
     tabs(id, names, selected, on_select, cx)
-        .h(px(44.))
-        .pt(px(7.))
-        .items_start()
+        .h(height::HEAD)
+        .gap(pt(3.))
         .border_b_1()
         .border_color(p.line)
 }
 
 /// An open session in [`session_tabs`].
 pub struct SessionTab {
-    /// 18 pixels high.
+    /// 15 points high.
     pub picture: AnyElement,
     pub title: SharedString,
 }
@@ -99,18 +91,19 @@ pub fn session_tabs(
             Rc::new(move |window: &mut Window, cx: &mut App| on_close(nth, window, cx))
         };
         // A title is cut down to this and no further. A short one stays whole.
-        let width = |c: char| if c.is_ascii() { 8. } else { 14. };
-        let title = session.title.chars().map(width).sum::<f32>().min(84.);
+        let width = |c: char| if c.is_ascii() { 7. } else { 12. };
+        let title = session.title.chars().map(width).sum::<f32>().min(72.);
         let look = {
             let close = close.clone();
             move |tab: base::Tab, selected| {
-                let beside_title = if selected { 72. } else { 46. };
+                let beside_title = if selected { 54. } else { 36. };
                 let (by_key, close) = (close.clone(), close.clone());
-                let tab = (tab.group("tab").h(px(28.)).max_w(px(220.)))
-                    .min_w(px(title + beside_title))
+                let tab = (tab.group("tab").h(height::SMALL).max_w(pt(190.)))
+                    .min_w(pt(title + beside_title))
                     .relative()
-                    .px(px(10.))
-                    .rounded(px(6.))
+                    .pl(pt(5.))
+                    .pr(pt(8.))
+                    .rounded(radius::CONTROL)
                     .on_mouse_down(MouseButton::Middle, move |_, window, cx| close(window, cx))
                     .on_key_down(move |event, window, cx| {
                         if event.keystroke.key == "delete" {
@@ -118,8 +111,8 @@ pub fn session_tabs(
                         }
                     });
                 match selected {
-                    true => tab.bg(p.canvas),
-                    false => tab.hover(|tab| tab.bg(p.canvas.alpha(0.5))),
+                    true => tab.bg(p.selected),
+                    false => tab.hover(|tab| tab.bg(p.hover)),
                 }
             }
         };
@@ -132,33 +125,32 @@ pub fn session_tabs(
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(18.))
-            .rounded(px(4.))
+            .size(pt(15.))
+            .rounded(pt(4.))
             .text_color(p.faint)
-            .bg(p.canvas)
             .map(|cross| match nth == selected {
-                true => cross.mr(px(-4.)),
+                true => cross.mr(pt(-3.)),
                 // The title has the room while the mouse is elsewhere.
-                false => (cross.absolute().right(px(6.)).opacity(0.))
+                false => (cross.absolute().right(pt(5.)).bg(p.hover).opacity(0.))
                     .group_hover("tab", |cross| cross.opacity(1.)),
             })
-            .hover(|cross| cross.bg(p.pressed(p.canvas)).text_color(p.ink))
+            .hover(|cross| cross.bg(p.pressed).text_color(p.ink))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 close(window, cx);
             })
-            .child(Icon::new(IconName::X).size(px(12.)));
+            .child(Icon::Close.regular().size(pt(11.)));
         let content = div()
             .h_flex()
             .min_w_0()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(session.picture)
             .child(div().flex_1().truncate().child(session.title.clone()))
             .child(cross);
         (session.title, look, content)
     });
     tabs(id, sessions, selected, on_select, cx)
-        .gap(px(4.))
+        .gap(pt(3.))
         .overflow_x_scroll()
         .track_scroll(scroll)
 }
@@ -190,7 +182,11 @@ fn tabs<Look: Fn(base::Tab, bool) -> base::Tab>(
             .on_click(move |_, window, cx| on_select(nth, window, cx))
             .keyboard_ring(cx)
             .text_color(if nth == selected { p.ink } else { p.soft })
-            .child(content.name().font_weight(FontWeight::MEDIUM));
+            .child(
+                content
+                    .detail()
+                    .when(nth == selected, |it| it.font_weight(STRONG)),
+            );
         look(tab, nth == selected)
     });
     base::Tabs::new(id).h_flex().children(tabs)

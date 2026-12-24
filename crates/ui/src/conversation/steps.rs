@@ -7,9 +7,8 @@ use std::{
 };
 
 use gpui_kit::{
-    assets::IconName,
     base::{self, SelectableText},
-    component::{Icon, StyledExt as _},
+    component::StyledExt as _,
     prelude::*,
     *,
 };
@@ -23,10 +22,11 @@ use super::{
     rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Sign,
+    Surfaces as _, TextSize as _, Work,
     closeup::Place,
     controls::{diff, line_counts},
-    spoken,
+    height, pt, radius, sign, spoken, work_icon,
 };
 
 /// So many steps are told one by one. Of more, only a summary is shown and, while the agent
@@ -87,9 +87,9 @@ impl Conversation {
         div()
             .id(("work", start.unsigned_abs()))
             .v_flex()
-            .py(px(4.))
+            .py(pt(4.))
             // The text of a line stands under that of the conversation, not its frame.
-            .mx(px(-8.))
+            .mx(pt(-6.))
             .children(summary)
             .children(lines)
             .into_any_element()
@@ -198,9 +198,6 @@ impl Conversation {
             Step::Thinking => "thinking".into(),
             Step::Running(call) => ElementId::Name(call.clone().into()),
         };
-        let icon = |icon: IconName, color: Rgba| {
-            Icon::new(icon).size(px(14.)).flex_none().text_color(color)
-        };
         let took = match &told {
             Told::Tool { took, .. } => took.and_then(|took| l.lasted(took)),
             _ => None,
@@ -208,11 +205,6 @@ impl Conversation {
         let (name, picture, title, end) = match &told {
             Told::Tool { call, end, .. } => {
                 let title = first_line(&call.title);
-                let color = match end {
-                    Some(ToolEnd::Failed) => p.removed,
-                    Some(_) => p.faint,
-                    None => p.jade,
-                };
                 let is_code = !matches!(call.kind, ToolKind::Search | ToolKind::Other);
                 let name = l.tool(call.kind, end.is_none(), &title, *end);
                 let name = match &took {
@@ -222,13 +214,16 @@ impl Conversation {
                 };
                 (
                     name,
-                    icon(sign(call.kind), color),
+                    work_icon(call.kind, cx),
                     div()
                         .min_w_0()
                         .truncate()
                         .child(title)
                         .map(|title| if is_code { title.code() } else { title }),
-                    end.and_then(|end| l.end(end)),
+                    match end {
+                        None => Some((Sign::AtWork, None)),
+                        Some(end) => l.end(*end).map(|word| (Sign::from(Some(*end)), Some(word))),
+                    },
                 )
             }
             Told::Thought { text, is_over } => {
@@ -239,12 +234,13 @@ impl Conversation {
                 };
                 let name = l.thought(*is_over, &hint);
                 let title = div().min_w_0().truncate().child(name.clone());
-                (name, icon(IconName::Lightbulb, p.faint), title, None)
+                (name, work_icon(Work::Thinking, cx), title, None)
             }
             Told::Allowed(call) => {
                 let name = l.answered(&first_line(&call.title));
                 let title = div().min_w_0().truncate().child(name.clone());
-                (name, icon(IconName::Hand, p.faint), title, None)
+                let picture = Icon::Permission.filled().text_color(p.quiet.sign);
+                (name, picture, title, None)
             }
         };
         let changes = match &told {
@@ -279,18 +275,21 @@ impl Conversation {
         };
         let head = line("line", name, is_open, cx)
             .on_click(toggle)
-            .when(found.is_some(), |line| line.bg(p.jade_tint))
+            .when(found.is_some(), |line| line.bg(p.selected))
             .relative()
             .children(bring)
             .child(picture)
             .child(title)
             .children((!changes.is_empty()).then(|| line_counts(changes, cx)))
-            .children(
-                [end.map(SharedString::from), took.map(SharedString::from)]
-                    .into_iter()
-                    .flatten()
-                    .map(|word| spoken(word).flex_none().label().text_color(p.faint)),
-            )
+            .children(end.map(|(end, word)| {
+                div()
+                    .h_flex()
+                    .flex_none()
+                    .gap(pt(4.))
+                    .child(sign(end, pt(12.), cx))
+                    .children(word.map(|word| spoken(word).label().text_color(p.soft)))
+            }))
+            .children(took.map(|took| spoken(took).flex_none().label().text_color(p.faint)))
             .child(
                 div()
                     .flex_none()
@@ -302,12 +301,12 @@ impl Conversation {
         let all = is_open.then(|| {
             div()
                 .v_flex()
-                .gap(px(8.))
-                .ml(px(14.))
-                .pl(px(16.))
-                .pr(px(8.))
-                .pt(px(4.))
-                .pb(px(10.))
+                .gap(pt(6.))
+                .ml(pt(12.))
+                .pl(pt(12.))
+                .pr(pt(6.))
+                .pt(pt(4.))
+                .pb(pt(8.))
                 .border_l_1()
                 .border_color(p.line)
                 .children(self.everything(&step, told, cx))
@@ -332,7 +331,7 @@ impl Conversation {
                 };
                 let state = self.text(of, &text, cx);
                 let flow = if is_over { Flow::Still } else { flow };
-                let text = div().name().line_height(relative(1.6)).text_color(p.soft);
+                let text = div().list().line_height(relative(1.6)).text_color(p.soft);
                 return vec![text.child(prose(&state, flow, cx)).into_any_element()];
             }
             Told::Allowed(call) => (call, String::new()),
@@ -426,24 +425,23 @@ impl Conversation {
             .test_support()
             .relative()
             .v_flex()
-            .rounded(px(8.))
-            .bg(p.canvas.alpha(0.6))
-            .px(px(12.))
-            .py(px(8.))
+            .well(cx)
+            .px(pt(10.))
+            .py(pt(6.))
             .code()
             .children(above)
-            .child(div().pr(px(24.)).child(content))
+            .child(div().pr(pt(20.)).child(content))
             .children(below)
             .child(
                 div()
                     .absolute()
-                    .top(px(4.))
-                    .right(px(4.))
+                    .top(pt(4.))
+                    .right(pt(4.))
                     .child(copy_button("copy", text.to_owned(), cx)),
             )
             .children(has_rest.then(|| {
                 let rest = self.rest(step.clone(), is_whole, cx);
-                div().flex().mt(px(4.)).ml(px(-12.)).child(rest)
+                div().flex().mt(pt(4.)).ml(pt(-10.)).child(rest)
             }))
             .into_any_element()
     }
@@ -505,35 +503,21 @@ fn line(id: &'static str, name: impl Into<SharedString>, is_open: bool, cx: &App
         .group("line")
         .w_full()
         .justify_start()
-        .h(px(28.))
-        .px(px(8.))
-        .gap(px(8.))
-        .rounded(px(6.))
-        .list()
+        .h(height::SMALL)
+        .px(pt(6.))
+        .gap(pt(6.))
+        .rounded(radius::CONTROL)
+        .detail()
         .text_color(p.soft)
-        .hover(|line| line.bg(p.canvas.alpha(0.6)))
+        .hover(|line| line.bg(p.hover))
 }
 
-fn chevron(is_open: bool, cx: &App) -> Icon {
+fn chevron(is_open: bool, cx: &App) -> component::Icon {
     let icon = match is_open {
-        true => IconName::ChevronDown,
-        false => IconName::ChevronRight,
+        true => Icon::Down,
+        false => Icon::Forward,
     };
-    Icon::new(icon)
-        .size(px(14.))
-        .flex_none()
-        .text_color(cx.palette().faint)
-}
-
-fn sign(kind: ToolKind) -> IconName {
-    match kind {
-        ToolKind::Read => IconName::FileText,
-        ToolKind::Edit => IconName::FilePen,
-        ToolKind::Search => IconName::Search,
-        ToolKind::Run => IconName::SquareTerminal,
-        ToolKind::Fetch => IconName::Globe,
-        ToolKind::Other => IconName::Wrench,
-    }
+    icon.regular().flex_none().text_color(cx.palette().faint)
 }
 
 /// Whether the input says more than the title.

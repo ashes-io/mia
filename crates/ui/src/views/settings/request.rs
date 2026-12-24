@@ -2,7 +2,7 @@ use gpui_kit::{component::StyledExt as _, *};
 use mia_models::Request;
 use serde_json::Value;
 
-use crate::{ActivePalette as _, TextSize as _};
+use crate::{ActivePalette as _, Surfaces as _, TextSize as _, pt};
 
 /// A line of JSON, and whether it is there because of the option in question.
 #[derive(Debug, PartialEq)]
@@ -28,15 +28,14 @@ pub fn request_view(
         .test_support()
         .v_flex()
         .w_full()
-        .py(px(8.))
-        .rounded(px(6.))
-        .bg(p.canvas)
+        .py(pt(6.))
+        .well(cx)
         .overflow_x_scroll()
         .code()
         .child(
             div()
-                .px(px(12.))
-                .pb(px(4.))
+                .px(pt(10.))
+                .pb(pt(4.))
                 .text_color(p.faint)
                 .child(format!("POST {}", request.url)),
         )
@@ -44,10 +43,10 @@ pub fn request_view(
             let row = div()
                 .flex_none()
                 .min_w_full()
-                .px(px(12.))
+                .px(pt(10.))
                 .whitespace_nowrap();
             let row = match line.marked {
-                true => row.bg(p.jade_tint).text_color(p.jade),
+                true => row.bg(p.selected).text_color(p.blue.text),
                 false => row.text_color(p.soft),
             };
             row.child(line.text)

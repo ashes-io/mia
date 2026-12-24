@@ -9,7 +9,7 @@ use mia_browser::{DownloadError, Program, Source};
 
 use super::{head, live_line, well, words::Problem};
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveText, browser_setup, button, form,
+    ActiveLanguage as _, FormLine, Language, LiveText, browser_setup, button, form, pt,
     window::desk::Desk,
 };
 
@@ -119,7 +119,7 @@ impl Render for Page {
         let lines = [Some(in_use), self.version(l, cx), Some(mirror)];
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(14.))
             .child(head(
                 l.pick("Browser", "浏览器"),
                 l.pick(

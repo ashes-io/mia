@@ -1,19 +1,17 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{Eyes, Face};
+use mia_domain::{Face, Presence};
 
-use crate::{ActivePalette as _, BotFace, face::hue_color};
+use crate::{ActivePalette as _, BotFace, Surfaces as _, pt};
 
-/// The face of a bot, large, before a wall in its own colour. What belongs to it goes below.
-pub fn portrait(face: Face, eyes: Eyes, cx: &App) -> Div {
-    let p = cx.palette();
-    let wall = p.panel.blend(hue_color(face.hue).alpha(0.22));
+/// The face of a bot, large. What belongs to it goes below.
+pub fn portrait(face: Face, presence: Presence, cx: &App) -> Div {
+    let well = cx.palette().well;
     div()
         .v_flex()
         .items_center()
-        .gap(px(14.))
-        .pt(px(28.))
-        .pb(px(14.))
-        .rounded(px(12.))
-        .bg(wall)
-        .child(BotFace::new("portrait", face, eyes, px(112.)))
+        .gap(pt(10.))
+        .pt(pt(16.))
+        .pb(pt(10.))
+        .well(cx)
+        .child(BotFace::new("portrait", face, presence, pt(72.)).on(well))
 }

@@ -4,9 +4,8 @@
 use std::{cell::Cell, cmp::Reverse, rc::Rc};
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, IndexPath, StyledExt as _, ThemeMode, WindowExt as _,
+        IndexPath, StyledExt as _, ThemeMode, WindowExt as _,
         command::{Command as Palette, CommandItem, CommandState},
     },
     prelude::*,
@@ -14,8 +13,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, Eyes, ItemId, Mode, Need,
-    SessionId, Workbench,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Mode, Need,
+    Presence, SessionId, Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
@@ -28,8 +27,9 @@ use super::{
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, height,
     language::amid,
+    pt, radius,
     views::{messages::subject, new_item, new_session, settings::places},
 };
 
@@ -123,8 +123,8 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             .items(items)
             .filterable(false)
             .bordered(false)
-            .rounded(px(10.))
-            .max_h(px(426.))
+            .rounded(radius::WELL)
+            .max_h(pt(360.))
             .placeholder(hint(l))
             .aria_label(hint(l))
             .on_query(|_, window, _| window.refresh())
@@ -147,7 +147,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             })
             .empty(move |_, _, cx| {
                 div()
-                    .p(px(24.))
+                    .p(pt(20.))
                     .text_center()
                     .list()
                     .text_color(cx.palette().faint)
@@ -164,8 +164,8 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         .absolute();
         dialog
             .close_button(false)
-            .margin_top(px(56.))
-            .w(px(600.))
+            .margin_top(cx.pixels(pt(48.)))
+            .w(cx.pixels(pt(500.)))
             .p_0()
             .child(wheel)
             .child(palette)
@@ -577,10 +577,10 @@ fn item(entry: Entry, desk: &Entity<Desk>) -> CommandItem {
             .h_flex()
             .w_full()
             .min_w_0()
-            .h(px(28.))
-            .gap(px(10.))
+            .h(height::SMALL)
+            .gap(pt(8.))
             .child(picture(&entry.goal, desk.read(cx).workbench(), cx))
-            .child(div().name().truncate().child(entry.name.clone()))
+            .child(div().list().truncate().child(entry.name.clone()))
             .child(div().flex_1())
             .child(
                 div()
@@ -597,10 +597,10 @@ fn item(entry: Entry, desk: &Entity<Desk>) -> CommandItem {
 fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
     let icon = match goal {
         Goal::Go(Place::Bot(id)) | Goal::Tell(id, _) => {
-            let eyes = workbench
-                .bot(*id)
-                .map_or(Eyes::Idle, |bot| workbench.eyes(bot, Timestamp::now()));
-            return owner(*id, eyes, workbench).into_any_element();
+            let presence = workbench.bot(*id).map_or(Presence::Idle, |bot| {
+                workbench.presence(bot, Timestamp::now())
+            });
+            return owner(*id, presence, workbench).into_any_element();
         }
         Goal::Session(id) => {
             return match workbench.session(*id) {
@@ -608,31 +608,31 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
                 None => Empty.into_any_element(),
             };
         }
-        Goal::Item(_) => IconName::CircleDot,
-        Goal::Chain(_) => IconName::MessagesSquare,
-        Goal::NewItem(_) => IconName::ListPlus,
-        Goal::NewSession => IconName::MessageSquarePlus,
-        Goal::Automation(_) | Goal::NewAutomation => IconName::CalendarClock,
-        Goal::Go(Place::Inbox) => IconName::Inbox,
+        Goal::Item(_) => Icon::Item,
+        Goal::Chain(_) => Icon::Messages,
+        Goal::NewItem(_) => Icon::Add,
+        Goal::NewSession => Icon::NewSession,
+        Goal::Automation(_) | Goal::NewAutomation => Icon::Automations,
+        Goal::Go(Place::Inbox) => Icon::Inbox,
         Goal::Go(Place::Page(page)) => match page {
-            Page::NewBot => IconName::Plus,
-            Page::Messages => IconName::MessagesSquare,
-            Page::Automations => IconName::CalendarClock,
-            Page::Projects => IconName::Folder,
-            Page::Settings => IconName::Settings2,
-            Page::Profile(_) => IconName::Contact,
+            Page::NewBot => Icon::Add,
+            Page::Messages => Icon::Messages,
+            Page::Automations => Icon::Automations,
+            Page::Projects => Icon::Projects,
+            Page::Settings => Icon::Settings,
+            Page::Profile(_) => Icon::Profile,
         },
-        Goal::Setting(_) => IconName::Settings2,
+        Goal::Setting(_) => Icon::Settings,
         Goal::Do(deed) => match deed {
-            Deed::ToggleSide | Deed::Panel(_) => IconName::PanelRight,
-            Deed::ToggleGrid => IconName::LayoutGrid,
-            Deed::CloseTab => IconName::X,
-            Deed::SwitchMode(_) => IconName::SquareTerminal,
-            Deed::Appearance(_) => IconName::SunMoon,
-            Deed::Speak(_) => IconName::Languages,
-            Deed::Pause(_, true) => IconName::Pause,
-            Deed::Pause(_, false) => IconName::Play,
-            Deed::Quit => IconName::Power,
+            Deed::ToggleSide | Deed::Panel(_) => Icon::SidePane,
+            Deed::ToggleGrid => Icon::Overview,
+            Deed::CloseTab => Icon::Close,
+            Deed::SwitchMode(_) => Icon::Terminal,
+            Deed::Appearance(_) => Icon::Appearance,
+            Deed::Speak(_) => Icon::Language,
+            Deed::Pause(_, true) => Icon::Pause,
+            Deed::Pause(_, false) => Icon::Play,
+            Deed::Quit => Icon::Quit,
         },
     };
     div()
@@ -641,6 +641,6 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .size(PICTURE)
-        .child(Icon::new(icon).size(px(16.)).text_color(cx.palette().soft))
+        .child(icon.regular().text_color(cx.palette().soft))
         .into_any_element()
 }

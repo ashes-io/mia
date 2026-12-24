@@ -11,10 +11,11 @@ use mia_domain::{Mode, SessionId};
 use mia_terminal::Terminal;
 
 use crate::{
-    ActivePalette as _, Closeup, TerminalPane, TerminalPaneEvent, TerminalTheme,
+    ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane, TerminalPaneEvent, TerminalTheme,
     composer::queue,
     conversation::Conversation,
     link::open_link,
+    pt,
     standing::standing,
     terminal::FindText,
     window::desk::{Desk, Finds},
@@ -101,7 +102,8 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TerminalPane> {
-        let theme = TerminalTheme::of(cx.theme().mode).sized(self.desk.read(cx).terminal_font());
+        let theme = TerminalTheme::of(cx.theme().mode)
+            .sized(self.desk.read(cx).terminal_font() as f32 * cx.zoom().factor());
         let new = || {
             let pane = cx.new(|cx| TerminalPane::new(terminal, theme.clone(), window, cx));
             cx.subscribe(&pane, |_, _, TerminalPaneEvent::OpenLink(url), cx| {
@@ -142,8 +144,8 @@ impl Render for SessionView {
                     .size_full()
                     .items_center()
                     .justify_center()
-                    .p(px(24.))
-                    .child(div().max_w(px(560.)).children(standing));
+                    .p(pt(20.))
+                    .child(div().max_w(pt(460.)).children(standing));
                 (standing.into_any_element(), None)
             }
         };

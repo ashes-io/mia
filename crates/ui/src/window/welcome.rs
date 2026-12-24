@@ -1,24 +1,12 @@
 //! What the user sees before there is a bot: what mia is for, and where to begin.
 
-use gpui_kit::{
-    assets::IconName,
-    component::{Icon, StyledExt as _},
-    prelude::*,
-    *,
-};
-use mia_domain::{Eyes, Face, Hue, Shape};
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
 use super::desk::{Desk, Page, Place};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, TextSize as _, button, heading, main_button,
-    spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, STRONG, Surfaces as _, TextSize as _, button,
+    heading, main_button, mark, pt, spoken,
 };
-
-const FACES: [(Shape, Hue, Eyes); 3] = [
-    (Shape::Round, Hue::Amber, Eyes::Idle),
-    (Shape::Pointed, Hue::Celadon, Eyes::Working),
-    (Shape::Tall, Hue::Periwinkle, Eyes::Idle),
-];
 
 pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let l = cx.language();
@@ -36,19 +24,18 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(24.))
+            .size(pt(20.))
             .rounded_full()
             .label()
-            .font_weight(FontWeight::MEDIUM);
+            .font_weight(STRONG);
         let sign = match done {
-            true => (sign.bg(p.jade_tint).text_color(p.jade))
-                .child(Icon::new(IconName::Check).size(px(14.))),
-            false => sign.bg(p.canvas).text_color(p.soft).child(nth.to_string()),
+            true => (sign.bg(p.selected).text_color(p.blue.text)).child(Icon::Done.regular()),
+            false => sign.bg(p.track).text_color(p.soft).child(nth.to_string()),
         };
         div()
             .flex()
-            .gap(px(14.))
-            .p(px(14.))
+            .gap(pt(12.))
+            .p(pt(12.))
             .items_center()
             .child(sign)
             .child(
@@ -56,7 +43,7 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().name().font_weight(FontWeight::MEDIUM).child(title))
+                    .child(div().list().font_weight(STRONG).child(title))
                     .child(spoken(why).list().text_color(p.soft)),
             )
     };
@@ -92,24 +79,18 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
         .size_full()
         .overflow_y_scroll()
         .items_center()
-        .p(px(24.))
+        .p(pt(20.))
         .child(div().flex_1())
         .child(
             div()
                 .v_flex()
                 .w_full()
-                .max_w(px(520.))
+                .max_w(pt(440.))
                 .items_center()
-                .child(div().flex().items_end().gap(px(10.)).children(FACES.map(
-                    |(shape, hue, eyes)| {
-                        let size = if eyes == Eyes::Working { 64. } else { 48. };
-                        let id = ElementId::named_usize("greeter", hue as usize);
-                        BotFace::new(id, Face { shape, hue }, eyes, px(size))
-                    },
-                )))
+                .child(mark(pt(48.)))
                 .child(
                     heading(l.pick("Put your coding agents to work", "让编程 agent 替你干活"))
-                        .mt(px(20.)),
+                        .mt(pt(16.)),
                 )
                 .child(
                     spoken(l.pick(
@@ -117,8 +98,8 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                          something needs your decision.",
                         "bot 接下任务，交给 agent 去做，只有需要你决定的时候才来找你。",
                     ))
-                    .name()
-                    .mt(px(6.))
+                    .list()
+                    .mt(pt(6.))
                     .text_center()
                     .text_color(p.soft),
                 )
@@ -126,13 +107,10 @@ pub fn welcome(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                     div()
                         .v_flex()
                         .w_full()
-                        .mt(px(24.))
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.raised)
+                        .mt(pt(20.))
+                        .group_card(cx)
                         .child(project)
-                        .child(div().h(px(1.)).bg(p.line))
+                        .child(div().h(pt(1.)).bg(p.line))
                         .child(bot),
                 ),
         )
