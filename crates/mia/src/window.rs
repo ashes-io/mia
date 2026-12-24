@@ -34,8 +34,7 @@ use mia_link::{Build, Presence, Reply, Service};
 use mia_models::{Draft, Helper};
 use mia_service::{Call, Desktop, Mia, Request, Wish, Word};
 use mia_ui::{
-    ActiveLanguage as _, Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News,
-    TellReview, Warning,
+    Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News, TellReview, Warning,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
@@ -135,7 +134,9 @@ async fn show(
     });
     let (service, mia) = service.await?;
     let state = service.workbench().next().await;
-    let state = state.ok_or_else(|| Complaint::other("mia has just ended"))?;
+    let state = state.ok_or_else(|| {
+        Complaint::other(mia_language::Language::of_system().mia_has_just_ended())
+    })?;
 
     let link = Rc::new(Link {
         service,
@@ -424,9 +425,8 @@ impl Host for Behind {
         helper: Helper,
         cx: &mut App,
     ) -> Task<Result<Draft, Refused>> {
-        let language = cx.language().pick("English", "简体中文").to_owned();
         let service = &self.0.service;
-        let draft = service.draft_about_changes(session, helper, language);
+        let draft = service.draft_about_changes(session, helper);
         cx.spawn(async move |_| draft.get().await)
     }
 

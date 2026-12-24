@@ -544,10 +544,7 @@ fn a_helper_reads_what_it_writes_about() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("README.md", "# Parser\n")]);
     let helper = Helper::CommitMessage;
-    let language = "English".into();
-    let draft = bench
-        .engine
-        .draft_about_changes(done.worker, helper, language);
+    let draft = bench.engine.draft_about_changes(done.worker, helper);
     let agent = bench.stage.enter();
     let prompt = agent.begins();
     assert!(prompt.contains("Begin"), "{prompt}");

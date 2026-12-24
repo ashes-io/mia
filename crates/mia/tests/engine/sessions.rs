@@ -153,9 +153,7 @@ fn an_agent_writes_a_commit_message() {
     let bench = Bench::new();
     bench.mock.agent.push(Answer::new().text("Add a parser"));
     let diff = "diff --git a/parser.rs b/parser.rs\n+fn parse() {}".into();
-    let draft = bench
-        .engine
-        .draft(Helper::CommitMessage, diff, "English".into());
+    let draft = bench.engine.draft(Helper::CommitMessage, diff);
     let draft = draft.wait().unwrap();
     assert_eq!((&*draft.text, draft.fallback), ("Add a parser", None));
     let requests = bench.mock.agent.requests();

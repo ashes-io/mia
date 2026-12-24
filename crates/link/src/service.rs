@@ -357,26 +357,13 @@ impl Service {
     }
 
     /// Has a helper write a short text for the user.
-    pub fn draft(&self, helper: Helper, material: String, language: String) -> Answer<Draft> {
-        self.look(Ask::Draft {
-            helper,
-            material,
-            language,
-        })
+    pub fn draft(&self, helper: Helper, material: String) -> Answer<Draft> {
+        self.look(Ask::Draft { helper, material })
     }
 
     /// Like `draft`, about the changes of a worker.
-    pub fn draft_about_changes(
-        &self,
-        worker: SessionId,
-        helper: Helper,
-        language: String,
-    ) -> Answer<Draft> {
-        self.look(Ask::DraftAboutChanges {
-            worker,
-            helper,
-            language,
-        })
+    pub fn draft_about_changes(&self, worker: SessionId, helper: Helper) -> Answer<Draft> {
+        self.look(Ask::DraftAboutChanges { worker, helper })
     }
 
     /// Says something that is none of the engine's business. Whoever does not need the reply can

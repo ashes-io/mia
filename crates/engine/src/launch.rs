@@ -37,6 +37,8 @@ pub struct Launch {
     who: Option<Who>,
     session: SessionId,
     role: Role,
+    /// What the agent writes to the user in.
+    language: &'static str,
     mode: Mode,
     private: PathBuf,
     resume: Option<String>,
@@ -76,8 +78,13 @@ impl Launch {
         let access = self.bridge.grant(self.session, self.role);
         self.bridge.offer_browser(self.session, self.browser);
         let setup = Setup {
-            instructions: instructions::of(self.role, self.who.as_ref(), self.browser)
-                .map_err(|error| Obstacle::Failed(error.to_string()))?,
+            instructions: instructions::of(
+                self.role,
+                self.who.as_ref(),
+                self.browser,
+                self.language,
+            )
+            .map_err(|error| Obstacle::Failed(error.to_string()))?,
             folder,
             private: self.private,
             resume: self.resume,
@@ -127,6 +134,7 @@ impl Core {
             who: self.who(session).map_err(failed)?,
             session: session.id,
             role: session.role,
+            language: self.language(),
             mode: session.mode,
             private: self.private.join(session.id.to_string()),
             resume: session.native_id.clone(),

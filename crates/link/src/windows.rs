@@ -507,18 +507,9 @@ impl Caller {
             }
             Ask::Models(agent) => self.once(number, engine.models(agent)),
             Ask::Find(agent) => self.once(number, engine.find(agent)),
-            Ask::Draft {
-                helper,
-                material,
-                language,
-            } => self.once(number, engine.draft(helper, material, language)),
-            Ask::DraftAboutChanges {
-                worker,
-                helper,
-                language,
-            } => {
-                let draft = engine.draft_about_changes(worker, helper, language);
-                self.once(number, draft)
+            Ask::Draft { helper, material } => self.once(number, engine.draft(helper, material)),
+            Ask::DraftAboutChanges { worker, helper } => {
+                self.once(number, engine.draft_about_changes(worker, helper))
             }
         }
     }

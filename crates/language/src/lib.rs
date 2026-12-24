@@ -31,6 +31,7 @@ pub use domain::joined;
 use std::borrow::Borrow;
 
 use jiff::SignedDuration;
+use mia_domain::Workbench;
 use serde::{Deserialize, Serialize};
 use unic_langid::LanguageIdentifier;
 
@@ -43,6 +44,14 @@ pub enum Language {
 
 impl Language {
     pub const ALL: [Self; 2] = [Self::English, Self::Chinese];
+
+    /// What the user has chosen in the window, which keeps it among the settings, or else the
+    /// language of their system.
+    pub fn of_user(workbench: &Workbench) -> Self {
+        let memory = workbench.settings.get("window");
+        let chosen = memory.and_then(|memory| Self::deserialize(memory.get("language")?).ok());
+        chosen.unwrap_or_else(Self::of_system)
+    }
 
     /// The language of the user's system, as far as mia speaks it.
     pub fn of_system() -> Self {
