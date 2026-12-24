@@ -5,7 +5,8 @@ use std::{sync::Arc, time::Duration};
 
 use gpui_kit::*;
 use jiff::Timestamp;
-use mia_domain::{BotId, Need, Session, Workbench};
+use mia_domain::{BotId, Need, NoticeSettings, Session, Workbench};
+use serde::Deserialize as _;
 
 use super::{desk::Place, palette::Goal, words::joined};
 use crate::{ActiveLanguage as _, Language};
@@ -65,7 +66,7 @@ impl Notices {
             self.see(needs, cx);
             return;
         }
-        if self.telling.is_some() {
+        if self.telling.is_some() || self.unheard(&self.workbench).is_empty() {
             return;
         }
         self.telling = Some(cx.spawn(async move |notices, cx| {
@@ -81,6 +82,18 @@ impl Notices {
                 })
                 .ok();
         }));
+    }
+
+    /// What has begun to need the user since they last looked, if they want to be called for it.
+    fn unheard<'a>(&self, workbench: &'a Workbench) -> Vec<Need<'a>> {
+        let settings = workbench.settings.get(NoticeSettings::NAME);
+        let settings = settings.and_then(|it| NoticeSettings::deserialize(it).ok());
+        let settings = settings.unwrap_or_default();
+        let mut new = workbench.overview(None, Timestamp::now()).needs_you;
+        new.retain(|need| {
+            settings.call_for(need) && !self.known.contains(&(Goal::of(need), need.since()))
+        });
+        new
     }
 
     /// The user has mia before them, but may just be turning away.
@@ -109,9 +122,7 @@ impl Notices {
         }
         let l = cx.language();
         let workbench = self.workbench.clone();
-        let mut new = workbench.overview(None, Timestamp::now()).needs_you;
-        new.retain(|need| !self.known.contains(&(Goal::of(need), need.since())));
-        let (goal, (title, about)) = match &new[..] {
+        let (goal, (title, about)) = match &self.unheard(&workbench)[..] {
             [] => return false,
             [need] => (Goal::of(need), l.notice(need, &workbench)),
             several => (Goal::Go(Place::Inbox), l.notices(several, &workbench)),

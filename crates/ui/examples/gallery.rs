@@ -403,7 +403,7 @@ impl Gallery {
             .child(
                 row()
                     .child(mark(pt(28.)))
-                    .child(user_picture(l.pick("Lin", "林"), pt(28.), cx))
+                    .child(user_picture(l.pick("Lin", "林"), None, pt(28.), cx))
                     .children(agents),
             )
     }

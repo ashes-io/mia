@@ -6,6 +6,16 @@ theme-light = Light
 theme-dark = Dark
 language = Language
 
+# On an empty stage.
+pick-session = Pick one on the left.
+pick-or-search = Pick one on the left, or press { $keys } to search.
+
+# Above the lines of a changed file.
+next-change = Next change
+previous-change = Previous change
+# What a button does, and the keys that do it too.
+with-keys = { $name } ({ $keys })
+
 debugging = Debugging
 debugging-lets-others-in = Every program of yours can see and use this window, because mia was started with --debug.
 

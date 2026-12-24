@@ -14,7 +14,7 @@ use mia_bridge::{Ask, Bridge, Call, Request};
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live, NoReport,
-    Profile, Refused, SessionId, SessionState, Workbench,
+    NoticeSettings, Profile, Refused, SessionId, SessionState, UserSettings, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -261,6 +261,10 @@ impl Core {
                 Command::Project(command) => self.project_command(command),
                 Command::Automation(command) => self.automation_command(command),
                 Command::Set { name, value } => self.set(name, value),
+                Command::KeepPicture { id, picture } => {
+                    let kept = self.ledger.keep_picture(id, picture.bytes());
+                    kept.map_err(|error| Refused::NotWritten(error.to_string()))
+                }
                 // The data is open. What could not be saved is tried again after every command.
                 Command::Retry => Ok(()),
             }
@@ -288,6 +292,8 @@ impl Core {
             Limits::NAME => check::<Limits>(&value)?,
             AgentSettings::NAME => check::<AgentSettings>(&value)?,
             BrowserSettings::NAME => check::<BrowserSettings>(&value)?,
+            NoticeSettings::NAME => check::<NoticeSettings>(&value)?,
+            UserSettings::NAME => check::<UserSettings>(&value)?,
             _ => {}
         }
         let is_for_the_browser = name == BrowserSettings::NAME;

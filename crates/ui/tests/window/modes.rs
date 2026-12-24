@@ -63,6 +63,8 @@ async fn what_is_typed_goes_to_the_agents_own_interface(cx: &mut TestAppContext)
 async fn the_letters_and_keys_of_a_terminal_are_to_the_users_liking(cx: &mut TestAppContext) {
     let terminal = sample::interface("printf 'Agent> '");
     let mut user = in_terminal(idle(), Some(terminal.clone()), cx).await;
+    // All keys are in sight.
+    user.resize(1400., 1600.);
     user.click_terminal();
     user.press("ctrl-k");
     assert!(!user.sees("New bot, Go to"), "the program has the key");
@@ -71,7 +73,8 @@ async fn the_letters_and_keys_of_a_terminal_are_to_the_users_liking(cx: &mut Tes
     user.press("ctrl-shift-k");
     user.type_in("size of letters");
     user.press("enter");
-    user.fill("Size of letters", "26");
+    user.fill("Size of letters in a terminal", "26");
+    user.click("Keys");
     user.click("Go to mia");
     user.press("ctrl-k");
     user.type_in("new parser");

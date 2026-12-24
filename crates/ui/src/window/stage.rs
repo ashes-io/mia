@@ -10,7 +10,7 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{Mode, Presence, Profile, Session, SessionId, SessionState};
 
-use super::{desk::Desk, entries, status::Status};
+use super::{desk::Desk, entries, keys::Shortcut, status::Status};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, SessionTab, Sign,
     TextSize as _, choice, empty_state, height, icon_button, pt, session_tabs, sign,
@@ -262,10 +262,10 @@ impl Render for Stage {
         let content = match watched[..] {
             [] => empty_state(
                 l.pick("No session open", "没有打开的会话"),
-                l.pick(
-                    "Pick one on the left, or press Ctrl K to search.",
-                    "从左边选一个，或者按 Ctrl K 搜索。",
-                ),
+                match self.desk.read(cx).keys(Shortcut::Search).first() {
+                    Some(keys) => l.pick_or_search(&keys.to_string()).into(),
+                    None => SharedString::from(l.pick_session()),
+                },
                 cx,
             )
             .size_full()

@@ -16,12 +16,16 @@ use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, PageId,
-    ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
+    PictureId, ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState,
+    UserSettings, Workbench,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 
-use super::warning::{Warning, has_chinese};
+use super::{
+    keys::{self, Chosen, Keys, Shortcut},
+    warning::{Warning, has_chinese},
+};
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
     agents::Agents,
@@ -72,6 +76,10 @@ pub enum Page {
 pub enum Spot {
     #[default]
     General,
+    /// How the user appears.
+    You,
+    Notices,
+    Keys,
     Providers,
     /// Where a provider is put together before it is added.
     NewProvider,
@@ -144,6 +152,8 @@ struct Memory {
     terminal_font: u32,
     /// Whether mia's short keys work in a terminal, too.
     takes_keys: bool,
+    /// The shortcuts that have other keys than usual.
+    keys: Chosen,
     /// What the user has written in a session, but not sent.
     drafts: HashMap<SessionId, String>,
 }
@@ -169,6 +179,7 @@ impl Default for Memory {
             knows_no_font_has_chinese: false,
             terminal_font: TerminalTheme::FONT_SIZE,
             takes_keys: false,
+            keys: Chosen::default(),
             drafts: HashMap::new(),
         }
     }
@@ -301,6 +312,7 @@ impl Desk {
     pub fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<Self>) -> Self {
         let mut memory = Memory::in_settings(&workbench);
         memory.forget_the_gone(&workbench);
+        keys::change(&Chosen::default(), &memory.keys, cx);
         choose_appearance(memory.appearance, cx);
         choose_language(memory.language, cx);
         choose_zoom(memory.zoom, cx);
@@ -450,6 +462,22 @@ impl Desk {
     /// How the user runs their agents.
     pub fn agent_settings(&self) -> AgentSettings {
         agent_settings(self.setting(AgentSettings::NAME))
+    }
+
+    /// How the user appears.
+    pub fn user(&self) -> UserSettings {
+        self.part(UserSettings::NAME)
+    }
+
+    pub fn change_user(&mut self, change: impl FnOnce(&mut UserSettings), cx: &mut Context<Self>) {
+        let mut user = self.user();
+        change(&mut user);
+        self.set(UserSettings::NAME, json!(user), cx);
+    }
+
+    /// Where a picture of the user's own is. It may be gone.
+    pub fn picture(&self, id: PictureId) -> Arc<Path> {
+        self.host.picture(id)
     }
 
     fn mind_the_agents(&self, cx: &mut Context<Self>) {
@@ -675,6 +703,14 @@ impl Desk {
     pub fn setting(&self, name: &str) -> Option<&Value> {
         let changed = self.changed_settings.get(name);
         changed.or_else(|| self.workbench.settings.get(name))
+    }
+
+    /// The same, or its usual values if the user has not set it. What cannot be read has no effect
+    /// in the engine either.
+    pub fn part<T: DeserializeOwned + Default>(&self, name: &str) -> T {
+        let kept = self.setting(name).cloned();
+        kept.and_then(|kept| serde_json::from_value(kept).ok())
+            .unwrap_or_default()
     }
 
     pub fn set(&mut self, name: &'static str, value: Value, cx: &mut Context<Self>) {
@@ -1075,6 +1111,25 @@ impl Desk {
         self.changed(cx);
     }
 
+    /// The keys for a shortcut as the user has them.
+    pub fn keys(&self, shortcut: Shortcut) -> Keys {
+        shortcut.keys(&self.memory.keys)
+    }
+
+    pub fn chosen_keys(&self) -> &Chosen {
+        &self.memory.keys
+    }
+
+    pub fn choose_keys(&mut self, shortcut: Shortcut, keys: Keys, cx: &mut Context<Self>) {
+        let before = self.memory.keys.clone();
+        match keys == shortcut.usual() {
+            true => self.memory.keys.remove(&shortcut),
+            false => self.memory.keys.insert(shortcut, keys),
+        };
+        keys::change(&before, &self.memory.keys, cx);
+        self.changed(cx);
+    }
+
     pub fn column_width(&self) -> f32 {
         self.memory.column_width
     }
@@ -1250,6 +1305,10 @@ mod tests {
 
         fn folder(&self) -> &Path {
             Path::new("/")
+        }
+
+        fn picture(&self, _: PictureId) -> Arc<Path> {
+            Path::new("/").into()
         }
 
         fn agents(&self, _: &AgentSettings) -> Vec<Profile> {

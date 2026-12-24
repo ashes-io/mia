@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, Loss, MessageId, Mode, Obstacle, PageId, Party, PermissionMode, Permit, Plan,
-    ProjectId, Response, Selection, SessionId, Snapshot,
+    ItemId, Loss, MessageId, Mode, Obstacle, PageId, Party, PermissionMode, Permit, Picture,
+    PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -30,6 +30,13 @@ pub enum Command {
     Set {
         name: String,
         value: Value,
+    },
+    /// Keeps a picture of the user's own, so that they or a bot can have it. It goes when mia
+    /// starts again and nobody has it.
+    KeepPicture {
+        /// A new one, because what a picture shows never changes.
+        id: PictureId,
+        picture: Picture,
     },
     /// Tries once more to open mia's data, which could not be used before.
     Retry,

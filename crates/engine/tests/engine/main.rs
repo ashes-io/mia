@@ -17,6 +17,7 @@ mod landing;
 mod messages;
 mod modes;
 mod pages;
+mod pictures;
 mod projects;
 mod quitting;
 mod recovery;

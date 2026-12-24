@@ -304,10 +304,7 @@ fn choose(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
 
 impl Desk {
     pub fn browser_settings(&self) -> BrowserSettings {
-        let known = self.setting(BrowserSettings::NAME).cloned();
-        known
-            .and_then(|known| serde_json::from_value(known).ok())
-            .unwrap_or_default()
+        self.part(BrowserSettings::NAME)
     }
 
     /// What is changed holds from the next start of the browser or the next download on.

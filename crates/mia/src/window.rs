@@ -8,7 +8,8 @@ use jiff::Timestamp;
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, DataError, Event,
-    Installation, Loss, ModelSpec, Obstacle, Profile, Refused, Run, SessionId, Trouble, Workbench,
+    Installation, Loss, ModelSpec, Obstacle, PictureId, Profile, Refused, Run, SessionId, Trouble,
+    Workbench,
 };
 use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
 use mia_models::{Draft, Helper};
@@ -108,6 +109,10 @@ impl Host for Behind {
 
     fn folder(&self) -> &Path {
         &self.0.places.data
+    }
+
+    fn picture(&self, id: PictureId) -> Arc<Path> {
+        mia_store::picture_file(&self.0.places.data, id).into()
     }
 
     fn is_debugged(&self) -> bool {
