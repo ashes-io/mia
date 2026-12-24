@@ -39,20 +39,26 @@
 //! the window does not read, that thread stands still, and what is new comes together in the
 //! engine's followers, so it goes over in one piece later.
 //!
+//! A page of the browser has a connection of its own for each window that shows it, on which its
+//! pictures are handed over as shared memory.
+//!
 //! The workbench goes over as the entries that are others than before. The link finds those by
 //! comparing: the engine shares what it has not changed.
 
+mod download;
 mod edits;
 mod errands;
 mod frames;
 mod hearing;
 mod meeting;
+mod pages;
 mod questions;
 mod reply;
 mod service;
 mod windows;
 
 pub use meeting::{Build, Called, Caller, End, call, end};
+pub use pages::PageView;
 pub use reply::Reply;
 pub use service::{Presence, Service};
 pub use windows::{Heard, WindowId, Windows};

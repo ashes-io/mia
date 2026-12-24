@@ -1243,7 +1243,7 @@ async fn a_browser_is_downloaded_when_there_is_none(cx: &mut TestAppContext) {
     let mut user = in_settings("Browser", Settings::default(), cx).await;
     assert!(!user.sees("Download Chrome for Testing"), "there is one");
     let missing = NoBrowser::NotFound {
-        looked_for: vec!["google-chrome", "chromium"],
+        looked_for: vec!["google-chrome".into(), "chromium".into()],
     };
     now_finds(Err(missing), &mut user);
     assert!(user.sees("No browser found") && user.sees("chromium"));

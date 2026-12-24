@@ -1468,7 +1468,7 @@ fn without_browser(l: Language) -> State {
         "brave-browser",
         "vivaldi-stable",
     ];
-    let looked_for = looked_for.into();
+    let looked_for = looked_for.map(Into::into).into();
     let browser = &state.backstage.browser;
     browser.finds(Err(NoBrowser::NotFound { looked_for }));
     state

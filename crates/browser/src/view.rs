@@ -4,6 +4,7 @@ use std::{
 };
 
 use mia_display::{Awake, WindowId};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
@@ -30,7 +31,7 @@ pub struct View {
 }
 
 /// What the user does with mouse, keyboard and input method.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Input {
     /// The mouse does something at this point, while these keys are held.
     Pointer(Point, Pointer, Modifiers),
@@ -48,7 +49,7 @@ pub enum Input {
 }
 
 /// Where the user goes from a page.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Go {
     /// To what they typed as an address.
     To(String),
@@ -193,7 +194,8 @@ impl View {
         self.run.state().fronts.get(&self.window) == Some(&self.page)
     }
 
-    fn take_control(&self) {
+    /// The user wants to act on the page, though they have done nothing with it yet.
+    pub fn take_control(&self) {
         let taken = self.run.change(|state| {
             let page = state.pages.get_mut(&self.page);
             let page = page.filter(|page| page.page.control == Control::Agent);

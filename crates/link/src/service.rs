@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use mia_browser::{DownloadError, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, Event,
     Installation, Loss, ModelSpec, Profile, Refused, Review, Run, SessionId, Trouble, Workbench,
@@ -21,10 +22,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Build, Called, Caller, Reply, call,
+    Build, Called, Caller, PageView, Reply, call,
     frames::{Frame, Frames, Number},
     hearing::{Again, Hearing, Once},
-    meeting::PATIENCE,
+    meeting::{PATIENCE, Purpose},
     questions::{Ask, Question, Remark, Seen, SessionNews, TerminalNews},
 };
 
@@ -51,6 +52,8 @@ pub enum Presence {
 
 /// What this end knows of the other.
 struct Line {
+    run: PathBuf,
+    build: Build,
     talk: Mutex<Talk>,
     presence: Mutex<(Presence, Vec<Feed<Presence>>)>,
     /// Rings when `wish` has changed.
@@ -90,8 +93,10 @@ impl Service {
         hear: impl Fn(Value, Reply) + Send + 'static,
     ) -> io::Result<Self> {
         let (run, build) = (caller.run.clone(), caller.build.clone());
-        let (stream, frames) = caller.begin()?;
+        let (stream, frames) = caller.begin(&Purpose::Window)?;
         let line = Arc::new(Line {
+            run,
+            build,
             talk: Mutex::new(Talk {
                 stream: Some(stream),
                 asked: BTreeMap::new(),
@@ -104,8 +109,6 @@ impl Service {
         });
         let listener = Listener {
             line: line.clone(),
-            run,
-            build,
             revive: Box::new(revive),
             hear: Box::new(hear),
         };
@@ -199,10 +202,7 @@ impl Service {
 
     /// Follows what a worker has changed.
     pub fn review(&self, worker: SessionId) -> Follower<Result<Review, Refused>> {
-        self.0.follow(Ask::Review(worker), |said, feed| {
-            let review = serde_json::from_slice(said);
-            review.is_ok_and(|review| feed.tell(|news| *news = Some(review)))
-        })
+        self.0.follow(Ask::Review(worker), last)
     }
 
     /// Has the engine do something. If the service goes away meanwhile, nobody knows whether it
@@ -248,6 +248,65 @@ impl Service {
         agents.map(|agent| agent.profile()).collect()
     }
 
+    /// Follows the pages of all sessions that have any, each oldest first.
+    pub fn pages(&self) -> Follower<BTreeMap<SessionId, Vec<mia_browser::Page>>> {
+        self.0.follow(Ask::Pages, last)
+    }
+
+    /// Follows what happens in the browser, except for what [`pages`](Self::pages) and
+    /// [`view`](Self::view) tell. What happens while the service is away is lost.
+    pub fn happenings(&self) -> Follower<Vec<mia_browser::Event>> {
+        self.0.follow(Ask::Happenings, |said, feed| {
+            match serde_json::from_slice::<Result<_, Refused>>(said) {
+                Ok(Ok(event)) => feed.tell(|news: &mut Option<Vec<_>>| {
+                    news.get_or_insert_default().push(event);
+                }),
+                Ok(Err(_)) => feed.is_followed(),
+                Err(_) => false,
+            }
+        })
+    }
+
+    /// Opens what the user typed as an address, or an empty page.
+    pub fn open_page(
+        &self,
+        session: SessionId,
+        address: Option<String>,
+    ) -> Answer<Result<PageId, Refusal>> {
+        self.0
+            .ask(Ask::OpenPage { session, address }, Refused::Unknown)
+    }
+
+    pub fn close_page(&self, page: PageId) -> Answer<()> {
+        self.0.ask(Ask::ClosePage(page), Refused::Unknown)
+    }
+
+    /// Puts a page in front of the user. Its screens end when either end is gone, and at once if
+    /// there is no such page.
+    pub fn view(&self, page: PageId, size: Size) -> (PageView, Follower<Screen>) {
+        let (run, build) = (self.0.run.clone(), self.0.build.clone());
+        PageView::open(move || match call(&run, &build)? {
+            Called::Service(caller) => caller.begin(&Purpose::Page(page, size)),
+            Called::Nobody | Called::Other(_) => Err(io::ErrorKind::NotFound.into()),
+        })
+    }
+
+    /// The browser that would be used now.
+    pub fn browser_program(&self) -> Answer<Result<Program, NoBrowser>> {
+        self.look(Ask::BrowserProgram)
+    }
+
+    /// The version of a browser that is newer than the downloaded copy, if there is one.
+    pub fn newer_browser(&self) -> Answer<Result<Option<String>, DownloadError>> {
+        self.look(Ask::NewerBrowser)
+    }
+
+    /// Downloads a browser, and tells how far that is. All windows share one download. It ends
+    /// when the last one that follows it stops doing so, but goes on when a window closes.
+    pub fn download_browser(&self) -> Follower<Result<Fetched, Refused>> {
+        self.0.follow(Ask::DownloadBrowser, last)
+    }
+
     /// Asks an agent for its models. It is started for that, which can take seconds.
     pub fn models(&self, agent: AgentId) -> Answer<Vec<ModelSpec>> {
         self.look(Ask::Models(agent))
@@ -291,6 +350,12 @@ impl Service {
     fn look<T: DeserializeOwned + Send + 'static>(&self, ask: Ask) -> Answer<T> {
         self.0.ask(ask, Refused::OutOfReach)
     }
+}
+
+/// Hears something of which only the last state is of interest.
+fn last<T: DeserializeOwned>(said: &[u8], feed: &Feed<T>) -> bool {
+    let said = serde_json::from_slice(said);
+    said.is_ok_and(|said| feed.tell(|news| *news = Some(said)))
 }
 
 impl Drop for Service {
@@ -427,8 +492,6 @@ impl Talk {
 /// The thread that listens to the service, and finds it again.
 struct Listener {
     line: Arc<Line>,
-    run: PathBuf,
-    build: Build,
     revive: Revive,
     hear: Hear,
 }
@@ -500,7 +563,7 @@ impl Listener {
         loop {
             match self.call() {
                 Ok(Called::Service(caller)) => {
-                    if let Ok((stream, frames)) = caller.begin() {
+                    if let Ok((stream, frames)) = caller.begin(&Purpose::Window) {
                         self.line.resume(stream);
                         return Some(frames);
                     }
@@ -525,7 +588,7 @@ impl Listener {
         (self.revive)()?;
         let begun = Instant::now();
         loop {
-            match call(&self.run, &self.build)? {
+            match call(&self.line.run, &self.line.build)? {
                 Called::Nobody if begun.elapsed() < PATIENCE && !self.is_to_close() => {
                     thread::sleep(PAUSE);
                 }

@@ -4742,6 +4742,7 @@ name = "mia-display"
 version = "0.1.0"
 dependencies = [
  "rustix",
+ "serde",
  "smithay",
  "tempfile",
  "wayland-client",
@@ -4824,6 +4825,7 @@ name = "mia-link"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "cursor-icon",
  "jiff 1.1.1",
  "mia-agents",
  "mia-bridge",

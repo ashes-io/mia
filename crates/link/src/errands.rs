@@ -4,7 +4,7 @@ use std::{
     future::poll_fn,
     io,
     net::Shutdown,
-    os::unix::net::UnixStream,
+    os::{fd::OwnedFd, unix::net::UnixStream},
     pin::{Pin, pin},
     sync::{Arc, mpsc},
     task::{Context, Poll, Wake, Waker},
@@ -139,6 +139,13 @@ impl Voice {
 
     pub fn send(&self, frame: &Frame) {
         if frame.send(&self.0).is_err() {
+            self.hang_up();
+        }
+    }
+
+    /// Hands over a file with it.
+    pub fn send_with(&self, file: &OwnedFd, frame: &Frame) {
+        if frame.send_with(file, &self.0).is_err() {
             self.hang_up();
         }
     }

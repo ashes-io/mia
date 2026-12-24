@@ -160,7 +160,9 @@ pub fn rude(run: &Path, purpose: &str) -> UnixStream {
     let mut stream = UnixStream::connect(run.join("window.sock")).unwrap();
     stream.set_read_timeout(Some(PATIENCE)).unwrap();
     let build = serde_json::to_string(&build()).unwrap();
-    writeln!(stream, "{{\"mia\":{build}}}\n{purpose}").unwrap();
+    // In one piece, because the other end may hang up before it has read all of it.
+    let hello = format!("{{\"mia\":{build}}}\n{purpose}\n");
+    stream.write_all(hello.as_bytes()).unwrap();
     stream
 }
 

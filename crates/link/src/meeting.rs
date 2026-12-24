@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use mia_browser::{PageId, Size};
 use mia_domain::Refused;
 use rustix::{
     net::sockopt::socket_peercred,
@@ -66,6 +67,8 @@ pub enum Purpose {
     Window,
     /// It has one question, which follows in a frame.
     Word,
+    /// It shows this page.
+    Page(PageId, Size),
     /// It wants nothing else.
     End(End),
 }
@@ -195,10 +198,10 @@ impl Caller {
         Service::open(self, revive, hear)
     }
 
-    /// Says that this is a window, which goes on with frames in both directions.
-    pub(crate) fn begin(self) -> io::Result<(UnixStream, Frames)> {
+    /// Says what this is for, which goes on with frames in both directions.
+    pub(crate) fn begin(self, purpose: &Purpose) -> io::Result<(UnixStream, Frames)> {
         let stream = self.reader.get_ref().try_clone()?;
-        write_line(&stream, &Purpose::Window)?;
+        write_line(&stream, purpose)?;
         stream.set_read_timeout(None)?;
         Ok((stream, Frames::new(self.reader)))
     }

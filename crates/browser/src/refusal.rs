@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 
 use mia_domain::Permit;
+use serde::{Deserialize, Serialize};
 
 use crate::{Dialog, NoBrowser, PageId};
 
 /// Why an action was not carried out, in words for the agent. What a page says in them is quoted
 /// and named untrusted.
-#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, thiserror::Error)]
 pub enum Refusal {
     /// The agent can try again once this is in the `Rules` of its session.
     #[error("the user has to allow this first: {0}")]

@@ -4,11 +4,12 @@ use std::{
 };
 
 use mia_domain::SessionId;
+use serde::{Deserialize, Serialize};
 
 use crate::{Menu, PageId, Point};
 
 /// Something that others may want to know. An event that waits to be received is not sent again.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     /// The pages of this session, or something about one of them, are different now.
     Pages(SessionId),
