@@ -150,6 +150,10 @@ _Avoid_: Task, job, run, swarm
 How a **Mission** is arranged: who leads, who talks to whom, and who judges. There are Orchestrator, Swarm, Teamwork and Workflow.
 _Avoid_: Mode, pattern, strategy
 
+**Proposal**:
+A **Mission** before it begins: goal, **Formation**, **Team** and limits, and the **Brief** or script that the user has to approve. The user changes it, begins it or dismisses it.
+_Avoid_: Draft, plan, request
+
 **Lead**:
 Whoever divides the goal, hands out the parts and says when it is reached: the **Bot**, a **Member** with that duty, or the script of a **Workflow**.
 _Avoid_: Coordinator, manager, sentinel
