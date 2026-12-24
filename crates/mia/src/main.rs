@@ -2,6 +2,7 @@
 
 mod complaint;
 mod debug;
+mod login;
 mod startup;
 mod window;
 

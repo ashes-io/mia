@@ -117,6 +117,15 @@ async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn mia_starts_at_login_if_the_user_wants_it(cx: &mut TestAppContext) {
+    let mut user = in_settings("Start and version", Settings::default(), cx).await;
+    user.click("Start when you log in");
+    assert!(user.backstage.starts_at_login.get());
+    user.click("Start when you log in");
+    assert!(!user.backstage.starts_at_login.get());
+}
+
+#[gpui_kit::test]
 async fn a_known_provider_is_added_with_two_clicks(cx: &mut TestAppContext) {
     let mut user = in_settings("Providers", Settings::default(), cx).await;
     assert!(user.sees("No provider yet"));

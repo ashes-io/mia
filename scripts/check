@@ -11,6 +11,7 @@ declare -A checks=(
     [format]='cargo fmt --all --check'
     [lint]='CARGO_TARGET_DIR=/target/lint cargo clippy --offline --locked --workspace --all-targets -- --deny warnings'
     [test]='CARGO_TARGET_DIR=/target/test cargo test --offline --locked --workspace --no-fail-fast'
+    [licences]='scripts/licences > /dev/null'
     [input-method]='CARGO_TARGET_DIR=/target/test scripts/desktop crates/ui/tests/input-method.sh'
 )
 declare -A running

@@ -62,7 +62,7 @@ fn install(desktop: &Desktop) -> PathBuf {
     let new = mia.with_extension("new");
     // Nobody can start a file that is open for writing. If this program had it open, every other
     // program that a test starts at that moment would have it too for a while.
-    let copy = Command::new("cp").arg(MIA).arg(&new).status();
+    let copy = Command::new("cp").arg(program()).arg(&new).status();
     assert!(copy.unwrap().success());
     fs::rename(new, &mia).unwrap();
     mia

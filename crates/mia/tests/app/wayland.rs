@@ -12,7 +12,7 @@ use std::{
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::desktop::{MIA, PATIENCE};
+use crate::desktop::{PATIENCE, program};
 
 /// Draws into memory, and lets only a program with a token come to the front.
 const CONFIGURATION: &str = "
@@ -67,7 +67,7 @@ impl Sway {
 
     /// Has the desktop start mia, as when its icon is pressed.
     fn start(&self) {
-        self.tell(&["exec", MIA]);
+        self.tell(&["exec", &program()]);
     }
 
     /// Whether mia has a window, and that is in front. `None` if it has none.

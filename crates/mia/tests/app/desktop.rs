@@ -1,6 +1,7 @@
 //! A desktop with nothing on it but mia: a display, a window manager, a session bus and a home.
 
 use std::{
+    env,
     ffi::OsStr,
     fs::{self, DirEntry},
     io::{BufRead as _, BufReader},
@@ -12,13 +13,16 @@ use std::{
 
 use tempfile::TempDir;
 
+/// The mia to test: the one that was just built, unless another is named.
+pub fn program() -> String {
+    env::var("MIA_PROGRAM").unwrap_or_else(|_| env!("CARGO_BIN_EXE_mia").into())
+}
+
 /// Far more than anything here takes, even on a busy machine.
 pub const PATIENCE: Duration = Duration::from_secs(300);
 
 /// How long something that must not happen is given to happen.
 const A_WHILE: Duration = Duration::from_secs(2);
-
-pub const MIA: &str = env!("CARGO_BIN_EXE_mia");
 
 /// How long the desktop has to show what comes of something.
 const MOMENT: Duration = Duration::from_millis(500);
@@ -135,7 +139,7 @@ impl Desktop {
     /// Starts mia as a launcher does it: with no terminal around it. If it takes a window, it
     /// becomes that.
     pub fn start(&self, arguments: &[&str]) -> Mia {
-        self.start_this(Path::new(MIA), arguments)
+        self.start_this(Path::new(&program()), arguments)
     }
 
     /// The same with another program than the one that is under test.

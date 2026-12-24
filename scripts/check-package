@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Takes the packed mia from out/ to the computer of someone who uses it, and checks that it
+# installs, does its work and leaves again. scripts/box scripts/package makes it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+app=$(CARGO_TARGET_DIR=/target/test scripts/box \
+    cargo test --offline --locked --package mia --test app --no-run --message-format json |
+    jq -r 'select(.executable and .target.name == "app").executable')
+scripts/box --user packaging/try.sh "$app"

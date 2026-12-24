@@ -5018,7 +5018,7 @@ dependencies = [
 
 [[package]]
 name = "mia"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -5053,7 +5053,7 @@ dependencies = [
 
 [[package]]
 name = "mia-agents"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
  "mia-bridge",
@@ -5070,7 +5070,7 @@ dependencies = [
 
 [[package]]
 name = "mia-bridge"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "jiff 1.1.1",
@@ -5084,7 +5084,7 @@ dependencies = [
 
 [[package]]
 name = "mia-browser"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -5104,7 +5104,7 @@ dependencies = [
 
 [[package]]
 name = "mia-display"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "rustix",
  "serde",
@@ -5116,7 +5116,7 @@ dependencies = [
 
 [[package]]
 name = "mia-domain"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "jiff 1.1.1",
@@ -5129,7 +5129,7 @@ dependencies = [
 
 [[package]]
 name = "mia-engine"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-channel",
  "jiff 1.1.1",
@@ -5153,7 +5153,7 @@ dependencies = [
 
 [[package]]
 name = "mia-git"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
  "mia-domain",
@@ -5167,7 +5167,7 @@ dependencies = [
 
 [[package]]
 name = "mia-keyring"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mia-domain",
  "oo7",
@@ -5176,7 +5176,7 @@ dependencies = [
 
 [[package]]
 name = "mia-language"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -5189,7 +5189,7 @@ dependencies = [
 
 [[package]]
 name = "mia-link"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-channel",
  "cursor-icon",
@@ -5210,7 +5210,7 @@ dependencies = [
 
 [[package]]
 name = "mia-models"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
  "log",
@@ -5229,7 +5229,7 @@ dependencies = [
 
 [[package]]
 name = "mia-program"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mia-domain",
  "rustix",
@@ -5237,7 +5237,7 @@ dependencies = [
 
 [[package]]
 name = "mia-service"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
  "ksni",
@@ -5262,7 +5262,7 @@ dependencies = [
 
 [[package]]
 name = "mia-store"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
  "mia-domain",
@@ -5276,7 +5276,7 @@ dependencies = [
 
 [[package]]
 name = "mia-terminal"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
@@ -5288,7 +5288,7 @@ dependencies = [
 
 [[package]]
 name = "mia-ui"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-channel",
  "gpui-kit",
@@ -5306,12 +5306,13 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "two-face",
  "uuid",
 ]
 
 [[package]]
 name = "mia-workflow"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "rustix",
  "serde",
@@ -5379,7 +5380,7 @@ dependencies = [
 
 [[package]]
 name = "mock-api"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "serde",

@@ -20,6 +20,7 @@ mod notices;
 mod option;
 mod page;
 pub mod places;
+mod program;
 mod provider;
 mod providers;
 mod request;
@@ -152,6 +153,7 @@ impl Settings {
             Spot::Look => look::open(desk, window, cx),
             Spot::Notices => notices::open(desk, cx),
             Spot::Keys => keys::open(desk, cx),
+            Spot::Program => program::open(desk, cx),
             Spot::NewProvider => providers::open_new(desk, setup, window, cx),
             Spot::Provider(id) if is_known(spot) => provider::open(*id, desk, setup, window, cx),
             Spot::Providers | Spot::Provider(_) => providers::open(desk, setup, cx),
@@ -328,6 +330,7 @@ enum Part {
     Look,
     Notices,
     Keys,
+    Program,
     Agents,
     Teams,
     Browser,
@@ -340,7 +343,13 @@ enum Part {
 impl Part {
     /// What is about mia itself, about the agents, and about the AI that mia uses itself.
     const GROUPS: [&[Self]; 3] = [
-        &[Self::You, Self::Look, Self::Notices, Self::Keys],
+        &[
+            Self::You,
+            Self::Look,
+            Self::Notices,
+            Self::Keys,
+            Self::Program,
+        ],
         &[Self::Agents, Self::Teams, Self::Limits, Self::Browser],
         &[Self::Providers, Self::Models, Self::Helpers],
     ];
@@ -382,6 +391,7 @@ impl Part {
             Self::Look => Icon::Color,
             Self::Notices => Icon::News,
             Self::Keys => Icon::Keyboard,
+            Self::Program => Icon::Info,
             Self::Agents => Icon::Agent,
             Self::Teams => Icon::Team,
             Self::Browser => Icon::Browser,
@@ -399,6 +409,7 @@ impl Part {
             Self::Look => Spot::Look,
             Self::Notices => Spot::Notices,
             Self::Keys => Spot::Keys,
+            Self::Program => Spot::Program,
             Self::Agents => Spot::Agents,
             Self::Teams => Spot::Teams,
             Self::Browser => Spot::Browser,
@@ -417,6 +428,7 @@ impl Spot {
             Self::Look => Part::Look,
             Self::Notices => Part::Notices,
             Self::Keys => Part::Keys,
+            Self::Program => Part::Program,
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
             Self::Teams | Self::NewDuty | Self::Duty(_) => Part::Teams,
             Self::Browser => Part::Browser,
@@ -493,6 +505,7 @@ impl Language {
             Part::Look => self.look_and_language(),
             Part::Notices => self.notifications(),
             Part::Keys => self.shortcuts(),
+            Part::Program => self.start_and_version(),
             Part::Agents => self.agents(),
             Part::Teams => self.teams(),
             Part::Browser => self.browser(),

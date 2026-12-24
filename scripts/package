@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Builds mia the way others get it and packs it into out/: as an archive that installs itself, and
+# as a Debian package.
+# Meant for use inside the test image: scripts/box scripts/package
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+
+# The oldest that a system may have.
+glibc=2.35
+cc -c packaging/older-glibc.s -o "$work/older-glibc.o"
+# Where the crates lie on this machine concerns nobody.
+crates=${CARGO_HOME:-~/.cargo}/registry/src=/crates
+CFLAGS="-D_GNU_SOURCE -include $PWD/packaging/older-glibc.h -ffile-prefix-map=$crates" \
+    RUSTFLAGS="--remap-path-prefix=$crates" \
+    cargo rustc --offline --locked --release --package mia --bin mia -- \
+    -Clink-arg="$work/older-glibc.o"
+program=${CARGO_TARGET_DIR:-target}/release/mia
+needed=$(objdump --dynamic-syms "$program" | grep -oP 'GLIBC_\K[0-9.]+' |
+    sort --version-sort | tail -1)
+if [[ $(printf '%s\n' "$glibc" "$needed" | sort --version-sort | tail -1) != "$glibc" ]]; then
+    echo "mia needs glibc $needed, but should run with $glibc" >&2
+    exit 1
+fi
+version=$("$program" --version | cut -d' ' -f2)
+name=mia-$version-linux-x86_64
+
+tree=$work/$name
+share=$tree/share
+mkdir -p "$tree/bin" "$share"/{applications,metainfo,mia,doc/mia,icons/hicolor/scalable/apps} out
+
+install "$program" "$tree/bin/mia"
+cp packaging/mia.desktop "$share/applications/"
+id=io.github.ashes_io.mia
+sed "s/@VERSION@/$version/; s/@DATE@/$(date -u +%F)/" "packaging/$id.metainfo.xml" \
+    > "$share/metainfo/$id.metainfo.xml"
+cp crates/service/assets/mia.svg "$share/icons/hicolor/scalable/apps/"
+for size in 16 22 24 32 48 64 128 256 512; do
+    folder=$share/icons/hicolor/${size}x$size/apps
+    mkdir -p "$folder"
+    rsvg-convert --width "$size" --height "$size" crates/service/assets/mia.svg > "$folder/mia.png"
+done
+cp LICENSE "$share/doc/mia/LICENSE"
+scripts/licences > "$share/doc/mia/licences.txt"
+# Rust says itself what is in its library, which is a part of every program.
+cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$share/doc/mia/rust-library.html"
+desktop-file-validate "$share/applications/mia.desktop"
+appstreamcli validate --no-net --explain "$share/metainfo/$id.metainfo.xml"
+
+# A package is installed and removed by the system's own tools, so it needs none of mia's.
+root=$work/deb
+mkdir -p "$root/DEBIAN" "$root/usr"
+cp -r "$tree/bin" "$share" "$root/usr/"
+rmdir "$root/usr/share/mia"
+sed -i 's|@PREFIX@|/usr|g' "$root/usr/share/applications/mia.desktop"
+mv "$root/usr/share/doc/mia/LICENSE" "$root/usr/share/doc/mia/copyright"
+mkdir "$work/debian" && touch "$work/debian/control"
+linked=$(cd "$work" && dpkg-shlibdeps -O -e"$root/usr/bin/mia" | sed 's/^shlibs:Depends=//')
+cat > "$root/DEBIAN/control" << END
+Package: mia
+Version: $version
+Architecture: amd64
+Section: devel
+Priority: optional
+Maintainer: ashes-io <ashes-io@users.noreply.github.com>
+Homepage: https://github.com/ashes-io/mia
+Installed-Size: $(du -sk "$root/usr" | cut -f1)
+Depends: $linked, libvulkan1, libwayland-client0
+Recommends: mesa-vulkan-drivers, git, fonts-noto-cjk
+Suggests: gh, chromium
+Description: workbench in which lasting bots put your coding agents to work
+ mia runs the coding agents you have installed, such as Claude Code, Codex, Pi
+ and Antigravity CLI. Bots with a name, a job and a memory give them work, each
+ piece in a git worktree of its own, and show you what needs your decision.
+END
+dpkg-deb --root-owner-group --build "$root" "out/mia_${version}_amd64.deb"
+
+cp packaging/install.sh "$tree/"
+cp packaging/uninstall.sh "$share/mia/"
+(cd "$tree" && find bin share -type f | sort) > "$work/files"
+mv "$work/files" "$share/mia/files"
+echo share/mia/files >> "$share/mia/files"
+tar --create --gzip --file "out/$name.tar.gz" --directory "$work" \
+    --owner 0 --group 0 --sort name "$name"
+ls -l out/*"$version"*

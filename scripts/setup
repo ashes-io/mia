@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Prepares a checkout: builds the image, vendors the patched crates and fetches dependencies.
+# Prepares a checkout: builds the images, vendors the patched crates and fetches dependencies.
 # The only script that uses the network.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 docker build --tag "$(scripts/image)" docker
+docker build --tag "$(scripts/image user)" --build-arg DEV="$(scripts/image)" \
+    --file docker/user.Dockerfile docker
 scripts/box --online bash -euo pipefail -c '
     rm -rf vendor && mkdir vendor
     for patch in patches/*.patch; do

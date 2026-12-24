@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs a command in the test image, cut off from every network. scripts/setup builds the image.
-# `--online` first gives it one; only setup needs that. `--named NAME` lets it go on by itself in a
-# container of that name, which stays until somebody removes it.
+# `--online` first gives it one; only setup needs that. `--user` first takes the image of a system
+# that has nothing to build with. `--named NAME` lets it go on by itself in a container of that
+# name, which stays until somebody removes it.
 # Each checkout has its own build cache, named after its folder.
 # docker/seccomp.json is Docker's own filter of system calls, and lets through the five of which
 # agents and browsers build their sandboxes.
@@ -12,9 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 network=none
+image=dev
 way=(--rm)
 case ${1-} in
     --online) network=bridge; shift ;;
+    --user) image=user; shift ;;
     --named) way=(--detach --name "$2"); shift 2 ;;
 esac
 tty=()
@@ -27,4 +30,4 @@ exec docker run "${way[@]}" --init --pull never "${tty[@]}" --network "$network"
     --volume mia-cargo:/usr/local/cargo/registry \
     --volume "$(basename "$PWD")-target:/target" \
     --env CARGO_TARGET_DIR --env CARGO_BUILD_JOBS \
-    "$(scripts/image)" "$@"
+    "$(scripts/image "$image")" "$@"

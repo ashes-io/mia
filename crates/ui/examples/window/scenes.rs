@@ -479,6 +479,12 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "settings-program",
+        state: usual,
+        memory: || set_at(json!("Program")),
+        acts: &[],
+    },
+    Scene {
         name: "settings-providers",
         state: with_models,
         memory: || set_at(json!("Providers")),

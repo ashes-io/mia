@@ -1,0 +1,31 @@
+[Desktop Entry]
+Type=Application
+Name=mia
+GenericName=Workbench for coding agents
+GenericName[zh_CN]=编程agent工作台
+GenericName[zh_TW]=程式開發agent工作台
+GenericName[ja]=コーディングエージェントの作業台
+Comment=Lasting bots put your coding agents to work
+Comment[zh_CN]=常驻的bot，为你调度编程agent
+Comment[zh_TW]=常駐的bot，為你調度程式開發agent
+Comment[ja]=いつもいる bot が、あなたのコーディングエージェントに仕事を任せます
+Exec="@PREFIX@/bin/mia" %f
+TryExec=@PREFIX@/bin/mia
+Icon=mia
+Terminal=false
+Categories=Development;
+Keywords=agent;bot;claude;codex;pi;antigravity;terminal;ai;
+Keywords[zh_CN]=agent;bot;claude;codex;pi;antigravity;终端;编程;助手;
+Keywords[zh_TW]=agent;bot;claude;codex;pi;antigravity;終端機;程式;助手;
+Keywords[ja]=agent;bot;claude;codex;pi;antigravity;端末;プログラミング;エージェント;
+StartupNotify=true
+StartupWMClass=mia
+SingleMainWindow=true
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit mia
+Name[zh_CN]=退出 mia
+Name[zh_TW]=結束 mia
+Name[ja]=mia を終了
+Exec="@PREFIX@/bin/mia" quit

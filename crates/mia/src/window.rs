@@ -40,7 +40,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
 use self::browser::Linked;
-use crate::{complaint::Complaint, debug::Desk, reach, startup};
+use crate::{complaint::Complaint, debug::Desk, login::Login, reach, startup};
 
 /// How many entries of a transcript are fetched with each step back.
 const PAGE: u32 = 100;
@@ -463,6 +463,19 @@ impl Host for Behind {
 
     fn is_debugged(&self) -> bool {
         self.0.mia.is_debugged
+    }
+
+    fn starts_at_login(&self) -> Option<bool> {
+        let login = (!self.0.mia.is_apart).then(Login::of_the_user)?.ok()?;
+        Some(login.starts_mia())
+    }
+
+    fn start_at_login(&self, starts: bool) -> Result<(), Refused> {
+        let set = || match (Login::of_the_user()?, starts) {
+            (login, true) => login.start(&self.0.mia.program),
+            (login, false) => login.do_not_start(),
+        };
+        set().map_err(|error| Refused::NotWritten(error.to_string()))
     }
 
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {

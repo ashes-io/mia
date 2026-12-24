@@ -83,7 +83,7 @@ fn the_command_line_speaks_the_language_of_the_user() {
         ("en_US.UTF-8", "end mia, and cut off what is at work"),
         ("zh_CN.UTF-8", "结束 mia，中断正在进行的工作"),
     ] {
-        let mut mia = std::process::Command::new(env!("CARGO_BIN_EXE_mia"));
+        let mut mia = std::process::Command::new(program());
         let told = mia.arg("--help").env_clear().env("LANG", locale).output();
         let told = String::from_utf8(told.unwrap().stdout).unwrap();
         assert!(told.contains(words), "{locale}: {told}");

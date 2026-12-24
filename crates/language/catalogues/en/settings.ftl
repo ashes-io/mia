@@ -416,3 +416,15 @@ what-it-can-do = What it can do
 # Whether mia can use an agent.
 agent-is-ready = Ready
 agent-cannot-be-used = Cannot be used
+
+# When mia starts by itself, and which one it is.
+start-and-version = Start and version
+starts-and-is = When mia starts by itself, and which one this is
+in-the-background = In the background
+when-you-log-in = Start when you log in
+starts-without-a-window = Without a window, so that automations run on time. If none is planned, mia ends again.
+this-program = About mia
+version = Version
+made-with = Made with
+what-others-have-made = What others have made and mia contains: code, fonts and icons
+show-the-licences = Show the licences

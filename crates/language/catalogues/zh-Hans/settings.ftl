@@ -390,3 +390,14 @@ what-it-can-do = 能力
 
 agent-is-ready = 可用
 agent-cannot-be-used = 不可用
+
+start-and-version = 启动和版本
+starts-and-is = mia何时自动启动，以及当前是哪个版本
+in-the-background = 后台运行
+when-you-log-in = 登录系统时启动
+starts-without-a-window = 不打开窗口，让自动化按时运行；没有自动化时自动退出
+this-program = 关于mia
+version = 版本
+made-with = 第三方作品
+what-others-have-made = mia包含的第三方代码、字体和图标
+show-the-licences = 查看许可证
