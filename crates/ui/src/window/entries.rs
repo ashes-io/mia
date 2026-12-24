@@ -48,7 +48,7 @@ pub fn decision(
     }
     let state = desk.read(cx);
     let title = item.title.clone();
-    let card = asked_by(card, Some(item.owner), title, state, cx.language());
+    let card = asked_by(card, Some(item.owner.bot), title, state, cx.language());
     let desk = desk.clone();
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx))))
 }
@@ -149,7 +149,7 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
         false => l.tried(setback, Timestamp::now(), &TimeZone::system()),
     };
     let name = automation.plan.name.clone();
-    let card = asked_by(card, Some(automation.bot), name, state, l);
+    let card = asked_by(card, Some(automation.space.bot), name, state, l);
     let desk = desk.clone();
     Some(
         card.since(setback.since)
@@ -417,7 +417,9 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     let item = workbench.item(item)?;
     let worker = worker.and_then(|worker| workbench.session(worker));
     let l = cx.language();
-    let bot = workbench.bot(item.owner).filter(|_| state.bot().is_none());
+    let bot = workbench
+        .bot(item.owner.bot)
+        .filter(|_| state.bot().is_none());
     let news = match (item.state(), worker) {
         (ItemState::Waiting { on }, _) => Some(l.waiting_for(on)),
         (ItemState::InProgress, Some(worker)) if worker.state != SessionState::Working => {
@@ -445,7 +447,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
         };
         Row::new(ElementId::Uuid(id.into()), item.title.clone(), open)
     };
-    let picture = owner(workbench.bot(item.owner)).into_any_element();
+    let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
     Some(
         pictured(row, picture, Some(stands), state, cx)
             .detail(joined(details.into_iter().flatten()))

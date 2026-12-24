@@ -8,7 +8,7 @@ use std::{
 use mia_domain::PictureId;
 use tempfile::NamedTempFile;
 
-use crate::bot_folder::create_folder;
+use crate::space_folder::create_folder;
 
 fn folder_in(data: &Path) -> PathBuf {
     data.join("pictures")

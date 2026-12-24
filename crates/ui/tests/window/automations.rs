@@ -44,9 +44,11 @@ fn alone() -> Workbench {
 }
 
 /// The plan of the only automation that the user has created.
-fn created(user: &User) -> (BotId, Plan) {
+fn created(user: &User) -> (Space, Plan) {
     match &user.asked()[..] {
-        [Command::Automation(AutomationCommand::Create { bot, plan, .. })] => (*bot, plan.clone()),
+        [Command::Automation(AutomationCommand::Create { space, plan, .. })] => {
+            (*space, plan.clone())
+        }
         other => panic!("one automation is created, and not {other:#?}"),
     }
 }
@@ -66,8 +68,8 @@ async fn about_to_create(cx: &mut TestAppContext) -> User<'_> {
 async fn a_name_and_a_task_are_enough_for_an_automation(cx: &mut TestAppContext) {
     let mut user = about_to_create(cx).await;
     user.click("Create it");
-    let (bot, plan) = created(&user);
-    assert_eq!(bot, id(sample::CELIA));
+    let (space, plan) = created(&user);
+    assert_eq!(space, sample::space(sample::CELIA));
     let expected = Plan {
         name: "Morning look".into(),
         wake: at(cron("0 9 * * 1-5")),

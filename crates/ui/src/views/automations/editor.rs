@@ -10,7 +10,7 @@ use gpui_kit::{
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Automation, AutomationCommand, AutomationId, BotId, Plan, Precheck, ProjectId, Refused, RunIn,
-    Wake,
+    Space, Wake,
 };
 use uuid::Uuid;
 
@@ -77,7 +77,7 @@ impl Editor {
     ) -> Self {
         let l = cx.language();
         let plan = automation.map(|it| it.plan.clone());
-        let bot = automation.map(|it| it.bot).or(bot);
+        let bot = automation.map(|it| it.space.bot).or(bot);
 
         let known = &desk.read(cx).workbench().bots;
         let at = known.iter().position(|it| Some(it.id) == bot);
@@ -203,7 +203,7 @@ impl Editor {
             },
             None => AutomationCommand::Create {
                 id,
-                bot,
+                space: Space::without_project(bot),
                 plan: plan.clone(),
             },
         };

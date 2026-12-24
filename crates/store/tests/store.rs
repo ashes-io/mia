@@ -10,6 +10,14 @@ fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
 }
 
+/// Of bot 1, in project 1.
+fn space() -> Space {
+    Space {
+        bot: id(1),
+        project: Some(id(1)),
+    }
+}
+
 fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
 }
@@ -51,12 +59,14 @@ fn bot(n: u128, name: &str) -> Bot {
     Bot {
         id: id(n),
         name: name.into(),
+        position: "工程师".into(),
         job: "Keeps the decoder fast.".into(),
         portrait: Portrait::Drawn(Character::Animal(Animal::Owl)),
         agent: claude(),
         mode: Some(Mode::Terminal),
         permission: PermissionMode::AcceptEdits,
         paused: true,
+        paused_in: [None, Some(id(1))].into(),
         browser: false,
     }
 }
@@ -82,7 +92,7 @@ fn session(n: u128, state: SessionState) -> Session {
     Session {
         id: id(n),
         role: Role::Worker {
-            bot: id(1),
+            space: space(),
             item: Some(id(1)),
         },
         title: "Fix the decoder".into(),
@@ -132,7 +142,7 @@ fn item(n: u128, number: u32) -> Item {
         number,
         "Fix the decoder".into(),
         "tests pass".into(),
-        id(1),
+        space(),
         at("2026-12-23T10:00:00Z"),
     )
 }
@@ -142,7 +152,7 @@ fn message(n: u64) -> Message {
         id: MessageId(n),
         chain: id(1),
         hop: 1,
-        from: Party::Bot(id(1)),
+        from: Party::Bot(space()),
         to: Party::Worker(id(2)),
         kind: Kind::Reply {
             to: MessageId(7),
@@ -170,7 +180,7 @@ fn automation() -> Automation {
         }),
     };
     let created = at("2026-12-23T01:00:00Z");
-    let mut automation = Automation::new(id(1), id(1), plan, Planner::Bot, created);
+    let mut automation = Automation::new(id(1), space(), plan, Planner::Bot, created);
     let failure = Failure::NotStarted(Obstacle::NotInstalled("claude".into()));
     automation.run = Some(run(
         "2026-12-24T09:00:00Z",

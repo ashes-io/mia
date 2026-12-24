@@ -4,7 +4,7 @@ use jiff::SignedDuration;
 use mia_domain::*;
 use mia_ui::Language;
 
-use super::{CELIA, DOCS, IRIS, ROWAN, ago, id};
+use super::{CELIA, DOCS, IRIS, ROWAN, ago, id, space};
 
 pub const MORNING: u128 = 201;
 pub const REVIEWS: u128 = 202;
@@ -29,7 +29,7 @@ pub fn automation(n: u128, bot: u128, name: &str, wake: Wake, instructions: &str
         run_in: RunIn::Home,
         precheck: None,
     };
-    Automation::new(id(n), id(bot), plan, Planner::User, ago(1))
+    Automation::new(id(n), space(bot), plan, Planner::User, ago(1))
 }
 
 fn event(kind: EventKind, number: u64, title: &str) -> GitHubEvent {

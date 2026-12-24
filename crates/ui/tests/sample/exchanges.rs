@@ -1,7 +1,7 @@
 use mia_domain::*;
 use mia_ui::Language;
 
-use super::{CELIA, DOCS, IRIS, ROWAN, ago, id, workbench};
+use super::{CELIA, DOCS, IRIS, ROWAN, ago, id, space, workbench};
 
 /// Four take part, and one message is not read yet.
 pub const RELEASE: u128 = 301;
@@ -15,7 +15,7 @@ pub const STOPPED: u128 = 304;
 pub const WOKEN: u128 = 305;
 
 fn bot(n: u128) -> Party {
-    Party::Bot(id(n))
+    Party::Bot(space(n))
 }
 
 /// A chain in which the user has said this.

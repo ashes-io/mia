@@ -6,12 +6,12 @@
 use std::fmt::Write as _;
 
 use mia_bridge::{Call, ToolResult};
-use mia_domain::{Act, BotId, Entry, Event, ItemState, SessionId};
+use mia_domain::{Act, Entry, Event, ItemState, SessionId, Space};
 
 use crate::{
     automations,
     core::Core,
-    workers::{describe, workers_of},
+    workers::{describe, projects_in, workers_in},
 };
 
 /// What was done, for the transcript, and what the model is told of it. Or else why nothing was
@@ -34,19 +34,19 @@ impl Core {
 
     fn carry_out(&mut self, session: SessionId, call: Call) -> Told {
         let known = self.known(session).map_err(|_| "This session is over.")?;
-        let bot = known.bot().ok_or("This session has no bot.")?;
+        let space = known.space().ok_or("This session has no bot.")?;
         match call {
-            Call::Overview {} => Ok((Act::LookedAround, self.overview(bot))),
+            Call::Overview {} => Ok((Act::LookedAround, self.overview(space))),
             Call::StartWorker {
                 project,
                 task,
                 item,
-            } => self.start_worker(session, bot, &project, task, item),
-            Call::ReadWorker { worker } => self.read_worker(bot, &worker),
-            Call::StopWorker { worker } => self.stop_worker(bot, &worker),
+            } => self.start_worker(session, space, &project, task, item),
+            Call::ReadWorker { worker } => self.read_worker(space, &worker),
+            Call::StopWorker { worker } => self.stop_worker(space, &worker),
             Call::Report { succeeded, text } => self.report(session, succeeded, text),
-            Call::CreateItem { title, done_means } => self.create_item(bot, title, done_means),
-            Call::UpdateItem(update) => self.update_item(bot, update),
+            Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
+            Call::UpdateItem(update) => self.update_item(space, update),
             Call::AskUser(question) => self.ask_user(session, question),
             Call::SendMessage {
                 to,
@@ -57,17 +57,18 @@ impl Core {
             Call::MessageBot { kind, text } => self.message_bot(session, kind, text),
             Call::Reply { message, text } => self.reply(session, message, text),
             Call::ReadSender { message } => self.read_sender(session, message),
-            Call::HandOver { item, to, text } => self.hand_over(session, bot, item, &to, text),
-            Call::SetAutomation(new) => self.set_automation(bot, new),
-            Call::DeleteAutomation { name } => self.drop_automation(bot, &name),
+            Call::HandOver { item, to, text } => self.hand_over(session, space, item, &to, text),
+            Call::SetAutomation(new) => self.set_automation(space, new),
+            Call::DeleteAutomation { name } => self.drop_automation(space, &name),
             Call::Page(_) => unreachable!("the browser has answered it"),
         }
     }
 
-    /// Everything a bot can refer to in other tools, by the names and numbers they take.
-    fn overview(&self, bot: BotId) -> String {
+    /// Everything a bot can refer to in other tools in this space, by the names and numbers they
+    /// take.
+    fn overview(&self, space: Space) -> String {
         let workbench = self.ledger.workbench();
-        let projects = workbench.projects.iter().map(|project| {
+        let projects = projects_in(workbench, space).map(|project| {
             let trust = if project.trusted {
                 ""
             } else {
@@ -75,13 +76,14 @@ impl Core {
             };
             format!("{}: {}{trust}", project.name, project.path.display())
         });
-        let others = workbench.bots.iter().filter(|other| other.id != bot);
+        let others = workbench.bots.iter().filter(|other| other.id != space.bot);
         let others = others.map(|other| {
-            let paused = if other.paused { " (paused)" } else { "" };
+            let is_paused = workbench.is_paused(space.of(other.id));
+            let paused = if is_paused { " (paused)" } else { "" };
             format!("{}: {}{paused}", other.name, other.job)
         });
         let (open, over): (Vec<_>, Vec<_>) =
-            workers_of(workbench, bot).partition(|worker| worker.has_open_job());
+            workers_in(workbench, space).partition(|worker| worker.has_open_job());
         let over = over.iter().rev().take(FINISHED_WORKERS);
         let workers = open.iter().chain(over).map(|worker| {
             let item = worker.item().and_then(|item| workbench.item(item));
@@ -89,14 +91,14 @@ impl Core {
             format!("{}: {}{item}", worker.title, describe(worker))
         });
         let items = workbench.items.iter();
-        let items = items.filter(|item| item.owner == bot && !item.is_closed());
+        let items = items.filter(|item| item.owner == space && !item.is_closed());
         let items = items.map(|item| {
             let (number, title) = (item.number, &item.title);
             let (state, done) = (in_words(item.state()), &item.done_means);
             format!("#{number} {title}: {state}. Done means: {done}")
         });
         let automations = workbench.automations.iter();
-        let automations = automations.filter(|automation| automation.bot == bot);
+        let automations = automations.filter(|automation| automation.space == space);
         let automations = automations.map(automations::describe);
 
         let mut text = String::new();

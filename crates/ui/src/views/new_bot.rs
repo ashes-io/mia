@@ -7,7 +7,7 @@ use gpui_kit::{
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, Refused};
+use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, Refused, Space};
 use uuid::Uuid;
 
 use crate::{
@@ -123,7 +123,10 @@ impl NewBot {
         if state.place() != Place::Page(Page::NewBot) {
             return;
         }
-        let home = state.workbench().home(id).map(|home| home.id);
+        let home = state
+            .workbench()
+            .home(Space::without_project(id))
+            .map(|home| home.id);
         cx.defer(move |cx| {
             desk.update(cx, |desk, cx| {
                 desk.go(Place::Bot(id), cx);
@@ -206,12 +209,14 @@ impl NewBot {
         let bot = Bot {
             id: self.id,
             name,
+            position: String::new(),
             job: draft.job.read(cx).value().trim().to_owned(),
             portrait: self.portrait(cx),
             agent: setup.agent,
             mode: setup.mode,
             permission: setup.permission,
             paused: false,
+            paused_in: Default::default(),
             browser: true,
         };
         let command = BotCommand::Create {
@@ -221,7 +226,7 @@ impl NewBot {
         let habit = self.habit(cx).filter(|_| draft.has_habit);
         let habit = habit.map(|plan| AutomationCommand::Create {
             id: Uuid::now_v7().into(),
-            bot: self.id,
+            space: Space::without_project(self.id),
             plan,
         });
         let host = self.desk.read(cx).host().clone();

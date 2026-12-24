@@ -7,7 +7,7 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use mia_domain::{
     BotId, Cause, Chain, ChainCommand, ChainId, Delivery, Item, ItemState, Kind, Limit, Limits,
     Message, MessageCommand, MessageId, NoReport, Outcome, Party, Refused, Session, SessionId,
-    SessionState, Spent, Word,
+    SessionState, Space, Spent, Word,
 };
 
 use crate::{
@@ -27,7 +27,7 @@ impl Core {
                 }
                 self.chain(chain).ok_or(Refused::Gone)?;
                 let session = match to {
-                    Party::Bot(bot) => self.home(bot)?,
+                    Party::Bot(space) => self.home(space)?,
                     Party::Worker(worker) => self.known(worker)?.id,
                 };
                 self.require_active_bot(session)?;
@@ -89,7 +89,7 @@ impl Core {
         self.advance(&[message.id], Delivery::Canceled);
         if message.kind == Kind::Handoff
             && let (Party::Bot(from), Some(item)) = (message.from, message.item)
-            && self.ledger.workbench().bot(from).is_some()
+            && self.ledger.workbench().has_space(from)
             && let Some(item) = self.ledger.edit::<Item>(item)
             && Party::Bot(item.owner) == message.to
         {
@@ -97,9 +97,9 @@ impl Core {
         }
     }
 
-    /// Everything that a bot has not read goes back to where it came from.
-    pub fn withdraw_mail_to(&mut self, bot: BotId) {
-        for message in self.open_mail(|message| message.to == Party::Bot(bot)) {
+    /// Everything that a bot has not read in this space goes back to where it came from.
+    pub fn withdraw_mail_to(&mut self, space: Space) {
+        for message in self.open_mail(|message| message.to == Party::Bot(space)) {
             self.withdraw(&message);
         }
     }
@@ -241,15 +241,15 @@ impl Core {
     fn why_no_answer(&self, question: &Message) -> Option<String> {
         let now = self.now();
         let workbench = self.ledger.workbench();
-        let Some(bot) = workbench
-            .bot_of(question.to)
-            .and_then(|id| workbench.bot(id))
-        else {
+        let Some(space) = workbench.space_of(question.to) else {
             return Some("the user has deleted whoever you asked".into());
         };
-        // Within one bot, everything goes on together when it does.
-        if bot.paused && workbench.bot_of(question.from) != Some(bot.id) {
-            return Some(format!("the user has paused {}", bot.name));
+        // Within one space, everything goes on together when it does.
+        if workbench.is_paused(space) && workbench.space_of(question.from) != Some(space) {
+            return Some(format!(
+                "the user has paused {}",
+                self.name_of(Party::Bot(space))
+            ));
         }
         let limits: Limits = self.setting(Limits::NAME);
         if now.duration_since(question.sent_at) >= limits.reply_within {

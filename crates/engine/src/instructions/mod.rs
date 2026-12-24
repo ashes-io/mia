@@ -3,7 +3,7 @@
 //! bot have written.
 
 use mia_domain::{Automation, Bot, BotFile, Nudge, PageNews, Planner, Role, Run};
-use mia_store::{BotFileError, BotFolder};
+use mia_store::{BotFileError, SpaceFolder};
 
 /// How much of a bot's memory is part of its instructions, in lines. The rest stays in the file.
 const MEMORY_LINES: usize = 200;
@@ -12,7 +12,7 @@ const MEMORY_LINES: usize = 200;
 /// the user's own needs nothing else from mia.
 pub fn of(
     role: Role,
-    bot: Option<(&Bot, &BotFolder)>,
+    bot: Option<(&Bot, &SpaceFolder)>,
     browser: bool,
 ) -> Result<String, BotFileError> {
     let pages = if browser {
@@ -44,7 +44,7 @@ pub fn of(
     Ok(text)
 }
 
-fn memory(folder: &BotFolder) -> Result<String, BotFileError> {
+fn memory(folder: &SpaceFolder) -> Result<String, BotFileError> {
     let memory = folder.read(&BotFile::Memory)?.unwrap_or_default();
     let lines: Vec<_> = memory.trim().lines().collect();
     let mut text = String::new();

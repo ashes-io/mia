@@ -459,8 +459,8 @@ impl Caller {
                 self.once(number, page)
             }
             Ask::Runs { automation, limit } => self.once(number, engine.runs(automation, limit)),
-            Ask::Files(bot) => {
-                let (voice, folder) = (self.voice.clone(), engine.bot_folder(bot));
+            Ask::Files(space) => {
+                let (voice, folder) = (self.voice.clone(), engine.space_folder(space));
                 Box::pin(async move {
                     let files = folder.get().await.and_then(|folder| {
                         let files = folder.files();

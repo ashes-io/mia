@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, Loss, MessageId, Mode, Obstacle, PageId, Party, PermissionMode, Permit, Picture,
-    PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot,
+    PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -129,7 +129,7 @@ pub enum BotCommand {
     /// Replaces the text of a file, or creates it. `seen` is the text that this one was made from.
     /// If the file no longer holds that, it stays as it is.
     Write {
-        bot: BotId,
+        space: Space,
         file: BotFile,
         seen: Option<String>,
         text: String,
@@ -140,9 +140,9 @@ pub enum BotCommand {
     },
     /// Forgets a bot with its sessions and automations. Its folder stays as it is.
     Delete(BotId),
-    /// The user speaks to a bot, in its Home.
+    /// The user speaks to a bot, in its Home of this space.
     Tell {
-        bot: BotId,
+        space: Space,
         text: String,
     },
 }
@@ -224,7 +224,7 @@ pub enum MessageCommand {
 pub struct NewItem {
     /// A new one, so that whoever creates the item knows it at once.
     pub id: ItemId,
-    pub owner: BotId,
+    pub owner: Space,
     pub title: String,
     pub done_means: String,
 }
@@ -251,7 +251,7 @@ pub enum AutomationCommand {
     Create {
         /// A new one, so that whoever opens the automation knows it at once.
         id: AutomationId,
-        bot: BotId,
+        space: Space,
         plan: Plan,
     },
     Edit {

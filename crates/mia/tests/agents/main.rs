@@ -15,7 +15,7 @@ use std::{
 };
 
 use mia_bridge::{Bridge, Request};
-use mia_domain::{BotId, Role, SessionId};
+use mia_domain::{Role, SessionId, Space};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -56,17 +56,17 @@ fn session(n: u128) -> SessionId {
     Uuid::from_u128(n).into()
 }
 
-fn some_bot() -> BotId {
-    Uuid::from_u128(1).into()
+fn space() -> Space {
+    Space::without_project(Uuid::from_u128(1).into())
 }
 
 fn bot() -> Role {
-    Role::Home(some_bot())
+    Role::Home(space())
 }
 
 fn worker() -> Role {
     Role::Worker {
-        bot: some_bot(),
+        space: space(),
         item: None,
     }
 }

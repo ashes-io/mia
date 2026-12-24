@@ -11,9 +11,9 @@ use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use mia_agents::Author;
 use mia_bridge::{NewAutomation, NewWake};
 use mia_domain::{
-    Act, Automation, AutomationCommand, AutomationId, BotId, Cancel, Due, Entry, Failure, Limits,
+    Act, Automation, AutomationCommand, AutomationId, Cancel, Due, Entry, Failure, Limits,
     Obstacle, Outcome, Plan, Planner, Precheck, ProjectId, Refused, Role, Run, RunIn, RunResult,
-    SessionId, TrustedFolder, Wake, Watch,
+    SessionId, Space, TrustedFolder, Wake, Watch,
 };
 use uuid::Uuid;
 
@@ -76,15 +76,16 @@ impl Core {
         self.stirred = true;
         let now = self.now();
         match command {
-            AutomationCommand::Create { id, bot, plan } => {
-                self.check_plan(id, bot, &plan)?;
-                let automation = Automation::new(id, bot, plan, Planner::User, now);
+            AutomationCommand::Create { id, space, plan } => {
+                self.check_plan(id, space, &plan)?;
+                self.home(space)?;
+                let automation = Automation::new(id, space, plan, Planner::User, now);
                 self.ledger.add(automation);
                 Ok(())
             }
             AutomationCommand::Edit { automation, plan } => {
                 let known = self.automation(automation)?;
-                self.check_plan(automation, known.bot, &plan)?;
+                self.check_plan(automation, known.space, &plan)?;
                 self.edit(automation)?.follow(plan, Planner::User, now);
                 Ok(())
             }
@@ -94,7 +95,7 @@ impl Core {
             }
             AutomationCommand::RunNow(id) => {
                 let automation = self.automation(id)?;
-                if self.is_paused(automation.bot) {
+                if self.ledger.workbench().is_paused(automation.space) {
                     return Err(Refused::BotPaused);
                 }
                 if automation.is_running() {
@@ -115,8 +116,8 @@ impl Core {
     }
 
     /// A bot plans something for itself. What the user has planned for it stays theirs.
-    pub fn set_automation(&mut self, bot: BotId, new: NewAutomation) -> Told {
-        let known = self.automation_named(bot, &new.name);
+    pub fn set_automation(&mut self, space: Space, new: NewAutomation) -> Told {
+        let known = self.automation_named(space, &new.name);
         let known = known.map(|it| (it.id, it.planned_by));
         if let Some((_, Planner::User)) = known {
             return Err(format!(
@@ -136,7 +137,7 @@ impl Core {
                 label,
                 number,
             } => Wake::On(Watch {
-                project: trusted_project(self.ledger.workbench(), &project)?.id,
+                project: trusted_project(self.ledger.workbench(), space, &project)?.id,
                 events,
                 label,
                 number,
@@ -150,13 +151,13 @@ impl Core {
             precheck: None,
         };
         let id = known.map_or_else(new_id, |(id, _)| id);
-        self.check_plan(id, bot, &plan)
+        self.check_plan(id, space, &plan)
             .map_err(|refused| format!("Nothing was changed: {refused}."))?;
         let now = self.now();
         match self.edit(id) {
             Ok(automation) => automation.follow(plan, Planner::Bot, now),
             Err(_) => {
-                let automation = Automation::new(id, bot, plan, Planner::Bot, now);
+                let automation = Automation::new(id, space, plan, Planner::Bot, now);
                 self.ledger.add(automation);
             }
         }
@@ -167,8 +168,8 @@ impl Core {
     }
 
     /// A bot gives up something it has planned.
-    pub fn drop_automation(&mut self, bot: BotId, name: &str) -> Told {
-        let known = self.automation_named(bot, name);
+    pub fn drop_automation(&mut self, space: Space, name: &str) -> Told {
+        let known = self.automation_named(space, name);
         let known = known.ok_or_else(|| {
             format!("You have no automation `{name}`. Those you have are in `overview`.")
         })?;
@@ -184,9 +185,9 @@ impl Core {
         Ok((Act::Unplanned(name), told))
     }
 
-    fn automation_named(&self, bot: BotId, name: &str) -> Option<&Automation> {
+    fn automation_named(&self, space: Space, name: &str) -> Option<&Automation> {
         let mut automations = self.ledger.workbench().automations.iter();
-        automations.find(|it| it.bot == bot && is_same_name(&it.plan.name, name))
+        automations.find(|it| it.space == space && is_same_name(&it.plan.name, name))
     }
 
     pub fn delete_automation(&mut self, id: AutomationId) {
@@ -196,15 +197,15 @@ impl Core {
         self.ledger.delete_automation(id);
     }
 
-    /// Makes sure that a plan can be carried out, and told from the others of the bot.
-    fn check_plan(&self, id: AutomationId, bot: BotId, plan: &Plan) -> Result<(), Refused> {
+    /// Makes sure that a plan can be carried out, and told from the others in the space.
+    fn check_plan(&self, id: AutomationId, space: Space, plan: &Plan) -> Result<(), Refused> {
         let workbench = self.ledger.workbench();
-        workbench.bot(bot).ok_or(Refused::Gone)?;
+        workbench.bot(space.bot).ok_or(Refused::Gone)?;
         let is_empty = |text: &str| text.trim().is_empty();
         if is_empty(&plan.name) || is_empty(&plan.instructions) {
             return Err(Refused::Empty);
         }
-        let mut others = workbench.automations.iter().filter(|it| it.bot == bot);
+        let mut others = workbench.automations.iter().filter(|it| it.space == space);
         if others.any(|other| other.id != id && is_same_name(&other.plan.name, &plan.name)) {
             return Err(Refused::NameTaken);
         }
@@ -235,15 +236,11 @@ impl Core {
         self.ledger.edit(id).ok_or(Refused::Gone)
     }
 
-    fn is_paused(&self, bot: BotId) -> bool {
-        let bot = self.ledger.workbench().bot(bot);
-        bot.is_none_or(|bot| bot.paused)
-    }
-
     /// The automations that can begin a run by themselves, apart from waiting for the time.
     pub fn ready_automations(&self) -> impl Iterator<Item = &Automation> {
-        let automations = self.ledger.workbench().automations.iter();
-        automations.filter(|it| !it.paused && !it.is_running() && !self.is_paused(it.bot))
+        let workbench = self.ledger.workbench();
+        let automations = workbench.automations.iter();
+        automations.filter(|it| !it.paused && !it.is_running() && !workbench.is_paused(it.space))
     }
 
     /// Begins every run that is due, and gives up on what takes too long.
@@ -310,7 +307,7 @@ impl Core {
     /// is left alone until tomorrow.
     pub fn has_no_tokens_left(&mut self, id: AutomationId) -> bool {
         let limit = self.setting::<Limits>(Limits::NAME).tokens_per_day;
-        let bot = self.automation(id).map(|automation| automation.bot);
+        let bot = self.automation(id).map(|automation| automation.space.bot);
         let (Some(limit), Ok(bot)) = (limit, bot) else {
             return false;
         };
@@ -407,16 +404,16 @@ impl Core {
     /// The session in which an automation wakes its bot.
     fn session_for(&mut self, id: AutomationId) -> Result<SessionId, Refused> {
         let automation = self.automation(id)?;
-        let bot = automation.bot;
+        let space = automation.space;
         if automation.plan.run_in == RunIn::Home {
-            return self.home(bot);
+            return self.home(space);
         }
         let title = automation.plan.name.clone();
         let role = Role::Run {
-            bot,
+            space,
             automation: id,
         };
-        self.open_session(bot, role, title)
+        self.open_session(role, title)
     }
 
     /// Takes note of how far a run has come, for now and for the history.
@@ -533,10 +530,10 @@ impl Core {
     }
 
     /// Gives up the runs that have waited too long because their bot was paused.
-    pub fn give_up_late_runs(&mut self, bot: BotId) {
+    pub fn give_up_late_runs(&mut self, space: Space) {
         let now = self.now();
         let automations = self.ledger.workbench().automations.iter();
-        let late = automations.filter(|it| it.bot == bot && it.is_late(now));
+        let late = automations.filter(|it| it.space == space && it.is_late(now));
         let late = late.filter_map(|it| it.run.clone());
         for run in late.collect::<Vec<_>>() {
             if let RunResult::Waiting(_) = run.result {

@@ -7,7 +7,7 @@ use mia_domain::*;
 use mia_terminal::{Palette, Size, Terminal};
 use mia_ui::Language;
 
-use super::{Talk, ago, id};
+use super::{Talk, ago, id, space};
 
 /// Puts entries together, some seconds after each other.
 pub struct Script {
@@ -532,7 +532,7 @@ pub fn messages(l: Language) -> Vec<Message> {
         sent_at: ago(10),
         delivery: Delivery::Delivered,
     };
-    let bot = |n: u128| Party::Bot(id(n));
+    let bot = |n: u128| Party::Bot(space(n));
     vec![
         message(
             2,

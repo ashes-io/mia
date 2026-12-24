@@ -1,7 +1,7 @@
 //! Work that is tracked, and what the user has to decide about it.
 
 use mia_bridge::{ItemChange, ItemUpdate, UserQuestion};
-use mia_domain::{Act, BotId, Item, ItemCommand, ItemError, ItemId, ItemState, Refused, SessionId};
+use mia_domain::{Act, Item, ItemCommand, ItemError, ItemId, ItemState, Refused, SessionId, Space};
 
 use crate::{
     core::{Core, new_id},
@@ -13,10 +13,7 @@ impl Core {
     pub fn item_command(&mut self, command: ItemCommand) -> Result<(), Refused> {
         match command {
             ItemCommand::Create(item) => {
-                self.ledger
-                    .workbench()
-                    .bot(item.owner)
-                    .ok_or(Refused::Gone)?;
+                self.home(item.owner)?;
                 let title = item.title.trim();
                 if title.is_empty() {
                     return Err(Refused::Empty);
@@ -97,22 +94,22 @@ impl Core {
         workers.map(|worker| worker.id).collect()
     }
 
-    pub fn create_item(&mut self, bot: BotId, title: String, done_means: String) -> Told {
-        let item = self.add_item(new_id(), bot, title, done_means);
+    pub fn create_item(&mut self, space: Space, title: String, done_means: String) -> Told {
+        let item = self.add_item(new_id(), space, title, done_means);
         let told = format!("This is item #{}.", item.number);
         Ok((Act::Created(item.id), told))
     }
 
-    fn add_item(&mut self, id: ItemId, owner: BotId, title: String, done_means: String) -> Item {
+    fn add_item(&mut self, id: ItemId, owner: Space, title: String, done_means: String) -> Item {
         let number = self.ledger.next_item_number();
         let item = Item::new(id, number, title, done_means, owner, self.now());
         self.ledger.add(item.clone());
         item
     }
 
-    pub fn update_item(&mut self, bot: BotId, update: ItemUpdate) -> Told {
+    pub fn update_item(&mut self, space: Space, update: ItemUpdate) -> Told {
         let ItemUpdate { item, change } = update;
-        let id = self.own_item(bot, item)?;
+        let id = self.own_item(space, item)?;
         let undecided = {
             let mut workers = self.ledger.workbench().workers(id);
             workers
@@ -155,18 +152,18 @@ impl Core {
             changes_of,
         } = question;
         let session = self.known(asker).map_err(|error| error.to_string())?;
-        let bot = session.bot().ok_or("only bots and workers have items")?;
-        let worker = changes_of.map(|name| self.worker_with_changes(bot, &name));
+        let space = session.space().ok_or("only bots and workers have items")?;
+        let worker = changes_of.map(|name| self.worker_with_changes(space, &name));
         let worker = worker.transpose()?;
         decision.changes_of = worker.map(|(worker, _)| worker);
         let item = item.or(worker.and_then(|(_, item)| item));
         let id = match (item, session.item()) {
             // A worker sees no other items than its own.
-            (Some(number), None) => self.open_item(bot, number)?,
+            (Some(number), None) => self.open_item(space, number)?,
             (_, Some(own)) => own,
             (None, None) => {
                 let done = "The question is answered and dealt with.".into();
-                self.add_item(new_id(), bot, decision.question.clone(), done)
+                self.add_item(new_id(), space, decision.question.clone(), done)
                     .id
             }
         };
@@ -196,16 +193,16 @@ impl Core {
         Ok(Act::Moved(id, item.state().clone()))
     }
 
-    /// An item of a bot's own by the number that everyone sees.
-    pub fn own_item(&self, bot: BotId, number: u32) -> Result<ItemId, String> {
+    /// An item in this space by the number that everyone sees.
+    pub fn own_item(&self, space: Space, number: u32) -> Result<ItemId, String> {
         let mut items = self.ledger.workbench().items.iter();
-        let item = items.find(|item| item.number == number && item.owner == bot);
+        let item = items.find(|item| item.number == number && item.owner == space);
         item.map(|item| item.id)
             .ok_or_else(|| format!("You have no item #{number}. `overview` lists yours."))
     }
 
-    pub fn open_item(&self, bot: BotId, number: u32) -> Result<ItemId, String> {
-        let id = self.own_item(bot, number)?;
+    pub fn open_item(&self, space: Space, number: u32) -> Result<ItemId, String> {
+        let id = self.own_item(space, number)?;
         let item = self.ledger.workbench().item(id);
         if item.is_some_and(Item::is_closed) {
             return Err(format!(

@@ -20,6 +20,11 @@ pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
 }
 
+/// Where a bot is as long as nobody has given it a project.
+pub fn space(bot: u128) -> Space {
+    Space::without_project(id(bot))
+}
+
 pub fn ago(minutes: i64) -> Timestamp {
     Timestamp::now() - SignedDuration::from_mins(minutes)
 }
@@ -52,7 +57,7 @@ pub fn session(n: u128, role: Role, title: &str, state: SessionState, minutes: i
 
 pub fn worker(bot: u128, item: u128) -> Role {
     Role::Worker {
-        bot: id(bot),
+        space: space(bot),
         item: Some(id(item)),
     }
 }
@@ -63,7 +68,7 @@ pub fn item(n: u128, title: &str, owner: u128) -> Item {
         n as u32,
         title.into(),
         String::new(),
-        id(owner),
+        space(owner),
         ago(3000),
     )
 }
@@ -114,12 +119,14 @@ pub fn workbench(l: Language) -> Workbench {
         bots.push(Bot {
             id: id(n),
             name: name.into(),
+            position: String::new(),
             job: job.into(),
             portrait: Portrait::for_new_bot(None, &portraits),
             agent: agent("claude", "opus", "high"),
             mode: None,
             permission: PermissionMode::Ask,
             paused: n == OTTO,
+            paused_in: Default::default(),
             browser: true,
         });
     }
@@ -201,7 +208,7 @@ pub fn workbench(l: Language) -> Workbench {
     let turn_done = || Idle(Some(Outcome::Completed));
     let mut sessions: Vec<_> = [CELIA, ROWAN, IRIS, DOCS, OTTO]
         .into_iter()
-        .map(|bot| session(100 + bot, Role::Home(id(bot)), "", turn_done(), 30))
+        .map(|bot| session(100 + bot, Role::Home(space(bot)), "", turn_done(), 30))
         .collect();
     sessions.extend([
         session(12, worker(CELIA, 12), merge_title(l), turn_done(), 12),
@@ -242,7 +249,7 @@ pub fn workbench(l: Language) -> Workbench {
         id: MessageId(1),
         chain: id(1),
         hop: 1,
-        from: Party::Bot(id(CELIA)),
+        from: Party::Bot(space(CELIA)),
         to: Party::Worker(id(13)),
         kind: Kind::Note,
         text: "The decoder keeps the tail now.".into(),
@@ -283,8 +290,8 @@ pub fn stuck(l: Language) -> Workbench {
         id: MessageId(n),
         chain: id(chain),
         hop: n as u32,
-        from: Party::Bot(id(from)),
-        to: Party::Bot(id(to)),
+        from: Party::Bot(space(from)),
+        to: Party::Bot(space(to)),
         kind: Kind::Question,
         text: text.into(),
         item: None,

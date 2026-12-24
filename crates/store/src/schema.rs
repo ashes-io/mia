@@ -8,6 +8,7 @@ pub const STEPS: &[&str] = &[
     include_str!("schema/1.sql"),
     include_str!("schema/2.sql"),
     include_str!("schema/3.sql"),
+    include_str!("schema/4.sql"),
 ];
 
 /// Applies the steps that `db` has not been through yet, all of them or none.

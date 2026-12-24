@@ -513,7 +513,7 @@ async fn the_palette_passes_a_word_on_to_a_bot(cx: &mut TestAppContext) {
     user.type_in("celia, look at the failing build");
     user.press("enter");
     let tell = BotCommand::Tell {
-        bot: id(CELIA),
+        space: sample::space(CELIA),
         text: "look at the failing build".into(),
     };
     assert_eq!(user.asked(), [tell.into()]);
@@ -531,7 +531,7 @@ async fn enter_means_what_is_typed_also_before_the_palette_shows_it(cx: &mut Tes
         window.press("enter", cx);
     });
     let tell = BotCommand::Tell {
-        bot: id(CELIA),
+        space: sample::space(CELIA),
         text: "look at it".into(),
     };
     assert_eq!(user.asked(), [tell.into()]);

@@ -2,9 +2,9 @@ use std::{mem, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    PictureId, Project, ProjectId, Run, Session, SessionId, SharedList, Workbench,
+    PictureId, Project, ProjectId, Run, Session, SessionId, SharedList, Space, Workbench,
 };
-use mia_store::{BotFolder, Change, Error, Page, Position, Store};
+use mia_store::{Change, Error, Page, Position, SpaceFolder, Store};
 use serde_json::Value;
 
 /// Everything mia knows, in memory and on the disk. A change is made in memory first, and
@@ -264,8 +264,8 @@ impl Ledger {
         self.store.runs(automation, limit)
     }
 
-    pub fn bot_folder(&self, bot: BotId) -> std::io::Result<BotFolder> {
-        self.store.bot_folder(bot)
+    pub fn space_folder(&self, space: Space) -> std::io::Result<SpaceFolder> {
+        self.store.space_folder(space)
     }
 
     pub fn keep_picture(&self, picture: PictureId, png: &[u8]) -> std::io::Result<()> {

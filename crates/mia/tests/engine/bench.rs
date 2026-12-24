@@ -190,6 +190,11 @@ impl Bench {
         (project, path)
     }
 
+    pub fn tell(&self, bot: BotId, text: &str) {
+        let (space, text) = (space(bot), text.into());
+        self.does(BotCommand::Tell { space, text });
+    }
+
     /// A bot that runs Claude Code and need not ask before it does something.
     pub fn bot(&self, name: &str) -> BotId {
         self.bot_with(name, agent(CLAUDE), Mode::Chat)
@@ -201,12 +206,14 @@ impl Bench {
             bot: Bot {
                 id,
                 name: name.into(),
+                position: String::new(),
                 job: "Keeps the decoder fast.".into(),
                 portrait: Portrait::for_new_bot(None, &[]),
                 agent,
                 mode: Some(mode),
                 permission: PermissionMode::FullAccess,
                 paused: false,
+                paused_in: Default::default(),
                 browser: true,
             },
             identity: "You are patient.".into(),
@@ -259,6 +266,11 @@ impl Bench {
         let news = self.engine.session(session).next_blocking().unwrap();
         news.events.into_iter().map(|event| event.entry).collect()
     }
+}
+
+/// Where a bot is as long as nobody has given it a project.
+pub fn space(bot: BotId) -> Space {
+    Space::without_project(bot)
 }
 
 pub fn agent(id: &str) -> AgentChoice {

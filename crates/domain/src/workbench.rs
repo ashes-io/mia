@@ -11,7 +11,7 @@ use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Item, ItemId, ItemState,
     Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, PictureId,
     Presence, Project, ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
-    UserSettings,
+    Space, UserSettings,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -122,16 +122,48 @@ impl Need<'_> {
         }
     }
 
-    /// Whether the user meets it at this bot, too.
+    /// Whether the user meets it with this bot, too.
     pub fn concerns(&self, bot: BotId, workbench: &Workbench) -> bool {
+        self.is_in(Scope::Bot(bot), workbench)
+    }
+
+    fn is_in(&self, scope: Scope, workbench: &Workbench) -> bool {
         match self {
-            Self::Decision { item, .. } => item.owner == bot,
-            Self::Changes { worker, .. } => worker.bot() == Some(bot),
-            Self::Session(session) | Self::Page { session, .. } => session.bot() == Some(bot),
-            Self::Automation { automation, .. } => automation.bot == bot,
-            Self::Chain { chain, .. } => workbench.bots_in(chain.id).contains(&bot),
-            Self::Unconfirmed { to, .. } => workbench.bot_of(*to) == Some(bot),
-            Self::CutOff(workers) => workers.iter().any(|worker| worker.bot() == Some(bot)),
+            Self::Decision { item, .. } => scope.has(Some(item.owner)),
+            Self::Changes { worker, .. } => scope.has(worker.space()),
+            Self::Session(session) | Self::Page { session, .. } => scope.has(session.space()),
+            Self::Automation { automation, .. } => scope.has(Some(automation.space)),
+            Self::Chain { chain, .. } => {
+                let mut messages = workbench.messages.iter().filter(|it| it.chain == chain.id);
+                messages.any(|message| {
+                    let parties = [message.from, message.to];
+                    parties
+                        .map(|it| workbench.space_of(it))
+                        .into_iter()
+                        .any(|it| scope.has(it))
+                })
+            }
+            Self::Unconfirmed { to, .. } => scope.has(workbench.space_of(*to)),
+            Self::CutOff(workers) => workers.iter().any(|worker| scope.has(worker.space())),
+        }
+    }
+}
+
+/// Whose affairs are looked at.
+#[derive(Clone, Copy)]
+enum Scope {
+    Everyone,
+    Bot(BotId),
+    Space(Space),
+}
+
+impl Scope {
+    /// Whether something in this space belongs to it. What the user does without a bot has none.
+    fn has(self, space: Option<Space>) -> bool {
+        match self {
+            Self::Everyone => true,
+            Self::Bot(bot) => space.is_some_and(|space| space.bot == bot),
+            Self::Space(own) => space == Some(own),
         }
     }
 }
@@ -184,11 +216,35 @@ impl Workbench {
         self.messages.at_key(&id, |message| message.id)
     }
 
-    /// The session in which a bot and the user talk.
-    pub fn home(&self, bot: BotId) -> Option<&Session> {
+    /// The session in which a bot and the user talk in this space.
+    pub fn home(&self, space: Space) -> Option<&Session> {
         self.sessions
             .iter()
-            .find(|session| session.role == Role::Home(bot))
+            .find(|session| session.role == Role::Home(space))
+    }
+
+    /// All spaces of a bot: the one without a project first, then those in projects in the order
+    /// in which it came there. In a project it has one as long as it has a Home there.
+    pub fn spaces_of(&self, bot: BotId) -> impl Iterator<Item = Space> {
+        let homes = self
+            .sessions
+            .iter()
+            .filter_map(|session| match session.role {
+                Role::Home(space) => Some(space),
+                _ => None,
+            });
+        let in_projects = homes.filter(move |space| space.bot == bot && space.project.is_some());
+        std::iter::once(Space::without_project(bot)).chain(in_projects)
+    }
+
+    pub fn has_space(&self, space: Space) -> bool {
+        self.bot(space.bot).is_some() && (space.project.is_none() || self.home(space).is_some())
+    }
+
+    /// Whether nothing runs there, because the user has paused the bot, there or everywhere.
+    pub fn is_paused(&self, space: Space) -> bool {
+        let bot = self.bot(space.bot);
+        bot.is_none_or(|bot| bot.paused || bot.paused_in.contains(&space.project))
     }
 
     /// The sessions an item was worked on in, the first one first.
@@ -216,25 +272,32 @@ impl Workbench {
         open.find(|item| item.asker == Some(session))
     }
 
-    /// How a bot is doing, taking all its sessions and items together.
+    /// How a bot is doing, taking all its spaces together.
     pub fn presence(&self, bot: &Bot, now: Timestamp) -> Presence {
-        if bot.paused {
+        let spaces = self.spaces_of(bot.id);
+        let all = spaces.map(|space| self.presence_in(space, now));
+        all.max().unwrap_or(Presence::Idle)
+    }
+
+    /// How a bot is doing in one space, taking all its sessions and items there together.
+    pub fn presence_in(&self, space: Space, now: Timestamp) -> Presence {
+        if self.is_paused(space) {
             return Presence::Paused;
         }
         let asks = self
             .items
             .iter()
-            .any(|item| item.owner == bot.id && matches!(item.state(), ItemState::NeedsYou(_)));
-        let mut own = self.sessions.iter().filter(|it| it.bot() == Some(bot.id));
+            .any(|item| item.owner == space && matches!(item.state(), ItemState::NeedsYou(_)));
+        let mut own = self.sessions.iter().filter(|it| it.space() == Some(space));
         let asks = asks || own.any(Session::is_undecided);
-        let mut automations = self.automations.iter().filter(|it| it.bot == bot.id);
+        let mut automations = self.automations.iter().filter(|it| it.space == space);
         let fails = automations.any(|automation| automation.complaint().is_some());
         let sessions = self
             .sessions
             .iter()
-            .filter(|session| session.bot() == Some(bot.id) && !self.is_failed_run(session))
+            .filter(|session| session.space() == Some(space) && !self.is_failed_run(session))
             .map(|session| Presence::of(&session.state, now));
-        let needs_user = asks || !self.other_needs(Some(bot.id)).is_empty();
+        let needs_user = asks || !self.other_needs(Scope::Space(space)).is_empty();
         sessions
             .chain(needs_user.then_some(Presence::NeedsYou))
             .chain(fails.then_some(Presence::Failed))
@@ -272,19 +335,18 @@ impl Workbench {
             let sessions = self.sessions.iter();
             sessions.filter(|session| which(session)).collect()
         };
-        let is_active = |bot| self.bot(bot).is_some_and(|bot| !bot.paused);
         let automations = self.automations.iter();
         UnderWay {
             at_work: those(&|session| session.state.is_running()),
             waiting: those(&|session| session.state.waits_until(now).is_some()),
             planned: automations
-                .filter(|it| it.may_run() && is_active(it.bot))
+                .filter(|it| it.may_run() && !self.is_paused(it.space))
                 .collect(),
         }
     }
 
-    /// What everyone, or one bot, needs the user for beside what a single session or item says.
-    fn other_needs(&self, bot: Option<BotId>) -> Vec<Need<'_>> {
+    /// What the user is needed for beside what a single session or item says.
+    fn other_needs(&self, scope: Scope) -> Vec<Need<'_>> {
         let mut held = HashSet::new();
         let mut unconfirmed = Vec::<(Party, Vec<&Message>)>::new();
         for message in self.messages.iter() {
@@ -309,7 +371,7 @@ impl Workbench {
         let cut_off = self
             .sessions
             .iter()
-            .filter(|session| self.is_cut_off(session) && (bot.is_none() || session.bot() == bot));
+            .filter(|session| self.is_cut_off(session) && scope.has(session.space()));
         let cut_off: Vec<_> = cut_off.collect();
         let cut_off = (!cut_off.is_empty()).then_some(Need::CutOff(cut_off));
         let pages = self.sessions.iter().flat_map(|session| {
@@ -317,21 +379,26 @@ impl Workbench {
             requests.map(move |request| Need::Page { session, request })
         });
         let needs = chains.chain(unconfirmed).chain(cut_off).chain(pages);
-        needs
-            .filter(|need| bot.is_none_or(|bot| need.concerns(bot, self)))
-            .collect()
+        needs.filter(|need| need.is_in(scope, self)).collect()
     }
 
     /// Whether a worker waits for the user to let it go on. That of a paused bot goes on with it.
     fn is_cut_off(&self, session: &Session) -> bool {
-        let bot = session.bot().and_then(|bot| self.bot(bot));
-        session.is_cut_off() && bot.is_some_and(|bot| !bot.paused)
+        session.is_cut_off() && session.space().is_some_and(|space| !self.is_paused(space))
     }
 
-    /// What goes on with everyone, or with one bot. A bot's overview leaves its Home out while
-    /// that works, because the user finds it at the bot.
+    /// What goes on with everyone, or with one bot in all of its spaces. A bot's overview leaves
+    /// its Homes out while they work, because the user finds them at the bot.
     pub fn overview(&self, bot: Option<BotId>, now: Timestamp) -> Overview<'_> {
-        let concerns = |other: Option<BotId>| bot.is_none() || other == bot;
+        self.survey(bot.map_or(Scope::Everyone, Scope::Bot), now)
+    }
+
+    /// Like the overview of a bot, for one of its spaces.
+    pub fn overview_in(&self, space: Space, now: Timestamp) -> Overview<'_> {
+        self.survey(Scope::Space(space), now)
+    }
+
+    fn survey(&self, scope: Scope, now: Timestamp) -> Overview<'_> {
         let is_stuck =
             |session: &Session| session.state.needs_user(now) && !self.is_failed_run(session);
         let needs_user = |session: &Session| {
@@ -351,7 +418,7 @@ impl Workbench {
 
         let mut overview = Overview::default();
         let mut listed = HashSet::new();
-        for item in self.items.iter().filter(|item| concerns(Some(item.owner))) {
+        for item in self.items.iter().filter(|item| scope.has(Some(item.owner))) {
             let mut list = match item.state() {
                 ItemState::NeedsYou(decision) => {
                     overview.needs_you.push(Need::Decision { item, decision });
@@ -391,10 +458,11 @@ impl Workbench {
         for session in self
             .sessions
             .iter()
-            .filter(|session| concerns(session.bot()) && !self.is_cut_off(session))
+            .filter(|session| scope.has(session.space()) && !self.is_cut_off(session))
         {
             let is_home = matches!(session.role, Role::Home(_));
-            let has_its_place = listed.contains(&session.id) || is_home && bot.is_some();
+            let is_at_bot = is_home && !matches!(scope, Scope::Everyone);
+            let has_its_place = listed.contains(&session.id) || is_at_bot;
             if is_stuck(session) {
                 overview.needs_you.push(Need::Session(session));
             } else if let Some(landing) = &session.landing
@@ -419,7 +487,7 @@ impl Workbench {
 
         let automations = self.automations.iter();
         let failing = automations
-            .filter(|automation| concerns(Some(automation.bot)))
+            .filter(|automation| scope.has(Some(automation.space)))
             .filter_map(|automation| {
                 let setback = automation.complaint()?;
                 Some(Need::Automation {
@@ -429,7 +497,7 @@ impl Workbench {
             });
         overview.needs_you.extend(failing);
 
-        overview.needs_you.extend(self.other_needs(bot));
+        overview.needs_you.extend(self.other_needs(scope));
         overview.needs_you.sort_by_key(Need::since);
         for list in [
             &mut overview.in_progress,
@@ -474,13 +542,26 @@ mod tests {
         Bot {
             id: id(n),
             name: format!("Bot {n}"),
+            position: String::new(),
             job: String::new(),
             portrait: Portrait::for_new_bot(None, &[]),
             agent: agent(),
             mode: None,
             permission: PermissionMode::Ask,
             paused: false,
+            paused_in: Default::default(),
             browser: true,
+        }
+    }
+
+    fn space(bot: u128) -> Space {
+        Space::without_project(id(bot))
+    }
+
+    fn space_in(project: u128, bot: u128) -> Space {
+        Space {
+            project: Some(id(project)),
+            ..space(bot)
         }
     }
 
@@ -494,7 +575,7 @@ mod tests {
 
     fn worker(n: u128, bot: u128, item: Option<u128>, state: SessionState) -> Session {
         let role = Role::Worker {
-            bot: id(bot),
+            space: space(bot),
             item: item.map(id),
         };
         session(n, role, state)
@@ -507,7 +588,7 @@ mod tests {
             n as u32,
             String::new(),
             String::new(),
-            id(owner),
+            space(owner),
             at(0),
         );
         item.proceed(at(n as i64)).unwrap();
@@ -599,7 +680,7 @@ mod tests {
                 run_in: Default::default(),
                 precheck: None,
             };
-            Automation::new(id(n), id(bot), plan, Planner::User, at(40))
+            Automation::new(id(n), space(bot), plan, Planner::User, at(40))
         };
         let at_times = |schedule| Wake::At {
             schedule,
@@ -667,7 +748,7 @@ mod tests {
         let workbench = Workbench {
             items: vec![merge],
             sessions: vec![
-                session(20, Role::Home(id(1)), asking()),
+                session(20, Role::Home(space(1)), asking()),
                 session(10, Role::Direct, failed()),
             ],
             ..Default::default()
@@ -682,7 +763,7 @@ mod tests {
     #[test]
     fn items_are_listed_by_their_state_and_the_newest_comes_first() {
         let mut planned = item(1, 1);
-        planned = Item::new(planned.id, 1, String::new(), String::new(), id(1), at(1));
+        planned = Item::new(planned.id, 1, String::new(), String::new(), space(1), at(1));
         let mut waiting = item(2, 1);
         waiting.wait("CI".into(), at(2)).unwrap();
         let mut done = item(3, 1);
@@ -800,7 +881,7 @@ mod tests {
             sessions: vec![
                 worker(11, 1, Some(1), limited()),
                 session(12, Role::Direct, limited()),
-                session(13, Role::Home(id(1)), limited()),
+                session(13, Role::Home(space(1)), limited()),
             ],
             ..Default::default()
         };
@@ -841,8 +922,8 @@ mod tests {
                 session(1, Role::Direct, SessionState::Working),
                 session(2, Role::Direct, SessionState::Idle(None)),
                 worker(3, 1, None, SessionState::Stopped { interrupted: false }),
-                session(4, Role::Home(id(1)), SessionState::Unknown),
-                session(5, Role::Home(id(2)), SessionState::Idle(None)),
+                session(4, Role::Home(space(1)), SessionState::Unknown),
+                session(5, Role::Home(space(2)), SessionState::Idle(None)),
             ],
             ..Default::default()
         };
@@ -859,8 +940,8 @@ mod tests {
         let workbench = Workbench {
             items: vec![item(1, 1), item(2, 2)],
             sessions: vec![
-                session(3, Role::Home(id(1)), SessionState::Working),
-                session(4, Role::Home(id(2)), asking()),
+                session(3, Role::Home(space(1)), SessionState::Working),
+                session(4, Role::Home(space(2)), asking()),
                 session(5, Role::Direct, SessionState::Working),
                 // The first bot's worker, on an item that now belongs to the second.
                 worker(6, 1, Some(2), SessionState::Working),
@@ -885,8 +966,8 @@ mod tests {
             id: MessageId(n),
             chain: id(chain),
             hop: 0,
-            from: Party::Bot(id(from)),
-            to: Party::Bot(id(to)),
+            from: Party::Bot(space(from)),
+            to: Party::Bot(space(to)),
             kind: Kind::Question,
             text: String::new(),
             item: None,
@@ -958,7 +1039,7 @@ mod tests {
         };
         let all = &workbench.messages;
         let need = |to: u128, which: &[usize]| Need::Unconfirmed {
-            to: Party::Bot(id(to)),
+            to: Party::Bot(space(to)),
             messages: which.iter().map(|nth| &all[*nth]).collect(),
         };
         let (second, third) = (need(2, &[0, 2]), need(3, &[1]));
@@ -979,7 +1060,7 @@ mod tests {
             page: PageId(3),
             reason: Some("Sign in, please.".into()),
         };
-        let mut home = session(1, Role::Home(id(1)), SessionState::Working);
+        let mut home = session(1, Role::Home(space(1)), SessionState::Working);
         home.page_requests.ask(private.clone(), at(5));
         home.page_requests.ask(login.clone(), at(6));
         let mut workbench = Workbench {
@@ -1021,7 +1102,7 @@ mod tests {
                 // It goes on together with its bot.
                 worker(13, 3, None, cut_off()),
                 done,
-                session(15, Role::Home(id(1)), cut_off()),
+                session(15, Role::Home(space(1)), cut_off()),
             ],
             ..Default::default()
         };
@@ -1061,7 +1142,7 @@ mod tests {
         merge.ask(decision(), at(1)).unwrap();
         workbench.items.push(merge);
         assert_eq!(presence(&workbench), Presence::NeedsYou);
-        workbench.items[0].owner = id(2);
+        workbench.items[0].owner = space(2);
         assert_eq!(presence(&workbench), Presence::Idle);
 
         workbench.bots[0].paused = true;
@@ -1071,7 +1152,7 @@ mod tests {
     #[test]
     fn an_automation_that_keeps_failing_is_told_of_once() {
         let role = Role::Run {
-            bot: id(1),
+            space: space(1),
             automation: id(7),
         };
         let plan = Plan {
@@ -1084,7 +1165,7 @@ mod tests {
             run_in: RunIn::NewSession,
             precheck: None,
         };
-        let mut digest = Automation::new(id(7), id(1), plan, Planner::User, at(0));
+        let mut digest = Automation::new(id(7), space(1), plan, Planner::User, at(0));
         for minute in [10, 20] {
             digest.fail(Failure::Turn("500".into()), None, at(minute));
         }
@@ -1140,7 +1221,7 @@ mod tests {
         assert_eq!(followed(&workbench), None);
         let idle = SessionState::Idle(None);
         for (session, expected) in [
-            (session(1, Role::Home(id(1)), SessionState::Working), 1),
+            (session(1, Role::Home(space(1)), SessionState::Working), 1),
             (worker(2, 1, Some(1), idle.clone()), 2),
             (worker(3, 1, Some(1), SessionState::Working), 3),
             (worker(4, 1, Some(1), idle), 3),
@@ -1163,16 +1244,62 @@ mod tests {
     }
 
     #[test]
+    fn what_goes_on_in_one_space_is_not_seen_from_another() {
+        let mut merge = item(1, 1);
+        merge.owner = space_in(7, 1);
+        merge.ask(decision(), at(30)).unwrap();
+        let mut builds = worker(12, 1, None, SessionState::Working);
+        builds.role = Role::Worker {
+            space: space_in(8, 1),
+            item: None,
+        };
+        let done = || SessionState::Idle(None);
+        let mut workbench = Workbench {
+            bots: vec![bot(1), bot(2)],
+            items: vec![merge],
+            sessions: vec![
+                session(10, Role::Home(space_in(7, 1)), done()),
+                session(11, Role::Home(space_in(8, 1)), done()),
+                session(13, Role::Home(space_in(7, 2)), done()),
+                builds,
+            ],
+            ..Default::default()
+        };
+        let own = [space(1), space_in(7, 1), space_in(8, 1)];
+        assert_eq!(workbench.spaces_of(id(1)).collect::<Vec<_>>(), own);
+        let spaces_exist = [space(2), space_in(7, 2), space_in(8, 2), space(3)];
+        let spaces_exist = spaces_exist.map(|space| workbench.has_space(space));
+        assert_eq!(spaces_exist, [true, true, false, false]);
+
+        let presence = |workbench: &Workbench| own.map(|it| workbench.presence_in(it, at(50)));
+        let [idle, needs_you, working] = [Presence::Idle, Presence::NeedsYou, Presence::Working];
+        assert_eq!(presence(&workbench), [idle, needs_you, working]);
+        assert_eq!(workbench.presence(&bot(1), at(50)), needs_you);
+        let sees = |space| {
+            let overview = workbench.overview_in(space, at(50));
+            (overview.needs_you.len(), overview.in_progress.len())
+        };
+        assert_eq!(own.map(sees), [(0, 0), (1, 0), (0, 1)]);
+
+        workbench.bots[0].paused_in = [Some(id(7))].into();
+        assert_eq!(presence(&workbench), [idle, Presence::Paused, working]);
+        assert_eq!(workbench.presence(&workbench.bots[0], at(50)), working);
+        assert!(!workbench.is_paused(space_in(7, 2)));
+        workbench.bots[0].paused = true;
+        assert_eq!(presence(&workbench), [Presence::Paused; 3]);
+    }
+
+    #[test]
     fn mail_waits_at_the_home_of_a_bot_and_at_a_worker() {
         let message = |to, delivery| Message {
             to,
             delivery,
             ..message(1, 1, 9, 1, delivery)
         };
-        let to_bot = Party::Bot(id(1));
+        let to_bot = Party::Bot(space(1));
         let workbench = Workbench {
             sessions: vec![
-                session(1, Role::Home(id(1)), SessionState::Working),
+                session(1, Role::Home(space(1)), SessionState::Working),
                 worker(2, 1, None, SessionState::Working),
                 session(3, Role::Direct, SessionState::Working),
             ],

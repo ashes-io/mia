@@ -7,9 +7,9 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use jiff::Timestamp;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, DataError, Event,
-    Installation, Loss, ModelSpec, Obstacle, PictureId, Profile, Refused, Run, SessionId, Trouble,
-    Workbench, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, DataError, Event,
+    Installation, Loss, ModelSpec, Obstacle, PictureId, Profile, Refused, Run, SessionId, Space,
+    Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
 use mia_models::{Draft, Helper};
@@ -152,8 +152,12 @@ impl Host for Behind {
         cx.spawn(async move |_| answer(runs).await)
     }
 
-    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
-        let folder = self.0.ask(|engine| engine.bot_folder(bot));
+    fn files(
+        &self,
+        space: Space,
+        cx: &mut App,
+    ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
+        let folder = self.0.ask(|engine| engine.space_folder(space));
         cx.background_spawn(async move {
             let files = answer(folder).await?.files();
             files.map_err(|error| Refused::Unreadable(error.to_string()))

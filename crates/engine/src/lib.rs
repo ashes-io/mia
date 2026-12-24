@@ -21,8 +21,8 @@
 //! }
 //!
 //! // Nobody has to wait for the answer, but it says why something was not done.
-//! let text = "Good morning".into();
-//! engine.send(BotCommand::Tell { bot, text }).get().await?;
+//! let (space, text) = (Space::without_project(bot), "Good morning".into());
+//! engine.send(BotCommand::Tell { space, text }).get().await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -69,4 +69,4 @@ mod workers;
 pub use core::Clock;
 pub use engine::{Answer, Engine, News, Page, StartError, World};
 pub use follower::{Feed, Follower};
-pub use mia_store::{BotFolder, Position};
+pub use mia_store::{Position, SpaceFolder};

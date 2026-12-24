@@ -76,7 +76,7 @@ impl Changes {
             Part::Home(bot) => Some(bot),
             _ => None,
         });
-        let Some(bot) = home else {
+        let Some(space) = home else {
             let title = l.pick("Nothing to look through", "没有可以查看的改动");
             let hint = l.pick(
                 "This session works right in the folder of the project. What it changes is there.",
@@ -85,7 +85,7 @@ impl Changes {
             return empty_state(title, hint, cx).size_full().into_any_element();
         };
         let workers = workbench.sessions.iter().filter(|session| {
-            session.is_worker() && session.bot() == Some(bot) && session.worktree.is_some()
+            session.is_worker() && session.space() == Some(space) && session.worktree.is_some()
         });
         let workers: Vec<_> = workers.map(|worker| worker.id).collect();
         if workers.is_empty() {

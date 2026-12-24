@@ -52,7 +52,7 @@ fn the_transcript_of_a_bot_names_what_it_did_in_the_workbench() {
         Act::Read(Party::Worker(worker)),
         Act::Stopped(worker),
         Act::Moved(item, ItemState::NeedsYou(decision)),
-        Act::Sent(message(Party::Bot(other))),
+        Act::Sent(message(Party::Bot(space(other)))),
     ];
     assert_eq!(done, expected);
 }

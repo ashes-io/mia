@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::{
     agent::{PATIENCE, SCRIPTED},
-    bench::{entries, new_id, text},
+    bench::{entries, new_id, space, text},
     house::{House, Sees, once, sees_the_same},
 };
 
@@ -116,7 +116,7 @@ fn a_slow_window_gets_everything_in_one_piece_and_holds_nobody_up() {
         let title = format!("{n} {long}");
         let new = NewItem {
             id: new_id(),
-            owner: house.bench.bot(&format!("Lin {n}")),
+            owner: space(house.bench.bot(&format!("Lin {n}"))),
             title,
             done_means: String::new(),
         };
@@ -200,7 +200,7 @@ fn what_only_the_engine_knows_can_be_asked_for() {
     ));
 
     let bot = house.bench.bot("Lin");
-    let files = window.files(bot).wait().unwrap();
+    let files = window.files(space(bot)).wait().unwrap();
     let (file, written) = &files[0];
     assert_eq!(*file, BotFile::Identity);
     assert_eq!(written.text, "Never push to main.");

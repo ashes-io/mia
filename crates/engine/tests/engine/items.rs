@@ -61,7 +61,7 @@ fn a_question_without_an_item_gets_one() {
     assert!(told.contains("#1"), "{told}");
     let workbench = bench.sees(|workbench| !workbench.items.is_empty());
     let item = &workbench.items[0];
-    assert_eq!((&*item.title, item.owner), ("Coffee or tea?", bot));
+    assert_eq!((&*item.title, item.owner), ("Coffee or tea?", space(bot)));
 }
 
 #[test]
@@ -152,14 +152,14 @@ fn an_item_from_the_user_waits_until_its_bot_is_told_to_begin() {
     let bot = bench.bot("Ada");
     let new = |title: &str| NewItem {
         id: new_id(),
-        owner: bot,
+        owner: space(bot),
         title: title.into(),
         done_means: "It parses.".into(),
     };
     let create = |item| bench.tries(ItemCommand::Create(item));
     assert_eq!(create(new(" ")), Err(Refused::Empty));
     let nobody = NewItem {
-        owner: new_id(),
+        owner: space(new_id()),
         ..new("Parser")
     };
     assert_eq!(create(nobody), Err(Refused::Gone));

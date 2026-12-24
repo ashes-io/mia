@@ -14,8 +14,8 @@ use crate::Language;
 impl Language {
     /// What a session is called where it is listed. A Home goes by the name of its bot.
     pub fn session(self, session: &Session, workbench: &Workbench) -> String {
-        if let Role::Home(bot) = session.role
-            && let Some(bot) = workbench.bot(bot)
+        if let Role::Home(space) = session.role
+            && let Some(bot) = workbench.bot(space.bot)
         {
             return self.bot(bot);
         }
@@ -84,7 +84,7 @@ impl Language {
     /// Whoever sends or gets a message.
     pub fn party(self, party: Party, workbench: &Workbench) -> String {
         let name = match party {
-            Party::Bot(bot) => workbench.bot(bot).map(|bot| self.bot(bot)),
+            Party::Bot(space) => workbench.bot(space.bot).map(|bot| self.bot(bot)),
             Party::Worker(worker) => {
                 let worker = workbench.session(worker);
                 worker.map(|worker| self.session(worker, workbench))
@@ -96,7 +96,7 @@ impl Language {
     /// The bots that take part in a chain.
     pub fn bots_in(self, chain: ChainId, workbench: &Workbench) -> String {
         let bots = workbench.bots_in(chain).into_iter();
-        joined(bots.map(|bot| self.party(Party::Bot(bot), workbench)))
+        joined(bots.filter_map(|bot| Some(self.bot(workbench.bot(bot)?))))
     }
 
     /// What an agent needs the user for in the browser.

@@ -112,9 +112,10 @@ pub struct Tally {
 }
 
 impl Workbench {
+    /// What a bot has done in all its spaces.
     pub fn tally(&self, bot: BotId, day: Date) -> Tally {
         let items = |state: ItemState| {
-            let items = self.items.iter().filter(|item| item.owner == bot);
+            let items = self.items.iter().filter(|item| item.owner.bot == bot);
             items.filter(|item| *item.state() == state).count()
         };
         let sessions = self.sessions.iter();
@@ -142,7 +143,7 @@ mod tests {
     use super::*;
     use crate::{
         AgentChoice, AgentId, Decision, Dialog, Extent, Item, Landing, LandingState, Outcome,
-        Portrait, Role, SessionId, SessionState,
+        Portrait, Role, SessionId, SessionState, Space,
     };
 
     const BOT: u128 = 1;
@@ -167,13 +168,17 @@ mod tests {
         }
     }
 
+    fn space(bot: u128) -> Space {
+        Space::without_project(id(bot))
+    }
+
     fn home(n: u128, state: SessionState) -> Session {
-        session(n, Role::Home(id(BOT)), state)
+        session(n, Role::Home(space(BOT)), state)
     }
 
     fn worker(n: u128, item: Option<u128>, state: SessionState) -> Session {
         let role = Role::Worker {
-            bot: id(BOT),
+            space: space(BOT),
             item: item.map(id),
         };
         session(n, role, state)
@@ -185,7 +190,7 @@ mod tests {
             n as u32,
             String::new(),
             String::new(),
-            id(BOT),
+            space(BOT),
             at(0),
         );
         item.proceed(at(1)).unwrap();
@@ -298,12 +303,14 @@ mod tests {
             bots: vec![crate::Bot {
                 id: id(BOT),
                 name: "Ada".into(),
+                position: String::new(),
                 job: String::new(),
                 portrait: Portrait::for_new_bot(None, &[]),
                 agent: done.agent.clone(),
                 mode: None,
                 permission: Default::default(),
                 paused: false,
+                paused_in: Default::default(),
                 browser: false,
             }],
             sessions: vec![
@@ -331,9 +338,16 @@ mod tests {
         ];
         sessions.iter_mut().for_each(|it| it.spent.add(day, &usage));
         sessions[2].role = Role::Direct;
-        let [mut done, going, mut of_another] = [item(2), item(3), item(4)];
+        let [mut done, mut going, mut of_another] = [item(2), item(3), item(4)];
         done.finish(0, at(3)).unwrap();
-        of_another.hand_to(id(9)).unwrap();
+        of_another.hand_to(space(9)).unwrap();
+        // It counts in whatever project it was.
+        let in_project = Space {
+            project: Some(id(7)),
+            ..space(BOT)
+        };
+        sessions[1].role = Role::Home(in_project);
+        going.hand_to(in_project).unwrap();
         let workbench = Workbench {
             sessions: sessions.into(),
             items: vec![done, going, of_another],

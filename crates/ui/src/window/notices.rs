@@ -163,7 +163,7 @@ impl Language {
         match need {
             Need::Decision { item, decision } => {
                 let title = format!("#{} {}", item.number, item.title);
-                let about = joined(bot(item.owner).into_iter().chain([title]));
+                let about = joined(bot(item.owner.bot).into_iter().chain([title]));
                 (decision.question.clone(), about)
             }
             Need::Changes { worker, .. } => (self.what_becomes(worker).into(), whose(worker)),
@@ -175,7 +175,7 @@ impl Language {
                 setback,
             } => {
                 let name = automation.plan.name.clone();
-                let about = joined(bot(automation.bot).into_iter().chain([name]));
+                let about = joined(bot(automation.space.bot).into_iter().chain([name]));
                 (self.failure(&setback.failure), about)
             }
             Need::Chain { chain, .. } => {

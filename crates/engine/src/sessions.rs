@@ -1,12 +1,12 @@
 //! What the user does with sessions, and what sessions do next.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, BotId, ChainId, InputId, Limits, Loss, MailStep, MessageId, Mode,
-    NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
-    Session, SessionCommand, SessionId, SessionState, Signal,
+    AgentId, AgentSettings, ChainId, InputId, Limits, Loss, MailStep, MessageId, Mode, NewSession,
+    NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run, Session,
+    SessionCommand, SessionId, SessionState, Signal,
 };
 
 use crate::{
@@ -268,9 +268,8 @@ impl Core {
 
     pub fn require_active_bot(&self, id: SessionId) -> Result<(), Refused> {
         let workbench = self.ledger.workbench();
-        let bot = workbench.session(id).and_then(Session::bot);
-        match bot.and_then(|bot| workbench.bot(bot)) {
-            Some(bot) if bot.paused => Err(Refused::BotPaused),
+        match workbench.session(id).and_then(Session::space) {
+            Some(space) if workbench.is_paused(space) => Err(Refused::BotPaused),
             _ => Ok(()),
         }
     }
@@ -317,12 +316,14 @@ impl Core {
 
     fn begin_what_can(&mut self) {
         let workbench = self.ledger.workbench();
-        let bots = workbench.bots.iter();
-        let paused: HashSet<BotId> = bots.filter(|bot| bot.paused).map(|bot| bot.id).collect();
         let mail = self.waiting_mail();
         let sessions = workbench.sessions.iter();
         let mut next: Vec<_> = sessions
-            .filter(|session| session.bot().is_none_or(|bot| !paused.contains(&bot)))
+            .filter(|session| {
+                session
+                    .space()
+                    .is_none_or(|space| !workbench.is_paused(space))
+            })
             .filter_map(|session| self.next(session, &mail))
             .collect();
         next.sort_by_key(|next| next.since);

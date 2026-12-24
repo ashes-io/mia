@@ -7,7 +7,9 @@ use std::{
 
 use jiff::Timestamp;
 
-use crate::{BotId, Chain, ChainId, Delivery, Kind, Message, MessageId, Party, Word, Workbench};
+use crate::{
+    BotId, Chain, ChainId, Delivery, Kind, Message, MessageId, Party, Space, Word, Workbench,
+};
 
 /// A chain as one conversation.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,19 +83,27 @@ impl Workbench {
         open
     }
 
-    /// Whether an answer still matters to somebody: a bot that exists or a worker whose job is
-    /// not over.
+    /// Whether an answer still matters to somebody: a bot in a space that exists or a worker whose
+    /// job is not over.
     pub fn listens(&self, party: Party) -> bool {
         match party {
-            Party::Bot(bot) => self.bot(bot).is_some(),
+            Party::Bot(space) => self.has_space(space),
             Party::Worker(worker) => self.session(worker).is_some_and(|it| it.has_open_job()),
+        }
+    }
+
+    /// The space of a bot, if it still has that, or the one that a worker works for.
+    pub fn space_of(&self, party: Party) -> Option<Space> {
+        match party {
+            Party::Bot(space) => self.has_space(space).then_some(space),
+            Party::Worker(worker) => self.session(worker)?.space(),
         }
     }
 
     /// The bot itself, or the one that a worker works for.
     pub fn bot_of(&self, party: Party) -> Option<BotId> {
         match party {
-            Party::Bot(bot) => self.bot(bot).map(|bot| bot.id),
+            Party::Bot(space) => self.bot(space.bot).map(|bot| bot.id),
             Party::Worker(worker) => self.session(worker)?.bot(),
         }
     }
@@ -144,12 +154,14 @@ mod tests {
         Bot {
             id: id(n),
             name: n.to_string(),
+            position: String::new(),
             job: String::new(),
             portrait: Portrait::for_new_bot(None, &[]),
             agent: agent(),
             mode: None,
             permission: PermissionMode::Ask,
             paused: false,
+            paused_in: Default::default(),
             browser: true,
         }
     }
@@ -157,7 +169,7 @@ mod tests {
     /// Ada with a worker, and Grace.
     fn workbench(messages: Vec<Message>) -> Workbench {
         let role = Role::Worker {
-            bot: id(ADA),
+            space: space(ADA),
             item: None,
         };
         Workbench {
@@ -169,12 +181,16 @@ mod tests {
         }
     }
 
+    fn space(bot: u128) -> Space {
+        Space::without_project(id(bot))
+    }
+
     fn ada() -> Party {
-        Party::Bot(id(ADA))
+        Party::Bot(space(ADA))
     }
 
     fn grace() -> Party {
-        Party::Bot(id(GRACE))
+        Party::Bot(space(GRACE))
     }
 
     fn worker() -> Party {
@@ -244,6 +260,24 @@ mod tests {
         let mut deleted = known.clone();
         deleted.bots.pop();
         assert_eq!(open(&deleted), [1]);
+
+        let elsewhere = Space {
+            project: Some(id(9)),
+            ..space(ADA)
+        };
+        let mut moved = known.clone();
+        moved.messages = vec![message(
+            3,
+            1,
+            Party::Bot(elsewhere),
+            grace(),
+            Kind::Question,
+        )]
+        .into();
+        assert!(open(&moved).is_empty(), "she has no such space");
+        let home = Session::new(id(4), Role::Home(elsewhere), agent(), at(0));
+        moved.sessions.push(home);
+        assert_eq!(open(&moved), [3]);
 
         let mut stopped = known;
         stopped.chains.edit(|it| it.id == id(1)).unwrap().stop();

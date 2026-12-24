@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -10,6 +13,9 @@ use crate::{BotId, Portrait, ProjectId, Selection};
 pub struct Bot {
     pub id: BotId,
     pub name: String,
+    /// What it is, in a word or two, such as engineer. Empty if it has none.
+    #[serde(default)]
+    pub position: String,
     /// What it is for, in one sentence.
     pub job: String,
     pub portrait: Portrait,
@@ -19,6 +25,9 @@ pub struct Bot {
     pub permission: PermissionMode,
     /// Nothing runs for a paused bot.
     pub paused: bool,
+    /// The projects in whose spaces nothing runs either. `None` is the space without one.
+    #[serde(default)]
+    pub paused_in: BTreeSet<Option<ProjectId>>,
     /// Whether it and its workers can use the browser.
     #[serde(default = "yes")]
     pub browser: bool,
@@ -28,13 +37,15 @@ fn yes() -> bool {
     true
 }
 
-/// One of the Markdown files that belong to a bot. The user and the bot may both change them at
-/// any time.
+/// One of the Markdown files that belong to a bot, as seen from one of its spaces. The user and the
+/// bot may both change them at any time.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum BotFile {
+    /// The same in all spaces.
     Identity,
+    /// What the bot has noted in this space.
     Memory,
-    /// What the bot has noted about one larger subject, by its name.
+    /// What it has noted there about one larger subject, by its name.
     Topic(String),
 }
 

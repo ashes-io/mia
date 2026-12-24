@@ -41,7 +41,8 @@ fn reminder(time: &str) -> Plan {
 impl Bench {
     pub fn plan(&self, bot: BotId, plan: Plan) -> AutomationId {
         let id = new_id();
-        self.does(AutomationCommand::Create { id, bot, plan });
+        let space = space(bot);
+        self.does(AutomationCommand::Create { id, space, plan });
         id
     }
 
@@ -274,7 +275,7 @@ fn a_run_can_have_a_session_of_its_own_which_the_user_can_go_on_with() {
     let first = bench.sees_run(id, is_over).run.unwrap().session().unwrap();
     let session = bench.sees_state(first, &SessionState::Stopped { interrupted: false });
     let role = Role::Run {
-        bot,
+        space: space(bot),
         automation: id,
     };
     assert_eq!((session.role, &*session.title), (role, "Reviews"));
@@ -285,7 +286,7 @@ fn a_run_can_have_a_session_of_its_own_which_the_user_can_go_on_with() {
     assert_ne!(second.run.unwrap().session(), Some(first));
     // The Home has heard nothing of it.
     let workbench = bench.now();
-    assert_eq!(workbench.home(bot).unwrap().native_id, None);
+    assert_eq!(workbench.home(space(bot)).unwrap().native_id, None);
 
     bench.say(first, "And the drafts?");
     let agent = bench.stage.enter();
@@ -617,10 +618,7 @@ fn a_bot_that_was_paused_goes_on_only_with_what_is_not_too_late_and_the_others_n
         *grace = SignedDuration::from_hours(1);
     }
     let meeting = bench.plan(ada, meeting);
-    bench.does(BotCommand::Tell {
-        bot: ada,
-        text: "Hello".into(),
-    });
+    bench.tell(ada, "Hello");
     let agent = bench.stage.enter();
     agent.begins();
     bench.at("2026-12-23T10:00:00Z");
@@ -771,14 +769,14 @@ fn a_plan_that_cannot_be_carried_out_is_refused() {
         let id = new_id();
         let answer = bench.tries(AutomationCommand::Create {
             id,
-            bot,
+            space: space(bot),
             plan: plan.clone(),
         });
         assert_eq!(answer, Err(refused), "{plan:?}");
     }
     let nobody = AutomationCommand::Create {
         id: new_id(),
-        bot: new_id(),
+        space: space(new_id()),
         plan: hourly(),
     };
     assert_eq!(bench.tries(nobody), Err(Refused::Gone));
@@ -830,7 +828,8 @@ fn a_bot_plans_for_itself_and_leaves_alone_what_the_user_has_planned() {
         number: Some(7),
     };
     assert_eq!(automation.plan.wake, Wake::On(watch));
-    assert_eq!((automation.bot, automation.planned_by), (bot, Planner::Bot));
+    let (whose, planner) = (automation.space, automation.planned_by);
+    assert_eq!((whose, planner), (space(bot), Planner::Bot));
 
     let told = agent
         .calls("set_automation", review("strange"))

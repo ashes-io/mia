@@ -16,14 +16,13 @@ fn a_bot_plans_something_for_itself_and_is_woken_to_do_it() {
     });
     model.push(Answer::new().call("mcp__mia__set_automation", new_year));
     model.push(Answer::new().text("I will do it every year."));
-    let text = "Sum up the year whenever it is over".into();
-    bench.does(BotCommand::Tell { bot, text });
+    bench.tell(bot, "Sum up the year whenever it is over");
     let workbench = bench.sees(|workbench| {
-        let home = workbench.home(bot);
+        let home = workbench.home(space(bot));
         !workbench.automations.is_empty()
             && home.is_some_and(|it| it.state == SessionState::Idle(Some(Outcome::Completed)))
     });
-    let home = workbench.home(bot).unwrap().id;
+    let home = workbench.home(space(bot)).unwrap().id;
     let id = workbench.automations[0].id;
 
     model.push(Answer::new().text("It was a good one."));

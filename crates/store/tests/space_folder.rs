@@ -4,21 +4,25 @@ use std::{
     thread,
 };
 
-use mia_domain::{BotFile, BotId};
-use mia_store::{BotFileError, BotFolder, Change, Store};
+use mia_domain::{BotFile, BotId, Space};
+use mia_store::{BotFileError, Change, SpaceFolder, Store};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-/// A bot's folder, and what keeps it on the disk.
-fn folder() -> (TempDir, BotFolder) {
+/// The folder of a bot without a project, and what keeps it on the disk.
+fn folder() -> (TempDir, SpaceFolder) {
     let data = tempfile::tempdir().unwrap();
     let (store, _) = Store::open(data.path()).unwrap();
-    let folder = store.bot_folder(bot()).unwrap();
+    let folder = store.space_folder(space()).unwrap();
     (data, folder)
 }
 
 fn bot() -> BotId {
     Uuid::from_u128(1).into()
+}
+
+fn space() -> Space {
+    Space::without_project(bot())
 }
 
 #[test]
@@ -38,6 +42,51 @@ fn identity_and_memory_are_markdown_files_where_the_user_expects_them() {
         assert_eq!(folder.read(&file).unwrap().unwrap(), "edited by hand");
         fs::remove_file(&path).unwrap();
         assert_eq!(folder.read(&file).unwrap(), None);
+    }
+}
+
+#[test]
+fn a_bot_is_the_same_at_all_spaces_and_remembers_at_each_what_it_noted_there() {
+    let data = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(data.path()).unwrap();
+    let project = |n| Space {
+        project: Some(Uuid::from_u128(n).into()),
+        ..space()
+    };
+    let folder = |space| store.space_folder(space).unwrap();
+    let topic = BotFile::Topic("releases".into());
+    folder(project(7))
+        .write(&BotFile::Identity, None, "I am Ada")
+        .unwrap();
+    folder(project(7))
+        .write(&BotFile::Memory, None, "It is built with make")
+        .unwrap();
+    folder(project(7))
+        .write(&topic, None, "On Fridays")
+        .unwrap();
+    folder(space())
+        .write(&BotFile::Memory, None, "Be brief")
+        .unwrap();
+
+    let known = |space| {
+        let files = [BotFile::Identity, BotFile::Memory, topic.clone()];
+        files.map(|file| folder(space).read(&file).unwrap().unwrap_or_default())
+    };
+    assert_eq!(known(space()), ["I am Ada", "Be brief", ""]);
+    assert_eq!(
+        known(project(7)),
+        ["I am Ada", "It is built with make", "On Fridays"]
+    );
+    assert_eq!(known(project(8)), ["I am Ada", "", ""]);
+
+    // Whoever looks around in one of the folders comes across none of the others.
+    let paths = [space(), project(7), project(8)].map(|space| folder(space).path().to_owned());
+    for path in &paths {
+        let others = paths.iter().filter(|other| *other != path);
+        assert!(
+            others.clone().all(|other| !other.starts_with(path)),
+            "{paths:?}"
+        );
     }
 }
 
@@ -165,7 +214,7 @@ fn links_and_permissions_chosen_by_the_user_survive_a_write() {
 fn a_deleted_bot_leaves_its_folder() {
     let data = tempfile::tempdir().unwrap();
     let (mut store, _) = Store::open(data.path()).unwrap();
-    let folder = store.bot_folder(bot()).unwrap();
+    let folder = store.space_folder(space()).unwrap();
     folder.write(&BotFile::Memory, None, "kept").unwrap();
     store.save(&[Change::DeleteBot(bot())]).unwrap();
     assert_eq!(folder.read(&BotFile::Memory).unwrap().unwrap(), "kept");
@@ -176,7 +225,7 @@ fn what_mia_keeps_is_for_the_user_alone() {
     let data = tempfile::tempdir().unwrap();
     let data = data.path().join("mia");
     let (store, _) = Store::open(&data).unwrap();
-    let folder = store.bot_folder(bot()).unwrap();
+    let folder = store.space_folder(space()).unwrap();
     for path in [&data, folder.path()] {
         let mode = fs::metadata(path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700, "{}", path.display());

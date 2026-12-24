@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{BotId, ChainId, Fate, ItemId, SessionId};
+use crate::{ChainId, Fate, ItemId, SessionId, Space};
 
 /// Counts up with every message, so it also gives their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -25,7 +25,8 @@ pub struct Message {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Party {
-    Bot(BotId),
+    /// A bot in one of its spaces.
+    Bot(Space),
     Worker(SessionId),
 }
 
@@ -103,7 +104,10 @@ impl Kind {
         use Kind::*;
         match (from, to) {
             (Party::Bot(from), Party::Bot(to)) => {
-                from != to && !matches!(self, Job | Report(_) | Landing(_))
+                // Only the user carries something from one project to another.
+                from.bot != to.bot
+                    && from.project == to.project
+                    && !matches!(self, Job | Report(_) | Landing(_))
             }
             (Party::Bot(_), Party::Worker(_)) => !matches!(self, Handoff | Report(_) | Landing(_)),
             (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff),
@@ -225,7 +229,15 @@ mod tests {
     const MERGED: Kind = Kind::Landing(Fate::Merged);
 
     fn bot(n: u128) -> Party {
-        Party::Bot(Uuid::from_u128(n).into())
+        Party::Bot(Space::without_project(Uuid::from_u128(n).into()))
+    }
+
+    /// The same bot, in a project.
+    fn bot_in(project: u128, n: u128) -> Party {
+        Party::Bot(Space {
+            bot: Uuid::from_u128(n).into(),
+            project: Some(Uuid::from_u128(project).into()),
+        })
     }
 
     fn worker(n: u128) -> Party {
@@ -272,12 +284,13 @@ mod tests {
             MERGED,
             Kind::Note,
         ];
+        let among_bots = [false, true, true, true, false, false, true];
         let cases = [
-            (
-                bot(1),
-                bot(2),
-                [false, true, true, true, false, false, true],
-            ),
+            (bot(1), bot(2), among_bots),
+            (bot_in(1, 1), bot_in(1, 2), among_bots),
+            (bot_in(1, 1), bot_in(2, 2), [false; 7]),
+            (bot_in(1, 1), bot(2), [false; 7]),
+            (bot_in(1, 1), bot(1), [false; 7]),
             (
                 bot(1),
                 worker(1),

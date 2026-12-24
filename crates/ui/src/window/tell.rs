@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Bot, BotId, ChainCommand, ChainId, Party, Workbench};
+use mia_domain::{Bot, BotId, ChainCommand, ChainId, Party, Space, Workbench};
 
 use super::desk::Desk;
 use crate::{
@@ -18,7 +18,7 @@ use crate::{
 /// Where the words of the user go.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum To {
-    /// The Home of a bot, which is opened then.
+    /// The Home of a bot without a project, which is opened then.
     Home(BotId),
     /// Someone who takes part in a conversation.
     Chain(ChainId, Party),
@@ -27,7 +27,7 @@ pub enum To {
 impl To {
     fn party(self) -> Party {
         match self {
-            Self::Home(bot) => Party::Bot(bot),
+            Self::Home(bot) => Party::Bot(Space::without_project(bot)),
             Self::Chain(_, party) => party,
         }
     }

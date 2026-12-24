@@ -274,7 +274,7 @@ mod tests {
     }
 
     fn bot(n: u128) -> Party {
-        Party::Bot(Uuid::from_u128(n).into())
+        Party::Bot(crate::Space::without_project(Uuid::from_u128(n).into()))
     }
 
     /// A question from bot 1 to bot 2, `second` seconds after the start.

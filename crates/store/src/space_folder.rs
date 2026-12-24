@@ -8,15 +8,17 @@ use std::{
 };
 
 use jiff::Timestamp;
-use mia_domain::{BotFile, Written};
+use mia_domain::{BotFile, Space, Written};
 use tempfile::NamedTempFile;
 
-/// A bot's identity and memory as Markdown files: `IDENTITY.md`, `MEMORY.md` and
-/// `memory/<topic>.md`. The user and the bot may change them at any time, so every call looks at
-/// what is there now.
+/// What a bot remembers in one space, as Markdown files: `MEMORY.md` and `memory/<topic>.md`. Its
+/// identity, `IDENTITY.md`, is the same file in all spaces, in the folder of the one without a
+/// project. The user and the bot may change them at any time, so every call looks at what is
+/// there now.
 #[derive(Clone, Debug)]
-pub struct BotFolder {
+pub struct SpaceFolder {
     path: PathBuf,
+    identity: PathBuf,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -31,12 +33,23 @@ pub enum BotFileError {
     Io(#[from] io::Error),
 }
 
-impl BotFolder {
-    pub(crate) fn open(path: PathBuf) -> io::Result<Self> {
+impl SpaceFolder {
+    /// `data` is mia's own folder.
+    pub(crate) fn open(data: &Path, space: Space) -> io::Result<Self> {
+        let bot = data.join("bots").join(space.bot.to_string());
+        let identity = bot.join("IDENTITY.md");
+        // The agent in the space without a project works in the folder of the bot, so what
+        // belongs to projects is elsewhere.
+        let path = space.project.map_or(bot, |project| {
+            data.join("spaces")
+                .join(project.to_string())
+                .join(space.bot.to_string())
+        });
         create_folder(&path.join("memory"))?;
-        Ok(Self { path })
+        Ok(Self { path, identity })
     }
 
+    /// Where the bot works in this space, and what it may change there.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -121,7 +134,7 @@ impl BotFolder {
 
     fn locate(&self, file: &BotFile) -> Result<PathBuf, BotFileError> {
         Ok(match file {
-            BotFile::Identity => self.path.join("IDENTITY.md"),
+            BotFile::Identity => self.identity.clone(),
             BotFile::Memory => self.path.join("MEMORY.md"),
             BotFile::Topic(topic) if is_topic(topic) => {
                 self.path.join("memory").join(format!("{topic}.md"))
