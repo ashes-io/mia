@@ -1,6 +1,6 @@
 # Helpers and first forms of the scenes; build.py uses and replaces them.
 import re,sys,subprocess,os,glob
-S=os.path.dirname(os.path.abspath(__file__)); FL=glob.glob(S+'/fluent/package/portraits')[0]
+S=os.path.dirname(os.path.abspath(__file__)); FL=glob.glob(S+'/fluent/package/icons')[0]
 def ic(n,w='regular',st=''):
     for z in (16,20,24):
         f=f'{FL}/{n}_{z}_{w}.svg'

@@ -124,3 +124,15 @@ svg.i{width:16px;height:16px;fill:currentColor;flex:none;display:block}
 .sw{width:30px;height:18px}.sw:after{width:14px;height:14px}
 .bot.on{background:none;box-shadow:none}.bot.on.solo{background:var(--sel);box-shadow:var(--e1)}
 .top .tab{padding:0 8px}.top{padding-right:6px}.top:has(.tab){padding-left:8px;gap:0}.top:has(.tab) .tab+.tab{margin-left:0}
+/* the character of a bot on its own colour */
+.ban{position:relative;border-radius:8px;background:var(--bl);color:#15171C;display:flex;align-items:center;flex:none}.dark .ban{background:var(--bd);color:#fff}
+.ban>.dots{position:absolute;right:0;top:0;border-radius:0 8px 8px 0;color:var(--dl);pointer-events:none}.dark .ban>.dots{color:var(--dd)}
+.ban>.bust{position:absolute;bottom:0;display:block;overflow:visible}
+.ban .on{position:relative;min-width:0;flex:1}.ban .lo{opacity:.78}.dark .ban .lo{opacity:.92}
+.ban .gl circle:first-child{}
+.st{display:inline-flex;align-items:center;gap:5px;height:22px;border-radius:11px;padding:0 9px 0 5px;background:#fff;color:#15171C;font-size:11.5px;font-weight:500;white-space:nowrap;flex:none}.dark .st{background:rgba(0,0,0,.42);color:#fff}
+.st.need{background:#DB330D;color:#fff;padding-left:9px}.dark .st.need{background:#FF6B45;color:#240800}
+.tile{overflow:visible;padding:0;border-radius:9px}.tile>.ban{border-radius:9px 9px 0 0}.tile>.ban>.dots{border-radius:0 9px 0 0}
+.tb{padding:12px 14px 13px;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.at{color:#fff}
+.crowd{position:absolute;right:26px;bottom:0;width:452px;height:96px}.crowd .bust{position:absolute;bottom:0;display:block;overflow:visible}

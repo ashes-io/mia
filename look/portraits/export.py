@@ -1,9 +1,13 @@
 import os,re,sys; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import more
 NAMES=dict(qing='headphones',dou='star',wen='pencil',bai='elder',yu='raincoat',xun='beanie',ding='straw-hat',zhang='suit',gong='goggles',juan='curls',sha='headscarf',chu='chef',ning='hairband',tie='red-beard',mo='witch',yuan='astronaut',chuan='captain',tao='twin-tails',tan='detective',he='turban',lan='flower',po='pearls',peng='mohawk',yi='doctor',redpanda='red-panda')
-out=sys.argv[1]
+sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import build
+out=sys.argv[1]; rows=['set\tname\tground\tdots\tground in the dark\tdots in the dark']
 for d,ks in(('people',more.PEOPLE),('animals',more.ANIMALS)):
-    for size,z in(('portrait',64),('small',24)):
-        os.makedirs(f'{out}/{d}/{size}',exist_ok=True)
-        for k in ks:
-            more.A.n=0; s=more.pic(k,z); s=re.sub(r'<svg width="\d+" height="\d+" viewBox="([^"]+)" style="[^"]*">',r'<svg xmlns="http://www.w3.org/2000/svg" viewBox="\1">',s,count=1)
-            open(f'{out}/{d}/{size}/{NAMES.get(k,k)}.svg','w').write(s+'\n')
+    for kind in('portrait','small','bust'): os.makedirs(f'{out}/{d}/{kind}',exist_ok=True)
+    for k in ks:
+        n=NAMES.get(k,k); rows.append('\t'.join((d,n)+build.tone(k)))
+        for kind,z in(('portrait',64),('small',24),('bust',96)):
+            more.A.n=0; s=build.bust(k,z,'') if kind=='bust' else more.pic(k,z)
+            s=re.sub(r'<svg[^>]*viewBox="([^"]+)"[^>]*>',r'<svg xmlns="http://www.w3.org/2000/svg" viewBox="\1">',s,count=1)
+            open(f'{out}/{d}/{kind}/{n}.svg','w').write(s+'\n')
+open(f'{out}/tones.tsv','w').write('\n'.join(rows)+'\n')

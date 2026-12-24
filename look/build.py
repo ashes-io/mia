@@ -6,6 +6,28 @@ MAP=dict(a='qing',b='bai',c='yu',d='wen',f='dou',g='ding',h='xun',i='zhang')
 _mk=V.mk
 def mk(k,z=22): return _mk('mia',z) if k=='mia' else more.pic(MAP.get(k,k),round(z*1.18))
 V.mk=mk
+import colorsys
+def tone(k):
+    v=more.W[MAP.get(k,k)]()[1]; L=re.search(r'<rect width="100" height="100" fill="(#\w+)"',v)[1]; D=re.search(r'<g fill="(#\w+)"><circle',v)[1]
+    h,l,t=colorsys.rgb_to_hls(*[int(L[i:i+2],16)/255 for i in(1,3,5)]); dk=lambda li,sa:'#%02X%02X%02X'%tuple(round(x*255) for x in colorsys.hls_to_rgb(h,li,min(t,1)*sa))
+    q=(.36,.92) if .03<h<.17 else (.27,.72) if .17<=h<.3 else (.25,.66)
+    lum=lambda x: sum(w*(c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4) for w,c in zip((.2126,.7152,.0722),[int(x[i:i+2],16)/255 for i in(1,3,5)]))
+    l,sa=q
+    while 1.05/(lum(dk(l+.045,sa))+.05)<4.6: l-=.005
+    return L,D,dk(l,sa),dk(l+.045,sa)
+def bust(k,z,x):
+    more.A.n+=1; a,v=more.W[MAP.get(k,k)](); v=re.sub(r'<rect width="100" height="100"[^>]*/>','',v,count=1); v=re.sub(r'<g fill="#\w+"><circle.*?</g>','',v,count=1)
+    return f'<svg class="bust" style="{x}" width="{z}" height="{round(z*.96)}" viewBox="2 1 96 92"><defs>{a.defs}<clipPath id="{a.p}f"><rect x="-10" y="-30" width="120" height="123"/></clipPath></defs><g clip-path="url(#{a.p}f)">{v}</g></svg>'
+def dots(h,w=150):
+    o=''
+    for j in range(0,h//6+1):
+        for i in range(0,w//6+1):
+            x=w-i*6-(3 if j%2 else 0); y=j*6+1; q=1.900*(1-(w-x)/w)*(1-.35*y/h)
+            if q>.3: o+=f'<circle cx="{x}" cy="{y}" r="{q:.2f}"/>'
+    return f'<svg class="dots" width="{w}" height="{h}" fill="currentColor">{o}</svg>'
+def ban(k,h,body,z,pos='right:10px',st=''):
+    a,b,c,d=tone(k); return f'<div class="ban" style="height:{h}px;--bl:{a};--dl:{b};--bd:{c};--dd:{d};{st}">{dots(h)}{bust(k,z,pos)}{body}</div>'
+stt=lambda s_,t:f'<span class="st {s_}">{"" if s_=="need" else gl(s_,13)}{t}</span>'
 chev=ic('chevron_down','regular','width:12px;height:12px')
 card=lambda b,st='':f'<div class="card" style="{st}">{b}</div>'
 def bot(k,st,line,x,on=False): return f'<div class="bot {"on" if on else ""}">{mk(k,25)}<div class="sp"><div class="t m" style="line-height:17px">{BOT[k][2]}</div><div class="t x {"soft" if st=="need" else "faint"}" style="line-height:16px">{line}</div></div><div class="r g6"><span class="xx faint">{x}</span>{gl(st) if st else ""}</div></div>'
@@ -49,7 +71,7 @@ def panel():
     pl=lambda t,d,n:f'<div class="r g8 xx faint" style="margin:3px 0 1px 23px;height:auto"><span class="t">{t}</span>{bar(d,n,"flex:1;min-width:50px")}<span>{d+1}/{n}</span></div>'
     g=lambda t,n,b,up=False:f'<div class="gh"><span class="sp">{t}</span><span style="font-weight:400">{n}</span></div>'+(card(b,'padding:3px 2px') if up else flat(b))
     return f'''<div class="pane">{top([('','事项'),('','改动'),('','文件'),('','浏览器')],0,'',True)}
-<div style="padding:4px 8px 0;display:flex;flex-direction:column;gap:1px">{flat(f'<div class="r g12">{mk("a",40)}<div class="sp"><div class="b" style="font-size:14px;line-height:20px">阿青</div><div class="x faint">写代码，记得 shop-web 的约定</div></div><span class="ib">{ic("settings")}</span></div>','padding:4px 4px 4px 8px')}
+<div style="padding:4px 8px 0;display:flex;flex-direction:column;gap:1px">{ban("a",82,f'<div class="on" style="padding:0 104px 0 13px"><div class="r g4"><span style="font-size:16px;font-weight:600;line-height:22px">阿青</span></div><div class="x lo" style="line-height:16px;margin-top:1px">写代码，记得 shop-web 的约定</div></div>',98,'right:6px','margin:8px 0 4px')}
 {g("等你",1,it("need","修复流式解码器","2 分"),True)}{g("进行中",2,it("work","整理错误类型","41 分",pl("改写入端",2,5))+it("work","给日志加上会话编号","6 分",pl("找出所有写日志的地方",0,3)))}{g("等别人",1,it("wait","升级到新版协议","等 CI"))}{g("打算做",2,it("plan","长回复滚动时会卡","1 天")+it("plan","把日期换成当地时间","2 天"))}{g("做完了",14,it("done","登录后回到原来的页面","3 时")+it("done","复现丢字的问题","昨天")+it("done","深色模式下的链接颜色","昨天"))}{g("自动化",1,f'<div class="it"><div class="r"><span style="color:var(--faint)">{ic("clock","regular","width:14px;height:14px")}</span><span class="t sp">早上的问题汇总</span><span class="xx faint">每天 9:00</span></div></div>')}</div></div>'''
 def work():
     return frame(side(),f'<div class="stage" style="grid-template-columns:minmax(0,1fr) 300px">{pane(head(mk("a",17),"阿青","主会话","",sm+PAN(True),True,only=True),talk())}{panel()}</div>')
@@ -77,23 +99,37 @@ def panes(drag=False):
     D2=D.replace('grid-area:d','grid-area:d'); 
     return frame(side(k=2),f'<div class="stage" style="grid-template-columns:1.12fr 1fr .92fr;grid-template-rows:1fr 1fr;grid-template-areas:\'a b d\' \'a b z\'">{A}{B}{D2}{zone}</div>{gh}')
 def inbox():
-    def c(k,item,q_,sub,more_,ans): return f'<div class="tile" style="padding:0"><div class="r g8 x faint" style="height:44px;padding:4px 14px 0">{mk(k,20)}<span class="m" style="color:var(--ink)">{BOT[k][2]}</span><span class="sp t">{item}</span>{ic("open")}</div><div style="padding:8px 16px 16px"><div class="r g8">{gl("need",15)}<span class="m" style="font-size:14px;line-height:20px">{q_}</span></div><div class="soft" style="margin:2px 0 11px 23px">{sub}</div><div style="margin-left:23px">{more_}</div><div class="r g6" style="margin:12px 0 0 23px">{ans}<span class="sp"></span><span class="ib">{ic("chat")}</span></div></div></div>'
+    def c(k,item,q_,sub,more_,ans): return f'<div class="tile">{ban(k,48,f"<div class=on style='padding:0 14px 0 78px;display:flex;align-items:center;gap:8px'><span class=ttl>{BOT[k][2]}</span><span class='sp t x lo'>{item}</span>{ic('open')}</div>",64,"left:9px")}<div class="tb" style="padding:15px 16px 16px"><div class="r g8">{gl("need",15)}<span style="font-size:15px;line-height:21px;font-weight:600">{q_}</span></div><div class="soft" style="margin:2px 0 12px 23px">{sub}</div><div style="margin-left:23px">{more_}</div><div class="r g6" style="margin:14px 0 0 23px">{ans}<span class="sp"></span><span class="ib">{ic("chat")}</span></div></div></div>'
     w='background:var(--well);border-radius:7px;height:33px;padding:0 11px;gap:9px'
     a=c('a','修复流式解码器 · 2 分','现在合并到 main 吗？','测试都过了，改动只在解码器里。',f'<div class="r x" style="{w}">{ic("branch","regular","color:var(--vio)")}<span>fix/decoder</span><span class="faint sp">到 main</span>{plus_(86,12)}<span class="faint">3 个文件</span></div>',answers('合并','先看改动','再等等'))
     b=c('d','更新接口文档 · 刚刚','可以运行这条命令吗？','发布新的页面，发版说明里的链接才能打开。',f'<div class="r" style="{w}">{wk("window_console","green")}<span class="mono">npm publish --access public ./docs/api</span></div>',f'<span class="bt p">这次允许</span><span class="bt">以后都允许</span><span class="bt">不允许</span>')
     row=lambda k,t,s,p,x,g='work':f'<div class="sr">{mk(k,24)}<div class="sp"><div class="t" style="line-height:17px">{t}</div><div class="t xx faint" style="line-height:16px">{s}</div></div><span style="width:200px;display:flex">{p}</span><span class="xx faint" style="width:34px;text-align:right">{x}</span>{gl(g)}</div>'
     grp=lambda t,b:f'<div class="r g6 x faint" style="margin:18px 2px 7px">{t}</div><div class="grp">{b}</div>'
-    return frame(side('in',''),f'''<div class="stage"><div class="pane">{pagehead("等你","2 件事等你决定，其他都在顺利进行")}<div class="page" style="padding:4px 16px 16px"><div class="x2">{a}{b}</div>
+    return frame(side('in',''),f'''<div class="stage"><div class="pane">{pagehead("等你","2 件事等你决定，其他都在顺利进行")}<div class="page" style="padding:16px 16px 16px"><div class="x2">{a}{b}</div>
 {grp("进行中 4",row('a','补四字节表情的测试','阿青 · 正在运行 cargo test',bar(2,5),'4 分')+row('b','检查 PR 214','老白 · 正在看 writer.rs',bar(4,7),'6 分')+row('f','查超时','北斗 · 正在打开结算页','','1 分')+row('c','发布 0.9','小雨 · 等 CI 通过','','1 时','wait'))}
 {grp("今天决定过的 3",row('a','先修丢字，别的排到后面','阿青 · 你说了：先修这个','','2 时','done')+row('b','PR 209 可以合并','老白 · 你选了：合并','','3 时','done')+row('d','每周一写更新说明','文档员 · 你选了：以后都允许','','5 时','done'))}</div></div></div>''')
 def overview():
-    h=V.overview(); i=h.index('<div style="flex:1;min-height:0;display:grid'); g=h[i:]; g=g[:g.rindex('</div></div></div>')]
-    g=g.replace('repeat(3,minmax(0,1fr))','repeat(4,minmax(0,1fr))').replace('grid-auto-rows:188px;gap:12px;padding:0 20px 20px','grid-auto-rows:204px;gap:12px;padding:4px 16px 16px;align-content:start').replace('box-shadow:inset 0 0 0 1px var(--line);border-radius:6px;padding:5px 10px','border-radius:7px;padding:7px 11px').replace('border-radius:9px;box-shadow:inset 0 0 0 1px var(--line2);display:grid','border-radius:9px;background:var(--well);display:grid')
-    return frame(side('all',''),f'<div class="stage"><div class="pane">{pagehead("总览","5 个在忙，2 个等你，1 个等 CI",seg("全部 8","等你 2"))}{g}</div></div>')
+    def tile(k,st_,x,t,sub,body,ft):
+        hd=ban(k,50,f'<div class="on" style="padding:0 11px 0 76px;display:flex;align-items:center;gap:8px"><div class="sp"><div class="t ttl" style="line-height:18px;font-size:13px">{t}</div><div class="t xx lo" style="line-height:15px">{sub}</div></div>{stt(st_,x)}</div>',66,'left:7px')
+        return f'<div class="tile">{hd}<div class="tb"><div style="flex:1;min-height:0;overflow:hidden">{body}</div><div style="padding-top:10px">{ft}</div></div></div>'
+    lv=lambda t:f'<div class="x faint t">{t}</div>'
+    pl=lambda t,d,n:f'<div class="r xx faint" style="margin:11px 0 6px"><span class="t sp">{t}</span><span>{d+1} / {n}</span></div>{bar(d,n)}'
+    out=lambda *l:'<div class="mono soft" style="margin-top:9px;background:var(--well);border-radius:7px;padding:7px 11px;font-size:11px;line-height:17px">'+'<br>'.join(l)+'</div>'
+    ok='<span style="color:var(--green)">ok</span>'; an=lambda *a:'<div class="r g6">'+''.join(f'<span class="bt {"p" if i==0 else ""}" style="height:26px;padding:0 10px">{t}</span>' for i,t in enumerate(a))+'</div>'
+    q=lambda t:f'<div style="font-weight:600;font-size:13px">{t}</div>'
+    c=[tile('a','need','等你','修复流式解码器','阿青 · 2 分',f'{q("现在合并到 main 吗？")}<div class="soft x" style="margin-top:3px">测试都过了，改动只在解码器里。</div><div class="r g6 x faint" style="margin-top:9px">{ic("branch")}fix/decoder {plus_(86,12)}</div>',an('合并','先看改动','再等等')),
+    tile('d','need','等你','更新接口文档','文档员 · 刚刚',f'{q("可以运行这条命令吗？")}<div class="soft x" style="margin-top:3px">发布新的页面，链接才能打开。</div>{out("npm publish ./docs/api")}',an('这次允许','以后都允许','不允许')),
+    tile('b','work','6 分','检查 PR 214','老白 · Codex',f'第 88 行：错误被吞掉了，调用方不会知道读取失败。{pl("看 writer.rs",4,7)}',lv('正在看 src/stream/writer.rs')),
+    tile('f','work','1 分','查超时','北斗 · Claude Code','超时都集中在 03:10 之后，那时刚好发过一版。我去比一下两个版本的连接池设置。',lv('正在打开 localhost:3000/checkout')),
+    tile('a','work','4 分','补四字节表情的测试','阿青的 worker',f'我会在每个可能的位置把它切开。{pl("在每个位置切开",2,5)}{out(f"test keeps_the_tail ... {ok}")}',lv('正在运行 cargo test')),
+    tile('a','work','9 分','给读取端的错误命名','阿青的 worker',f'{did("edit","amber",f"改了 {code("reader.rs")} {plus_(31)}")}{did("edit","amber",f"改了 {code("error.rs")} {plus_(18)}")}<div style="margin-top:5px">读取失败和内容不完整现在是两种错误了。</div>',lv('正在运行 cargo clippy')),
+    tile('c','wait','等 CI','发布 0.9','小雨 · Claude Code','变更日志写好了，标签也打好了。CI 通过以后我就发布。',lv('等了 1 小时')),
+    tile('g','work','12 分','清掉用不着的依赖','园丁 · Pi',f'有三个包已经没人用了，先去掉最小的那个试试。{pl("重新编译",1,4)}',lv('正在运行 cargo build'))]
+    return frame(side('all',''),f'<div class="stage"><div class="pane">{pagehead("总览","6 个在忙，2 个等你",seg("全部 8","等你 2"))}<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:232px;gap:30px 12px;padding:20px 16px 16px;align-content:start">{"".join(c)}</div></div></div>')
 def settings():
     n=lambda i,t,on=False:f'<div class="nav {"on" if on else ""}">{ic(i,"filled" if on else "regular")}<span class="sp">{t}</span></div>'
     left=f'''<div class="side"><div class="r brand g4"><span class="ib">{ic("arrow_left")}</span><span class="b" style="font-size:14px">设置</span></div><div class="cat">mia</div>{flat(n('person','名字和头像')+n('color','外观和语言')+n('alert','通知')+n('keyboard','快捷键'))}<div class="cat">Agent</div>{flat(n('bot','Agent',True)+n('gauge','用量和上限')+n('globe','浏览器'))}<div class="cat">mia 自己用的 AI</div>{flat(n('plug_connected','服务商')+n('sparkle','模型')+n('edit','代写'))}</div>'''
-    a=lambda l,t,s,x:f'<div class="sr"><span class="at">{l}</span><div class="sp"><div class="m" style="line-height:17px">{t}</div><div class="h2 t">{s}</div></div>{x}{ic("chevron_right","regular","width:12px;height:12px;color:var(--faint)")}</div>'
+    a=lambda l,t,s,x:f'<div class="sr"><span class="at" style="background:{dict(C='#E8703A',X='#2B2F3A',A='#2F6BFF').get(l,'#7C5CFF')}">{l}</span><div class="sp"><div class="m" style="line-height:17px">{t}</div><div class="h2 t">{s}</div></div>{x}{ic("chevron_right","regular","width:12px;height:12px;color:var(--faint)")}</div>'
     ok=f'<span class="r g6 x soft">{gl("done",13)}可以使用</span>'; T=lambda t,x='':f'<div class="r m" style="height:26px;margin:0 2px 7px"><span class="sp">{t}</span>{x}</div>'
     r=lambda t,s,x:f'<div class="sr"><div class="sp"><div>{t}</div><div class="h2">{s}</div></div>{x}</div>'
     pg=f'''<div class="pane">{pagehead("Agent","由你自己安装和登录，mia 接触不到你的登录信息","")}<div class="page" style="padding:4px 16px 16px"><div class="x2" style="gap:22px 16px"><div>{T("找到的 agent",f'<span class="bt" style="height:26px;margin-right:6px">再找一次</span><span class="bt p" style="height:26px">{ic("add")}添加</span>')}<div class="grp">{a('C','Claude Code','2.1.357 · /usr/bin/claude',ok)}{a('X','Codex','0.180.0 · /usr/bin/codex',ok)}{a('π','Pi','没有找到 pi','<span class="bt" style="height:26px">怎样安装</span>')}{a('A','Antigravity','1.6.3 · /usr/bin/agy',ok)}</div></div>
@@ -102,8 +138,9 @@ def settings():
 <div>{T("同时做几件")}<div class="grp">{r("每个 bot 最多","再多的排队等着",f'<span class="bt">4 件{chev}</span>')}{r("全部加起来","电脑忙不过来时调小它",f'<span class="bt">8 件{chev}</span>')}{r("到上限以后","额度恢复时自动接着做",'<span class="sw"></span>')}</div></div></div></div></div>'''
     return frame(left,f'<div class="stage">{pg}</div>')
 def start():
-    c=lambda k,t,d,x:f'<div class="tile" style="padding:14px">{mk(k,44)}<div class="m" style="font-size:13px;margin-top:11px">{t}</div><div class="soft x" style="margin-top:2px;line-height:18px;min-height:54px">{d}</div><div class="xx faint" style="margin-top:8px">{x}</div></div>'
-    pg=f'''<div class="pane">{pagehead("","")}<div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 18px 18px"><div style="font-size:26px;line-height:36px;font-weight:600;letter-spacing:-.025em">今天做点什么？</div><div class="soft" style="font-size:13px;margin:1px 0 14px">写下来，挑一个 agent，马上开始。</div>{box("比如：把结算页改成两栏，手机上还是一栏","Claude Code · Opus · high")}<div class="x faint" style="margin:14px 2px 8px">或者请一个 bot，长期替你管一摊事</div><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px">{c('a','写代码','接下事情，分给几个 worker 一起做，做完来问你要不要合并。','每件事一个分支')}{c('b','审查','盯着每个新的 PR，把问题说清楚，也说哪里做得好。','有新 PR 就开始')}{c('d','写文档','代码变了，文档跟着变。每周说一次改了哪些。','每周一早上')}{c('c','发版','写变更日志、打标签，等 CI 通过再发布。','每次发版')}{c('g','整理','清掉用不着的依赖和代码，每次只动一小块。','每天晚上')}</div></div></div>'''
+    c=lambda k,t,d,x:f'<div class="tile">{ban(k,74,f"<div class=on style='padding:0 0 0 14px'><div style='font-size:14px;font-weight:600'>{t}</div><div class='xx lo' style='margin-top:1px'>{x}</div></div>",92,"right:6px")}<div class="tb soft x" style="line-height:18px;min-height:74px">{d}</div></div>'
+    crowd=''.join(bust(k,z,f'left:{x}px') for k,z,x in(('yuan',92,0),('cat',84,70),('mo',98,134),('bai',90,214),('fox',88,286),('dou',94,356)))
+    pg=f'''<div class="pane">{pagehead("","")}<div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 18px 34px"><div style="position:relative;height:96px;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:16px"><div style="font-size:28px;line-height:38px;font-weight:600;letter-spacing:-.025em">今天做点什么？</div><div class="soft" style="font-size:13px;margin-top:2px">写下来，挑一个 agent，马上开始。</div><div class="crowd">{crowd}</div></div>{box("比如：把结算页改成两栏，手机上还是一栏","Claude Code · Opus · high")}<div class="m" style="margin:22px 2px 26px">或者请一个 bot，长期替你管一摊事</div><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px">{c('a','写代码','接下事情，分给几个 worker 一起做，做完来问你要不要合并。','每件事一个分支')}{c('b','审查','盯着每个新的 PR，把问题说清楚，也说哪里做得好。','有新 PR 就开始')}{c('d','写文档','代码变了，文档跟着变。每周说一次改了哪些。','每周一早上')}{c('c','发版','写变更日志、打标签，等 CI 通过再发布。','每次发版')}{c('g','整理','清掉用不着的依赖和代码，每次只动一小块。','每天晚上')}</div></div></div>'''
     return frame(side('','',0,True),f'<div class="stage">{pg}</div>')
 def faces():
     b=work(); f=lambda k,on=False:f'<span style="border-radius:11px;padding:2px;box-shadow:{"0 0 0 2px var(--blue)" if on else "none"}">{more.pic(k,44)}</span>'

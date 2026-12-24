@@ -3,7 +3,7 @@
 PROTOTYPE, throwaway: a drawing of mia's main views, made to settle how they look. The rules that came out of it are in `docs/design.md` on `main`; nothing here is part of the product, except the portraits, which mia takes over.
 
 - `look/pictures`: every scene, light and dark. `work` is a bot with its panel, `panes` several agents at once, `drag` one of them being moved, `overview` all of them, `faces` the choice of a portrait; `inbox`, `settings` and `start` the pages; `portraits` both sets.
-- `look/portraits/people` and `look/portraits/animals`: 24 characters each as SVG, `portrait` from 33 on and `small` below that. `more.py` with `beasts.py` and `manga.py` draws them, `export.py <folder>` writes the files.
+- `look/portraits/people` and `look/portraits/animals`: 24 characters each as SVG: `portrait` from 33 on, `small` below that, `bust` without a ground, for banners. `look/portraits/tones.tsv` has the colours of the banner of each. `more.py` with `beasts.py` and `manga.py` draws them, `export.py <folder>` writes the files.
 - `look/style.css`: the exact colours, sizes, radii and shadows. A rule further down replaces one of the same name above.
 - `look/build.py` with `look/parts.py`: draws the scenes into `look/out`.
 - `look/contrast.py`: measures text against every surface.
