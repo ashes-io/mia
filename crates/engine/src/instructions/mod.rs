@@ -55,16 +55,22 @@ fn memory(folder: &BotFolder) -> Result<String, BotFileError> {
 }
 
 /// What mia says to an agent by itself, while that is running.
-pub fn nudge(nudge: Nudge) -> &'static str {
+pub fn nudge(nudge: Nudge) -> String {
     match nudge {
-        Nudge::GoOn => {
-            "Your program ended in the middle of your last turn. See what has already been done, \
-             then go on from there."
-        }
-        Nudge::ReportMissing => {
-            "You ended your turn, but your bot has not got your report and is waiting for it. If \
-             the job is over, call `report` now, also if it failed. If it is not, go on with it."
-        }
+        Nudge::GoOn => "Your program ended in the middle of your last turn. See what has already \
+             been done, then go on from there."
+            .into(),
+        Nudge::ReportMissing => "You ended your turn, but your bot has not got your report and is \
+             waiting for it. If the job is over, call `report` now, also if it failed. If it is \
+             not, go on with it."
+            .into(),
+        Nudge::ReplyMissing(question) => format!(
+            "You ended your turn, but the question with the id {} has no answer yet. Whoever asked \
+             waits for it and sees nothing else of what you write. Call `reply` now, also if the \
+             answer is that you do not know. If you cannot answer before something else has \
+             happened, end your turn again.",
+            question.0
+        ),
     }
 }
 

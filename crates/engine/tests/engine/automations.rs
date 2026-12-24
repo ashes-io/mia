@@ -928,6 +928,7 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     bench.at("2026-12-23T10:00:00Z");
     bench.sees_run(id, |it| matches!(it, RunResult::Started(_)));
     agent.begins();
+    agent.says("It is time for a review.");
     agent.calls("start_worker", job("Review it")).unwrap();
     let workbench = bench.now();
     let chains: Vec<_> = workbench.messages.iter().map(|it| it.chain).collect();
@@ -936,4 +937,11 @@ fn what_a_bot_sends_during_a_run_begins_a_chain_of_its_own() {
     assert_ne!(chains[1], chains[2]);
     let words = workbench.chains.iter().map(|chain| chain.words.len());
     assert_eq!(words.collect::<Vec<_>>(), [1, 0]);
+
+    let [_, _, reviewer] = [(); 3].map(|()| bench.stage.enter());
+    reviewer.begins();
+    let job = json!({"message": workbench.messages.last().unwrap().id.0});
+    let sender = reviewer.calls("read_sender", job).unwrap();
+    assert!(sender.contains("time for a review"), "{sender}");
+    assert!(!sender.contains("Thanks"), "{sender}");
 }

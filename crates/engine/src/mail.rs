@@ -50,11 +50,8 @@ impl Core {
             Kind::Reply { to, .. } => self.ledger.workbench().message(to).map(follow),
             _ => session.cause,
         };
-        let begins_chain = cause.is_none();
-        let cause = cause.unwrap_or_else(|| Cause {
-            chain: new_id(),
-            hop: 0,
-        });
+        let cause = cause.unwrap_or_else(|| Cause::new(new_id()));
+        let begins_chain = self.chain(cause.chain).is_none();
         let posted = self.store(from, to, kind, text, item, cause)?;
         if begins_chain {
             // It follows from the last thing that the user has said here.
@@ -130,7 +127,7 @@ impl Core {
             .map(|chain| chain.id)
             .collect();
         let mut mail = HashMap::<Party, Waiting>::new();
-        for message in &*workbench.messages {
+        for message in workbench.messages.iter() {
             if message.delivery == Delivery::Waiting && !paused.contains(&message.chain) {
                 let waiting = mail.entry(message.to).or_default();
                 waiting.messages.push(message.id);
@@ -214,13 +211,24 @@ impl Core {
         self.advance(&messages, Delivery::Delivered);
         let read = self.ledger.workbench().messages.iter();
         let read: Vec<_> = read.filter(|it| messages.contains(&it.id)).collect();
-        let cause = what_wakes(&read).map(follow);
+        let waking = what_wakes(&read).map(|message| message.id);
+        if let Some(program) = self.programs.get_mut(&session) {
+            let questions = read.iter().filter(|it| it.kind == Kind::Question);
+            program.questions.extend(questions.map(|it| it.id));
+        }
+        if let Some(waking) = waking {
+            self.begins_with(session, waking);
+        }
+        let event = Event::new(self.now(), Entry::Messages(messages));
+        self.record(session, event);
+    }
+
+    /// Whatever a session does from now on follows from this message.
+    pub fn begins_with(&mut self, session: SessionId, message: MessageId) {
+        let cause = self.ledger.workbench().message(message).map(follow);
         if let Some(session) = self.ledger.edit::<Session>(session) {
             session.cause = cause.or(session.cause);
         }
-        let entry = Entry::Messages(messages);
-        let at = self.now();
-        self.ledger.record(session, Event::new(at, entry));
     }
 
     /// Notes how far messages have come. A step that is not possible changes nothing.

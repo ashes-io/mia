@@ -5,8 +5,8 @@ use std::{collections::HashMap, fs, mem, sync::Arc};
 use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Crash, Delivery, Entry, Event, InputId, Loss, MessageId, NoReport, Notice, Nudge,
-    Obstacle, Outcome, Session, SessionId, SessionState, Signal, Update, Word, Worktree,
+    Cancel, Cause, Crash, Delivery, Entry, Event, InputId, Loss, MessageId, NoReport, Notice,
+    Nudge, Obstacle, Outcome, Session, SessionId, SessionState, Signal, Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
 
@@ -39,6 +39,8 @@ pub struct Program {
     pub is_done: bool,
     /// A worker was asked for its report, and has heard nothing else since.
     pub is_reminded: bool,
+    /// The questions that the agent has read and neither answered nor was reminded of.
+    pub questions: Vec<MessageId>,
     /// What the user has said last, until a chain follows from it.
     pub word: Option<Word>,
     /// What the user had typed into the terminal when the agent last began a turn.
@@ -140,6 +142,7 @@ impl Core {
             outdated: false,
             is_done: false,
             is_reminded: false,
+            questions: Vec::new(),
             word: None,
             typed: Typed::default(),
             stopwatch: Stopwatch::default(),
@@ -307,7 +310,7 @@ impl Core {
                     took,
                     ..Event::new(now, entry)
                 };
-                self.ledger.record(id, event);
+                self.record(id, event);
             }
             Update::Running(running) => {
                 if let Some(program) = self.programs.get_mut(&id) {
@@ -346,28 +349,48 @@ impl Core {
                 let Some(prompt) = session.queue.take(input) else {
                     return;
                 };
-                self.user_spoke(id, &prompt);
+                self.user_spoke(id, prompt.chain, Some(prompt.text.clone()));
                 Entry::User(prompt.text)
             }
             Sent::Run(entry) => {
                 // Whatever the bot sends from now on follows from this, and not from the user.
-                session.cause = None;
+                session.cause = Some(Cause::new(new_id()));
                 if let Some(program) = self.programs.get_mut(&id) {
                     program.word = None;
                 }
                 entry
             }
             Sent::Mail(messages) => return self.delivered(id, messages),
-            Sent::Nudge(nudge) => Entry::Notice(Notice::Nudged(nudge)),
+            Sent::Nudge(nudge) => {
+                if let Nudge::ReplyMissing(question) = nudge {
+                    self.begins_with(id, question);
+                }
+                Entry::Notice(Notice::Nudged(nudge))
+            }
         };
-        self.ledger.record(id, Event::new(now, entry));
+        self.record(id, Event::new(now, entry));
     }
 
+    /// Adds to the transcript of a session, and notes for which chain it was at work.
+    pub fn record(&mut self, id: SessionId, event: Event) {
+        let cause = self.known(id).ok().and_then(|session| session.cause);
+        let chain = cause.map(|cause| cause.chain);
+        self.ledger.record(id, Event { chain, ..event });
+    }
+
+    /// The agent works, by itself or with something it was given, which it has said before.
     fn turn_goes_on(&mut self, id: SessionId) {
-        if let Some(program) = self.programs.get_mut(&id)
-            && let Some(terminal) = &program.terminal
-        {
-            program.typed = terminal.typed();
+        let Some(program) = self.programs.get_mut(&id) else {
+            return;
+        };
+        let Some(terminal) = &program.terminal else {
+            return;
+        };
+        let has_typed = program.has_draft();
+        program.typed = terminal.typed();
+        let was_idle = |session: &Session| matches!(session.state, SessionState::Idle(_));
+        if has_typed && self.known(id).is_ok_and(was_idle) {
+            self.user_spoke(id, None, None);
         }
         self.note_terminal(id);
     }
@@ -380,7 +403,7 @@ impl Core {
             && !mem::replace(&mut program.is_noted, true)
         {
             let entry = Entry::Notice(Notice::OnTerminal);
-            self.ledger.record(id, Event::new(now, entry));
+            self.record(id, Event::new(now, entry));
         }
     }
 
@@ -504,8 +527,11 @@ impl Core {
     pub fn send_nudge(&mut self, id: SessionId, nudge: Nudge) {
         if let Some(program) = self.programs.get_mut(&id) {
             program.nudge = None;
+            program
+                .questions
+                .retain(|it| nudge != Nudge::ReplyMissing(*it));
         }
-        let text = instructions::nudge(nudge).to_owned();
+        let text = instructions::nudge(nudge);
         self.send(id, Sent::Nudge(nudge), new_id(), text, Author::Other);
     }
 

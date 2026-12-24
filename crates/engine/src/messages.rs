@@ -111,11 +111,15 @@ impl Core {
         }
         let posted = self.post(sender, to, answer, text, item);
         let posted = posted.map_err(|refusal| format!("Nothing was sent: {refusal}."))?;
+        if let Some(program) = self.programs.get_mut(&sender) {
+            program.questions.retain(|it| *it != question);
+        }
         let name = self.name_of(to);
         Ok(format!("`{name}` gets the answer.") + held(posted.admission))
     }
 
-    /// What whoever sent a message has said and done lately, for the one who got it.
+    /// What whoever sent a message has said and done for the same purpose, for the one who got it.
+    /// What the user has told them about anything else stays between them.
     pub fn read_sender(&self, reader: SessionId, message: MessageId) -> Told {
         let own = self.known(reader).ok().and_then(Session::speaks_for);
         let sent = self.ledger.workbench().message(message);
@@ -130,7 +134,7 @@ impl Core {
         let sender = self
             .reader(sent.from)
             .ok_or("Whoever sent it was deleted.")?;
-        Ok(format!("`{}`:\n", self.name_of(sent.from)) + &self.latest(sender)?)
+        Ok(format!("`{}`:\n", self.name_of(sent.from)) + &self.latest(sender, Some(sent.chain))?)
     }
 
     /// Gives an item to another bot, which is woken for it.

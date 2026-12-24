@@ -175,18 +175,19 @@ async fn a_conversation_is_stopped_once_the_user_knows_what_that_means(cx: &mut 
 async fn a_new_message_appears_below_the_others(cx: &mut TestAppContext) {
     let mut user = at_the_page(cx).await;
     let mut later = exchanges(Language::English);
-    let mut messages = later.messages.to_vec();
-    messages.last_mut().unwrap().delivery = Delivery::Delivered;
-    messages.push(Message {
+    let last = later.messages.last().unwrap().id;
+    let last = later.messages.edit(|it| it.id == last).unwrap();
+    last.delivery = Delivery::Delivered;
+    let question = Message {
         id: MessageId(999),
         kind: Kind::Question,
         from: Party::Bot(id(sample::DOCS)),
         to: Party::Bot(id(IRIS)),
         text: "In the morning?".into(),
         sent_at: ago(0),
-        ..messages.last().unwrap().clone()
-    });
-    later.messages = messages.into();
+        ..last.clone()
+    };
+    later.messages.push(question);
     user.show(Ok(later));
     assert!(user.sees("Docs to Iris, asks"));
     assert!(user.sees("Waits for an answer from Iris"));

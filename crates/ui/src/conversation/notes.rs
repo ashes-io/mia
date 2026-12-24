@@ -50,6 +50,10 @@ impl Conversation {
                         "mia asked the agent for the report that is still missing",
                         "mia 提醒 agent 还没有交报告",
                     ),
+                    Nudge::ReplyMissing(_) => l.pick(
+                        "mia reminded the agent of a question that still waits for its answer",
+                        "mia 提醒 agent 还有一个问题没有回答",
+                    ),
                 };
                 note(IconName::Info, words, cx).into_any_element()
             }
