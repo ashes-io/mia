@@ -1,4 +1,4 @@
-use alacritty_terminal::vte::Perform;
+use alacritty_terminal::vte::{Params, Perform};
 use base64::{
     Engine as _, alphabet,
     engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
@@ -76,12 +76,51 @@ pub(crate) enum Signal {
 #[derive(Default)]
 pub(crate) struct Observer {
     pub signals: Vec<Signal>,
+    // What the emulator knows and does not tell.
+    /// The first and the last line that scroll, counted from 1, if the program has chosen them.
+    /// Without a last one, it is that of the screen.
+    pub region: Option<(u16, Option<u16>)>,
+    /// Whether the second character set is in use.
+    pub is_shifted: bool,
+}
+
+impl Observer {
+    /// The whole screen scrolls again.
+    pub fn forget_region(&mut self) {
+        self.region = None;
+    }
 }
 
 impl Perform for Observer {
+    fn execute(&mut self, byte: u8) {
+        match byte {
+            b'\x0e' => self.is_shifted = true,
+            b'\x0f' => self.is_shifted = false,
+            _ => {}
+        }
+    }
+
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], _: bool, action: char) {
+        let mut params = params.iter().map(|param| param[0]);
+        let mut next = || params.next().filter(|&param| param != 0);
+        match (intermediates, action) {
+            ([], 'r') => {
+                let (top, bottom) = (next().unwrap_or(1), next());
+                if bottom.is_none_or(|bottom| top < bottom) {
+                    self.region = Some((top, bottom));
+                }
+            }
+            // Another width clears the screen, too.
+            ([b'?'], 'h' | 'l') if params.any(|param| param == 3) => self.forget_region(),
+            _ => {}
+        }
+    }
+
     fn esc_dispatch(&mut self, intermediates: &[u8], _: bool, byte: u8) {
         if intermediates.is_empty() && byte == b'c' {
             self.signals.push(Signal::Reset);
+            self.forget_region();
+            self.is_shifted = false;
         }
     }
 

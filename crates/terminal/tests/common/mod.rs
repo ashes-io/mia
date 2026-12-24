@@ -47,3 +47,24 @@ pub fn lines(terminal: &Terminal) -> Vec<String> {
     let text = terminal.screen().text();
     text.lines().map(str::to_owned).collect()
 }
+
+/// Waits for something on this thread.
+pub fn block_on<T>(future: impl Future<Output = T>) -> T {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = std::sync::Arc::new(Unpark(std::thread::current())).into();
+    let mut future = std::pin::pin!(future);
+    loop {
+        match future
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&waker))
+        {
+            std::task::Poll::Ready(it) => return it,
+            std::task::Poll::Pending => std::thread::park(),
+        }
+    }
+}

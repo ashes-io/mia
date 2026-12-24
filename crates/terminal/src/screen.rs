@@ -1,8 +1,13 @@
 use alacritty_terminal::{
     Term,
-    grid::Dimensions as _,
-    index::Point,
-    term::{TermMode, cell::Flags, point_to_viewport, search::Match},
+    grid::{Dimensions as _, Row},
+    index::{Column, Point},
+    term::{
+        TermMode,
+        cell::{self, Flags},
+        point_to_viewport,
+        search::Match,
+    },
     vte::ansi::{self, NamedColor},
 };
 
@@ -101,10 +106,13 @@ impl Screen {
     }
 
     pub(crate) fn capture(term: &Term<Listener>, palette: &Palette, found: &[Match]) -> Self {
-        let content = term.renderable_content();
+        // The emulator has a way to tell all of this at once, but dies there if half a wide
+        // character is under the cursor.
         let grid = term.grid();
-        let scrolled = content.display_offset;
-        let color = |color| palette.resolve(color, content.colors);
+        let scrolled = grid.display_offset();
+        let selection = term.selection.as_ref();
+        let selection = selection.and_then(|selection| selection.to_range(term));
+        let color = |color| palette.resolve(color, term.colors());
         let screen_background = color(ansi::Color::Named(NamedColor::Background));
 
         // Neighbours mostly share their colours.
@@ -120,42 +128,33 @@ impl Screen {
         // Both are in reading order, so one pass over the matches is enough.
         let mut found = found.iter().peekable();
         let mut cells = Vec::new();
-        for indexed in content.display_iter {
+        for indexed in grid.display_iter() {
             let (point, cell) = (indexed.point, indexed.cell);
             let Some(place) = point_to_viewport(scrolled, point) else {
                 continue;
             };
             let flags = cell.flags;
-            if flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            let Some((character, width)) = character(&grid[point.line], point.column.0) else {
                 continue;
-            }
-            let width = if flags.contains(Flags::WIDE_CHAR) {
-                2
-            } else {
-                1
             };
+            let hidden = flags.contains(Flags::HIDDEN);
+            let character = if hidden { ' ' } else { character };
             let mut foreground = color(cell.fg);
             let mut background = color(cell.bg);
             if flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut foreground, &mut background);
             }
             // Block characters are parts of pictures, and faint text is meant to be faint.
-            let is_text = !matches!(cell.c, ' ' | '\u{2500}'..='\u{259f}');
+            let is_text = !matches!(character, ' ' | '\u{2500}'..='\u{259f}');
             if flags.contains(Flags::DIM) {
                 foreground = dim(foreground, background);
             } else if is_text && from_palette(cell.fg) && from_palette(cell.bg) {
                 foreground = readable(foreground, background);
             }
-            let selected = content.selection.is_some_and(|range| {
+            let selected = selection.is_some_and(|range| {
                 (0..width).any(|part| range.contains(Point::new(point.line, point.column + part)))
             });
             while found.next_if(|found| *found.end() < point).is_some() {}
-            let hidden = flags.contains(Flags::HIDDEN);
-            let character = if hidden || cell.c == '\t' {
-                ' '
-            } else {
-                cell.c
-            };
             let background = (background != screen_background).then_some(background);
             let decorated = flags.intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT) && !hidden;
             if character == ' ' && background.is_none() && !selected && !decorated {
@@ -185,26 +184,28 @@ impl Screen {
             });
         }
 
-        let shape = match content.cursor.shape {
+        let style = term.cursor_style();
+        let shape = match style.shape {
+            _ if !term.mode().contains(TermMode::SHOW_CURSOR) => CursorShape::Hidden,
             ansi::CursorShape::Hidden => CursorShape::Hidden,
             ansi::CursorShape::Underline => CursorShape::Underline,
             ansi::CursorShape::Beam => CursorShape::Bar,
             ansi::CursorShape::Block | ansi::CursorShape::HollowBlock => CursorShape::Block,
         };
-        let point = content.cursor.point;
+        let mut point = grid.cursor.point;
+        let width = character(&grid[point.line], point.column.0).map(|(_, width)| width);
+        if width.is_none() {
+            point.column -= 1;
+        }
         let place = point_to_viewport(scrolled, point);
         let cursor = place
             .filter(|place| place.line < grid.screen_lines())
             .map(|place| Cursor {
                 line: place.line,
                 column: place.column.0,
-                width: if grid[point].flags.contains(Flags::WIDE_CHAR) {
-                    2
-                } else {
-                    1
-                },
+                width: width.unwrap_or(2),
                 shape,
-                blinking: term.cursor_style().blinking,
+                blinking: style.blinking,
                 color: color(ansi::Color::Named(NamedColor::Cursor)),
             });
 
@@ -214,7 +215,7 @@ impl Screen {
             background: screen_background,
             cells,
             cursor,
-            mouse: content.mode.intersects(TermMode::MOUSE_MODE),
+            mouse: term.mode().intersects(TermMode::MOUSE_MODE),
             scrolled,
             history: grid.history_size(),
         }
@@ -236,4 +237,19 @@ fn underline(flags: Flags) -> Option<Underline> {
     ]
     .into_iter()
     .find_map(|(flag, underline)| flags.contains(flag).then_some(underline))
+}
+
+/// The character that a cell shows, and over how many columns. The second cell of a wide one has
+/// none, and a wide one is blank if a program has overwritten its other half.
+pub(crate) fn character(row: &Row<cell::Cell>, column: usize) -> Option<(char, usize)> {
+    let is = |column, flag| column < row.len() && row[Column(column)].flags.contains(flag);
+    let is_whole = |column| is(column, Flags::WIDE_CHAR) && is(column + 1, Flags::WIDE_CHAR_SPACER);
+    match row[Column(column)].c {
+        _ if column > 0 && is_whole(column - 1) => None,
+        it if is_whole(column) => Some((it, 2)),
+        _ if is(column, Flags::WIDE_CHAR) => Some((' ', 1)),
+        // It moves the cursor and shows nothing.
+        '\t' => Some((' ', 1)),
+        it => Some((it, 1)),
+    }
 }

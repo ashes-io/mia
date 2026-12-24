@@ -3,7 +3,7 @@ use std::{
     fs::File,
     io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock, mpsc},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
     time::Duration,
 };
 
@@ -15,12 +15,15 @@ use alacritty_terminal::{
     term::{Config, SEMANTIC_ESCAPE_CHARS, search::RegexSearch},
     tty,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    events::{Events, Followers},
+    events::{Event, Events, Followers},
     input::Input,
     palette::Palette,
     pump::{Exit, Pump, Request, Requests},
+    reader::Reader,
+    relay::Act,
     status::Status,
 };
 
@@ -78,7 +81,7 @@ impl Command {
 }
 
 /// The size of a terminal in cells, and of a cell in pixels for programs that ask.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
     pub columns: u16,
     pub lines: u16,
@@ -134,33 +137,118 @@ impl Dimensions for Size {
 /// Ends a word, like its counterparts in English text.
 const CHINESE_PUNCTUATION: &str = "，。、；：？！…（）「」『』《》〈〉【】“”‘’　";
 
+/// How the emulator works for every terminal.
+pub(crate) fn config() -> Config {
+    Config {
+        kitty_keyboard: true,
+        semantic_escape_chars: format!("{SEMANTIC_ESCAPE_CHARS}{CHINESE_PUNCTUATION}"),
+        ..Default::default()
+    }
+}
+
 /// A program running on a terminal.
 pub struct Terminal {
     pub(crate) shared: Arc<Shared>,
 }
 
-/// What the caller's side and the thread that serves the program both use.
+/// What the caller's side and whoever takes in the program's output both use.
 pub(crate) struct Shared {
+    pub program: Program,
+    /// It is locked before anything else here.
+    pub reader: Mutex<Reader>,
     pub term: FairMutex<Term<Listener>>,
     pub palette: Mutex<Palette>,
     pub size: Mutex<Size>,
-    /// The PTY, whose size programs see.
-    pub window: File,
     /// What the user is looking for.
     pub search: Mutex<Option<RegexSearch>>,
     pub title: Mutex<Option<String>>,
     pub status: Mutex<Option<Status>>,
     pub followers: Followers,
     pub input: Mutex<Input>,
-    pub requests: Requests,
     /// Set when the program has ended.
     pub exit: OnceLock<Exit>,
     /// Set when the program and everything it left behind has ended.
     pub gone: OnceLock<Exit>,
 }
 
+/// Where the program of a terminal runs.
+pub(crate) enum Program {
+    /// Here, where a thread serves it. The PTY tells it how large the terminal is.
+    Here { requests: Requests, pty: File },
+    /// In another process, which hears what the user does.
+    Elsewhere {
+        act: Box<dyn Fn(Act) + Send + Sync>,
+        /// The size that was asked for last.
+        wanted: Mutex<Option<Size>>,
+    },
+}
+
+impl Program {
+    /// Asks the thread that serves the program. Another process sees to that by itself.
+    pub fn ask(&self, request: Request) {
+        if let Self::Here { requests, .. } = self {
+            requests.send(request);
+        }
+    }
+
+    /// Whether the program runs in another process, which has heard of this now.
+    pub fn is_elsewhere(&self, does: impl FnOnce() -> Act) -> bool {
+        match self {
+            Self::Here { .. } => false,
+            Self::Elsewhere { act, .. } => {
+                act(does());
+                true
+            }
+        }
+    }
+}
+
+impl Shared {
+    pub fn new(program: Program, size: Size, palette: Palette) -> Self {
+        let (reader, term) = Reader::new(size);
+        Self {
+            program,
+            reader: Mutex::new(reader),
+            term: FairMutex::new(term),
+            palette: Mutex::new(palette),
+            size: Mutex::new(size),
+            search: Mutex::default(),
+            title: Mutex::default(),
+            status: Mutex::default(),
+            followers: Followers::default(),
+            input: Mutex::default(),
+            exit: OnceLock::new(),
+            gone: OnceLock::new(),
+        }
+    }
+
+    pub fn set_status(&self, status: Option<Status>) {
+        *lock(&self.status) = status.clone();
+        self.followers.tell(Event::Status(status));
+    }
+
+    pub fn end_ongoing_status(&self) {
+        let ongoing = lock(&self.status).as_ref().is_some_and(Status::is_ongoing);
+        if ongoing {
+            self.set_status(None);
+        }
+    }
+
+    pub fn set_title(&self, title: Option<String>) {
+        *lock(&self.title) = title;
+        self.followers.tell(Event::Title);
+    }
+
+    pub fn resize(&self, reader: &mut Reader, size: Size) {
+        *lock(&self.size) = size;
+        self.term.lock().resize(size);
+        reader.resized(size);
+        self.followers.tell(Event::Screen);
+    }
+}
+
 /// Passes on what the emulator reports while it reads the program's output.
-pub(crate) struct Listener(mpsc::Sender<alacritty_terminal::event::Event>);
+pub(crate) struct Listener(pub mpsc::Sender<alacritty_terminal::event::Event>);
 
 impl EventListener for Listener {
     fn send_event(&self, event: alacritty_terminal::event::Event) {
@@ -189,28 +277,13 @@ impl Terminal {
         };
         let pty = tty::new(&options, size.window_size(), 0)?;
 
-        let config = Config {
-            kitty_keyboard: true,
-            semantic_escape_chars: format!("{SEMANTIC_ESCAPE_CHARS}{CHINESE_PUNCTUATION}"),
-            ..Default::default()
-        };
-        let (reports, reported) = mpsc::channel();
         let (requests, requested) = Requests::new()?;
-        let shared = Arc::new(Shared {
-            term: FairMutex::new(Term::new(config, &size, Listener(reports))),
-            palette: Mutex::new(palette),
-            size: Mutex::new(size),
-            window: pty.file().try_clone()?,
-            search: Mutex::default(),
-            title: Mutex::default(),
-            status: Mutex::default(),
-            followers: Followers::default(),
-            input: Mutex::default(),
+        let program = Program::Here {
             requests,
-            exit: OnceLock::new(),
-            gone: OnceLock::new(),
-        });
-        Pump::start(pty, shared.clone(), reported, requested)?;
+            pty: pty.file().try_clone()?,
+        };
+        let shared = Arc::new(Shared::new(program, size, palette));
+        Pump::start(pty, shared.clone(), requested)?;
         Ok(Self { shared })
     }
 
@@ -238,7 +311,7 @@ impl Terminal {
     /// Returns at once: `Event::Exited` tells when the program has ended, and `wait` waits.
     /// Asking again can only shorten the time.
     pub fn stop(&self, grace: Duration) {
-        self.shared.requests.send(Request::Stop(grace));
+        self.shared.program.ask(Request::Stop(grace));
     }
 
     /// Blocks until the program and everything it left behind has ended.
@@ -261,8 +334,6 @@ impl Drop for Terminal {
 }
 
 /// Locks a value that stays valid even if another holder panicked.
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

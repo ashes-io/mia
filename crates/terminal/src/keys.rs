@@ -1,9 +1,10 @@
 use std::fmt::Write as _;
 
 use alacritty_terminal::term::TermMode;
+use serde::{Deserialize, Serialize};
 
 /// A key on the keyboard, without what the modifiers make of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Key {
     /// The character the key types without modifiers.
     Char(char),
@@ -25,7 +26,7 @@ pub enum Key {
     Function(u8),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Modifiers {
     pub shift: bool,
     pub alt: bool,
@@ -34,7 +35,7 @@ pub struct Modifiers {
     pub platform: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KeyAction {
     Press,
     /// The key is held down.
@@ -42,7 +43,7 @@ pub enum KeyAction {
     Release,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyPress {
     pub key: Key,
     pub modifiers: Modifiers,

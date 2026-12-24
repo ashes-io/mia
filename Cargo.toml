@@ -11,7 +11,7 @@ repository = "https://github.com/ashes-io/mia"
 publish = false
 
 [workspace.dependencies]
-alacritty_terminal = { version = "=0.26.0", default-features = false }
+alacritty_terminal = { version = "=0.26.0", default-features = false, features = ["serde"] }
 async-channel = "2.5"
 base64 = "0.22"
 command-fds = "0.3"

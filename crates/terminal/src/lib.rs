@@ -4,8 +4,11 @@
 mod events;
 mod input;
 mod keys;
+mod likeness;
 mod palette;
 mod pump;
+mod reader;
+mod relay;
 mod screen;
 mod session;
 mod status;
@@ -17,6 +20,7 @@ pub use input::{Hold, MouseAction, MouseButton, NoBracketedPaste, Position, Type
 pub use keys::{Key, KeyAction, KeyPress, Modifiers};
 pub use palette::{Palette, Rgb};
 pub use pump::Exit;
+pub use relay::{Act, Mirror, Relay};
 pub use screen::{Cell, Cursor, CursorShape, Screen, Style, Underline};
 pub use status::{Need, State, Status};
 pub use terminal::{Command, Size, Terminal};
