@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Loader</title>
+<div id="list"><button>First row</button></div>
+<button onclick="setTimeout(() => list.insertAdjacentHTML('beforeend', '<button class=late>Late row</button>'), 300)">Load more</button>
+<button onclick="setTimeout(() => list.replaceChildren(), 300)">Clear</button>
+<a href="/slow">To a slow page</a>
+<script>
+console.log('started with', { items: 1 })
+console.error('could not load the cart')
+fetch('/broken')
+setTimeout(() => missing.call(), 0)
+</script></html>

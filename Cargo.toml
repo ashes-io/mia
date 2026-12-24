@@ -14,7 +14,9 @@ publish = false
 alacritty_terminal = { version = "=0.26.0", default-features = false }
 async-channel = "2.5"
 base64 = "0.22"
+command-fds = "0.3"
 dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png"] }
 jiff = { version = "1", features = ["serde"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
@@ -40,10 +42,12 @@ uuid = { version = "1", features = ["serde", "v4", "v7"] }
 x11rb = "0.13"
 # The one that the tray speaks through.
 zbus = "5"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 gpui-fast-linux = { version = "=0.1.24", default-features = false, features = ["wayland"] }
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "syntect", "x11"] }
 mia-agents = { path = "crates/agents" }
 mia-bridge = { path = "crates/bridge" }
+mia-display = { path = "crates/display" }
 mia-domain = { path = "crates/domain" }
 mia-engine = { path = "crates/engine" }
 mia-git = { path = "crates/git" }
