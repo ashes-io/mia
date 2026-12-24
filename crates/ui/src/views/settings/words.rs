@@ -34,6 +34,8 @@ pub enum Problem {
     NoFullPath,
     /// No environment variable can have this name.
     NoVariable,
+    /// It is no address that begins with https://.
+    NotSecure,
     Call(CallError),
 }
 
@@ -88,6 +90,13 @@ impl Language {
                 .pick(
                     "Use letters, digits and _, and no digit first.",
                     "只能用字母、数字和 _，而且不能以数字开头。",
+                )
+                .into(),
+            Problem::NotSecure => self
+                .pick(
+                    "Write an address that begins with https://. What comes from there is run as \
+                     a program.",
+                    "请填以 https:// 开头的地址：从那里下载的东西会作为程序运行。",
                 )
                 .into(),
             Problem::NotANumber => self.pick("This must be a number.", "请填一个数字。").into(),

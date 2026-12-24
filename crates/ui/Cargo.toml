@@ -11,6 +11,7 @@ publish.workspace = true
 async-channel.workspace = true
 gpui-kit.workspace = true
 jiff.workspace = true
+mia-browser.workspace = true
 mia-domain.workspace = true
 mia-keyring.workspace = true
 mia-models.workspace = true

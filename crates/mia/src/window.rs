@@ -5,6 +5,7 @@ use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
 use jiff::Timestamp;
+use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, Command, Event, Installation, ModelSpec,
     Obstacle, Profile, Refused, Run, SessionId, Workbench,
@@ -104,6 +105,14 @@ impl Host for Behind {
             let files = answer(folder).await?.files();
             files.map_err(|error| Refused::Unreadable(error.to_string()))
         })
+    }
+
+    fn browser(&self) -> Rc<dyn mia_ui::Browser> {
+        let engine = self.0.engine.borrow();
+        let engine = engine
+            .as_ref()
+            .expect("only what the engine knows is shown");
+        Rc::new(engine.browser().clone())
     }
 }
 
@@ -236,6 +245,7 @@ fn world(places: &Places) -> World {
         run: places.run.clone(),
         program: std::env::current_exe().unwrap_or_else(|_| "mia".into()),
         agents: mia_agents::agents(),
+        browser: Arc::new(Browser::new(places.data.join("browser"))),
         environment: std::env::vars_os().collect(),
         clock: Box::new(Timestamp::now),
     }

@@ -47,6 +47,7 @@ gpui-fast-linux = { version = "=0.1.24", default-features = false, features = ["
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "syntect", "x11"] }
 mia-agents = { path = "crates/agents" }
 mia-bridge = { path = "crates/bridge" }
+mia-browser = { path = "crates/browser" }
 mia-display = { path = "crates/display" }
 mia-domain = { path = "crates/domain" }
 mia-engine = { path = "crates/engine" }

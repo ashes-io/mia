@@ -64,6 +64,21 @@ impl AgentSettings {
     }
 }
 
+/// The browser that mia shows and lets agents use.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrowserSettings {
+    /// Where its program is. `None` uses one that is installed or that mia has downloaded.
+    pub program: Option<PathBuf>,
+    /// The list of versions of the server from which mia downloads one, if that is not Google's.
+    pub mirror: Option<String>,
+}
+
+impl BrowserSettings {
+    /// The part of the settings that holds this.
+    pub const NAME: &str = "browser";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

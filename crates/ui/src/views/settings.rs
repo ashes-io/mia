@@ -5,6 +5,7 @@
 
 mod agent;
 mod agents;
+mod browser;
 mod command;
 mod environment;
 mod general;
@@ -156,6 +157,7 @@ impl Settings {
             }
             Spot::Helpers => helpers::open(desk, setup, cx),
             Spot::Limits => limits::open(desk, window, cx),
+            Spot::Browser => browser::open(desk, window, cx),
             Spot::Agent(agent) if is_known(spot) => agent::open(agent.clone(), desk, window, cx),
             Spot::NewAgent => command::open_new(desk, window, cx),
             Spot::Agents | Spot::Agent(_) => agents::open(desk, cx),
@@ -321,6 +323,7 @@ const MOST_RESULTS: usize = 50;
 enum Part {
     General,
     Agents,
+    Browser,
     Providers,
     Models,
     Helpers,
@@ -328,9 +331,10 @@ enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::General,
         Self::Agents,
+        Self::Browser,
         Self::Providers,
         Self::Models,
         Self::Helpers,
@@ -341,6 +345,7 @@ impl Part {
         match self {
             Self::General => IconName::Settings2,
             Self::Agents => IconName::Bot,
+            Self::Browser => IconName::Globe,
             Self::Providers => IconName::Plug,
             Self::Models => IconName::Sparkles,
             Self::Helpers => IconName::PenLine,
@@ -353,6 +358,7 @@ impl Part {
         match self {
             Self::General => Spot::General,
             Self::Agents => Spot::Agents,
+            Self::Browser => Spot::Browser,
             Self::Providers => Spot::Providers,
             Self::Models => Spot::Models,
             Self::Helpers => Spot::Helpers,
@@ -366,6 +372,7 @@ impl Spot {
         match self {
             Self::General => Part::General,
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
+            Self::Browser => Part::Browser,
             Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
             Self::Models | Self::AddModels(_) | Self::Model(..) => Part::Models,
             Self::Helpers => Part::Helpers,
@@ -469,6 +476,7 @@ impl Language {
         match part {
             Part::General => self.pick("General", "通用"),
             Part::Agents => self.pick("Agents", "Agent"),
+            Part::Browser => self.pick("Browser", "浏览器"),
             Part::Providers => self.pick("Providers", "服务商"),
             Part::Models => self.pick("Models", "模型"),
             Part::Helpers => self.pick("Helpers", "代写"),

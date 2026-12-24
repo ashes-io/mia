@@ -4,11 +4,12 @@
 use std::{
     fs::{self, File},
     io::Write as _,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
     time::Duration,
 };
 
+use mia_browser::Browser;
 use mia_domain::{Command, Refused};
 use mia_engine::{Engine, World};
 use serde_json::json;
@@ -21,6 +22,7 @@ fn what_cannot_be_saved_is_neither_shown_nor_lost() {
         run: folder.path().join("run"),
         program: "/mia".into(),
         agents: Vec::new(),
+        browser: Arc::new(Browser::new(folder.path().join("browser"))),
         environment: Vec::new(),
         clock: Box::new(jiff::Timestamp::now),
     });

@@ -14,6 +14,7 @@ use std::{
 
 use jiff::Timestamp;
 use mia_agents::agents;
+use mia_browser::Browser;
 use mia_domain::*;
 use mia_engine::{Engine, Follower, World};
 use mock_api::MockApi;
@@ -108,6 +109,7 @@ impl Bench {
             run: root.path().join("run"),
             program: env!("CARGO_BIN_EXE_mia").into(),
             agents: agents(),
+            browser: Arc::new(Browser::new(root.path().join("browser"))),
             environment: env::vars_os().collect(),
             clock: Box::new(Timestamp::now),
         });

@@ -14,16 +14,17 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, ChainId, Command, Decision,
-    InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, ProviderId, Refused, Response, Session,
-    SessionCommand, SessionId, SessionState, Workbench,
+    AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
+    Command, Decision, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, ProviderId, Refused,
+    Response, Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, agents::Agents,
-    bot::Files, choose_appearance, choose_language, closeup::Change, views,
+    bot::Files, browser::BrowserProgram, choose_appearance, choose_language, closeup::Change,
+    views,
 };
 
 /// Where what the window remembers is kept among the settings.
@@ -77,6 +78,8 @@ pub enum Spot {
     Model(ProviderId, usize),
     Helpers,
     Limits,
+    /// The browser that agents and the user see pages with.
+    Browser,
     Agents,
     Agent(AgentId),
     NewAgent,
@@ -229,6 +232,7 @@ pub struct Desk {
     workbench: Arc<Workbench>,
     host: Rc<dyn Host>,
     agents: Entity<Agents>,
+    browser_program: Entity<BrowserProgram>,
     /// The files of the bots whose profiles were looked at.
     files: HashMap<BotId, Entity<Files>>,
     /// The item that the user has opened, and the session that they see it beside.
@@ -285,6 +289,7 @@ impl Desk {
         let agent_settings = agent_settings(workbench.settings.get(AgentSettings::NAME));
         let mut desk = Self {
             workbench,
+            browser_program: cx.new(|_| BrowserProgram::new(host.browser())),
             agents: cx.new(|_| Agents::new(host.clone(), agent_settings)),
             files: HashMap::new(),
             item: None,
@@ -312,6 +317,10 @@ impl Desk {
 
     /// Takes in what mia knows now.
     pub fn show(&mut self, workbench: Arc<Workbench>, cx: &mut Context<Self>) {
+        let known = self.workbench.settings.get(BrowserSettings::NAME);
+        if known != workbench.settings.get(BrowserSettings::NAME) {
+            (self.browser_program).update(cx, BrowserProgram::look_again);
+        }
         self.workbench = workbench;
         if let Some(session) = self.awaited
             && self.workbench.session(session).is_some()
@@ -342,6 +351,11 @@ impl Desk {
     /// What is known about the agents that mia can run.
     pub fn agents(&self) -> &Entity<Agents> {
         &self.agents
+    }
+
+    /// Which browser there is.
+    pub fn browser_program(&self) -> &Entity<BrowserProgram> {
+        &self.browser_program
     }
 
     /// Who works or talks in a session: its bot, or the agent itself if it has none.
@@ -978,6 +992,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::Browser;
 
     type Sent = Rc<RefCell<Vec<Command>>>;
 
@@ -1064,6 +1079,10 @@ mod tests {
 
         fn files(&self, _: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
             Task::ready(Ok(BTreeMap::new()))
+        }
+
+        fn browser(&self) -> Rc<dyn Browser> {
+            Rc::new(Arc::new(mia_browser::Browser::new("/nowhere".into())))
         }
     }
 

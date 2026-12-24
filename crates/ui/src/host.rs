@@ -1,6 +1,6 @@
 //! What the window needs from the rest of mia.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, rc::Rc};
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
@@ -8,7 +8,7 @@ use mia_domain::{
     Obstacle, Profile, Refused, Run, SessionId,
 };
 
-use crate::Closeup;
+use crate::{Browser, Closeup};
 
 /// The mia behind the window. The window shows what it is told through
 /// [`MainWindow::show`](crate::MainWindow::show) and asks for the rest here.
@@ -43,4 +43,7 @@ pub trait Host: 'static {
 
     /// What is in the files of a bot now. The bot changes them at any time, and nobody says so.
     fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>>;
+
+    /// The browser that agents and the user see pages with.
+    fn browser(&self) -> Rc<dyn Browser>;
 }

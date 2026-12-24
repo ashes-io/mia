@@ -2,6 +2,8 @@
 
 mod automations;
 mod backstage;
+#[allow(dead_code, reason = "each test program uses a part of this")]
+mod browser;
 mod cast;
 pub mod changes;
 mod exchanges;
@@ -12,7 +14,7 @@ use mia_domain::*;
 use mia_ui::Language;
 use uuid::Uuid;
 
-pub use self::{automations::*, backstage::*, cast::*, exchanges::*, talks::*};
+pub use self::{automations::*, backstage::*, browser::*, cast::*, exchanges::*, talks::*};
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()

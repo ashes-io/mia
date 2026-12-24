@@ -6,6 +6,7 @@ mod agents;
 mod asking;
 mod assets;
 mod bot;
+mod browser;
 mod closeup;
 mod composer;
 mod controls;
@@ -23,6 +24,7 @@ mod window;
 
 pub use agents::Agents;
 pub use assets::{Assets, MONO, SANS};
+pub use browser::{Browser, BrowserProgram, browser_setup};
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use controls::*;
 pub use face::{BotFace, mark};
