@@ -268,7 +268,7 @@ Movement is quick and quiet: 140 to 220 milliseconds, slowing down towards the e
 
 - Plain, short and composed, as in a well-made tool: "3 人工作中", "待命", "稍后". Neither chatty nor official, and never cute.
 - What a bot has in one project is its 项目空间, where it has to be named at all; else the name of the project says it.
-- The words for missions in Chinese: 任务, 团队, 领队, 成员, 里程碑, 任务书, 裁定; the duties 探索, 实现, 审查, 挑战, 审计; the formations 统筹, 蜂群, 攻坚, 工作流.
+- The words for missions in Chinese: 任务, 团队, 领队, 成员, 里程碑, 任务书, 裁定; the duties 探索, 实现, 审查, 测试 (which looks for counterexamples), 审计; the formations 统筹, 蜂群, 攻坚, 工作流.
 - Of equal quality in every language; no language is a translation of another one's grammar. A text belongs to its language's catalogue as a whole sentence with its places for names and numbers, never as pieces that the code puts together.
 - Every view is made for texts half as long again as the English ones.
 - Headings say what is the case: "1 件事等你决定", "Two things need you", "没有等你处理的事".
