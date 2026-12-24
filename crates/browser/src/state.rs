@@ -19,8 +19,8 @@ pub struct State {
     pub asking: Option<WindowId>,
     /// The page that each window shows. Those that a page opens beside it share its window.
     pub fronts: HashMap<WindowId, PageId>,
-    /// The pages that the user views.
-    pub viewed: HashMap<WindowId, PageId>,
+    /// The pages that the user views, for each window the one that is to be in front last.
+    pub viewed: HashMap<WindowId, Vec<PageId>>,
     /// What is still to come of the commands that were sent.
     pub replies: HashMap<u64, Reply>,
     /// Pages that are about to be opened, by their first address, and who asked for them.

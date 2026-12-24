@@ -157,7 +157,11 @@ impl Run {
 
     /// Shows the page that the user views, if they view one in this window.
     pub fn show_viewed(&self, window: WindowId) {
-        let viewed = self.state().viewed.get(&window).copied();
+        let viewed = self
+            .state()
+            .viewed
+            .get(&window)
+            .and_then(|it| it.last().copied());
         if let Some(page) = viewed {
             self.bring_to_front(page, window);
         }

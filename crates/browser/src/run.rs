@@ -116,9 +116,14 @@ impl Run {
             return Err(if ended {
                 program::failure(&run.house.folder)
             } else {
-                NoBrowser::Failed {
-                    said: refusal.to_string(),
-                }
+                let said = match refusal {
+                    // There is no page yet that could be to blame.
+                    Refusal::Unresponsive => {
+                        format!("It has not answered for {} seconds.", START.as_secs())
+                    }
+                    refusal => refusal.to_string(),
+                };
+                NoBrowser::Failed { said }
             });
         }
         let keeper = spawn("browser", move || run.keep(child));
