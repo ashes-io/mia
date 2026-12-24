@@ -230,7 +230,7 @@ impl ModelPage {
                     ask_once(
                         l.remove_option_question(&label),
                         l.what_goes_with_an_option(),
-                        l.remove(&label),
+                        l.remove_this(&label),
                         move |_, cx| this.update(cx, |page, cx| page.remove_option(nth, cx)),
                         window,
                         cx,
@@ -455,9 +455,9 @@ impl Render for ModelPage {
             button("remove", l.remove_named(&name)).on_click(move |_, window, cx| {
                 let (desk, setup) = (desk.clone(), setup.clone());
                 ask_once(
-                    l.remove_question(&name),
+                    l.remove_from_mia(&name),
                     l.what_goes_with_a_model(),
-                    l.remove(&name),
+                    l.remove_this(&name),
                     move |_, cx| {
                         setup.update(cx, |setup, cx| setup.remove_model(at.0, at.1, cx));
                         desk.update(cx, |desk, cx| desk.open_settings(Spot::Provider(at.0), cx));

@@ -104,7 +104,7 @@ impl Editor {
         let precheck = plan.as_ref().and_then(|plan| plan.precheck.clone());
         let name = field(
             plan.as_ref().map_or("", |plan| &plan.name),
-            l.pick("What is it called?", "叫什么名字？"),
+            l.what_is_it_called(),
         );
         let command = field(
             precheck.as_ref().map_or("", |precheck| &precheck.command),
@@ -115,10 +115,7 @@ impl Editor {
         let instructions = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(4, 20)
-                .placeholder(l.pick(
-                    "Tell me which pull requests wait for me.",
-                    "告诉我哪些 pull request 在等我。",
-                ))
+                .placeholder(l.example_of_instructions())
                 .default_value(
                     plan.as_ref()
                         .map(|plan| plan.instructions.clone())
@@ -244,11 +241,11 @@ impl Editor {
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
         };
         let row = div().h_flex().flex_none().gap(pt(6.));
-        let row = row.child(button("discard", l.pick("Discard", "放弃修改")).on_click(discard));
+        let row = row.child(button("discard", l.discard()).on_click(discard));
         match self.automation {
-            None => Some(row.child(save(l.pick("Create it", "创建")))),
+            None => Some(row.child(save(l.create_it()))),
             Some(_) if !self.is_changed(cx) => None,
-            Some(_) => Some(row.child(save(l.pick("Save", "保存")))),
+            Some(_) => Some(row.child(save(l.save()))),
         }
     }
 
@@ -257,10 +254,7 @@ impl Editor {
         let this = cx.weak_entity();
         choice(
             "run-in",
-            [
-                l.pick("In its Home", "在它的主会话里"),
-                l.pick("In a new session", "在新会话里"),
-            ],
+            [l.in_its_home(), l.in_a_new_session()],
             usize::from(self.run_in == RunIn::NewSession),
             move |nth, _, cx| {
                 this.update(cx, |this, cx| {
@@ -276,7 +270,7 @@ impl Editor {
     fn precheck(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let name = l.pick("Precheck", "前置检查");
+        let name = l.precheck();
         let toggle = switch("precheck", name, self.has_precheck).on_change(cx.listener(
             |this, on, _, cx| {
                 this.has_precheck = *on;
@@ -291,8 +285,8 @@ impl Editor {
                 .child(div().label().text_color(p.soft).child(name))
                 .child(field)
         };
-        let command = l.pick("Command", "命令");
-        let folder = l.pick("In this project", "在这个项目里");
+        let command = l.command();
+        let folder = l.in_this_project();
         let fields = self.has_precheck.then(|| {
             div()
                 .v_flex()
@@ -307,7 +301,7 @@ impl Editor {
                 .child(line(
                     folder,
                     select(&self.folder, folder, cx)
-                        .placeholder(l.pick("Choose a project", "选一个项目"))
+                        .placeholder(l.choose_a_project())
                         .w_full()
                         .into_any_element(),
                 ))
@@ -368,28 +362,21 @@ impl Render for Editor {
             let gap = gap.as_ref().filter(|gap| wanted.contains(gap));
             gap.map(|gap| l.gap(gap))
         };
-        let name = l.pick("Name", "名字");
-        let whom = l.pick("Bot", "Bot");
-        let task = l.pick("What it is to do", "要做什么");
+        let name = l.name();
+        let whom = l.whom_it_wakes();
+        let task = l.what_it_is_to_do();
         let bot = self.automation.is_none().then(|| {
             let bots = select(&self.bots, whom, cx)
-                .placeholder(l.pick("Choose a bot", "选一个 bot"))
+                .placeholder(l.choose_a_bot())
                 .w_full();
             FormLine::new(whom, bots).problem(gap(&[Gap::Bot]))
         });
         let refused = self.refused.as_ref();
         let named = FormLine::new(name, text_field(&self.name, name, cx).w_full())
             .problem(gap(&[Gap::Name]))
-            .or_problem(refused.map(|refused| {
-                match refused {
-                    Refused::NameTaken => l
-                        .pick(
-                            "This bot has another automation of this name",
-                            "这个 bot 已经有同名的自动化了",
-                        )
-                        .into(),
-                    refused => l.refused(refused),
-                }
+            .or_problem(refused.map(|refused| match refused {
+                Refused::NameTaken => l.bot_has_another_automation_of_this_name().into(),
+                refused => l.refused(refused),
             }));
         let planned = self
             .filled_in
@@ -404,19 +391,11 @@ impl Render for Editor {
             .list()
             .bg(p.card);
         let instructions = FormLine::new(task, instructions).problem(gap(&[Gap::Instructions]));
-        let run_in = FormLine::new(l.pick("Where", "在哪里做"), self.run_in(cx)).hint(l.pick(
-            "Its Home knows what you talked about. A new session begins with nothing.",
-            "主会话知道你们聊过什么，新会话从头开始。",
-        ));
-        let precheck = FormLine::new(
-            l.pick("Only if it is worth it", "值得才做"),
-            self.precheck(cx),
-        )
-        .hint(l.pick(
-            "The bot is only woken if this command succeeds. mia runs it without asking.",
-            "这条命令成功了才唤醒 bot。mia 会直接运行它，不再询问。",
-        ))
-        .problem(gap(&[Gap::Command, Gap::Folder]));
+        let run_in =
+            FormLine::new(l.where_it_runs(), self.run_in(cx)).hint(l.a_home_or_a_new_session());
+        let precheck = FormLine::new(l.only_if_it_is_worth_it(), self.precheck(cx))
+            .hint(l.what_a_precheck_does())
+            .problem(gap(&[Gap::Command, Gap::Folder]));
         let lines =
             bot.into_iter()
                 .chain([named])
@@ -429,11 +408,11 @@ impl Render for Editor {
 impl Language {
     fn gap(self, gap: &Gap) -> SharedString {
         match gap {
-            Gap::Bot => self.pick("Choose whom it wakes", "选一下唤醒谁"),
-            Gap::Name => self.pick("It needs a name", "得有个名字"),
-            Gap::Instructions => self.pick("Say what the bot is to do", "说一下要 bot 做什么"),
-            Gap::Command => self.pick("The command is missing", "还没有写命令"),
-            Gap::Folder => self.pick("Choose where the command runs", "选一下命令在哪里运行"),
+            Gap::Bot => self.choose_whom_it_wakes(),
+            Gap::Name => self.it_needs_a_name(),
+            Gap::Instructions => self.say_what_the_bot_is_to_do(),
+            Gap::Command => self.the_command_is_missing(),
+            Gap::Folder => self.choose_where_the_command_runs(),
             Gap::When(lack) => return self.lack(lack),
         }
         .into()

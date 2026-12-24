@@ -12,7 +12,7 @@ was-cut-off = agent的工作已中断
 does-not-run = agent未运行
 
 go-on = 继续
-let-it-go-on = 让它继续
+let-it-go-on = 继续
 begin-anew = 开始新对话
 trust-project = 信任此项目
 start-agent = 启动

@@ -36,6 +36,11 @@ impl<'a> Position<'a> {
             share: ((done + begun) / count as f32).min(1.),
         })
     }
+
+    fn spoken(&self, cx: &App) -> String {
+        cx.language()
+            .is_at_step(self.count, self.nth, &self.step.text)
+    }
 }
 
 /// A card for a conversation, with the step the agent is at and a bar in the colour of its bot.
@@ -45,18 +50,7 @@ pub fn steps_card(
     cx: &App,
 ) -> Option<impl IntoElement + use<>> {
     let position = Position::of(steps)?;
-    let head = div()
-        .h_flex()
-        .gap(pt(8.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .list()
-                .child(position.step.text.clone()),
-        )
-        .child(count(&position, cx));
+    let head = head(&position, cx).list();
     let card = named(&position, cx)
         .v_flex()
         .gap(pt(8.))
@@ -67,13 +61,40 @@ pub fn steps_card(
     Some(card.child(head).child(bar(position.share, tones, cx)))
 }
 
+/// The same without a card of its own, for where it stands among other things.
+pub fn steps_line(
+    steps: &[Step],
+    tones: Option<Tones>,
+    cx: &App,
+) -> Option<impl IntoElement + use<>> {
+    let position = Position::of(steps)?;
+    let head = head(&position, cx).detail().text_color(cx.palette().soft);
+    let line = named(&position, cx).v_flex().gap(pt(6.)).child(head);
+    Some(line.child(bar(position.share, tones, cx)))
+}
+
+/// Only the bar, with what it says in words.
+pub fn steps_bar(steps: &[Step], tones: Option<Tones>, cx: &App) -> Option<(String, Div)> {
+    let position = Position::of(steps)?;
+    Some((position.spoken(cx), bar(position.share, tones, cx)))
+}
+
+/// The step, and which one of how many it is.
+fn head(position: &Position, cx: &App) -> Div {
+    let step = position.step.text.clone();
+    let step = div().flex_1().min_w_0().truncate().child(step);
+    div()
+        .h_flex()
+        .gap(pt(8.))
+        .child(step)
+        .child(count(position, cx))
+}
+
 fn named(position: &Position, cx: &App) -> impl IntoElement + Styled + ParentElement + use<> {
-    let l = cx.language();
-    let name = l.is_at_step(position.count, position.nth, &position.step.text);
     div()
         .id("declared")
         .role(Role::Group)
-        .aria_label(name)
+        .aria_label(position.spoken(cx))
         .test_support()
 }
 

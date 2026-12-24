@@ -1,8 +1,10 @@
 //! Everything that waits for the user, and below it what is in progress.
 
+use std::collections::{HashMap, HashSet};
+
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::Work;
+use mia_domain::{SessionId, Work};
 
 use super::{beside_each_other, head, page};
 use crate::{
@@ -13,12 +15,46 @@ use crate::{
 pub fn open(desk: &Entity<Desk>, cx: &mut App) -> AnyView {
     cx.new(|cx| {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        Inbox(desk.clone())
+        let view = cx.entity_id();
+        cx.on_release(move |inbox: &mut Inbox, cx| {
+            let desk = inbox.desk.clone();
+            desk.update(cx, |desk, cx| desk.oversee(view, Default::default(), cx));
+        })
+        .detach();
+        Inbox {
+            desk: desk.clone(),
+            at_work: HashMap::new(),
+        }
     })
     .into()
 }
 
-struct Inbox(Entity<Desk>);
+struct Inbox {
+    desk: Entity<Desk>,
+    /// The sessions in progress, whose agents say what they are doing.
+    at_work: HashMap<SessionId, Subscription>,
+}
+
+impl Inbox {
+    /// Looks closely at those who are at work, and at nobody else.
+    fn follow(&mut self, works: &[Work], cx: &mut Context<Self>) {
+        let sessions = works.iter().flat_map(|work| match work {
+            Work::Session(session) => vec![session.id],
+            Work::Item { workers, .. } => workers.iter().map(|worker| worker.id).collect(),
+        });
+        let sessions: HashSet<_> = sessions.collect();
+        self.at_work.retain(|session, _| sessions.contains(session));
+        let desk = self.desk.clone();
+        let view = cx.entity_id();
+        desk.update(cx, |desk, cx| desk.oversee(view, sessions.clone(), cx));
+        for session in sessions {
+            self.at_work.entry(session).or_insert_with(|| {
+                let closeup = desk.update(cx, |desk, cx| desk.closeup(session, cx));
+                cx.observe(&closeup, |_, _, cx| cx.notify())
+            });
+        }
+    }
+}
 
 /// From twice that on, in points, two questions stand beside each other.
 const NARROWEST: f32 = 428.;
@@ -37,13 +73,18 @@ fn group(name: &str, count: usize, rows: Vec<AnyElement>, cx: &App) -> impl Into
 /// A piece of work with those who are at it.
 fn rows(desk: &Entity<Desk>, work: &Work, cx: &App) -> Vec<AnyElement> {
     let row = match work {
-        Work::Session(session) => entries::session(desk, session.id, cx),
+        Work::Session(session) => entries::session(desk, session.id, cx)
+            .map(|row| entries::in_motion(row, desk, session.id, cx)),
         Work::Item { item, workers } => {
             let only = match &workers[..] {
                 [worker] => Some(worker.id),
                 _ => None,
             };
-            entries::item(desk, item.id, only, cx)
+            let row = entries::item(desk, item.id, only, cx);
+            match only {
+                Some(worker) => row.map(|row| entries::in_motion(row, desk, worker, cx)),
+                None => row,
+            }
         }
     };
     let several = match work {
@@ -52,6 +93,7 @@ fn rows(desk: &Entity<Desk>, work: &Work, cx: &App) -> Vec<AnyElement> {
     };
     let several = several.iter().filter_map(|worker| {
         let row = entries::worker(desk, worker.id, cx)?;
+        let row = entries::in_motion(row, desk, worker.id, cx);
         Some(div().pl(pt(26.)).child(row).into_any_element())
     });
     let row = row.map(IntoElement::into_any_element);
@@ -61,10 +103,11 @@ fn rows(desk: &Entity<Desk>, work: &Work, cx: &App) -> Vec<AnyElement> {
 impl Render for Inbox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let desk = &self.0;
-        let workbench = desk.read(cx).workbench().clone();
+        let workbench = self.desk.read(cx).workbench().clone();
         let overview = workbench.overview(None, Timestamp::now());
         let (needs, works) = (&overview.needs_you, &overview.in_progress);
+        self.follow(works, cx);
+        let desk = &self.desk;
         let now = Timestamp::now().to_zoned_datetime(TimeZone::system());
         let today = now.start_of_day().unwrap_or(now).timestamp();
         let decided = workbench.decided(today);

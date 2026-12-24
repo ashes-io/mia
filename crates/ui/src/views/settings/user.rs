@@ -1,8 +1,7 @@
 //! How the user appears in mia.
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{Command, Picture, PictureId};
-use uuid::Uuid;
+use mia_domain::PictureId;
 
 use super::{
     live_line,
@@ -10,8 +9,8 @@ use super::{
     words::Problem,
 };
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveText, NoPicture, TextSize as _, button, form, pt,
-    read_picture, spoken, user_picture, window::desk::Desk,
+    ActiveLanguage as _, FormLine, LiveText, NoPicture, TextSize as _, button, form,
+    photograph::choose_picture, pt, spoken, user_picture, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -31,7 +30,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
         Page {
             desk: desk.clone(),
             name,
-            reading: None,
+            choosing: None,
             problem: None,
         }
     })
@@ -41,50 +40,25 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
 struct Page {
     desk: Entity<Desk>,
     name: Entity<LiveText<Problem>>,
-    /// The file that is being made into a picture.
-    reading: Option<Task<()>>,
+    /// Goes on until a picture is chosen and kept.
+    choosing: Option<Task<()>>,
     problem: Option<NoPicture>,
 }
 
 impl Page {
-    /// Lets the user pick a file, and takes its middle.
-    fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
-        self.reading = Some(cx.spawn_in(window, async move |page, cx| {
-            let Ok(Ok(Some(mut paths))) = chosen.await else {
-                return;
-            };
-            let Some(path) = paths.pop() else { return };
-            let picture = cx
-                .background_spawn(async move { read_picture(&path) })
-                .await;
-            let kept = page.update(cx, |page, cx| page.keep(picture, cx));
-            let Ok(Some((id, kept))) = kept else { return };
-            if kept.await {
-                page.update(cx, |page, cx| page.set_picture(Some(id), cx))
-                    .ok();
-            }
+    fn choose(&mut self, cx: &mut Context<Self>) {
+        let chosen = choose_picture(&self.desk, cx);
+        self.choosing = Some(cx.spawn(async move |page, cx| {
+            let Some(chosen) = chosen.await else { return };
+            page.update(cx, |page, cx| {
+                page.problem = chosen.as_ref().err().cloned();
+                if let Ok((id, _)) = chosen {
+                    page.set_picture(Some(id), cx);
+                }
+                cx.notify();
+            })
+            .ok();
         }));
-    }
-
-    /// Has mia keep a picture, unless there is none to keep.
-    fn keep(
-        &mut self,
-        picture: Result<Picture, NoPicture>,
-        cx: &mut Context<Self>,
-    ) -> Option<(PictureId, Task<bool>)> {
-        cx.notify();
-        self.problem = picture.as_ref().err().cloned();
-        let picture = picture.ok()?;
-        let id = Uuid::now_v7().into();
-        let command = Command::KeepPicture { id, picture };
-        let kept = self.desk.update(cx, |desk, cx| desk.order(command, cx));
-        Some((id, kept))
     }
 
     fn set_picture(&self, picture: Option<PictureId>, cx: &mut App) {
@@ -117,7 +91,7 @@ impl Render for Page {
         let name = user.name.as_deref().unwrap_or(l.you());
         let file = user.picture.map(|id| self.desk.read(cx).picture(id));
         let choose = button("choose", l.choose_picture())
-            .on_click(cx.listener(|page, _, window, cx| page.choose(window, cx)));
+            .on_click(cx.listener(|page, _, _, cx| page.choose(cx)));
         let remove = file.is_some().then(|| {
             button("remove", l.remove_picture())
                 .on_click(cx.listener(|page, _, _, cx| page.set_picture(None, cx)))
@@ -137,14 +111,5 @@ impl Render for Page {
         page(l.name_and_picture(), l.you_only_here())
             .left([group(l.how_you_appear(), form(lines, cx))])
             .right([group(l.your_data(), form([self.folder(cx)], cx))])
-    }
-}
-
-impl Language {
-    fn no_picture(self, problem: &NoPicture) -> SharedString {
-        match problem {
-            NoPicture::Unreadable(reason) => self.picture_unreadable(reason).into(),
-            NoPicture::NoImage => self.picture_unknown().into(),
-        }
     }
 }

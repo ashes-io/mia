@@ -216,7 +216,9 @@ impl Workbench {
     pub fn pictures(&self) -> impl Iterator<Item = PictureId> {
         let user = self.settings.get(UserSettings::NAME);
         let user = user.and_then(|user| UserSettings::deserialize(user).ok());
-        user.and_then(|user| user.picture).into_iter()
+        let user = user.and_then(|user| user.picture);
+        let bots = self.bots.iter().filter_map(|bot| bot.portrait.picture());
+        user.into_iter().chain(bots)
     }
 
     pub fn project(&self, id: ProjectId) -> Option<&Project> {

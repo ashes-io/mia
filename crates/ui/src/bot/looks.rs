@@ -10,8 +10,9 @@ use mia_domain::{Animal, Character, Person, Portrait};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Measures as _, TextSize as _,
-    height, icon_button, portrait, pt, small_button, small_heading,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Measures as _, NoPicture,
+    TextSize as _, height, icon_button, likeness::likeness, photograph::choose_picture, portrait,
+    problem_note, pt, small_button, small_heading, window::desk::Desk,
 };
 
 /// How many characters stand beside each other.
@@ -22,16 +23,18 @@ const NARROW: f32 = 500.;
 
 type OnPick = Rc<dyn Fn(Portrait, &mut Window, &mut App)>;
 
-/// A button that lets the user pick whom a bot looks like. It shows everybody of both sets, and
-/// stays open so that several can be tried. `others` are the portraits of the other bots, which
-/// chance leaves out.
+/// A button that lets the user pick whom a bot looks like. It shows everybody of both sets and the
+/// way to a picture of the user's own, and stays open so that several can be tried. `others` are
+/// the portraits of the other bots, which chance leaves out.
 pub fn looks(
+    desk: &Entity<Desk>,
     current: Portrait,
     others: Vec<Portrait>,
     on_pick: impl Fn(Portrait, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Popover {
     let l = cx.language();
+    let desk = desk.clone();
     let on_pick: OnPick = Rc::new(on_pick);
     let others: Rc<[Portrait]> = others.into();
     let change = small_button("change-looks", l.change_this())
@@ -94,7 +97,74 @@ pub fn looks(
                     &on_pick,
                     cx,
                 ))
+                .child(own(&desk, current, size, &on_pick, window, cx))
         })
+}
+
+/// The user's own picture, if the bot has one, and the way to another.
+fn own(
+    desk: &Entity<Desk>,
+    current: Portrait,
+    size: Rems,
+    on_pick: &OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
+    let l = cx.language();
+    let problem = window.use_keyed_state("no-picture", cx, |_, _| None::<NoPicture>);
+    let refused = problem.read(cx).as_ref().map(|it| l.no_picture(it));
+    let name = l.your_own_picture();
+    let now = current.picture().map(|_| {
+        div()
+            .id("own")
+            .role(gpui_kit::Role::Image)
+            .aria_label(name)
+            .test_support()
+            .p(pt(2.))
+            .rounded(pt(13.))
+            .border_2()
+            .border_color(cx.palette().blue.sign)
+            .child(portrait(current, size))
+    });
+    let (desk, on_pick) = (desk.clone(), on_pick.clone());
+    let choose = small_button("choose-picture", l.choose_picture())
+        .icon(Icon::Image.regular())
+        .on_click(move |_, window, cx| {
+            let chosen = choose_picture(&desk, cx);
+            let (on_pick, problem) = (on_pick.clone(), problem.clone());
+            let using = async move |cx: &mut AsyncWindowContext| {
+                let Some(chosen) = chosen.await else { return };
+                let (chosen, refused) = match chosen {
+                    Ok((picture, image)) => {
+                        let tones = cx.background_spawn(async move { likeness(&image) });
+                        let tones = tones.await.unwrap_or(current.tones());
+                        (Some(Portrait::Own { picture, tones }), None)
+                    }
+                    Err(refused) => (None, Some(refused)),
+                };
+                cx.update(|window, cx| {
+                    problem.update(cx, |problem, cx| {
+                        *problem = refused;
+                        cx.notify();
+                    });
+                    if let Some(chosen) = chosen {
+                        on_pick(chosen, window, cx);
+                    }
+                })
+                .ok();
+            };
+            window.spawn(cx, using).detach();
+        });
+    div()
+        .v_flex()
+        .gap(pt(4.))
+        .child(set_name(name, cx))
+        .child(div().h_flex().gap(pt(8.)).children(now).child(choose))
+        .children(refused.map(|refused| problem_note(refused, cx)))
+}
+
+fn set_name(name: &'static str, cx: &App) -> Div {
+    div().detail().text_color(cx.palette().faint).child(name)
 }
 
 /// Everybody of a set, under its name.
@@ -131,19 +201,15 @@ fn set(
             .child(portrait(wanted, size))
     });
     let characters: Vec<_> = characters.collect();
-    div()
-        .v_flex()
-        .gap(pt(4.))
-        .child(div().detail().text_color(p.faint).child(name))
-        .child(
-            base::RadioGroup::new(id)
-                .aria_label(name)
-                .axis(Axis::Horizontal)
-                .grid()
-                .grid_cols(BESIDE)
-                .gap(pt(4.))
-                .children(characters),
-        )
+    div().v_flex().gap(pt(4.)).child(set_name(name, cx)).child(
+        base::RadioGroup::new(id)
+            .aria_label(name)
+            .axis(Axis::Horizontal)
+            .grid()
+            .grid_cols(BESIDE)
+            .gap(pt(4.))
+            .children(characters),
+    )
 }
 
 #[cfg(test)]

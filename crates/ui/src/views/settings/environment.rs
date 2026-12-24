@@ -165,7 +165,7 @@ impl Environment {
         };
         let remove = {
             let name = name.clone();
-            icon_button("remove", Icon::Close.regular(), l.remove(&name))
+            icon_button("remove", Icon::Close.regular(), l.remove_this(&name))
                 .on_click(cx.listener(move |this, _, _, cx| this.remove(&name, cx)))
         };
         let control = div()

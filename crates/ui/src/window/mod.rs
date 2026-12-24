@@ -44,7 +44,7 @@ use self::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Measures as _, PLAIN, Surfaces as _,
-    TextSize as _, Zoom, height, pt, terminal::FindText, views::Pages,
+    TextSize as _, Zoom, find_pictures, height, pt, terminal::FindText, views::Pages,
 };
 
 pub use self::warning::{Away, Warning};
@@ -218,6 +218,8 @@ impl MainWindow {
             }
         });
         let host: Rc<dyn Host> = Rc::new(host);
+        let pictures = host.clone();
+        find_pictures(move |picture| pictures.picture(picture), cx);
         let content = state.map(|workbench| Parts::new(workbench, host.clone(), cx));
         Self {
             host,

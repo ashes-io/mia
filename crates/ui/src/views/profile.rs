@@ -15,14 +15,13 @@ use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Space, Workbench};
 
 use super::{automations, head};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language,
-    Measures as _, Surfaces as _, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Measures as _,
+    Surfaces as _, TextSize as _,
     bot::{Files, Setup, Who, setup_lines},
     button,
     conversation::rounded,
-    empty_state, form, form_name, height, icon_button,
-    language::amid,
-    main_button, problem_note, pt, radius, spoken, switch,
+    empty_state, form, form_name, height, icon_button, main_button, problem_note, pt, radius,
+    spoken, switch,
     window::desk::{Desk, Page, Place},
 };
 
@@ -59,11 +58,8 @@ impl Render for Panel {
         let l = cx.language();
         let current = self.desk.read(cx).current();
         let Some(bot) = current.and_then(|session| session.bot()) else {
-            let title = l.pick("No bot", "没有 bot");
-            let hint = l.pick(
-                "This session is your own. No bot works here.",
-                "这是你自己的会话，没有 bot 在这里工作。",
-            );
+            let title = l.no_bot();
+            let hint = l.no_bot_works_here();
             return empty_state(title, hint, cx).size_full().into_any_element();
         };
         let known = self.profile.take();
@@ -111,7 +107,7 @@ impl Profile {
             TextareaState::new(window, cx)
                 .auto_grow(1, 4)
                 .submit_on_enter(true)
-                .placeholder(l.pick("What it is for, in one sentence", "用一句话说它负责什么"))
+                .placeholder(l.what_for_in_a_sentence())
                 .default_value(bot.map(|bot| bot.job.clone()).unwrap_or_default())
         });
         cx.subscribe(&name, |this, _, event, cx| match event {
@@ -245,12 +241,12 @@ impl Profile {
             let (this, setup) = (this.clone(), setup.clone());
             dialog
                 .confirm()
-                .title(l.change_agent(&bot.name, &new))
-                .description(l.new_conversation(&bot.name, &new))
+                .title(l.change_agent_question(&new, &bot.name))
+                .description(l.a_new_conversation_begins(&new, &bot.name))
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text(l.change_to(&new))
-                        .cancel_text(l.keep(&old)),
+                        .cancel_text(l.keep_named(&old)),
                 )
                 .on_ok(move |_, _, cx| {
                     let setup = setup.clone();
@@ -276,12 +272,12 @@ impl Profile {
             let desk = desk.clone();
             dialog
                 .confirm()
-                .title(l.delete_question(&name))
+                .title(l.delete_named_question(&name))
                 .description(goes.clone())
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text(l.delete(&name))
-                        .cancel_text(l.keep(&name)),
+                        .ok_text(l.delete_named(&name))
+                        .cancel_text(l.keep_named(&name)),
                 )
                 .on_ok(move |_, _, cx| {
                     desk.update(cx, |desk, cx| desk.send(BotCommand::Delete(id), cx));
@@ -290,15 +286,15 @@ impl Profile {
         });
     }
 
-    /// Its face, its name and what it is for, and whether it is there at all.
+    /// Its portrait, its name and what it is for, and whether it is there at all.
     fn who(&self, bot: &Bot, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let (id, paused) = (bot.id, bot.paused);
         let pause = {
             let desk = self.desk.clone();
             let (icon, name) = match paused {
-                true => (Icon::Play, l.pick("Let it go on", "让它继续")),
-                false => (Icon::Pause, l.pick("Pause", "暂停")),
+                true => (Icon::Play, l.let_it_go_on()),
+                false => (Icon::Pause, l.pause()),
             };
             button("pause", name)
                 .icon(icon.regular())
@@ -310,7 +306,7 @@ impl Profile {
                     desk.update(cx, |desk, cx| desk.send(command, cx));
                 })
         };
-        let delete = l.pick("Delete…", "删除…");
+        let delete = l.delete_something();
         let delete = icon_button("delete", Icon::Remove.regular(), delete)
             .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx)));
         let talk = {
@@ -330,6 +326,7 @@ impl Profile {
         let bots = &self.desk.read(cx).workbench().bots;
         let others = bots.iter().filter(|other| other.id != id);
         let who = Who {
+            desk: &self.desk,
             portrait: bot.portrait,
             others: others.map(|other| other.portrait).collect(),
             name: &self.name,
@@ -451,16 +448,13 @@ impl Profile {
             .map(|it| automations::row(it, &workbench, now, &zone, &self.desk, cx))
             .collect();
         let (desk, bot) = (self.desk.clone(), self.bot);
-        let new = button("new-automation", l.pick("New automation", "新自动化"));
+        let new = button("new-automation", l.new_automation());
         let new = new.on_click(move |_, _, cx| {
             desk.update(cx, |desk, cx| desk.begin_automation(Some(bot), cx));
         });
         let about = match rows.is_empty() {
-            true => l.pick(
-                "Nothing wakes it but you and other bots.",
-                "只有你和别的 bot 会叫它。",
-            ),
-            false => l.pick("What wakes it without you.", "不用你开口，它也会被唤醒。"),
+            true => l.only_you_and_bots_wake_it(),
+            false => l.what_wakes_it(),
         };
         let list = (!rows.is_empty()).then(|| div().v_flex().p(pt(4.)).card(cx).children(rows));
         div()
@@ -473,7 +467,7 @@ impl Profile {
                     .items_end()
                     .gap(pt(8.))
                     .child(
-                        form_name(l.pick("Automations", "自动化"), Some(about), cx)
+                        form_name(l.automations(), Some(about), cx)
                             .flex_basis(pt(184.))
                             .flex_grow(1.)
                             .min_w_0(),
@@ -540,15 +534,12 @@ impl Profile {
                     .children(text.map(|text| text.pl(pt(18.)).pb(pt(6.)))),
             );
         }
-        let about = l.pick(
-            "What it has noted about larger subjects. It opens them when it needs them.",
-            "它就较大的主题记下的东西，需要时才翻开。",
-        );
+        let about = l.what_topics_are();
         Some(
             div()
                 .v_flex()
                 .gap(pt(8.))
-                .child(form_name(l.pick("Topics", "专题"), Some(about), cx))
+                .child(form_name(l.topics(), Some(about), cx))
                 .child(list),
         )
     }
@@ -590,23 +581,16 @@ impl Render for Profile {
         };
         let identity = self.file(
             &BotFile::Identity,
-            l.pick("Identity", "身份"),
-            l.pick(
-                "Who it is, how it works and what it must never do. It reads this before \
-                 everything else.",
-                "它是谁、怎么做事、绝不能做什么。它会先读这个，再读别的。",
-            ),
-            l.pick("Nothing yet.", "还是空的。"),
+            l.identity(),
+            l.what_an_identity_is(),
+            l.nothing_yet(),
             cx,
         );
         let memory = self.file(
             &BotFile::Memory,
-            l.pick("Memory", "记忆"),
-            l.pick(
-                "What it has noted for later. It writes this itself, and you may correct it.",
-                "它记下来以后要用的事。它自己写，你也可以改。",
-            ),
-            l.pick("It has not noted anything yet.", "它还没有记下什么。"),
+            l.memory(),
+            l.what_a_memory_is(),
+            l.nothing_noted_yet(),
             cx,
         );
         let topics = self.topics(cx);
@@ -614,16 +598,13 @@ impl Render for Profile {
         let (desk, id) = (self.desk.clone(), self.bot);
         let as_page = (!self.is_page).then(|| {
             div().absolute().top(pt(18.)).right(pt(18.)).child(
-                icon_button(
-                    "as-page",
-                    Icon::Enlarge.regular(),
-                    l.pick("Open as a page", "用整页打开"),
-                )
-                .on_click(move |_, _, cx| {
-                    desk.update(cx, |desk, cx| {
-                        desk.go(Place::Page(Page::Profile(id)), cx);
-                    });
-                }),
+                icon_button("as-page", Icon::Enlarge.regular(), l.open_as_a_page()).on_click(
+                    move |_, _, cx| {
+                        desk.update(cx, |desk, cx| {
+                            desk.go(Place::Page(Page::Profile(id)), cx);
+                        });
+                    },
+                ),
             )
         });
         let content = div()
@@ -637,7 +618,7 @@ impl Render for Profile {
             })
             .children(above)
             .children(as_page)
-            .child(form_name(l.pick("How it works", "怎么运行"), None, cx))
+            .child(form_name(l.how_it_works(), None, cx))
             .child(form(lines.into_iter().chain([browser]), cx))
             .child(self.automations(cx))
             .children(problem.map(|problem| problem_note(problem, cx)))
@@ -670,55 +651,5 @@ impl Render for Profile {
             .children(head)
             .child(profile)
             .into_any_element()
-    }
-}
-
-impl Language {
-    fn change_agent(self, bot: &str, agent: &str) -> String {
-        match self {
-            Self::English => format!("Run {bot} with {agent}?"),
-            Self::Chinese => format!("让{}改用{}？", amid(bot), amid(agent).trim_end()),
-        }
-    }
-
-    fn new_conversation(self, bot: &str, agent: &str) -> String {
-        match self {
-            Self::English => format!(
-                "{agent} knows nothing of your conversation with {bot} so far, so a new one \
-                 begins. The old one stays readable, and {bot} keeps its identity and memory."
-            ),
-            Self::Chinese => format!(
-                "{agent} 不知道你和{bot}聊过什么，所以会开始一段新对话。之前的内容还能看，\
-                 {bot}的身份和记忆也都在。"
-            ),
-        }
-    }
-
-    fn change_to(self, agent: &str) -> String {
-        match self {
-            Self::English => format!("Change to {agent}"),
-            Self::Chinese => format!("改用{}", amid(agent).trim_end()),
-        }
-    }
-
-    fn keep(self, name: &str) -> String {
-        match self {
-            Self::English => format!("Keep {name}"),
-            Self::Chinese => format!("保留{}", amid(name).trim_end()),
-        }
-    }
-
-    fn delete(self, bot: &str) -> String {
-        match self {
-            Self::English => format!("Delete {bot}"),
-            Self::Chinese => format!("删除{}", amid(bot).trim_end()),
-        }
-    }
-
-    fn delete_question(self, bot: &str) -> String {
-        match self {
-            Self::English => format!("Delete {bot}?"),
-            Self::Chinese => format!("删除{}？", amid(bot).trim_end()),
-        }
     }
 }

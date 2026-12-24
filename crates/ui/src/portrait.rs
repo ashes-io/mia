@@ -4,12 +4,14 @@ use std::{
     collections::HashMap,
     fmt::Write as _,
     future::Future,
+    io,
+    path::Path,
     sync::{Arc, LazyLock},
 };
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use image::{Frame, ImageError, ImageFormat, RgbaImage, imageops::FilterType};
-use mia_domain::{Character, Portrait, Presence};
+use mia_domain::{Character, PictureId, Portrait, Presence};
 
 use crate::{
     ActivePalette as _, Measures as _, Palette, STRONG, Sign, TextSize as _, colors::hex, pt,
@@ -149,18 +151,40 @@ fn scaled(mut drawing: RgbaImage, side: u32) -> RgbaImage {
     scaled
 }
 
-/// A character so many pixels of the screen wide and high. Each size is made once and kept, and
-/// is drawn as it is: the graphics card would skip pixels of a picture that is much too large.
+/// Finds the file of a picture of the user's own. It may be gone.
+struct Pictures(Box<dyn Fn(PictureId) -> Arc<Path>>);
+
+impl Global for Pictures {}
+
+/// From now on, portraits with a picture of the user's own can be drawn.
+pub fn find_pictures(find: impl Fn(PictureId) -> Arc<Path> + 'static, cx: &mut App) {
+    cx.set_global(Pictures(Box::new(find)));
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Shown {
+    Character(Character, Cut),
+    Own(PictureId),
+}
+
+/// Somebody so many pixels of the screen wide and high. Each size is made once and kept, and is
+/// drawn as it is: the graphics card would skip pixels of a picture that is much too large.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Painted {
-    character: Character,
-    cut: Cut,
+    shown: Shown,
     side: u32,
 }
 
 impl Painted {
-    async fn paint(self) -> std::result::Result<Arc<RenderImage>, ImageCacheError> {
-        let drawing = drawing(self.character, self.cut);
+    async fn paint(
+        self,
+        file: Option<Arc<Path>>,
+    ) -> std::result::Result<Arc<RenderImage>, ImageCacheError> {
+        let drawing = match (self.shown, file) {
+            (Shown::Character(character, cut), _) => drawing(character, cut),
+            (Shown::Own(_), Some(file)) => image::open(file).map(|it| it.into_rgba8()),
+            (Shown::Own(_), None) => Err(io::Error::from(io::ErrorKind::NotFound).into()),
+        };
         let drawing = drawing.map_err(|error| ImageCacheError::Image(Arc::new(error)))?;
         let mut painted = scaled(drawing, self.side);
         // The graphics card wants blue first.
@@ -175,21 +199,21 @@ impl Asset for Painted {
     type Source = Self;
     type Output = std::result::Result<Arc<RenderImage>, ImageCacheError>;
 
-    fn load(source: Self, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        source.paint()
+    fn load(source: Self, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        let find = cx.try_global::<Pictures>();
+        let file = match source.shown {
+            Shown::Own(picture) => find.map(|Pictures(find)| find(picture)),
+            Shown::Character(..) => None,
+        };
+        source.paint(file)
     }
 }
 
-fn painted(character: Character, cut: Cut, size: Rems) -> Img {
+fn painted(shown: Shown, size: Rems) -> Img {
     let picture = move |window: &mut Window, cx: &mut App| {
         let side = f32::from(cx.pixels(size)) * window.scale_factor();
         let side = side.round().max(1.) as u32;
-        let painted = Painted {
-            character,
-            cut,
-            side,
-        };
-        window.use_asset::<Painted>(&painted, cx)
+        window.use_asset::<Painted>(&Painted { shown, side }, cx)
     };
     img(picture).flex_none().size(size)
 }
@@ -203,16 +227,23 @@ pub fn portrait(portrait: Portrait, size: Rems) -> Img {
         true => Cut::Whole,
         false => Cut::Close,
     };
-    painted(portrait.tones(), cut, size).rounded(size * 0.24)
+    let round = size * 0.24;
+    let drawn = move |character| painted(Shown::Character(character, cut), size).rounded(round);
+    match portrait {
+        Portrait::Drawn(character) => drawn(character),
+        Portrait::Own { picture, tones } => painted(Shown::Own(picture), size)
+            .rounded(round)
+            .with_fallback(move || drawn(tones).into_any_element()),
+    }
 }
 
 /// Head and shoulders of a character, without a ground, for where they look over an edge. The
 /// drawings are not made for more than 200 points.
 pub fn bust(character: Character, size: Rems) -> Img {
-    painted(character, Cut::Bust, size)
+    painted(Shown::Character(character, Cut::Bust), size)
 }
 
-/// Where a bust stands on a banner.
+/// Where whoever is on a banner stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stands {
     Left,
@@ -221,11 +252,11 @@ pub enum Stands {
     Right,
 }
 
-/// A surface in the colours of a bot, whose bust is as high as it. What is said about the bot
-/// stands beside it.
+/// A surface in the colours of a bot, whose bust is as high as it. A picture of the user's own lies
+/// on it as a whole. What is said about the bot stands beside it.
 #[derive(IntoElement)]
 pub struct Banner {
-    character: Character,
+    portrait: Portrait,
     height: Rems,
     stands: Stands,
     tops_card: bool,
@@ -233,9 +264,9 @@ pub struct Banner {
 }
 
 impl Banner {
-    pub fn new(character: Character, height: Rems, stands: Stands) -> Self {
+    pub fn new(portrait: Portrait, height: Rems, stands: Stands) -> Self {
         Self {
-            character,
+            portrait,
             height,
             stands,
             tops_card: false,
@@ -261,17 +292,24 @@ impl RenderOnce for Banner {
         /// How far the bust is from its side.
         const ASIDE: Rems = pt(7.);
 
-        let tones = Tones::of(self.character, cx.palette());
-        let bust = bust(self.character, self.height).absolute().bottom_0();
-        let beside = ASIDE + self.height + pt(4.);
+        let tones = Tones::of(self.portrait.tones(), cx.palette());
+        let (size, somebody) = match self.portrait {
+            Portrait::Drawn(character) => (self.height, bust(character, self.height).bottom_0()),
+            own => {
+                let size = self.height * 0.76;
+                (size, portrait(own, size).top(self.height * 0.12))
+            }
+        };
+        let somebody = somebody.absolute();
+        let beside = ASIDE + size + pt(4.);
         let words = div().relative().flex_1().min_w_0().h_flex().gap(pt(8.));
-        let (bust, words) = match self.stands {
-            Stands::Left => (bust.left(ASIDE), words.pl(beside).pr(pt(12.))),
+        let (somebody, words) = match self.stands {
+            Stands::Left => (somebody.left(ASIDE), words.pl(beside).pr(pt(12.))),
             Stands::Middle => (
-                bust.left(relative(0.5)).ml(self.height * -0.5),
+                somebody.left(relative(0.5)).ml(size * -0.5),
                 words.self_stretch().items_start().justify_end().p(pt(10.)),
             ),
-            Stands::Right => (bust.right(ASIDE), words.pl(pt(14.)).pr(beside)),
+            Stands::Right => (somebody.right(ASIDE), words.pl(pt(14.)).pr(beside)),
         };
         let dots = svg()
             .absolute()
@@ -293,7 +331,7 @@ impl RenderOnce for Banner {
             .bg(tones.banner)
             .text_color(tones.on_banner)
             .child(dots)
-            .child(bust)
+            .child(somebody)
             .child(words.children(self.children))
     }
 }

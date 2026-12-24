@@ -20,9 +20,8 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, STRONG, Sign, Surfaces as _,
     TextSize as _, Tones, button, choice, circle,
     conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
-    empty_state, heading, height, icon_button,
-    language::amid,
-    main_icon_button, portrait, pt, small_button, spoken,
+    empty_state, heading, height, icon_button, main_icon_button, portrait, pt, small_button,
+    spoken,
     standing::clock,
     tag,
     window::{
@@ -104,13 +103,13 @@ impl Messages {
                     .px(pt(16.))
                     .mt(pt(12.))
                     .mb(pt(8.))
-                    .child(heading(l.pick("Messages", "消息"))),
+                    .child(heading(l.messages())),
             )
             .child(
                 div()
                     .id("conversations")
                     .role(Role::List)
-                    .aria_label(l.pick("Conversations", "对话列表"))
+                    .aria_label(l.conversations())
                     .test_support()
                     .relative()
                     .flex_1()
@@ -128,11 +127,8 @@ impl Render for Messages {
         let workbench = state.workbench().clone();
         let conversations = workbench.conversations();
         if conversations.is_empty() {
-            let title = l.pick("Nobody has written yet", "还没有人发消息");
-            let hint = l.pick(
-                "Whatever your bots and their workers say to each other can be followed here.",
-                "bot 和 worker 之间说的话，都能在这里看到。",
-            );
+            let title = l.nobody_has_written_yet();
+            let hint = l.what_messages_are();
             return empty_state(title, hint, cx).size_full().into_any_element();
         }
         let has_room = has_room_for_both(window, cx);
@@ -157,7 +153,7 @@ fn row(
     let id = conversation.chain.id;
     let standing = Standing::of(conversation, workbench);
     let waits = matches!(standing, Standing::Unconfirmed | Standing::AtLimit);
-    let details = [Some(l.bots_in(id, workbench)), l.conversation(standing)];
+    let details = [Some(l.bots_in(id, workbench)), l.how_it_stands(standing)];
     let last = conversation.said.last().map(Said::at).unwrap_or_default();
     let desk = desk.clone();
     let row = Row::new(
@@ -379,16 +375,12 @@ impl Talk {
             let desk = desk.clone();
             dialog
                 .confirm()
-                .title(l.pick("Stop all of this?", "把这些全部停下？"))
-                .description(l.pick(
-                    "Whoever works on it is interrupted, its workers are stopped, and messages \
-                     that nobody has read are taken back. What has been done stays.",
-                    "正在做的会被打断，相关的 worker 会停下，还没读的消息会收回。已经做完的都会留下。",
-                ))
+                .title(l.stop_all_of_this())
+                .description(l.what_stopping_does())
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text(l.pick("Stop it", "全部停下"))
-                        .cancel_text(l.pick("Let it go on", "让它继续")),
+                        .ok_text(l.stop_it())
+                        .cancel_text(l.let_it_go_on()),
                 )
                 .on_ok(move |_, _, cx| {
                     desk.update(cx, |desk, cx| desk.send(ChainCommand::Stop(chain), cx));
@@ -406,12 +398,12 @@ impl Talk {
         let is_stopped = shown.is_some_and(|it| it.chain.is_stopped());
         let desk = self.desk.clone();
         let back = (!has_list).then(|| {
-            let name = l.pick("All conversations", "全部对话");
+            let name = l.all_conversations();
             icon_button("back", Icon::Back.regular(), name)
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.leave_chain(cx)))
         });
         let stop = (!is_stopped).then(|| {
-            button("stop", l.pick("Stop all of it…", "全部停下…"))
+            button("stop", l.stop_all_of_it())
                 .icon(Icon::Stop.regular())
                 .on_click(cx.listener(|talk, _, window, cx| talk.stop(window, cx)))
         });
@@ -453,10 +445,7 @@ impl Talk {
                 .child(entries::chain(&self.desk, self.chain, Shown::InPlace, cx)?)
                 .into_any_element(),
             Line::Stopped => {
-                let words = cx.language().pick(
-                    "You have stopped this. It goes on when you say something.",
-                    "你把这里停下了。你说句话，它就会继续。",
-                );
+                let words = cx.language().you_have_stopped_this();
                 spoken(words)
                     .list()
                     .pt(pt(12.))
@@ -505,7 +494,7 @@ impl Talk {
             .when(is_canceled, |it| it.text_color(p.faint))
             .child(prose(text, Flow::Still, cx));
         let id = ("message", message.id.0);
-        speaker(id, l.said_to(&from, &to, how), picture, head)
+        speaker(id, l.said_to(&from, how, &to), picture, head)
             // Only as wide as what is said.
             .child(div().flex().child(words))
             .child(
@@ -528,13 +517,13 @@ impl Talk {
                 desk.update(cx, |desk, cx| desk.send(command(vec![id]), cx));
             })
         };
-        let take_back = l.pick("Take it back", "收回");
+        let take_back = l.take_it_back();
         let take_back = || act("take-back", take_back, MessageCommand::TakeBack);
         let (color, risk, buttons) = match way {
             Way::Going(Delivery::Delivered) => return None,
             Way::Going(Delivery::Waiting) => (p.faint, None, vec![take_back()]),
             Way::Going(Delivery::Unconfirmed) => {
-                let again = l.pick("Send again", "再发一次");
+                let again = l.send_it_again();
                 let again = act("again", again, MessageCommand::SendAgain);
                 (
                     p.coral.text,
@@ -581,7 +570,7 @@ impl Talk {
                 .id("receivers")
                 .flex()
                 .overflow_x_scroll()
-                .child(choice.aria_label(l.pick("Speak to", "对谁说")))
+                .child(choice.aria_label(l.speak_to()))
         });
         let send = main_icon_button("send", Icon::Send.filled(), l.send());
         let send = circle(send).on_click(move |_, window, cx| {
@@ -625,7 +614,7 @@ impl Render for Talk {
         div()
             .id("talk")
             .role(Role::Region)
-            .aria_label(cx.language().pick("Conversation", "对话"))
+            .aria_label(cx.language().conversation())
             .test_support()
             .v_flex()
             .size_full()
@@ -657,7 +646,7 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
     div()
         .id(("word", nth))
         .role(Role::Group)
-        .aria_label(format!("{to}{}{}", l.pick(": ", "："), word.text))
+        .aria_label(l.words_of(&to, &word.text))
         .test_support()
         .v_flex()
         .items_end()
@@ -668,16 +657,13 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
 }
 
 impl Language {
-    fn conversation(self, standing: Standing) -> Option<String> {
+    fn how_it_stands(self, standing: Standing) -> Option<String> {
         Some(match standing {
-            Standing::Unconfirmed => self.pick("Perhaps not received", "可能没收到").into(),
-            Standing::AtLimit => self.pick("Waits for you", "等你决定").into(),
-            Standing::Stopped => self.pick("Stopped", "已停下").into(),
-            Standing::Unread(count) => match self {
-                Self::English => format!("{count} not read yet"),
-                Self::Chinese => format!("{count} 条还没读"),
-            },
-            Standing::AwaitsAnswer => self.pick("Waits for an answer", "在等回复").into(),
+            Standing::Unconfirmed => self.perhaps_not_received().into(),
+            Standing::AtLimit => self.waits_for_you().into(),
+            Standing::Stopped => self.stopped().into(),
+            Standing::Unread(count) => self.not_read_yet(count),
+            Standing::AwaitsAnswer => self.waits_for_an_answer().into(),
             Standing::Over => return None,
         })
     }
@@ -686,47 +672,14 @@ impl Language {
         self.elapsed(Timestamp::now().duration_since(at))
     }
 
-    fn you_to(self, to: &str) -> String {
-        match self {
-            Self::English => format!("You to {to}"),
-            Self::Chinese => format!("你对{}说", amid(to)),
-        }
-    }
-
-    fn said_to(self, from: &str, to: &str, how: &str) -> String {
-        match self {
-            Self::English => format!("{from} to {to}, {how}"),
-            Self::Chinese => format!(
-                "{}对{}，{how}",
-                amid(from).trim_start(),
-                amid(to).trim_end()
-            ),
-        }
-    }
-
     fn delivery(self, way: Way, to: &str) -> String {
-        match (self, way) {
-            (Self::English, Way::Going(Delivery::Waiting)) => format!("{to} has not read it yet"),
-            (Self::Chinese, Way::Going(Delivery::Waiting)) => {
-                format!("{}还没读", amid(to).trim_start())
-            }
-            (Self::English, Way::Going(Delivery::HandedOver)) => format!("On its way to {to}"),
-            (Self::Chinese, Way::Going(Delivery::HandedOver)) => {
-                format!("正在交给{}", amid(to).trim_end())
-            }
-            (Self::English, Way::Going(Delivery::Delivered)) => format!("{to} has read it"),
-            (Self::Chinese, Way::Going(Delivery::Delivered)) => {
-                format!("{}读过了", amid(to).trim_start())
-            }
-            (Self::English, Way::Going(Delivery::Unconfirmed)) => {
-                format!("Nobody knows whether {to} got it")
-            }
-            (Self::Chinese, Way::Going(Delivery::Unconfirmed)) => {
-                format!("不确定{}收到没有", amid(to))
-            }
-            (_, Way::Going(Delivery::Canceled)) => self.pick("Taken back", "已收回").into(),
-            (Self::English, Way::AwaitsAnswer) => format!("Waits for an answer from {to}"),
-            (Self::Chinese, Way::AwaitsAnswer) => format!("在等{}回复", amid(to)),
+        match way {
+            Way::Going(Delivery::Waiting) => self.has_not_read_it(to),
+            Way::Going(Delivery::HandedOver) => self.on_its_way_to(to),
+            Way::Going(Delivery::Delivered) => self.has_read_it(to),
+            Way::Going(Delivery::Unconfirmed) => self.perhaps_got_it(to),
+            Way::Going(Delivery::Canceled) => self.taken_back().into(),
+            Way::AwaitsAnswer => self.awaits_answer_from(to),
         }
     }
 }

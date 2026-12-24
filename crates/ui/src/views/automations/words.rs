@@ -29,15 +29,9 @@ impl Language {
 
     fn schedule(self, schedule: &Schedule, now: Timestamp, zone: &TimeZone) -> String {
         match schedule {
-            Schedule::Every { minutes: 60 } => self.pick("Every hour", "每小时").into(),
-            Schedule::Every { minutes } if minutes % 60 == 0 => match self {
-                Self::English => format!("Every {} hours", minutes / 60),
-                Self::Chinese => format!("每 {} 小时", minutes / 60),
-            },
-            Schedule::Every { minutes } => match self {
-                Self::English => format!("Every {minutes} minutes"),
-                Self::Chinese => format!("每 {minutes} 分钟"),
-            },
+            Schedule::Every { minutes: 60 } => self.every_hour().into(),
+            Schedule::Every { minutes } if minutes % 60 == 0 => self.every_hours(minutes / 60),
+            Schedule::Every { minutes } => self.every_minutes(*minutes),
             Schedule::Once(at) => self.moment(*at, now, zone),
             Schedule::Cron(cron) => match cron.weekly() {
                 Some(weekly) => self.weekly(&weekly),
@@ -47,16 +41,14 @@ impl Language {
     }
 
     fn weekly(self, weekly: &Weekly) -> String {
-        let clock = weekly.time.strftime("%H:%M");
+        let clock = weekly.time.strftime("%H:%M").to_string();
         let days = weekly.days;
         let chosen: Vec<_> = (WEEK.into_iter().zip(days))
             .filter_map(|(day, chosen)| chosen.then_some(day))
             .collect();
         match (self, &chosen[..]) {
-            (Self::English, [_, _, _, _, _, _, _]) => format!("Every day at {clock}"),
-            (Self::Chinese, [_, _, _, _, _, _, _]) => format!("每天 {clock}"),
-            (Self::English, _) if days == WORKDAYS => format!("Weekdays at {clock}"),
-            (Self::Chinese, _) if days == WORKDAYS => format!("工作日 {clock}"),
+            (_, [_, _, _, _, _, _, _]) => self.every_day_at(&clock),
+            _ if days == WORKDAYS => self.weekdays_at(&clock),
             (Self::English, [day]) => format!("{}s at {clock}", self.weekday(*day)),
             (Self::English, days) => {
                 let days: Vec<_> = days.iter().map(|day| &self.weekday(*day)[..3]).collect();
@@ -86,7 +78,7 @@ impl Language {
             watch.label.clone(),
         ];
         let about: Vec<_> = about.into_iter().flatten().collect();
-        let events = events.join(self.pick(", ", "、"));
+        let events = events.join(self.between_things());
         let mut letters = events.chars();
         let events: String = letters
             .next()
@@ -101,25 +93,25 @@ impl Language {
 
     pub fn weekday(self, day: Weekday) -> &'static str {
         match day {
-            Weekday::Monday => self.pick("Monday", "周一"),
-            Weekday::Tuesday => self.pick("Tuesday", "周二"),
-            Weekday::Wednesday => self.pick("Wednesday", "周三"),
-            Weekday::Thursday => self.pick("Thursday", "周四"),
-            Weekday::Friday => self.pick("Friday", "周五"),
-            Weekday::Saturday => self.pick("Saturday", "周六"),
-            Weekday::Sunday => self.pick("Sunday", "周日"),
+            Weekday::Monday => self.monday(),
+            Weekday::Tuesday => self.tuesday(),
+            Weekday::Wednesday => self.wednesday(),
+            Weekday::Thursday => self.thursday(),
+            Weekday::Friday => self.friday(),
+            Weekday::Saturday => self.saturday(),
+            Weekday::Sunday => self.sunday(),
         }
     }
 
     fn short_weekday(self, day: Weekday) -> &'static str {
         match day {
-            Weekday::Monday => self.pick("Mo", "一"),
-            Weekday::Tuesday => self.pick("Tu", "二"),
-            Weekday::Wednesday => self.pick("We", "三"),
-            Weekday::Thursday => self.pick("Th", "四"),
-            Weekday::Friday => self.pick("Fr", "五"),
-            Weekday::Saturday => self.pick("Sa", "六"),
-            Weekday::Sunday => self.pick("Su", "日"),
+            Weekday::Monday => self.mo(),
+            Weekday::Tuesday => self.tu(),
+            Weekday::Wednesday => self.we(),
+            Weekday::Thursday => self.th(),
+            Weekday::Friday => self.fr(),
+            Weekday::Saturday => self.sa(),
+            Weekday::Sunday => self.su(),
         }
     }
 
@@ -164,23 +156,15 @@ impl Language {
 
     /// How often it has failed, and when mia tries again.
     pub fn tried(self, setback: &Setback, now: Timestamp, zone: &TimeZone) -> String {
-        let times = setback.times;
         let again = self.moment(setback.retry_at.max(now), now, zone);
-        match (self, times) {
-            (Self::English, 1) => format!("Failed once. Next try after: {again}"),
-            (Self::English, _) => {
-                format!("Failed {times} times in a row. Next try after: {again}")
-            }
-            (Self::Chinese, 1) => format!("失败了 1 次，最早 {again} 再试"),
-            (Self::Chinese, _) => format!("连续失败 {times} 次，最早 {again} 再试"),
-        }
+        self.failed_and_tries_again(&again, setback.times)
     }
 
     fn nearby(self, at: &ZonedDateTime, now: &ZonedDateTime) -> Option<&'static str> {
         match now.date().until(at.date()).ok()?.get_days() {
-            -1 => Some(self.pick("Yesterday", "昨天")),
-            0 => Some(self.pick("Today", "今天")),
-            1 => Some(self.pick("Tomorrow", "明天")),
+            -1 => Some(self.yesterday()),
+            0 => Some(self.today()),
+            1 => Some(self.tomorrow()),
             _ => None,
         }
     }
@@ -203,33 +187,16 @@ impl Language {
     /// What has come of a run.
     pub fn result(self, result: &RunResult) -> String {
         match result {
-            RunResult::Checking => self
-                .pick("The precheck is running", "正在做前置检查")
-                .into(),
-            RunResult::Waiting(_) => self
-                .pick("Waits until the bot is free", "等 bot 空下来")
-                .into(),
-            RunResult::Started(_) => self.pick("At work", "进行中").into(),
+            RunResult::Checking => self.the_precheck_is_running().into(),
+            RunResult::Waiting(_) => self.waits_until_the_bot_is_free().into(),
+            RunResult::Started(_) => self.is_at_work().into(),
             RunResult::Ended { outcome, .. } => match outcome {
-                Outcome::Completed => self.pick("Done", "完成了").into(),
-                Outcome::Interrupted => self.pick("Interrupted", "被中断了").into(),
-                Outcome::Failed { reason, .. } => match self {
-                    Self::English => format!("Failed: {reason}"),
-                    Self::Chinese => format!("失败：{reason}"),
-                },
+                Outcome::Completed => self.items_done().into(),
+                Outcome::Interrupted => self.interrupted().into(),
+                Outcome::Failed { reason, .. } => self.failed_because(reason),
             },
-            RunResult::Missed => self
-                .pick(
-                    "Missed, because mia was not running",
-                    "错过了，当时 mia 没有运行",
-                )
-                .into(),
-            RunResult::Skipped => self
-                .pick(
-                    "Not needed, because the precheck did not succeed",
-                    "不需要：前置检查没有通过",
-                )
-                .into(),
+            RunResult::Missed => self.was_missed().into(),
+            RunResult::Skipped => self.was_not_needed().into(),
             RunResult::Failed(failure) => self.failure(failure),
         }
     }
@@ -303,7 +270,7 @@ mod tests {
         );
         assert_eq!(
             Language::Chinese.watch(&watch),
-            "新的 pull request、检查跑完了"
+            "新的 pull request、检查完成"
         );
         watch.events = [EventKind::PullRequestCommented, EventKind::IssueCommented].into();
         (watch.number, watch.label) = (Some(7), Some("bug".into()));

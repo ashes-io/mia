@@ -58,4 +58,5 @@ change-looks = Change its looks
 anybody = Anybody
 people = People
 animals = Animals
+your-own-picture = Your own
 close = Close

@@ -9,7 +9,6 @@ use mia_domain::{
 use crate::{
     ActiveLanguage as _, DecisionCard, Language, Surfaces as _, TextSize as _,
     controls::diff,
-    language::amid,
     pt,
     window::desk::{Asked, Desk, Shown},
 };
@@ -68,7 +67,7 @@ pub fn card(
         }
         Subject::Elsewhere { words, .. } => {
             let answer = Answer {
-                text: l.pick("Go there", "去看看").into(),
+                text: l.go_there().into(),
                 recommended: true,
                 ..Answer::default()
             };
@@ -98,13 +97,7 @@ pub fn question(inquiry: &Inquiry, who: &str, l: Language) -> SharedString {
             let first = decisions.first().map(|it| it.question.clone());
             first.unwrap_or_default().into()
         }
-        Subject::Elsewhere { .. } => match l {
-            Language::English => format!("{who} asks something in the agent's own interface"),
-            Language::Chinese => {
-                format!("{}在 agent 自己的界面里问了问题", amid(who).trim_start())
-            }
-        }
-        .into(),
+        Subject::Elsewhere { .. } => l.asks_elsewhere(who).into(),
     }
 }
 
@@ -147,28 +140,22 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
 
 impl Language {
     fn may(self, who: &str, kind: ToolKind) -> SharedString {
-        let what = match kind {
-            ToolKind::Read => self.pick("read this", "读这个"),
-            ToolKind::Edit => self.pick("change this file", "改这个文件"),
-            ToolKind::Search => self.pick("search for this", "搜索这个"),
-            ToolKind::Run => self.pick("run this command", "运行这条命令"),
-            ToolKind::Fetch => self.pick("open this address", "打开这个地址"),
-            ToolKind::Mia | ToolKind::Other => self.pick("use this tool", "用这个工具"),
-        };
-        match self {
-            Self::English => format!("May {who} {what}?"),
-            Self::Chinese => format!("可以让{}{what}吗？", amid(who)),
+        match kind {
+            ToolKind::Read => self.may_read(who),
+            ToolKind::Edit => self.may_change_file(who),
+            ToolKind::Search => self.may_search(who),
+            ToolKind::Run => self.may_run(who),
+            ToolKind::Fetch => self.may_open_address(who),
+            ToolKind::Mia | ToolKind::Other => self.may_use_this_tool(who),
         }
         .into()
     }
 
     fn approval(self, approval: &Approval) -> Answer {
         let text = match approval.effect {
-            Effect::AllowOnce => self.pick("Allow this once", "这次允许"),
-            Effect::AllowForSession => {
-                self.pick("Allow from now on, in this session", "这个会话里以后都允许")
-            }
-            Effect::Deny => self.pick("Do not allow", "不允许"),
+            Effect::AllowOnce => self.allow_once(),
+            Effect::AllowForSession => self.allow_in_this_session(),
+            Effect::Deny => self.do_not_allow(),
         };
         Answer {
             text: text.into(),

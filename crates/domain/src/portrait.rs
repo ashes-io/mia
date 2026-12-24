@@ -155,6 +155,14 @@ impl Portrait {
         }
     }
 
+    /// The picture of the user's own, if it is one.
+    pub fn picture(self) -> Option<PictureId> {
+        match self {
+            Self::Drawn(_) => None,
+            Self::Own { picture, .. } => Some(picture),
+        }
+    }
+
     /// Whose colours the bot has.
     pub fn tones(self) -> Character {
         match self {
@@ -237,6 +245,8 @@ mod tests {
         };
         let tones = portrait.tones();
         assert_eq!((tones.set(), tones.name()), ("animals", "red-panda"));
+        assert_eq!(portrait.picture(), Some(Uuid::from_u128(1).into()));
+        assert_eq!(Portrait::Drawn(tones).picture(), None);
         let kept = json!({ "Own": {
             "picture": Uuid::from_u128(1),
             "tones": { "Animal": "red-panda" },

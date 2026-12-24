@@ -165,7 +165,7 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
                 "用时 1 分 12 秒 · 读了 3 个文件，改了 1 个文件，运行了 2 条命令，1 次失败",
                 "正在运行 cargo test --test emoji",
                 "读了 2 个文件，改了 1 个文件，运行了 1 条命令",
-                "检查 PR 214 报告：完成了",
+                "检查 PR 214 报告：已完成",
             ],
         ),
     ] {

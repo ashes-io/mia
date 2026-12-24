@@ -115,13 +115,13 @@ impl Template {
         format!("{name}, {job}, {starts}")
     }
 
-    /// Draws it on a card: on the banner of `character`, who would be the bot, what it is called
-    /// and when it starts, and below what it is for.
-    pub fn on_card<T: Styled + ParentElement>(&self, card: T, character: Character, cx: &App) -> T {
+    /// Draws it on a card: on the banner of whom it would be, what it is called and when it starts,
+    /// and below what it is for.
+    pub fn on_card<T: Styled + ParentElement>(&self, card: T, portrait: Portrait, cx: &App) -> T {
         let l = cx.language();
-        let tones = Tones::of(character, cx.palette());
+        let tones = Tones::of(portrait.tones(), cx.palette());
         let starts = div().second().text_color(tones.soft_on_banner());
-        let banner = Banner::new(character, pt(74.), Stands::Right).tops_card();
+        let banner = Banner::new(portrait, pt(74.), Stands::Right).tops_card();
         card.v_flex()
             .items_stretch()
             .justify_start()

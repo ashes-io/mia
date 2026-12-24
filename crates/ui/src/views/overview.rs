@@ -15,6 +15,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Closeup, HEADING, KeyboardRing as _, Language,
     Stands, Surfaces as _, TextSize as _, Tones, banner_pill, button, choice,
     conversation::{Flow, prose},
+    declared::steps_line,
     empty_state, main_button, pt, spoken,
     window::{desk::Desk, entries, words::joined},
 };
@@ -54,10 +55,10 @@ struct Seen {
 impl Overview {
     fn new(desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        cx.on_release(|overview, cx| {
-            overview
-                .desk
-                .update(cx, |desk, cx| desk.oversee(Default::default(), cx));
+        let view = cx.entity_id();
+        cx.on_release(move |overview, cx| {
+            let desk = overview.desk.clone();
+            desk.update(cx, |desk, cx| desk.oversee(view, Default::default(), cx));
         })
         .detach();
         Self {
@@ -126,8 +127,14 @@ impl Overview {
         let (since, presence, foot) = match active {
             Active::NeedsYou { need, .. } => (need.since(), Presence::NeedsYou, None),
             Active::AtWork(_) => {
-                let doing = l.progress(session, now);
-                (session.since, Presence::Working, Some(doing))
+                let doing = closeup.read(cx).live().activity();
+                let doing = doing.map(|it| l.activity(&it).to_string());
+                let doing = doing.unwrap_or_else(|| l.progress(session, now));
+                (
+                    session.since,
+                    Presence::of(&session.state, now),
+                    Some(doing),
+                )
             }
             Active::Waits { on, .. } => {
                 let on = match on {
@@ -148,6 +155,7 @@ impl Overview {
                 entries::need(&self.desk, need, window, cx).map(|card| {
                     // Whoever answers here does not want to go anywhere.
                     let asks = div().id("asks").on_click(|_, _, cx| cx.stop_propagation());
+                    let asks = asks.v_flex().flex_grow(1.);
                     asks.child(card.bare()).into_any_element()
                 })
             }
@@ -166,6 +174,9 @@ impl Overview {
         };
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
         let tones = bot.map(|bot| Tones::of(bot.portrait.tones(), p));
+        let steps = matches!(active, Active::AtWork(_))
+            .then(|| steps_line(&closeup.read(cx).live().steps, tones, cx))
+            .flatten();
         let who = div()
             .second()
             .truncate()
@@ -185,7 +196,7 @@ impl Overview {
             .child(who);
         let stands = banner_pill(presence, stands, cx);
         let head = match bot {
-            Some(bot) => Banner::new(bot.portrait.tones(), BANNER, Stands::Left)
+            Some(bot) => Banner::new(bot.portrait, BANNER, Stands::Left)
                 .tops_card()
                 .child(names)
                 .child(stands)
@@ -223,10 +234,10 @@ impl Overview {
                     .pt(pt(12.))
                     .pb(pt(14.))
                     .children(body)
-                    .child(div().flex_1())
+                    .children(steps)
                     .children(foot.map(|foot| {
                         let foot = spoken(foot).detail().text_color(p.faint);
-                        div().truncate().child(foot)
+                        div().truncate().mt_auto().child(foot)
                     })),
             )
     }
@@ -278,7 +289,9 @@ impl Render for Overview {
             .map(|it| self.card(it, &workbench, window, cx))
             .collect();
         let sessions = self.seen.keys().copied().collect();
-        self.desk.update(cx, |desk, cx| desk.oversee(sessions, cx));
+        let view = cx.entity_id();
+        self.desk
+            .update(cx, |desk, cx| desk.oversee(view, sessions, cx));
         let cards = beside_each_other(cards, NARROWEST, BESIDE);
         let begin = button("begin", begins).self_start().on_click(begin);
         let below = div().gap(pt(16.)).child(cards).child(begin);

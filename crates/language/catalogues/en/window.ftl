@@ -26,3 +26,4 @@ and-more = and { NUMBER($count) } more
 agent-does-not-respond = The agent does not respond
 it-may-be-asking = It may be asking you something in its own interface
 have-a-look = Have a look
+not-done = That was not done: { $reason }

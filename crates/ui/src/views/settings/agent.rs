@@ -130,9 +130,9 @@ impl AgentPage {
         let l = cx.language();
         let page = cx.entity();
         ask_once(
-            l.remove_question(name),
+            l.remove_from_mia(name),
             l.it_is_still_in_use(),
-            l.remove(name),
+            l.remove_this(name),
             move |_, cx| page.update(cx, Self::remove),
             window,
             cx,

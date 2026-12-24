@@ -16,6 +16,7 @@ mod declared;
 mod host;
 mod icon;
 mod language;
+mod likeness;
 mod link;
 mod measure;
 mod photograph;
@@ -45,7 +46,7 @@ pub use language::{ActiveLanguage, Language, choose_language};
 pub use measure::{Measures, Zoom, height, pt, radius};
 pub use photograph::{NoPicture, read_picture};
 pub use picture::{agent_tile, mark, user_picture};
-pub use portrait::{Banner, Stands, Tones, banner_pill, bust, portrait};
+pub use portrait::{Banner, Stands, Tones, banner_pill, bust, find_pictures, portrait};
 pub use sign::{Sign, sign};
 pub use terminal::{TerminalPane, TerminalPaneEvent, TerminalTheme};
 pub use theme::{

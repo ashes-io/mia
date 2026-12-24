@@ -111,13 +111,6 @@ fn full(locale: &str) -> Option<LanguageIdentifier> {
     Some(locale)
 }
 
-/// A name in the middle of a Chinese sentence: spaces set it apart, unless it is Chinese itself.
-pub fn amid(name: &str) -> String {
-    let space = |edge: Option<char>| if edge.is_some_and(is_cjk) { "" } else { " " };
-    let (before, after) = (name.chars().next(), name.chars().next_back());
-    format!("{}{name}{}", space(before), space(after))
-}
-
 /// Whether it belongs to a script that does not put spaces between words.
 pub fn is_cjk(character: char) -> bool {
     matches!(
@@ -175,17 +168,6 @@ mod tests {
             let time = SignedDuration::from_secs(seconds);
             assert_eq!(English.left(time), english);
             assert_eq!(Chinese.left(time), chinese);
-        }
-    }
-
-    #[test]
-    fn only_a_foreign_name_is_set_apart_in_a_chinese_sentence() {
-        for (name, sentence) in [
-            ("阿青", "让阿青继续"),
-            ("Celia", "让 Celia 继续"),
-            ("小 Q", "让小 Q 继续"),
-        ] {
-            assert_eq!(format!("让{}继续", amid(name)), sentence);
         }
     }
 

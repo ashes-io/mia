@@ -116,6 +116,23 @@ async fn a_card_shows_what_the_agent_says_and_leads_to_its_session(cx: &mut Test
 }
 
 #[gpui_kit::test]
+async fn a_card_says_what_the_agent_is_doing_and_how_far_it_is(cx: &mut TestAppContext) {
+    let talk = sample::emoji(Language::English);
+    let mut user = User::with(
+        Ok(std::sync::Arc::new(english())),
+        Backstage::with([(id(13), talk)]),
+        cx,
+    )
+    .await;
+    user.press("ctrl-k");
+    user.type_in("Overview");
+    user.press("enter");
+    let card = "Test four-byte emoji";
+    assert!(says(&mut user, card, "Running cargo test --test emoji"));
+    assert!(says(&mut user, card, "Cut at every place, step 3 of 5"));
+}
+
+#[gpui_kit::test]
 async fn whoever_finds_nobody_at_work_can_begin_something(cx: &mut TestAppContext) {
     let mut workbench = english();
     workbench

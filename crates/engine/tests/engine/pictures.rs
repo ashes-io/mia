@@ -122,3 +122,27 @@ fn the_picture_that_the_user_has_is_there_when_mia_starts_again() {
     };
     assert!(matches!(bench.tries(another), Err(Refused::NotWritten(_))));
 }
+
+#[test]
+fn a_bot_can_have_a_picture_that_mia_keeps_and_no_other() {
+    let bench = Bench::new();
+    let id = bench.bot("Ada");
+    let with = |bench: &Bench, picture| {
+        let mut bot = bench.now().bot(id).unwrap().clone();
+        let tones = bot.portrait.tones();
+        bot.portrait = Portrait::Own { picture, tones };
+        bot
+    };
+    let picked = new_id();
+    let unknown = BotCommand::Edit(with(&bench, picked));
+    assert_eq!(bench.tries(unknown), Err(Refused::PictureGone));
+
+    let picture = picture("Ada");
+    bench.does(Command::KeepPicture {
+        id: picked,
+        picture,
+    });
+    bench.does(BotCommand::Edit(with(&bench, picked)));
+    let bench = bench.restart();
+    assert!(bench.has_written("Ada"));
+}

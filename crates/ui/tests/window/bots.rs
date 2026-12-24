@@ -1,6 +1,6 @@
 //! Creating bots, and changing them.
 
-use std::sync::Arc;
+use std::{fs, path::PathBuf, sync::Arc};
 
 use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
@@ -201,7 +201,7 @@ async fn what_was_written_for_one_template_is_still_there_after_trying_another(
     user.click("Someone else, Begins with an empty page.");
     user.click("What it is for");
     user.type_in("Waters the plants.");
-    user.click("Write it");
+    user.click("Write");
     user.type_in("You are gentle.");
     let sorter = "Issue sorter, Goes through new issues, finds out what is behind them and says \
                   what matters., Weekdays at 09:00";
@@ -342,6 +342,42 @@ async fn chance_picks_somebody_whom_no_other_bot_is(cx: &mut TestAppContext) {
     assert_eq!(picked.len(), 2);
     assert_ne!(picked[0], picked[1]);
     assert!(picked.iter().all(|it| !taken.contains(it)), "{picked:?}");
+}
+
+#[gpui_kit::test]
+async fn a_bot_can_have_a_picture_of_the_users_own(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    let choose = |user: &mut User, file: PathBuf| {
+        user.click("Choose a picture…");
+        (user.cx).simulate_path_prompt_response(|_| Some(vec![file]));
+        user.cx.run_until_parked();
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let letter = folder.path().join("letter.txt");
+    fs::write(&letter, "Dear Celia").unwrap();
+    let photograph = folder.path().join("me.png");
+    let lilac = image::Rgb([205, 191, 255]);
+    let image = image::RgbImage::from_pixel(40, 30, lilac);
+    image.save(&photograph).unwrap();
+
+    user.click("Change its looks");
+    choose(&mut user, letter);
+    assert!(user.sees("This is no picture that mia knows. Take a PNG, JPEG or WebP."));
+    assert_eq!(edited(&user), []);
+
+    choose(&mut user, photograph);
+    assert!(!user.sees("This is no picture that mia knows. Take a PNG, JPEG or WebP."));
+    let [bot] = &edited(&user)[..] else {
+        panic!("the bot was changed once");
+    };
+    let Portrait::Own { picture, tones } = bot.portrait else {
+        panic!("{:?}", bot.portrait);
+    };
+    let is_kept =
+        |command: &Command| matches!(command, Command::KeepPicture { id, .. } if *id == picture);
+    assert!(user.asked().iter().any(is_kept));
+    // It gets the colours of whoever goes best with it.
+    assert_eq!(tones, Character::Person(Person::Raincoat));
 }
 
 #[gpui_kit::test]

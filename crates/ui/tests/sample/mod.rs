@@ -120,22 +120,22 @@ pub fn workbench(l: Language) -> Workbench {
         (
             CELIA,
             l.pick("Celia", "阿青"),
-            l.pick("Builds features and fixes bugs", "写功能，修问题"),
+            l.pick("Builds features and fixes bugs", "实现功能、修复问题"),
         ),
         (
             ROWAN,
             l.pick("Rowan", "老白"),
-            l.pick("Reviews every pull request", "检查每一个 PR"),
+            l.pick("Reviews every pull request", "审查全部 pull request"),
         ),
         (
             IRIS,
             l.pick("Iris", "小雨"),
-            l.pick("Prepares releases", "准备发版"),
+            l.pick("Prepares releases", "准备版本发布"),
         ),
         (
             DOCS,
             l.pick("Docs", "文档员"),
-            l.pick("Keeps the documentation right", "让文档保持正确"),
+            l.pick("Keeps the documentation right", "保持文档准确"),
         ),
         (
             OTTO,
@@ -215,14 +215,14 @@ pub fn workbench(l: Language) -> Workbench {
             16,
             l.pick("Release 0.9", "发版 0.9"),
             IRIS,
-            l.pick("CI", "CI 跑完"),
+            l.pick("CI", "CI 完成"),
             60,
         ),
         waiting(
             17,
             l.pick("Update the API docs", "更新接口文档"),
             DOCS,
-            l.pick("the usage limit, until 9:50", "用量恢复，9:50"),
+            l.pick("the usage limit, until 9:50", "用量在 9:50 恢复"),
             20,
         ),
         item(

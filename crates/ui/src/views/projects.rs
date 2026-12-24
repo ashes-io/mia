@@ -115,7 +115,7 @@ impl Projects {
         let id = project.id;
         let trust = {
             let desk = self.desk.clone();
-            button("trust", l.pick("Trust it", "信任")).on_click(move |_, _, cx| {
+            button("trust", l.trust_it()).on_click(move |_, _, cx| {
                 let command = ProjectCommand::Trust {
                     project: id,
                     trusted: true,
@@ -125,47 +125,43 @@ impl Projects {
         };
         let remove = {
             let (desk, name) = (self.desk.clone(), project.name.clone());
-            icon_button("remove", Icon::Close.regular(), l.remove(&project.name)).on_click(
-                move |_, window, cx| {
-                    let goes = {
-                        let workbench = desk.read(cx).workbench();
-                        let spaces: Vec<_> = workbench.spaces_in(id).collect();
-                        match &spaces[..] {
-                            [] => l.project_goes_alone().to_owned(),
-                            _ => l.project_goes_with(&l.contents(workbench.contents_of(&spaces))),
-                        }
-                    };
-                    let (desk, name) = (desk.clone(), name.clone());
-                    window.open_alert_dialog(cx, move |dialog, _, _| {
-                        let desk = desk.clone();
-                        dialog
-                            .confirm()
-                            .title(l.remove_question(&name))
-                            .description(goes.clone())
-                            .button_props(
-                                DialogButtonProps::default()
-                                    .ok_text(l.remove(&name))
-                                    .cancel_text(l.pick("Keep it", "保留")),
-                            )
-                            .on_ok(move |_, _, cx| {
-                                let command = ProjectCommand::Remove(id);
-                                desk.update(cx, |desk, cx| desk.send(command, cx));
-                                true
-                            })
-                    });
-                },
+            icon_button(
+                "remove",
+                Icon::Close.regular(),
+                l.remove_this(&project.name),
             )
+            .on_click(move |_, window, cx| {
+                let goes = {
+                    let workbench = desk.read(cx).workbench();
+                    let spaces: Vec<_> = workbench.spaces_in(id).collect();
+                    match &spaces[..] {
+                        [] => l.project_goes_alone().to_owned(),
+                        _ => l.project_goes_with(&l.contents(workbench.contents_of(&spaces))),
+                    }
+                };
+                let (desk, name) = (desk.clone(), name.clone());
+                window.open_alert_dialog(cx, move |dialog, _, _| {
+                    let desk = desk.clone();
+                    dialog
+                        .confirm()
+                        .title(l.remove_from_mia(&name))
+                        .description(goes.clone())
+                        .button_props(
+                            DialogButtonProps::default()
+                                .ok_text(l.remove_this(&name))
+                                .cancel_text(l.keep_it()),
+                        )
+                        .on_ok(move |_, _, cx| {
+                            let command = ProjectCommand::Remove(id);
+                            desk.update(cx, |desk, cx| desk.send(command, cx));
+                            true
+                        })
+                });
+            })
         };
         let standing = match project.trusted {
-            true => l.pick(
-                "Trusted: agents may start here",
-                "已信任，agent 可以在这里启动",
-            ),
-            false => l.pick(
-                "Not trusted: no agent starts here, because the folder can bring hooks and \
-                 servers that would run",
-                "未信任：文件夹里可能带有会自动运行的 hook 和服务，所以 agent 不会在这里启动",
-            ),
+            true => l.trusted(),
+            false => l.not_trusted(),
         };
         div()
             .id(ElementId::Uuid(id.into()))
@@ -231,16 +227,11 @@ impl Render for Projects {
                         .gap(pt(6.))
                         .child(
                             div().flex_1().min_w_0().child(
-                                text_field(
-                                    &self.path,
-                                    l.pick("Path of the folder", "文件夹的路径"),
-                                    cx,
-                                )
-                                .id("path"),
+                                text_field(&self.path, l.path_of_the_folder(), cx).id("path"),
                             ),
                         )
-                        .child(button("choose", l.pick("Choose…", "选择…")).on_click(choose))
-                        .child(main_button("add", l.pick("Add project", "添加项目")).on_click(add)),
+                        .child(button("choose", l.choose_a_folder()).on_click(choose))
+                        .child(main_button("add", l.add_project()).on_click(add)),
                 )
                 .children(self.problem.map(|problem| {
                     div()
@@ -270,28 +261,8 @@ fn in_home(typed: &str) -> PathBuf {
 impl Language {
     fn problem(self, problem: Problem) -> &'static str {
         match problem {
-            Problem::NoFolder => self.pick(
-                "There is no such folder. Give its full path, such as /home/you/project.",
-                "没有这个文件夹。请写完整路径，比如 /home/you/project。",
-            ),
-            Problem::Known => self.pick(
-                "This folder is already one of your projects.",
-                "这个文件夹已经添加过了。",
-            ),
-        }
-    }
-
-    pub(super) fn remove(self, project: &str) -> String {
-        match self {
-            Self::English => format!("Remove {project}"),
-            Self::Chinese => format!("移除 {project}"),
-        }
-    }
-
-    pub(super) fn remove_question(self, project: &str) -> String {
-        match self {
-            Self::English => format!("Remove {project} from mia?"),
-            Self::Chinese => format!("把 {project} 从 mia 移除？"),
+            Problem::NoFolder => self.no_such_folder(),
+            Problem::Known => self.folder_is_a_project_already(),
         }
     }
 }

@@ -396,7 +396,7 @@ async fn the_palette_finds_a_session_by_a_part_of_its_chinese_name(cx: &mut Test
     user.type_in("字节");
     user.press("enter");
     assert_eq!(open(&mut user), ["补四字节表情的测试"]);
-    assert!(!user.sees("搜索，或让某个 bot 做点什么, 补四"));
+    assert!(!user.sees("搜索，或向 bot 分派工作, 补四"));
 }
 
 #[gpui_kit::test]
