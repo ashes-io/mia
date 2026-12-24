@@ -46,7 +46,8 @@ Portraits are the only pictures of people and animals. No emoji stand as signs.
 - **Side column**, 232 wide, plain on the ground. From the top: mia's mark and name with the button that folds the column away; the search; the places as four tiles, two beside each other and 52 high, each with its icon, its name and a number: **Waits for you** with a coral one, **Overview**, **Messages** and **Automations**; the **bots**; the **projects** with the sessions that the user has begun in them; and at the foot what has been used today, as a bar with a part for each agent, with the button that lets everybody pause, above the user, what is new, and the settings. Bots and projects scroll; the rest stays. In the settings, their groups stand here.
 - **A bot in the column** is a row of 44: portrait of 30, name, below it the one line of what it is at or the question it has, and at the right the time and the sign of its state. The bot that is open has its sessions below it, set in, in rows of 27: Home, then its workers, each with its sign, its name and for how long. The one session, bot or place that is open lies on a raised card, and nothing else in the column does. Finished ones go after a day, or when their item ends.
 - **Side panel**, 300 wide: the bot of the active session. Its parts are **Items**, **Changes**, **Files**, which are the texts the bot keeps, and **Browser**. Items begins with the banner of the bot, 82 high, with its name and what it is, then the items in groups, each under its name and number: waits for you, in progress, waits for others, planned, done, automations. What waits for the user lies on a card, the rest are plain rows. A session without a bot has a panel with Changes and Browser. The panel opens by itself when something in it matters, closes when that is over, and otherwise does what the user last told it.
-- **Browser**: back, reload, the address; who has control, "北斗 is using this page" with the button "Let me", or "You have control" with "Hand back to 北斗"; then the page. A blue ring shows where it clicks. Pressing or typing in the page takes over. A page can also have a pane of its own.
+- **Browser**: the pages of the session in a list, then the one that is shown: back, reload, the address; who has control, "北斗 is using this page" with the button "Let me", or "You have control" with "Hand back to 北斗"; then the page. Where there is room, all of that stands in one row. A blue ring shows where the agent clicks. Pressing or typing in the page takes over; moving the mouse and turning the wheel do not. A page can also have a pane of its own, and looks the same there. It is as large as the rest of mia, and one that nobody sees draws nothing.
+- **What a page asks**, for an answer or for files, lies on a card over it, with the name of the site. A file that it has given, and an address that only another program can open, are told below it until the user puts that away. An empty page, one that has crashed, a browser that has ended and one that is missing each say so in place of the page, with the way on.
 - **The window's own buttons**, where the desktop leaves them to mia, stand at the right end of whatever header is at the upper right corner of the window, a little apart from the header's own. The window is moved by the top of the side column, by the header of the side panel or of a page, and by that of a pane that is alone.
 - **Content uses the width it has.** A conversation, a list, a page reaches from edge to edge of its pane, with 16 left free at each side. Nothing stands in a narrow column in the middle. Pages such as Waits for you and the settings put their cards in two columns from 900 on, the overview as many as fit at 270 each.
 - **A page** begins with its name in 18 and beside it, faint, how things stand, in one row of 52.
@@ -257,9 +258,9 @@ Movement is quick and quiet: 140 to 220 milliseconds, slowing down towards the e
 
 ## Keyboard
 
-Everything can be reached without a mouse, and focus is always visible as a ring in blue. Inside a terminal, every key belongs to the program except the few that mia names in its settings.
+Everything can be reached without a mouse, and focus is always visible as a ring in blue. Inside a terminal, every key belongs to the program except the few that mia names in its settings, and inside a page of the browser, every key belongs to the page except those of the second column below and the ones that are named for a page.
 
-| Key | | In a terminal |
+| Key | | In a terminal or a page |
 | --- | --- | --- |
 | `Ctrl K` | search and commands | `Ctrl Shift K` |
 | `Ctrl 1` | what waits for you | |
@@ -279,6 +280,8 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Space` | in a review, the file is seen, and the next one opens | |
 | `Enter` | in the files of a review, to the lines | |
 | `C` | in the lines of a review, a comment on the selected lines or on the current change | |
+| `Ctrl L`, `Ctrl R`, `Ctrl W` | in a page: its address, load it again, close it | |
+| `Alt ←`, `Alt →` | in a page: back, forward | |
 | `Enter`, `Ctrl Enter` | send, or while the agent works, wait and say it at once | |
 | `Escape` | stop the agent's turn | |
 | `Ctrl ,` | settings | |

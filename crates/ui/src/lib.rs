@@ -30,7 +30,7 @@ mod work;
 
 pub use agents::Agents;
 pub use assets::{Assets, MONO, SANS};
-pub use browser::{Browser, BrowserProgram, browser_setup};
+pub use browser::{Browser, BrowserProgram, BrowserView, Note, PageCanvas, Web, browser_setup};
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use colors::{Filled, Palette, Tone};
 pub use controls::*;
@@ -58,5 +58,7 @@ pub fn init(cx: &mut gpui::App) {
     theme::init(cx);
     window::init(cx);
     terminal::init(cx);
+    browser::init(cx);
+    views::init(cx);
     choose_language(None, cx);
 }

@@ -335,10 +335,19 @@ pub fn page(
     let title = l.session(session, workbench);
     let card = asked_by(card, session.bot(), title, state, l);
     let desk = desk.clone();
+    let page = match wish {
+        Wish::Page { page, .. } => Some(*page),
+        Wish::Permit(_) => None,
+    };
     Some(
         card.since(since)
             .detail(l.about_wish(wish))
-            .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))),
+            .on_open(move |_, cx| {
+                desk.update(cx, |desk, cx| match page {
+                    Some(page) => desk.open_page(id, page, cx),
+                    None => desk.open(id, cx),
+                });
+            }),
     )
 }
 

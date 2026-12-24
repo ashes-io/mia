@@ -13,8 +13,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Mode, Need,
-    Presence, SessionId, Workbench,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Mode, Need, PageId,
+    Presence, SessionId, Wish, Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
@@ -50,6 +50,7 @@ pub enum Goal {
     Go(Place),
     Setting(Spot),
     Session(SessionId),
+    Page(SessionId, PageId),
     Item(ItemId),
     Automation(AutomationId),
     Chain(ChainId),
@@ -68,8 +69,11 @@ impl Goal {
             Need::Changes {
                 worker: session, ..
             }
-            | Need::Session(session)
-            | Need::Page { session, .. } => Self::Session(session.id),
+            | Need::Session(session) => Self::Session(session.id),
+            Need::Page { session, request } => match request.wish {
+                Wish::Page { page, .. } => Self::Page(session.id, page),
+                Wish::Permit(_) => Self::Session(session.id),
+            },
             Need::Automation { automation, .. } => Self::Automation(automation.id),
             Need::Chain { chain, .. } => Self::Chain(chain.id),
             Need::Unconfirmed { messages, .. } => Self::Chain(messages[0].chain),
@@ -178,6 +182,9 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         Goal::Go(place) => desk.update(cx, |desk, cx| desk.go(place, cx)),
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
         Goal::Session(session) => desk.update(cx, |desk, cx| desk.open(session, cx)),
+        Goal::Page(session, page) => {
+            desk.update(cx, |desk, cx| desk.open_page(session, page, cx));
+        }
         Goal::Item(item) => desk.update(cx, |desk, cx| desk.open_item(item, cx)),
         Goal::Automation(id) => desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
         Goal::Chain(id) => desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
@@ -623,6 +630,7 @@ fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
                 None => Empty.into_any_element(),
             };
         }
+        Goal::Page(..) => Icon::Browser,
         Goal::Item(_) => Icon::Item,
         Goal::Chain(_) => Icon::Messages,
         Goal::NewItem(_) => Icon::Add,

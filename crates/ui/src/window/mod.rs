@@ -81,10 +81,10 @@ struct GoTo(usize);
 const KEYS: &str = "MainWindow";
 /// The same, if mia takes even those that a program in a terminal may want for itself.
 const ALL_KEYS: &str = "MainWindow takes_keys";
-/// Where those work that belong to the program in a terminal.
-const KEYS_OUTSIDE_TERMINALS: &str = "MainWindow && !Terminal";
-/// Where those work that belong to it unless the user wants otherwise.
-const SHORT_KEYS: &str = "MainWindow && (!Terminal || takes_keys)";
+/// Where those work that belong to the program in a terminal, or to a page.
+const KEYS_OUTSIDE_TERMINALS: &str = "MainWindow && !Terminal && !Page";
+/// Where those work that belong to the program unless the user wants otherwise.
+const SHORT_KEYS: &str = "MainWindow && !Page && (!Terminal || takes_keys)";
 
 /// Below this width in points the side panel covers the stage.
 const WIDE: f32 = 1100.;

@@ -1138,7 +1138,7 @@ pub const SCENES: &[Scene] = &[
     },
 ];
 
-fn usual(l: Language) -> State {
+pub fn usual(l: Language) -> State {
     State {
         workbench: Ok(sample::workbench(l)),
         backstage: Backstage::with(sample::talks(l)),
@@ -1457,7 +1457,7 @@ fn with_models(l: Language) -> State {
 }
 
 /// There is no browser on this machine.
-fn without_browser(l: Language) -> State {
+pub fn without_browser(l: Language) -> State {
     let state = usual(l);
     let looked_for = [
         "google-chrome-stable",

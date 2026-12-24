@@ -7,6 +7,7 @@
 
 extern crate gpui_kit as gpui;
 
+mod browsing;
 #[path = "../../tests/sample/models.rs"]
 mod models;
 #[path = "../../tests/sample/mod.rs"]
@@ -81,7 +82,7 @@ fn take_pictures(directory: &Path) {
     for (width, height) in [(1400., 860.), (1000., 760.), (800., 700.), (480., 560.)] {
         for theme in [ThemeMode::Light, ThemeMode::Dark] {
             for (l, language) in [(Language::English, "en"), (Language::Chinese, "zh")] {
-                for scene in SCENES {
+                for scene in SCENES.iter().chain(browsing::SCENES) {
                     let name = format!("{}-{width}-{}-{language}.png", scene.name, theme.name());
                     if only.as_ref().is_some_and(|only| !name.contains(only)) {
                         continue;

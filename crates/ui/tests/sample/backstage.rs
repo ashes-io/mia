@@ -66,6 +66,8 @@ pub struct Backstage {
     /// What came of the automations, the newest first.
     pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
     pub browser: Scripted,
+    /// Is there in place of the scripted one.
+    pub real_browser: Option<Rc<dyn Browser>>,
     talks: Rc<RefCell<HashMap<SessionId, Talk>>>,
     watched: Rc<RefCell<HashMap<SessionId, WeakEntity<Closeup>>>>,
 }
@@ -91,6 +93,7 @@ impl Default for Backstage {
             files: Rc::default(),
             runs: Rc::default(),
             browser: Scripted::default(),
+            real_browser: None,
             talks: Rc::default(),
             watched: Rc::default(),
         }
@@ -299,7 +302,10 @@ impl Host for Backstage {
     }
 
     fn browser(&self) -> Rc<dyn Browser> {
-        Rc::new(self.browser.clone())
+        match &self.real_browser {
+            Some(browser) => browser.clone(),
+            None => Rc::new(self.browser.clone()),
+        }
     }
 }
 
