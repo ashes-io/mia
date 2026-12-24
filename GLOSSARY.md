@@ -23,8 +23,16 @@ A coding CLI that mia runs, such as Claude Code, Codex, Pi or Antigravity CLI, o
 _Avoid_: Harness, provider, model
 
 **Bot**:
-A lasting teammate with a name, a job, an identity, a memory and a chosen **Agent**. It belongs to no **Project**.
+A lasting teammate with a name, a **Position**, an identity, a memory and a chosen **Agent**. It can work in several **Projects** at once, at a **Desk** in each.
 _Avoid_: Assistant, persona, agent
+
+**Position**:
+What a **Bot** is, in a word or two, such as engineer or reviewer. It stands in brackets after its name.
+_Avoid_: Title, role, job, duty
+
+**Desk**:
+What a **Bot** has in one **Project**: its **Home**, its **Memory**, its **Items**, **Teams** and **Automations** there. Nothing at one desk is seen from another. One more desk belongs to no project.
+_Avoid_: Seat, workspace, instance
 
 **Portrait**:
 The picture by which the user knows a **Bot**: a drawn character from the set of people or of animals, or a picture of the user's own. A **Worker** has that of its bot, and a **Member** one of its own.
@@ -55,7 +63,7 @@ The text that says who a **Bot** is, how it works and what it must never do.
 _Avoid_: Soul, system prompt
 
 **Memory**:
-The notes a **Bot** keeps between **Sessions**. They inform it and never instruct it.
+The notes a **Bot** keeps between **Sessions**, separately at each **Desk**. They inform it and never instruct it.
 _Avoid_: Context, history
 
 ### Where it happens
@@ -69,7 +77,7 @@ One conversation with an **Agent**, which can be resumed after the program behin
 _Avoid_: Chat, thread, tab
 
 **Home**:
-The one ongoing **Session** in which a **Bot** and the user talk.
+The one ongoing **Session** at a **Desk** in which the **Bot** and the user talk.
 _Avoid_: Main chat
 
 **Worker**:
