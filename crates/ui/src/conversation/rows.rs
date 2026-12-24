@@ -141,7 +141,7 @@ fn add_step(rows: &mut Vec<Row>, step: Step) {
 
 fn is_step(entry: &Entry) -> bool {
     match entry {
-        Entry::Tool { .. } | Entry::Passage(Passage::Reasoning(_)) => true,
+        Entry::Tool { .. } | Entry::Act(_) | Entry::Passage(Passage::Reasoning(_)) => true,
         // Allowing a tool belongs to its call. An answer to a question is something said.
         Entry::Answered {
             inquiry: Inquiry { subject, .. },

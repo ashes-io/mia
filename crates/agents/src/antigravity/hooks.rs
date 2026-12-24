@@ -7,7 +7,7 @@ use mia_bridge::HookOutput;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Author, Input};
+use crate::{Author, Input, describe::MIA};
 
 /// Right before the model is asked.
 pub const PRE_INVOCATION: &str = "PreInvocation";
@@ -77,7 +77,7 @@ impl Report {
     /// What becomes of a tool: those of mia need no approval.
     pub fn verdict(&self) -> HookOutput {
         output(&match self.tool_call.args["ServerName"].as_str() {
-            Some("mia") => json!({"decision": "auto_approve"}),
+            Some(MIA) => json!({"decision": "auto_approve"}),
             _ => json!({}),
         })
     }

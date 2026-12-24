@@ -46,12 +46,13 @@ fn two_workers_at_once_do_their_jobs_and_wake_their_bot_with_their_reports() {
         assert_eq!(bench.sees_verdict(bench.worker(name)), Verdict::Succeeded);
     }
     let home = bench.home(bot);
-    let transcript = bench.reads(home, |entries| entries.len() == 3);
+    let has_come = |entries: &[Entry]| matches!(entries.last(), Some(Entry::Messages(_)));
+    let transcript = bench.reads(home, has_come);
     let workbench = bench.now();
     let reports = workbench.messages.iter();
     let reports = reports.filter(|it| matches!(it.kind, Kind::Report(_)));
     let reports: Vec<_> = reports.map(|message| message.id).collect();
-    assert_eq!(transcript[2], Entry::Messages(reports));
+    assert_eq!(transcript.last(), Some(&Entry::Messages(reports)));
 }
 
 #[test]

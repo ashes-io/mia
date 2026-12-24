@@ -2,9 +2,9 @@
 
 use jiff::Timestamp;
 use mia_domain::{
-    BotId, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
-    NoReport, Outcome, Party, Passage, Project, Role, Session, SessionId, SessionState, Verdict,
-    Workbench,
+    Act, BotId, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
+    NoReport, Outcome, PageAct, Party, Passage, Project, Role, Session, SessionId, SessionState,
+    Verdict, Workbench,
 };
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     core::{Core, new_id},
     mail::Posted,
     messages::held,
-    tools::Told,
+    tools::{Told, in_words},
 };
 
 /// How much of a transcript a bot or worker gets to read of another, in entries.
@@ -55,10 +55,11 @@ impl Core {
         {
             let _ = item.proceed((self.clock)());
         }
-        Ok(format!(
+        let told = format!(
             "The worker `{name}` has the job. Its report will come to you as a message, so end \
              your turn unless you have something else to do."
-        ) + held(posted.admission))
+        ) + held(posted.admission);
+        Ok((Act::Sent(posted.id), told))
     }
 
     /// Agents name workers by their titles, so no two of a bot's workers share one.
@@ -89,13 +90,15 @@ impl Core {
         } else {
             Verdict::Failed
         };
-        self.post(worker, Party::Bot(bot), Kind::Report(verdict), text, item)
+        let posted = self
+            .post(worker, Party::Bot(bot), Kind::Report(verdict), text, item)
             .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;
         self.set_verdict(worker, verdict);
         if let Some(program) = self.programs.get_mut(&worker) {
             program.is_done = true;
         }
-        Ok("Your bot has the report, and the job is over. End your turn now.".into())
+        let told = "Your bot has the report, and the job is over. End your turn now.";
+        Ok((Act::Sent(posted.id), told.into()))
     }
 
     /// Ends the job of a worker that will not report any more, so that its bot does not wait for
@@ -166,22 +169,20 @@ impl Core {
         }
         self.give_up(id, NoReport::StoppedByBot, "You stopped it.");
         self.end_program(id, false);
-        Ok(format!(
-            "The worker `{name}` is stopped. No report will come."
-        ))
+        let told = format!("The worker `{name}` is stopped. No report will come.");
+        Ok((Act::Stopped(id), told))
     }
 
     /// What a worker has said and done lately, for its bot to read.
     pub fn read_worker(&self, bot: BotId, name: &str) -> Told {
         let worker = worker_named(self.ledger.workbench(), bot, name)?;
-        Ok(
-            format!("`{}`: {}\n", worker.title, describe(worker))
-                + &self.latest(worker.id, None)?,
-        )
+        let latest = self.latest(worker.id, None)?;
+        let told = format!("`{}`: {}\n{latest}", worker.title, describe(worker));
+        Ok((Act::Read(Party::Worker(worker.id)), told))
     }
 
     /// The end of a transcript, for a model to read, or of what belongs to one chain in it.
-    pub fn latest(&self, session: SessionId, chain: Option<ChainId>) -> Told {
+    pub fn latest(&self, session: SessionId, chain: Option<ChainId>) -> Result<String, String> {
         let mut messages = self.ledger.workbench().messages.iter();
         let first = messages.find(|message| Some(message.chain) == chain);
         let belongs = |event: &Event| chain.is_none() || event.chain == chain;
@@ -226,6 +227,7 @@ impl Core {
             Entry::User(text) => format!("The user: {}", shorten(text)),
             Entry::Passage(Passage::Text(text)) => shorten(text),
             Entry::Tool { call, end, .. } => format!("{end:?}: {}", shorten(&call.title)),
+            Entry::Act(act) => shorten(&self.retell_act(act)?),
             Entry::Ended { outcome, .. } => match outcome {
                 Outcome::Completed => "Its turn ended.".into(),
                 Outcome::Interrupted => "Its turn was cut off.".into(),
@@ -236,6 +238,36 @@ impl Core {
             | Entry::Answered { .. }
             | Entry::Woken { .. }
             | Entry::Notice(_) => return None,
+        })
+    }
+
+    fn retell_act(&self, act: &Act) -> Option<String> {
+        let workbench = self.ledger.workbench();
+        let item = |id| {
+            let item = workbench.item(id)?;
+            Some(format!("#{} {}", item.number, item.title))
+        };
+        Some(match act {
+            Act::Page(PageAct::Opened(address)) => format!("It opened {address} in the browser."),
+            Act::LookedAround | Act::Read(_) | Act::Page(_) => return None,
+            Act::Sent(id) => {
+                let message = workbench.message(*id)?;
+                format!(
+                    "It wrote to `{}`: {}",
+                    self.name_of(message.to),
+                    message.text
+                )
+            }
+            Act::Created(id) => format!("It created {}.", item(*id)?),
+            Act::Moved(id, state) => format!("{} was then {}.", item(*id)?, in_words(state)),
+            Act::Stopped(worker) => {
+                format!("It stopped `{}`.", self.name_of(Party::Worker(*worker)))
+            }
+            Act::Planned(id) => format!(
+                "It set the automation `{}`.",
+                workbench.automation(*id)?.plan.name
+            ),
+            Act::Unplanned(name) => format!("It deleted the automation `{name}`."),
         })
     }
 

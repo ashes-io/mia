@@ -2,7 +2,7 @@
 //! colour.
 
 use gpui_kit::{component::Icon as Drawing, *};
-use mia_domain::ToolKind;
+use mia_domain::{Act, ItemState, ToolKind};
 
 use crate::{ActivePalette as _, Icon, Palette, Tone};
 
@@ -79,7 +79,20 @@ impl From<ToolKind> for Work {
             ToolKind::Search => Self::Searching,
             ToolKind::Run => Self::Running,
             ToolKind::Fetch => Self::Browsing,
-            ToolKind::Other => Self::Other,
+            ToolKind::Mia | ToolKind::Other => Self::Other,
+        }
+    }
+}
+
+impl From<&Act> for Work {
+    fn from(act: &Act) -> Self {
+        match act {
+            Act::LookedAround | Act::Read(_) => Self::Reading,
+            Act::Sent(_) | Act::Stopped(_) => Self::HandingOver,
+            Act::Moved(_, ItemState::NeedsYou(_)) => Self::Asking,
+            Act::Created(_) | Act::Moved(..) => Self::Item,
+            Act::Planned(_) | Act::Unplanned(_) => Self::Automation,
+            Act::Page(_) => Self::Browsing,
         }
     }
 }

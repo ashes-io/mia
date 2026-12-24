@@ -154,6 +154,10 @@ _Avoid_: Prompt, request
 One of the parts into which an **Agent** says it has divided its work: ahead, under way or done. mia shows the steps an agent names, and never works out any by itself.
 _Avoid_: Plan, task, to-do, progress
 
+**Act**:
+What an **Agent** has done with one of mia's own tools, such as creating an **Item** or starting a **Worker**. mia records it itself, so it leads to what it was about.
+_Avoid_: Action, deed
+
 **Permission mode**:
 What an **Agent** may do in a **Session** without an **Approval**: Ask, Accept edits or Full access.
 _Avoid_: Sandbox, trust level

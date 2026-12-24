@@ -11,7 +11,7 @@ use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use mia_agents::Author;
 use mia_bridge::{NewAutomation, NewWake};
 use mia_domain::{
-    Automation, AutomationCommand, AutomationId, BotId, Cancel, Due, Entry, Failure, Limits,
+    Act, Automation, AutomationCommand, AutomationId, BotId, Cancel, Due, Entry, Failure, Limits,
     Obstacle, Outcome, Plan, Planner, Precheck, ProjectId, Refused, Role, Run, RunIn, RunResult,
     SessionId, TrustedFolder, Wake, Watch,
 };
@@ -162,7 +162,8 @@ impl Core {
         }
         self.stirred = true;
         let automation = self.automation(id).map_err(|error| error.to_string())?;
-        Ok(format!("The automation is set. {}", describe(automation)))
+        let told = format!("The automation is set. {}", describe(automation));
+        Ok((Act::Planned(id), told))
     }
 
     /// A bot gives up something it has planned.
@@ -177,8 +178,10 @@ impl Core {
                  under Automations in mia."
             ));
         }
-        self.delete_automation(known.id);
-        Ok(format!("The automation `{name}` no longer exists."))
+        let (id, name) = (known.id, known.plan.name.clone());
+        self.delete_automation(id);
+        let told = format!("The automation `{name}` no longer exists.");
+        Ok((Act::Unplanned(name), told))
     }
 
     fn automation_named(&self, bot: BotId, name: &str) -> Option<&Automation> {

@@ -48,7 +48,9 @@ impl Conversation {
             Entry::Notice(notice) => self.notice(place, &notice, cx),
             Entry::Ended { outcome, usage } => self.ended(place, event.at, &outcome, usage, cx),
             // These are steps.
-            Entry::Passage(Passage::Reasoning(_)) | Entry::Tool { .. } => div().into_any_element(),
+            Entry::Passage(Passage::Reasoning(_)) | Entry::Tool { .. } | Entry::Act(_) => {
+                div().into_any_element()
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 //! Work that is tracked, and what the user has to decide about it.
 
 use mia_bridge::{ItemChange, ItemUpdate, UserQuestion};
-use mia_domain::{BotId, Item, ItemCommand, ItemError, ItemId, ItemState, Refused, SessionId};
+use mia_domain::{Act, BotId, Item, ItemCommand, ItemError, ItemId, ItemState, Refused, SessionId};
 
 use crate::{
     core::{Core, new_id},
@@ -99,7 +99,8 @@ impl Core {
 
     pub fn create_item(&mut self, bot: BotId, title: String, done_means: String) -> Told {
         let item = self.add_item(new_id(), bot, title, done_means);
-        Ok(format!("This is item #{}.", item.number))
+        let told = format!("This is item #{}.", item.number);
+        Ok((Act::Created(item.id), told))
     }
 
     fn add_item(&mut self, id: ItemId, owner: BotId, title: String, done_means: String) -> Item {
@@ -137,7 +138,7 @@ impl Core {
             ItemChange::Cancel => item.cancel(jobs, now),
         });
         match outcome {
-            Ok(()) => Ok(format!("#{item} is up to date.")),
+            Ok(()) => Ok((self.moved(id)?, format!("#{item} is up to date."))),
             Err(Refused::Item(ItemError::WorkersRunning(_))) => Err(format!(
                 "Nothing was changed: a worker on #{item} has not reported yet. Wait for its \
                  report, or stop it."
@@ -182,10 +183,17 @@ impl Core {
         item.ask(decision, now)
             .map_err(|error| format!("Nothing was asked: {error}."))?;
         item.asker = Some(asker);
-        Ok(format!(
+        let told = format!(
             "The user sees the question, with item #{number}. The answer will come to you as a \
              message from them. Go on with what does not depend on it, or end your turn."
-        ))
+        );
+        Ok((self.moved(id)?, told))
+    }
+
+    /// What an agent has just done to an item.
+    fn moved(&self, id: ItemId) -> Result<Act, String> {
+        let item = self.ledger.workbench().item(id).ok_or("the item is gone")?;
+        Ok(Act::Moved(id, item.state().clone()))
     }
 
     /// An item of a bot's own by the number that everyone sees.

@@ -227,6 +227,104 @@ async fn much_work_is_one_line_until_the_user_wants_to_know(cx: &mut TestAppCont
     assert!(!user.sees("Read src/file0.rs"));
 }
 
+/// What an agent did with mia's own tools, seen in the Home of Celia.
+async fn after_acts(acts: Vec<Act>, cx: &mut TestAppContext) -> User<'_> {
+    let home = id(100 + sample::CELIA);
+    let script = Script::since(9).after(0, user("Look around"));
+    let script = acts
+        .into_iter()
+        .map(Entry::Act)
+        .fold(script, |script, act| {
+            script.after(1, act).after(1, says("And then?"))
+        });
+    let mut workbench = sample::workbench(Language::English);
+    let open = [Uuid::from_u128(100 + sample::CELIA)];
+    let memory = json!({ "language": "English", "tabs": open, "recent": open });
+    workbench.settings.insert("window".into(), memory);
+    let backstage = Backstage::with([(home, script.over())]);
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.resize(1400., 2000.);
+    user
+}
+
+#[gpui_kit::test]
+async fn what_was_done_in_mia_is_told_by_name(cx: &mut TestAppContext) {
+    let which = sample::decision("Which name?", &[]);
+    let acts = vec![
+        Act::LookedAround,
+        Act::Created(id(18)),
+        Act::Moved(id(16), ItemState::Waiting { on: "CI".into() }),
+        Act::Moved(id(15), ItemState::NeedsYou(which)),
+        Act::Read(Party::Worker(id(14))),
+        Act::Sent(MessageId(3)),
+        Act::Unplanned("Morning".into()),
+        // Of what is gone, no name is known.
+        Act::Created(id(999)),
+        Act::Stopped(id(999)),
+        Act::Sent(MessageId(999)),
+    ];
+    let mut user = after_acts(acts, cx).await;
+    for told in [
+        "Looked at what there is",
+        "Created #18 Split up the settings page",
+        "#16 Release 0.9 waits for CI",
+        "Asked you about #15 Sort out the error types: Which name?",
+        "Looked at the work of Review pull request 214",
+        "Reported to Celia",
+        "Deleted the automation Morning",
+        "Created an item that is gone",
+        "Stopped Someone who is gone",
+        "Sent a message",
+    ] {
+        assert!(user.sees(told), "{told}");
+    }
+}
+
+#[gpui_kit::test]
+async fn what_was_done_in_mia_leads_to_what_it_was_about(cx: &mut TestAppContext) {
+    let acts = vec![
+        Act::Read(Party::Worker(id(14))),
+        Act::Created(id(18)),
+        Act::Sent(MessageId(3)),
+    ];
+    let mut user = after_acts(acts, cx).await;
+    user.click("#18 Split up the settings page");
+    assert!(user.sees("Items"));
+    user.click("Review pull request 214");
+    let is_open = user.see(|window| {
+        let tabs = window.find_all_by_role(Role::Tab);
+        let mut open = tabs.iter().filter(|tab| tab.selected() == Some(true));
+        open.any(|tab| tab.label() == Some("Review pull request 214"))
+    });
+    assert!(is_open);
+}
+
+#[gpui_kit::test]
+async fn what_was_done_in_the_browser_is_told_in_few_lines(cx: &mut TestAppContext) {
+    let acts = [
+        PageAct::Opened("http://localhost:3000".into()),
+        PageAct::Read,
+        PageAct::Used,
+        PageAct::Used,
+        PageAct::Uploaded(vec!["cart.png".into(), "plan.pdf".into()]),
+    ];
+    let script = Script::since(9).after(0, user("Try the shop"));
+    let script = acts.into_iter().fold(script, |script, act| {
+        script.after(1, Entry::Act(Act::Page(act)))
+    });
+    let mut user = looking_at(idle(), script.over(), cx).await;
+    user.click("Used the browser");
+    for told in [
+        "Opened http://localhost:3000",
+        "Read the page",
+        "Used the page",
+        "Uploaded cart.png, plan.pdf",
+    ] {
+        let count = user.see(|window| window.find_all_by_label(told).len());
+        assert_eq!(count, 1, "{told}");
+    }
+}
+
 #[gpui_kit::test]
 async fn work_that_goes_on_shows_its_last_steps_and_what_a_tool_says(cx: &mut TestAppContext) {
     let running = |output: &str| Live {

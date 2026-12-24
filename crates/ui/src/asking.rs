@@ -117,7 +117,7 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
     if !call.changes.is_empty() {
         return Some(diff(&call.changes, lines, cx).into_any_element());
     }
-    if call.kind != ToolKind::Other || call.input.trim().is_empty() {
+    if !matches!(call.kind, ToolKind::Mia | ToolKind::Other) || call.input.trim().is_empty() {
         return None;
     }
     let cut: String = call.input.chars().take(characters).collect();
@@ -148,7 +148,7 @@ impl Language {
             ToolKind::Search => self.pick("search for this", "搜索这个"),
             ToolKind::Run => self.pick("run this command", "运行这条命令"),
             ToolKind::Fetch => self.pick("open this address", "打开这个地址"),
-            ToolKind::Other => self.pick("use this tool", "用这个工具"),
+            ToolKind::Mia | ToolKind::Other => self.pick("use this tool", "用这个工具"),
         };
         match self {
             Self::English => format!("May {who} {what}?"),

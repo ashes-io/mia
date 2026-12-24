@@ -93,6 +93,38 @@ fn an_agent_uses_pages_that_no_other_sees() {
 }
 
 #[test]
+fn the_transcript_says_what_was_done_with_pages() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    let form = Site::shared().page("form");
+    let page = agent.opens(&form);
+    let element = agent.finds(page, "button \"Send");
+    let click = json!({"page": page, "element": element});
+    agent.calls("browser_click", click).unwrap();
+    let nowhere = json!({"page": page, "element": 9999});
+    agent.calls("browser_click", nowhere).unwrap_err();
+    let script = json!({"page": page, "script": "1 + 1"});
+    agent.calls("browser_evaluate", script).unwrap();
+    let login = json!({"page": page, "reason": "Sign in, please."});
+    agent.calls("browser_hand_over", login).unwrap();
+
+    let done = [
+        PageAct::Opened(form),
+        PageAct::Read,
+        PageAct::Used,
+        PageAct::RanScript,
+        PageAct::HandedOver,
+    ];
+    let done = done.map(|act| Entry::Act(Act::Page(act)));
+    bench.reads(session, |entries| {
+        let acts = entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Act(_)));
+        acts.eq(&done)
+    });
+}
+
+#[test]
 fn the_user_says_which_private_hosts_are_opened() {
     let bench = Bench::new();
     let (session, agent) = bench.session();

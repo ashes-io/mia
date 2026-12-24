@@ -41,6 +41,7 @@ macro_rules! every_scenario {
             a_killed_program_is_reported
             hanging_up_ends_the_program
             the_tools_of_mia_can_be_used_at_once_and_without_approval
+            a_call_that_mia_refuses_is_told
             the_models_on_offer_take_the_options_they_list
         }
         $crate::every_scenario! { $subject, pages =>
@@ -656,17 +657,35 @@ pub fn the_tools_of_mia_can_be_used_at_once_and_without_approval(subject: &Subje
     let requests = bench.mock.agent.requests();
     assert!(requests[0].tools.contains(&tool), "{:?}", requests[0].tools);
     assert!(mentions(&requests[1], "It is #12."));
+    // mia knows by itself what was done.
+    let is_told = |entry: &Entry| matches!(entry, Entry::Tool { .. });
+    assert!(!entries(&updates).iter().any(is_told), "{updates:#?}");
+}
+
+pub fn a_call_that_mia_refuses_is_told(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let arguments = json!({"title": "Fix it", "done_means": "Tests pass"});
+    let (tool, arguments) = (subject.tool_of_mia)("create_item", arguments);
+    bench.mock.agent.push(Answer::new().call(&tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Too bad."));
+    let mut session = bench.open(bench.setup());
+
+    session.say("Track it");
+    let (_, responder) = bench.called();
+    responder.send(ToolResult::error("Not now.")).unwrap();
+    let updates = session.turn();
+
     let entries = entries(&updates);
     let [Entry::Tool { call, end, output }, ..] = &entries[..] else {
         panic!("{entries:#?}");
     };
-    // Nothing is known about this tool, and still the user can read what it did.
     assert_eq!(call.title, "mia: create_item");
     // Some agents put them into an order of their own.
     let mut input: Vec<_> = call.input.lines().collect();
     input.sort_unstable();
     assert_eq!(input, ["done_means: Tests pass", "title: Fix it"]);
-    assert_eq!((*end, &**output), (ToolEnd::Succeeded, "It is #12."));
+    assert_eq!(*end, ToolEnd::Failed);
+    assert!(output.contains("Not now."), "{output}");
 }
 
 pub fn the_models_on_offer_take_the_options_they_list(subject: &Subject) {

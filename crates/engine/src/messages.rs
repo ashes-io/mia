@@ -2,7 +2,7 @@
 
 use mia_bridge::SendKind;
 use mia_domain::{
-    Admission, BotId, Item, ItemId, ItemState, Kind, MessageId, Party, Session, SessionId,
+    Act, Admission, BotId, Item, ItemId, ItemState, Kind, MessageId, Party, Session, SessionId,
 };
 
 use crate::{
@@ -78,7 +78,7 @@ impl Core {
                  message to you, so end your turn unless you have something else to do."
             ),
         };
-        Ok(told + held(posted.admission))
+        Ok((Act::Sent(posted.id), told + held(posted.admission)))
     }
 
     pub fn reply(&mut self, sender: SessionId, question: MessageId, text: String) -> Told {
@@ -115,7 +115,8 @@ impl Core {
             program.questions.retain(|it| *it != question);
         }
         let name = self.name_of(to);
-        Ok(format!("`{name}` gets the answer.") + held(posted.admission))
+        let told = format!("`{name}` gets the answer.") + held(posted.admission);
+        Ok((Act::Sent(posted.id), told))
     }
 
     /// What whoever sent a message has said and done for the same purpose, for the one who got it.
@@ -134,7 +135,9 @@ impl Core {
         let sender = self
             .reader(sent.from)
             .ok_or("Whoever sent it was deleted.")?;
-        Ok(format!("`{}`:\n", self.name_of(sent.from)) + &self.latest(sender, Some(sent.chain))?)
+        let latest = self.latest(sender, Some(sent.chain))?;
+        let told = format!("`{}`:\n{latest}", self.name_of(sent.from));
+        Ok((Act::Read(sent.from), told))
     }
 
     /// Gives an item to another bot, which is woken for it.
@@ -169,7 +172,8 @@ impl Core {
             let _ = item.hand_to(to);
         }
         let name = self.name_of(Party::Bot(to));
-        Ok(format!("#{number} belongs to `{name}` now.") + held(posted.admission))
+        let told = format!("#{number} belongs to `{name}` now.") + held(posted.admission);
+        Ok((Act::Sent(posted.id), told))
     }
 
     fn other_bot(&self, bot: BotId, name: &str) -> Option<BotId> {

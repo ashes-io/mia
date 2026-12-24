@@ -156,6 +156,9 @@ pub enum Kind {
     Search,
     Execute,
     Fetch,
+    /// Asks something of mia. No agent says so by itself.
+    #[serde(skip)]
+    Mia,
     #[serde(other)]
     Other,
 }

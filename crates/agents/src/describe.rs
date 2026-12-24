@@ -1,6 +1,6 @@
 //! How tools and their work are put into words that any agent's user can read.
 
-use mia_domain::{Hunk, Line, Step, StepState};
+use mia_domain::{Hunk, Line, Step, StepState, ToolKind};
 use serde_json::Value;
 
 /// The input of a tool, one named value after the other.
@@ -24,12 +24,28 @@ fn value(value: &Value) -> String {
     }
 }
 
-/// The name of a tool. Those of MCP servers are called `mcp__<server>__<tool>`.
-pub fn tool_name(name: &str) -> String {
+/// The name by which agents know the server of mia's tools.
+pub const MIA: &str = "mia";
+
+/// A tool that the adapter knows only by its name. Those of MCP servers are called
+/// `mcp__<server>__<tool>`.
+pub fn tool(name: &str) -> (ToolKind, String) {
     let parts = name
         .strip_prefix("mcp__")
         .and_then(|name| name.split_once("__"));
-    parts.map_or_else(|| name.into(), |(server, tool)| format!("{server}: {tool}"))
+    match parts {
+        Some((server, tool)) => server_tool(server, tool),
+        None => (ToolKind::Other, name.into()),
+    }
+}
+
+/// A tool of an MCP server.
+pub fn server_tool(server: &str, tool: &str) -> (ToolKind, String) {
+    let kind = match server {
+        MIA => ToolKind::Mia,
+        _ => ToolKind::Other,
+    };
+    (kind, format!("{server}: {tool}"))
 }
 
 /// The steps that an agent has listed, each with a status and its words in the field `text`.

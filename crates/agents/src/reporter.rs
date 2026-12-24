@@ -5,7 +5,7 @@ use std::{
 
 use mia_domain::{
     AgentId, Entry, InquiryId, Live, Mode, Outcome, Passage, Response, Running, Signal, ToolCall,
-    ToolEnd, Update, Usage,
+    ToolEnd, ToolKind, Update, Usage,
 };
 
 use crate::{OpenError, Updates};
@@ -23,6 +23,8 @@ use crate::{OpenError, Updates};
 /// - A turn that ends has an [`Entry::Ended`], also if the program was killed.
 /// - Nothing is said twice in a row, and nothing after [`Signal::Exited`].
 /// - A conversation is open only once at any time.
+/// - The use of mia's own tools is left out, because mia records what was done. Only a call that
+///   failed is told.
 /// - In a terminal, what the agent shows there itself is left out: the transcript, and the work
 ///   that goes on. Only an [`Entry::Ended`] that tells the usage is passed on.
 pub struct Reporter(Mutex<State>);
@@ -271,6 +273,9 @@ impl State {
 
     fn pass_on(&mut self, update: Update) {
         self.live.apply(&update);
+        if is_known_to_mia(&update) {
+            return;
+        }
         let is_on_screen = match &update {
             Update::Entry(Entry::Ended { usage, .. }) => usage.is_none(),
             Update::Entry(_) | Update::Writing(_) | Update::Running(_) | Update::Retrying(_) => {
@@ -281,6 +286,17 @@ impl State {
         if self.mode == Mode::Chat || !is_on_screen {
             (self.updates)(update);
         }
+    }
+}
+
+/// Whether it only repeats what mia has recorded when it carried out the call.
+fn is_known_to_mia(update: &Update) -> bool {
+    match update {
+        Update::Running(running) => running.call.kind == ToolKind::Mia,
+        Update::Entry(Entry::Tool { call, end, .. }) => {
+            call.kind == ToolKind::Mia && *end == ToolEnd::Succeeded
+        }
+        _ => false,
     }
 }
 
@@ -328,7 +344,7 @@ impl Drop for Conversation {
 mod tests {
     use std::sync::Arc;
 
-    use mia_domain::{Dialog, InputId, Inquiry, Subject, ToolKind};
+    use mia_domain::{Dialog, InputId, Inquiry, Subject};
     use uuid::Uuid;
 
     use super::*;
@@ -533,6 +549,35 @@ mod tests {
             ended(Outcome::Interrupted),
             Update::Signal(Signal::Exited),
         ];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn a_tool_of_mias_is_told_only_if_it_failed() {
+        let (reporter, heard) = new();
+        let of_mia = |id| {
+            let running = running(id);
+            let kind = ToolKind::Mia;
+            Running {
+                call: ToolCall {
+                    kind,
+                    ..running.call
+                },
+                ..running
+            }
+        };
+        let over = |id, end| {
+            let Running { call, output } = of_mia(id);
+            Update::Entry(Entry::Tool { call, end, output })
+        };
+        reporter.tell(Update::Writing(text("I look around.")));
+        heard.take();
+        reporter.tell(Update::Running(of_mia("a")));
+        reporter.tell(over("a", ToolEnd::Succeeded));
+        assert_eq!(heard.take(), [entry(text("I look around."))]);
+        reporter.tell(over("b", ToolEnd::Failed));
+        reporter.tell(ended(Outcome::Completed));
+        let expected = [over("b", ToolEnd::Failed), ended(Outcome::Completed)];
         assert_eq!(heard.take(), expected);
     }
 

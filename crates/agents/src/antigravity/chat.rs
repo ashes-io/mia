@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use super::hooks::{self, PRE_INVOCATION, PRE_TOOL_USE, Report, SERVER_TOOL, STOP};
 use crate::{
     Connection, Input, OpenError, Settings, Setup, acp,
-    acp::{Form, Status, Tool},
+    acp::{Form, Kind, Status, Tool},
+    describe::MIA,
     reporter::Reporter,
 };
 
@@ -87,7 +88,7 @@ impl acp::Quirks for Quirks {
                     .zip(name)
                     .map(|(server, name)| format!("{server}: {name}"));
                 // It counts as the execution of a command otherwise.
-                tool.kind = None;
+                tool.kind = (server == Some(MIA)).then_some(Kind::Mia);
                 tool.raw_input = Some(input["Arguments"].clone());
             }
             _ => {

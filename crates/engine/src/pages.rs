@@ -3,8 +3,10 @@
 use std::{io, path::Path, thread};
 
 use mia_bridge::{PageCall, PageNumber, Responder, ToolResult};
-use mia_browser::{Action, Answer, Browser, Control, Event, Refusal, Rules};
-use mia_domain::{BotId, PageId, Permit, Refused, Session, SessionId, Wish};
+use mia_browser::{Action, Answer, Browser, Control, Refusal, Rules};
+use mia_domain::{
+    Act, BotId, Entry, Event, PageAct, PageId, Permit, Refused, Session, SessionId, Wish,
+};
 
 use crate::core::{Core, Inbox};
 
@@ -13,7 +15,7 @@ pub fn follow(browser: &Browser, inbox: Inbox) -> io::Result<()> {
     let events = browser.subscribe();
     let tell = move || {
         while let Some(event) = events.next_blocking() {
-            if let Event::Pages(session) = event {
+            if let mia_browser::Event::Pages(session) = event {
                 inbox.put(move |core| core.look_at_pages(session));
             }
         }
@@ -31,6 +33,7 @@ impl Core {
             return;
         };
         let action = action(call, &rules.folder);
+        let act = act(&action);
         let handed_over = match &action {
             Action::HandOver { page, reason } => Some(Wish::Page {
                 page: *page,
@@ -43,15 +46,17 @@ impl Core {
         self.after_saving(move || {
             browser.set_rules(id, rules);
             browser.act(id, action, move |outcome| {
-                inbox.put(move |core| core.has_acted(id, handed_over, outcome, answer));
+                inbox.put(move |core| core.has_acted(id, act, handed_over, outcome, answer));
             });
         });
     }
 
-    /// `handed_over` is what the agent waits for if the action was carried out.
+    /// `act` is what the agent has done if the action was carried out, and `handed_over` what it
+    /// waits for then.
     fn has_acted(
         &mut self,
         id: SessionId,
+        act: PageAct,
         handed_over: Option<Wish>,
         outcome: Result<Answer, Refusal>,
         answer: Responder<ToolResult>,
@@ -66,6 +71,9 @@ impl Core {
             Err(_) => None,
         };
         let now = self.now();
+        if outcome.is_ok() && self.known(id).is_ok() {
+            self.record(id, Event::new(now, Entry::Act(Act::Page(act))));
+        }
         if let Some(wish) = wish
             && let Some(session) = self.ledger.edit::<Session>(id)
             && (session.has_open_job() || !session.is_worker())
@@ -186,6 +194,32 @@ impl Core {
                 browser.close(page.id);
             }
         });
+    }
+}
+
+/// What the transcript says of an action.
+fn act(action: &Action) -> PageAct {
+    match action {
+        Action::Open { address, .. } => PageAct::Opened(address.clone()),
+        Action::Pages
+        | Action::Snapshot { .. }
+        | Action::Screenshot { .. }
+        | Action::Logs { .. }
+        | Action::Downloads
+        | Action::Wait { .. } => PageAct::Read,
+        Action::Click { .. }
+        | Action::Fill { .. }
+        | Action::Press { .. }
+        | Action::Select { .. }
+        | Action::Scroll { .. }
+        | Action::Dialog { .. } => PageAct::Used,
+        Action::Evaluate { .. } => PageAct::RanScript,
+        Action::Upload { files, .. } => {
+            let names = files.iter().filter_map(|file| file.file_name());
+            PageAct::Uploaded(names.map(|it| it.to_string_lossy().into()).collect())
+        }
+        Action::HandOver { .. } => PageAct::HandedOver,
+        Action::Close { .. } => PageAct::Closed,
     }
 }
 

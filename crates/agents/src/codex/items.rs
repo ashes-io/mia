@@ -276,10 +276,11 @@ fn script(command: &str) -> Option<String> {
 }
 
 pub fn mcp_call(id: String, server: &str, tool: &str, arguments: &Value) -> ToolCall {
+    let (kind, title) = describe::server_tool(server, tool);
     ToolCall {
         id,
-        kind: ToolKind::Other,
-        title: format!("{server}: {tool}"),
+        kind,
+        title,
         input: describe::input(arguments),
         changes: Vec::new(),
     }

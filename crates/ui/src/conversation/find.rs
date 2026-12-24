@@ -6,12 +6,12 @@ use gpui_kit::{base::SelectableText, component::text::RangeHighlight, prelude::*
 use mia_domain::{Entry, Line, MessageId, Notice, Outcome, Passage, Response, Subject, Workbench};
 
 use super::{
-    Conversation, Row, Step,
+    Conversation, Row, Step, acts,
     said::beginning,
     steps::{Cut, tells_more},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Find, FindBar, Palette,
+    ActiveLanguage as _, ActivePalette as _, Find, FindBar, Language, Palette,
     closeup::Place,
     controls::{Needle, hit_colors},
 };
@@ -128,11 +128,12 @@ impl Conversation {
         let Some(finding) = &mut self.finding else {
             return;
         };
+        let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
         let events = self.closeup.read(cx).events();
         let known = events.len() - count;
         for (place, event) in events.skip(known) {
-            let hits = hits(&finding.needle, place, &event.entry, workbench);
+            let hits = hits(&finding.needle, place, &event.entry, workbench, l);
             finding.hits.extend(hits);
         }
         finding.version += 1;
@@ -144,10 +145,11 @@ impl Conversation {
         let Some(finding) = &mut self.finding else {
             return;
         };
+        let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
         let events = self.closeup.read(cx).events().take(count);
         let hits: Vec<_> = events
-            .flat_map(|(place, event)| hits(&finding.needle, place, &event.entry, workbench))
+            .flat_map(|(place, event)| hits(&finding.needle, place, &event.entry, workbench, l))
             .collect();
         let was_missing = finding.current.is_none();
         finding.current = finding.current.map(|current| current + hits.len());
@@ -309,7 +311,13 @@ fn is_shown(entry: &Entry, hit: &Hit) -> bool {
 }
 
 /// Everywhere in an entry where the text stands.
-fn hits(needle: &Needle, place: Place, entry: &Entry, workbench: &Workbench) -> Vec<Hit> {
+fn hits(
+    needle: &Needle,
+    place: Place,
+    entry: &Entry,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<Hit> {
     let mut hits = Vec::new();
     let mut look = |part: Part, text: &str, marks: &str| {
         let ranges = needle.find_in(text, marks);
@@ -352,6 +360,7 @@ fn hits(needle: &Needle, place: Place, entry: &Entry, workbench: &Workbench) -> 
             }
             look(Part::Output, output, "");
         }
+        Entry::Act(act) => look(Part::Title, &acts::tell(act, l, workbench).text(), ""),
         Entry::Answered { inquiry, response } => {
             if let (Subject::Decisions(decisions), Response::Answers(answers)) =
                 (&inquiry.subject, response)
