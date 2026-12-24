@@ -1,10 +1,11 @@
 use std::{
+    fmt::Display,
     fs::{self, DirBuilder},
     os::unix::{ffi::OsStrExt as _, fs::DirBuilderExt as _},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
-use mia_domain::{CommitId, SessionId, TrustedFolder, Worktree};
+use mia_domain::{CommitId, TrustedFolder, Worktree};
 
 use crate::{
     Error, Git, Repository,
@@ -15,19 +16,20 @@ use crate::{
 const NAME: usize = 40;
 
 impl Git {
-    /// Chooses the folder, the branch and the first commit for a worker, and leaves the
-    /// repository alone. Keep the answer before [`ensure`](Self::ensure) acts on it: it is all
+    /// Chooses the folder, the branch and the first commit for a worker or a mission, and leaves
+    /// the repository alone. Keep the answer before [`ensure`](Self::ensure) acts on it: it is all
     /// that is needed to find the work again.
     ///
-    /// `job` says in a few words what the worker is to do and gives the branch its name.
-    /// `root` is where mia keeps all worktrees, away from the user's repositories.
+    /// `id` is that of the worker or the mission, and `job` says in a few words what is to be done.
+    /// Both give the branch its name. `root` is where mia keeps all worktrees, away from the
+    /// user's repositories.
     ///
     /// The work starts from the last commit of what the user has checked out, without anything
     /// they have not committed.
     pub fn plan(
         &self,
         project: &TrustedFolder,
-        session: SessionId,
+        id: impl Display,
         job: &str,
         root: &Path,
     ) -> Result<Worktree, Error> {
@@ -42,13 +44,64 @@ impl Git {
         DirBuilder::new().recursive(true).mode(0o700).create(root)?;
         let name = project.path().file_name().unwrap_or("project".as_ref());
         let group = root.canonicalize()?.join(name);
+        let (path, branch) = self.unused_name(&repository, &group, id, job)?;
+        // It can be a repository without files, which has no status.
+        let user = self.status(Place::Folder(project.path()));
+        Ok(Worktree {
+            folder: self.folder_in(&path, &repository, &start, &inside)?,
+            repository,
+            path,
+            branch,
+            start,
+            target,
+            left_out: user.map_or(0, |user| user.uncommitted.len()),
+        })
+    }
 
+    /// Chooses the same for a member of a mission. Its work starts from all that is on the branch
+    /// of the mission by now, and has that branch as its target.
+    pub fn plan_member(
+        &self,
+        mission: &Worktree,
+        id: impl Display,
+        job: &str,
+    ) -> Result<Worktree, Error> {
+        let Worktree {
+            repository, branch, ..
+        } = mission;
+        let start = self.tip(repository, branch)?.ok_or(Error::NoTarget)?;
+        let target = Some(branch.clone());
+        let group = mission.path.parent().unwrap_or(&mission.path);
+        let (path, branch) = self.unused_name(repository, group, id, job)?;
+        let inside = mission
+            .folder
+            .strip_prefix(&mission.path)
+            .unwrap_or("".as_ref());
+        Ok(Worktree {
+            folder: self.folder_in(&path, repository, &start, inside)?,
+            repository: repository.clone(),
+            path,
+            branch,
+            start,
+            target,
+            left_out: 0,
+        })
+    }
+
+    /// A folder in `group` and a branch that nobody has yet.
+    fn unused_name(
+        &self,
+        repository: &Path,
+        group: &Path,
+        id: impl Display,
+        job: &str,
+    ) -> Result<(PathBuf, String), Error> {
         // Git cannot have a branch `mia/…` beside one called `mia`.
-        let prefix = match self.tip(&repository, "mia")? {
+        let prefix = match self.tip(repository, "mia")? {
             None => "mia/",
             Some(_) => "mia-",
         };
-        let id = session.to_string().replace('-', "");
+        let id = id.to_string().replace('-', "");
         let (mut path, mut branch) = Default::default();
         // The end of an id is its most random part. The whole of it is unique.
         for length in [6, id.len()] {
@@ -57,27 +110,28 @@ impl Git {
             branch = format!("{prefix}{name}");
             let taken = path.exists()
                 || repository.join("worktrees").join(&name).exists()
-                || self.tip(&repository, &branch)?.is_some();
+                || self.tip(repository, &branch)?.is_some();
             if !taken {
                 break;
             }
         }
+        Ok((path, branch))
+    }
 
-        let mut folder = path.clone();
-        if self.is_folder_in(&repository, &start, &inside)? {
-            folder.extend(&inside);
+    /// Where the project's folder is in the worktree at `path`, or all of that if `commit` does
+    /// not have it.
+    fn folder_in(
+        &self,
+        path: &Path,
+        repository: &Path,
+        commit: &CommitId,
+        inside: &Path,
+    ) -> Result<PathBuf, Error> {
+        let mut folder = path.to_owned();
+        if self.is_folder_in(repository, commit, inside)? {
+            folder.extend(inside);
         }
-        // It can be a repository without files, which has no status.
-        let user = self.status(Place::Folder(project.path()));
-        Ok(Worktree {
-            repository,
-            path,
-            folder,
-            branch,
-            start,
-            target,
-            left_out: user.map_or(0, |user| user.uncommitted.len()),
-        })
+        Ok(folder)
     }
 
     /// Whether `folder` is an ordinary folder in the files of `commit`. It may be missing
@@ -95,6 +149,26 @@ impl Git {
             .input(name)
             .output()?;
         Ok(line(&kind) == b"tree")
+    }
+
+    /// Sees to it that the branch is there, without a folder for it. A mission needs no more until
+    /// somebody looks at its work.
+    pub fn ensure_branch(&self, worktree: &Worktree) -> Result<(), Error> {
+        let Worktree {
+            repository, branch, ..
+        } = worktree;
+        if self.tip(repository, branch)?.is_some() {
+            return Ok(());
+        }
+        let call = self.call(Place::Repository(repository), "update-ref");
+        // Without an old commit, git refuses if the branch has come into being meanwhile.
+        let made = call
+            .args([&reference(branch), &worktree.start.0, ""])
+            .output();
+        match made {
+            Err(_) if self.tip(repository, branch)?.is_some() => Ok(()),
+            made => made.map(drop),
+        }
     }
 
     /// Sees to it that the worktree is there. A new one gets its branch and its folder; one

@@ -6,8 +6,8 @@ use std::{
 };
 
 use mia_domain::{
-    Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, PictureId, Project,
-    ProjectId, Run, Session, SessionId, Space, Workbench,
+    Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, Mission, MissionId,
+    PictureId, Project, ProjectId, Run, Session, SessionId, Space, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -37,6 +37,7 @@ pub enum Change<'a> {
     Chain(&'a Chain),
     Message(&'a Message),
     Automation(&'a Automation),
+    Mission(&'a Mission),
     Run(&'a Run),
     /// A named part of the settings. It never holds a secret, only where to find one.
     Setting(&'a str, &'a Value),
@@ -49,6 +50,7 @@ pub enum Change<'a> {
     DeleteSession(SessionId),
     /// Takes the automation's runs along.
     DeleteAutomation(AutomationId),
+    DeleteMission(MissionId),
 }
 
 /// Part of a transcript, oldest event first.
@@ -115,6 +117,7 @@ impl Store {
             chains: load(&db, "chains")?.into(),
             messages: load(&db, "messages")?.into(),
             automations: load(&db, "automations")?,
+            missions: load(&db, "missions")?,
             settings: rows(&db, "SELECT id, data FROM settings", (), |row| {
                 Ok((row.get(0)?, parse("settings", row, 1)?))
             })?
@@ -218,6 +221,7 @@ impl Change<'_> {
             Self::Chain(chain) => put(db, "chains", chain.id, chain)?,
             Self::Message(message) => put(db, "messages", message.id.0, message)?,
             Self::Automation(automation) => put(db, "automations", automation.id, automation)?,
+            Self::Mission(mission) => put(db, "missions", mission.id, mission)?,
             Self::Setting(name, value) => put(db, "settings", name, value)?,
             Self::Run(run) => db.execute(
                 "INSERT INTO runs (automation, at, data) VALUES (?1, ?2, ?3)
@@ -232,6 +236,7 @@ impl Change<'_> {
             Self::DeleteBot(id) => delete(db, "bots", id)?,
             Self::DeleteSession(id) => delete(db, "sessions", id)?,
             Self::DeleteAutomation(id) => delete(db, "automations", id)?,
+            Self::DeleteMission(id) => delete(db, "missions", id)?,
         };
         Ok(())
     }

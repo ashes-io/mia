@@ -2,7 +2,9 @@
 
 use std::{borrow::Cow, collections::BTreeMap, ptr};
 
-use mia_domain::{Automation, Bot, Chain, Item, Message, Project, Session, SharedList, Workbench};
+use mia_domain::{
+    Automation, Bot, Chain, Item, Message, Mission, Project, Session, SharedList, Workbench,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -15,6 +17,7 @@ pub struct Edits<'a> {
     chains: Edited<'a, Chain>,
     messages: Edited<'a, Message>,
     automations: Edited<'a, Automation>,
+    missions: Edited<'a, Mission>,
     settings: Option<Cow<'a, BTreeMap<String, Value>>>,
 }
 
@@ -38,6 +41,7 @@ impl<'a> Edits<'a> {
             chains: Edited::between(old.chains.iter(), new.chains.iter(), |it| it.id),
             messages: Edited::between(old.messages.iter(), new.messages.iter(), |it| it.id),
             automations: Edited::between(&old.automations, &new.automations, |it| it.id),
+            missions: Edited::between(&old.missions, &new.missions, |it| it.id),
             settings: (old.settings != new.settings).then_some(Cow::Borrowed(&new.settings)),
         }
     }
@@ -50,6 +54,7 @@ impl<'a> Edits<'a> {
         self.chains.apply(&mut workbench.chains);
         self.messages.apply(&mut workbench.messages);
         self.automations.apply(&mut workbench.automations);
+        self.missions.apply(&mut workbench.missions);
         if let Some(settings) = self.settings {
             workbench.settings = settings.into_owned();
         }

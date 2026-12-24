@@ -36,12 +36,17 @@ const KEPT: [&str; 14] = [
 /// These would change whom `gh` asks and what it prints.
 const DROPPED: [&str; 4] = ["CLICOLOR_FORCE", "GH_DEBUG", "GH_FORCE_TTY", "GH_REPO"];
 
-/// Everything that can fire in what mia does, other than committing and pushing.
-const SILENCED: [&str; 5] = [
+/// Everything that can fire in what mia does, other than pushing.
+const SILENCED: [&str; 10] = [
+    "commit-msg",
     "post-checkout",
+    "post-commit",
     "post-index-change",
     "post-merge",
     "pre-auto-gc",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
     "reference-transaction",
 ];
 
@@ -49,6 +54,8 @@ const SILENCED: [&str; 5] = [
 #[derive(Clone)]
 pub struct Git {
     programs: Programs,
+    /// The user has asked for what is done, and is there to sign it.
+    pub(crate) is_attended: bool,
 }
 
 /// What a folder belongs to.
@@ -102,6 +109,15 @@ impl Git {
         });
         Self {
             programs: Programs::new(environment, cancel),
+            is_attended: true,
+        }
+    }
+
+    /// The same git for what mia does without the user. Commits run no hooks and are not signed.
+    pub fn unattended(&self) -> Self {
+        Self {
+            is_attended: false,
+            ..self.clone()
         }
     }
 
@@ -192,7 +208,7 @@ impl Git {
 
     /// Prepares a command that runs no hooks.
     pub(crate) fn call(&self, place: Place, command: &str) -> Call {
-        let call = self.call_with_hooks(place, command);
+        let call = self.program("git", place).arg(command);
         let call = call.set("core.hooksPath", "/dev/null");
         // Newer versions of git also take hooks from the configuration.
         SILENCED.iter().fold(call, |call, event| {
@@ -200,9 +216,14 @@ impl Git {
         })
     }
 
-    /// Prepares a command that runs the hooks the user has set up for the project.
+    /// Prepares a command that runs the hooks the user has set up for the project, if the user
+    /// has asked for what it does.
     pub(crate) fn call_with_hooks(&self, place: Place, command: &str) -> Call {
-        self.program("git", place).arg(command)
+        if self.is_attended {
+            self.program("git", place).arg(command)
+        } else {
+            self.call(place, command).set("commit.gpgSign", "false")
+        }
     }
 
     /// Prepares a program that is git or uses it.
@@ -230,6 +251,7 @@ impl Git {
     pub(crate) fn uncancelable(&self) -> Self {
         Self {
             programs: self.programs.uncancelable(),
+            ..self.clone()
         }
     }
 }

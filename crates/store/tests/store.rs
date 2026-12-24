@@ -147,6 +147,33 @@ fn item(n: u128, number: u32) -> Item {
     )
 }
 
+fn mission(n: u128) -> Mission {
+    let began = at("2026-12-23T10:00:00Z");
+    let translate = CustomDuty {
+        id: id(1),
+        name: "translate".into(),
+        text: "Say it in every language.".into(),
+        manner: Manner::Changes,
+    };
+    let terms = Terms {
+        goal: id(1),
+        formation: Formation::Orchestrator,
+        limits: MissionLimits::default(),
+        duties: vec![translate],
+    };
+    let worktree = session(1, SessionState::Unknown).worktree.unwrap();
+    let mut mission = Mission::new(id(n), space(), terms, worktree, began);
+    mission.members.push(Member {
+        session: id(1),
+        duty: Duty::Custom(id(1)),
+        takes_over: Some(id(2)),
+    });
+    mission.begin_turn(began);
+    mission.fall_silent(began);
+    mission.stop(at("2026-12-23T10:05:00Z"));
+    mission
+}
+
 fn message(n: u64) -> Message {
     Message {
         id: MessageId(n),
@@ -238,6 +265,9 @@ fn everything_saved_is_there_after_a_restart() {
     };
     asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
     asking.asker = Some(id(1));
+    let mut planned = item(2, 2);
+    let part = Part::new(id(1), vec![id(1)], ["src/解码".into()]);
+    planned.part = Some(part.unwrap());
     let mut chain = Chain::new(id(1));
     let mut sent = message(8);
     sent.kind = Kind::Question;
@@ -251,10 +281,11 @@ fn everything_saved_is_there_after_a_restart() {
         projects: vec![project()],
         bots: vec![bot(2, "Reviewer"), bot(1, "Builder")],
         sessions: vec![session(1, failed), session(2, SessionState::Working)],
-        items: vec![asking, item(2, 2)],
+        items: vec![asking, planned],
         chains: vec![chain].into(),
         messages: vec![message(8), message(9)].into(),
         automations: vec![automation(), watching()],
+        missions: vec![mission(1), mission(2)],
         settings: [
             ("limits".into(), json!({ "hops": 12 })),
             ("theme".into(), json!("dark")),
@@ -270,6 +301,7 @@ fn everything_saved_is_there_after_a_restart() {
     changes.extend(state.chains.iter().map(Change::Chain));
     changes.extend(state.messages.iter().map(Change::Message));
     changes.extend(state.automations.iter().map(Change::Automation));
+    changes.extend(state.missions.iter().map(Change::Mission));
     changes.extend(
         state
             .settings
@@ -325,6 +357,8 @@ fn what_is_deleted_takes_only_its_own_history_along() {
             Change::Event(id(2), &json!("kept")),
             Change::Automation(&automation()),
             Change::Automation(&other),
+            Change::Mission(&mission(1)),
+            Change::Mission(&mission(2)),
             Change::Run(&run(id(1))),
             Change::Run(&run(id(2))),
         ])
@@ -335,6 +369,7 @@ fn what_is_deleted_takes_only_its_own_history_along() {
             Change::DeleteBot(id(1)),
             Change::DeleteSession(id(1)),
             Change::DeleteAutomation(id(1)),
+            Change::DeleteMission(id(1)),
         ])
         .unwrap();
 
@@ -349,6 +384,7 @@ fn what_is_deleted_takes_only_its_own_history_along() {
     let expected = Workbench {
         sessions: vec![kept],
         automations: vec![other],
+        missions: vec![mission(2)],
         ..Workbench::default()
     };
     assert_eq!(load(folder.path()), expected);

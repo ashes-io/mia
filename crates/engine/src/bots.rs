@@ -170,6 +170,14 @@ impl Core {
         for automation in automations {
             self.delete_automation(automation);
         }
+        let missions = self.ledger.workbench().missions.iter();
+        let missions: Vec<_> = missions
+            .filter(|mission| mission.space.bot == bot)
+            .map(|mission| mission.id)
+            .collect();
+        for mission in missions {
+            self.ledger.delete_mission(mission);
+        }
         self.ledger.delete_bot(bot);
         Ok(())
     }

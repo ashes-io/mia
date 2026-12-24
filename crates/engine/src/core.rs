@@ -13,8 +13,9 @@ use mia_agents::Agent;
 use mia_bridge::{Ask, Bridge, Call, Request};
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live, NoReport,
-    NoticeSettings, Profile, Refused, SessionId, SessionState, UserSettings, Workbench,
+    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live,
+    MissionSettings, NoReport, NoticeSettings, Profile, Refused, SessionId, SessionState,
+    UserSettings, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -292,6 +293,7 @@ impl Core {
             Limits::NAME => check::<Limits>(&value)?,
             AgentSettings::NAME => check::<AgentSettings>(&value)?,
             BrowserSettings::NAME => check::<BrowserSettings>(&value)?,
+            MissionSettings::NAME => check::<MissionSettings>(&value)?,
             NoticeSettings::NAME => check::<NoticeSettings>(&value)?,
             UserSettings::NAME => check::<UserSettings>(&value)?,
             _ => {}

@@ -12,6 +12,8 @@ mod cancel;
 mod chain;
 mod command;
 mod conversation;
+mod duty;
+mod formation;
 mod github;
 mod id;
 mod inquiry;
@@ -19,10 +21,12 @@ mod item;
 mod live;
 mod mailbox;
 mod message;
+mod mission;
 mod model;
 mod notices;
 mod outline;
 mod page;
+mod part;
 mod portrait;
 mod presence;
 mod queue;
@@ -54,19 +58,27 @@ pub use command::{
     NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
+pub use duty::{CustomDuty, Duty, Manner};
+pub use formation::{Arrangement, Formation, Leads, NeedsApproval, TalksWith};
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
-    AutomationId, BotId, ChainId, InputId, ItemId, PictureId, ProjectId, ProviderId, SessionId,
+    AutomationId, BotId, ChainId, DutyId, InputId, ItemId, MissionId, PictureId, ProjectId,
+    ProviderId, SessionId,
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update};
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
+pub use mission::{
+    Ending, Halt, Member, Mission, MissionLimit, MissionLimits, MissionSettings, MissionState,
+    Terms, Used,
+};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
+pub use part::{Part, PartError};
 pub use portrait::{Animal, Character, Person, Portrait};
 pub use presence::Presence;
 pub use queue::{Prompt, PromptState, Queue};

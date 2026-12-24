@@ -2,12 +2,13 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Where a worker does its job: a folder and a branch of its own, apart from the user's.
+/// Where a worker does its job, or where the work of a mission comes together: a folder and a branch
+/// of its own, apart from the user's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Worktree {
     /// Git's own folder of the project, which all its worktrees share.
     pub repository: PathBuf,
-    /// The worker's copy of the whole repository.
+    /// The copy of the whole repository.
     pub path: PathBuf,
     /// Where the agent starts: the place of the project's folder in that copy.
     pub folder: PathBuf,
