@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>中文输入</title>
+<style>body{font:18px/1.8 "Noto Sans CJK SC",sans-serif;margin:32px}input,textarea,[contenteditable]{font:inherit;display:block;width:480px;margin:12px 0;padding:8px;border:1px solid #8892a6;border-radius:6px}</style>
+<h1>中文输入</h1>
+<input id="line" aria-label="单行"><textarea id="area" aria-label="多行" rows="3"></textarea><div id="rich" contenteditable role="textbox" aria-label="富文本"></div>
+<script>
+window.seen = []
+for (const type of ['compositionstart', 'compositionupdate', 'compositionend', 'input']) addEventListener(type, e => seen.push(`${type}:${e.data}`), true)
+</script></html>

@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Fields</title>
+<style>.stack{position:relative;width:200px;height:60px}.stack>*{position:absolute;inset:0}.veil{background:#0005}</style>
+<label>Day <input type="date"></label>
+<label>Amount <input type="number" value="1"></label>
+<label>Letter <textarea>old</textarea></label>
+<div role="textbox" aria-label="Rich" contenteditable><b>old</b> text</div>
+<label><input type="checkbox"> Agree</label>
+<label>Fixed <input value="fixed" readonly></label>
+<label>Off <input disabled></label>
+<button id="gone" onclick="this.remove()">Vanish</button>
+<button style="width:0;height:0;padding:0;border:0;overflow:hidden">Tiny</button>
+<div class="stack"><button>Behind</button><div class="veil"></div></div>
+<button onclick="while (true) {}">Hang</button>
+<form id="search"><label>Search <input name="q"></label></form><output id="out"></output>
+<script>
+search.onsubmit = event => { event.preventDefault(); out.textContent = 'searched ' + search.q.value }
+</script></html>

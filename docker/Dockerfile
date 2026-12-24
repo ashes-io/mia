@@ -62,10 +62,21 @@ RUN cd /usr/local/bin \
 RUN apt-get update && apt-get install -y --no-install-recommends sway \
     && rm -rf /var/lib/apt/lists/* && sway --version
 
+# The browser that mia drives, as if it were installed, and the libraries it links or looks for.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      unzip libnss3 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libgtk-3-0t64 \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL -o /tmp/chrome.zip https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip \
+    && echo "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb  /tmp/chrome.zip" | sha256sum --check - \
+    && unzip -q /tmp/chrome.zip -d /opt \
+    && ln -s /opt/chrome-linux64/chrome /usr/local/bin/google-chrome-stable \
+    && rm /tmp/chrome.zip \
+    && google-chrome-stable --version
+
 # Cache volumes mounted on these paths inherit the unprivileged owner.
 RUN useradd --create-home --uid 1000 mia \
     && mkdir -p /target /usr/local/cargo/registry \
     && chown mia /target /usr/local/cargo/registry
-ENV CARGO_TARGET_DIR=/target
+ENV CARGO_TARGET_DIR=/target LANG=C.UTF-8
 USER mia
 WORKDIR /mia

@@ -7,9 +7,11 @@ Lists, menus, cursors, Chinese input and sound are therefore the browser's own, 
 ## Considered options
 
 - **CEF, compiled in**: a little faster, but every user would download 340 MB, a crash would end mia, and each fix for Chromium would need a release of mia.
-- **A headless Chrome that sends screenshots**: the usual way. It needs three times the processor time and answers five times later, its pictures lose colour detail, and lists, menus and cursors are missing. It remains the fallback behind the same interface.
+- **A headless Chrome that sends screenshots**: the usual way. It needs three times the processor time and answers five times later, its pictures lose colour detail, and lists, menus and cursors are missing. Nor is it kept as a fallback: the private display needs nothing of the desktop around mia, so no machine would use the fallback, and it would be a second way through everything that shows a page.
 
 ## Consequences
 
 - mia maintains a small Wayland server. A test with a current Chrome shows when that stops being enough.
+- Keys reach a page through the protocol, past the browser, so its own shortcuts do not exist. mia offers those that make sense.
+- One program serves all sessions. Those with lasting logins share its profile; every other one has a separate part of it that is gone when the program ends or the session does.
 - Without a sandbox the browser does not start. mia says what is missing and never switches the sandbox off.

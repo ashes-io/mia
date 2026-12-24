@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Moving</title>
+<div id="box" style="width:100px;height:100px;background:#7a5cff"></div>
+<script>
+var frames = 0
+const draw = now => {
+  frames++
+  box.style.transform = `translateX(${now / 10 % 500}px)`
+  requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script></html>
