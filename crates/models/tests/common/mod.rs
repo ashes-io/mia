@@ -78,6 +78,7 @@ pub fn option(id: &str, kind: OptionKind, request: Value) -> ModelOption {
             label: id.into(),
             kind,
             default: None,
+            sets_effort: false,
         },
         request,
     }

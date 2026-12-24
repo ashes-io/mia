@@ -958,6 +958,7 @@ fn every_model_is_listed_with_its_own_options() {
         label: "Fast".into(),
         kind: OptionKind::Switch,
         default: Some(OptionValue::Switch(false)),
+        sets_effort: false,
     };
     let choice = |value: &str| Choice {
         value: value.into(),
@@ -968,6 +969,7 @@ fn every_model_is_listed_with_its_own_options() {
         label: "Thinking".into(),
         kind: OptionKind::Choice(vec![choice("low"), choice("high")]),
         default: Some(OptionValue::Text("high".into())),
+        sets_effort: true,
     };
     // The first is the one that is used if none is chosen.
     let expected = [

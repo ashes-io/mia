@@ -7,6 +7,7 @@ mod agent;
 mod agents;
 mod browser;
 mod command;
+mod duty;
 mod environment;
 mod helpers;
 mod key;
@@ -23,6 +24,7 @@ mod provider;
 mod providers;
 mod request;
 mod setup;
+mod teams;
 mod trial;
 mod user;
 mod words;
@@ -48,7 +50,8 @@ use self::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
-    STRONG, Sign, Surfaces as _, TextSize as _, form, height, pt, radius, sign, spoken, text_field,
+    STRONG, Sign, Surfaces as _, TextSize as _, form, height, pt, radius, sign, spoken, team,
+    text_field,
     window::{
         column_button,
         desk::{Desk, LedToSettings, Spot},
@@ -165,6 +168,17 @@ impl Settings {
             Spot::Agent(agent) if is_known(spot) => agent::open(agent.clone(), desk, window, cx),
             Spot::NewAgent => command::open_new(desk, window, cx),
             Spot::Agents | Spot::Agent(_) => agents::open(desk, cx),
+            Spot::NewDuty => duty::open_new(desk, window, cx),
+            Spot::Duty(id) => {
+                let duty = team::own_duties(desk, cx)
+                    .into_iter()
+                    .find(|it| it.id == *id);
+                match duty {
+                    Some(duty) => duty::open(duty, desk, window, cx),
+                    None => teams::open(desk, cx),
+                }
+            }
+            Spot::Teams => teams::open(desk, cx),
         }
     }
 
@@ -175,7 +189,9 @@ impl Settings {
         (!query.is_empty()).then(|| {
             let agents = self.desk.read(cx).agents().read(cx);
             let models = self.setup.read(cx).settings();
-            let all = places::all(models, agents.profiles(), cx.language());
+            let teams = team::teams(&self.desk, cx);
+            let own = team::own_duties(&self.desk, cx);
+            let all = places::all(models, agents.profiles(), &teams, &own, cx.language());
             places::search(query, all)
         })
     }
@@ -299,12 +315,7 @@ fn parts_in_a_row(desk: &Entity<Desk>, scroll: &ScrollHandle, cx: &App) -> impl 
         .track_scroll(scroll)
         .overflow_x_scroll()
         .children(all().map(|part| part.tab(desk, cx).h(height::CONTROL)));
-    div()
-        .flex_none()
-        .w_full()
-        .px(pt(12.))
-        .pt(pt(8.))
-        .child(parts)
+    div().flex_1().min_w_0().px(pt(12.)).pt(pt(8.)).child(parts)
 }
 
 /// Nobody reads on after so many. Another letter helps more.
@@ -318,6 +329,7 @@ enum Part {
     Notices,
     Keys,
     Agents,
+    Teams,
     Browser,
     Providers,
     Models,
@@ -329,7 +341,7 @@ impl Part {
     /// What is about mia itself, about the agents, and about the AI that mia uses itself.
     const GROUPS: [&[Self]; 3] = [
         &[Self::You, Self::Look, Self::Notices, Self::Keys],
-        &[Self::Agents, Self::Limits, Self::Browser],
+        &[Self::Agents, Self::Teams, Self::Limits, Self::Browser],
         &[Self::Providers, Self::Models, Self::Helpers],
     ];
 
@@ -371,6 +383,7 @@ impl Part {
             Self::Notices => Icon::News,
             Self::Keys => Icon::Keyboard,
             Self::Agents => Icon::Agent,
+            Self::Teams => Icon::Team,
             Self::Browser => Icon::Browser,
             Self::Providers => Icon::Provider,
             Self::Models => Icon::Model,
@@ -387,6 +400,7 @@ impl Part {
             Self::Notices => Spot::Notices,
             Self::Keys => Spot::Keys,
             Self::Agents => Spot::Agents,
+            Self::Teams => Spot::Teams,
             Self::Browser => Spot::Browser,
             Self::Providers => Spot::Providers,
             Self::Models => Spot::Models,
@@ -404,6 +418,7 @@ impl Spot {
             Self::Notices => Part::Notices,
             Self::Keys => Part::Keys,
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
+            Self::Teams | Self::NewDuty | Self::Duty(_) => Part::Teams,
             Self::Browser => Part::Browser,
             Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
             Self::Models | Self::AddModels(_) | Self::Model(..) => Part::Models,
@@ -479,6 +494,7 @@ impl Language {
             Part::Notices => self.notifications(),
             Part::Keys => self.shortcuts(),
             Part::Agents => self.agents(),
+            Part::Teams => self.teams(),
             Part::Browser => self.browser(),
             Part::Providers => self.providers(),
             Part::Models => self.models_heading(),

@@ -44,7 +44,7 @@ impl Agent for Claude {
             keeps_drafts: true,
             takes_settings: true,
             reports_usage: true,
-            tools_from_the_start: true,
+            has_tools: true,
             takes_pictures: true,
         };
         Profile {
@@ -189,12 +189,14 @@ fn model(model: wire::Model) -> ModelSpec {
         label: "Effort".into(),
         kind: OptionKind::Choice(levels.into_iter().map(level).collect()),
         default: None,
+        sets_effort: true,
     });
     let fast = model.supports_fast_mode.then(|| OptionSpec {
         id: "fastMode".into(),
         label: "Fast mode".into(),
         kind: OptionKind::Switch,
         default: None,
+        sets_effort: false,
     });
     ModelSpec {
         id: model.value,

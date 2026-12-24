@@ -46,7 +46,7 @@ impl Agent for Codex {
             keeps_drafts: true,
             takes_settings: true,
             reports_usage: true,
-            tools_from_the_start: true,
+            has_tools: true,
             takes_pictures: true,
         };
         Profile {
@@ -309,6 +309,7 @@ fn describe(model: wire::Model, config: &wire::Config) -> ModelSpec {
             label: label.into(),
             kind: OptionKind::Choice(choices),
             default: default.map(OptionValue::Text),
+            sets_effort: id == EFFORT,
         };
     let efforts = model
         .supported_reasoning_efforts

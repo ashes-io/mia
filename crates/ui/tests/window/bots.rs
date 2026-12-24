@@ -330,6 +330,29 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn a_profile_says_which_team_the_missions_of_its_bot_begin_with(cx: &mut TestAppContext) {
+    let mut user = at_the_profile(cx).await;
+    assert!(!user.sees("Team"), "the user has set up none");
+    let team = |n, name: &str| Team {
+        id: id(n),
+        name: name.into(),
+        rows: Vec::new(),
+    };
+    let mut teams = TeamSettings::default();
+    teams.add(team(1, "Every day"));
+    teams.add(team(2, "Careful"));
+    let mut workbench = sample::workbench(Language::English);
+    let value = serde_json::to_value(&teams).unwrap();
+    workbench.settings.insert(TeamSettings::NAME.into(), value);
+    user.show(Ok(workbench));
+    user.click_in("Team", "Default (Every day)");
+    user.click("Careful");
+    let kept: TeamSettings =
+        serde_json::from_value(user.kept(TeamSettings::NAME).unwrap()).unwrap();
+    assert_eq!(kept.bots, [(id(sample::CELIA), id(2))].into());
+}
+
+#[gpui_kit::test]
 async fn chance_picks_somebody_whom_no_other_bot_is(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
     let bots = sample::workbench(Language::English).bots;

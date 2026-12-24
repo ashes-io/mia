@@ -3,7 +3,6 @@
 use std::env;
 
 use gpui_kit::{
-    base,
     component::{Disableable as _, StyledExt as _, spinner::Spinner},
     prelude::*,
     *,
@@ -20,8 +19,8 @@ use super::{
     setup::Setup,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, STRONG,
-    Surfaces as _, TextSize as _, button, empty_state, form, main_button, problem_note, pt, radius,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, button,
+    choice_card, empty_state, form, main_button, problem_note, pt, radius,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -249,27 +248,10 @@ impl NewProvider {
             .enumerate()
             .map(|(nth, (name, about))| {
                 let chosen = self.chosen == Some(nth);
-                base::Button::new(("preset", nth))
-                    .accessibility_label(name)
-                    .aria_selected(chosen)
+                choice_card(("preset", nth), name, chosen, cx)
                     .on_click(cx.listener(move |page, _, window, cx| page.begin(nth, window, cx)))
-                    .keyboard_ring(cx)
-                    .v_flex()
-                    .items_start()
-                    .justify_center()
                     .flex_basis(pt(168.))
                     .flex_grow(1.)
-                    .min_w_0()
-                    .h(pt(48.))
-                    .px(pt(12.))
-                    .card(cx)
-                    .border_1()
-                    .map(|card| match chosen {
-                        true => card.border_color(p.blue.sign),
-                        false => card
-                            .border_color(transparent_black())
-                            .hover(|card| card.bg(p.card.blend(p.hover))),
-                    })
                     .child(div().list().font_weight(STRONG).child(name))
                     .child(
                         div()

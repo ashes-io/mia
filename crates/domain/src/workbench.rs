@@ -391,6 +391,13 @@ impl Workbench {
             .count()
     }
 
+    /// When the usage limit of an agent ends, if one of its sessions has reached one.
+    pub fn limited_until(&self, agent: &AgentId, now: Timestamp) -> Option<Timestamp> {
+        let sessions = self.sessions.iter();
+        let sessions = sessions.filter(|session| session.agent.agent == *agent);
+        (sessions.filter_map(|session| session.state.waits_until(now))).max()
+    }
+
     /// The tokens that each agent has used on a day, in an order that stays the same. Those that
     /// have used none are not there.
     pub fn used(&self, day: Date) -> Vec<(AgentId, u64)> {
@@ -607,9 +614,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        AgentChoice, AgentId, Dialog, Failure, Kind, Limits, MessageId, PageId, Party,
-        PermissionMode, Permit, Plan, Planner, Portrait, RunIn, Schedule, Usage, Verdict, Wake,
-        Watch, Wish,
+        AgentChoice, Dialog, Failure, Kind, Limits, MessageId, PageId, Party, PermissionMode,
+        Permit, Plan, Planner, Portrait, RunIn, Schedule, Usage, Verdict, Wake, Watch, Wish,
     };
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -1464,5 +1470,31 @@ mod tests {
             .map(|session| workbench.waiting_mail(session))
             .collect();
         assert_eq!(waiting, [2, 1, 0]);
+    }
+
+    #[test]
+    fn an_agent_is_at_its_limit_until_the_last_of_its_sessions_can_go_on() {
+        let until = |minute| {
+            SessionState::Idle(Some(Outcome::Failed {
+                reason: "429".into(),
+                retry_at: Some(at(minute)),
+            }))
+        };
+        let mut other = session(4, Role::Direct, until(90));
+        other.agent.agent = AgentId("codex".into());
+        let workbench = Workbench {
+            sessions: vec![
+                session(1, Role::Direct, until(60)),
+                session(2, Role::Direct, until(40)),
+                session(3, Role::Direct, SessionState::Working),
+                other,
+            ],
+            ..Default::default()
+        };
+        let limited = |agent: &str, now| workbench.limited_until(&AgentId(agent.into()), at(now));
+        assert_eq!(limited("pi", 10), Some(at(60)));
+        assert_eq!(limited("pi", 60), None);
+        assert_eq!(limited("codex", 60), Some(at(90)));
+        assert_eq!(limited("claude", 10), None);
     }
 }

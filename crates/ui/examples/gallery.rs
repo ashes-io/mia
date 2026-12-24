@@ -527,6 +527,7 @@ impl Gallery {
             label: label.into(),
             kind,
             default: default.map(|it| OptionValue::Text(it.into())),
+            sets_effort: id == "effort",
         });
         let model = |id: &str, name: &str, options: &[OptionSpec]| ModelSpec {
             id: id.into(),

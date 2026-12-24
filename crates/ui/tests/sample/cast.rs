@@ -17,7 +17,7 @@ pub fn added(agent: &CustomAgent) -> Profile {
         keeps_drafts: true,
         takes_settings: true,
         reports_usage: false,
-        tools_from_the_start: true,
+        has_tools: true,
         takes_pictures: is_chat,
     };
     let permissions = vec![PermissionMode::Ask, PermissionMode::FullAccess];
@@ -49,7 +49,7 @@ pub fn cast() -> Vec<Cast> {
             keeps_drafts: true,
             takes_settings: true,
             reports_usage: true,
-            tools_from_the_start: true,
+            has_tools: true,
             takes_pictures: true,
         };
         Cast {
@@ -75,12 +75,14 @@ pub fn cast() -> Vec<Cast> {
         label: "Effort".into(),
         kind: OptionKind::Choice(levels.iter().map(|level| choice(level)).collect()),
         default: None,
+        sets_effort: true,
     };
     let fast = OptionSpec {
         id: "fast".into(),
         label: "Fast mode".into(),
         kind: OptionKind::Switch,
         default: None,
+        sets_effort: false,
     };
     let levels = effort(&["low", "medium", "high", "max"]);
     let mut pi = agent(

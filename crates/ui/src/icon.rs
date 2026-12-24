@@ -119,6 +119,15 @@ icons! {
     Thought => "brain",
     Tool => "wrench",
 
+    // Who does what in a mission.
+    Team => "people_team",
+    Lead => "flag",
+    Explore => "compass_northwest",
+    Build => "wrench",
+    Review => "eye",
+    Challenge => "bug",
+    Audit => "clipboard_checkmark",
+
     // How something stands.
     Done => "checkmark",
     /// Leads to where something belongs.

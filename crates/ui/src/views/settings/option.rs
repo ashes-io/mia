@@ -44,6 +44,8 @@ struct Parts {
     step: Option<f64>,
     request: Option<Value>,
     default: Option<OptionValue>,
+    /// The user cannot change it, so it stays as it was.
+    sets_effort: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -70,6 +72,7 @@ impl Parts {
             step: Some(0.1),
             request: None,
             default: None,
+            sets_effort: false,
         }
     }
 
@@ -79,6 +82,7 @@ impl Parts {
             label: Some(option.spec.label.clone()),
             request: Some(option.request.clone()),
             default: option.spec.default.clone(),
+            sets_effort: option.spec.sets_effort,
             ..Self::new()
         };
         match &option.spec.kind {
@@ -110,6 +114,7 @@ impl Parts {
             label: self.label.clone()?,
             kind,
             default: None,
+            sets_effort: self.sets_effort,
         };
         // A default that the option does not take any more goes with the change.
         let default = self.default.clone();
@@ -139,6 +144,7 @@ impl Parts {
             label: String::new(),
             kind,
             default: None,
+            sets_effort: false,
         };
         let mut probe = Model::new("");
         probe.options.push(ModelOption {

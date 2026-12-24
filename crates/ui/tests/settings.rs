@@ -21,6 +21,7 @@ use desktop::Desktop;
 use gpui_kit::{
     Role, TestAppContext,
     component::{ActiveTheme as _, ThemeMode},
+    px,
 };
 use jiff::SignedDuration;
 use mia_browser::{DownloadError, Fetched, NoBrowser, Program};
@@ -50,6 +51,14 @@ async fn in_settings<'a>(part: &str, settings: Settings, cx: &'a mut TestAppCont
     user.press("ctrl-,");
     user.click(part);
     user
+}
+
+#[gpui_kit::test]
+async fn the_part_that_is_open_can_be_seen_in_a_narrow_window(cx: &mut TestAppContext) {
+    let mut user = in_settings("Helpers", Settings::default(), cx).await;
+    user.resize(480., 700.);
+    let place = user.place_in("settings", "Helpers");
+    assert!(place.x > px(0.) && place.x < px(480.), "{place:?}");
 }
 
 /// The providers as they were last kept.
@@ -634,6 +643,7 @@ async fn an_option_of_any_kind_can_be_described(cx: &mut TestAppContext) {
                 step: 0.5,
             },
             default: Some(OptionValue::Number(2.5)),
+            sets_effort: false,
         },
         request: json!({ "warmth": "{value}" }),
     };
@@ -1496,4 +1506,223 @@ async fn chosen_keys_are_there_when_the_window_opens_again(cx: &mut TestAppConte
     assert!(!user.sees("Look and language"));
     user.press("f9");
     assert!(user.sees("Look and language"));
+}
+
+/// Someone who sets up these teams, with Celia, Rowan and others as bots.
+async fn with_teams<'a>(teams: &TeamSettings, cx: &'a mut TestAppContext) -> User<'a> {
+    let mut workbench = sample::workbench(Language::English);
+    let value = serde_json::to_value(teams).unwrap();
+    workbench.settings.insert(TeamSettings::NAME.into(), value);
+    // Whoever is at a limit, or has news, is not what this is about.
+    workbench.sessions.clear();
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 2000.);
+    user.press("ctrl-,");
+    user.click("Teams");
+    user
+}
+
+fn kept_teams(user: &User) -> TeamSettings {
+    let kept = user.kept(TeamSettings::NAME).expect("something was kept");
+    serde_json::from_value(kept).unwrap()
+}
+
+fn runs(agent: &str, effort: Option<&str>) -> Who {
+    let effort = effort.map(|it| ("effort".into(), OptionValue::Text(it.into())));
+    Who::Agent(AgentChoice {
+        agent: AgentId(agent.into()),
+        selection: Selection {
+            model: None,
+            options: effort.into_iter().collect(),
+        },
+    })
+}
+
+fn team(n: u128, name: &str, rows: Vec<TeamRow>) -> Team {
+    Team {
+        id: sample::id(n),
+        name: name.into(),
+        rows,
+    }
+}
+
+fn build(entries: Vec<Who>) -> TeamRow {
+    TeamRow {
+        duty: Duty::Build,
+        entries: entries.into_iter().map(Into::into).collect(),
+        elsewhere: true,
+    }
+}
+
+#[gpui_kit::test]
+async fn the_first_team_says_who_builds_and_for_what(cx: &mut TestAppContext) {
+    let mut user = with_teams(&TeamSettings::default(), cx).await;
+    assert!(user.sees("No team yet"));
+    user.click("New team");
+    let teams = kept_teams(&user);
+    assert_eq!(teams.teams[0].name, "Team 1");
+    assert_eq!(
+        (teams.teams[0].rows.len(), teams.usual),
+        (0, Some(teams.teams[0].id))
+    );
+
+    user.click_in("Build", "As the bot");
+    user.click_in("who", "Codex");
+    user.click_in("effort", "high");
+    user.fill("Good for", "hard parts");
+    user.press("escape");
+    user.wait_to_see("Codex, high, hard parts");
+    let expected = TeamEntry {
+        who: runs("codex", Some("high")),
+        good_for: "hard parts".into(),
+    };
+    assert_eq!(kept_teams(&user).teams[0].rows[0].entries, [expected]);
+
+    user.click("Codex, high, hard parts");
+    user.click("Remove");
+    assert_eq!(kept_teams(&user), teams, "it is as at the beginning");
+
+    user.fill("Name of the team", "Every day");
+    assert_eq!(kept_teams(&user).teams[0].name, "Every day");
+}
+
+#[gpui_kit::test]
+async fn whoever_cannot_work_says_why_and_another_one_can_stand_in(cx: &mut TestAppContext) {
+    let mut gone = runs("claude", None);
+    if let Who::Agent(choice) = &mut gone {
+        choice.selection.model = Some("ancient".into());
+    }
+    let otto = Who::Bot(sample::id(sample::OTTO));
+    let row = build(vec![runs("pi", None), gone.clone(), otto.clone()]);
+    let mut teams = TeamSettings::default();
+    teams.add(team(1, "Every day", vec![row]));
+    let mut user = with_teams(&teams, cx).await;
+    for (nobody, why) in [
+        ("Pi", "Not installed"),
+        ("ancient", "The agent no longer has this model"),
+        ("Otto", "Paused"),
+    ] {
+        user.wait_to_see(&format!("{nobody}, {why}"));
+    }
+
+    user.click_in("Build", "Add another one");
+    user.click("Codex");
+    user.click_in("Build", "Codex");
+    user.click("Move forward");
+    let entries = |user: &User| -> Vec<Who> {
+        let row = kept_teams(user).teams.remove(0).rows.remove(0);
+        row.entries.into_iter().map(|entry| entry.who).collect()
+    };
+    let expected = [runs("pi", None), gone, runs("codex", None), otto];
+    assert_eq!(entries(&user), expected);
+}
+
+#[gpui_kit::test]
+async fn an_agent_at_its_limit_says_when_it_can_go_on(cx: &mut TestAppContext) {
+    let mut teams = TeamSettings::default();
+    teams.add(team(1, "Every day", vec![build(vec![runs("codex", None)])]));
+    let mut user = with_teams(&teams, cx).await;
+    let mut workbench = user.workbench();
+    let mut limited = {
+        let role = mia_domain::Role::Direct;
+        sample::session(9, role, "Exports", SessionState::Working, 1)
+    };
+    limited.agent.agent = AgentId("codex".into());
+    limited.state = SessionState::Idle(Some(Outcome::Failed {
+        reason: "Usage limit reached".into(),
+        retry_at: Some(sample::ago(-60)),
+    }));
+    workbench.sessions = vec![limited];
+    user.show(Ok(workbench));
+    let everything = user.everything();
+    assert!(
+        everything.contains("Codex, At its limit until "),
+        "{everything}"
+    );
+}
+
+#[gpui_kit::test]
+async fn whoever_judges_rather_runs_elsewhere_unless_the_user_minds(cx: &mut TestAppContext) {
+    let mut teams = TeamSettings::default();
+    teams.add(team(1, "Every day", Vec::new()));
+    let mut user = with_teams(&teams, cx).await;
+    let elsewhere = user.names(Role::Switch);
+    assert_eq!(
+        elsewhere, ["Rather on another agent"; 3],
+        "only for those who judge"
+    );
+    user.click_in("Review", "Rather on another agent");
+    let row = TeamRow {
+        elsewhere: false,
+        ..TeamRow::as_the_bot(Duty::Review)
+    };
+    assert_eq!(kept_teams(&user).teams[0].rows, [row]);
+    user.click_in("Review", "Rather on another agent");
+    assert_eq!(kept_teams(&user), teams);
+}
+
+#[gpui_kit::test]
+async fn a_bot_can_have_another_team_than_the_usual_one(cx: &mut TestAppContext) {
+    let mut teams = TeamSettings::default();
+    teams.add(team(1, "Every day", Vec::new()));
+    teams.add(team(2, "Careful", Vec::new()));
+    let mut user = with_teams(&teams, cx).await;
+    user.click("Careful");
+    user.click("Used by");
+    user.click("Celia");
+    assert_eq!(
+        kept_teams(&user).bots,
+        [(sample::id(sample::CELIA), sample::id(2))].into()
+    );
+    assert!(user.sees("Used by, Celia"));
+
+    user.click("Copy");
+    assert_eq!(kept_teams(&user).teams[2].name, "Careful (copy)");
+    user.fill("Name of the team", "Careful");
+    user.press("enter");
+    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
+
+    user.click("Careful");
+    user.click("Make it the usual one");
+    assert_eq!(kept_teams(&user).usual, Some(sample::id(2)));
+    user.click("Remove Careful…");
+    user.click("Remove Careful");
+    let kept = kept_teams(&user);
+    assert_eq!((kept.teams.len(), kept.usual), (2, Some(sample::id(1))));
+}
+
+#[gpui_kit::test]
+async fn a_duty_of_the_users_own_is_there_in_every_team(cx: &mut TestAppContext) {
+    let mut teams = TeamSettings::default();
+    teams.add(team(1, "Every day", Vec::new()));
+    let mut user = with_teams(&teams, cx).await;
+    user.click("Add a duty");
+    user.click("Add");
+    assert_eq!(user.names(Role::Alert), ["Fill this in"; 2]);
+    user.fill("Name", "Review");
+    user.fill("Instructions", "Translate every new text.");
+    user.click("Add");
+    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
+    user.fill("Name", "Translate");
+    user.click("Judges, Says whether the work of others is good");
+    user.click("Add");
+    let kept = |user: &User| -> MissionSettings {
+        serde_json::from_value(user.kept(MissionSettings::NAME).unwrap()).unwrap()
+    };
+    let settings = kept(&user);
+    let duty = &settings.duties[0];
+    assert_eq!(
+        (&*duty.name, &*duty.text, duty.manner),
+        ("Translate", "Translate every new text.", Manner::Judges)
+    );
+    assert_eq!(settings.limits, MissionLimits::default());
+
+    user.click_in("Translate", "Rather on another agent");
+    assert_eq!(kept_teams(&user).teams[0].rows.len(), 1);
+    user.click("Edit Translate");
+    user.click("Remove Translate…");
+    user.click("Remove Translate");
+    assert_eq!(kept(&user).duties, []);
+    assert_eq!(kept_teams(&user), teams);
+    assert!(user.sees("Rather on another agent"));
 }

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _,
-    bot::{self, below_agent},
+    bot::{self, model_part},
     button, choice, form, long_choice, model_choice, pt, spoken,
     window::{
         desk::{Desk, Spot},
@@ -191,7 +191,7 @@ impl Helpers {
                 page.update(cx, |page, cx| page.set(helper, runner, cx));
             };
             let id = ("agent-model", helper as usize);
-            below_agent(id, &self.desk, &setup, profile, Rc::new(set), window, cx)
+            model_part(id, &self.desk, &setup, profile, Rc::new(set), window, cx)
         });
         let gone = nth.is_none().then(|| l.chosen_agent_was_removed());
         let control = div()
