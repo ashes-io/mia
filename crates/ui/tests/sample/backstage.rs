@@ -12,9 +12,9 @@ use std::{
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::*;
 use mia_terminal::Terminal;
-use mia_ui::{Closeup, Earlier, Excerpt, Host, News};
+use mia_ui::{Browser, Closeup, Earlier, Excerpt, Host, News};
 
-use super::{Cast, added, cast};
+use super::{Cast, Scripted, added, cast};
 
 /// How many entries of a transcript are known at first, and how many come with each step back.
 pub const PAGE: usize = 100;
@@ -50,6 +50,7 @@ pub struct Backstage {
     pub files: Rc<RefCell<HashMap<BotId, BTreeMap<BotFile, String>>>>,
     /// What came of the automations, the newest first.
     pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
+    pub browser: Scripted,
     talks: Rc<RefCell<HashMap<SessionId, Talk>>>,
     watched: Rc<RefCell<HashMap<SessionId, WeakEntity<Closeup>>>>,
 }
@@ -69,6 +70,7 @@ impl Default for Backstage {
             ))),
             files: Rc::default(),
             runs: Rc::default(),
+            browser: Scripted::default(),
             talks: Rc::default(),
             watched: Rc::default(),
         }
@@ -213,6 +215,10 @@ impl Host for Backstage {
                 .update(cx, |closeup, cx| closeup.hear(news, cx))
                 .ok();
         })
+    }
+
+    fn browser(&self) -> Rc<dyn Browser> {
+        Rc::new(self.browser.clone())
     }
 }
 

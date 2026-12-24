@@ -43,7 +43,12 @@ fn a_bot_starts_two_workers_at_once_and_both_report() {
         let delivered = |it: &&Message| it.delivery == Delivery::Delivered;
         let is_report = |it: &&Message| matches!(it.kind, Kind::Report(_));
         let messages = workbench.messages.iter();
-        messages.filter(is_report).filter(delivered).count() == 2
+        let at_rest = SessionState::Idle(Some(Outcome::Completed));
+        let both = messages.filter(is_report).filter(delivered).count() == 2;
+        // The model reads the last one a moment after it was delivered.
+        both && workbench
+            .home(bot)
+            .is_some_and(|home| home.state == at_rest)
     });
     let workers: Vec<_> = workbench
         .sessions

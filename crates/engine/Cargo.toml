@@ -12,6 +12,7 @@ async-channel.workspace = true
 jiff.workspace = true
 mia-agents.workspace = true
 mia-bridge.workspace = true
+mia-browser.workspace = true
 mia-domain.workspace = true
 mia-git.workspace = true
 mia-keyring.workspace = true

@@ -94,6 +94,21 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                     )
                 }));
             }
+            Part::Browser => {
+                for (name, also) in [
+                    (
+                        l.browser_in_use(),
+                        "browser chrome chromium program path download install 浏览器 程序 路径 \
+                         下载 安装",
+                    ),
+                    (
+                        l.browser_mirror(),
+                        "mirror download address chrome 镜像 下载 地址",
+                    ),
+                ] {
+                    all.push(setting(Spot::Browser, name, within.clone(), also));
+                }
+            }
             Part::Providers => {
                 all.push(setting(
                     Spot::NewProvider,
@@ -172,6 +187,7 @@ impl Part {
         match self {
             Self::General => "general look 通用 外观",
             Self::Agents => "agent cli install mode permission environment 安装 模式 权限 环境变量",
+            Self::Browser => "browser chrome chromium web pages 浏览器 网页",
             Self::Providers => {
                 "api key keyring address header proxy timeout retry 密钥 密钥环 地址 请求头 代理 \
                  超时 重试"

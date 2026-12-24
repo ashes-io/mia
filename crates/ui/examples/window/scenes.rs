@@ -7,6 +7,7 @@ use gpui_kit::{
     ScrollDelta, ScrollEvent, Window, point, px, test::TestWindowExt as _,
 };
 use jiff::{SignedDuration, Timestamp};
+use mia_browser::{Fetched, NoBrowser};
 use mia_domain::*;
 use mia_ui::*;
 use serde_json::{Value, json};
@@ -310,6 +311,47 @@ pub const SCENES: &[Scene] = &[
         state: usual,
         memory: || set_at(json!("Limits")),
         acts: &[],
+    },
+    Scene {
+        name: "settings-browser",
+        state: |l| {
+            let state = usual(l);
+            let browser = &state.backstage.browser;
+            browser.finds(Ok(sample::downloaded("159.0.8154.112")));
+            browser.offers(Ok(Some("160.0.8201.44".into())));
+            state
+        },
+        memory: || set_at(json!("Browser")),
+        acts: &[|window, cx| {
+            let look = cx.language().pick("Look for one", "查找");
+            click("window", look, window, cx);
+        }],
+    },
+    Scene {
+        name: "settings-browser-none",
+        state: without_browser,
+        memory: || set_at(json!("Browser")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-browser-fetching",
+        state: without_browser,
+        memory: || set_at(json!("Browser")),
+        acts: &[
+            |window, cx| {
+                let download = cx.language();
+                let download =
+                    download.pick("Download Chrome for Testing", "下载 Chrome for Testing");
+                click("window", download, window, cx);
+            },
+            |_, cx| {
+                let part = Fetched::Part {
+                    bytes: 131_000_000,
+                    total: 208_000_000,
+                };
+                cx.global::<Backstage>().browser.fetches(part);
+            },
+        ],
     },
     Scene {
         name: "found-settings",
@@ -1290,6 +1332,24 @@ fn with_models(l: Language) -> State {
     if let Ok(workbench) = &mut state.workbench {
         workbench.settings.insert(name, value);
     }
+    state
+}
+
+/// There is no browser on this machine.
+fn without_browser(l: Language) -> State {
+    let state = usual(l);
+    let looked_for = [
+        "google-chrome-stable",
+        "google-chrome",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge-stable",
+        "brave-browser",
+        "vivaldi-stable",
+    ];
+    let looked_for = looked_for.into();
+    let browser = &state.backstage.browser;
+    browser.finds(Err(NoBrowser::NotFound { looked_for }));
     state
 }
 

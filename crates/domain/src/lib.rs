@@ -65,7 +65,7 @@ pub use review::{
 };
 pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
-pub use settings::{AgentPreferences, AgentSettings, Variable};
+pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
 pub use transcript::{
     ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,

@@ -14,6 +14,7 @@ use std::{
 };
 
 use jiff::{SignedDuration, Timestamp};
+use mia_browser::Browser;
 use mia_domain::*;
 use mia_engine::{Engine, Follower, News, World};
 use mia_terminal::Terminal;
@@ -67,6 +68,7 @@ impl Bench {
             run: data.path().join("run"),
             program: "/mia".into(),
             agents,
+            browser: Arc::new(Browser::new(data.path().join("browser"))),
             environment: environment(folder.path()),
             clock: Box::new(move || clock.lock().unwrap().unwrap_or_else(Timestamp::now)),
         });

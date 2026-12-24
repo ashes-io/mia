@@ -16,6 +16,7 @@ jiff.workspace = true
 ksni.workspace = true
 mia-agents.workspace = true
 mia-bridge.workspace = true
+mia-browser.workspace = true
 mia-domain.workspace = true
 mia-engine.workspace = true
 mia-store.workspace = true

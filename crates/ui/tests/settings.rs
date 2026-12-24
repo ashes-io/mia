@@ -23,6 +23,7 @@ use gpui_kit::{
     component::{ActiveTheme as _, ThemeMode},
 };
 use jiff::SignedDuration;
+use mia_browser::{DownloadError, Fetched, NoBrowser, Program};
 use mia_domain::*;
 use mia_keyring::Secret;
 use mia_models::{
@@ -1199,4 +1200,136 @@ async fn add_variables(cx: &mut TestAppContext) {
         thread::sleep(Duration::from_millis(500));
         secret.find() == Ok(None)
     });
+}
+
+// The browser
+
+/// mia looks for a browser again when anything about it is set.
+fn now_finds(found: Result<Program, NoBrowser>, user: &mut User) {
+    user.backstage.browser.finds(found);
+    let mut workbench = user.workbench();
+    let settings = json!(BrowserSettings::default());
+    (workbench.settings).insert(BrowserSettings::NAME.into(), settings);
+    user.show(Ok(workbench));
+}
+
+fn browser_settings(user: &User) -> BrowserSettings {
+    let kept = user.kept(BrowserSettings::NAME);
+    serde_json::from_value(kept.expect("something was kept")).unwrap()
+}
+
+#[gpui_kit::test]
+async fn the_page_of_the_browser_says_which_one_it_is(cx: &mut TestAppContext) {
+    let mut user = in_settings("Browser", Settings::default(), cx).await;
+    assert!(user.sees("Installed on this machine"));
+    assert!(user.sees("/usr/bin/google-chrome-stable"));
+    assert!(!user.sees("Look for one"), "the system keeps it up to date");
+
+    user.click("Choose a browser…");
+    (user.cx).simulate_path_prompt_response(|_| Some(vec!["/opt/chrome".into()]));
+    user.cx.run_until_parked();
+    let chosen = browser_settings(&user).program;
+    assert_eq!(chosen, Some("/opt/chrome".into()));
+
+    let gone = NoBrowser::ChosenMissing("/opt/chrome".into());
+    now_finds(Err(gone), &mut user);
+    assert!(user.sees("The browser you have chosen is gone"));
+    user.click("Let mia find one");
+    assert_eq!(browser_settings(&user).program, None);
+}
+
+#[gpui_kit::test]
+async fn a_browser_is_downloaded_when_there_is_none(cx: &mut TestAppContext) {
+    let mut user = in_settings("Browser", Settings::default(), cx).await;
+    assert!(!user.sees("Download Chrome for Testing"), "there is one");
+    let missing = NoBrowser::NotFound {
+        looked_for: vec!["google-chrome", "chromium"],
+    };
+    now_finds(Err(missing), &mut user);
+    assert!(user.sees("No browser found") && user.sees("chromium"));
+
+    let browser = user.backstage.browser.clone();
+    user.click("Download Chrome for Testing");
+    let part = Fetched::Part {
+        bytes: 52_000_000,
+        total: 208_000_000,
+    };
+    assert!(browser.fetches(part.clone()));
+    user.cx.run_until_parked();
+    assert!(user.sees("52 of 208 MB"));
+    user.click("Cancel");
+    assert!(!browser.fetches(part), "nobody waits for it");
+
+    user.click("Download Chrome for Testing");
+    let full = DownloadError::Storage("no space left".into());
+    browser.fetches(Fetched::Done(Err(full)));
+    user.cx.run_until_parked();
+    assert_eq!(
+        user.names(Role::Alert),
+        ["The download could not be stored: no space left"]
+    );
+
+    user.click("Download Chrome for Testing");
+    let program = sample::downloaded("150.0");
+    browser.finds(Ok(program.clone()));
+    browser.fetches(Fetched::Done(Ok(program)));
+    user.cx.run_until_parked();
+    assert!(user.sees("Chrome for Testing 150.0, downloaded by mia"));
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+}
+
+#[gpui_kit::test]
+async fn a_newer_version_of_the_browser_is_downloaded(cx: &mut TestAppContext) {
+    let mut user = in_settings("General", Settings::default(), cx).await;
+    let browser = user.backstage.browser.clone();
+    now_finds(Ok(sample::downloaded("150.0")), &mut user);
+    user.click("Browser");
+    user.click("Look for one");
+    assert!(user.sees("This is the newest."));
+
+    let reason = "no route to host";
+    browser.offers(Err(DownloadError::Unreachable(reason.into())));
+    user.click("Look for one");
+    assert_eq!(user.names(Role::Alert).len(), 1);
+    assert!(user.names(Role::Alert)[0].contains(reason));
+    assert!(!user.sees("This is the newest."));
+
+    browser.offers(Ok(Some("151.0".into())));
+    user.click("Look for one");
+    user.click("Download 151.0");
+    let part = Fetched::Part {
+        bytes: 52_000_000,
+        total: 208_000_000,
+    };
+    assert!(browser.fetches(part));
+    user.cx.run_until_parked();
+    assert!(user.sees("52 of 208 MB"));
+    assert!(!user.sees("Download 151.0"));
+    browser.finds(Ok(sample::downloaded("151.0")));
+    browser.fetches(Fetched::Done(Ok(sample::downloaded("151.0"))));
+    user.cx.run_until_parked();
+    assert!(user.sees("/home/you/.local/share/mia/browser/151.0/chrome"));
+    assert!(user.sees("Look for one"));
+}
+
+#[gpui_kit::test]
+async fn a_browser_can_come_from_a_mirror_that_nobody_can_listen_in_on(cx: &mut TestAppContext) {
+    let mut user = in_settings("Browser", Settings::default(), cx).await;
+    for wrong in ["http://mirror.example/versions.json", "https://", "mirror"] {
+        user.fill("Mirror", wrong);
+        user.press("enter");
+        let [problem] = &user.names(Role::Alert)[..] else {
+            panic!("{wrong} is taken");
+        };
+        assert!(problem.starts_with("Write an address that begins with https://."));
+        assert_eq!(user.kept(BrowserSettings::NAME), None);
+    }
+    user.fill("Mirror", "https://mirror.example/versions.json");
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+    assert_eq!(
+        browser_settings(&user).mirror.as_deref(),
+        Some("https://mirror.example/versions.json")
+    );
+    user.fill("Mirror", "");
+    assert_eq!(browser_settings(&user), BrowserSettings::default());
 }

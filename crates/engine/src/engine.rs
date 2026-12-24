@@ -9,6 +9,7 @@ use std::{
 
 use mia_agents::Agent;
 use mia_bridge::Bridge;
+use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotId, ChangedFile, Command, Event, Installation, Live,
     Loss, ModelSpec, Profile, Refused, Review, Run, SessionId, Workbench,
@@ -36,6 +37,8 @@ pub struct World {
     pub program: PathBuf,
     /// The agents that mia knows, usually [`mia_agents::agents`].
     pub agents: Vec<Box<dyn Agent>>,
+    /// The browser for the pages of the sessions. Nothing of it runs until a page is opened.
+    pub browser: Arc<Browser>,
     /// What the user's own programs get to see, usually all that mia itself does.
     pub environment: Vec<(OsString, OsString)>,
     pub clock: Clock,
@@ -59,6 +62,7 @@ pub enum StartError {
 pub struct Engine {
     inbox: Inbox,
     agents: Vec<Arc<dyn Agent>>,
+    browser: Arc<Browser>,
     /// Says nothing, but hangs up when the engine's thread has ended.
     ended: Mutex<mpsc::Receiver<()>>,
 }
@@ -131,6 +135,7 @@ impl Engine {
             ledger: Ledger::new(store, workbench),
             agents: world.agents.into_iter().map(Arc::from).collect(),
             bridge: Arc::new(bridge),
+            browser: world.browser.clone(),
             program: world.program,
             private: world.data.join("sessions"),
             environment: world.environment,
@@ -165,6 +170,7 @@ impl Engine {
         Ok(Self {
             inbox,
             agents,
+            browser: world.browser,
             ended: Mutex::new(ended),
         })
     }
@@ -240,6 +246,11 @@ impl Engine {
     pub fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
         let agents = all_agents(&self.agents, settings);
         agents.iter().map(|agent| agent.profile()).collect()
+    }
+
+    /// The browser with the pages of the sessions.
+    pub fn browser(&self) -> &Arc<Browser> {
+        &self.browser
     }
 
     /// Asks an agent for its models. It is started for that, which can take seconds.

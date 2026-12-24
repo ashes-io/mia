@@ -11,9 +11,10 @@ use std::{
 use jiff::Timestamp;
 use mia_agents::Agent;
 use mia_bridge::{Ask, Bridge, Request};
+use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, Cancel, Command, Delivery, Limits, Live, NoReport, Profile, Refused,
-    SessionId, SessionState, Workbench,
+    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live, NoReport,
+    Profile, Refused, SessionId, SessionState, Workbench,
 };
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -43,6 +44,7 @@ pub struct Core {
     /// Those that mia knows.
     pub agents: Vec<Arc<dyn Agent>>,
     pub bridge: Arc<Bridge>,
+    pub browser: Arc<Browser>,
     /// The program that has the commands `mcp` and `hook`.
     pub program: PathBuf,
     /// Where each session has a folder for its agent's files.
@@ -282,11 +284,23 @@ impl Core {
         match &*name {
             Limits::NAME => check::<Limits>(&value)?,
             AgentSettings::NAME => check::<AgentSettings>(&value)?,
+            BrowserSettings::NAME => check::<BrowserSettings>(&value)?,
             _ => {}
         }
+        let is_for_the_browser = name == BrowserSettings::NAME;
         self.ledger.set(name, value);
+        if is_for_the_browser {
+            self.set_up_browser();
+        }
         self.stirred = true;
         Ok(())
+    }
+
+    /// Has the browser follow its settings, from its next start on.
+    fn set_up_browser(&self) {
+        let BrowserSettings { program, mirror } = self.setting(BrowserSettings::NAME);
+        self.browser.programs().choose(program);
+        self.browser.programs().use_mirror(mirror);
     }
 
     /// A part of the settings, or its defaults if it was never set.
@@ -413,6 +427,7 @@ impl Core {
     /// Puts in order what the last run of mia left behind when it ended, however it did.
     pub fn recover(&mut self) -> Result<(), mia_store::Error> {
         let _ = fs::remove_dir_all(self.private.join(DRAFTS));
+        self.set_up_browser();
         let now = self.now();
         let messages = self.ledger.workbench().messages.iter();
         let in_doubt: Vec<_> = messages
