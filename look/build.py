@@ -1,198 +1,120 @@
-import re,sys,subprocess,os,glob
-S=os.path.dirname(os.path.abspath(__file__))
-FL=S+'/fluent/package/icons'
-def ic(n,w='regular',c='',st=''):
-    z=16 if 's' in c.split() else 20
-    for zz in (z,20,24,16):
-        f=f'{FL}/{n}_{zz}_{w}.svg'
-        if os.path.exists(f): break
-    s=open(f).read(); vb=re.search(r'viewBox="([^"]+)"',s)[1]
-    return f'<svg class="i {c}" style="{st}" viewBox="{vb}">'+re.sub(r'fill="#[0-9A-Fa-f]+"','',re.search(r'<svg[^>]*>(.*)</svg>',s,re.S)[1])+'</svg>'
-G=dict(a=('#4FE0B0','#0B8F86'),b=('#FFC766','#EE7A36'),c=('#A3AEFF','#5459EA'),d=('#FFA3D3','#BF4DC6'),e=('#C9E274','#55A03A'),f=('#7CDCF7','#1F7FD3'))
-MID=dict(a='#2BC59B',b='#F7A24B',c='#7F88F6',d='#E37BCD',e='#93C456',f='#4BB0E6')
-NAME=dict(a='阿青',b='老白',c='小雨',d='文档员',e='扫地僧',f='北斗')
-def sh(k):
-    w='#fff'
-    return dict(
-a=''.join(f'<ellipse cx="16" cy="11.300" rx="3.900" ry="6" fill="{w}" opacity=".62" transform="rotate({r} 16 16)"/>' for r in (0,72,144,216,288))+f'<circle cx="16" cy="16" r="2.300" fill="{w}"/>',
-b=f'<circle cx="12.700" cy="16" r="6.300" fill="{w}" opacity=".92"/><circle cx="19.700" cy="16" r="6.300" fill="{w}" opacity=".5"/>',
-c=f'<path d="M7.500 19.500c0-4.700 3.800-8.500 8.500-8.500s8.500 3.800 8.500 8.500" stroke="{w}" stroke-width="2.700" fill="none" stroke-linecap="round" opacity=".5"/><path d="M11.600 20.500a4.400 4.400 0 0 1 8.800 0" stroke="{w}" stroke-width="2.700" fill="none" stroke-linecap="round"/>',
-d=f'<path d="M16 7.300 24.200 16 16 24.700Z" fill="{w}" opacity=".5"/><path d="M16 7.300 7.800 16 16 24.700Z" fill="{w}" opacity=".94"/>',
-e=f'<path d="M20.600 19.900A7.600 7.600 0 1 1 14.300 8.500a6.300 6.300 0 0 0 6.300 11.400Z" fill="{w}" opacity=".94"/><circle cx="21.300" cy="11.700" r="2.100" fill="{w}" opacity=".6"/>',
-f=f'<path d="M16 6.600c.9 5.300 3.200 8.200 9 9.400-5.800 1.200-8.100 4.100-9 9.400-.9-5.300-3.200-8.200-9-9.400 5.800-1.200 8.100-4.100 9-9.400Z" fill="{w}" opacity=".95"/>',
-mia=f'<path d="M8.200 21.500v-6.200a3.900 3.900 0 0 1 7.800 0v6.200m0-6.200a3.900 3.900 0 0 1 7.800 0v6.200" stroke="{w}" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>')[k]
-_ic=ic
-def ic(n,w='regular',c='',st=''): return _ic(n,w,c,st) if 'l' in c.split() else _ic(n,w,'s',st)
-G=dict(a=('#34E0A1','#0FBF8F','#00A596'),b=('#FFC53D','#FF9A2E','#FF7A2F'),c=('#8E9BFF','#6B72FF','#6250F5'),d=('#FF8CCB','#F05CC0','#C94BE8'),e=('#B5E550','#6CCB4A','#2DB55F'),f=('#4FD8FF','#1FA8FF','#2B7BFF'))
-MID.update(a='#12C796',b='#FF9A2E',c='#6B72FF',d='#F05CC0',e='#6CCB4A',f='#1FA8FF')
-Z={58:44,56:44,42:32,40:28,38:28,36:26,34:26,30:24,28:22,26:20,22:18,18:15,16:14,15:13,14:12}
-def em(k,z,rad=None): z=Z.get(z,z); return em_(k,z)
-def em_(k,z,rad=None):
-    g=('#FF7A50','#FF5630','#F5402A') if k=='mia' else G[k]; rad=round(z*.28)
-    return f'<span class="em" style="width:{z}px;height:{z}px;border-radius:{rad}px;background:linear-gradient(150deg,{g[0]},{g[1]} 52%,{g[2]})"><svg viewBox="0 0 32 32">{sh(k)}</svg></span>'
-# State signs: each has its own shape, so that colour is never alone.
-def gl(s,z=16):
-    z=min(z,14)
-    a=dict(work='<circle cx="8" cy="8" r="5.600" fill="none" stroke="var(--amb)" stroke-width="2" opacity=".32"/><path d="M8 2.400A5.600 5.600 0 0 1 12.850 10.800" fill="none" stroke="var(--amb)" stroke-width="2" stroke-linecap="round"/>',
-    need='<circle cx="8" cy="8" r="6.600" fill="var(--sig)"/><path d="M8 4.700v3.800" stroke="var(--onc)" stroke-width="1.700" stroke-linecap="round"/><circle cx="8" cy="11.100" r="1" fill="var(--onc)"/>',
-    done='<circle cx="8" cy="8" r="6.600" fill="var(--grn)"/><path d="m5.200 8.200 2 2 3.700-4.100" fill="none" stroke="var(--sheet)" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/>',
-    plan='<circle cx="8" cy="8" r="5.800" fill="none" stroke="var(--faint)" stroke-width="1.600" stroke-dasharray="2.400 2.150"/>',
-    wait='<circle cx="8" cy="8" r="5.800" fill="none" stroke="var(--blue)" stroke-width="1.700"/><path d="M8 5.100V8l1.900 1.300" fill="none" stroke="var(--blue)" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"/>')[s]
-    return f'<svg class="gl" style="width:{z}px;height:{z}px" viewBox="0 0 16 16">{a}</svg>'
-AG=dict(C=('#F08A5D','#E06B3C'),X=('#4B515C','#2C3038'),P=('#8E7BFF','#6F55F5'),A=('#3FBBFF','#1E88FF'))
-def ag(k,z=18):
-    z=Z.get(z,z)
-    return f'<span class="ag" style="width:{z}px;height:{z}px;border-radius:{round(z*.31)}px;font-size:{round(z*.56)}px;background:linear-gradient(150deg,{AG[k][0]},{AG[k][1]});box-shadow:inset 0 1px 0 rgba(255,255,255,.35)">{dict(P="π").get(k,k)}</span>'
-def who(k,z,st=None):
-    z=Z.get(z,z); x=''; q=max(12,round(z*.38))
-    if st: x=f'<span style="position:absolute;right:-3px;bottom:-3px;width:{q+3}px;height:{q+3}px;border-radius:50%;background:var(--badge,var(--sheet));display:grid;place-items:center">{gl(st,q)}</span>'
-    return f'<span class="wrap" style="width:{z}px;height:{z}px">{em_(k,z)}{x}</span>'
-KC=dict(blue='--blue',amber='--amb',green='--grn',violet='--vio',coral='--sig',cyan='--cy')
-def ti(i,c,w='filled'): return f'<span class="ti" style="color:var({KC[c]})">{ic(i,w,"")}</span>'
-TC=dict(blue='#2F7BFF',amber='#FFA800',green='#12B76A',violet='#8B5CF6',coral='#FF5630',cyan='#06AED4')
-def tt(i,c): return f'<span class="ti" style="background:{TC[c]};color:#fff">{ic(i,"filled","s")}</span>'
-def big_ti(i,a,b,z=38):
-    z=Z.get(z,z)
-    return f'<span class="ag" style="width:{z}px;height:{z}px;border-radius:{round(z*.31)}px;background:linear-gradient(150deg,{a},{b})">{ic(i,"filled")}</span>'
-def me(z):
-    z=Z.get(z,z)
-    return f'<span class="em" style="width:{z}px;height:{z}px;border-radius:50%;background:linear-gradient(150deg,#6B7280,#4B5563);display:grid;place-items:center;color:#fff;font-weight:640;font-size:{round(z*.42)}px">林</span>'
-def nm(k): return f'color-mix(in oklab,{MID[k]} var(--nm),var(--nb))'
-def rail(on,start=False):
-    g=lambda k,i,n='':f'<div class="g {"on" if on==k else ""}">{ic(i,"filled" if on==k else "regular","l")}{n}</div>'
-    return f'<div class="rail">{em("mia",36,12)}<div style="height:8px"></div>{g("work","home")}{g("in","mail_inbox","" if start else "<i class=n>2</i>")}{g("all","grid")}{g("msg","chat_multiple")}{g("auto","clock")}{g("proj","folder")}<div class="sp"></div>{g("bell","alert")}{g("set","settings")}<div style="height:3px"></div>{me(30)}</div>'
-def bar(lay=1):
-    L=lambda n,k:f'<span class="ib {"on" if lay==k else ""}">{ic(n,"filled" if lay==k else "regular")}</span>'
-    return f'<div class="bar"><span class="ib">{ic("panel_left")}</span><span class="ib">{ic("arrow_left")}</span><span class="ib" style="opacity:.45">{ic("arrow_right")}</span><span class="sp"></span><div class="find">{ic("search","regular","s")}<span class="sp">搜索，或者说要做什么</span><span class="x">Ctrl K</span></div><span class="sp"></span>{L("square",1)}{L("layout_column_two",2)}{L("layout_column_one_third_right",3)}{L("grid",4)}<span style="width:10px"></span><span class="ib">{ic("subtract","regular","s")}</span><span class="ib">{ic("maximize","regular","s")}</span><span class="ib">{ic("dismiss","regular","s")}</span></div>'
-def bot(k,st,line,x='',on=False,b=False): return f'<div class="bot {"on" if on else ""}" style="--h:{MID[k]};--badge:var(--ground)">{who(k,40,st)}<div class="sp"><div class="r"><span class="t sp {"b" if on or b else "m"}" style="font-size:12.5px;line-height:18px">{NAME[k]}</span><span class="x faint">{x}</span></div><div class="t {"" if b else "soft"}" style="font-size:11.5px;line-height:16px;{"color:var(--coral);font-weight:560" if b else ""}">{line}</div></div></div>'
-def kid(a,t,x,on=False): return f'<div class="kid {"on" if on else ""}">{a}<span class="t sp">{t}</span><span class="x faint">{x}</span></div>'
-USE=f'''<div class="use"><div class="r"><span class="m sp">今天 1.2M token</span><span class="ib" style="width:20px;height:20px;margin:-3px -3px -3px 0">{ic("pause","regular","s")}</span></div><div class="stack"><i style="flex:62;background:#E8764A"></i><i style="flex:27;background:#7A828E"></i><i style="flex:11;background:#7F68FA"></i></div><div class="r g12 x faint"><span class="r g4"><i style="width:6px;height:6px;border-radius:2px;background:#E8764A"></i>Claude Code</span><span class="r g4"><i style="width:6px;height:6px;border-radius:2px;background:#7A828E"></i>Codex</span><span class="r g4"><i style="width:6px;height:6px;border-radius:2px;background:#7F68FA"></i>Pi</span></div></div>'''
-def proj(l,c,t): return f'<div class="kid" style="padding-left:7px;height:28px;color:var(--ink)"><span class="ag" style="width:16px;height:16px;border-radius:5px;font-size:8px;background:linear-gradient(150deg,{c})">{l}</span><span class="t sp m">{t}</span></div>'
-def lst(sel='a',kidon=0):
-    s=lambda k:sel==k
-    kids=f'{kid(ic("home","filled" if kidon==1 else "regular","s"),"主会话","2 分",kidon==1)}{kid(gl("work")+ag("C",16),"补四字节表情的测试","4 分",kidon==2)}{kid(gl("work")+ag("X",16),"给读取端的错误命名","9 分")}{kid(gl("done")+ag("P",16),"复现丢字的问题","21 分")}'
-    return f'''<div class="list"><div class="title"><h1>工作</h1><div class="soft" style="font-size:12px">5 个在忙，2 件事等你</div></div>
-<div class="cat"><span class="sp">Bot</span>{ic("add","regular","s")}</div>
-{bot("a","need","合并到 main 吗？","2 分",s("a"),True)}{kids if s("a") else ""}{bot("b","work","正在看 PR 214","6 分",s("b"))}{bot("f","work","正在比较两个版本的日志","1 分",s("f"))}{bot("d","need","可以运行这条命令吗？","刚刚",s("d"),True)}{bot("c",None,"CI 通过以后发布 0.9","1 时",s("c"))}
-<div class="cat" style="margin-top:7px"><span class="sp">项目</span>{ic("add","regular","s")}</div>{proj("SW","#4C8DFF,#2563FF","shop-web")}{kid(gl("work")+ag("A",16),"结算页改成两栏","12 分")}{USE}</div>'''
-def tabs(ts,on=0,x=''): return f'<div class="tabs">'+''.join(f'<span class="tab {"on" if i==on else ""}">{a}<span class="t">{t}</span>{ic("dismiss","regular","s","width:11px;height:11px;margin-left:1px") if i==on else ""}</span>' for i,(a,t) in enumerate(ts))+f'<span class="ib">{ic("add","regular","s")}</span><span class="sp"></span>{x}</div>'
-seg=lambda a,b,n=0:f'<span class="seg"><b class="{"on" if n==0 else ""}">{a}</b><b class="{"on" if n==1 else ""}">{b}</b></span>'
-more=f'<span class="ib">{ic("split_vertical","regular","s")}</span><span class="ib">{ic("more_horizontal")}</span>'
-pill=lambda a,t:f'<span class="pill">{a}{t}</span>'
-act=lambda i,c,t:f'<div class="act2">{ti(i,c)}{t}</div>'
-fold=lambda t:f'<div class="fold">{t}{ic("chevron_right","regular","s")}</div>'
-def cmp(p,model,a='C',busy=True): return f'<div class="cmp"><div class="in">{p}</div><div class="br"><span class="ib">{ic("add")}</span><span class="pick">{ic("shield_checkmark","regular","s")}先问再做</span><span class="sp"></span><span class="pick">{ag(a,18)}{model}{ic("chevron_down","regular","s")}</span><span class="go">{ic("stop" if busy else "arrow_up","filled","s" if busy else "")}</span></div></div>'
-under=lambda *x:'<div class="under">'+''.join(f'<span class="r g4">{ic(i,"regular","s")}{t}</span>' for i,t in x)+'</div>'
-DIFF=f'''<div class="dc"><div class="h">{ti("document_text","blue")}<span class="mono t sp" style="font-size:11.5px">src/stream/decoder.rs</span><span class="m" style="color:var(--green)">+3</span><span class="m" style="color:var(--red)">−1</span></div><div style="padding:5px 0">
-<div class="dl"><u>41</u><s> </s><span><span class="k">pub fn</span> <span class="f">feed</span>(&amp;<span class="k">mut</span> self, bytes: &amp;[<span class="y">u8</span>]) -&gt; <span class="y">String</span> {{</span></div>
-<div class="dl d"><u>42</u><s>−</s><span>    <span class="y">String</span>::<span class="f">from_utf8_lossy</span>(bytes).<span class="f">into_owned</span>()</span></div>
-<div class="dl a"><u>42</u><s>+</s><span>    self.tail.<span class="f">extend_from_slice</span>(bytes);</span></div>
-<div class="dl a"><u>43</u><s>+</s><span>    <span class="k">let</span> whole = <span class="f">complete_prefix</span>(&amp;self.tail);</span></div>
-<div class="dl a"><u>44</u><s>+</s><span>    <span class="y">String</span>::<span class="f">from_utf8_lossy</span>(&amp;self.tail.<span class="f">drain</span>(..whole))</span></div></div></div>'''
-def home_talk(): return f'''<div class="talk"><div class="col">
-<div class="me" style="margin:0 0 13px auto">昨晚有什么要紧的吗？明天要发版</div>
-<div class="tx" style="margin-bottom:13px">没有拦着发版的。小雨在等 CI，通过就能打标签。</div>
-{act("clock","violet",'<span>自动化</span><span class="m" style="color:var(--ink)">早上的问题汇总</span><span class="faint x">9:00</span>')}
-<div class="tx">夜里来了 3 个新问题，都不急。最值得先看的是流式输出偶尔丢字，已经有 4 个人提到。</div>
-<div class="me" style="margin:15px 0 13px auto">先修丢字这个，别的排到后面</div>
-{fold("用了 48 秒")}
-<div class="tx" style="margin-top:5px">复现了：四字节的 emoji 正好被切在两块数据之间时，<span class="code">Decoder::feed</span> 会丢掉前半个字符。</div>
-<div style="margin-top:7px">{act("task_list_square_ltr","amber",f"<span>开始了</span>{pill(gl('work'),'修复流式解码器')}")}{act("bot","cyan",f"<span>交给</span>{pill(ag('C',15),'补四字节表情的测试')}<span>和</span>{pill(ag('X',15),'给读取端的错误命名')}")}</div>
-<div style="margin-top:7px">{fold("用了 6 分 12 秒")}</div>
-<div class="tx" style="margin:5px 0 10px">修好了。没收完的字节现在留到下一块再解码，新的测试在每个位置都切了一次。</div>
-{DIFF}
-<div style="margin-top:8px">{act("question_circle","coral",f"<span>在等你决定</span>{pill(gl('need'),'现在合并到 main 吗？')}")}</div>
-</div></div><div class="col" style="padding-top:8px">{cmp("跟阿青说点什么，@ 提到别人，/ 用命令","Opus · high",busy=False)}{under(("folder","shop-web"),("branch","fix/decoder"))}</div>'''
+import sys,os; S=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,S+'/portraits')
+import parts as V; from parts import *; import more
+bar=V.bar=lambda d,n,w='':f'<span class="pbar" style="display:block;{w}"><i style="width:{round((d+.5)*100/n)}%"></i></span>'
+flat=lambda b,st='':f'<div style="{st}">{b}</div>'
+MAP=dict(a='qing',b='bai',c='yu',d='wen',f='dou',g='ding',h='xun',i='zhang')
+_mk=V.mk
+def mk(k,z=22): return _mk('mia',z) if k=='mia' else more.pic(MAP.get(k,k),round(z*1.18))
+V.mk=mk
+chev=ic('chevron_down','regular','width:12px;height:12px')
+card=lambda b,st='':f'<div class="card" style="{st}">{b}</div>'
+def bot(k,st,line,x,on=False): return f'<div class="bot {"on" if on else ""}">{mk(k,25)}<div class="sp"><div class="t m" style="line-height:17px">{BOT[k][2]}</div><div class="t x {"soft" if st=="need" else "faint"}" style="line-height:16px">{line}</div></div><div class="r g6"><span class="xx faint">{x}</span>{gl(st) if st else ""}</div></div>'
+def side(on='',sel='a',k=1,start=False,mark=()):
+    n=lambda key,i,t,x='':f'<div class="nav {"on" if on==key else ""}">{ic(i,"filled" if on==key else "regular")}<span class="sp">{t}</span>{x}</div>'
+    kids=f'<div class="kids">{kid(ic("home","filled" if k==1 else "regular"),"主会话","2 分",k==1)}{kid(gl("work"),"补四字节表情的测试","4 分",k==2)}{kid(gl("work"),"给读取端的错误命名","9 分")}{kid(gl("done"),"复现丢字的问题","21 分")}</div>'
+    bots=f'<div class="bot">{ic("add_circle","regular","width:24px;height:24px;color:var(--faint)")}<div><div class="m" style="line-height:16px">请一个 bot</div><div class="x faint" style="line-height:15px">起个名字就能用</div></div></div>' if start else bot('a','need','合并到 main 吗？','2 分',sel=='a')+(kids if sel=='a' else '')+bot('b','work','正在看 PR 214','6 分')+bot('f','work','正在比较两个版本的日志','1 分')+bot('d','need','可以运行这条命令吗？','刚刚')+bot('c','wait','CI 通过以后发布 0.9','1 时')
+    plus=f'<span class="ib" style="width:20px;height:20px">{ic("add")}</span>'
+    foot=('' if start else f'<div style="padding:0 6px 10px"><div class="r x faint" style="margin-bottom:6px"><span class="sp">今天 1.2M token</span>{ic("pause")}</div><div style="display:flex;gap:2px;height:3px"><i style="flex:62;border-radius:2px;background:#F97316"></i><i style="flex:27;border-radius:2px;background:#64748B"></i><i style="flex:11;border-radius:2px;background:#7C5CFF"></i></div></div>')+f'<div class="r g8" style="height:30px;padding:0 0 0 6px">{me(20)}<span class="sp">林</span><span class="ib">{ic("alert")}</span><span class="ib {"on" if on=="set" else ""}">{ic("settings")}</span></div>'
+    return f'''<div class="side"><div class="r brand">{mk("mia",17)}<span class="b sp" style="font-size:14px;letter-spacing:-.01em">mia</span><span class="ib">{ic("panel_left")}</span></div>
+<div class="find">{ic("search")}<span class="sp">搜索或吩咐</span><span class="xx">Ctrl K</span></div>
+{flat(n("in","mail_inbox","等你","" if start else "<span class=badge>2</span>")+n("all","grid","总览","" if start else "<span class='xx faint'>8</span>")+n("msg","chat_multiple","消息")+n("auto","clock","自动化"))}
+<div class="cat"><span class="sp">Bot</span>{plus}</div>{bots}
+<div class="cat"><span class="sp">项目</span>{plus}</div>{flat(f'<div class="nav">{ic("folder")}<span class="sp">shop-web</span></div>'+("" if start else f'<div class="kids" style="padding-left:21px">{kid(gl("work"),"结算页改成两栏","12 分")}</div>'))}
+<div style="margin-top:auto"></div><div class="foot">{foot}</div></div>'''
+WINB='<span style="width:8px"></span>'+WIN
+grip=ic('re_order_dots_vertical','regular','color:var(--line2);width:12px;margin:0 -3px 0 -4px')
+def head(a,t,sub='',st='',x='',act=False,win=False,big=False,only=False):
+    b=f'<span class="ib">{ic("split_vertical")}</span><span class="ib">{ic("maximize")}</span><span class="ib">{ic("dismiss")}</span>' if act and not only else f'<span class="ib">{ic("split_vertical") if only else ic("more_horizontal")}</span>'
+    return f'<div class="top">{a}<span class="t ttl">{t}</span><span class="t x faint" style="flex:1">{sub}</span>{gl(st,13) if st else ""}{x}{b if not big else ""}{WINB if win else ""}</div>'
+def pane(h,b,act=False,style=''): return f'<div class="pane {"act" if act else ""}" style="{style}">{h}{b}</div>'
+def pagehead(t,sub,x=''): return f'<div class="top" style="height:52px;padding-left:18px"><span class="h1">{t}</span><span class="t faint" style="flex:1;margin:3px 0 0 4px">{sub}</span>{x}{WINB}</div>'
+acts=lambda *d:'<div class="acts">'+''.join(d)+'</div>'
+V.did=did
+def box(p,model,busy=False,ask='',u=()): return V.box(p,model,busy,ask.replace('box-shadow:0 1px 0 var(--line)','').replace('padding:12px 13px 12px','padding:13px 14px 5px'),u)
+sm=seg('聊天','终端'); smt=seg('聊天','终端',1)
+def talk(): return f'''<div class="talk"><div class="col">
+<div class="me">昨晚有什么要紧的吗？明天要发版</div><div style="height:12px"></div>
+<div class="tx">没有拦着发版的。小雨在等 CI，通过就能打标签。</div><div style="height:14px"></div>
+<div class="mark">{ic("clock","regular","width:12px;height:12px")}9:00 · 早上的问题汇总</div><div style="height:10px"></div>
+<div class="tx">夜里来了 3 个新问题，都不急。最值得先看的是流式输出偶尔丢字，已经有 4 个人提到。</div><div style="height:12px"></div>
+<div class="me">先修丢字这个，别的排到后面</div><div style="height:12px"></div>
+{fold("用了 48 秒 · 读了 3 个文件，跑了 1 个命令")}
+<div class="tx" style="margin:3px 0 9px">复现了：四字节的 emoji 正好被切在两块数据之间时，<span class="code">Decoder::feed</span> 会丢掉前半个字符。</div>
+{acts(did("task_list_square_ltr","amber",f"开始了{pill(gl('work',13),'修复流式解码器')}"),did("people","cyan",f"交给{pill(gl('work',13),'补四字节表情的测试')}{pill(gl('work',13),'给读取端的错误命名')}"))}
+<div style="height:12px"></div>{fold("用了 6 分 12 秒 · 改了 3 个文件，跑了 7 个命令")}
+<div class="tx" style="margin:3px 0 10px">修好了。没收完的字节现在留到下一块再解码，新的测试在每个位置都切了一次。</div>{DIFF}<div style="height:14px"></div></div></div>
+<div class="dock">{box("或者直接说你的想法","Claude Code · Opus · high",False,ASK,(("folder","shop-web"),("branch","fix/decoder")))}</div>'''
 def panel():
-    it=lambda s,t,x,c='':f'<div class="it">{gl(s)}<span class="t sp {c}">{t}</span><span class="x faint">{x}</span></div>'
-    gr=lambda t,n,c:f'<div class="r g8" style="height:25px;padding:0 7px;margin-top:7px"><span class="b" style="font-size:11.5px;color:var(--ink)">{t}</span><span class="cnt" style="background:var({c[0]});color:var({c[1]})">{n}</span></div>'
-    g=G['a']
-    return f'''<div class="pane"><div class="banner" style="background:linear-gradient(112deg,{g[0]},{g[1]} 52%,{g[2]})"><svg viewBox="0 0 32 32" style="position:absolute;right:-11px;top:-34px;width:141px;height:141px;opacity:.34">{sh("a")}</svg><span class="r g4" style="position:absolute;right:8px;top:8px;color:#fff"><span class="ib" style="color:#fff;background:rgba(0,0,0,.16)">{ic("settings","regular","s")}</span><span class="ib" style="color:#fff;background:rgba(0,0,0,.16)">{ic("more_horizontal","regular","s")}</span></span></div>
-<div style="padding:0 11px;margin-top:-21px;position:relative"><span style="display:block;width:44px;border-radius:12px;box-shadow:0 0 0 3px var(--sheet)">{em("a",56,18)}</span><div style="font-size:15px;line-height:24px;font-weight:600;margin-top:7px;letter-spacing:-.01em">阿青</div><div class="soft" style="font-size:12px">写代码的，记得 shop-web 的 14 条约定</div>
-<div class="r" style="margin:11px 0 10px;gap:3px;box-shadow:0 1px 0 var(--line);padding-bottom:7px"><span class="tab on" style="padding:0 7px">事项</span><span class="tab" style="padding:0 7px">改动</span><span class="tab" style="padding:0 7px">文件</span><span class="tab" style="padding:0 7px">浏览器</span></div>
-<div class="ask" style="padding:11px"><div class="r g8" style="font-size:11.5px"><span class="b" style="color:var(--coral)">等你决定</span><span class="faint sp" style="text-align:right">2 分</span></div><div class="m" style="font-size:13px;line-height:19px;margin-top:5px">现在合并到 main 吗？</div><div class="r g8 soft" style="font-size:11.5px;margin-top:6px">{ic("branch","regular","s")}fix/decoder<span class="m" style="color:var(--green)">+86</span><span class="m" style="color:var(--red)">−12</span></div><div class="r g6" style="margin-top:10px"><span class="bt c sm">合并</span><span class="bt sm">先看改动</span><span class="bt sm">再等等</span></div></div></div>
-<div style="padding:3px 7px 0">{gr("进行中",2,("--at","--amber"))}{it("work","修复流式解码器","18 分")}{it("work","整理错误类型","41 分")}{gr("等别人",1,("--bt","--blue"))}{it("wait","升级到新版协议","等 CI")}{gr("打算做",2,("--sel","--soft"))}{it("plan","长回复滚动时会卡","1 天")}{it("plan","把日期换成当地时间","2 天")}{gr("做完了",14,("--gt","--green"))}{it("done","登录后回到原来的页面","3 时","soft")}</div></div>'''
-def frame(on,l,b,body,start=False): return f'<div class="app">{rail(on,start)}{b}{l}{body}</div>'
+    it=lambda s,t,x,more='':f'<div class="it"><div class="r">{gl(s)}<span class="t sp">{t}</span><span class="xx faint">{x}</span></div>{more}</div>'
+    pl=lambda t,d,n:f'<div class="r g8 xx faint" style="margin:3px 0 1px 23px;height:auto"><span class="t">{t}</span>{bar(d,n,"flex:1;min-width:50px")}<span>{d+1}/{n}</span></div>'
+    g=lambda t,n,b,up=False:f'<div class="gh"><span class="sp">{t}</span><span style="font-weight:400">{n}</span></div>'+(card(b,'padding:3px 2px') if up else flat(b))
+    return f'''<div class="pane">{top([('','事项'),('','改动'),('','文件'),('','浏览器')],0,'',True)}
+<div style="padding:4px 8px 0;display:flex;flex-direction:column;gap:1px">{flat(f'<div class="r g12">{mk("a",40)}<div class="sp"><div class="b" style="font-size:14px;line-height:20px">阿青</div><div class="x faint">写代码，记得 shop-web 的约定</div></div><span class="ib">{ic("settings")}</span></div>','padding:4px 4px 4px 8px')}
+{g("等你",1,it("need","修复流式解码器","2 分"),True)}{g("进行中",2,it("work","整理错误类型","41 分",pl("改写入端",2,5))+it("work","给日志加上会话编号","6 分",pl("找出所有写日志的地方",0,3)))}{g("等别人",1,it("wait","升级到新版协议","等 CI"))}{g("打算做",2,it("plan","长回复滚动时会卡","1 天")+it("plan","把日期换成当地时间","2 天"))}{g("做完了",14,it("done","登录后回到原来的页面","3 时")+it("done","复现丢字的问题","昨天")+it("done","深色模式下的链接颜色","昨天"))}{g("自动化",1,f'<div class="it"><div class="r"><span style="color:var(--faint)">{ic("clock","regular","width:14px;height:14px")}</span><span class="t sp">早上的问题汇总</span><span class="xx faint">每天 9:00</span></div></div>')}</div></div>'''
 def work():
-    t=tabs([(em('a',18,6),'阿青'),(em('b',18,6),'检查 PR 214'),(em('f',18,6),'查超时')],0,seg('聊天','终端')+'<span style="width:3px"></span>'+more)
-    return frame('work',lst('a',1),bar(1),f'<div class="stage" style="grid-template-columns:minmax(0,1fr) 284px"><div class="pane">{t}{home_talk()}</div>{panel()}</div>')
-def term():
-    c=lambda x,s:f'<span style="color:var({s})">{x}</span>'
-    return f'''<div class="term"><div>{c('•','--faint')} <span class="soft">先看审查意见，再对着改动逐个核对。</span>
-
-{c('•','--green')} <b style="font-weight:600">Ran</b> git diff main...pr-214 --stat
-  {c('└ src/stream/reader.rs','--faint')} {c('| 88 ','--faint')}{c('++++++++','--green')}{c('---','--red')}
-    {c('src/stream/writer.rs','--faint')} {c('| 41 ','--faint')}{c('+++++','--green')}{c('-','--red')}
-
-{c('•','--violet')} <b style="font-weight:600">Explored</b>
-  {c('└ Read reader.rs, writer.rs','--faint')}
-
-{c('•','--amber')} 第 88 行：错误被吞掉了，调用方不会知道读取失败。
-
-{c('◦ 正在看 src/stream/writer.rs','--amber')} {c('(6m 04s · esc 中断)','--faint')}
-
-<span style="display:block;box-shadow:0 -1px 0 var(--line2);margin:3px -13px 0;padding:7px 13px 0">› <span style="display:inline-block;width:6px;height:12px;background:var(--ink);vertical-align:-3px"></span> <span class="faint">Ask Codex to do anything</span></span></div></div>'''
-PL=lambda done,now,n,w=0:f'<span class="r g4" style="{"" if w else "width:100%"}">'+''.join(f'<i style="{f"width:{w}px" if w else "flex:1"};height:4px;border-radius:3px;background:{"var(--grn)" if i<done else "var(--amb)" if i==done else "var(--track)"}"></i>' for i in range(n))+'</span>'
-def split():
-    left=f'''<div class="pane act">{tabs([(em('a',18,6),'补四字节表情的测试'),(em('a',18,6),'阿青')],0,seg('聊天','终端')+'<span style="width:3px"></span>'+more)}<div class="talk"><div class="col" style="padding:0 16px">
-<div class="r g10" style="align-items:flex-start">{em('a',28)}<div class="sp"><div class="r g8"><span class="b" style="color:{nm('a')}">阿青</span><span class="faint x">交代任务 · 16:41</span></div><div class="tx" style="margin-top:1px">从现在的分支开始，解码器会留住没收完的字符。用四字节的 emoji 写个测试，在每个位置都切一次。</div></div></div>
-<div style="height:10px"></div>{fold('用了 1 分 20 秒')}
-<div style="margin:3px 0 7px">{act('document_text','blue','<span>读了</span><span class="mono" style="color:var(--ink)">decoder.rs</span><span>和</span><span class="mono" style="color:var(--ink)">tests/stream.rs</span>')}{act('search','violet','<span>搜索</span><span class="mono" style="color:var(--ink)">emoji</span><span class="faint">没有结果</span>')}{act('edit','amber','<span>新建了</span><span class="mono" style="color:var(--ink)">tests/emoji.rs</span><span class="m" style="color:var(--green)">+42</span>')}</div>
-<div class="tx">还没有四字节字符的测试。我会在每个可能的位置把它切开，<span class="code">Decoder::feed</span> 每次都该给出同样的文字。</div>
-<div class="card" style="margin-top:11px;padding:10px 11px"><div class="r g8" style="font-size:12px"><span class="m sp">在每个位置切开</span><span class="faint x">计划 3 / 5</span></div><div style="margin-top:7px">{PL(2,2,5)}</div></div>
-<div class="dc" style="margin-top:8px"><div class="h">{ti('window_console','green')}<span class="mono t sp" style="font-size:11.5px">cargo test --test emoji</span>{gl('work')}<span class="x faint">12 秒</span></div><div class="mono soft" style="padding:7px 10px 8px 34px;line-height:17px">test splits_every_byte ... <span style="color:var(--green)">ok</span><br>test keeps_the_tail ... <span style="color:var(--green)">ok</span></div></div>
-<div class="me" style="margin:13px 0 3px auto">顺便看看组合表情会不会也断开</div><div class="faint x" style="text-align:right;margin-bottom:8px">这一步做完就看</div></div></div>
-<div style="padding:0 10px"><div class="live" style="padding:0 5px 7px">{gl('work')}<span>正在运行测试</span><span class="faint">4 分 12 秒</span></div>{cmp('跟这个 worker 说点什么','Opus · high')}{under(('folder','shop-web'),('branch','mia/emoji-test'))}</div></div>'''
-    b=f'<div class="pane">{tabs([(em("b",18,6),"检查 PR 214")],0,seg("聊天","终端",1)+more)}{term()}</div>'
-    web=f'''<div class="pane">{tabs([(ic("globe","regular","s"),"结算页"),(em("f",18,6),"查超时")],0,more)}<div class="r g4" style="height:33px;padding:0 7px;box-shadow:0 1px 0 var(--line)"><span class="ib">{ic("arrow_left","regular","s")}</span><span class="ib" style="opacity:.45">{ic("arrow_right","regular","s")}</span><span class="ib">{ic("arrow_clockwise","regular","s")}</span><div class="r g8 sp" style="height:23px;border-radius:7px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);padding:0 8px;font-size:11.5px">{ic("globe","regular","s")}localhost:3000/checkout</div><span class="r g6 x" style="padding:0 7px 0 8px">{em("f",18,6)}<span class="soft">北斗在操作</span></span><span class="bt sm">我来</span></div>
-<div style="flex:1;background:#fff;color:#1b1f2b;position:relative;padding:16px 21px"><div style="font-size:14px;font-weight:680">确认订单</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px"><div><div style="font-size:11px;color:#667">城市</div><div style="height:28px;border-radius:7px;border:1px solid #d8dbe6;padding:5px 8px;margin-top:3px">杭州</div></div><div><div style="font-size:11px;color:#667">邮编</div><div style="height:28px;border-radius:7px;border:1px solid #d8dbe6;padding:5px 8px;margin-top:3px">310000</div></div></div><div style="margin-top:13px;display:inline-block;background:#14b38a;color:#fff;font-weight:600;border-radius:7px;padding:7px 16px">付款</div><i style="position:absolute;left:46px;top:110px;width:28px;height:28px;border-radius:50%;border:2.5px solid {MID["f"]};background:rgba(63,169,238,.2)"></i></div></div>'''
-    return frame('work',lst('a',2),bar(3),f'<div class="stage" style="grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-rows:minmax(0,1.08fr) minmax(0,1fr)">{left.replace("pane act","pane act",1).replace("<div class=\"pane act\">","<div class=\"pane act\" style=\"grid-row:1/3\">",1)}{b}{web}</div>')
+    return frame(side(),f'<div class="stage" style="grid-template-columns:minmax(0,1fr) 300px">{pane(head(mk("a",17),"阿青","主会话","",sm+PAN(True),True,only=True),talk())}{panel()}</div>')
+def worker(short=False): return f'''<div class="talk"><div class="col">
+<div class="r g8" style="align-items:flex-start">{mk("a",19)}<div class="sp"><div class="r g8"><span class="m">阿青</span><span class="faint xx">交代任务 · 16:41</span></div><div class="tx">从现在的分支开始，用四字节的 emoji 写个测试，在每个位置都切一次。</div></div></div>
+<div style="height:10px"></div>{acts(did("document_text","blue",f"读了 {code('decoder.rs')} 和 {code('tests/stream.rs')}"),did("edit","amber",f"新建了 {code('tests/emoji.rs')} {plus_(42)}"))}
+<div class="tx" style="margin-top:9px">还没有四字节字符的测试。我会在每个可能的位置把它切开，<span class="code">Decoder::feed</span> 每次都该给出同样的文字。</div>
+<div class="card" style="margin:10px 0;padding:8px 11px 11px"><div class="r x" style="margin-bottom:7px"><span class="sp">在每个位置切开</span><span class="faint">3 / 5</span></div>{bar(2,5)}</div>
+<div class="dc"><div class="h">{wk("window_console","green")}<span class="mono sp t">cargo test --test emoji</span><span class="xx faint">12 秒</span>{gl("work",13)}</div><div class="mono soft" style="padding:7px 12px 9px 35px;line-height:18px">test splits_every_byte ... <span style="color:var(--green)">ok</span><br>test keeps_the_tail ... <span style="color:var(--green)">ok</span></div></div>
+<div style="height:12px"></div><div class="me">顺便看看组合表情会不会也断开</div><div class="xx faint" style="text-align:right;margin:3px 2px 12px">这一步做完就看</div></div></div>
+<div class="dock">{box("跟这个 worker 说点什么","Opus · high",True)}</div>'''
+def small(k,q,a,ask): return f'<div class="talk"><div class="col"><div class="me">{q}</div><div style="height:10px"></div><div class="tx">{a}</div><div style="height:12px"></div></div></div><div class="dock">{ask}</div>'
+def webp(): return f'''<div class="r g4" style="height:34px;padding:0 6px;flex:none"><span class="ib">{ic("arrow_left")}</span><span class="ib">{ic("arrow_clockwise")}</span><div class="sp t x" style="height:23px;line-height:23px;border-radius:5px;background:var(--psel);padding:0 10px">localhost:3000/checkout</div><span class="r g6 x soft" style="padding:0 6px 0 8px">{mk("f",14)}北斗在操作</span><span class="bt" style="height:26px">我来</span></div>
+<div style="flex:1;background:#fff;color:#1b1f2b;position:relative;padding:16px 20px;min-height:0"><div style="font-size:15px;font-weight:600">确认订单</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px"><div><div class="xx" style="color:#667">城市</div><div style="height:28px;border-radius:5px;border:1px solid #dfe2ea;padding:4px 10px;margin-top:3px">杭州</div></div><div><div class="xx" style="color:#667">邮编</div><div style="height:28px;border-radius:5px;border:1px solid #dfe2ea;padding:4px 10px;margin-top:3px">310000</div></div></div><div style="margin-top:12px;display:inline-block;background:#17191E;color:#fff;font-weight:500;border-radius:5px;padding:5px 18px">付款</div><i style="position:absolute;left:44px;top:103px;width:26px;height:26px;border-radius:50%;border:2px solid #2F6BFF"></i></div>'''
+CMD=f'<div style="padding:12px 14px 4px"><div class="r g8">{gl("need",14)}<span class="m">可以运行这条命令吗？</span></div><div class="mono t" style="margin:7px 0 9px;background:var(--well);border-radius:7px;padding:7px 11px">npm publish --access public ./docs/api</div><div class="r g6">{answers("这次允许","以后都允许","不允许")}</div></div>'
+def panes(drag=False):
+    A=pane(head(mk("a",17),"补四字节表情的测试","阿青的 worker","work",sm,True),worker(),True,'grid-area:a')
+    B=pane(head(mk("b",17),"检查 PR 214","老白 · Codex","work",smt),term(),False,'grid-area:b')
+    C=pane(head(mk("f",17),"查超时","北斗","work"),webp(),False,'grid-area:c')
+    D=pane(head(mk("d",17),"更新接口文档","文档员","need",'',False,True),small("d","接口文档跟上 0.9，页面也发出去","新的参数都写进去了，例子也重新跑过。发布以后，发版说明里的链接就能打开。",box("或者直接说你的想法","Sonnet",False,CMD)),False,'grid-area:d')
+    E_=pane(head(ic("folder"),"结算页改成两栏","shop-web · Pi","work"),f'<div class="talk"><div class="col"><div class="tx">两栏在 960 以下会并成一栏，付款按钮始终看得见。</div><div style="height:9px"></div>{acts(did("edit","amber",f"改了 {code("checkout.css")} {plus_(24,9)}"),did("edit","amber",f"改了 {code("Checkout.tsx")} {plus_(11,4)}"))}<div style="height:12px"></div></div></div><div class="dock">{box("说点什么","Pi · high",True)}</div>',False,'grid-area:e')
+    if not drag: return frame(side(k=2),f'<div class="stage" style="grid-template-columns:1.12fr 1fr .92fr;grid-template-rows:1.02fr .3fr .74fr;grid-template-areas:\'a b d\' \'a b e\' \'a c e\'">{A}{B}{D}{C}{E_}</div>')
+    gh=f'<div class="float" style="left:842px;top:246px;width:330px;height:250px;display:flex;flex-direction:column">{head(mk("f",17),"查超时","北斗","work")}{webp()}</div><svg style="position:absolute;left:1006px;top:252px" width="20" height="22" viewBox="0 0 20 22"><path d="M6 9.500V4a1.500 1.500 0 0 1 3 0v4-5.500a1.500 1.500 0 0 1 3 0V8 4a1.500 1.500 0 0 1 3 0v5-3a1.500 1.500 0 0 1 3 0v7c0 4-2.500 7-6.500 7-3 0-4.500-1.200-6-4L3 11.500c-.8-1.600 1.200-2.800 2.200-1.500Z" fill="#fff" stroke="#17191E" stroke-width="1.200" stroke-linejoin="round"/></svg>'
+    zone=f'<div style="grid-area:z;border-radius:10px;background:var(--drop);display:grid;place-items:center;color:var(--blue);font-weight:500"><span class="r g6">{ic("panel_right")}放在这里</span></div>'
+    D2=D.replace('grid-area:d','grid-area:d'); 
+    return frame(side(k=2),f'<div class="stage" style="grid-template-columns:1.12fr 1fr .92fr;grid-template-rows:1fr 1fr;grid-template-areas:\'a b d\' \'a b z\'">{A}{B}{D2}{zone}</div>{gh}')
 def inbox():
-    def card(k,item,q,more_,ans): return f'<div class="ask"><div class="r g10" style="--badge:var(--raise)">{em(k,34)}<div class="sp"><div class="b" style="line-height:17px">{NAME[k]}</div><div class="faint x" style="line-height:14px">{item}</div></div><span class="ib">{ic("open")}</span></div><div class="b" style="font-size:14px;line-height:23px;margin-top:11px;letter-spacing:-.005em">{q}</div>{more_}<div class="r g8" style="margin-top:12px">{ans}<span class="sp"></span><span class="ib">{ic("chat")}</span></div></div>'
-    well='background:var(--well);box-shadow:inset 0 0 0 1px var(--line);border-radius:9px;'
-    a=card('a','修复流式解码器 · 2 分','现在合并到 main 吗？',f'<div class="soft" style="font-size:12.5px;margin-top:3px">测试都过了，改动只在解码器里。</div><div class="r g10" style="margin-top:9px;{well}padding:7px 10px 7px 7px;font-size:12px">{ti("branch","violet")}<span class="m">fix/decoder</span><span class="faint">到 main</span><span class="sp"></span><span class="m" style="color:var(--green)">+86</span><span class="m" style="color:var(--red)">−12</span><span class="faint">3 个文件</span></div>','<span class="bt c">合并</span><span class="bt">先看改动</span><span class="bt">再等等</span>')
-    b=card('d','更新接口文档 · 刚刚','可以运行这条命令吗？',f'<div style="margin-top:9px;{well}padding:7px 10px 8px 7px"><div class="r g10">{ti("window_console","green")}<span class="mono" style="font-size:11.5px">npm publish --access public ./docs/api</span></div><div class="soft" style="font-size:12px;margin:5px 0 0 26px">发布新的页面，发版说明里的链接才能打开。</div></div>','<span class="bt c">这次允许</span><span class="bt">以后都允许</span><span class="bt">不允许</span>')
-    row=lambda k,t,s,p,x:f'<div class="r g12" style="height:49px;padding:0 11px;{"box-shadow:0 -1px 0 var(--line)" if k!="a" else ""}">{who(k,34,"work")}<div class="sp"><div class="t m" style="line-height:18px;font-size:12.5px">{t}</div><div class="t faint x">{s}</div></div>{p}<span class="x faint" style="width:30px;text-align:right">{x}</span></div>'
-    body=f'''<div class="pane"><div class="page" style="position:relative"><h1>2 件事等你决定</h1><div class="soft" style="font-size:13px;margin:2px 0 16px">其他 3 件都在顺利进行。</div>{a}<div style="height:10px"></div>{b}<div class="r g8" style="margin:18px 3px 7px"><span class="b" style="font-size:12.5px">进行中</span><span class="cnt" style="background:var(--at);color:var(--amber)">3</span></div><div class="grp" style="--badge:var(--raise)">{row('a','补四字节表情的测试','阿青 · 正在运行 cargo test',PL(2,2,5,20),'4 分')}{row('b','检查 PR 214','老白 · 正在看 writer.rs',PL(4,4,7,13),'6 分')}{row('f','查超时','北斗 · 正在打开结算页','','1 分')}</div></div></div>'''
-    return frame('in',lst(''),bar(0),f'<div class="stage">{body}</div>')
+    def c(k,item,q_,sub,more_,ans): return f'<div class="tile" style="padding:0"><div class="r g8 x faint" style="height:44px;padding:4px 14px 0">{mk(k,20)}<span class="m" style="color:var(--ink)">{BOT[k][2]}</span><span class="sp t">{item}</span>{ic("open")}</div><div style="padding:8px 16px 16px"><div class="r g8">{gl("need",15)}<span class="m" style="font-size:14px;line-height:20px">{q_}</span></div><div class="soft" style="margin:2px 0 11px 23px">{sub}</div><div style="margin-left:23px">{more_}</div><div class="r g6" style="margin:12px 0 0 23px">{ans}<span class="sp"></span><span class="ib">{ic("chat")}</span></div></div></div>'
+    w='background:var(--well);border-radius:7px;height:33px;padding:0 11px;gap:9px'
+    a=c('a','修复流式解码器 · 2 分','现在合并到 main 吗？','测试都过了，改动只在解码器里。',f'<div class="r x" style="{w}">{ic("branch","regular","color:var(--vio)")}<span>fix/decoder</span><span class="faint sp">到 main</span>{plus_(86,12)}<span class="faint">3 个文件</span></div>',answers('合并','先看改动','再等等'))
+    b=c('d','更新接口文档 · 刚刚','可以运行这条命令吗？','发布新的页面，发版说明里的链接才能打开。',f'<div class="r" style="{w}">{wk("window_console","green")}<span class="mono">npm publish --access public ./docs/api</span></div>',f'<span class="bt p">这次允许</span><span class="bt">以后都允许</span><span class="bt">不允许</span>')
+    row=lambda k,t,s,p,x,g='work':f'<div class="sr">{mk(k,24)}<div class="sp"><div class="t" style="line-height:17px">{t}</div><div class="t xx faint" style="line-height:16px">{s}</div></div><span style="width:200px;display:flex">{p}</span><span class="xx faint" style="width:34px;text-align:right">{x}</span>{gl(g)}</div>'
+    grp=lambda t,b:f'<div class="r g6 x faint" style="margin:18px 2px 7px">{t}</div><div class="grp">{b}</div>'
+    return frame(side('in',''),f'''<div class="stage"><div class="pane">{pagehead("等你","2 件事等你决定，其他都在顺利进行")}<div class="page" style="padding:4px 16px 16px"><div class="x2">{a}{b}</div>
+{grp("进行中 4",row('a','补四字节表情的测试','阿青 · 正在运行 cargo test',bar(2,5),'4 分')+row('b','检查 PR 214','老白 · 正在看 writer.rs',bar(4,7),'6 分')+row('f','查超时','北斗 · 正在打开结算页','','1 分')+row('c','发布 0.9','小雨 · 等 CI 通过','','1 时','wait'))}
+{grp("今天决定过的 3",row('a','先修丢字，别的排到后面','阿青 · 你说了：先修这个','','2 时','done')+row('b','PR 209 可以合并','老白 · 你选了：合并','','3 时','done')+row('d','每周一写更新说明','文档员 · 你选了：以后都允许','','5 时','done'))}</div></div></div>''')
 def overview():
-    def tile(k,st,t,sub,body,ft,a): return f'<div class="{"ask" if st=="need" else "tile"}" style="--h:{MID[k]};--badge:var(--raise);display:flex;flex-direction:column;min-width:0;min-height:0;padding:11px"><div class="r g12">{who(k,36,st)}<div class="sp"><div class="t b" style="font-size:12.5px;line-height:17px">{t}</div><div class="r g6 faint x">{ag(a,14)}<span class="t">{sub}</span></div></div><span class="ib">{ic("arrow_maximize","regular","s")}</span></div><div style="flex:1;min-height:0;overflow:hidden;margin-top:9px">{body}</div>{ft}</div>'
-    tx=lambda t:f'<div style="font-size:12.5px;line-height:18px">{t}</div>'
-    lv=lambda t,x,g='work':f'<div class="live" style="margin-top:8px">{gl(g)}<span class="t sp">{t}</span><span class="faint">{x}</span></div>'
-    pl=lambda t,*a:f'<div class="r g8 soft x" style="margin:8px 0 6px"><span class="t sp">{t}</span><span class="faint">{a[0]+1} / {a[2]}</span></div>{PL(*a)}'
-    q=lambda t,d,x:f'<div class="b" style="font-size:13px;line-height:19px">{t}</div><div class="soft t" style="font-size:12px;margin-top:2px">{d}</div>{x}'
-    out=lambda *l:'<div class="mono soft" style="margin-top:7px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);border-radius:7px;padding:5px 8px;font-size:11px;line-height:16px">'+'<br>'.join(l)+'</div>'
-    ok='<span style="color:var(--green)">ok</span>'
-    c=[tile('a','need','修复流式解码器','阿青',q('现在合并到 main 吗？','测试都过了，改动只在解码器里。',f'<div class="r g8 soft" style="margin-top:6px;font-size:11.5px">{ic("branch","regular","s")}fix/decoder<span class="m" style="color:var(--green)">+86</span><span class="m" style="color:var(--red)">−12</span></div>'),'<div class="r g6"><span class="bt c sm">合并</span><span class="bt sm">先看改动</span><span class="bt sm">再等等</span></div>','C'),
-    tile('d','need','更新接口文档','文档员',q('可以运行这条命令吗？','发布新的页面，链接才能打开。',out('npm publish ./docs/api')),'<div class="r g6"><span class="bt c sm">这次允许</span><span class="bt sm">以后都允许</span><span class="bt sm">不允许</span></div>','C'),
-    tile('a','work','补四字节表情的测试','阿青 的 worker',tx('我会在每个可能的位置把它切开。')+pl('在每个位置切开',2,2,5)+out(f'test splits_every_byte ... {ok}',f'test keeps_the_tail ... {ok}'),lv('正在运行 cargo test','4 分'),'C'),
-    tile('b','work','检查 PR 214','老白 · 终端',tx('第 88 行：错误被吞掉了，调用方不会知道读取失败。')+pl('看 writer.rs',4,4,7),lv('正在看 src/stream/writer.rs','6 分'),'X'),
-    tile('f','work','查超时','北斗',tx('超时都集中在 03:10 之后，那时刚好发过一版。我去比一下两个版本的连接池设置。'),lv('正在打开 localhost:3000/checkout','1 分'),'P'),
-    tile('a','work','给读取端的错误命名','阿青 的 worker',f'<div style="margin-top:-4px">{act("edit","amber","<span>改了</span><span class=mono style=color:var(--ink)>reader.rs</span><span class=m style=color:var(--green)>+31</span>")}{act("edit","amber","<span>改了</span><span class=mono style=color:var(--ink)>error.rs</span><span class=m style=color:var(--green)>+18</span>")}</div>'+tx('读取失败和内容不完整现在是两种错误了。'),lv('正在运行 cargo clippy','9 分'),'X'),
-    tile('f','work','结算页改成两栏','你的会话 · shop-web',tx('两栏在 960 以下会并成一栏，付款按钮始终看得见。')+pl('调整手机上的间距',3,3,4),lv('正在改 checkout.css','12 分'),'A').replace(em('f',36),big_ti('code','#4C8DFF','#2563FF',36)),
-    tile('c','wait','发布 0.9','小雨',tx('变更日志写好了，标签也打好了。CI 通过以后我就发布。'),lv('等 CI 通过','1 小时','wait'),'C'),
-    f'<div style="border-radius:13px;box-shadow:inset 0 0 0 1.5px var(--line2);display:grid;place-content:center;justify-items:center;gap:7px;color:var(--soft)">{ic("add")}<span class="m">再开始一件</span></div>']
-    hd=f'<div class="r g12" style="padding:13px 18px 11px"><div class="sp"><div style="font-size:16px;line-height:27px;font-weight:600;letter-spacing:-.015em">总览</div><div class="soft">5 个在忙，2 个等你，1 个等 CI</div></div>{seg("全部 8","等你 2")}</div>'
-    return frame('all',lst(''),bar(0),f'<div class="stage"><div class="pane">{hd}<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:186px;gap:10px;padding:0 16px 16px">{"".join(c)}</div></div></div>')
+    h=V.overview(); i=h.index('<div style="flex:1;min-height:0;display:grid'); g=h[i:]; g=g[:g.rindex('</div></div></div>')]
+    g=g.replace('repeat(3,minmax(0,1fr))','repeat(4,minmax(0,1fr))').replace('grid-auto-rows:188px;gap:12px;padding:0 20px 20px','grid-auto-rows:204px;gap:12px;padding:4px 16px 16px;align-content:start').replace('box-shadow:inset 0 0 0 1px var(--line);border-radius:6px;padding:5px 10px','border-radius:7px;padding:7px 11px').replace('border-radius:9px;box-shadow:inset 0 0 0 1px var(--line2);display:grid','border-radius:9px;background:var(--well);display:grid')
+    return frame(side('all',''),f'<div class="stage"><div class="pane">{pagehead("总览","5 个在忙，2 个等你，1 个等 CI",seg("全部 8","等你 2"))}{g}</div></div>')
 def settings():
-    n=lambda i,t,c,on=False:f'<div class="kid {"on" if on else ""}" style="padding-left:7px;height:31px;font-size:12.5px">{tt(i,c)}<span class="sp">{t}</span></div>'
-    left=f'''<div class="list"><div class="title"><h1>设置</h1></div><div class="bot" style="margin-bottom:5px">{me(40)}<div class="sp"><div class="b" style="font-size:12.5px">林</div><div class="faint x">名字和头像</div></div></div><div class="cat">mia</div>{n('color','外观和语言','violet')}{n('alert','通知','amber')}{n('keyboard','快捷键','blue')}<div class="cat" style="margin-top:7px">Agent</div>{n('bot','Agent','cyan',True)}{n('gauge','用量和上限','green')}{n('globe','浏览器','blue')}<div class="cat" style="margin-top:7px">mia 自己用的 AI</div>{n('plug_connected','服务商','cyan')}{n('sparkle','模型','violet')}{n('edit','代写','amber')}</div>'''
-    a=lambda l,t,s,x:f'<div class="sr">{ag(l,38)}<div class="sp"><div class="b" style="font-size:12.5px">{t}</div><div class="h2 t">{s}</div></div>{x}<span class="faint">{ic("chevron_right","regular","s")}</span></div>'
-    ok=f'<span class="r g6 x" style="color:var(--green);font-weight:580;padding-right:3px">{gl("done",14)}可以使用</span>'
-    pg=f'''<div class="pane"><div class="page" style="position:relative"><h1>Agent</h1><div class="soft" style="font-size:13px;margin:2px 0 16px">由你自己安装和登录，mia 接触不到你的登录信息。</div><div class="grp">{a('C','Claude Code','2.1.357 · /usr/bin/claude',ok)}{a('X','Codex','0.180.0 · /usr/bin/codex',ok)}{a('P','Pi','没有找到 pi','<span class="bt sm">怎样安装</span>')}{a('A','Antigravity','1.6.3 · /usr/bin/agy',ok)}</div><div class="r g8" style="margin-top:11px"><span class="bt p">{ic('add','regular','s')}添加 agent</span><span class="bt">再找一次</span></div>
-<div class="b" style="font-size:13.5px;margin:25px 0 8px">新会话</div><div class="grp"><div class="sr"><div class="sp"><div class="m">交给谁</div><div class="h2">新的 bot 和会话从它开始</div></div><span class="bt sm">{ag('C',16)}Claude Code{ic('chevron_down','regular','s')}</span></div><div class="sr"><div class="sp"><div class="m">显示方式</div><div class="h2">聊天是 mia 的界面，终端是 agent 自带的界面</div></div>{seg('聊天','终端')}</div><div class="sr"><div class="sp"><div class="m">空闲时结束会话</div><div class="h2">之后可以接着说，什么都不会丢</div></div><span class="sw"></span></div></div></div></div>'''
-    return frame('set',left,bar(0),f'<div class="stage">{pg}</div>')
+    n=lambda i,t,on=False:f'<div class="nav {"on" if on else ""}">{ic(i,"filled" if on else "regular")}<span class="sp">{t}</span></div>'
+    left=f'''<div class="side"><div class="r brand g4"><span class="ib">{ic("arrow_left")}</span><span class="b" style="font-size:14px">设置</span></div><div class="cat">mia</div>{flat(n('person','名字和头像')+n('color','外观和语言')+n('alert','通知')+n('keyboard','快捷键'))}<div class="cat">Agent</div>{flat(n('bot','Agent',True)+n('gauge','用量和上限')+n('globe','浏览器'))}<div class="cat">mia 自己用的 AI</div>{flat(n('plug_connected','服务商')+n('sparkle','模型')+n('edit','代写'))}</div>'''
+    a=lambda l,t,s,x:f'<div class="sr"><span class="at">{l}</span><div class="sp"><div class="m" style="line-height:17px">{t}</div><div class="h2 t">{s}</div></div>{x}{ic("chevron_right","regular","width:12px;height:12px;color:var(--faint)")}</div>'
+    ok=f'<span class="r g6 x soft">{gl("done",13)}可以使用</span>'; T=lambda t,x='':f'<div class="r m" style="height:26px;margin:0 2px 7px"><span class="sp">{t}</span>{x}</div>'
+    r=lambda t,s,x:f'<div class="sr"><div class="sp"><div>{t}</div><div class="h2">{s}</div></div>{x}</div>'
+    pg=f'''<div class="pane">{pagehead("Agent","由你自己安装和登录，mia 接触不到你的登录信息","")}<div class="page" style="padding:4px 16px 16px"><div class="x2" style="gap:22px 16px"><div>{T("找到的 agent",f'<span class="bt" style="height:26px;margin-right:6px">再找一次</span><span class="bt p" style="height:26px">{ic("add")}添加</span>')}<div class="grp">{a('C','Claude Code','2.1.357 · /usr/bin/claude',ok)}{a('X','Codex','0.180.0 · /usr/bin/codex',ok)}{a('π','Pi','没有找到 pi','<span class="bt" style="height:26px">怎样安装</span>')}{a('A','Antigravity','1.6.3 · /usr/bin/agy',ok)}</div></div>
+<div>{T("新会话")}<div class="grp">{r("交给谁","新的 bot 和会话从它开始",f'<span class="bt">Claude Code{chev}</span>')}{r("显示方式","聊天是 mia 的界面，终端是 agent 自带的界面",sm)}{r("思考多少","想得越多越慢，用量也越大",seg("低","高"))}{r("空闲时结束会话","之后可以接着说，什么都不会丢",'<span class="sw"></span>')}</div></div>
+<div>{T("动手以前")}<div class="grp">{r("改文件","只在这个 bot 的分支里",seg("直接改","先问我"))}{r("运行命令","允许过的命令不再问",seg("直接跑","先问我",1))}{r("访问网络","安装依赖、打开网页",seg("允许","先问我"))}</div></div>
+<div>{T("同时做几件")}<div class="grp">{r("每个 bot 最多","再多的排队等着",f'<span class="bt">4 件{chev}</span>')}{r("全部加起来","电脑忙不过来时调小它",f'<span class="bt">8 件{chev}</span>')}{r("到上限以后","额度恢复时自动接着做",'<span class="sw"></span>')}</div></div></div></div></div>'''
+    return frame(left,f'<div class="stage">{pg}</div>')
 def start():
-    c=lambda i,a,b,t,d,x,col:f'<div class="card" style="flex:1;padding:15px">{big_ti(i,a,b,42)}<div class="b" style="font-size:13.5px;margin-top:11px">{t}</div><div class="soft" style="font-size:12.5px;line-height:18px;margin-top:3px;height:52px">{d}</div><div class="r g6 m" style="font-size:11.5px;margin-top:8px;color:var({col})">{x}</div></div>'
-    empty=f'''<div class="list"><div class="title"><h1>工作</h1><div class="soft" style="font-size:12px">还没有人在忙</div></div><div class="cat"><span class="sp">Bot</span>{ic("add","regular","s")}</div><div class="bot"><span style="width:33px;height:33px;border-radius:10px;box-shadow:inset 0 0 0 1.5px var(--line2);display:grid;place-items:center;color:var(--soft)">{ic("add")}</span><div><div class="m">新的 bot</div><div class="faint x">起个名字就能用</div></div></div><div class="cat" style="margin-top:7px"><span class="sp">项目</span>{ic("add","regular","s")}</div>{proj("SW","#4C8DFF,#2563FF","shop-web")}</div>'''
-    pg=f'''<div class="pane" style="justify-content:center"><div style="width:672px;margin:0 auto;position:relative;padding-bottom:16px"><div class="r" style="margin-bottom:15px">{em('mia',58,18)}</div><div style="font-size:22px;line-height:38px;font-weight:600;letter-spacing:-.025em">今天做点什么？</div><div class="soft" style="font-size:13.5px;margin:3px 0 20px">写下来，挑一个 agent，马上开始。</div>{cmp("比如：把结算页改成两栏，手机上还是一栏","Opus · high",busy=False)}<div class="r g8" style="margin:21px 2px 9px"><span class="b" style="font-size:12.5px">或者请一个 bot，长期替你管一摊事</span></div><div class="r g12" style="align-items:stretch">{c('code','#4C8DFF','#2563FF','写代码','接下事情，分给几个 worker 一起做，做完来问你要不要合并。',ic('branch','regular','s')+'每件事一个分支','--blue')}{c('search','#FFB938','#FF9500','审查','盯着每个新的 PR，把问题说清楚，也说哪里做得好。',ic('clock','regular','s')+'有新 PR 就开始','--amber')}{c('book','#A98BFF','#7C4DFF','写文档','代码变了，文档跟着变。每周说一次改了哪些。',ic('clock','regular','s')+'每周一早上','--violet')}</div></div></div>'''
-    return frame('work',empty,bar(1),f'<div class="stage">{pg}</div>',True)
-SC=dict(work=work,split=split,inbox=inbox,overview=overview,settings=settings,start=start)
-SH=glob.glob(os.path.expanduser('~/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell'))[0]
+    c=lambda k,t,d,x:f'<div class="tile" style="padding:14px">{mk(k,44)}<div class="m" style="font-size:13px;margin-top:11px">{t}</div><div class="soft x" style="margin-top:2px;line-height:18px;min-height:54px">{d}</div><div class="xx faint" style="margin-top:8px">{x}</div></div>'
+    pg=f'''<div class="pane">{pagehead("","")}<div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 18px 18px"><div style="font-size:26px;line-height:36px;font-weight:600;letter-spacing:-.025em">今天做点什么？</div><div class="soft" style="font-size:13px;margin:1px 0 14px">写下来，挑一个 agent，马上开始。</div>{box("比如：把结算页改成两栏，手机上还是一栏","Claude Code · Opus · high")}<div class="x faint" style="margin:14px 2px 8px">或者请一个 bot，长期替你管一摊事</div><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px">{c('a','写代码','接下事情，分给几个 worker 一起做，做完来问你要不要合并。','每件事一个分支')}{c('b','审查','盯着每个新的 PR，把问题说清楚，也说哪里做得好。','有新 PR 就开始')}{c('d','写文档','代码变了，文档跟着变。每周说一次改了哪些。','每周一早上')}{c('c','发版','写变更日志、打标签，等 CI 通过再发布。','每次发版')}{c('g','整理','清掉用不着的依赖和代码，每次只动一小块。','每天晚上')}</div></div></div>'''
+    return frame(side('','',0,True),f'<div class="stage">{pg}</div>')
+def faces():
+    b=work(); f=lambda k,on=False:f'<span style="border-radius:11px;padding:2px;box-shadow:{"0 0 0 2px var(--blue)" if on else "none"}">{more.pic(k,44)}</span>'
+    g=lambda t,ks,o='':f'<div class="x faint" style="margin:10px 2px 6px">{t}</div><div style="display:grid;grid-template-columns:repeat(8,48px);gap:6px">{"".join(f(k,k==o) for k in ks)}</div>'
+    pop=f'<div class="float" style="right:18px;top:92px;width:452px;padding:12px 13px 14px"><div class="r g8"><span class="m sp" style="font-size:13px">换个样子</span><span class="bt" style="height:26px">{ic("arrow_shuffle")}随便换一个</span><span class="ib">{ic("dismiss")}</span></div>{g("人物",more.PEOPLE,"qing")}{g("动物",more.ANIMALS)}</div>'
+    return b.replace('<div class="app">','<div class="app" style="position:relative">',1)[:-6]+pop+'</div>'
+SC=dict(work=work,panes=panes,drag=lambda:panes(True),inbox=inbox,overview=overview,settings=settings,start=start,faces=faces)
 if __name__=='__main__':
     jobs=[]
     for n in sys.argv[1:] or SC:
-        for th_ in ('light','dark'):
-            f=f'{S}/out/{n}-{th_}.html'; open(f,'w').write(f'<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../style.css"></head><body class="{th_}">{SC[n]()}</body></html>')
-            jobs.append(subprocess.Popen([SH,'--no-sandbox','--allow-file-access-from-files','--hide-scrollbars','--force-device-scale-factor=2','--window-size=1440,880',f'--screenshot={S}/out/{n}-{th_}.png','file://'+f],stderr=subprocess.DEVNULL,stdout=subprocess.DEVNULL))
+        for th in('light','dark'):
+            f=f'{S}/out/{n}-{th}.html'; open(f,'w').write(f'<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../style.css"></head><body class="{th}" style="--bang:{"#fff" if th=="light" else "#240800"}">{SC[n]()}</body></html>')
+            jobs.append(subprocess.Popen([SH,'--no-sandbox','--allow-file-access-from-files','--hide-scrollbars','--force-device-scale-factor=2','--window-size=1440,880',f'--screenshot={S}/out/{n}-{th}.png','file://'+f],stderr=subprocess.DEVNULL,stdout=subprocess.DEVNULL))
     for j in jobs: j.wait()
