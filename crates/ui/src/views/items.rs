@@ -391,7 +391,7 @@ impl Language {
             ItemState::Canceled => self.pick("Canceled", "已取消"),
         };
         let time = self.elapsed(Timestamp::now().duration_since(item.since()));
-        joined([&format!("#{}", item.number), state, &time])
+        joined([&format!("#{}", item.number), state, &time]).into()
     }
 
     fn what_happened(self, state: &ItemState, has_begun: bool) -> SharedString {
@@ -399,7 +399,7 @@ impl Language {
             ItemState::Planned => self.pick("Noted down", "记下来了").into(),
             ItemState::InProgress if has_begun => self.pick("Went on", "继续进行").into(),
             ItemState::InProgress => self.pick("Began", "开始进行").into(),
-            ItemState::Waiting { on } => self.waiting_for(on),
+            ItemState::Waiting { on } => self.waiting_for(on).into(),
             ItemState::NeedsYou(Decision { question, .. }) => match self {
                 Self::English => format!("Asked you: {question}"),
                 Self::Chinese => format!("问你：{question}"),

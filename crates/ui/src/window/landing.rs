@@ -1,11 +1,8 @@
 //! What the user can do with a worker's changes, wherever mia asks them about it.
 
-use std::path::{Path, PathBuf};
-
 use gpui_kit::*;
 use mia_domain::{
-    Answer, Deed, Extent, Failure, Hurdle, Item, ItemState, Landing, Obstacle, Presence, Session,
-    SessionId, Verdict,
+    Answer, Deed, Extent, Item, ItemState, Landing, Presence, Session, SessionId, Verdict,
 };
 
 use super::{desk::Desk, entries::owner, words::joined};
@@ -75,10 +72,7 @@ pub fn with_changes(
                 ..answer
             }
         });
-        let about = joined([
-            SharedString::from(worker.title.clone()),
-            l.extent(&landing.extent),
-        ]);
+        let about = joined([worker.title.clone(), l.extent(&landing.extent)]);
         let decide = decide(desk, worker, landing, choices.clone());
         card.also(about, answers.collect(), decide)
     })
@@ -111,20 +105,6 @@ fn decide(
 }
 
 impl Language {
-    /// What mia asks once the job of a worker is over.
-    pub fn what_becomes(self, worker: &Session) -> &'static str {
-        match worker.verdict {
-            Some(Verdict::Succeeded) => self.pick(
-                "The work is done. What becomes of the changes?",
-                "活干完了，这些改动怎么处理？",
-            ),
-            _ => self.pick(
-                "The work ended before it was done. What becomes of the changes?",
-                "活没干完就停了，已有的改动怎么处理？",
-            ),
-        }
-    }
-
     fn choice(self, choice: Choice, worker: &Session) -> Answer {
         let target = worker.worktree.as_ref().and_then(|it| it.target.as_deref());
         let target = target.unwrap_or_default();
@@ -144,7 +124,7 @@ impl Language {
     }
 
     /// How large changes are.
-    pub fn extent(self, extent: &Extent) -> SharedString {
+    pub fn extent(self, extent: &Extent) -> String {
         let Extent {
             files,
             added,
@@ -158,67 +138,4 @@ impl Language {
         };
         joined([files, format!("+{added} \u{2212}{removed}")])
     }
-
-    /// Why changes did not get where the user wants them.
-    pub fn hurdle(self, hurdle: &Hurdle) -> SharedString {
-        let (english, chinese) = match hurdle {
-            Hurdle::Changed => (
-                "the changes are others by now, so look at them once more".into(),
-                "改动已经变了，请再看一遍".into(),
-            ),
-            Hurdle::Gone => (
-                "the changes are no longer there".into(),
-                "这些改动已经不在了".into(),
-            ),
-            Hurdle::NotTrusted => return self.obstacle(&Obstacle::NotTrusted),
-            Hurdle::Conflicts(files) => {
-                let files = self.files(files);
-                (
-                    format!("both sides have changed {files}"),
-                    format!("两边都改了 {files}，有冲突"),
-                )
-            }
-            Hurdle::InTheWay { folder, files } => {
-                let (files, folder) = (self.files(files), name(folder));
-                (
-                    format!("your own changes to {files} in {folder} are not committed"),
-                    format!("你在 {folder} 里对 {files} 的改动还没有提交"),
-                )
-            }
-            Hurdle::NoTarget => (
-                "the branch to merge into no longer exists".into(),
-                "要合并到的分支已经不在了".into(),
-            ),
-            Hurdle::NoRemote => (
-                "the project has no remote to push to".into(),
-                "项目没有可以推送的远程仓库".into(),
-            ),
-            Hurdle::NotInstalled(program) => {
-                return self.obstacle(&Obstacle::NotInstalled(program.clone()));
-            }
-            Hurdle::SignedOut => return self.failure(&Failure::SignedOut),
-            Hurdle::Failed(reason) => return reason.clone().into(),
-        };
-        SharedString::from(match self {
-            Self::English => english,
-            Self::Chinese => chinese,
-        })
-    }
-
-    /// The first of these files, and how many more there are.
-    pub fn files(self, files: &[PathBuf]) -> String {
-        const NAMED: usize = 3;
-        let named: Vec<_> = files.iter().take(NAMED).map(|file| name(file)).collect();
-        let named = named.join(self.pick(", ", "、"));
-        match (files.len().saturating_sub(NAMED), self) {
-            (0, _) => named,
-            (more, Self::English) => format!("{named} and {more} more"),
-            (_, Self::Chinese) => format!("{named} 等 {} 个文件", files.len()),
-        }
-    }
-}
-
-fn name(path: &Path) -> String {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
 }

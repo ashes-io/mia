@@ -390,7 +390,7 @@ impl Desk {
     pub fn who(&self, session: &Session, cx: &App) -> SharedString {
         let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
         if let Some(bot) = bot {
-            return cx.language().bot(bot);
+            return cx.language().bot(bot).into();
         }
         let agent = &session.agent.agent;
         let profile = self.agents.read(cx).profile(agent);

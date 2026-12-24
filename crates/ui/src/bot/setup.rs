@@ -329,8 +329,8 @@ pub fn obstacle_note(
 ) -> Div {
     let l = cx.language();
     let words = match obstacle {
-        Obstacle::NotInstalled(_) if profile.guide.is_some() => l.install_it(&profile.name).into(),
-        Obstacle::NotInstalled(program) => l.no_such_program(program),
+        Obstacle::NotInstalled(_) if profile.guide.is_some() => l.install_it(&profile.name),
+        Obstacle::NotInstalled(program) => l.no_such_program(program).into(),
         obstacle => l.obstacle(obstacle),
     };
     let guide = profile.guide.clone().map(|guide| {

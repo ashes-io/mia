@@ -97,7 +97,7 @@ impl Stage {
         let selected = ids.iter().position(|id| state.is_current(*id));
         let tabs = state.tabs().map(|session| SessionTab {
             picture: entries::portrait(session, workbench, pt(15.), cx),
-            title: l.session(session, workbench),
+            title: l.session(session, workbench).into(),
         });
         let (select, close) = {
             let (desk, ids) = (self.desk.clone(), ids.clone());

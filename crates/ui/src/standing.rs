@@ -104,7 +104,12 @@ pub fn standing(
                 (Obstacle::Crashed(_), _) if session.native_id.is_some() => vec![again, anew],
                 _ => vec![again],
             };
-            Some(way_out(desk, question, Some(l.obstacle(obstacle)), ways))
+            Some(way_out(
+                desk,
+                question,
+                Some(l.obstacle(obstacle).into()),
+                ways,
+            ))
         }
         SessionState::Stopped { interrupted: true } => offer(
             l.pick(

@@ -452,7 +452,7 @@ impl Language {
             Self::English => format!("{} context", short(tokens)),
             Self::Chinese => format!("{} 上下文", short(tokens)),
         });
-        joined([Some(model.id.clone()), context].into_iter().flatten())
+        joined([Some(model.id.clone()), context].into_iter().flatten()).into()
     }
 
     fn options(self, count: usize) -> SharedString {

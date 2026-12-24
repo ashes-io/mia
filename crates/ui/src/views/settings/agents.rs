@@ -174,9 +174,10 @@ impl Language {
                         .into_iter()
                         .chain([it.program.display().to_string()]),
                 )
+                .into()
             }
             Some(Err(Obstacle::NotInstalled(_))) => self.pick("Not installed", "没有安装").into(),
-            Some(Err(obstacle)) => self.obstacle(obstacle),
+            Some(Err(obstacle)) => self.obstacle(obstacle).into(),
         }
     }
 }

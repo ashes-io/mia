@@ -1,0 +1,98 @@
+untitled-session = Untitled session
+unnamed-bot = Unnamed bot
+changes-wait-for-you = Changes wait for you
+changes-put-off = Changes put off
+in-a-pull-request = In a pull request
+merged = Merged
+discarded = Discarded
+done = Done
+work-not-done = Not done
+ended-without-a-report = Ended without a report
+could-not-start = Could not start
+its-program-ended = Its program ended
+stopped-by-its-bot = Stopped by its bot
+stopped-by-you = Stopped by you
+stopped-for-want-of-trust = Stopped, because the project is not trusted
+cut-off-when-mia-ended = Cut off when mia ended
+someone-who-is-gone = Someone who is gone
+at-limit = This has gone on for long without you. Go on?
+risk-of-twice = The agent ended before it confirmed. If it is sent again, something may be done twice.
+the-agent-gives-no-signal = The agent gives no signal
+working = Working
+waits-for-your-approval = Waits for your approval
+waits-for-your-answer = Waits for your answer
+ready = Ready
+finished-its-turn = Finished its turn
+interrupted = Interrupted
+stopped = Stopped
+starting = Starting
+it-no-longer-exists = it no longer exists
+there-is-nothing-in-it = there is nothing in it
+the-name-is-taken = the name is taken
+someone-else-has-changed-it = someone else has changed it meanwhile
+the-bot-is-paused = the bot is paused
+this-time-never-comes = this time never comes
+the-agent-is-at-work = the agent is at work, and has to end its turn first
+agent-lacks-this-permission-mode = the agent does not have this permission mode
+this-is-not-a-folder = this is not a folder
+folder-name-is-not-text = the folder has a name that is not valid text
+agent-has-already-read-it = the agent has already read it
+the-item-is-already-closed = the item is already closed
+nothing-is-left-to-decide = nothing has to be decided any more
+workers-are-still-on-it = workers are still on the item
+mia-is-about-to-end = mia is about to end
+work-is-done = The work is done. What becomes of the changes?
+work-ended-early = The work ended before it was done. What becomes of the changes?
+chat = Chat
+terminal = Terminal
+before-it-changes-a-file = Before it changes a file or runs a command
+asks-only-before-commands = Asks only before it runs a command
+never-asks-and-can-do = Never asks, and can do all that you can
+asks-first = Asks first
+edits-files-freely = Edits files freely
+full-access = Full access
+cut-off = { $count ->
+    [one] mia ended while a worker was on “{ $title }”
+   *[other] mia ended while { $count } workers were at work
+}
+can-go-on-in = Can go on in { $time }
+failed-because = Failed: { $reason }
+no-word-of-models = The agent did not say which models it has: { $reason }
+
+# What there is to decide about messages that may or may not have reached someone.
+did-it-arrive = { $count ->
+    [one] Did { $name } get this message?
+   *[other] Did { $name } get these { $count } messages?
+}
+
+# Why an agent does not start, or an automation does not do what it is for.
+project-is-no-longer-here = The project is no longer in mia
+project-is-not-trusted = You have not trusted the project
+does-not-know-the-agent = mia does not know the agent { $name }
+agent-does-not-have-this-mode = The agent does not have this mode
+is-not-installed = { $program } is not installed
+program-does-not-run = { $program } does not run: { $reason }
+is-too-old = { $program } { $found } is too old, mia needs { $needed }
+value-is-no-longer-there = The value of { $variable } is no longer in the keyring
+keyring-cannot-be-used = The keyring cannot be used: { $reason }
+no-worktree-could-be-made = No worktree could be made for it: { $reason }
+agent-no-longer-has-the-conversation = The agent no longer has the conversation
+agent-refused = The agent refused: { $reason }
+agent-ended-while-starting = The agent ended while it was starting: { $words }
+agent-did-not-get-ready = The agent did not get ready in time
+system-refused = The system refused: { $reason }
+precheck-cannot-be-run = The precheck cannot be run: { $reason }
+precheck-took-too-long = The precheck took too long
+nobody-is-signed-in-to-gh = Nobody is signed in to gh. Run gh auth login
+github-cannot-be-asked = GitHub cannot be asked: { $reason }
+woke-the-bot-too-often = Woke the bot { NUMBER($count) } times within a day, so it takes a break
+bot-has-no-tokens-left = The bot has used up its tokens for today
+
+# Why mia did not do something. Follows "That was not done".
+changes-are-others-by-now = the changes are others by now, so look at them once more
+changes-are-gone = the changes are no longer there
+both-sides-have-changed = both sides have changed { $files }
+your-changes-are-not-committed = your own changes to { $files } in { $folder } are not committed
+no-branch-to-merge-into = the branch to merge into no longer exists
+no-remote-to-push-to = the project has no remote to push to
+files-and-more = { $files } and { NUMBER($count) } more

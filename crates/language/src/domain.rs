@@ -1,0 +1,355 @@
+//! What the things of mia's domain are called, and how they stand.
+
+use std::path::{Path, PathBuf};
+
+use jiff::Timestamp;
+use mia_domain::{
+    Bot, ChainId, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState, Mode, NoReport,
+    Obstacle, Outcome, Party, PermissionMode, Permit, Refused, Role, Session, SessionState,
+    Verdict, Wish, Workbench,
+};
+
+use crate::Language;
+
+impl Language {
+    /// What a session is called where it is listed. A Home goes by the name of its bot.
+    pub fn session(self, session: &Session, workbench: &Workbench) -> String {
+        if let Role::Home(bot) = session.role
+            && let Some(bot) = workbench.bot(bot)
+        {
+            return self.bot(bot);
+        }
+        if session.title.trim().is_empty() {
+            self.untitled_session().into()
+        } else {
+            session.title.clone()
+        }
+    }
+
+    pub fn bot(self, bot: &Bot) -> String {
+        if bot.name.trim().is_empty() {
+            self.unnamed_bot().into()
+        } else {
+            bot.name.clone()
+        }
+    }
+
+    /// How things are in a session: what came of the job of a worker that rests after it and of
+    /// its changes, and otherwise what the agent is doing.
+    pub fn progress(self, session: &Session, now: Timestamp) -> String {
+        let rests = matches!(
+            session.state,
+            SessionState::Idle(_) | SessionState::Stopped { .. }
+        );
+        match session.verdict.filter(|_| rests) {
+            Some(verdict) => {
+                let landing = session.landing.as_ref();
+                let landing = landing.and_then(|landing| self.landing(landing));
+                let verdict = self.verdict(verdict).into();
+                joined([Some(verdict), landing].into_iter().flatten())
+            }
+            None => self.doing(&session.state, now),
+        }
+    }
+
+    /// What became of changes, unless that is up to the bot or the worker for now.
+    fn landing(self, landing: &Landing) -> Option<String> {
+        let words = match landing.state {
+            LandingState::WithBot | LandingState::Decided(Fate::SentBack) => return None,
+            LandingState::Undecided => self.changes_wait_for_you(),
+            LandingState::Decided(Fate::PutOff) => self.changes_put_off(),
+            LandingState::Decided(Fate::Proposed) => self.in_a_pull_request(),
+            LandingState::Decided(Fate::Merged) => self.merged(),
+            LandingState::Decided(Fate::Discarded) => self.discarded(),
+        };
+        Some(words.into())
+    }
+
+    fn verdict(self, verdict: Verdict) -> &'static str {
+        match verdict {
+            Verdict::Succeeded => self.done(),
+            Verdict::Failed => self.work_not_done(),
+            Verdict::Missing(why) => match why {
+                NoReport::Withheld => self.ended_without_a_report(),
+                NoReport::NotStarted => self.could_not_start(),
+                NoReport::ProgramEnded => self.its_program_ended(),
+                NoReport::StoppedByBot => self.stopped_by_its_bot(),
+                NoReport::StoppedByUser => self.stopped_by_you(),
+                NoReport::NotTrusted => self.stopped_for_want_of_trust(),
+                NoReport::MiaEnded => self.cut_off_when_mia_ended(),
+            },
+        }
+    }
+
+    /// Whoever sends or gets a message.
+    pub fn party(self, party: Party, workbench: &Workbench) -> String {
+        let name = match party {
+            Party::Bot(bot) => workbench.bot(bot).map(|bot| self.bot(bot)),
+            Party::Worker(worker) => {
+                let worker = workbench.session(worker);
+                worker.map(|worker| self.session(worker, workbench))
+            }
+        };
+        name.unwrap_or_else(|| self.someone_who_is_gone().into())
+    }
+
+    /// The bots that take part in a chain.
+    pub fn bots_in(self, chain: ChainId, workbench: &Workbench) -> String {
+        let bots = workbench.bots_in(chain).into_iter();
+        joined(bots.map(|bot| self.party(Party::Bot(bot), workbench)))
+    }
+
+    /// What an agent needs the user for in the browser.
+    pub fn wish(self, wish: &Wish) -> String {
+        match wish {
+            Wish::Permit(Permit::Host { host }) => self.page_of_host(host),
+            Wish::Permit(Permit::Upload { files, to }) => self.upload(&self.files(files), to),
+            Wish::Page { reason, .. } => match reason {
+                Some(reason) => reason.clone(),
+                None => self.page_wanted_back().into(),
+            },
+        }
+    }
+
+    /// What to know before a wish is granted.
+    pub fn about_wish(self, wish: &Wish) -> String {
+        match wish {
+            Wish::Permit(Permit::Host { .. }) => self.page_of_host_about().into(),
+            Wish::Permit(Permit::Upload { files, .. }) => {
+                let paths: Vec<_> = files.iter().map(|file| file.to_string_lossy()).collect();
+                paths.join("\n")
+            }
+            Wish::Page { .. } => self.page_in_your_hands().into(),
+        }
+    }
+
+    /// What an agent is doing, as far as it has said so.
+    pub fn doing(self, state: &SessionState, now: Timestamp) -> String {
+        if let Some(until) = state.waits_until(now) {
+            let left = self.left(until.duration_since(now));
+            return self.can_go_on_in(&left);
+        }
+        match state {
+            SessionState::Unknown => self.the_agent_gives_no_signal(),
+            SessionState::Working => self.working(),
+            SessionState::Asking(Dialog::Approval) => self.waits_for_your_approval(),
+            SessionState::Asking(Dialog::Question) => self.waits_for_your_answer(),
+            SessionState::Idle(None) => self.ready(),
+            SessionState::Idle(Some(Outcome::Completed)) => self.finished_its_turn(),
+            SessionState::Idle(Some(Outcome::Interrupted))
+            | SessionState::Stopped { interrupted: true } => self.interrupted(),
+            SessionState::Idle(Some(Outcome::Failed { reason, .. })) => {
+                return self.failed_because(reason);
+            }
+            SessionState::Stopped { interrupted: false } => self.stopped(),
+            SessionState::Starting => self.starting(),
+            SessionState::CannotStart(obstacle) => return self.obstacle(obstacle),
+        }
+        .into()
+    }
+
+    /// Why the agent of a session does not start.
+    pub fn obstacle(self, obstacle: &Obstacle) -> String {
+        match obstacle {
+            Obstacle::NoProject => self.project_is_no_longer_here().into(),
+            Obstacle::NotTrusted => self.project_is_not_trusted().into(),
+            Obstacle::UnknownAgent(agent) => self.does_not_know_the_agent(&agent.to_string()),
+            Obstacle::NoSuchMode => self.agent_does_not_have_this_mode().into(),
+            Obstacle::NotInstalled(program) => self.is_not_installed(program),
+            Obstacle::Broken { program, reason } => self.program_does_not_run(program, reason),
+            Obstacle::TooOld {
+                program,
+                found,
+                needed,
+            } => self.is_too_old(found, needed, program),
+            Obstacle::NoSecret(variable) => self.value_is_no_longer_there(variable),
+            Obstacle::NoKeyring(reason) => self.keyring_cannot_be_used(reason),
+            Obstacle::NoWorktree(reason) => self.no_worktree_could_be_made(reason),
+            Obstacle::ConversationLost => self.agent_no_longer_has_the_conversation().into(),
+            Obstacle::Refused(reason) => self.agent_refused(reason),
+            Obstacle::Crashed(crash) => self.agent_ended_while_starting(&last_lines(&crash.words)),
+            Obstacle::TimedOut => self.agent_did_not_get_ready().into(),
+            Obstacle::Failed(reason) => self.system_refused(reason),
+        }
+    }
+
+    /// Why an automation does not do what it is for.
+    pub fn failure(self, failure: &Failure) -> String {
+        match failure {
+            Failure::NoProject => self.obstacle(&Obstacle::NoProject),
+            Failure::NotTrusted => self.obstacle(&Obstacle::NotTrusted),
+            Failure::NotStarted(obstacle) => self.obstacle(obstacle),
+            Failure::NotInstalled(program) => {
+                self.obstacle(&Obstacle::NotInstalled(program.clone()))
+            }
+            Failure::Turn(reason) => self.failed_because(reason),
+            Failure::Precheck(reason) => self.precheck_cannot_be_run(reason),
+            Failure::PrecheckTimedOut => self.precheck_took_too_long().into(),
+            Failure::SignedOut => self.nobody_is_signed_in_to_gh().into(),
+            Failure::GitHub(reason) => self.github_cannot_be_asked(reason),
+            Failure::TooOften(times) => self.woke_the_bot_too_often(*times),
+            Failure::NoTokensLeft => self.bot_has_no_tokens_left().into(),
+        }
+    }
+
+    /// Why mia did not do what the user wanted.
+    pub fn refused(self, refused: &Refused) -> String {
+        let word = match refused {
+            Refused::Gone => self.it_no_longer_exists(),
+            Refused::Empty => self.there_is_nothing_in_it(),
+            Refused::NameTaken => self.the_name_is_taken(),
+            Refused::Changed => self.someone_else_has_changed_it(),
+            Refused::BotPaused => self.the_bot_is_paused(),
+            Refused::NeverDue => self.this_time_never_comes(),
+            Refused::AtWork => self.the_agent_is_at_work(),
+            Refused::NoSuchPermission => self.agent_lacks_this_permission_mode(),
+            Refused::NotAFolder => self.this_is_not_a_folder(),
+            Refused::NameNotText => self.folder_name_is_not_text(),
+            Refused::Delivered => self.agent_has_already_read_it(),
+            Refused::Item(ItemError::Closed) => self.the_item_is_already_closed(),
+            Refused::Item(ItemError::NothingToDecide) => self.nothing_is_left_to_decide(),
+            Refused::Item(ItemError::WorkersRunning(_)) => self.workers_are_still_on_it(),
+            Refused::Quitting => self.mia_is_about_to_end(),
+            Refused::OutOfReach => self.service_out_of_reach(),
+            Refused::Unknown => self.service_ended_meanwhile(),
+            Refused::Agent(obstacle) => return self.obstacle(obstacle),
+            Refused::Landing(hurdle) => return self.hurdle(hurdle),
+            Refused::WrongSetting(reason)
+            | Refused::NotSaved(reason)
+            | Refused::NotWritten(reason)
+            | Refused::Unreadable(reason) => return reason.clone(),
+        };
+        word.into()
+    }
+
+    /// What mia asks once the job of a worker is over.
+    pub fn what_becomes(self, worker: &Session) -> &'static str {
+        match worker.verdict {
+            Some(Verdict::Succeeded) => self.work_is_done(),
+            _ => self.work_ended_early(),
+        }
+    }
+
+    /// Why changes did not get where the user wants them.
+    pub fn hurdle(self, hurdle: &Hurdle) -> String {
+        match hurdle {
+            Hurdle::Changed => self.changes_are_others_by_now().into(),
+            Hurdle::Gone => self.changes_are_gone().into(),
+            Hurdle::NotTrusted => self.obstacle(&Obstacle::NotTrusted),
+            Hurdle::Conflicts(files) => self.both_sides_have_changed(&self.files(files)),
+            Hurdle::InTheWay { folder, files } => {
+                self.your_changes_are_not_committed(&self.files(files), &name(folder))
+            }
+            Hurdle::NoTarget => self.no_branch_to_merge_into().into(),
+            Hurdle::NoRemote => self.no_remote_to_push_to().into(),
+            Hurdle::NotInstalled(program) => {
+                self.obstacle(&Obstacle::NotInstalled(program.clone()))
+            }
+            Hurdle::SignedOut => self.failure(&Failure::SignedOut),
+            Hurdle::Failed(reason) => reason.clone(),
+        }
+    }
+
+    /// The first of these files, and how many more there are.
+    pub fn files(self, files: &[PathBuf]) -> String {
+        const NAMED: usize = 3;
+        let named: Vec<_> = files.iter().take(NAMED).map(|file| name(file)).collect();
+        let named = self.row(&named);
+        match files.len().saturating_sub(NAMED) {
+            0 => named,
+            more => self.files_and_more(more, &named),
+        }
+    }
+
+    pub fn mode(self, mode: Mode) -> &'static str {
+        match mode {
+            Mode::Chat => self.chat(),
+            Mode::Terminal => self.terminal(),
+        }
+    }
+
+    pub fn what_it_allows(self, permission: PermissionMode) -> &'static str {
+        match permission {
+            PermissionMode::Ask => self.before_it_changes_a_file(),
+            PermissionMode::AcceptEdits => self.asks_only_before_commands(),
+            PermissionMode::FullAccess => self.never_asks_and_can_do(),
+        }
+    }
+
+    /// Why there is nothing to choose a model from.
+    pub fn no_models(self, refused: &Refused) -> String {
+        let reason = self.refused(refused);
+        self.no_word_of_models(&reason)
+    }
+
+    pub fn permission(self, permission: PermissionMode) -> &'static str {
+        match permission {
+            PermissionMode::Ask => self.asks_first(),
+            PermissionMode::AcceptEdits => self.edits_files_freely(),
+            PermissionMode::FullAccess => self.full_access(),
+        }
+    }
+}
+
+/// Puts what there is on one line.
+pub fn joined(parts: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+    let mut line = String::new();
+    for part in parts {
+        if !line.is_empty() {
+            // The space of a small text is too narrow to part two names.
+            line.push_str("  ·  ");
+        }
+        line.push_str(part.as_ref());
+    }
+    line
+}
+
+fn name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// The end of what a program said, which can have been a whole screen.
+fn last_lines(words: &str) -> String {
+    let lines = words.lines().map(str::trim_end);
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    lines[lines.len().saturating_sub(4)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use mia_domain::Hurdle;
+
+    use super::last_lines;
+    use crate::Language;
+
+    #[test]
+    fn of_many_files_in_the_way_only_the_first_are_named() {
+        let files = ["src/a.rs", "b.rs", "c.rs", "d.rs", "e.rs"].map(PathBuf::from);
+        for (language, count, words) in [
+            (Language::English, 1, "both sides have changed a.rs"),
+            (
+                Language::English,
+                5,
+                "both sides have changed a.rs, b.rs, c.rs and 2 more",
+            ),
+            (Language::Chinese, 2, "两边都改了 a.rs、b.rs，有冲突"),
+            (
+                Language::Chinese,
+                5,
+                "两边都改了 a.rs、b.rs、c.rs 和另外 2 个文件，有冲突",
+            ),
+        ] {
+            let conflicts = Hurdle::Conflicts(files[..count].to_vec());
+            assert_eq!(language.hurdle(&conflicts), words);
+        }
+    }
+
+    #[test]
+    fn of_a_whole_screen_only_the_end_is_told() {
+        assert_eq!(last_lines("1\n2  \n\n3\n4\n5\n\n\n"), "2\n3\n4\n5");
+        assert_eq!(last_lines("\n"), "");
+    }
+}
