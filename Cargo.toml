@@ -15,6 +15,7 @@ alacritty_terminal = { version = "=0.26.0", default-features = false, features =
 async-channel = "2.5"
 base64 = "0.22"
 command-fds = "0.3"
+cursor-icon = "1.2"
 dirs = "6"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"

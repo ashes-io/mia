@@ -1,10 +1,22 @@
 //! What both ends send once they have met.
 
 use std::{
-    io::{self, BufReader, Read as _, Write as _},
-    os::unix::net::UnixStream,
+    collections::VecDeque,
+    io::{self, BufReader, IoSlice, IoSliceMut, Read, Write as _},
+    mem::MaybeUninit,
+    os::{
+        fd::{AsFd as _, OwnedFd},
+        unix::net::UnixStream,
+    },
 };
 
+use rustix::{
+    cmsg_space,
+    net::{
+        RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+        SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
+    },
+};
 use serde::Serialize;
 
 /// Counts the questions of a window. Under 0 the service speaks by itself.
@@ -48,13 +60,70 @@ impl Frame {
     pub fn send(&self, mut to: &UnixStream) -> io::Result<()> {
         to.write_all(&self.0)
     }
+
+    /// Hands over a file with it. The other end needs [`WithFiles`] to get it.
+    pub fn send_with(&self, file: &OwnedFd, mut to: &UnixStream) -> io::Result<()> {
+        let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(1))];
+        let mut files = SendAncillaryBuffer::new(&mut space);
+        let file = [file.as_fd()];
+        assert!(
+            files.push(SendAncillaryMessage::ScmRights(&file)),
+            "it fits"
+        );
+        // The file goes with the first byte, and the rest may not all go at once.
+        let sent = sendmsg(
+            to,
+            &[IoSlice::new(&self.0)],
+            &mut files,
+            SendFlags::NOSIGNAL,
+        )?;
+        to.write_all(&self.0[sent..])
+    }
 }
 
 /// The frames that come in.
-pub struct Frames(BufReader<UnixStream>);
+pub struct Frames<Source = UnixStream>(BufReader<Source>);
+
+/// A socket on which files are handed over.
+pub struct WithFiles {
+    stream: UnixStream,
+    files: VecDeque<OwnedFd>,
+}
+
+impl Read for WithFiles {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(1))];
+        let mut come = RecvAncillaryBuffer::new(&mut space);
+        let mut into = [IoSliceMut::new(into)];
+        let read = recvmsg(&self.stream, &mut into, &mut come, RecvFlags::CMSG_CLOEXEC)?;
+        for message in come.drain() {
+            if let RecvAncillaryMessage::ScmRights(files) = message {
+                self.files.extend(files);
+            }
+        }
+        Ok(read.bytes)
+    }
+}
 
 impl Frames {
-    pub fn new(from: BufReader<UnixStream>) -> Self {
+    /// From now on files may come with the frames.
+    pub fn with_files(self) -> Frames<WithFiles> {
+        // The other end has said nothing yet but its hello.
+        let stream = self.0.into_inner();
+        let files = VecDeque::new();
+        Frames(BufReader::new(WithFiles { stream, files }))
+    }
+}
+
+impl Frames<WithFiles> {
+    /// The file that came with one of the frames up to now, each once.
+    pub fn file(&mut self) -> Option<OwnedFd> {
+        self.0.get_mut().files.pop_front()
+    }
+}
+
+impl<Source: Read> Frames<Source> {
+    pub fn new(from: BufReader<Source>) -> Self {
         Self(from)
     }
 

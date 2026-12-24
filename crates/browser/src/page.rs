@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// What there is to know about a page without looking at it. The texts are chosen by the page:
 /// they are for display and say nothing certain.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub id: PageId,
     /// The page that opened this one.
@@ -23,7 +23,7 @@ pub struct Page {
 }
 
 /// Who may act on a page. The other one can only look.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Control {
     Agent,
     User {
@@ -32,7 +32,7 @@ pub enum Control {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dialog {
     pub kind: DialogKind,
     pub message: String,
@@ -50,14 +50,14 @@ pub enum DialogKind {
     BeforeUnload,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WantsFiles {
     One,
     Many,
 }
 
 /// What the user can do where they asked for a menu.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Menu {
     /// The address of the link there.
     pub link: Option<String>,

@@ -7,9 +7,11 @@ mod agent;
 #[expect(dead_code, reason = "the tests of the engine need more of it")]
 #[path = "../../../engine/tests/engine/bench.rs"]
 mod bench;
+mod browser;
 mod house;
 mod losing;
 mod meeting;
+mod pages;
 mod terminals;
 mod windows;
 mod words;

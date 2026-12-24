@@ -11,16 +11,17 @@ use std::{
 
 use command_fds::{CommandFdExt as _, FdMapping};
 use rustix::process::{Pid, Resource, Rlimit, prlimit};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// A Chrome, Chromium or relative that mia can run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {
     pub path: PathBuf,
     pub source: Source,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Source {
     /// Named by the user.
     Chosen,
@@ -31,10 +32,10 @@ pub enum Source {
 }
 
 /// Why there is no browser to open pages in.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum NoBrowser {
     #[error("no browser is installed; looked for {}", .looked_for.join(", "))]
-    NotFound { looked_for: Vec<&'static str> },
+    NotFound { looked_for: Vec<String> },
     #[error("the browser chosen in the settings is not at {}", .0.display())]
     ChosenMissing(PathBuf),
     /// This system does not let the browser lock its pages in, and it does not run without.
@@ -111,7 +112,7 @@ impl Program {
 
     pub(crate) fn not_found() -> NoBrowser {
         NoBrowser::NotFound {
-            looked_for: NAMES.to_vec(),
+            looked_for: NAMES.map(Into::into).into(),
         }
     }
 

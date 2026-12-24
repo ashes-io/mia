@@ -1,6 +1,7 @@
 //! What a window asks, and what the service says about it. Both ends are the same build, so this
 //! can be changed at will.
 
+use mia_browser::PageId;
 use mia_domain::{
     AgentId, AutomationId, BotId, ChangedFile, Command, Event, Live, SessionId, Trouble,
 };
@@ -57,6 +58,19 @@ pub enum Ask {
         limit: u32,
     },
     Files(BotId),
+    /// Like the workbench.
+    Pages,
+    /// Like the workbench.
+    Happenings,
+    OpenPage {
+        session: SessionId,
+        address: Option<String>,
+    },
+    ClosePage(PageId),
+    BrowserProgram,
+    NewerBrowser,
+    /// Like the workbench.
+    DownloadBrowser,
     Models(AgentId),
     Find(AgentId),
     Draft {

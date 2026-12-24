@@ -4,7 +4,7 @@
 //! identifiers, so every rule can be checked with plain values.
 
 mod agent;
-mod any_path;
+pub mod any_path;
 mod automation;
 mod bot;
 mod cancel;

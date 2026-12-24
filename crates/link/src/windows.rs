@@ -2,7 +2,8 @@ use std::{
     collections::BTreeMap,
     fs::{self, Permissions},
     future::pending,
-    io, mem,
+    io::{self, BufReader},
+    mem,
     net::Shutdown,
     os::unix::{
         fs::PermissionsExt as _,
@@ -10,13 +11,14 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Weak,
         atomic::{AtomicU64, Ordering},
     },
     thread,
     time::Duration,
 };
 
+use mia_browser::{Browser, Event, Events, PageId, Size};
 use mia_domain::{Command, Refused, Trouble, Workbench};
 use mia_engine::{Answer, Engine, Follower, News};
 use mia_terminal::{Relay, Terminal};
@@ -26,10 +28,12 @@ use uuid::Uuid;
 
 use crate::{
     Build, End, Reply,
+    download::Download,
     edits::Edits,
     errands::{Errand, Errands, Voice, either},
     frames::{Frame, Frames, Number},
     meeting::{Purpose, greet, read_line, socket},
+    pages,
     questions::{Ask, Question, Remark, Seen, SessionNews, TerminalNews},
 };
 
@@ -72,6 +76,7 @@ struct Shared {
     /// Rings when one of the callers has gone.
     left: Condvar,
     next: AtomicU64,
+    download: Download,
 }
 
 #[derive(Default)]
@@ -85,6 +90,7 @@ struct Callers {
 }
 
 struct Caller {
+    id: u64,
     is_window: bool,
     voice: Arc<Voice>,
     errands: Errands,
@@ -124,6 +130,7 @@ impl Windows {
             callers: Mutex::default(),
             left: Condvar::new(),
             next: AtomicU64::new(1),
+            download: Download::default(),
         });
         thread::Builder::new().name("windows".into()).spawn({
             let shared = shared.clone();
@@ -272,12 +279,12 @@ impl Shared {
             _ if build != self.build => return Ok(()),
             Purpose::Window => true,
             Purpose::Word => false,
+            Purpose::Page(page, size) => return self.show_page(page, size, reader),
         };
-        let stream = reader.get_ref();
-        stream.set_read_timeout(None)?;
-        stream.set_write_timeout(None)?;
-        let voice = Arc::new(Voice::new(stream.try_clone()?));
+        let stream = lasting(&reader)?;
+        let voice = Arc::new(Voice::new(stream));
         let caller = Arc::new(Caller {
+            id,
             is_window,
             errands: Errands::new(voice.clone())?,
             voice,
@@ -315,6 +322,23 @@ impl Shared {
         Ok(())
     }
 
+    /// Shows a page until the window has enough. If there is none, this hangs up.
+    fn show_page(&self, page: PageId, size: Size, reader: BufReader<UnixStream>) -> io::Result<()> {
+        let stream = lasting(&reader)?;
+        let (events, view) = match &*self.shown() {
+            Some(Ok(engine)) => {
+                let browser = engine.browser();
+                // Nothing is drawn unseen between the two.
+                (browser.subscribe(), browser.view(page, size))
+            }
+            _ => return Ok(()),
+        };
+        match view {
+            Some(view) => pages::show(page, view, events, stream, Frames::new(reader)),
+            None => Ok(()),
+        }
+    }
+
     fn answer(
         &self,
         caller: &Arc<Caller>,
@@ -349,6 +373,7 @@ impl Shared {
             }
             Question::Enough => {
                 lock(&caller.workbench).retain(|it| *it != number);
+                self.download.leave((caller.id, number));
                 caller.errands.drop(number);
             }
             Question::Workbench => {
@@ -359,15 +384,18 @@ impl Shared {
             Question::Engine(ask) => {
                 let shown = self.shown();
                 match &*shown {
-                    Some(Ok(engine)) => caller
-                        .errands
-                        .begin(number, caller.ask(engine, number, ask)),
+                    Some(Ok(engine)) => {
+                        let errand = caller.ask(engine, &self.download, number, ask);
+                        caller.errands.begin(number, errand);
+                    }
                     Some(Err(_)) if ask == Ask::Do(Command::Retry) => {
                         drop(shown);
                         (self.hear)(Heard::Retry);
                         caller.errands.say(frame(number, &Ok::<_, Refused>(())));
                     }
-                    _ if matches!(ask, Ask::Session(_)) => caller.errands.say(Frame::last(number)),
+                    _ if matches!(ask, Ask::Session(_) | Ask::Pages | Ask::Happenings) => {
+                        caller.errands.say(Frame::last(number));
+                    }
                     _ => {
                         let refused = Err::<(), _>(Refused::OutOfReach);
                         caller.errands.say(frame(number, &refused));
@@ -410,7 +438,9 @@ impl Caller {
     }
 
     /// Asks the engine, and answers once that does.
-    fn ask(&self, engine: &Engine, number: Number, ask: Ask) -> Errand {
+    fn ask(&self, engine: &Engine, download: &Download, number: Number, ask: Ask) -> Errand {
+        let browser = engine.browser();
+        let programs = browser.programs();
         match ask {
             Ask::Session(session) => {
                 let (voice, news) = (self.voice.clone(), engine.session(session));
@@ -440,6 +470,34 @@ impl Caller {
                     let files = files.map(|files| files.into_iter().collect::<Vec<_>>());
                     voice.send(&answer(number, &files));
                 })
+            }
+            Ask::Pages => {
+                let (events, browser) = (browser.subscribe(), Arc::downgrade(browser));
+                let voice = self.voice.clone();
+                Box::pin(tell_pages(voice, number, browser, events))
+            }
+            Ask::Happenings => {
+                let (voice, events) = (self.voice.clone(), browser.subscribe());
+                Box::pin(tell_happenings(voice, number, events))
+            }
+            Ask::OpenPage { session, address } => {
+                let (sender, answer) = Answer::later();
+                let reply = move |page| drop(sender.try_send(Ok(page)));
+                browser.open(session, address.as_deref(), reply);
+                self.once(number, answer)
+            }
+            Ask::ClosePage(page) => {
+                browser.close(page);
+                self.once(number, Ok(()).into())
+            }
+            Ask::BrowserProgram => self.once(number, Ok(programs.find()).into()),
+            Ask::NewerBrowser => {
+                let (sender, answer) = Answer::later();
+                programs.check(move |newer| drop(sender.try_send(Ok(newer))));
+                self.once(number, answer)
+            }
+            Ask::DownloadBrowser => {
+                self.follow(number, download.follow((self.id, number), programs))
             }
             Ask::Models(agent) => self.once(number, engine.models(agent)),
             Ask::Find(agent) => self.once(number, engine.find(agent)),
@@ -558,6 +616,45 @@ impl Drop for Shown {
     fn drop(&mut self) {
         lock(&self.all).remove(&self.name);
     }
+}
+
+/// The stream to write to, now that the other end may take its time.
+fn lasting(reader: &BufReader<UnixStream>) -> io::Result<UnixStream> {
+    let stream = reader.get_ref();
+    stream.set_read_timeout(None)?;
+    stream.set_write_timeout(None)?;
+    stream.try_clone()
+}
+
+/// Tells which pages there are, whenever something about them has changed.
+async fn tell_pages(voice: Arc<Voice>, number: Number, browser: Weak<Browser>, events: Events) {
+    let mut known = None;
+    while let Some(browser) = browser.upgrade() {
+        let pages = Some(browser.all_pages());
+        drop(browser);
+        if pages != known {
+            voice.say(number, &pages);
+            known = pages;
+        }
+        loop {
+            match events.next().await {
+                Some(Event::Pages(_) | Event::Died) => break,
+                Some(_) => {}
+                None => return voice.send(&Frame::last(number)),
+            }
+        }
+    }
+    voice.send(&Frame::last(number));
+}
+
+/// Tells what else happens in the browser.
+async fn tell_happenings(voice: Arc<Voice>, number: Number, events: Events) {
+    while let Some(event) = events.next().await {
+        if !matches!(event, Event::Drawn(_) | Event::Pages(_)) {
+            voice.send(&answer(number, &Ok(event)));
+        }
+    }
+    voice.send(&Frame::last(number));
 }
 
 /// An answer can have the name of a file in it that is no text. Then that is the answer.

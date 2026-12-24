@@ -162,7 +162,7 @@ fn no_browser(reason: &NoBrowser, desk: &Entity<Desk>, cx: &App) -> Div {
     let details = match reason {
         NoBrowser::NoSandbox { said } | NoBrowser::Failed { said } => vec![said.trim().to_owned()],
         NoBrowser::ChosenMissing(path) => vec![path.display().to_string()],
-        NoBrowser::NotFound { looked_for } => looked_for.iter().map(|it| it.to_string()).collect(),
+        NoBrowser::NotFound { looked_for } => looked_for.clone(),
     };
     let details = details.into_iter().map(|it| spoken(it).min_w_0());
     let details = div()

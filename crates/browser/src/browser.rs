@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::{Arc, Mutex, atomic::AtomicU32},
     thread::JoinHandle,
@@ -105,6 +106,17 @@ impl Browser {
         };
         let state = run.state();
         state.of(session).map(|page| page.page.clone()).collect()
+    }
+
+    /// The pages of all sessions that have any, each oldest first.
+    pub fn all_pages(&self) -> BTreeMap<SessionId, Vec<Page>> {
+        let mut all = BTreeMap::<_, Vec<_>>::new();
+        if let Some(run) = self.0.run() {
+            for page in run.state().pages.values() {
+                all.entry(page.owner).or_default().push(page.page.clone());
+            }
+        }
+        all
     }
 
     /// Opens what the user typed as an address, or an empty page, for the user. The reply comes

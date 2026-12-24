@@ -216,7 +216,9 @@ fn a_browser_can_be_downloaded_where_there_is_none() {
     let programs = browser.programs();
     let agent = Agent::new(&browser);
     match programs.find() {
-        Err(NoBrowser::NotFound { looked_for }) => assert!(looked_for.contains(&"chromium")),
+        Err(NoBrowser::NotFound { looked_for }) => {
+            assert!(looked_for.iter().any(|it| it == "chromium"));
+        }
         found => panic!("{found:?}"),
     }
     assert!(matches!(

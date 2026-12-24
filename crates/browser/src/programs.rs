@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use ureq::{
     Agent,
     tls::{RootCerts, TlsConfig},
@@ -41,7 +41,7 @@ pub struct Programs {
 }
 
 /// How far a download is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fetched {
     /// This many of all bytes are here.
     Part { bytes: u64, total: u64 },
@@ -51,7 +51,7 @@ pub enum Fetched {
     Done(Result<Program, DownloadError>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum DownloadError {
     #[error("the download failed: {0}")]
     Unreachable(String),

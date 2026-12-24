@@ -1,11 +1,12 @@
 //! Keys by the names that web pages know them by.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{MenuKey, Modifiers};
 
 /// A key as a page learns of it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Key {
     /// What the page sees in `KeyboardEvent.key`: `Enter`, `ArrowDown`, or the character that
     /// the key types with these modifiers.
