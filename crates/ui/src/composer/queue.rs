@@ -3,16 +3,15 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    assets::IconName,
-    component::{Icon, Sizable as _, StyledExt as _},
+    component::{Sizable as _, StyledExt as _},
     prelude::*,
     *,
 };
 use mia_domain::{Outcome, Prompt, PromptState, Session, SessionCommand, SessionState};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, icon_button, spoken,
-    window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, TextSize as _, button, height,
+    icon_button, pt, spoken, window::desk::Desk,
 };
 
 /// So many lines are seen at once.
@@ -43,7 +42,7 @@ pub fn queue(
     Some(
         div()
             .v_flex()
-            .bg(p.canvas.alpha(0.6))
+            .bg(p.well)
             .children(held.map(|first| queue.why_held(first, cx)))
             .child(
                 div()
@@ -52,8 +51,8 @@ pub fn queue(
                     .aria_label(cx.language().pick("Waiting to be read", "等 agent 读的话"))
                     .test_support()
                     .v_flex()
-                    .py(px(4.))
-                    .max_h(px(34. * LINES))
+                    .py(pt(4.))
+                    .max_h(pt(34. * LINES))
                     .overflow_y_scroll()
                     .children(lines),
             ),
@@ -73,10 +72,10 @@ impl Queue<'_> {
         let send = button("go on", l.pick("Send the first one", "发送第一条"));
         div()
             .h_flex()
-            .gap(px(10.))
-            .pl(px(14.))
-            .pr(px(6.))
-            .pt(px(6.))
+            .gap(pt(8.))
+            .pl(pt(12.))
+            .pr(pt(6.))
+            .pt(pt(6.))
             .list()
             .child(
                 spoken(l.held_back(&self.session.state))
@@ -92,11 +91,11 @@ impl Queue<'_> {
         let p = cx.palette();
         let text = prompt.text.trim();
         let (icon, state) = match prompt.state {
-            PromptState::Waiting => (IconName::Clock, l.pick("waits", "在等")),
-            PromptState::Held => (IconName::Pause, l.pick("held back", "暂停中")),
-            PromptState::Sent => (IconName::ArrowUp, l.pick("on its way", "正在送达")),
+            PromptState::Waiting => (Icon::Waiting, l.pick("waits", "在等")),
+            PromptState::Held => (Icon::Pause, l.pick("held back", "暂停中")),
+            PromptState::Sent => (Icon::Send, l.pick("on its way", "正在送达")),
             PromptState::Unconfirmed => (
-                IconName::CircleAlert,
+                Icon::Problem,
                 l.pick("may not have arrived", "可能没有送到"),
             ),
         };
@@ -109,17 +108,12 @@ impl Queue<'_> {
             .test_support()
             .h_flex()
             .flex_none()
-            .h(px(34.))
-            .pl(px(14.))
-            .pr(px(6.))
-            .gap(px(8.))
+            .h(height::ROW)
+            .pl(pt(12.))
+            .pr(pt(6.))
+            .gap(pt(6.))
             .list()
-            .child(
-                Icon::new(icon)
-                    .size(px(14.))
-                    .flex_none()
-                    .text_color(p.faint),
-            )
+            .child(icon.regular().flex_none().text_color(p.faint))
             .child(div().flex_1().min_w_0().truncate().child(first_line))
             .children(
                 says_state.then(|| div().flex_none().label().text_color(p.faint).child(state)),
@@ -130,15 +124,15 @@ impl Queue<'_> {
     /// What the user can do with a prompt that the agent has not been given.
     fn acts(&self, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let act = |id: &'static str, icon, name: &'static str| {
-            icon_button(id, icon, name)
+        let act = |id: &'static str, icon: Icon, name: &'static str| {
+            icon_button(id, icon.regular(), name)
                 .small()
-                .size(px(24.))
+                .size(pt(20.))
                 .accessibility_label(format!("{name}: {}", prompt.text.trim()))
         };
         let change = self.on_change.clone().map(|on_change| {
             let prompt = prompt.clone();
-            act("change", IconName::Pencil, l.pick("Change", "修改"))
+            act("change", Icon::Edit, l.pick("Change", "修改"))
                 .on_click(move |_, window, cx| on_change(&prompt, window, cx))
         });
         let take_back = SessionCommand::TakeBack {
@@ -149,12 +143,12 @@ impl Queue<'_> {
             .h_flex()
             .flex_none()
             .child(
-                act("now", IconName::ArrowUp, l.pick("Say it now", "现在就说"))
+                act("now", Icon::Send, l.pick("Say it now", "现在就说"))
                     .on_click(self.send_now(prompt)),
             )
             .children(change)
             .child(
-                act("take back", IconName::X, l.pick("Take back", "撤回"))
+                act("take back", Icon::Close, l.pick("Take back", "撤回"))
                     .on_click(self.order(take_back)),
             )
     }

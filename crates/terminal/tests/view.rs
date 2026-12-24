@@ -137,7 +137,7 @@ fn programs_can_ask_for_the_size_in_pixels_and_for_colours() {
         lines(&terminal)[0].clone()
     };
     assert_eq!(ask(r"\e[14t"), "^[[4;90;480t");
-    assert_eq!(ask(r"\e]11;?\e\\"), r"^[]11;rgb:1414/1a1a/1717^[\");
+    assert_eq!(ask(r"\e]11;?\e\\"), r"^[]11;rgb:1212/1313/1515^[\");
 }
 
 #[test]

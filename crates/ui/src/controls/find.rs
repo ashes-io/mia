@@ -1,5 +1,4 @@
 use gpui_kit::{
-    assets::IconName,
     component::{
         StyledExt as _,
         input::{Escape, InputEvent, InputState},
@@ -9,7 +8,7 @@ use gpui_kit::{
 };
 
 use super::{icon_button, spoken, text_field};
-use crate::{ActiveLanguage as _, ActivePalette as _, TextSize as _};
+use crate::{ActiveLanguage as _, ActivePalette as _, Icon, Surfaces as _, TextSize as _, pt};
 
 /// The field that finds text in what is below it, and goes from one place to the next. The newest
 /// is at the bottom, so looking further means going up.
@@ -83,20 +82,16 @@ impl Render for FindBar {
         let p = cx.palette();
         let result = (!self.result.is_empty()).then(|| {
             let result = spoken(self.result.clone()).label();
-            result.flex_none().px(px(4.)).text_color(p.faint)
+            result.flex_none().px(pt(4.)).text_color(p.faint)
         });
         div()
             .h_flex()
             .occlude()
-            .w(px(360.))
+            .w(pt(300.))
             .max_w_full()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.raised)
-            .shadow_md()
+            .gap(pt(2.))
+            .p(pt(2.))
+            .floating(cx)
             .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(Find::Close)))
             .child(
                 text_field(&self.input, l.pick("Find", "查找"), cx)
@@ -105,15 +100,15 @@ impl Render for FindBar {
             )
             .children(result)
             .child(
-                icon_button("earlier", IconName::ChevronUp, l.pick("Earlier", "往前找"))
+                icon_button("earlier", Icon::Up.regular(), l.pick("Earlier", "往前找"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Find::Earlier))),
             )
             .child(
-                icon_button("later", IconName::ChevronDown, l.pick("Later", "往后找"))
+                icon_button("later", Icon::Down.regular(), l.pick("Later", "往后找"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Find::Later))),
             )
             .child(
-                icon_button("close", IconName::X, l.pick("Close", "关闭"))
+                icon_button("close", Icon::Close.regular(), l.pick("Close", "关闭"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Find::Close))),
             )
     }

@@ -1,6 +1,6 @@
 //! How a session stands at this moment, with the way on if there has to be one.
 
-use gpui_kit::{assets::IconName, component::StyledExt as _, prelude::*, *};
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::Timestamp;
 use mia_domain::{
     Answer, Command, Dialog, Mode, Obstacle, Outcome, ProjectCommand, Retry, Session,
@@ -8,8 +8,8 @@ use mia_domain::{
 };
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, DecisionCard, Language, TextSize as _,
-    button, note, spoken, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Closeup, DecisionCard, Icon, Language, TextSize as _,
+    button, note, pt, spoken, window::desk::Desk,
 };
 
 /// Nothing, if there is nothing to say beyond what was said.
@@ -26,19 +26,19 @@ pub fn standing(
         let left = closeup.retries_in(cx.background_executor().now());
         let seconds = left.map(|left| left.as_secs_f32().ceil() as u64);
         let words = l.retry(retry, seconds);
-        return Some(note(IconName::RefreshCw, words, cx).into_any_element());
+        return Some(note(Icon::Reload, words, cx).into_any_element());
     }
     if let Some(until) = session.state.waits_until(now) {
         let words = l.waits_until(until, now);
-        return Some(note(IconName::Clock, words, cx).into_any_element());
+        return Some(note(Icon::Waiting, words, cx).into_any_element());
     }
     let quiet = |words: SharedString| {
         let words = spoken(words).list().text_color(p.faint);
-        Some(words.py(px(6.)).into_any_element())
+        Some(words.py(pt(6.)).into_any_element())
     };
     // With a button for what the user may want to do about it.
     let offer = |words: SharedString, label: &'static str, command: SessionCommand| {
-        let line = div().h_flex().flex_wrap().gap(px(12.)).py(px(8.));
+        let line = div().h_flex().flex_wrap().gap(pt(10.)).py(pt(6.));
         let words = spoken(words).list().text_color(p.soft);
         let desk = desk.clone();
         let button = button("offer", label).on_click(move |_, _, cx| {
@@ -148,7 +148,7 @@ fn way_out(
         Some(reason) => card.detail(reason),
         None => card,
     };
-    div().py(px(10.)).child(card).into_any_element()
+    div().py(pt(8.)).child(card).into_any_element()
 }
 
 impl Language {

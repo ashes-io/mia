@@ -7,7 +7,7 @@ use gpui_kit::{
     *,
 };
 
-use crate::{ActivePalette as _, TextSize as _};
+use crate::{ActivePalette as _, TextSize as _, height, radius};
 
 /// A field for one line of text. Its name is read out; the label beside it is up to the caller.
 pub fn text_field(state: &Entity<InputState>, name: impl Into<SharedString>, cx: &App) -> Input {
@@ -43,8 +43,9 @@ where
 }
 
 fn measured<T: Styled>(field: T, cx: &App) -> T {
-    Styled::h(field, px(28.))
+    Styled::h(field, height::CONTROL)
         .py_0()
-        .bg(cx.palette().raised)
-        .name()
+        .rounded(radius::CONTROL)
+        .bg(cx.palette().card)
+        .list()
 }

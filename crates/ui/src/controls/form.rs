@@ -1,10 +1,9 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    assets::IconName,
     base::input::{InputBaseState, InputMode, InputModeKind, TextareaMode},
     component::{
-        Icon, StyledExt as _,
+        StyledExt as _,
         input::{InputEvent, InputState, TextareaState},
         switch::Switch,
     },
@@ -13,22 +12,16 @@ use gpui_kit::{
 };
 
 use super::spoken;
-use crate::{ActivePalette as _, TextSize as _};
+use crate::{ActivePalette as _, Icon, STRONG, Surfaces as _, TextSize as _, height, pt};
 
 /// Lines that belong together on one sheet, with hairlines between them. Any other element can
 /// be a line too.
 pub fn form<E: IntoElement>(lines: impl IntoIterator<Item = E>, cx: &App) -> Div {
     let p = cx.palette();
-    let mut sheet = div()
-        .v_flex()
-        .w_full()
-        .rounded(px(10.))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.raised);
+    let mut sheet = div().v_flex().w_full().group_card(cx);
     for (nth, line) in lines.into_iter().enumerate() {
         if nth > 0 {
-            sheet = sheet.child(div().h(px(1.)).bg(p.line));
+            sheet = sheet.child(div().h(pt(1.)).bg(p.line));
         }
         sheet = sheet.child(line);
     }
@@ -40,9 +33,9 @@ pub fn form_name(name: impl Into<SharedString>, about: Option<&'static str>, cx:
     let p = cx.palette();
     div()
         .v_flex()
-        .gap(px(2.))
-        .pt(px(10.))
-        .child(spoken(name).name().font_weight(FontWeight::MEDIUM))
+        .gap(pt(2.))
+        .pt(pt(10.))
+        .child(spoken(name).title())
         .children(about.map(|about| spoken(about).list().text_color(p.soft)))
 }
 
@@ -98,22 +91,21 @@ impl RenderOnce for FormLine {
         let p = cx.palette();
         let about = div()
             .v_flex()
-            .gap(px(2.))
+            .gap(pt(2.))
             // Beside the control it keeps its width, and above it takes all there is.
-            .flex_basis(px(200.))
+            .flex_basis(pt(168.))
             .flex_grow(1.)
             .min_w_0()
-            .pt(px(4.))
-            .child(div().name().child(self.name.clone()))
+            .child(div().list().font_weight(STRONG).child(self.name.clone()))
             .children(
                 self.hint
-                    .map(|hint| spoken(hint).label().text_color(p.faint)),
+                    .map(|hint| spoken(hint).second().text_color(p.faint)),
             );
         let control = div()
             .v_flex()
-            .items_start()
-            .gap(px(6.))
-            .flex_basis(px(280.))
+            .items_end()
+            .gap(pt(6.))
+            .flex_basis(pt(232.))
             .flex_grow(1000.)
             .min_w_0()
             .child(self.control)
@@ -126,10 +118,12 @@ impl RenderOnce for FormLine {
             .test_support()
             .flex()
             .flex_wrap()
-            .gap_x(px(20.))
-            .gap_y(px(8.))
-            .px(px(14.))
-            .py(px(10.))
+            .items_center()
+            .min_h(height::SETTING)
+            .gap_x(pt(16.))
+            .gap_y(pt(6.))
+            .px(pt(12.))
+            .py(pt(8.))
             .child(about)
             .child(control)
     }
@@ -145,15 +139,10 @@ pub fn problem_note(problem: impl Into<SharedString>, cx: &App) -> impl Styled +
         .test_support()
         .flex()
         .max_w_full()
-        .gap(px(6.))
+        .gap(pt(6.))
         .list()
-        .text_color(cx.palette().removed)
-        .child(
-            Icon::new(IconName::CircleAlert)
-                .size(px(14.))
-                .mt(px(3.))
-                .flex_none(),
-        )
+        .text_color(cx.palette().red.text)
+        .child(Icon::Problem.regular().mt(pt(3.)).flex_none())
         .child(div().min_w_0().child(problem))
 }
 

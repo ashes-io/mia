@@ -2,10 +2,9 @@
 //! freely, and what waits for it.
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, StyledExt as _,
-        button::{Button, ButtonVariants as _},
+        StyledExt as _,
+        button::Button,
         menu::{DropdownMenu as _, PopupMenuItem},
         popover::Popover,
         tooltip::Tooltip,
@@ -20,8 +19,8 @@ use mia_domain::{
 
 use super::{desk::Desk, words::joined};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, chip,
-    closeup::Change, model_control, spoken,
+    ActiveLanguage as _, ActivePalette as _, Filled, Icon, Language, TextSize as _, button, chip,
+    closeup::Change, filled_button, height, model_control, pt, spoken,
 };
 
 /// From here on it matters how full the agent's context is, because soon it has to sum up what
@@ -104,8 +103,7 @@ impl Status {
         let chosen = words_of(&choice.selection, in_use, &models.unwrap_or_default());
         let shown = joined(std::iter::once(name).chain(chosen));
         let trigger = chip("agent", shown.clone(), cx)
-            .icon(Icon::new(IconName::Bot))
-            .ghost()
+            .icon(Icon::Agent.regular())
             .accessibility_label(format!("{}: {shown}", l.pick("Model", "模型")))
             .max_w_full();
         let status = cx.entity();
@@ -186,7 +184,7 @@ impl Status {
                 div()
                     .v_flex()
                     .items_start()
-                    .gap(px(8.))
+                    .gap(pt(6.))
                     .child(quiet(l.no_models(&refused).into()))
                     .child(again)
                     .into_any_element()
@@ -209,8 +207,8 @@ impl Status {
         });
         div()
             .v_flex()
-            .w(px(320.))
-            .gap(px(10.))
+            .w(pt(264.))
+            .gap(pt(8.))
             .child(content)
             .children(restarts)
     }
@@ -225,15 +223,24 @@ impl Status {
         let offered = known.and_then(|agent| agent.capabilities(session.mode));
         let offered = offered.map_or(vec![chosen], |it| it.permissions.clone());
         let trigger = chip("permission", l.permission(chosen), cx)
-            .icon(Icon::new(IconName::Hand))
+            .icon(Icon::Permission.regular())
             .accessibility_label(format!(
                 "{}: {}",
                 l.pick("Permission", "权限"),
                 l.permission(chosen)
             ));
         let trigger: Button = match chosen {
-            PermissionMode::FullAccess => trigger.primary().text_color(cx.palette().panel),
-            _ => trigger.ghost(),
+            PermissionMode::FullAccess => {
+                let p = cx.palette();
+                let inverted = Filled {
+                    ground: p.ink,
+                    hover: p.soft,
+                    pressed: p.soft,
+                    on: p.pane,
+                };
+                filled_button(trigger, inverted, cx)
+            }
+            _ => trigger,
         };
         let status = cx.entity();
         let session = session.clone();
@@ -243,7 +250,7 @@ impl Status {
                 let item = PopupMenuItem::element(move |_, cx| {
                     div()
                         .v_flex()
-                        .py(px(4.))
+                        .py(pt(4.))
                         .child(l.permission(permission))
                         .child(
                             div()
@@ -294,11 +301,11 @@ impl Status {
                 .test_support()
                 .h_flex()
                 .flex_none()
-                .gap(px(6.))
+                .gap(pt(6.))
                 .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
                 .children(is_tight.then(|| div().text_color(p.ink).child(words)))
                 .child(
-                    div().w(px(36.)).h(px(4.)).rounded_full().bg(p.line).child(
+                    div().w(pt(28.)).h(pt(4.)).rounded_full().bg(p.track).child(
                         div()
                             .h_full()
                             .rounded_full()
@@ -318,28 +325,28 @@ impl Render for Status {
             return div().into_any_element();
         };
         let workbench = self.desk.read(cx).workbench().clone();
-        let part = || div().h_flex().h(px(33.)).px(px(6.)).gap(px(6.));
-        let place = |icon: IconName, text: SharedString| {
-            let icon = Icon::new(icon).size(px(13.)).flex_none();
+        let part = || div().h_flex().h(pt(28.)).px(pt(6.)).gap(pt(6.));
+        let place = |icon: Icon, text: SharedString| {
+            let icon = icon.regular().flex_none();
             part()
-                .max_w(px(260.))
+                .max_w(pt(216.))
                 .child(icon.text_color(p.faint))
                 .child(spoken(text).truncate())
         };
         let project = session.project.and_then(|id| workbench.project(id));
-        let project = project.map(|it| place(IconName::Folder, it.name.clone().into()));
+        let project = project.map(|it| place(Icon::Projects, it.name.clone().into()));
         let branch = session.worktree.as_ref();
-        let branch = branch.map(|it| place(IconName::GitBranch, it.branch.clone().into()));
+        let branch = branch.map(|it| place(Icon::Branch, it.branch.clone().into()));
         let mail = workbench.waiting_mail(&session);
-        let mail = (mail > 0).then(|| place(IconName::Mail, l.waiting_mail(mail, &session.state)));
+        let mail = (mail > 0).then(|| place(Icon::Mail, l.waiting_mail(mail, &session.state)));
         div()
             .id("status")
             .h_flex()
             .flex_none()
-            .h(px(34.))
-            .pl(px(6.))
-            .pr(px(8.))
-            .gap(px(4.))
+            .h(height::ROW)
+            .pl(pt(6.))
+            .pr(pt(6.))
+            .gap(pt(4.))
             .border_t_1()
             .border_color(p.line)
             .label()
@@ -356,7 +363,7 @@ impl Render for Status {
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
-                    .child(div().h(px(33.)))
+                    .child(div().h(pt(28.)))
                     .children(project.map(|it| it.flex_none()))
                     .children(branch.map(|it| it.flex_none())),
             )

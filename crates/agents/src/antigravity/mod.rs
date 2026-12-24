@@ -6,7 +6,9 @@ mod terminal;
 
 use std::{fs, io, path::Path};
 
-use mia_domain::{AgentId, Capabilities, Mode, ModelSpec, PermissionMode, Profile, Version};
+use mia_domain::{
+    AgentId, AgentTile, Capabilities, Mode, ModelSpec, PermissionMode, Profile, TileColor, Version,
+};
 use serde_json::{Value, json};
 
 use crate::{Agent, Cli, Connection, OpenError, Setup, Updates, View, acp, reporter::Reporter};
@@ -29,6 +31,10 @@ impl Agent for Antigravity {
         Profile {
             id: AgentId("antigravity".into()),
             name: "Antigravity CLI".into(),
+            tile: AgentTile {
+                letter: 'A',
+                color: TileColor::Sky,
+            },
             program: "agy".into(),
             needs: Some(Version(1, 6, 3)),
             guide: Some("https://antigravity.google/docs/install/?tab=cli".into()),

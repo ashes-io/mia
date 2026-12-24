@@ -18,9 +18,10 @@ use super::{
     well, words::Problem,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, Measures as _,
+    TextSize as _,
     bot::{Setup, look_again, model_part, obstacle_note, way_lines},
-    button, form, form_name, problem_note, spoken,
+    button, form, form_name, height, problem_note, pt, spoken,
     thread::on_a_thread,
     window::{
         MEDIUM,
@@ -184,7 +185,7 @@ impl AgentPage {
         let agents = self.desk.read(cx).agents();
         let again = look_again(l.pick("Look again", "再找一次"), agents);
         let words = l.whereabouts(found);
-        let line = div().h_flex().flex_wrap().gap(px(10.)).min_h(px(28.));
+        let line = div().h_flex().flex_wrap().gap(pt(8.)).min_h(height::SMALL);
         let wait = |words: SharedString| spoken(words).list().text_color(cx.palette().soft);
         // Only its answer shows that a program which mia does not know is an agent.
         let has_to_answer = matches!(self.start, Start::Command(_)) && profile.chat.is_some();
@@ -246,7 +247,7 @@ impl AgentPage {
             )
         });
         let usual = self.desk.read(cx).agent_settings().mode;
-        let narrow = window.viewport_size().width < MEDIUM;
+        let narrow = cx.points(window.viewport_size().width) < MEDIUM;
         let way = way_lines(&setup, profile, usual, narrow, set, cx);
         form(model.into_iter().chain(way), cx)
     }
@@ -305,12 +306,12 @@ impl Render for AgentPage {
                 .on_click(cx.listener(move |page, _, window, cx| {
                     page.ask_to_remove(&name, window, cx);
                 }));
-            div().flex().pt(px(10.)).child(remove)
+            div().flex().pt(pt(8.)).child(remove)
         });
         let kept_back = self.kept_back.as_ref();
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(way_back(
                 Spot::Agents,
                 l.pick("Agents", "Agent"),

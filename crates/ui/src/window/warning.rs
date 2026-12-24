@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{assets::IconName, component::StyledExt as _, prelude::*, *};
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
 use super::desk::Desk;
-use crate::{ActiveLanguage as _, SANS, TextSize as _, button, icon_button, spoken};
+use crate::{ActiveLanguage as _, Icon, SANS, TextSize as _, button, icon_button, pt, spoken};
 
 /// Something about mia itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,9 +36,9 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
             .flex_none()
             .h_flex()
             .justify_center()
-            .gap(px(8.))
-            .px(px(14.))
-            .pb(px(6.))
+            .gap(pt(8.))
+            .px(pt(14.))
+            .pb(pt(6.))
             .list()
             .child(spoken(text).min_w_0())
             .children(report.map(|report| {
@@ -47,7 +47,7 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
                     .on_click(move |_, _, cx| cx.open_with_system(&report))
             }))
             .child(
-                icon_button("close", IconName::X, l.pick("Close", "关闭"))
+                icon_button("close", Icon::Close.regular(), l.pick("Close", "关闭"))
                     .flex_none()
                     .on_click(move |_, _, cx| desk.update(cx, Desk::dismiss_warning)),
             ),

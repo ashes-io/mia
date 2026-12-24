@@ -1,9 +1,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, StyledExt as _,
+        StyledExt as _,
         input::{InputEvent, InputState},
         menu::{DropdownMenu as _, PopupMenuItem},
     },
@@ -13,7 +12,9 @@ use gpui_kit::{
 use mia_domain::{OptionError, OptionKind, OptionSpec, OptionValue};
 
 use super::{button, choice, text_field};
-use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, pt,
+};
 
 type Report = Rc<dyn Fn(Option<OptionValue>, &mut Window, &mut App)>;
 
@@ -100,14 +101,10 @@ where
     let on_change = Rc::new(on_change);
     button(id, shown)
         .max_w_full()
-        .child(
-            Icon::new(IconName::ChevronDown)
-                .size(px(14.))
-                .text_color(cx.palette().faint),
-        )
-        .dropdown_menu(move |menu, _, _| {
+        .child(Icon::Down.regular().text_color(cx.palette().faint))
+        .dropdown_menu(move |menu, _, cx| {
             let names = names.iter().cloned().enumerate();
-            names.fold(menu.min_w(px(160.)), |menu, (nth, name)| {
+            names.fold(menu.min_w(cx.pixels(pt(132.))), |menu, (nth, name)| {
                 let on_change = on_change.clone();
                 menu.item(
                     PopupMenuItem::new(name)
@@ -251,7 +248,7 @@ fn field(
     div()
         .v_flex()
         .w_full()
-        .gap(px(4.))
+        .gap(pt(4.))
         .child(text_field(&state.input, spec.label.clone(), cx))
         .children(error.map(|error| {
             div()
@@ -260,7 +257,7 @@ fn field(
                 .aria_label(error.clone())
                 .test_support()
                 .label()
-                .text_color(cx.palette().removed)
+                .text_color(cx.palette().red.text)
                 .child(error)
         }))
 }

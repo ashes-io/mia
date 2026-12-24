@@ -4,8 +4,8 @@ use std::{path::Path, sync::Arc};
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Capabilities, CustomAgent, InquiryId, Mode, ModelSpec, PermissionMode, Profile, Response,
-    Signal, Update,
+    AgentTile, Capabilities, CustomAgent, InquiryId, Mode, ModelSpec, PermissionMode, Profile,
+    Response, Signal, TileColor, Update,
 };
 
 use crate::{
@@ -18,6 +18,17 @@ use crate::{
 struct NoQuirks;
 
 impl acp::Quirks for NoQuirks {}
+
+fn initial(name: &str) -> char {
+    let mut letters = name.chars().filter(|letter| letter.is_alphanumeric());
+    let first = letters.next().unwrap_or('?');
+    // Those that become several stay as they are.
+    let mut upper = first.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(letter), None) => letter,
+        _ => first,
+    }
+}
 
 impl Agent for CustomAgent {
     fn profile(&self) -> Profile {
@@ -39,6 +50,10 @@ impl Agent for CustomAgent {
         Profile {
             id: self.id.clone(),
             name: self.name.clone(),
+            tile: AgentTile {
+                letter: initial(&self.name),
+                color: TileColor::Graphite,
+            },
             program: self.program.clone(),
             needs: None,
             guide: None,

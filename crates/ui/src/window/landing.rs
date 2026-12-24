@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
 use mia_domain::{
-    Answer, Command, Deed, Extent, Eyes, Failure, Hurdle, Item, ItemState, Landing, Obstacle,
+    Answer, Command, Deed, Extent, Failure, Hurdle, Item, ItemState, Landing, Obstacle, Presence,
     Session, SessionId, Verdict,
 };
 
@@ -41,7 +41,7 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
     let card = card
         .detail(l.extent(&landing.extent))
         .since(landing.since)
-        .asker(owner(bot, Eyes::NeedsYou, workbench), about)
+        .asker(owner(bot, Presence::NeedsYou, workbench), about)
         .on_open(move |_, cx| opened.update(cx, |desk, cx| desk.open(worker, cx)));
     Some(card)
 }

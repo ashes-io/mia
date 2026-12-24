@@ -22,6 +22,7 @@ mod model;
 mod outline;
 mod page;
 mod portrait;
+mod presence;
 mod queue;
 mod review;
 mod schedule;
@@ -32,7 +33,7 @@ mod transcript;
 mod workbench;
 mod worktree;
 
-pub use agent::{Capabilities, Installation, Profile, Version};
+pub use agent::{AgentTile, Capabilities, Installation, Profile, TileColor, Version};
 pub use automation::{
     Automation, Failure, Plan, Planner, Precheck, Run, RunIn, RunResult, Setback, Wake, Watch,
 };
@@ -46,7 +47,7 @@ pub use command::{
     NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
-pub use face::{Eyes, Face, Hue, Shape};
+pub use face::{Face, Hue, Shape};
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
     AutomationId, BotId, ChainId, InputId, ItemId, PictureId, ProjectId, ProviderId, SessionId,
@@ -60,6 +61,7 @@ pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionVa
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
 pub use portrait::{Animal, Character, Person, Portrait};
+pub use presence::Presence;
 pub use queue::{Prompt, PromptState, Queue};
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,

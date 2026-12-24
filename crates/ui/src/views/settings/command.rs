@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{agents, head, live_line, way_back, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveLines, LiveText,
-    TextSize as _, choice, form, main_button, spoken,
+    TextSize as _, choice, form, main_button, pt, spoken,
     window::desk::{Desk, Spot},
 };
 
@@ -55,7 +55,7 @@ impl Render for NewAgent {
             .on_click(cx.listener(|page, _, _, cx| page.add(cx)));
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(way_back(
                 Spot::Agents,
                 l.pick("Agents", "Agent"),
@@ -190,7 +190,7 @@ impl Render for CommandForm {
         let lines = Textarea::new(self.arguments.read(cx).input())
             .aria_label(arguments)
             .code()
-            .h(px(76.));
+            .h(pt(64.));
         form(
             [
                 live_line(l.pick("Name", "名字"), &self.name, l, cx),

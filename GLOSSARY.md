@@ -26,6 +26,10 @@ _Avoid_: Assistant, persona, agent
 The picture by which the user knows a **Bot**: a drawn character from the set of people or of animals, or a picture of the user's own. A **Worker** has that of its bot.
 _Avoid_: Face, avatar, icon, emblem
 
+**Presence**:
+How a **Bot** or a **Session** is getting on, as the sign beside it says: at work, in need of the user, waiting, idle, paused, failed, or unknown because the agent does not say.
+_Avoid_: Eyes, mood
+
 **Place**:
 One of the parts of mia that the top of the side column leads to: Waits for you, Overview, Messages, Automations.
 _Avoid_: Room, tab, section

@@ -7,6 +7,7 @@ use crate::{AgentId, Mode, PermissionMode};
 pub struct Profile {
     pub id: AgentId,
     pub name: String,
+    pub tile: AgentTile,
     /// The name of its program.
     pub program: String,
     /// The oldest version that works. `None` if mia knows nothing about the program, and then it
@@ -37,6 +38,21 @@ impl Profile {
         let has = |mode: &Mode| self.capabilities(*mode).is_some();
         candidates.into_iter().find(has)
     }
+}
+
+/// The small tile by which the user knows an agent wherever there is no room for its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentTile {
+    pub letter: char,
+    pub color: TileColor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileColor {
+    Orange,
+    Graphite,
+    Violet,
+    Sky,
 }
 
 /// What an agent can do in one mode.

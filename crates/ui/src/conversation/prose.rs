@@ -3,9 +3,8 @@
 use std::sync::LazyLock;
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, StyledExt as _,
+        StyledExt as _,
         text::{
             InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode,
             MarkdownParseContext, MarkdownPlugin, TextView, TextViewState, TextViewStyle,
@@ -17,7 +16,9 @@ use gpui_kit::{
 };
 
 use super::copy_button;
-use crate::{ActivePalette as _, MONO, link::open_link};
+use crate::{
+    ActivePalette as _, ActiveZoom as _, Icon, TextSize as _, link::open_link, pt, radius,
+};
 
 /// Text that is still being written fades in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,37 +31,34 @@ pub enum Flow {
 pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> TextView {
     let p = cx.palette();
     let mut code_block = StyleRefinement::default()
-        .bg(p.canvas.alpha(0.6))
-        .rounded(px(8.))
-        .px(px(14.))
-        .py(px(10.))
-        .font_family(MONO)
-        .text_size(px(13.))
-        .line_height(px(20.));
+        .bg(p.well)
+        .rounded(radius::WELL)
+        .px(pt(10.))
+        .py(pt(7.))
+        .code();
     // Lines of code are not broken. What is too wide is scrolled.
     code_block.overflow.x = Some(Overflow::Scroll);
     code_block.text.white_space = Some(WhiteSpace::Nowrap);
-    let mut table = StyleRefinement::default()
-        .text_size(px(14.))
-        .rounded(px(8.));
+    let mut table = StyleRefinement::default().detail().rounded(radius::CONTROL);
     table.overflow.x = Some(Overflow::Scroll);
+    let zoom = cx.zoom().factor();
     let style = TextViewStyle::default()
         .paragraph_gap(rems(0.75))
-        .heading_font_size(|level, _| match level {
-            1 => px(18.),
-            2 => px(16.),
-            _ => px(15.),
+        .heading_font_size(move |level, _| match level {
+            1 => px(16. * zoom),
+            2 => px(14.5 * zoom),
+            _ => px(13. * zoom),
         })
         .code_block(code_block)
         .table(table)
-        .table_head(StyleRefinement::default().bg(p.canvas.alpha(0.6)))
+        .table_head(StyleRefinement::default().bg(p.well))
         .inline_code(HighlightStyle {
-            background_color: Some(p.canvas.into()),
+            background_color: Some(p.selected.into()),
             ..Default::default()
         });
     TextView::new(state)
         .style(style)
-        .inline_code_style(StyleRefinement::default().text_size(px(13.5)))
+        .inline_code_style(StyleRefinement::default().text_size(pt(11.5)))
         .list_style(StyleRefinement::default().text_color(p.faint))
         .blockquote_style(
             StyleRefinement::default()
@@ -119,11 +117,11 @@ impl MarkdownPlugin for ImagesAsLinks {
             .test_support()
             .h_flex()
             .h(context.line_height())
-            .max_w(px(420.))
-            .gap(px(4.))
-            .text_color(cx.palette().jade)
+            .max_w(pt(340.))
+            .gap(pt(4.))
+            .text_color(cx.palette().blue.text)
             .cursor_pointer()
-            .child(Icon::new(IconName::Image).size(px(14.)).flex_none())
+            .child(Icon::Image.regular().flex_none())
             .child(div().truncate().child(name))
             .on_click(move |_, _, cx| open_link(&url, cx));
         Some(InlineElement::new(link))

@@ -10,8 +10,8 @@ use mia_domain::{BotId, ItemCommand, NewItem};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, language::amid,
-    main_button, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Language, Measures as _, TextSize as _, button,
+    height, language::amid, main_button, pt, text_field, window::desk::Desk,
 };
 
 /// Lets the user write down some work for a bot, and have it begun now or later.
@@ -24,8 +24,11 @@ pub fn open(bot: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) 
     let title = l.new_item_for(&l.bot(known));
     let paused = known.paused;
     let form = cx.new(|cx| Form::new(bot, paused, desk, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.w(px(460.)).title(title.clone()).child(form.clone())
+    window.open_dialog(cx, move |dialog, _, cx| {
+        dialog
+            .w(cx.pixels(pt(380.)))
+            .title(title.clone())
+            .child(form.clone())
     });
 }
 
@@ -104,7 +107,7 @@ impl Render for Form {
         let is_empty = self.title.read(cx).value().trim().is_empty();
         let line = |name: &'static str| {
             let name = div().label().text_color(p.soft).child(name);
-            div().v_flex().gap(px(4.)).child(name)
+            div().v_flex().gap(pt(4.)).child(name)
         };
         let title = l.pick("What is to be done", "要做什么");
         let done = l.pick("Done when", "怎样算完成");
@@ -115,7 +118,7 @@ impl Render for Form {
                 form.create(begins, window, cx);
             })
         };
-        let buttons = div().h_flex().justify_end().gap(px(8.)).mt(px(4.));
+        let buttons = div().h_flex().justify_end().gap(pt(6.)).mt(pt(4.));
         let buttons = match self.paused {
             true => buttons.child(
                 main_button("later", later)
@@ -136,14 +139,14 @@ impl Render for Form {
         };
         div()
             .v_flex()
-            .gap(px(12.))
-            .child(line(title).child(text_field(&self.title, title, cx).h(px(34.))))
+            .gap(pt(10.))
+            .child(line(title).child(text_field(&self.title, title, cx).h(height::ROW)))
             .child(
                 line(done).child(
                     Textarea::new(&self.done_means)
                         .aria_label(done)
-                        .name()
-                        .bg(p.raised),
+                        .list()
+                        .bg(p.card),
                 ),
             )
             .child(buttons)

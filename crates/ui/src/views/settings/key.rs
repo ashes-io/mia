@@ -15,8 +15,8 @@ use mia_models::{CallError, Field, KeySource, Provider};
 
 use super::{ask_once, setup::Setup, well, words::Problem};
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveText, TextSize as _, button, choice, text_field,
-    thread::on_a_thread,
+    ActiveLanguage as _, FormLine, Language, LiveText, TextSize as _, button, choice, height, pt,
+    text_field, thread::on_a_thread,
 };
 
 /// How long to wait for the user to finish an address before the key is looked for.
@@ -358,9 +358,9 @@ impl Key {
         let control = div()
             .h_flex()
             .flex_wrap()
-            .gap(px(8.))
-            .min_h(px(28.))
-            .child(well(stored, cx).mr(px(6.)))
+            .gap(pt(6.))
+            .min_h(height::SMALL)
+            .child(well(stored, cx).mr(pt(6.)))
             .child(replace)
             .child(delete);
         FormLine::new(l.pick("Key", "密钥"), control)
@@ -389,7 +389,7 @@ impl Key {
         let row = div()
             .h_flex()
             .w_full()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(div().flex_1().min_w_0().child(field))
             .children(store)
             .children(cancel)

@@ -1,10 +1,9 @@
 //! All models, and how a provider gets more of them.
 
 use gpui_kit::{
-    assets::IconName,
     base,
     component::{
-        Icon, StyledExt as _,
+        StyledExt as _,
         input::{InputEvent, InputState},
         spinner::Spinner,
     },
@@ -16,8 +15,8 @@ use mia_models::{Model, Provider};
 
 use super::{head, setup::Setup, trial::trial, way_back};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, Row, TextSize as _,
-    button, empty_state, main_button, problem_note, section_label, spoken, text_field,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Row, TextSize as _,
+    button, empty_state, main_button, problem_note, pt, radius, section_label, spoken, text_field,
     window::{
         desk::{Desk, Spot},
         search::fit,
@@ -65,7 +64,7 @@ impl Render for Models {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let providers = self.setup.read(cx).providers();
-        let page = div().v_flex().gap(px(14.)).child(head(
+        let page = div().v_flex().gap(pt(12.)).child(head(
             l.pick("Models", "模型"),
             l.pick(
                 "The models of your providers that mia can use.",
@@ -83,7 +82,7 @@ impl Render for Models {
             let add = main_button("add-provider", l.add_a_provider()).on_click(move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
             });
-            return page.child(empty_state(title, hint, cx).child(add.mt(px(14.))));
+            return page.child(empty_state(title, hint, cx).child(add.mt(pt(12.))));
         }
         let many = providers.iter().map(|it| it.models.len()).sum::<usize>() >= MANY;
         let query = self.search.read(cx).value();
@@ -102,22 +101,22 @@ impl Render for Models {
                 return div();
             }
             nothing = false;
-            let label = section_label(provider.name.clone(), found.len(), cx).pt(px(4.));
+            let label = section_label(provider.name.clone(), found.len(), cx).pt(pt(4.));
             let add = query.is_empty().then(|| add_more(provider, &self.desk, l));
             div()
                 .v_flex()
                 .child(label)
                 .children(rows(provider, found, &self.desk, l))
-                .child(div().flex().px(px(10.)).pt(px(6.)).children(add))
+                .child(div().flex().px(pt(8.)).pt(pt(6.)).children(add))
         });
         let groups: Vec<_> = groups.collect();
         let nothing = nothing.then(|| {
             spoken(l.pick("No model is called that.", "没有这样的模型。"))
-                .name()
+                .list()
                 .text_color(cx.palette().faint)
         });
         page.children(search)
-            .child(div().v_flex().gap(px(14.)).mx(px(-10.)).children(groups))
+            .child(div().v_flex().gap(pt(12.)).mx(pt(-8.)).children(groups))
             .children(nothing)
     }
 }
@@ -186,10 +185,10 @@ pub fn of_provider(
     let rows = rows(provider, 0..provider.models.len(), desk, l);
     div()
         .v_flex()
-        .gap(px(10.))
+        .gap(pt(8.))
         .children(trial)
         .children(none)
-        .child(div().v_flex().mx(px(-10.)).children(rows))
+        .child(div().v_flex().mx(pt(-8.)).children(rows))
         .child(div().flex().child(add_more(provider, desk, l)))
 }
 
@@ -266,15 +265,15 @@ impl AddModels {
         let end = match added {
             Some(_) => div()
                 .h_flex()
-                .gap(px(6.))
-                .text_color(p.jade)
-                .child(Icon::new(IconName::Check).size(px(14.)))
+                .gap(pt(6.))
+                .text_color(p.blue.text)
+                .child(Icon::Done.regular())
                 .child(l.pick("Added", "已添加")),
             None => div()
                 .h_flex()
-                .gap(px(6.))
+                .gap(pt(6.))
                 .text_color(p.soft)
-                .child(Icon::new(IconName::Plus).size(px(14.)))
+                .child(Icon::Add.regular())
                 .child(l.pick("Add", "添加")),
         };
         let (desk, provider) = (self.desk.clone(), self.provider);
@@ -293,17 +292,17 @@ impl AddModels {
             .on_click(press)
             .keyboard_ring(cx)
             .w_full()
-            .h(px(52.))
-            .px(px(10.))
-            .gap(px(10.))
-            .rounded(px(8.))
-            .hover(|row| row.bg(p.canvas.alpha(0.5)))
+            .h(pt(44.))
+            .px(pt(8.))
+            .gap(pt(8.))
+            .rounded(radius::CONTROL)
+            .hover(|row| row.bg(p.hover))
             .child(
                 div()
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().name().truncate().child(model.name.clone()))
+                    .child(div().list().truncate().child(model.name.clone()))
                     .child(div().label().truncate().text_color(p.faint).child(about)),
             )
             .child(end.flex_none().list())
@@ -329,7 +328,7 @@ impl Render for AddModels {
             None | Some(None) => {
                 let asking = div()
                     .h_flex()
-                    .gap(px(8.))
+                    .gap(pt(6.))
                     .child(Spinner::new())
                     .child(spoken(l.asking(&provider_name)).list().text_color(p.soft));
                 state = Some(asking.into_any_element());
@@ -353,9 +352,9 @@ impl Render for AddModels {
                 let failed = div()
                     .v_flex()
                     .items_start()
-                    .gap(px(10.))
+                    .gap(pt(8.))
                     .child(problem_note(l.call_error(error), cx))
-                    .child(div().flex().gap(px(8.)).child(again).children(look));
+                    .child(div().flex().gap(pt(6.)).child(again).children(look));
                 state = Some(failed.into_any_element());
             }
             Some(Some(Ok(models))) => {
@@ -411,7 +410,7 @@ impl Render for AddModels {
         let name = l.pick("Name or id of a model", "模型的名称或 ID");
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(way_back(
                 Spot::Provider(self.provider),
                 provider_name.clone(),
@@ -428,7 +427,7 @@ impl Render for AddModels {
             ))
             .child(text_field(&self.search, name, cx))
             .children(state)
-            .child(div().v_flex().mx(px(-10.)).children(by_hand).children(rows))
+            .child(div().v_flex().mx(pt(-8.)).children(by_hand).children(rows))
             .children(more.map(|more| div().flex().child(more)))
             .into_any_element()
     }

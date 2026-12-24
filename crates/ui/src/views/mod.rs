@@ -24,7 +24,7 @@ use mia_domain::{BotId, Session, SessionId, Workbench};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, empty_state,
+    ActiveLanguage as _, ActivePalette as _, Language, Measures as _, empty_state, pt,
     window::{
         MEDIUM,
         desk::{Desk, Page, Panel},
@@ -102,8 +102,8 @@ pub fn panel_that_matters(workbench: &Workbench, session: &Session) -> Option<Pa
 }
 
 /// Whether there is room for a list and one entry of it side by side.
-fn has_room_for_both(window: &Window) -> bool {
-    window.viewport_size().width >= MEDIUM
+fn has_room_for_both(window: &Window, cx: &App) -> bool {
+    cx.points(window.viewport_size().width) >= MEDIUM
 }
 
 /// A list with the entry of it that is open, or whichever of the two is there.
@@ -117,7 +117,7 @@ fn side_by_side(
         let place = match &entry {
             Some(_) => div()
                 .flex_none()
-                .w(px(330.))
+                .w(pt(256.))
                 .border_r_1()
                 .border_color(line),
             None => div().flex_1().min_w_0(),

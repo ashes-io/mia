@@ -7,8 +7,8 @@ use serde_json::json;
 
 use super::Browser;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, main_button,
-    problem_note, spoken, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Language, STRONG, TextSize as _, button, main_button,
+    problem_note, pt, spoken, window::desk::Desk,
 };
 
 /// Which browser mia uses, and the download of one. There is one of these for each window, so a
@@ -147,8 +147,8 @@ pub fn browser_setup(desk: &Entity<Desk>, cx: &App) -> Div {
             let path = spoken(path).code().text_color(cx.palette().soft);
             div()
                 .v_flex()
-                .gap(px(8.))
-                .child(spoken(l.browser_from(&found.source)).name())
+                .gap(pt(8.))
+                .child(spoken(l.browser_from(&found.source)).list())
                 .child(path)
                 .child(ways(Ok(&found.source), desk, cx))
         }
@@ -168,18 +168,14 @@ fn no_browser(reason: &NoBrowser, desk: &Entity<Desk>, cx: &App) -> Div {
     let details = div()
         .flex()
         .flex_wrap()
-        .gap_x(px(16.))
+        .gap_x(pt(16.))
         .code()
         .text_color(p.faint)
         .children(details);
     div()
         .v_flex()
-        .gap(px(8.))
-        .child(
-            spoken(l.no_browser(reason))
-                .name()
-                .font_weight(FontWeight::MEDIUM),
-        )
+        .gap(pt(8.))
+        .child(spoken(l.no_browser(reason)).list().font_weight(STRONG))
         .child(spoken(l.what_to_do(reason)).list().text_color(p.soft))
         .child(details)
         .child(ways(Err(reason), desk, cx))
@@ -232,15 +228,15 @@ fn ways(found: Result<&Source, &NoBrowser>, desk: &Entity<Desk>, cx: &App) -> Di
     let buttons = div()
         .flex()
         .flex_wrap()
-        .gap(px(8.))
+        .gap(pt(8.))
         .children(download)
         .child(choose)
         .children(search)
         .children(look);
     div()
         .v_flex()
-        .gap(px(8.))
-        .pt(px(4.))
+        .gap(pt(8.))
+        .pt(pt(4.))
         .children(failure)
         .child(buttons)
         .children(about)
@@ -260,17 +256,23 @@ fn downloading(progress: &Fetched, program: &Entity<BrowserProgram>, cx: &App) -
         .role(Role::ProgressIndicator)
         .aria_label(words.clone())
         .test_support()
-        .h(px(4.))
+        .h(pt(4.))
         .rounded_full()
         .bg(p.line)
-        .child(div().h_full().w(relative(share)).rounded_full().bg(p.jade));
+        .child(
+            div()
+                .h_full()
+                .w(relative(share))
+                .rounded_full()
+                .bg(p.blue.sign),
+        );
     let program = program.clone();
     let cancel = button("cancel", l.pick("Cancel", "取消"))
         .on_click(move |_, _, cx| program.update(cx, BrowserProgram::cancel));
-    div().v_flex().gap(px(8.)).pt(px(4.)).child(bar).child(
+    div().v_flex().gap(pt(8.)).pt(pt(4.)).child(bar).child(
         div()
             .h_flex()
-            .gap(px(12.))
+            .gap(pt(12.))
             .child(spoken(words).flex_1().list().text_color(p.soft))
             .child(cancel),
     )

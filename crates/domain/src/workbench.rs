@@ -7,9 +7,9 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::{
-    Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState,
-    Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, Project,
-    ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
+    Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Item, ItemId, ItemState,
+    Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, Presence,
+    Project, ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -201,9 +201,9 @@ impl Workbench {
     }
 
     /// How a bot is doing, taking all its sessions and items together.
-    pub fn eyes(&self, bot: &Bot, now: Timestamp) -> Eyes {
+    pub fn presence(&self, bot: &Bot, now: Timestamp) -> Presence {
         if bot.paused {
-            return Eyes::Paused;
+            return Presence::Paused;
         }
         let asks = self
             .items
@@ -217,13 +217,13 @@ impl Workbench {
             .sessions
             .iter()
             .filter(|session| session.bot() == Some(bot.id) && !self.is_failed_run(session))
-            .map(|session| Eyes::of(&session.state, now));
+            .map(|session| Presence::of(&session.state, now));
         let needs_user = asks || !self.other_needs(Some(bot.id)).is_empty();
         sessions
-            .chain(needs_user.then_some(Eyes::NeedsYou))
-            .chain(fails.then_some(Eyes::Failed))
+            .chain(needs_user.then_some(Presence::NeedsYou))
+            .chain(fails.then_some(Presence::Failed))
             .max()
-            .unwrap_or(Eyes::Idle)
+            .unwrap_or(Presence::Idle)
     }
 
     /// Whether a session is one of those in which an automation has failed. The automation speaks
@@ -752,7 +752,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(listed(&workbench, None), expected);
-        assert_eq!(workbench.eyes(&bot(1), at(50)), Eyes::NeedsYou);
+        assert_eq!(workbench.presence(&bot(1), at(50)), Presence::NeedsYou);
         let overview = workbench.overview(None, at(50));
         let need = &overview.needs_you[0];
         assert!(matches!(need, Need::Changes { .. }));
@@ -772,7 +772,7 @@ mod tests {
         ] {
             workbench.sessions = vec![landed(11, 1, state)];
             assert_eq!(listed(&workbench, None), expected);
-            assert_eq!(workbench.eyes(&bot(1), at(50)), Eyes::Idle);
+            assert_eq!(workbench.presence(&bot(1), at(50)), Presence::Idle);
         }
     }
 
@@ -889,7 +889,7 @@ mod tests {
         chain
     }
 
-    /// The needs of everyone and of the bots 1 to 3, and whether the eyes of those three say so.
+    /// The needs of everyone and of the bots 1 to 3, and whether the presence of those three says so.
     fn needs(workbench: &Workbench) -> [Vec<Need<'_>>; 4] {
         let overview = |bot: Option<u128>| workbench.overview(bot.map(id), at(50)).needs_you;
         for bot in &workbench.bots {
@@ -897,8 +897,8 @@ mod tests {
                 .overview(Some(bot.id), at(50))
                 .needs_you
                 .is_empty();
-            let eyes = workbench.eyes(bot, at(50));
-            assert_eq!(eyes == Eyes::NeedsYou, needs_you, "{}", bot.name);
+            let presence = workbench.presence(bot, at(50));
+            assert_eq!(presence == Presence::NeedsYou, needs_you, "{}", bot.name);
         }
         [None, Some(1), Some(2), Some(3)].map(overview)
     }
@@ -982,7 +982,7 @@ mod tests {
         assert_eq!(asked(&workbench, None), both);
         assert_eq!(asked(&workbench, Some(id(1))), both);
         assert_eq!(asked(&workbench, Some(id(2))), []);
-        assert_eq!(workbench.eyes(&bot(1), at(9)), Eyes::NeedsYou);
+        assert_eq!(workbench.presence(&bot(1), at(9)), Presence::NeedsYou);
 
         workbench.sessions[0].page_requests.decide(&nas, true);
         assert_eq!(asked(&workbench, None), [(login, at(6))]);
@@ -1019,36 +1019,36 @@ mod tests {
     }
 
     #[test]
-    fn the_eyes_of_a_bot_show_the_most_urgent_of_its_sessions_and_items() {
+    fn the_presence_of_a_bot_shows_the_most_urgent_of_its_sessions_and_items() {
         let mut workbench = Workbench {
             bots: vec![bot(1)],
             ..Default::default()
         };
-        let eyes = |workbench: &Workbench| workbench.eyes(&workbench.bots[0], at(50));
-        assert_eq!(eyes(&workbench), Eyes::Idle);
+        let presence = |workbench: &Workbench| workbench.presence(&workbench.bots[0], at(50));
+        assert_eq!(presence(&workbench), Presence::Idle);
         for (state, expected) in [
-            (SessionState::Stopped { interrupted: false }, Eyes::Idle),
-            (limited(), Eyes::Idle),
-            (SessionState::Unknown, Eyes::Unknown),
-            (SessionState::Working, Eyes::Working),
-            (failed(), Eyes::Failed),
-            (asking(), Eyes::NeedsYou),
+            (SessionState::Stopped { interrupted: false }, Presence::Idle),
+            (limited(), Presence::Waiting),
+            (SessionState::Unknown, Presence::Unknown),
+            (SessionState::Working, Presence::Working),
+            (failed(), Presence::Failed),
+            (asking(), Presence::NeedsYou),
         ] {
             let n = 10 + workbench.sessions.len() as u128;
             workbench.sessions.push(worker(n, 1, None, state.clone()));
-            assert_eq!(eyes(&workbench), expected, "{state:?}");
+            assert_eq!(presence(&workbench), expected, "{state:?}");
         }
 
         workbench.sessions.clear();
         let mut merge = item(1, 1);
         merge.ask(decision(), at(1)).unwrap();
         workbench.items.push(merge);
-        assert_eq!(eyes(&workbench), Eyes::NeedsYou);
+        assert_eq!(presence(&workbench), Presence::NeedsYou);
         workbench.items[0].owner = id(2);
-        assert_eq!(eyes(&workbench), Eyes::Idle);
+        assert_eq!(presence(&workbench), Presence::Idle);
 
         workbench.bots[0].paused = true;
-        assert_eq!(eyes(&workbench), Eyes::Paused);
+        assert_eq!(presence(&workbench), Presence::Paused);
     }
 
     #[test]
@@ -1085,7 +1085,10 @@ mod tests {
         assert_eq!(listed(&workbench, None), expected);
         assert_eq!(listed(&workbench, Some(1)), expected);
         assert_eq!(listed(&workbench, Some(2)), Listed::default());
-        assert_eq!(workbench.eyes(&workbench.bots[0], at(50)), Eyes::Failed);
+        assert_eq!(
+            workbench.presence(&workbench.bots[0], at(50)),
+            Presence::Failed
+        );
         let since = workbench.overview(None, at(50)).needs_you[0].since();
         assert_eq!(since, at(10));
 
@@ -1101,7 +1104,10 @@ mod tests {
         expected.needs_you = vec![];
         expected.quiet = vec![-20, -10];
         assert_eq!(listed(&workbench, None), expected);
-        assert_eq!(workbench.eyes(&workbench.bots[0], at(50)), Eyes::Idle);
+        assert_eq!(
+            workbench.presence(&workbench.bots[0], at(50)),
+            Presence::Idle
+        );
     }
 
     #[test]

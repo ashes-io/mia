@@ -5,10 +5,8 @@ mod queue;
 use std::rc::Rc;
 
 use gpui_kit::{
-    assets::IconName,
     component::{
         Disableable as _, StyledExt as _,
-        button::Button,
         input::{InputEvent, MoveDown, MoveUp, Textarea, TextareaState},
     },
     prelude::*,
@@ -20,8 +18,9 @@ use mia_domain::{Entry, Prompt, Session, SessionCommand, SessionId, SessionState
 pub use self::queue::queue;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Language, TextSize as _, button,
-    closeup::Place, language::amid, main_icon_button, spoken, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, Surfaces as _, TextSize as _,
+    button, closeup::Place, icon_button, language::amid, main_icon_button, pt, radius, spoken,
+    window::desk::Desk,
 };
 
 /// How many lines the field shows before it scrolls.
@@ -241,8 +240,8 @@ impl Composer {
             })
             .reading();
         div()
-            .px(px(4.))
-            .pt(px(4.))
+            .px(pt(4.))
+            .pt(pt(4.))
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                 this.recall(true, window, cx);
             }))
@@ -274,19 +273,13 @@ impl Composer {
             None
         };
         let stop = in_turn.then(|| {
-            Button::new("stop")
-                .border_1()
-                .size(px(28.))
-                .p_0()
-                .child(
-                    div()
-                        .size(px(10.))
-                        .flex_none()
-                        .rounded(px(2.))
-                        .bg(cx.palette().ink),
-                )
-                .tooltip(l.pick("Stop · Esc", "停下 · Esc"))
-                .accessibility_label(l.pick("Stop", "停下"))
+            let (icon, name) = (Icon::Stop.filled(), l.pick("Stop · Esc", "停下 · Esc"));
+            // Beside another main button it steps back.
+            let stop = match is_empty {
+                true => main_icon_button("stop", icon, name),
+                false => icon_button("stop", icon, name),
+            };
+            stop.accessibility_label(l.pick("Stop", "停下"))
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let now = (!is_empty && (in_turn || is_limited)).then(|| {
@@ -296,16 +289,16 @@ impl Composer {
         });
         // While there is nothing to send, all that can be done is to stop.
         let send = (!is_empty || !in_turn).then(|| {
-            main_icon_button("send", IconName::ArrowUp, l.pick("Send", "发送"))
+            main_icon_button("send", Icon::Send.filled(), l.pick("Send", "发送"))
                 .disabled(is_empty)
                 .on_click(cx.listener(|this, _, window, cx| this.say(false, window, cx)))
         });
         div()
             .h_flex()
-            .gap(px(6.))
-            .pl(px(14.))
-            .pr(px(6.))
-            .pb(px(6.))
+            .gap(pt(6.))
+            .pl(pt(12.))
+            .pr(pt(6.))
+            .pb(pt(6.))
             .child(
                 div()
                     .flex_1()
@@ -350,14 +343,11 @@ impl Render for Composer {
         });
         let queue = queue(&self.desk, &session, Some(Rc::new(on_change)), cx);
         let queue = queue.map(|queue| div().border_b_1().border_color(p.line).child(queue));
-        let has_focus = self.words.focus_handle(cx).is_focused(window);
         div()
             .v_flex()
             .overflow_hidden()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(if has_focus { p.jade } else { p.line })
-            .bg(p.raised)
+            .card(cx)
+            .rounded(radius::CARD)
             .children(queue)
             .child(self.field(cx))
             .child(self.foot(&session, cx))

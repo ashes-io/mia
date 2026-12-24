@@ -1,9 +1,8 @@
 //! One model: what it is called, what it can do, and the options it takes.
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, StyledExt as _,
+        StyledExt as _,
         button::ButtonVariants as _,
         menu::{DropdownMenu as _, PopupMenuItem},
     },
@@ -23,8 +22,8 @@ use super::{
     words::{Problem, read_tokens},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, button,
-    choice, form, form_name, icon_button, main_button, option_control,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveText, STRONG,
+    TextSize as _, button, choice, form, form_name, icon_button, main_button, option_control, pt,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -231,12 +230,12 @@ impl ModelPage {
     ) -> impl IntoElement + use<> {
         let spec = &option.spec;
         let is_open = matches!(&self.option, Some((Some(open), _)) if *open == nth);
-        let edit = icon_button("edit", IconName::Pencil, l.edit(&spec.label))
+        let edit = icon_button("edit", Icon::Edit, l.edit(&spec.label))
             .aria_expanded(is_open)
             .on_click(cx.listener(move |page, _, window, cx| page.edit(Some(nth), window, cx)));
         let remove = {
             let (this, label) = (cx.entity(), spec.label.clone());
-            icon_button("remove", IconName::X, l.remove_named(&spec.label)).on_click(
+            icon_button("remove", Icon::Close.regular(), l.remove_named(&spec.label)).on_click(
                 move |_, window, cx| {
                     let this = this.clone();
                     ask_once(
@@ -281,7 +280,7 @@ impl ModelPage {
         let control = div()
             .flex()
             .w_full()
-            .gap(px(4.))
+            .gap(pt(4.))
             .child(div().flex_1().min_w_0().child(default))
             .child(edit)
             .child(remove);
@@ -321,7 +320,7 @@ impl ModelPage {
         }
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .when(!lines.is_empty(), |options| options.child(form(lines, cx)))
             .child(div().flex().child(self.add_menu(model, l, cx)))
     }
@@ -358,12 +357,12 @@ impl ModelPage {
         div()
             .id("open-option")
             .v_flex()
-            .gap(px(10.))
-            .p(px(14.))
-            .bg(cx.palette().canvas.alpha(0.6))
-            .child(div().name().font_weight(FontWeight::MEDIUM).child(title))
+            .gap(pt(8.))
+            .p(pt(12.))
+            .bg(cx.palette().well)
+            .child(div().list().font_weight(STRONG).child(title))
             .child(form.clone())
-            .child(div().flex().gap(px(8.)).children(buttons))
+            .child(div().flex().gap(pt(6.)).children(buttons))
             .into_any_element()
     }
 
@@ -374,11 +373,7 @@ impl ModelPage {
         let known = known.unwrap_or_default();
         let this = cx.entity();
         button("add-option", l.pick("Add an option", "添加选项"))
-            .child(
-                Icon::new(IconName::ChevronDown)
-                    .size(px(14.))
-                    .text_color(cx.palette().faint),
-            )
+            .child(Icon::Down.regular().text_color(cx.palette().faint))
             .dropdown_menu(move |menu, _, _| {
                 let menu = known.iter().fold(menu, |menu, (name, option)| {
                     let (this, option) = (this.clone(), option.clone());
@@ -465,7 +460,7 @@ impl Render for ModelPage {
             .map(|request| {
                 div()
                     .v_flex()
-                    .gap(px(10.))
+                    .gap(pt(8.))
                     .child(form_name(
                         l.pick("What mia sends", "mia 发送的内容"),
                         Some(l.pick(
@@ -509,7 +504,7 @@ impl Render for ModelPage {
         );
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(way_back(
                 Spot::Provider(provider.id),
                 provider.name.clone(),
@@ -539,7 +534,7 @@ impl Render for ModelPage {
             .child(form_name(options, Some(about_options), cx))
             .child(self.options(&model, l, window, cx))
             .children(request)
-            .child(div().flex().pt(px(10.)).child(remove))
+            .child(div().flex().pt(pt(8.)).child(remove))
             .into_any_element()
     }
 }

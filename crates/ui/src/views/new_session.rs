@@ -10,9 +10,9 @@ use mia_domain::{NewSession, Project, ProjectCommand, ProjectId, SessionCommand}
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Named, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Measures as _, Named, TextSize as _,
     bot::{Setup, setup_lines},
-    button, form, main_button, select, spoken,
+    button, form, main_button, pt, select, spoken,
     window::desk::{Desk, Page, Place},
 };
 
@@ -20,8 +20,11 @@ use crate::{
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     let title = cx.language().pick("New session", "新会话");
     let form = cx.new(|cx| Form::new(desk, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.w(px(700.)).title(title).child(form.clone())
+    window.open_dialog(cx, move |dialog, _, cx| {
+        dialog
+            .w(cx.pixels(pt(580.)))
+            .title(title)
+            .child(form.clone())
     });
 }
 
@@ -125,8 +128,8 @@ impl Render for Form {
             return div()
                 .v_flex()
                 .items_start()
-                .gap(px(14.))
-                .child(spoken(words).name().text_color(p.soft))
+                .gap(pt(12.))
+                .child(spoken(words).list().text_color(p.soft))
                 .child(add);
         };
         let (id, trusted) = (project.id, project.trusted);
@@ -149,7 +152,7 @@ impl Render for Form {
             div()
                 .v_flex()
                 .items_start()
-                .gap(px(8.))
+                .gap(pt(6.))
                 .child(spoken(words).list().text_color(p.soft))
                 .child(trust)
         });
@@ -183,7 +186,7 @@ impl Render for Form {
             }));
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(form(lines, cx))
             .child(div().flex().justify_end().child(start))
     }

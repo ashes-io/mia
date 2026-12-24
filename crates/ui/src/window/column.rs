@@ -3,9 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{
-    assets::IconName,
     base::ScrollBounce,
-    component::{Icon, StyledExt as _, scroll::Scrollbar},
+    component::{StyledExt as _, Theme, scroll::Scrollbar},
     prelude::*,
     *,
 };
@@ -21,8 +20,9 @@ use super::{
     tell::{Tell, To},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, KeyboardRing as _, Language,
-    TextSize as _, empty_state, heading, icon_button, section_label, spoken,
+    ActiveLanguage as _, ActivePalette as _, BotFace, DecisionCard, Icon, KeyboardRing as _,
+    Language, STRONG, TextSize as _, empty_state, height, icon_button, pt, radius, section_label,
+    small_heading, spoken,
     views::{new_item, new_session},
 };
 
@@ -86,6 +86,9 @@ impl Column {
             cx.notify();
         })
         .detach();
+        // Everything may have another height now.
+        cx.observe_global::<Theme>(|column, _| column.list.remeasure())
+            .detach();
         let mut column = Self {
             desk: desk.clone(),
             bot: None,
@@ -194,20 +197,20 @@ impl Column {
     ) -> Option<AnyElement> {
         let desk = &self.desk.clone();
         let l = cx.language();
-        let card = |card: DecisionCard| div().pb(px(8.)).child(card).into_any_element();
+        let card = |card: DecisionCard| div().pb(pt(6.)).child(card).into_any_element();
         let line = match line {
             Line::Inbox { needs } => {
-                let new = IconName::MessageSquarePlus;
+                let new = Icon::NewSession;
                 let new = icon_button("new-session", new, l.pick("New session", "新会话"));
                 let desk = desk.clone();
                 div()
                     .h_flex()
                     .w_full()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .pt(px(14.))
-                    .pb(px(8.))
-                    .child(heading(l.needs_you(*needs)).flex_1().min_w_0())
+                    .gap(pt(6.))
+                    .px(pt(8.))
+                    .pt(pt(12.))
+                    .pb(pt(6.))
+                    .child(small_heading(l.needs_you(*needs)).flex_1().min_w_0())
                     .child(new.on_click(move |_, window, cx| new_session::open(&desk, window, cx)))
                     .into_any_element()
             }
@@ -240,12 +243,12 @@ impl Column {
             }
             Line::Item(item, worker) => entries::item(desk, *item, *worker, cx)?.into_any_element(),
             Line::Worker(session) => div()
-                .pl(px(26.))
+                .pl(pt(22.))
                 .child(entries::worker(desk, *session, cx)?)
                 .into_any_element(),
             Line::Session(session) => entries::session(desk, *session, cx)?.into_any_element(),
             Line::Nothing => self.nothing(cx).into_any_element(),
-            Line::End => div().h(px(14.)).into_any_element(),
+            Line::End => div().h(pt(12.)).into_any_element(),
         };
         Some(line)
     }
@@ -260,22 +263,23 @@ impl Column {
         let l = cx.language();
         let p = cx.palette();
         let desk = self.desk.clone();
-        let eyes = desk.read(cx).workbench().eyes(bot, Timestamp::now());
+        let presence = desk.read(cx).workbench().presence(bot, Timestamp::now());
         let (id, paused) = (bot.id, bot.paused);
         let (icon, name) = match paused {
-            true => (IconName::Play, l.pick("Let it go on", "让它继续")),
-            false => (IconName::Pause, l.pick("Pause", "暂停")),
+            true => (Icon::Play, l.pick("Let it go on", "让它继续")),
+            false => (Icon::Pause, l.pick("Pause", "暂停")),
         };
         let act = |act: fn(BotId, &Entity<Desk>, &mut Window, &mut App)| {
             let desk = desk.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| act(id, &desk, window, cx)
         };
-        let profile = icon_button("profile", IconName::Contact, l.pick("Profile", "档案"))
-            .on_click(act(|bot, desk, _, cx| {
+        let profile = icon_button("profile", Icon::Profile, l.pick("Profile", "档案")).on_click(
+            act(|bot, desk, _, cx| {
                 let profile = Place::Page(Page::Profile(bot));
                 desk.update(cx, |desk, cx| desk.go(profile, cx));
-            }));
-        let new_item = icon_button("new-item", IconName::ListPlus, l.pick("New item", "新事项"))
+            }),
+        );
+        let new_item = icon_button("new-item", Icon::Add, l.pick("New item", "新事项"))
             .on_click(act(new_item::open));
         let pause = icon_button("pause", icon, name).on_click({
             let desk = desk.clone();
@@ -292,22 +296,22 @@ impl Column {
         div()
             .v_flex()
             .w_full()
-            .gap(px(10.))
-            .px(px(10.))
-            .pt(px(14.))
-            .pb(px(12.))
+            .gap(pt(8.))
+            .px(pt(8.))
+            .pt(pt(12.))
+            .pb(pt(10.))
             .child(
                 div()
                     .h_flex()
                     .items_start()
-                    .gap(px(10.))
-                    .child(BotFace::new("bot", bot.face, eyes, px(38.)))
+                    .gap(pt(8.))
+                    .child(BotFace::new("bot", bot.face, presence, pt(28.)).on(p.ground))
                     .child(
                         div()
                             .v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(heading(l.bot(bot)).truncate())
+                            .child(small_heading(l.bot(bot)).truncate())
                             .child(
                                 spoken(bot.job.clone())
                                     .list()
@@ -322,7 +326,7 @@ impl Column {
                 div()
                     .h_flex()
                     .items_start()
-                    .gap(px(6.))
+                    .gap(pt(6.))
                     .child(div().flex_1().min_w_0().child(tell.clone()))
                     .child(new_item),
             )
@@ -334,11 +338,11 @@ impl Column {
         let p = cx.palette();
         let unfolded = self.unfolded.contains(&group);
         let icon = match unfolded {
-            true => IconName::ChevronDown,
-            false => IconName::ChevronRight,
+            true => Icon::Down,
+            false => Icon::Forward,
         };
         let column = cx.entity();
-        div().pt(px(8.)).child(
+        div().pt(pt(6.)).child(
             gpui_kit::base::Button::new(ElementId::named_usize("group", group as usize))
                 .accessibility_label(format!("{}, {count}", l.group(group)))
                 .aria_expanded(unfolded)
@@ -353,16 +357,16 @@ impl Column {
                     });
                 })
                 .w_full()
-                .h(px(28.))
-                .px(px(10.))
-                .gap(px(4.))
-                .rounded(px(8.))
+                .h(height::SMALL)
+                .px(pt(8.))
+                .gap(pt(4.))
+                .rounded(radius::CONTROL)
                 .label()
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(STRONG)
                 .text_color(p.faint)
-                .hover(|fold| fold.bg(p.canvas.alpha(0.5)))
+                .hover(|fold| fold.bg(p.hover))
                 .child(l.group(group))
-                .child(Icon::new(icon).size(px(12.)))
+                .child(icon.regular())
                 .child(div().flex_1())
                 .child(count.to_string()),
         )
@@ -386,7 +390,7 @@ impl Column {
                 ),
             ),
         };
-        empty_state(title, hint, cx).w_full().pt(px(80.))
+        empty_state(title, hint, cx).w_full().pt(pt(68.))
     }
 }
 
@@ -420,7 +424,7 @@ impl Render for Column {
                 _ => {}
             })
             .child(
-                ScrollBounce::new("bounce", &self.list, lines.size_full().px(px(8.)))
+                ScrollBounce::new("bounce", &self.list, lines.size_full().px(pt(6.)))
                     .enabled(false),
             )
             .child(Scrollbar::vertical(&self.list))

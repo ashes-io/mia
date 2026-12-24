@@ -288,8 +288,8 @@ impl Finding {
 /// Behind a hit, and of its letters where they need another colour.
 fn colors(is_current: bool, p: &Palette) -> (Hsla, Option<Hsla>) {
     match is_current {
-        true => (p.jade.into(), Some(p.panel.into())),
-        false => (p.jade.alpha(0.22).into(), None),
+        true => (p.blue.sign.into(), Some(p.pane.into())),
+        false => (p.blue.sign.alpha(0.22).into(), None),
     }
 }
 

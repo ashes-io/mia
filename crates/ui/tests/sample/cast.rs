@@ -23,6 +23,10 @@ pub fn added(agent: &CustomAgent) -> Profile {
     Profile {
         id: agent.id.clone(),
         name: agent.name.clone(),
+        tile: AgentTile {
+            letter: 'O',
+            color: TileColor::Graphite,
+        },
         program: agent.program.clone(),
         needs: None,
         guide: None,
@@ -33,7 +37,8 @@ pub fn added(agent: &CustomAgent) -> Profile {
 
 /// Two agents that the user has, and one that is missing.
 pub fn cast() -> Vec<Cast> {
-    let agent = |id: &str, name: &str, version, terminal: bool, models| {
+    let agent = |id: &str, name: &str, (letter, color), version, terminal: bool, models| {
+        let tile = AgentTile { letter, color };
         let all = Capabilities {
             permissions: vec![
                 PermissionMode::Ask,
@@ -49,6 +54,7 @@ pub fn cast() -> Vec<Cast> {
             profile: Profile {
                 id: AgentId(id.into()),
                 name: name.into(),
+                tile,
                 program: id.into(),
                 needs: Some(Version(0, 1, 0)),
                 guide: Some(format!("https://example.com/{id}")),
@@ -75,13 +81,21 @@ pub fn cast() -> Vec<Cast> {
         default: None,
     };
     let levels = effort(&["low", "medium", "high", "max"]);
-    let mut pi = agent("pi", "Pi", Version(1, 11, 0), false, Vec::new());
+    let mut pi = agent(
+        "pi",
+        "Pi",
+        ('π', TileColor::Violet),
+        Version(1, 11, 0),
+        false,
+        Vec::new(),
+    );
     pi.found = Err(Obstacle::NotInstalled("pi".into()));
     pi.models = Err(Obstacle::NotInstalled("pi".into()).into());
     vec![
         agent(
             "claude",
             "Claude Code",
+            ('C', TileColor::Orange),
             Version(2, 1, 357),
             true,
             vec![
@@ -93,6 +107,7 @@ pub fn cast() -> Vec<Cast> {
         agent(
             "codex",
             "Codex",
+            ('X', TileColor::Graphite),
             Version(0, 180, 0),
             true,
             vec![model("gpt", "GPT", vec![effort(&["low", "high"])])],

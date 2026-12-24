@@ -8,7 +8,8 @@ use mia_domain::ProviderId;
 
 use super::{setup::Setup, well};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, problem_note, spoken,
+    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, height, problem_note,
+    pt, spoken,
 };
 
 /// Tries a model with one real call, and says what came of it. An error that belongs to a field
@@ -37,7 +38,7 @@ pub fn trial(
             });
         }
     };
-    let line = div().h_flex().flex_wrap().gap(px(10.)).min_h(px(28.));
+    let line = div().h_flex().flex_wrap().gap(pt(8.)).min_h(height::SMALL);
     let test = dress(button("test", label));
     match outcome {
         None => line.child(test.on_click(press)).child(
@@ -62,7 +63,7 @@ pub fn trial(
         Some(Some(Err(error))) => line.child(test.on_click(press)).child(
             div()
                 .flex_1()
-                .min_w(px(200.))
+                .min_w(pt(168.))
                 .child(problem_note(l.call_error(error), cx)),
         ),
     }

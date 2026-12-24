@@ -10,8 +10,8 @@ mod wire;
 use std::{path::Path, process::Command};
 
 use mia_domain::{
-    AgentId, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
-    PermissionMode, Profile, Version,
+    AgentId, AgentTile, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec,
+    OptionValue, PermissionMode, Profile, TileColor, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -51,6 +51,10 @@ impl Agent for Codex {
         Profile {
             id: AgentId("codex".into()),
             name: "Codex".into(),
+            tile: AgentTile {
+                letter: 'X',
+                color: TileColor::Graphite,
+            },
             program: "codex".into(),
             needs: Some(Version(0, 180, 0)),
             guide: Some("https://developers.openai.com/codex/cli".into()),

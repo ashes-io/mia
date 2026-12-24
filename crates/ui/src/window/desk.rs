@@ -23,9 +23,9 @@ use serde_json::Value;
 
 use super::warning::{Warning, has_chinese};
 use crate::{
-    ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, agents::Agents,
-    bot::Files, browser::BrowserProgram, choose_appearance, choose_language, closeup::Change,
-    views,
+    ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
+    agents::Agents, bot::Files, browser::BrowserProgram, choose_appearance, choose_language,
+    choose_zoom, closeup::Change, views,
 };
 
 /// Where what the window remembers is kept among the settings.
@@ -118,6 +118,7 @@ struct Memory {
     /// `None` follows the system, here and below.
     appearance: Option<ThemeMode>,
     language: Option<Language>,
+    zoom: Zoom,
     place: Place,
     settings: Spot,
     /// The open sessions as they stand side by side.
@@ -135,7 +136,7 @@ struct Memory {
     knows_mia_goes_on: bool,
     /// The user has been told that Chinese cannot be shown.
     knows_no_font_has_chinese: bool,
-    /// The height of letters in a terminal, in pixels.
+    /// The height of letters in a terminal, in points.
     terminal_font: u32,
     /// Whether mia's short keys work in a terminal, too.
     takes_keys: bool,
@@ -149,6 +150,7 @@ impl Default for Memory {
             frame: None,
             appearance: None,
             language: None,
+            zoom: Zoom::default(),
             place: Place::default(),
             settings: Spot::default(),
             tabs: Vec::new(),
@@ -156,8 +158,8 @@ impl Default for Memory {
             grid: false,
             panel: Panel::default(),
             side_open: false,
-            column_width: 310.,
-            side_width: 400.,
+            column_width: 256.,
+            side_width: 284.,
             news_seen: Timestamp::UNIX_EPOCH,
             knows_mia_goes_on: false,
             knows_no_font_has_chinese: false,
@@ -285,6 +287,7 @@ impl Desk {
         memory.forget_the_gone(&workbench);
         choose_appearance(memory.appearance, cx);
         choose_language(memory.language, cx);
+        choose_zoom(memory.zoom, cx);
         let mut warnings = Vec::new();
         if cx.language() == Language::Chinese
             && !memory.knows_no_font_has_chinese
@@ -894,6 +897,16 @@ impl Desk {
         self.changed(cx);
     }
 
+    pub fn zoom(&self) -> Zoom {
+        self.memory.zoom
+    }
+
+    pub fn set_zoom(&mut self, zoom: Zoom, cx: &mut Context<Self>) {
+        self.memory.zoom = zoom;
+        choose_zoom(zoom, cx);
+        self.changed(cx);
+    }
+
     /// Where mia keeps its data.
     pub fn folder(&self) -> &Path {
         self.host.folder()
@@ -1299,6 +1312,7 @@ mod tests {
             desk.open(id(2), cx);
             desk.set_appearance(Some(ThemeMode::Dark), cx);
             desk.set_language(Some(Language::Chinese), cx);
+            desk.set_zoom(Zoom::default().larger(), cx);
             for width in [320., 330., 340.] {
                 desk.set_column_width(width, cx);
             }
@@ -1320,6 +1334,7 @@ mod tests {
             assert_eq!(numbers(desk.current()), [2]);
             assert_eq!(desk.appearance(), Some(ThemeMode::Dark));
             assert_eq!(desk.language(), Some(Language::Chinese));
+            assert_eq!(desk.zoom(), Zoom::default().larger());
             assert_eq!(desk.column_width(), 340.);
             assert_eq!(desk.place(), Place::Bot(id(1)));
         });

@@ -2,18 +2,19 @@
 
 use super::desk::{Desk, Page, Place};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, KeyboardRing as _, Language,
+    Measures as _, count_badge, pt, radius,
 };
 use gpui_kit::{
-    assets::IconName,
     base,
-    component::{Icon, StyledExt as _, tooltip::Tooltip},
+    component::{StyledExt as _, tooltip::Tooltip},
     prelude::*,
     *,
 };
 use jiff::Timestamp;
+use mia_domain::Presence;
 
-pub const WIDTH: Pixels = px(66.);
+pub const WIDTH: f32 = 50.;
 
 /// All places of the rail are one list of tabs, which the arrow keys move through.
 pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
@@ -25,38 +26,39 @@ pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let stop = |place: Place, name: SharedString, content: AnyElement| {
         stop(desk, place, name, content, cx)
     };
-    let page = |page: Page, icon: IconName| {
-        let content = Icon::new(icon).size(px(18.)).into_any_element();
-        stop(Place::Page(page), l.page(page).into(), content).size(px(36.))
+    let page = |page: Page, icon: Icon| {
+        let content = icon.regular().into_any_element();
+        stop(Place::Page(page), l.page(page).into(), content).size(pt(28.))
     };
 
-    let inbox = Icon::new(IconName::Inbox).size(px(20.));
+    let inbox = Icon::Inbox.regular();
     let inbox = stop(
         Place::Inbox,
         l.inbox_with(needs.len()).into(),
         inbox.into_any_element(),
     )
-    .size(px(44.))
+    .size(pt(36.))
     .children((!needs.is_empty()).then(|| count(needs.len(), cx)));
     let bots = workbench.bots.iter().map(|bot| {
         let waits = needs.iter().any(|need| need.concerns(bot.id, workbench));
-        let eyes = workbench.eyes(bot, now);
-        let name = format!("{}, {}", l.bot(bot), l.eyes(eyes));
-        let face = BotFace::new("face", bot.face, eyes, px(38.)).into_any_element();
+        let presence = workbench.presence(bot, now);
+        let name = format!("{}, {}", l.bot(bot), l.presence(presence));
+        let face = BotFace::new("face", bot.face, presence, pt(30.));
+        let face = face.on(cx.palette().ground).into_any_element();
         stop(Place::Bot(bot.id), name.into(), face)
-            .size(px(48.))
-            .children(waits.then(|| dot(cx)))
+            .size(pt(40.))
+            .children((waits && presence != Presence::NeedsYou).then(|| dot(cx)))
     });
     base::Tabs::new("rail")
         .axis(Axis::Vertical)
         .v_flex()
         .flex_none()
-        .w(WIDTH)
+        .w(pt(WIDTH))
         .h_full()
         .items_center()
-        .pt(px(4.))
-        .pb(px(10.))
-        .gap(px(6.))
+        .pt(pt(4.))
+        .pb(pt(8.))
+        .gap(pt(6.))
         .child(inbox)
         .child(
             div()
@@ -65,22 +67,22 @@ pub fn rail(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                 .items_center()
                 .w_full()
                 .min_h_0()
-                .gap(px(4.))
+                .gap(pt(4.))
                 .overflow_y_scroll()
                 .children(bots)
                 .child(new_bot(
                     stop(
                         Place::Page(Page::NewBot),
                         l.page(Page::NewBot).into(),
-                        Icon::new(IconName::Plus).size(px(16.)).into_any_element(),
+                        Icon::Add.regular().into_any_element(),
                     ),
                     cx,
                 )),
         )
         .child(div().flex_1())
-        .child(page(Page::Messages, IconName::MessagesSquare))
-        .child(page(Page::Automations, IconName::CalendarClock))
-        .child(page(Page::Projects, IconName::Folder))
+        .child(page(Page::Messages, Icon::Messages))
+        .child(page(Page::Automations, Icon::Automations))
+        .child(page(Page::Projects, Icon::Projects))
 }
 
 fn stop(
@@ -113,22 +115,21 @@ fn stop(
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(12.))
+        .rounded(radius::CARD)
         .text_color(if selected { p.ink } else { p.soft })
         .map(|stop| match selected {
-            true => stop.bg(p.raised).shadow_xs(),
-            false => stop.hover(|stop| stop.bg(p.pressed(p.canvas))),
+            true => stop.bg(p.selected),
+            false => stop.hover(|stop| stop.bg(p.hover)),
         })
         .child(content)
 }
 
 fn new_bot(stop: base::Tab, cx: &App) -> base::Tab {
     let p = cx.palette();
-    stop.size(px(38.))
-        .my(px(5.))
+    stop.size(pt(30.))
+        .my(pt(4.))
         .border_1()
-        .border_dashed()
-        .border_color(p.faint)
+        .border_color(p.strong_line)
 }
 
 /// Says without a number that a bot needs the user.
@@ -136,36 +137,23 @@ fn dot(cx: &App) -> impl IntoElement {
     let p = cx.palette();
     div()
         .absolute()
-        .top(px(3.))
-        .right(px(3.))
-        .size(px(10.))
+        .top(pt(3.))
+        .right(pt(3.))
+        .size(pt(8.))
         .rounded_full()
         .border_2()
-        .border_color(p.canvas)
-        .bg(p.seal)
+        .border_color(p.ground)
+        .bg(p.coral.text)
 }
 
 fn count(needs: usize, cx: &App) -> impl IntoElement {
-    let p = cx.palette();
-    div()
+    let gap =
+        BoxShadow::new(px(0.), px(0.), cx.palette().ground.into()).spread_radius(cx.pixels(pt(3.)));
+    count_badge(needs, cx)
         .absolute()
-        .top(px(-1.))
-        .right(px(-3.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(18.))
-        .min_w(px(18.))
-        .px(px(4.))
-        .rounded_full()
-        .bg(p.seal)
-        .text_color(p.on_seal)
-        .label()
-        .font_weight(FontWeight::MEDIUM)
-        .child(match needs {
-            ..100 => needs.to_string(),
-            _ => "99+".into(),
-        })
+        .bottom(pt(-2.))
+        .right(pt(-3.))
+        .shadow(vec![gap])
 }
 
 impl Language {

@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::{assets::IconName, component::StyledExt as _, prelude::*, *};
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
 use super::desk::{Desk, Panel};
-use crate::{ActiveLanguage as _, ActivePalette as _, icon_button, panel_tabs, views};
+use crate::{ActiveLanguage as _, ActivePalette as _, Icon, icon_button, panel_tabs, pt, views};
 
 pub struct Side {
     desk: Entity<Desk>,
@@ -55,20 +55,20 @@ impl Render for Side {
                             },
                             cx,
                         )
-                        .pl(px(6.))
-                        .pr(px(44.)),
+                        .pl(pt(6.))
+                        .pr(pt(36.)),
                     )
                     .child(
-                        div().absolute().top(px(8.)).right(px(10.)).child(
+                        div().absolute().top(pt(6.)).right(pt(8.)).child(
                             icon_button(
                                 "close-side",
-                                IconName::X,
+                                Icon::Close.regular(),
                                 l.pick("Close the side panel", "关闭侧栏"),
                             )
                             .on_click(move |_, _, cx| close.update(cx, Desk::toggle_side)),
                         ),
                     ),
             )
-            .child(div().flex_1().min_h_0().bg(p.panel).child(view))
+            .child(div().flex_1().min_h_0().bg(p.pane).child(view))
     }
 }

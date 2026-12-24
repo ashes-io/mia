@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
-    form_name, spoken, text_field, window::desk::Desk,
+    form_name, pt, spoken, text_field, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -142,7 +142,7 @@ impl Bound {
 impl Page {
     fn number(&self, bound: Bound, name: &'static str, cx: &App) -> Div {
         let text = self.fields[bound as usize].read(cx);
-        div().w(px(72.)).child(text_field(text.input(), name, cx))
+        div().w(pt(60.)).child(text_field(text.input(), name, cx))
     }
 
     fn problem(&self, bound: Bound, l: Language, cx: &App) -> Option<SharedString> {
@@ -155,7 +155,7 @@ impl Page {
         let (name, unit, hint) = l.bound(bound);
         let field = div()
             .h_flex()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(self.number(bound, name, cx))
             .child(words(unit, cx));
         FormLine::new(name, field)
@@ -170,7 +170,7 @@ impl Page {
         let fields = div()
             .h_flex()
             .flex_wrap()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(self.number(Bound::PerPair, name, cx))
             .child(words(unit, cx))
             .child(self.number(Bound::PairMinutes, minutes, cx))
@@ -187,8 +187,8 @@ impl Page {
         let name = l.tokens_per_day();
         let field = div()
             .h_flex()
-            .gap(px(8.))
-            .child(div().w(px(120.)).child(text_field(text.input(), name, cx)))
+            .gap(pt(6.))
+            .child(div().w(pt(100.)).child(text_field(text.input(), name, cx)))
             .child(words(l.pick("tokens", "个 token"), cx));
         FormLine::new(name, field)
             .hint(l.pick(
@@ -230,7 +230,7 @@ impl Render for Page {
             [Bound::RepeatSeconds, Bound::ReplyHours].map(|bound| self.line(bound, l, cx));
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(head(
                 l.pick("Limits", "上限"),
                 l.pick(

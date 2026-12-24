@@ -1,12 +1,11 @@
 use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
-    assets::IconName,
     base,
     component::{
-        Disableable as _, Icon, StyledExt as _,
+        Disableable as _, StyledExt as _,
         animation::ease_out_cubic,
-        button::{Button, ButtonCustomVariant, ButtonVariants as _},
+        button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         input::Textarea,
         radio::Radio,
@@ -17,9 +16,10 @@ use gpui_kit::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::Answer;
 
-use super::{button, button::tall_button, reply::Question, reply::Reply, spoken};
+use super::{button, button::tall_button, coral_button, reply::Question, reply::Reply, spoken};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, TextSize as _, theme::MOVE,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, PLAIN, Surfaces as _,
+    TextSize as _, pt, radius, theme::MOVE,
 };
 
 /// What an answer would mean is told in so many characters where answers stand side by side.
@@ -28,7 +28,7 @@ const SHORT: usize = 40;
 type OnAnswer = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 type OnOpen = Box<dyn Fn(&mut Window, &mut App)>;
 
-/// Something the user has to decide, answered on the spot. The only place where seal is used
+/// Something the user has to decide, answered on the spot. The only place where coral is used
 /// for a button.
 #[derive(IntoElement)]
 pub struct DecisionCard {
@@ -92,7 +92,7 @@ impl DecisionCard {
         }
     }
 
-    /// Who asks, as a picture 26 pixels high, and about what. Left out where the card stands in
+    /// Who asks, as a picture 26 points high, and about what. Left out where the card stands in
     /// the asker's own session.
     pub fn asker(mut self, picture: impl IntoElement, about: impl Into<SharedString>) -> Self {
         self.asker = Some((picture.into_any_element(), about.into()));
@@ -185,10 +185,9 @@ impl RenderOnce for DecisionCard {
             .test_support()
             .relative()
             .v_flex()
-            .gap(px(10.))
-            .p(px(14.))
-            .rounded(px(10.))
-            .bg(p.seal_tint)
+            .gap(pt(8.))
+            .p(pt(12.))
+            .asking_card(cx)
             .text_color(p.ink)
             .children(asker);
         let card = match self.matter {
@@ -227,8 +226,8 @@ impl RenderOnce for DecisionCard {
             div()
                 .id(("also", nth))
                 .v_flex()
-                .gap(px(10.))
-                .pt(px(10.))
+                .gap(pt(8.))
+                .pt(pt(8.))
                 .border_t_1()
                 .border_color(p.line)
                 .child(spoken(about).list().text_color(p.soft))
@@ -245,7 +244,7 @@ impl RenderOnce for DecisionCard {
             (id, "arrival"),
             Animation::new(MOVE).with_easing(ease_out_cubic),
             move |card, progress| match self.slides_in {
-                true => card.opacity(progress).top(px(-8. * (1. - progress))),
+                true => card.opacity(progress).top(pt(6. * (1. - progress))),
                 false => card,
             },
         )
@@ -262,7 +261,7 @@ fn asker(
     let line = div()
         .h_flex()
         .min_w_0()
-        .gap(px(8.))
+        .gap(pt(6.))
         .list()
         .text_color(p.soft)
         .child(picture)
@@ -276,21 +275,16 @@ fn asker(
         .keyboard_ring(cx)
         .w_full()
         .justify_between()
-        .gap(px(8.))
-        .rounded(px(6.))
-        .hover(|line| line.bg(p.hovered(p.seal_tint)))
+        .gap(pt(6.))
+        .rounded(radius::CONTROL)
+        .hover(|line| line.bg(p.hover))
         .child(line)
-        .child(
-            Icon::new(IconName::ArrowRight)
-                .size(px(14.))
-                .mr(px(4.))
-                .text_color(p.soft),
-        )
+        .child(Icon::Arrow.regular().mr(pt(4.)).text_color(p.soft))
         .into_any_element()
 }
 
 fn asked(question: SharedString) -> impl IntoElement {
-    spoken(question).name().font_weight(FontWeight::MEDIUM)
+    spoken(question).title()
 }
 
 /// One of the questions, with its answers and room for the user's own.
@@ -319,11 +313,11 @@ fn question(
         let reply = reply.clone();
         // Its icon stands under the edge of what is above it.
         button("write", own_words)
-            .icon(Icon::new(IconName::Pencil).size(px(14.)))
+            .icon(Icon::Edit.regular())
             .ghost()
-            .px(px(8.))
-            .mx(px(-8.))
-            .font_weight(FontWeight::NORMAL)
+            .px(pt(6.))
+            .mx(pt(-6.))
+            .font_weight(PLAIN)
             .disabled(disabled)
             .on_click(move |_, window, cx| {
                 reply.update(cx, |reply, cx| reply.start_writing(nth, window, cx));
@@ -353,8 +347,8 @@ fn question(
         let field = Textarea::new(words)
             .aria_label(own_words)
             .disabled(disabled)
-            .bg(cx.palette().raised)
-            .name();
+            .bg(cx.palette().card)
+            .list();
         let has_words = !words.read(cx).value().trim().is_empty();
         let send = (quick && has_words).then(|| {
             let reply = reply.clone();
@@ -364,14 +358,14 @@ fn question(
         div()
             .flex()
             .items_end()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(div().flex_1().min_w_0().child(field))
             .children(send)
     });
     div()
         .id(nth)
         .v_flex()
-        .gap(px(10.))
+        .gap(pt(8.))
         .child(asked(decision.question.clone().into()))
         .children(answers)
         .children(field)
@@ -396,7 +390,7 @@ fn quick_answers(
             (detail, true) => explained_button(nth, answer, detail.as_deref(), disabled, cx),
         };
         let button = match answer.recommended {
-            true if !disabled => in_seal(button, cx),
+            true if !disabled => coral_button(button, cx),
             _ => button,
         };
         let on_answer = on_answer.clone();
@@ -405,11 +399,11 @@ fn quick_answers(
             .on_click(move |_, window, cx| on_answer(nth, window, cx))
     });
     if !explained || wide && is_short {
-        return (div().flex().flex_wrap().gap(px(8.)))
+        return (div().flex().flex_wrap().gap(pt(6.)))
             .children(buttons)
             .children(more);
     }
-    let below_each_other = div().v_flex().max_w_full().gap(px(6.));
+    let below_each_other = div().v_flex().max_w_full().gap(pt(6.));
     match wide {
         // As wide as the longest one.
         true => below_each_other.self_start(),
@@ -460,7 +454,7 @@ fn marked_answers(
                 .into_any_element(),
         }
     });
-    (div().v_flex().gap(px(10.)))
+    (div().v_flex().gap(pt(8.)))
         .children(marks)
         .children(more.map(|more| more.self_start()))
 }
@@ -480,19 +474,19 @@ fn explained_button(
         None => text.clone(),
     };
     let color = match answer.recommended {
-        true if !disabled => cx.palette().on_seal,
+        true if !disabled => cx.palette().answer.on,
         _ => cx.palette().soft,
     };
     let content = div()
         .v_flex()
         .w_full()
         .min_w_0()
-        .py(px(6.))
-        .gap(px(2.))
+        .py(pt(6.))
+        .gap(pt(2.))
         .whitespace_normal()
         .child(text)
         .children(detail.map(|it| {
-            let detail = div().label().font_weight(FontWeight::NORMAL);
+            let detail = div().label().font_weight(PLAIN);
             detail.text_color(color).child(it)
         }));
     button::shaped(Button::new(nth).accessibility_label(name))
@@ -502,20 +496,11 @@ fn explained_button(
         .justify_start()
 }
 
-/// Gives the answer. It is in seal only when there is one to give.
+/// Gives the answer. It is coral only when there is one to give.
 fn send_button(disabled: bool, cx: &App) -> Button {
     let button = button("send", cx.language().pick("Answer", "回答"));
     match disabled {
         true => button.disabled(true),
-        false => in_seal(button, cx),
+        false => coral_button(button, cx),
     }
-}
-
-fn in_seal(button: Button, cx: &App) -> Button {
-    let p = cx.palette();
-    let colors = ButtonCustomVariant::new(cx)
-        .foreground(p.on_seal.into())
-        .hover(p.hovered(p.seal).into())
-        .active(p.pressed(p.seal).into());
-    button.custom(colors).bg(p.seal).border_color(p.seal)
 }

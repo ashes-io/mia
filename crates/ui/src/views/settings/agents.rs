@@ -7,7 +7,7 @@ use super::head;
 use crate::{
     ActiveLanguage as _, FormLine, Language, Row,
     bot::look_again,
-    button, choice, form, long_choice,
+    button, choice, form, long_choice, pt,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -136,7 +136,7 @@ impl Render for Agents {
         });
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(head(
                 l.pick("Agents", "Agent"),
                 l.pick(
@@ -146,12 +146,12 @@ impl Render for Agents {
                 ),
                 cx,
             ))
-            .child(div().v_flex().mx(px(-10.)).children(rows))
+            .child(div().v_flex().mx(pt(-8.)).children(rows))
             .child(
                 div()
                     .h_flex()
                     .flex_wrap()
-                    .gap(px(8.))
+                    .gap(pt(6.))
                     .child(add)
                     .child(again),
             )

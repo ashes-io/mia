@@ -1,23 +1,22 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    assets::IconName,
-    component::{Icon, StyledExt as _, WindowExt as _, dialog::DialogButtonProps},
+    component::{StyledExt as _, WindowExt as _, dialog::DialogButtonProps},
     prelude::*,
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Automation, AutomationCommand, AutomationId, BotId, Eyes, Planner, Run, Wake, Workbench,
+    Automation, AutomationCommand, AutomationId, BotId, Planner, Presence, Run, Wake, Workbench,
 };
 
 use self::editor::Editor;
 use super::{has_room_for_both, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Language, Row, TextSize as _, button,
-    empty_state, form_name, heading, icon_button,
+    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, Language, Row, Surfaces as _,
+    TextSize as _, button, empty_state, form_name, heading, height, icon_button,
     language::amid,
-    main_button, problem_note, section_label, spoken,
+    main_button, problem_note, pt, section_label, spoken,
     window::{
         desk::{Desk, Page, Place, Subject},
         entries,
@@ -104,7 +103,7 @@ impl Automations {
         let desk = self.desk.clone();
         let new = icon_button(
             "new-automation",
-            IconName::Plus,
+            Icon::Add,
             l.pick("New automation", "新自动化"),
         );
         let new = new.on_click(move |_, _, cx| {
@@ -116,9 +115,9 @@ impl Automations {
             .child(
                 div()
                     .h_flex()
-                    .pl(px(20.))
-                    .pr(px(10.))
-                    .pt(px(14.))
+                    .pl(pt(16.))
+                    .pr(pt(8.))
+                    .pt(pt(12.))
                     .child(heading(l.pick("Automations", "自动化")).flex_1())
                     .child(new),
             )
@@ -131,8 +130,8 @@ impl Automations {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .px(px(8.))
-                    .pb(px(14.))
+                    .px(pt(6.))
+                    .pb(pt(12.))
                     .children(groups),
             )
     }
@@ -169,7 +168,7 @@ impl Automations {
             .size_full()
             .items_center()
             .justify_center()
-            .gap(px(16.))
+            .gap(pt(12.))
             .child(empty_state(title, hint, cx))
             .child(begin)
     }
@@ -183,7 +182,7 @@ impl Render for Automations {
         if workbench.automations.is_empty() && subject.is_none() {
             return self.nothing(cx).into_any_element();
         }
-        let has_room = has_room_for_both(window);
+        let has_room = has_room_for_both(window, cx);
         let zone = TimeZone::system();
         let first = || {
             // Whichever comes at the top of the list.
@@ -216,10 +215,10 @@ pub fn row(
         Some(setback) => l.failure(&setback.failure),
         None => l.wake(&automation.plan.wake, now, zone).into(),
     };
-    let eyes = match (complaint, automation.is_running()) {
-        (Some(_), _) => Eyes::Failed,
-        (None, true) => Eyes::Working,
-        (None, false) => Eyes::Idle,
+    let presence = match (complaint, automation.is_running()) {
+        (Some(_), _) => Presence::Failed,
+        (None, true) => Presence::Working,
+        (None, false) => Presence::Idle,
     };
     let next = match automation.is_running() {
         true => Some(l.pick("at work", "进行中").into()),
@@ -231,7 +230,7 @@ pub fn row(
         automation.plan.name.clone(),
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
     );
-    let row = row.icon(entries::owner(automation.bot, eyes, workbench));
+    let row = row.icon(entries::owner(automation.bot, presence, workbench));
     let row = row.detail(detail);
     match next {
         Some(next) => row.time(next),
@@ -357,8 +356,8 @@ impl Detail {
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let bot = workbench.bot(automation.bot);
         let face = bot.map(|bot| {
-            let eyes = workbench.eyes(bot, now);
-            BotFace::new("face", bot.face, eyes, px(38.))
+            let presence = workbench.presence(bot, now);
+            BotFace::new("face", bot.face, presence, pt(30.))
         });
         let name = bot.map(|bot| l.bot(bot)).unwrap_or_default();
         let whose = match automation.planned_by {
@@ -381,7 +380,7 @@ impl Detail {
         let trouble = automation.complaint().map(|setback| {
             div()
                 .v_flex()
-                .gap(px(2.))
+                .gap(pt(2.))
                 .child(problem_note(l.failure(&setback.failure), cx))
                 .child(
                     spoken(l.tried(setback, now, &zone))
@@ -396,31 +395,31 @@ impl Detail {
             }
         };
         let run = button("run-now", l.pick("Run it now", "现在运行"))
-            .icon(Icon::new(IconName::Play))
+            .icon(Icon::Play.regular())
             .on_click(send(AutomationCommand::RunNow(id)));
         let (icon, words) = match paused {
-            true => (IconName::RotateCcw, l.pick("Let it go on", "让它继续")),
-            false => (IconName::Pause, l.pick("Pause", "暂停")),
+            true => (Icon::Play, l.pick("Let it go on", "让它继续")),
+            false => (Icon::Pause, l.pick("Pause", "暂停")),
         };
         let pause =
             button("pause", words)
-                .icon(Icon::new(icon))
+                .icon(icon.regular())
                 .on_click(send(AutomationCommand::Pause {
                     automation: id,
                     paused: !paused,
                 }));
         let title = SharedString::from(automation.plan.name.clone());
         let delete = button("delete", l.pick("Delete…", "删除…"))
-            .icon(Icon::new(IconName::Trash))
+            .icon(Icon::Remove.regular())
             .on_click(cx.listener({
                 let title = title.clone();
                 move |this, _, window, cx| this.delete(id, &title, window, cx)
             }));
         div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(
-                div().h_flex().gap(px(12.)).children(face).child(
+                div().h_flex().gap(pt(10.)).children(face).child(
                     div()
                         .v_flex()
                         .flex_1()
@@ -434,7 +433,7 @@ impl Detail {
                 div()
                     .h_flex()
                     .flex_wrap()
-                    .gap(px(8.))
+                    .gap(pt(6.))
                     .children((!is_running).then_some(run))
                     .child(pause)
                     .child(delete),
@@ -457,12 +456,12 @@ impl Detail {
         };
         div()
             .v_flex()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(
                 div()
                     .h_flex()
                     .items_end()
-                    .min_h(px(38.))
+                    .min_h(pt(30.))
                     .child(form_name(name, None, cx).flex_1())
                     .children(buttons),
             )
@@ -492,7 +491,7 @@ impl Detail {
                 let desk = self.desk.clone();
                 icon_button(
                     ("open", nth),
-                    IconName::ArrowRight,
+                    Icon::Arrow,
                     l.pick("Open the session", "打开会话"),
                 )
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(session, cx)))
@@ -504,15 +503,15 @@ impl Detail {
                 .test_support()
                 .flex()
                 .flex_wrap()
-                .gap_x(px(14.))
-                .px(px(14.))
-                .py(px(8.))
+                .gap_x(pt(12.))
+                .px(pt(12.))
+                .py(pt(6.))
                 .when(nth > 0, |it| it.border_t_1().border_color(p.line))
                 .child(
                     div()
                         .flex_none()
-                        .w(px(150.))
-                        .pt(px(4.))
+                        .w(pt(124.))
+                        .pt(pt(4.))
                         .list()
                         .text_color(p.soft)
                         .child(l.moment(run.at, now, &zone)),
@@ -520,18 +519,18 @@ impl Detail {
                 .child(
                     div()
                         .flex()
-                        .flex_basis(px(180.))
+                        .flex_basis(pt(148.))
                         .flex_grow(1.)
                         .min_w_0()
-                        .min_h(px(28.))
-                        .gap(px(8.))
+                        .min_h(height::SMALL)
+                        .gap(pt(6.))
                         .child(
                             div()
                                 .v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .pt(px(4.))
-                                .gap(px(2.))
+                                .pt(pt(4.))
+                                .gap(pt(2.))
                                 .child(spoken(l.result(&run.result)).list())
                                 .children(about),
                         )
@@ -541,7 +540,7 @@ impl Detail {
         Some(
             div()
                 .v_flex()
-                .gap(px(10.))
+                .gap(pt(8.))
                 .child(form_name(l.pick("History", "经过"), None, cx))
                 .child(
                     div()
@@ -550,10 +549,7 @@ impl Detail {
                         .aria_label(l.pick("History", "经过"))
                         .test_support()
                         .v_flex()
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.raised)
+                        .group_card(cx)
                         .children(runs),
                 ),
         )
@@ -563,10 +559,10 @@ impl Detail {
 impl Render for Detail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let back = (!has_room_for_both(window)).then(|| {
+        let back = (!has_room_for_both(window, cx)).then(|| {
             let desk = self.desk.clone();
             button("all", l.pick("All automations", "全部自动化"))
-                .icon(Icon::new(IconName::ChevronLeft))
+                .icon(Icon::Back.regular())
                 .on_click(move |_, _, cx| desk.update(cx, Desk::leave_automation))
         });
         let automation = self.automation(cx).cloned();
@@ -574,12 +570,12 @@ impl Render for Detail {
         let page = div()
             .v_flex()
             .w_full()
-            .max_w(px(740.))
+            .max_w(pt(620.))
             .mx_auto()
-            .px(px(24.))
-            .pt(px(20.))
-            .pb(px(40.))
-            .gap(px(14.))
+            .px(pt(20.))
+            .pt(pt(16.))
+            .pb(pt(32.))
+            .gap(pt(12.))
             .children(back.map(|back| div().flex().child(back)))
             .children(head)
             .child(self.plan(cx))

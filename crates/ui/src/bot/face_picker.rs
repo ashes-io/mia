@@ -1,10 +1,11 @@
 use std::rc::Rc;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use mia_domain::{Eyes, Face, Hue, Shape};
+use mia_domain::{Face, Hue, Presence, Shape};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language, face::hue_color,
+    ActiveLanguage as _, ActivePalette as _, BotFace, KeyboardRing as _, Language,
+    colors::hue_color, pt, radius,
 };
 
 /// Changes the ears and the hue of a face. `on_change` gets the face as the user wants it.
@@ -33,13 +34,13 @@ pub fn face_picker(
         let wanted = Face { shape, ..face };
         let id = ElementId::named_usize("shape", shape as usize);
         option(id.clone(), l.ears(shape), wanted, chosen)
-            .size(px(40.))
-            .rounded(px(8.))
+            .size(pt(32.))
+            .rounded(radius::CONTROL)
             .map(|it| match chosen {
-                true => it.bg(p.raised).shadow_xs(),
-                false => it.hover(|it| it.bg(p.raised.alpha(0.5))),
+                true => it.bg(p.selected),
+                false => it.hover(|it| it.bg(p.hover)),
             })
-            .child(BotFace::new((id, "face"), wanted, Eyes::Idle, px(28.)))
+            .child(BotFace::new((id, "face"), wanted, Presence::Idle, pt(24.)))
     });
     let hues = Hue::ALL.map(|hue| {
         let chosen = face.hue == hue;
@@ -47,22 +48,22 @@ pub fn face_picker(
         let color = hue_color(hue);
         // The ring around the chosen one leaves a gap, so that it shows beside its own colour.
         option(id, l.hue(hue), Face { hue, ..face }, chosen)
-            .size(px(26.))
+            .size(pt(22.))
             .rounded_full()
             .border_2()
-            .border_color(if chosen { p.ink } else { p.ink.alpha(0.) })
-            .child(div().size(px(18.)).rounded_full().bg(color))
+            .border_color(if chosen { p.blue.sign } else { p.ink.alpha(0.) })
+            .child(div().size(pt(15.)).rounded_full().bg(color))
     });
     div()
         .v_flex()
         .items_center()
-        .gap(px(8.))
+        .gap(pt(6.))
         .child(
             base::RadioGroup::new("shapes")
                 .aria_label(l.pick("Ears", "耳朵"))
                 .axis(Axis::Horizontal)
                 .flex()
-                .gap(px(4.))
+                .gap(pt(3.))
                 .children(shapes),
         )
         .child(
@@ -70,7 +71,7 @@ pub fn face_picker(
                 .aria_label(l.pick("Colour", "颜色"))
                 .axis(Axis::Horizontal)
                 .flex()
-                .gap(px(4.))
+                .gap(pt(3.))
                 .children(hues),
         )
 }

@@ -10,6 +10,7 @@ use gpui_kit::{
 use crate::{
     ActivePalette as _, TextSize as _,
     conversation::{Flow, prose},
+    pt, radius,
 };
 
 /// A text in Markdown, shown as it is meant until the user wants to change it.
@@ -83,12 +84,12 @@ impl Render for Paper {
             Some(editor) => Textarea::new(editor)
                 .aria_label(self.name.clone())
                 .code()
-                .bg(p.raised)
-                .p(px(14.))
-                .rounded(px(10.))
+                .bg(p.card)
+                .p(pt(12.))
+                .rounded(radius::WELL)
                 .into_any_element(),
             None => div()
-                .name()
+                .list()
                 .line_height(relative(1.6))
                 .child(prose(&self.view, Flow::Still, cx))
                 .into_any_element(),

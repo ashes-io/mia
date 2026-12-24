@@ -1,7 +1,6 @@
 //! The environment variables of an agent. The values of some are secrets.
 
 use gpui_kit::{
-    assets::IconName,
     component::{
         Disableable as _, StyledExt as _,
         input::{InputContentType, InputEvent, InputState},
@@ -14,8 +13,8 @@ use mia_keyring::{KeyringError, Secret};
 
 use super::{agents, well, words::Problem};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, TextSize as _, button, form,
-    icon_button, spoken, switch, text_field, thread::on_a_thread, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, TextSize as _, button, form,
+    icon_button, pt, spoken, switch, text_field, thread::on_a_thread, window::desk::Desk,
 };
 
 pub struct Environment {
@@ -166,13 +165,13 @@ impl Environment {
         };
         let remove = {
             let name = name.clone();
-            icon_button("remove", IconName::X, l.remove(&name))
+            icon_button("remove", Icon::Close.regular(), l.remove(&name))
                 .on_click(cx.listener(move |this, _, _, cx| this.remove(&name, cx)))
         };
         let control = div()
             .h_flex()
             .w_full()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(value.flex_1())
             .child(remove);
         FormLine::new(name, control)
@@ -191,9 +190,9 @@ impl Environment {
             .flex()
             .flex_wrap()
             .w_full()
-            .gap(px(8.))
-            .child(div().flex_basis(px(140.)).flex_grow(1.).child(name))
-            .child(div().flex_basis(px(180.)).flex_grow(2.).child(value));
+            .gap(pt(6.))
+            .child(div().flex_basis(pt(116.)).flex_grow(1.).child(name))
+            .child(div().flex_basis(pt(148.)).flex_grow(2.).child(value));
 
         let secret = l.pick("Keep the value secret", "值要保密");
         let toggle = switch("secret", secret, self.is_secret).on_click(cx.listener(
@@ -210,7 +209,7 @@ impl Environment {
             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)));
         let how = div()
             .h_flex()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(toggle)
             .child(div().list().child(secret))
             .child(div().flex_1())
@@ -228,7 +227,7 @@ impl Environment {
         let control = div()
             .v_flex()
             .w_full()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(fields)
             .child(how)
             .child(spoken(about).label().text_color(cx.palette().faint));

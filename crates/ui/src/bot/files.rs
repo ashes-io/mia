@@ -12,7 +12,8 @@ use mia_domain::{BotCommand, BotFile, BotId, ChangeKind, FileChange, Hunk, Refus
 
 use super::Paper;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Language, TextSize as _, button, diff, spoken,
+    ActiveLanguage as _, ActivePalette as _, Host, Language, STRONG, Surfaces as _, TextSize as _,
+    button, diff, pt, spoken,
 };
 
 /// The files of a bot, and what the user is writing into them.
@@ -220,7 +221,7 @@ impl Files {
             .id((ElementId::from("buttons"), l.file(file)))
             .h_flex()
             .flex_none()
-            .gap(px(8.));
+            .gap(pt(6.));
         let button = |id: &'static str, name: &'static str| {
             button(id, name).accessibility_label(l.with_file(name, file))
         };
@@ -257,7 +258,7 @@ impl Files {
             div()
                 .id((ElementId::from("text"), cx.language().file(file)))
                 .v_flex()
-                .gap(px(10.))
+                .gap(pt(8.))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                     let key = &event.keystroke;
                     let is_edited =
@@ -307,13 +308,10 @@ impl Files {
                 .aria_label(title)
                 .test_support()
                 .v_flex()
-                .gap(px(10.))
-                .p(px(14.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(p.line)
-                .bg(p.canvas)
-                .child(spoken(title).name().font_weight(FontWeight::MEDIUM))
+                .gap(pt(8.))
+                .p(pt(12.))
+                .well(cx)
+                .child(spoken(title).list().font_weight(STRONG))
                 .child(
                     spoken(l.pick(
                         "Lines with a plus are only in your version, lines with a minus only in \
@@ -328,7 +326,7 @@ impl Files {
                     div()
                         .h_flex()
                         .flex_wrap()
-                        .gap(px(8.))
+                        .gap(pt(6.))
                         .child(way(
                             "mine",
                             l.pick("Keep my version", "保留我写的"),

@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::when::{Lack, Projects, When, projects};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, Named, TextSize as _, button,
-    choice, form, main_button, select, switch, text_field, window::desk::Desk,
+    choice, form, main_button, pt, select, switch, text_field, window::desk::Desk,
 };
 
 /// The plan of an automation, as the user is changing it. It counts once they have saved it,
@@ -240,7 +240,7 @@ impl Editor {
                 .disabled(self.saving.is_some())
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
         };
-        let row = div().h_flex().flex_none().gap(px(8.));
+        let row = div().h_flex().flex_none().gap(pt(6.));
         let row = row.child(button("discard", l.pick("Discard", "放弃修改")).on_click(discard));
         match self.automation {
             None => Some(row.child(save(l.pick("Create it", "创建")))),
@@ -284,7 +284,7 @@ impl Editor {
             div()
                 .v_flex()
                 .w_full()
-                .gap(px(4.))
+                .gap(pt(4.))
                 .child(div().label().text_color(p.soft).child(name))
                 .child(field)
         };
@@ -294,7 +294,7 @@ impl Editor {
             div()
                 .v_flex()
                 .w_full()
-                .gap(px(10.))
+                .gap(pt(8.))
                 .child(line(
                     command,
                     text_field(&self.command, command, cx)
@@ -312,7 +312,7 @@ impl Editor {
         div()
             .v_flex()
             .w_full()
-            .gap(px(10.))
+            .gap(pt(8.))
             .child(toggle)
             .children(fields)
     }
@@ -393,8 +393,8 @@ impl Render for Editor {
             .update(cx, |when, cx| when.lines(lack.as_ref(), cx));
         let instructions = Textarea::new(&self.instructions)
             .aria_label(task)
-            .name()
-            .bg(p.raised);
+            .list()
+            .bg(p.card);
         let instructions = FormLine::new(task, instructions).problem(gap(&[Gap::Instructions]));
         let run_in = FormLine::new(l.pick("Where", "在哪里做"), self.run_in(cx)).hint(l.pick(
             "Its Home knows what you talked about. A new session begins with nothing.",

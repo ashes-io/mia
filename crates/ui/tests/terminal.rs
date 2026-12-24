@@ -6,7 +6,7 @@ use gpui_kit::{AppContext as _, HeadlessAppContext, component::ThemeMode, platfo
 use mia_terminal::{Command, Palette, Size as TerminalSize, Terminal};
 use mia_ui::{Assets, TerminalPane, TerminalTheme};
 
-const CELL: (u32, u32) = (8, 21);
+const CELL: (u32, u32) = (7, 18);
 /// Where the first cell is.
 const ORIGIN: (u32, u32) = (10, 8);
 

@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    assets::IconName,
     component::{
-        Icon, StyledExt as _, WindowExt as _,
+        StyledExt as _, WindowExt as _,
         dialog::DialogButtonProps,
         input::{InputEvent, InputState},
     },
@@ -13,8 +12,8 @@ use gpui_kit::{
 use mia_domain::{Project, ProjectCommand};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, button, heading, icon_button,
-    main_button, spoken, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
+    button, heading, icon_button, main_button, pt, spoken, text_field, window::desk::Desk,
 };
 
 /// The folders the user has added, and whether agents may start in them.
@@ -124,7 +123,7 @@ impl Projects {
         };
         let remove = {
             let (desk, name) = (self.desk.clone(), project.name.clone());
-            icon_button("remove", IconName::X, l.remove(&project.name)).on_click(
+            icon_button("remove", Icon::Close.regular(), l.remove(&project.name)).on_click(
                 move |_, window, cx| {
                     let (desk, name) = (desk.clone(), name.clone());
                     window.open_alert_dialog(cx, move |dialog, _, _| {
@@ -168,24 +167,19 @@ impl Projects {
             .test_support()
             .flex()
             .items_center()
-            .gap(px(14.))
-            .p(px(14.))
-            .child(
-                Icon::new(IconName::Folder)
-                    .size(px(18.))
-                    .flex_none()
-                    .text_color(p.soft),
-            )
+            .gap(pt(12.))
+            .p(pt(12.))
+            .child(Icon::Projects.regular().flex_none().text_color(p.soft))
             .child(
                 div()
                     .v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.))
+                    .gap(pt(2.))
                     .child(
                         div()
-                            .name()
-                            .font_weight(FontWeight::MEDIUM)
+                            .list()
+                            .font_weight(STRONG)
                             .truncate()
                             .child(project.name.clone()),
                     )
@@ -211,7 +205,7 @@ impl Render for Projects {
         let mut list = div().v_flex();
         for (nth, project) in projects.enumerate() {
             if nth > 0 {
-                list = list.child(div().h(px(1.)).bg(p.line));
+                list = list.child(div().h(pt(1.)).bg(p.line));
             }
             list = list.child(project);
         }
@@ -222,30 +216,30 @@ impl Render for Projects {
             div()
                 .v_flex()
                 .w_full()
-                .max_w(px(740.))
+                .max_w(pt(620.))
                 .mx_auto()
-                .px(px(24.))
-                .pt(px(28.))
-                .pb(px(24.))
-                .gap(px(14.))
+                .px(pt(20.))
+                .pt(pt(22.))
+                .pb(pt(20.))
+                .gap(pt(12.))
                 .child(
                     div()
                         .v_flex()
-                        .gap(px(4.))
+                        .gap(pt(4.))
                         .child(heading(l.pick("Projects", "项目")))
                         .child(
                             spoken(l.pick(
                                 "The folders your bots may work in.",
                                 "bot 可以在这些文件夹里干活。",
                             ))
-                            .name()
+                            .list()
                             .text_color(p.soft),
                         ),
                 )
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.))
+                        .gap(pt(6.))
                         .child(
                             div().flex_1().min_w_0().child(
                                 text_field(
@@ -266,16 +260,11 @@ impl Render for Projects {
                         .aria_label(l.problem(problem))
                         .test_support()
                         .list()
-                        .text_color(p.removed)
+                        .text_color(p.red.text)
                         .child(l.problem(problem))
                 }))
                 .when(!workbench.projects.is_empty(), |page| {
-                    page.child(
-                        list.rounded(px(10.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.raised),
-                    )
+                    page.child(list.group_card(cx))
                 }),
         )
     }

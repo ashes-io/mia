@@ -643,19 +643,19 @@ async fn the_column_is_as_wide_as_the_user_makes_it(cx: &mut TestAppContext) {
     let edge = "Width of the column";
     let width =
         |user: &mut User| f32::from(user.see(|window| window.find("column")).bounds().size.width);
-    assert_eq!(width(&mut user), 310.);
+    assert_eq!(width(&mut user), 256.);
 
     let from = user.find(edge).bounds().center();
     user.act(|window, cx| window.drag(from, from + gpui_kit::point(px(60.), px(0.)), cx));
-    assert_eq!(width(&mut user), 370.);
+    assert_eq!(width(&mut user), 316.);
     user.click(edge);
     user.press("left left");
-    assert_eq!(width(&mut user), 338.);
+    assert_eq!(width(&mut user), 284.);
     let from = user.find(edge).bounds().center();
     user.act(|window, cx| window.drag(from, from + gpui_kit::point(px(900.), px(0.)), cx));
-    assert_eq!(user.find(edge).numeric_value(), Some(480.));
+    assert_eq!(user.find(edge).numeric_value(), Some(400.));
     user.act(|window, cx| window.double_click("column-edge", cx));
-    assert_eq!(width(&mut user), 310.);
+    assert_eq!(width(&mut user), 256.);
 }
 
 #[gpui_kit::test]
@@ -744,4 +744,25 @@ async fn what_mia_does_not_do_is_said_with_the_reason(cx: &mut TestAppContext) {
     assert_eq!(user.asked().len(), 2);
     user.click("Close");
     assert!(!user.sees("That was not done: it no longer exists"));
+}
+
+#[gpui_kit::test]
+async fn the_whole_window_is_made_larger_and_smaller_with_keys(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    let height = |user: &mut User| f32::from(user.find("Settings").bounds().size.height);
+    let usual = height(&mut user);
+    let mut grows = |keys: &str| {
+        user.press(keys);
+        (height(&mut user) / usual * 100.).round()
+    };
+    assert_eq!(grows("ctrl-="), 110.);
+    assert_eq!(grows("ctrl-= ctrl-= ctrl-= ctrl-= ctrl-= ctrl-="), 200.);
+    assert_eq!(grows("ctrl-0"), 100.);
+    assert_eq!(grows("ctrl--"), 90.);
+
+    // It stays so when the window is opened again.
+    user.pause();
+    let memory = user.kept("window").expect("something was kept");
+    let mut user = User::who_remembers(memory, english(), user.cx).await;
+    assert_eq!((height(&mut user) / usual * 100.).round(), 90.);
 }

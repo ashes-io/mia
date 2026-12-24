@@ -1,37 +1,32 @@
-//! The faces of bots. The head says who it is, the eyes say how it is doing.
+//! The faces of bots, and the pictures of everybody and everything else that is known by one.
 
-use std::{
-    hash::{BuildHasher as _, RandomState},
-    time::Duration,
-};
-
-use gpui_kit::{
-    base::motion::{Transition, transition},
-    prelude::*,
-    *,
-};
-use mia_domain::{Eyes, Face, Hue, Shape};
+use gpui_kit::{prelude::*, *};
+use mia_domain::{AgentTile, Face, Presence, Shape};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language,
-    theme::{MOVE, hex},
+    ActiveLanguage as _, ActivePalette as _, HEADING, Language, Sign,
+    colors::{EYES, MARK, PROJECT, Pair, USER, hue_color, tile_colors},
+    pt, sign,
 };
 
+/// How round the corners of a tile are, as a part of its size.
+const CORNER: f32 = 0.28;
+
 impl Language {
-    /// The state in a word, for where a face alone would not be heard or understood.
-    pub fn eyes(self, eyes: Eyes) -> &'static str {
-        match eyes {
-            Eyes::Working => self.pick("Working", "进行中"),
-            Eyes::Idle => self.pick("Idle", "空闲"),
-            Eyes::NeedsYou => self.pick("Needs you", "等你决定"),
-            Eyes::Failed => self.pick("Failed", "失败"),
-            Eyes::Paused => self.pick("Paused", "已暂停"),
-            Eyes::Unknown => self.pick("State unknown", "状态未知"),
+    /// What somebody is doing, in a word, for where a face alone would not be heard or
+    /// understood.
+    pub fn presence(self, presence: Presence) -> &'static str {
+        match presence {
+            Presence::Working => self.pick("Working", "进行中"),
+            Presence::Idle => self.pick("Idle", "空闲"),
+            Presence::Waiting => self.pick("Waiting", "等待中"),
+            Presence::NeedsYou => self.pick("Needs you", "等你决定"),
+            Presence::Failed => self.pick("Failed", "失败"),
+            Presence::Paused => self.pick("Paused", "已暂停"),
+            Presence::Unknown => self.pick("State unknown", "状态未知"),
         }
     }
 }
-
-const EYE: Rgba = hex(0x17201B);
 
 fn head(shape: Shape) -> &'static str {
     match shape {
@@ -42,81 +37,43 @@ fn head(shape: Shape) -> &'static str {
     }
 }
 
-fn eyes(eyes: Eyes) -> &'static str {
-    match eyes {
-        Eyes::Working => "faces/eyes-working.svg",
-        Eyes::Idle => "faces/eyes-idle.svg",
-        Eyes::NeedsYou => "faces/eyes-needs-you.svg",
-        Eyes::Failed => "faces/eyes-failed.svg",
-        Eyes::Paused => "faces/eyes-paused.svg",
-        Eyes::Unknown => "faces/eyes-unknown.svg",
-    }
-}
-
-pub(crate) fn hue_color(hue: Hue) -> Rgba {
-    match hue {
-        Hue::Celadon => hex(0x8FC1AC),
-        Hue::Amber => hex(0xE0B04E),
-        Hue::Periwinkle => hex(0x92A6DC),
-        Hue::Lilac => hex(0xC79BC4),
-        Hue::Moss => hex(0xA3BC7C),
-        Hue::Lagoon => hex(0x7DB9CC),
-        Hue::Sand => hex(0xC9A98B),
-        Hue::Pebble => hex(0xA8B0AB),
-    }
-}
-
-/// A bot's face. It blinks now and then while working, and glances up when it comes to need
-/// the user. With reduced motion it keeps still.
+/// The face of a bot, with a sign at its lower right corner for how the bot is getting on. It
+/// keeps its `size` in a layout; the sign reaches 3 points beyond.
 #[derive(IntoElement)]
 pub struct BotFace {
     id: ElementId,
     face: Face,
-    eyes: Eyes,
-    size: Pixels,
+    presence: Presence,
+    size: Rems,
+    surface: Option<Rgba>,
 }
 
 impl BotFace {
-    pub fn new(id: impl Into<ElementId>, face: Face, eyes: Eyes, size: Pixels) -> Self {
+    pub fn new(id: impl Into<ElementId>, face: Face, presence: Presence, size: Rems) -> Self {
         Self {
             id: id.into(),
             face,
-            eyes,
+            presence,
             size,
+            surface: None,
         }
+    }
+
+    /// The colour it lies on, unless that is a pane. The gap around the sign has it.
+    pub fn on(mut self, surface: Rgba) -> Self {
+        self.surface = Some(surface);
+        self
     }
 }
 
 impl RenderOnce for BotFace {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let gaze =
-            window.use_keyed_state((self.id.clone(), "gaze"), cx, |_, _| Gaze::new(self.eyes));
-        let pose = gaze.update(cx, |gaze, cx| gaze.follow(self.eyes, cx));
-
-        let openness = if pose == Pose::Shut { 0.12 } else { 1. };
-        let openness = transition(
-            (self.id.clone(), "openness"),
-            openness,
-            Transition::new(LID),
-            window,
-            cx,
-        );
-        let height = if pose == Pose::Up { -1.8 } else { 0. };
-        let height = transition(
-            (self.id.clone(), "height"),
-            height,
-            Transition::new(MOVE),
-            window,
-            cx,
-        );
-        // The eyes sit below the middle of the 32 units of the drawing, and close around
-        // their own middle.
-        let shift = self.size * ((1.8 * (1. - openness) + height) / 32.);
-
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let surface = self.surface.unwrap_or(cx.palette().pane);
+        let badge = Sign::of(self.presence).map(|sign| badge(sign, self.size, surface, cx));
         div()
             .id(self.id)
             .role(Role::Image)
-            .aria_label(cx.language().eyes(self.eyes))
+            .aria_label(cx.language().presence(self.presence))
             .test_support()
             .relative()
             .flex_none()
@@ -126,119 +83,137 @@ impl RenderOnce for BotFace {
                 self.size,
                 hue_color(self.face.hue),
             ))
-            .child(layer(eyes(self.eyes), self.size, EYE).with_transformation(
-                Transformation::scale(size(1., openness)).with_translation(point(px(0.), shift)),
-            ))
+            .child(layer("faces/eyes.svg", self.size, EYES))
+            .children(badge)
     }
 }
 
-fn layer(art: &'static str, size: Pixels, color: Rgba) -> Svg {
+/// A sign cut out of the lower right corner of a picture with a gap.
+fn badge(what: Sign, picture: Rems, surface: Rgba, cx: &App) -> Div {
+    let size = Rems((picture.0 * 0.38).clamp(pt(12.).0, pt(14.).0));
+    let whole = size + pt(3.);
+    div()
+        .absolute()
+        .right(pt(-3.))
+        .bottom(pt(-3.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(whole)
+        .rounded(whole / 2.)
+        .bg(surface)
+        .child(sign(what, size, cx))
+}
+
+/// mia's own mark.
+pub fn mark(size: Rems) -> Div {
+    div()
+        .flex_none()
+        .relative()
+        .size(size)
+        .rounded(size * CORNER)
+        .bg(diagonal(MARK))
+        .child(layer("mark.svg", size, white()))
+}
+
+/// The letter of an agent on its colour.
+pub fn agent_tile(tile: AgentTile, size: Rems) -> Div {
+    let letter = tile.letter.to_string();
+    letters(letter, size * 0.56, size, tile_colors(tile.color))
+}
+
+/// The first letters of a project's name.
+pub fn project_tile(name: &str, size: Rems) -> Div {
+    letters(initials(name), size * 0.475, size, PROJECT)
+}
+
+fn letters(letters: String, height: Rems, size: Rems, colors: Pair) -> Div {
+    div()
+        .flex_none()
+        .size(size)
+        .rounded(size * CORNER)
+        .bg(diagonal(colors))
+        .child(centered(letters).text_size(height).font_weight(HEADING))
+}
+
+/// The user, by the first letter of the name they have chosen.
+pub fn user_picture(name: &str, size: Rems) -> Div {
+    let initial: String = name
+        .trim()
+        .chars()
+        .take(1)
+        .flat_map(char::to_uppercase)
+        .collect();
+    div()
+        .flex_none()
+        .size(size)
+        .rounded(size / 2.)
+        .bg(diagonal(USER))
+        .child(
+            centered(initial)
+                .text_size(size * 0.42)
+                .font_weight(HEADING),
+        )
+}
+
+/// Two at most: of the first two words, or of the only one.
+fn initials(name: &str) -> String {
+    let mut words = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let (first, second) = (words.next().unwrap_or_default(), words.next());
+    let letters: String = match second {
+        Some(second) => first
+            .chars()
+            .take(1)
+            .chain(second.chars().take(1))
+            .collect(),
+        // A Chinese word is as wide as two letters.
+        None if first.starts_with(|c: char| !c.is_ascii()) => first.chars().take(1).collect(),
+        None => first.chars().take(2).collect(),
+    };
+    letters.to_uppercase()
+}
+
+fn centered(content: impl IntoElement) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .line_height(relative(1.))
+        .text_color(white())
+        .child(content)
+}
+
+fn diagonal([from, to]: Pair) -> Background {
+    linear_gradient(150., linear_color_stop(from, 0.), linear_color_stop(to, 1.))
+}
+
+fn layer(drawing: &'static str, size: Rems, color: impl Into<Hsla>) -> Svg {
     svg()
         .absolute()
         .top_0()
         .left_0()
         .size(size)
-        .path(art)
+        .path(drawing)
         .text_color(color)
 }
 
-/// How long the lids take to close or open.
-const LID: Duration = Duration::from_millis(70);
-/// How long the eyes stay up when the bot comes to need the user.
-const GLANCE: Duration = Duration::from_millis(500);
+#[cfg(test)]
+mod tests {
+    use super::initials;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Pose {
-    Rest,
-    Shut,
-    Up,
-}
-
-/// Moves the eyes with timers, so that a window full of faces only repaints when one blinks.
-struct Gaze {
-    eyes: Eyes,
-    pose: Pose,
-    movement: Option<Task<()>>,
-}
-
-impl Gaze {
-    fn new(eyes: Eyes) -> Self {
-        Self {
-            eyes,
-            pose: Pose::Rest,
-            movement: None,
+    #[test]
+    fn a_project_is_known_by_two_letters_of_its_name() {
+        for (name, letters) in [
+            ("shop-web", "SW"),
+            ("mia", "MI"),
+            ("Old Tools 2", "OT"),
+            ("商店", "商"),
+            ("_", ""),
+        ] {
+            assert_eq!(initials(name), letters, "{name}");
         }
     }
-
-    fn follow(&mut self, eyes: Eyes, cx: &mut Context<Self>) -> Pose {
-        let changed = self.eyes != eyes;
-        if changed || cx.reduce_motion() {
-            *self = Self::new(eyes);
-        }
-        match eyes {
-            _ if cx.reduce_motion() => {}
-            Eyes::Working if self.movement.is_none() => {
-                self.movement = Some(cx.spawn(async |gaze, cx| {
-                    loop {
-                        cx.background_executor().timer(until_next_blink()).await;
-                        hold(Pose::Shut, LID, &gaze, cx).await;
-                    }
-                }));
-            }
-            Eyes::NeedsYou if changed => {
-                self.movement = Some(cx.spawn(async |gaze, cx| {
-                    hold(Pose::Up, GLANCE, &gaze, cx).await;
-                }));
-            }
-            _ => {}
-        }
-        self.pose
-    }
-
-    fn take(&mut self, pose: Pose, cx: &mut Context<Self>) {
-        self.pose = pose;
-        cx.notify();
-    }
-}
-
-/// Holds a pose for a while. A face that is gone has nothing to hold it.
-async fn hold(pose: Pose, time: Duration, gaze: &WeakEntity<Gaze>, cx: &mut AsyncApp) {
-    gaze.update(cx, |gaze, cx| gaze.take(pose, cx)).ok();
-    cx.background_executor().timer(time).await;
-    gaze.update(cx, |gaze, cx| gaze.take(Pose::Rest, cx)).ok();
-}
-
-/// Three to eight seconds, so that faces do not blink in step.
-fn until_next_blink() -> Duration {
-    let random = RandomState::new().hash_one(());
-    Duration::from_millis(3000 + random % 5000)
-}
-
-/// A head that belongs to no bot, asleep.
-pub(crate) fn sleeper(size: Pixels, cx: &App) -> Div {
-    let p = cx.palette();
-    div()
-        .relative()
-        .size(size)
-        .child(layer(head(Shape::Pointed), size, p.line))
-        .child(layer(eyes(Eyes::Idle), size, p.faint))
-}
-
-/// mia's own mark: the pointed head, carved into a seal.
-pub fn mark(size: Pixels, cx: &App) -> Div {
-    let p = cx.palette();
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(size)
-        .rounded(size * 0.27)
-        .bg(p.seal)
-        .child(
-            svg()
-                .path(head(Shape::Pointed))
-                .size(size * 0.68)
-                .text_color(p.on_seal),
-        )
 }

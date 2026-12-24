@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    assets::IconName,
     base::ScrollBounce,
     component::{
-        Icon, StyledExt as _, WindowExt as _, dialog::DialogButtonProps, scroll::Scrollbar,
+        StyledExt as _, Theme, WindowExt as _, dialog::DialogButtonProps, scroll::Scrollbar,
         text::TextViewState,
     },
     prelude::*,
@@ -12,17 +11,18 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    BotId, ChainCommand, ChainId, Conversation, Delivery, Eyes, Message, MessageCommand, MessageId,
-    Party, Said, Word, Workbench,
+    BotId, ChainCommand, ChainId, Conversation, Delivery, Message, MessageCommand, MessageId,
+    Party, Presence, Said, Word, Workbench,
 };
 
 use super::{has_room_for_both, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Language, Row, TextSize as _, button, choice,
+    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, Language, Row, STRONG, TextSize as _,
+    button, choice,
     conversation::{Flow, frame, prose},
-    empty_state, heading, icon_button,
+    empty_state, heading, height, icon_button,
     language::amid,
-    spoken,
+    pt, radius, spoken,
     window::{
         desk::{Desk, Shown},
         entries::{self, PICTURE},
@@ -98,10 +98,10 @@ impl Messages {
             .child(
                 div()
                     .h_flex()
-                    .h(px(28.))
-                    .px(px(20.))
-                    .mt(px(14.))
-                    .mb(px(10.))
+                    .h(height::SMALL)
+                    .px(pt(16.))
+                    .mt(pt(12.))
+                    .mb(pt(8.))
                     .child(heading(l.pick("Messages", "消息"))),
             )
             .child(
@@ -113,7 +113,7 @@ impl Messages {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(rows.track_scroll(&self.list).size_full().px(px(8.)))
+                    .child(rows.track_scroll(&self.list).size_full().px(pt(6.)))
                     .child(Scrollbar::vertical(&self.list)),
             )
     }
@@ -133,7 +133,7 @@ impl Render for Messages {
             );
             return empty_state(title, hint, cx).size_full().into_any_element();
         }
-        let has_room = has_room_for_both(window);
+        let has_room = has_room_for_both(window, cx);
         let chosen = state.chain();
         let chosen = chosen.filter(|id| conversations.iter().any(|it| it.chain.id == *id));
         let first = conversations.first().filter(|_| has_room);
@@ -154,9 +154,9 @@ fn row(
     let l = cx.language();
     let id = conversation.chain.id;
     let standing = Standing::of(conversation, workbench);
-    let eyes = match standing {
-        Standing::Unconfirmed | Standing::AtLimit => Eyes::NeedsYou,
-        _ => Eyes::Idle,
+    let presence = match standing {
+        Standing::Unconfirmed | Standing::AtLimit => Presence::NeedsYou,
+        _ => Presence::Idle,
     };
     let details = [Some(l.bots_in(id, workbench)), l.conversation(standing)];
     let last = conversation.said.last().map(Said::at).unwrap_or_default();
@@ -166,24 +166,24 @@ fn row(
         subject(conversation),
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
     )
-    .icon(faces(&workbench.bots_in(id), eyes, workbench))
+    .icon(faces(&workbench.bots_in(id), presence, workbench))
     .detail(joined(details.into_iter().flatten()))
     .time(l.ago(last));
     (id, row)
 }
 
 /// The faces of those who talk. Two of them share the room of one.
-fn faces(bots: &[BotId], eyes: Eyes, workbench: &Workbench) -> impl IntoElement + use<> {
+fn faces(bots: &[BotId], presence: Presence, workbench: &Workbench) -> impl IntoElement + use<> {
     let known = bots.iter().filter_map(|bot| workbench.bot(*bot));
     let faces: Vec<_> = known.map(|bot| bot.face).take(2).collect();
-    let size = if faces.len() > 1 { px(17.) } else { PICTURE };
+    let size = if faces.len() > 1 { pt(14.) } else { PICTURE };
     let faces = faces.into_iter().enumerate().map(move |(nth, face)| {
         let place = div().absolute();
         let place = match nth {
             0 => place.top_0().left_0(),
             _ => place.bottom_0().right_0(),
         };
-        place.child(BotFace::new(("face", nth), face, eyes, size))
+        place.child(BotFace::new(("face", nth), face, presence, size))
     });
     div().relative().flex_none().size(PICTURE).children(faces)
 }
@@ -264,6 +264,9 @@ impl Talk {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe_in(desk, window, |talk, _, window, cx| talk.follow(window, cx))
+            .detach();
+        // Everything may have another height now.
+        cx.observe_global::<Theme>(|talk, _| talk.list.remeasure())
             .detach();
         let mut talk = Self {
             desk: desk.clone(),
@@ -396,20 +399,20 @@ impl Talk {
         let desk = self.desk.clone();
         let back = (!has_list).then(|| {
             let name = l.pick("All conversations", "全部对话");
-            icon_button("back", IconName::ChevronLeft, name)
+            icon_button("back", Icon::Back.regular(), name)
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.leave_chain(cx)))
         });
         let stop = (!is_stopped).then(|| {
             button("stop", l.pick("Stop all of it…", "全部停下…"))
-                .icon(Icon::new(IconName::Square))
+                .icon(Icon::Stop.regular())
                 .on_click(cx.listener(|talk, _, window, cx| talk.stop(window, cx)))
         });
         div()
             .h_flex()
             .flex_none()
-            .h(px(44.))
-            .gap(px(8.))
-            .px(px(14.))
+            .h(height::HEAD)
+            .gap(pt(6.))
+            .px(pt(12.))
             .border_b_1()
             .border_color(p.line)
             .children(back)
@@ -417,9 +420,9 @@ impl Talk {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .name()
+                    .list()
                     .truncate()
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(STRONG)
                     .children(shown.map(subject)),
             )
             .children(stop)
@@ -438,7 +441,7 @@ impl Talk {
                     .into_any_element()
             }
             Line::AtLimit => div()
-                .pt(px(14.))
+                .pt(pt(12.))
                 .child(entries::chain(&self.desk, self.chain, Shown::InPlace, cx)?)
                 .into_any_element(),
             Line::Stopped => {
@@ -448,7 +451,7 @@ impl Talk {
                 );
                 spoken(words)
                     .list()
-                    .pt(px(14.))
+                    .pt(pt(12.))
                     .text_center()
                     .text_color(cx.palette().faint)
                     .into_any_element()
@@ -473,29 +476,26 @@ impl Talk {
         let how = l.message(message);
         let party = |id: &'static str, party: Party, name: &SharedString| {
             let bot = workbench.bot_of(party).and_then(|bot| workbench.bot(bot));
-            let face = bot.map(|bot| BotFace::new("face", bot.face, Eyes::Idle, px(20.)));
+            let face = bot.map(|bot| BotFace::new("face", bot.face, Presence::Idle, pt(16.)));
             div()
                 .id(id)
                 .h_flex()
                 .min_w_0()
-                .gap(px(6.))
+                .gap(pt(6.))
                 .children(face)
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(STRONG)
                         .child(name.clone()),
                 )
         };
-        let arrow = Icon::new(IconName::ArrowRight)
-            .size(px(13.))
-            .flex_none()
-            .text_color(p.faint);
+        let arrow = Icon::Arrow.regular().flex_none().text_color(p.faint);
         let faint = || div().flex_none().text_color(p.faint);
         let head = div()
             .h_flex()
-            .gap(px(8.))
+            .gap(pt(6.))
             .list()
             .child(party("from", message.from, &from))
             .child(arrow)
@@ -532,7 +532,11 @@ impl Talk {
             Way::Going(Delivery::Unconfirmed) => {
                 let again = l.pick("Send again", "再发一次");
                 let again = act("again", again, MessageCommand::SendAgain);
-                (p.seal, Some(l.risk_of_twice()), vec![again, take_back()])
+                (
+                    p.coral.text,
+                    Some(l.risk_of_twice()),
+                    vec![again, take_back()],
+                )
             }
             _ => (p.faint, None, Vec::new()),
         };
@@ -541,8 +545,8 @@ impl Talk {
             div()
                 .h_flex()
                 .flex_wrap()
-                .gap(px(8.))
-                .pt(px(2.))
+                .gap(pt(6.))
+                .pt(pt(2.))
                 .child(spoken(l.delivery(way, to)).list().text_color(color))
                 .children(risk)
                 .children(buttons),
@@ -581,16 +585,16 @@ impl Talk {
                 .flex()
                 .flex_none()
                 .justify_center()
-                .px(px(24.))
-                .py(px(12.))
+                .px(pt(20.))
+                .py(pt(10.))
                 .border_t_1()
                 .border_color(cx.palette().line)
                 .child(
                     div()
                         .v_flex()
                         .w_full()
-                        .max_w(px(740.))
-                        .gap(px(8.))
+                        .max_w(pt(620.))
+                        .gap(pt(6.))
                         .children(choice)
                         .child(tell),
                 ),
@@ -600,7 +604,7 @@ impl Talk {
 
 impl Render for Talk {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_list = has_room_for_both(window);
+        let has_list = has_room_for_both(window, cx);
         let talk = cx.weak_entity();
         let lines = list(self.list.clone(), move |nth, _, cx| {
             let line = talk.update(cx, |talk, cx| {
@@ -612,8 +616,8 @@ impl Render for Talk {
                 .flex()
                 .w_full()
                 .justify_center()
-                .px(px(24.))
-                .child(div().w_full().max_w(px(740.)).children(line.ok().flatten()))
+                .px(pt(20.))
+                .child(div().w_full().max_w(pt(620.)).children(line.ok().flatten()))
                 .into_any_element()
         });
         div()
@@ -630,7 +634,7 @@ impl Render for Talk {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        ScrollBounce::new("bounce", &self.list, lines.size_full().py(px(10.)))
+                        ScrollBounce::new("bounce", &self.list, lines.size_full().py(pt(8.)))
                             .enabled(false),
                     )
                     .child(Scrollbar::vertical(&self.list)),
@@ -639,7 +643,7 @@ impl Render for Talk {
     }
 }
 
-/// What the user has said: at the right and on canvas, like everywhere.
+/// What the user has said: at the right and on a ground of its own, like everywhere.
 fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
     let p = cx.palette();
@@ -651,8 +655,8 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
         .test_support()
         .v_flex()
         .items_end()
-        .gap(px(4.))
-        .py(px(10.))
+        .gap(pt(4.))
+        .py(pt(8.))
         .child(
             div()
                 .label()
@@ -662,10 +666,10 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
         .child(
             div()
                 .max_w(relative(0.86))
-                .px(px(14.))
-                .py(px(8.))
-                .rounded(px(12.))
-                .bg(p.canvas)
+                .px(pt(12.))
+                .py(pt(6.))
+                .rounded(radius::CARD)
+                .bg(p.selected)
                 .reading()
                 .child(word.text.clone()),
         )

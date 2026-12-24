@@ -22,7 +22,7 @@ use mia_domain::{CronError, EventKind, ProjectId, Schedule, Wake, Watch, Weekly}
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, Named,
-    TextSize as _, choice, select, spoken, text_field,
+    TextSize as _, choice, height, pt, radius, select, spoken, text_field,
     window::{desk::Desk, words::joined},
 };
 
@@ -274,7 +274,7 @@ impl When {
         .aria_label(l.pick("When", "什么时候"));
         // It is as wide as its words, and scrolls in a window that is narrower.
         let kinds = div().id("kinds").flex().overflow_x_scroll().child(kinds);
-        let control = div().v_flex().w_full().gap(px(10.)).child(kinds);
+        let control = div().v_flex().w_full().gap(pt(8.)).child(kinds);
         let control = control.child(match self.kind {
             Kind::Days => self.on_days(cx).into_any_element(),
             Kind::Every => self.every(cx).into_any_element(),
@@ -338,14 +338,14 @@ impl When {
                 .flex()
                 .items_center()
                 .justify_center()
-                .size(px(28.))
-                .rounded(px(6.))
+                .size(pt(22.))
+                .rounded(radius::CONTROL)
                 .border_1()
                 .cursor_pointer()
                 .list()
                 .map(|it| match is_chosen {
-                    true => it.bg(p.jade_tint).border_color(p.jade),
-                    false => it.bg(p.raised).border_color(p.line).text_color(p.soft),
+                    true => it.bg(p.selected).border_color(p.blue.sign),
+                    false => it.bg(p.card).border_color(p.strong_line).text_color(p.soft),
                 })
                 .child(short)
         });
@@ -353,8 +353,8 @@ impl When {
         div()
             .h_flex()
             .flex_wrap()
-            .gap(px(10.))
-            .child(div().h_flex().gap(px(4.)).children(days))
+            .gap(pt(8.))
+            .child(div().h_flex().gap(pt(4.)).children(days))
             .child(self.clock(cx))
     }
 
@@ -365,7 +365,7 @@ impl When {
             .role(Role::Group)
             .aria_label(l.pick("Time", "时间"))
             .test_support()
-            .child(TimeField::new(&self.time).h(px(28.)))
+            .child(TimeField::new(&self.time).h(height::SMALL))
     }
 
     fn every(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -387,9 +387,9 @@ impl When {
         let name = l.pick("Every", "每隔");
         div()
             .h_flex()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(div().list().child(name))
-            .child(text_field(&self.count, name, cx).w(px(64.)))
+            .child(text_field(&self.count, name, cx).w(pt(52.)))
             .child(units.aria_label(l.pick("Unit", "单位")))
     }
 
@@ -398,12 +398,12 @@ impl When {
         let day = DatePicker::new(&self.date)
             .accessibility_label(l.pick("Day", "日期"))
             .placeholder(l.pick("Choose a day", "选一天"))
-            .h(px(28.))
-            .w(px(190.));
+            .h(height::SMALL)
+            .w(pt(156.));
         div()
             .h_flex()
             .flex_wrap()
-            .gap(px(8.))
+            .gap(pt(6.))
             .child(day)
             .child(self.clock(cx))
     }
@@ -432,8 +432,8 @@ impl When {
             div()
                 .v_flex()
                 .flex_1()
-                .min_w(px(150.))
-                .gap(px(8.))
+                .min_w(pt(124.))
+                .gap(pt(6.))
                 .child(div().label().text_color(p.soft).child(name))
                 .children(boxes)
         };
@@ -441,8 +441,8 @@ impl When {
             div()
                 .v_flex()
                 .flex_1()
-                .min_w(px(120.))
-                .gap(px(4.))
+                .min_w(pt(100.))
+                .gap(pt(4.))
                 .child(div().label().text_color(p.soft).child(name))
                 .child(text_field(field, name, cx).w_full())
         };
@@ -450,7 +450,7 @@ impl When {
         let fields = div()
             .flex()
             .flex_wrap()
-            .gap(px(12.))
+            .gap(pt(10.))
             .child(field(
                 l.pick("Only with the label", "只看有这个标签的"),
                 &self.label,
@@ -466,13 +466,13 @@ impl When {
         let issues = boxes(&EventKind::ALL[5..], cx);
         div()
             .v_flex()
-            .gap(px(12.))
+            .gap(pt(10.))
             .child(project)
             .child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(12.))
+                    .gap(pt(10.))
                     .child(group("Pull request", pulls))
                     .child(group("Issue", issues)),
             )
@@ -487,11 +487,11 @@ impl When {
         );
         div()
             .v_flex()
-            .gap(px(4.))
+            .gap(pt(4.))
             .child(
                 text_field(&self.cron, l.pick("Cron expression", "Cron 表达式"), cx)
                     .code()
-                    .max_w(px(260.)),
+                    .max_w(pt(216.)),
             )
             .child(spoken(hint).label().text_color(cx.palette().faint))
     }

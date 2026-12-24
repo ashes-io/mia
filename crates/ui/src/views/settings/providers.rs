@@ -20,8 +20,8 @@ use super::{
     way_back,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, Row, TextSize as _,
-    button, empty_state, main_button, problem_note,
+    ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, Row, STRONG,
+    TextSize as _, button, empty_state, main_button, problem_note, pt, radius,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -62,7 +62,7 @@ impl Render for Providers {
             ),
             cx,
         );
-        let page = div().v_flex().gap(px(14.)).child(head);
+        let page = div().v_flex().gap(pt(12.)).child(head);
         if let Some(reason) = setup.unreadable() {
             return page.child(unreadable(reason, &self.setup, cx));
         }
@@ -76,7 +76,7 @@ impl Render for Providers {
                 "mia works without one. Add one to have a model of your choice write for you.",
                 "没有也能用。想让自己选的模型来写这些文字时，再添加。",
             );
-            return page.child(empty_state(title, hint, cx).child(add.mt(px(14.))));
+            return page.child(empty_state(title, hint, cx).child(add.mt(pt(12.))));
         }
         let rows = setup.providers().iter().map(|provider| {
             let (desk, id) = (self.desk.clone(), provider.id);
@@ -89,7 +89,7 @@ impl Render for Providers {
                 .detail(detail)
                 .time(l.models(provider.models.len()))
         });
-        page.child(div().v_flex().mx(px(-10.)).children(rows))
+        page.child(div().v_flex().mx(pt(-8.)).children(rows))
             .child(div().flex().child(add))
     }
 }
@@ -126,7 +126,7 @@ fn unreadable(reason: &str, setup: &Entity<Setup>, cx: &App) -> impl IntoElement
     div()
         .v_flex()
         .items_start()
-        .gap(px(10.))
+        .gap(pt(8.))
         .child(problem_note(what, cx))
         .child(reason)
         .child(start_over)
@@ -140,12 +140,12 @@ fn initial(name: &str, cx: &App) -> impl IntoElement {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(28.))
-        .rounded(px(8.))
-        .bg(p.jade_tint)
-        .text_color(p.jade)
-        .name()
-        .font_weight(FontWeight::SEMIBOLD)
+        .size(pt(22.))
+        .rounded(radius::CONTROL)
+        .bg(p.selected)
+        .text_color(p.blue.text)
+        .list()
+        .font_weight(STRONG)
         .children(
             name.chars()
                 .next()
@@ -279,21 +279,21 @@ impl NewProvider {
                     .v_flex()
                     .items_start()
                     .justify_center()
-                    .flex_basis(px(200.))
+                    .flex_basis(pt(168.))
                     .flex_grow(1.)
                     .min_w_0()
-                    .h(px(60.))
-                    .px(px(14.))
-                    .rounded(px(10.))
+                    .h(pt(48.))
+                    .px(pt(12.))
+                    .rounded(radius::WELL)
                     .border_1()
                     .map(|card| match chosen {
-                        true => card.border_color(p.jade).bg(p.jade_tint),
+                        true => card.border_color(p.blue.sign).bg(p.selected),
                         false => card
-                            .border_color(p.line)
-                            .bg(p.raised)
-                            .hover(|card| card.bg(p.hovered(p.raised))),
+                            .border_color(p.strong_line)
+                            .bg(p.card)
+                            .hover(|card| card.bg(p.card.blend(p.hover))),
                     })
-                    .child(div().name().font_weight(FontWeight::MEDIUM).child(name))
+                    .child(div().list().font_weight(STRONG).child(name))
                     .child(
                         div()
                             .w_full()
@@ -303,7 +303,7 @@ impl NewProvider {
                             .child(about),
                     )
             });
-        div().flex().flex_wrap().gap(px(8.)).children(cards)
+        div().flex().flex_wrap().gap(pt(6.)).children(cards)
     }
 }
 
@@ -312,7 +312,7 @@ impl Render for NewProvider {
         let l = cx.language();
         let page = div()
             .v_flex()
-            .gap(px(14.))
+            .gap(pt(12.))
             .child(way_back(
                 Spot::Providers,
                 l.pick("Providers", "服务商"),
@@ -341,8 +341,8 @@ impl Render for NewProvider {
         page.child(form.clone()).child(
             div()
                 .h_flex()
-                .gap(px(8.))
-                .pt(px(10.))
+                .gap(pt(6.))
+                .pt(pt(8.))
                 .child(add)
                 .child(cancel)
                 .children(busy.then(Spinner::new)),

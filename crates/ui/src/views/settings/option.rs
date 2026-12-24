@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::{live_line, request::request_view, setup::Setup, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveLines, LiveText,
-    TextSize as _, choice, form, option_control, text_field,
+    TextSize as _, choice, form, option_control, pt, text_field,
 };
 
 /// The form for one option. Every sound change goes to the model at once. A new option is kept
@@ -470,11 +470,11 @@ impl Render for OptionForm {
                     let field = text_field(field.read(cx).input(), name, cx);
                     div()
                         .h_flex()
-                        .gap(px(6.))
+                        .gap(pt(6.))
                         .child(div().list().text_color(p.soft).child(name))
-                        .child(div().w(px(76.)).child(field))
+                        .child(div().w(pt(64.)).child(field))
                 });
-                let fields = div().flex().flex_wrap().gap(px(12.)).children(fields);
+                let fields = div().flex().flex_wrap().gap(pt(10.)).children(fields);
                 lines.push(FormLine::new(l.pick("Range", "范围"), fields).problem(problem));
             }
             Kind::Switch | Kind::Text => {}
@@ -485,8 +485,8 @@ impl Render for OptionForm {
         let problem = request.problem().map(|problem| l.complaint(problem));
         let field = Textarea::new(request.input())
             .aria_label(name)
-            .h(px(132.))
-            .bg(p.raised)
+            .h(pt(108.))
+            .bg(p.card)
             .code();
         lines.push(
             FormLine::new(name, div().w_full().child(field))

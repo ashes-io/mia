@@ -11,7 +11,8 @@ use gpui_kit::{
 };
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    Answer, Choice, Decision, Eyes, Face, ModelSpec, OptionKind, OptionSpec, OptionValue, Selection,
+    Answer, Choice, Decision, Face, ModelSpec, OptionKind, OptionSpec, OptionValue, Presence,
+    Selection,
 };
 use mia_ui::*;
 
@@ -97,7 +98,7 @@ async fn a_button_has_the_name_it_shows_and_works_with_mouse_and_keyboard(cx: &m
 #[gpui_kit::test]
 async fn an_icon_button_is_named_though_it_shows_no_text(cx: &mut TestAppContext) {
     let (window, _) = show(cx, |_, _, _| {
-        icon_button("alerts", gpui_kit::assets::IconName::Bell, "Notifications")
+        icon_button("alerts", Icon::News, "Notifications")
     });
     act(window, cx, |window, _| {
         let button = window.find_by_label("Notifications");
@@ -122,7 +123,7 @@ async fn a_row_reads_out_all_it_shows_and_opens(cx: &mut TestAppContext) {
             Some("Review PR 214, Reading src/stream.rs, 6 min")
         );
         assert_eq!(row.selected(), Some(true));
-        assert_eq!(row.bounds().size.height, gpui_kit::px(52.));
+        assert_eq!(row.bounds().size.height, gpui_kit::px(42.));
         window.click("review", cx);
         window.press("tab", cx);
         window.press("enter", cx);
@@ -160,7 +161,7 @@ async fn a_choice_reports_the_option_picked_by_mouse_or_arrow_keys(cx: &mut Test
 async fn session_tabs_report_the_session_to_show_or_to_close(cx: &mut TestAppContext) {
     let (window, reports) = show(cx, |report, _, cx| {
         let tab = |title: &'static str| SessionTab {
-            picture: BotFace::new("face", face(), Eyes::Working, px(18.)).into_any_element(),
+            picture: BotFace::new("face", face(), Presence::Working, pt(15.)).into_any_element(),
             title: title.into(),
         };
         let tabs = [tab("Fix the decoder"), tab("Review PR 214")];
@@ -218,7 +219,7 @@ async fn a_choice_is_made_on_the_spot(cx: &mut TestAppContext) {
             move |nth, _, _| report(nth.to_string()),
         )
         .asker(
-            BotFace::new("face", face(), Eyes::NeedsYou, px(26.)),
+            BotFace::new("face", face(), Presence::NeedsYou, pt(26.)),
             "Celia",
         )
     });
@@ -342,7 +343,7 @@ async fn only_a_question_that_has_just_come_up_slides_in(cx: &mut TestAppContext
         .expect("the window is open")
     };
     let now = Timestamp::now();
-    assert!(height_at_first(now, cx) < px(0.));
+    assert!(height_at_first(now, cx) > px(0.));
     assert_eq!(
         height_at_first(now - SignedDuration::from_mins(1), cx),
         px(0.)
