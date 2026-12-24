@@ -90,6 +90,13 @@ pub struct Cause {
     pub hop: u32,
 }
 
+impl Cause {
+    /// A word of the user or a run, from which a new chain follows as soon as there is a message.
+    pub fn new(chain: ChainId) -> Self {
+        Self { chain, hop: 0 }
+    }
+}
+
 /// All that follows from one word of the user or one run of an automation. It counts what has
 /// happened since the user last spoke in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

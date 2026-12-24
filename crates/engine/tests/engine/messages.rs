@@ -48,6 +48,50 @@ fn a_question_wakes_another_bot_and_the_answer_comes_back() {
 }
 
 #[test]
+fn whoever_reads_the_sender_of_a_message_sees_only_what_belongs_to_it() {
+    let bench = Bench::new();
+    let (bot, ada) = bench.busy_bot("Ada");
+    bench.bot("Grace");
+    ada.says("That stays between us.");
+    ada.ends(Outcome::Completed);
+    bench.tell(bot, "Ask Grace whose the parser is");
+    ada.begins();
+    ada.says("I am asking.");
+    let id = asks(&ada, "Grace", "Is the parser yours?");
+    ada.ends(Outcome::Completed);
+    let grace = bench.stage.enter();
+    grace.begins();
+    let read = || {
+        let sender = json!({"message": id.0});
+        grace.calls("read_sender", sender).unwrap()
+    };
+    // However much has happened since.
+    bench.tell(bot, "And now something else");
+    ada.begins();
+    for _ in 0..100 {
+        ada.says("Something else.");
+    }
+    ada.ends(Outcome::Completed);
+    let last = [text("Something else."), ended(Outcome::Completed)];
+    bench.reads(bench.home(bot), |entries| entries.ends_with(&last));
+    let sender = read();
+    let has_told = |text: &str| sender.contains(text);
+    assert!(has_told("The user: Ask Grace") && has_told("I am asking."));
+    assert!(!has_told("Begin") && !has_told("between us") && !has_told("omething else"));
+
+    let answer = json!({"message": id.0, "text": "Yes, it is."});
+    grace.calls("reply", answer).unwrap();
+    ada.begins();
+    ada.says("So it is Grace's.");
+    ada.ends(Outcome::Completed);
+    let last = [text("So it is Grace's."), ended(Outcome::Completed)];
+    bench.reads(bench.home(bot), |entries| entries.ends_with(&last));
+    let sender = read();
+    assert!(sender.contains("I am asking.") && sender.contains("So it is Grace's."));
+    assert!(!sender.contains("omething else"), "{sender}");
+}
+
+#[test]
 fn a_note_wakes_nobody_and_is_read_with_the_next_turn() {
     let bench = Bench::new();
     let (_, ada) = bench.busy_bot("Ada");
@@ -104,6 +148,127 @@ fn a_worker_asks_its_bot_and_goes_on_with_the_answer() {
     let answer = json!({"message": last(&bench).id.0, "text": "The old one."});
     ada.calls("reply", answer).unwrap();
     assert!(worker.begins().contains("The old one."));
+}
+
+#[test]
+fn whoever_forgets_to_answer_is_reminded_once() {
+    let bench = Bench::new();
+    let Exchange { ada, grace, id, .. } = asked(&bench);
+    grace.says("Yes, the parser is mine.");
+    grace.ends(Outcome::Completed);
+    let reminder = grace.begins();
+    let question = format!("id {}", id.0);
+    assert!(
+        reminder.contains("`reply`") && reminder.contains(&question),
+        "{reminder}"
+    );
+    grace.ends(Outcome::Completed);
+    a_while();
+    assert!(grace.is_left_alone() && ada.is_left_alone());
+    assert_eq!(bench.now().open_questions().len(), 1);
+}
+
+#[test]
+fn whoever_needs_something_before_it_can_answer_is_reminded_only_afterwards() {
+    type Need = fn(&Bench, &Exchange);
+    let needs: [Need; 3] = [
+        |bench, Exchange { grace, .. }| {
+            let question = json!({"question": "Which parser?"});
+            grace.calls("ask_user", question).unwrap();
+            grace.ends(Outcome::Completed);
+            a_while();
+            assert!(grace.is_left_alone());
+            let item = bench.now().items[0].id;
+            let text = "The old one".into();
+            bench.does(ItemCommand::Answer { item, text });
+        },
+        |bench, Exchange { ada, grace, .. }| {
+            asks(grace, "Ada", "Which parser?");
+            grace.ends(Outcome::Completed);
+            ada.begins();
+            let answer = json!({"message": last(bench).id.0, "text": "The old one."});
+            a_while();
+            assert!(grace.is_left_alone());
+            ada.calls("reply", answer).unwrap();
+        },
+        |bench, Exchange { grace, .. }| {
+            bench.repository("decoder");
+            let job = json!({"project": "decoder", "task": "Find the parser"});
+            grace.calls("start_worker", job).unwrap();
+            grace.ends(Outcome::Completed);
+            let worker = bench.stage.enter();
+            worker.begins();
+            a_while();
+            assert!(grace.is_left_alone());
+            let report = json!({"succeeded": true, "text": "There is one."});
+            worker.calls("report", report).unwrap();
+        },
+    ];
+    for need in needs {
+        let bench = Bench::new();
+        let exchange = asked(&bench);
+        need(&bench, &exchange);
+        let Exchange { grace, id, .. } = exchange;
+        assert!(!grace.begins().contains("`reply`"));
+        grace.ends(Outcome::Completed);
+        assert!(grace.begins().contains("`reply`"));
+        // Whatever it does now is for the question again.
+        asks(&grace, "Ada", "Are you sure?");
+        assert_eq!(last(&bench).chain, message(&bench, id).chain);
+    }
+}
+
+#[test]
+fn what_went_on_before_a_question_is_no_reason_not_to_answer_it() {
+    let bench = Bench::new();
+    let (ada, worker) = bench.bot_with_worker("Fix the parser");
+    ada.calls("ask_user", json!({"question": "Which parser?"}))
+        .unwrap();
+    let (_, grace) = bench.busy_bot("Grace");
+    asks(&grace, "Ada", "How is it going?");
+    ada.ends(Outcome::Completed);
+    assert!(ada.begins().contains("How is it going?"));
+    ada.ends(Outcome::Completed);
+    assert!(ada.begins().contains("`reply`"));
+    drop(worker);
+}
+
+#[test]
+fn a_reminder_does_not_disturb_what_the_user_types_on_the_terminal() {
+    let bench = Bench::new();
+    on_terminals(&bench);
+    let Exchange { grace, bot, .. } = asked(&bench);
+    bench.terminal(bench.home(bot)).type_text("Wait, I am just");
+    grace.ends(Outcome::Completed);
+    a_while();
+    assert!(grace.is_left_alone());
+}
+
+#[test]
+fn a_worker_is_reminded_of_a_question_before_it_leaves_or_is_asked_for_its_report() {
+    let bench = Bench::new();
+    let (ada, worker) = bench.bot_with_worker("Fix the parser");
+    worker.ends(Outcome::Completed);
+    assert!(worker.begins().contains("`report`"));
+    asks(&ada, "Fix the parser", "Did you test it?");
+    worker.ends(Outcome::Completed);
+    assert!(worker.begins().contains("Did you test it?"));
+    worker.ends(Outcome::Completed);
+    assert!(worker.begins().contains("`reply`"));
+    worker.ends(Outcome::Completed);
+    assert!(worker.begins().contains("`report`"));
+    let report = json!({"succeeded": true, "text": "Done, and tested."});
+    worker.calls("report", report).unwrap();
+    worker.ends(Outcome::Completed);
+    worker.leaves();
+
+    asks(&ada, "Fix the parser", "On which system?");
+    let worker = bench.stage.enter();
+    assert!(worker.begins().contains("On which system?"));
+    worker.ends(Outcome::Completed);
+    assert!(worker.begins().contains("`reply`"));
+    worker.ends(Outcome::Completed);
+    worker.leaves();
 }
 
 #[test]
@@ -492,6 +657,8 @@ fn an_answer_does_not_draw_into_its_chain_what_the_user_wants_besides() {
         bot,
     } = asked(&bench);
     grace.ends(Outcome::Completed);
+    // It is reminded, and does not answer.
+    grace.does();
     bench.bot("Linus");
     bench.tell(bot, "Tell Ada yes, and ask Linus for the plan");
     grace.begins();
@@ -499,11 +666,15 @@ fn an_answer_does_not_draw_into_its_chain_what_the_user_wants_besides() {
     grace.calls("reply", answer).unwrap();
     asks(&grace, "Linus", "Where is the plan?");
     let workbench = bench.now();
-    let [first, second] = &workbench.chains[..] else {
-        panic!("{:#?}", workbench.chains);
+    let chains: Vec<_> = workbench.chains.iter().collect();
+    let [first, second] = chains[..] else {
+        panic!("{chains:#?}");
     };
-    let chains = workbench.messages.iter().map(|message| message.chain);
-    assert_eq!(chains.collect::<Vec<_>>(), [first.id, first.id, second.id]);
+    let chain_of = workbench.messages.iter().map(|message| message.chain);
+    assert_eq!(
+        chain_of.collect::<Vec<_>>(),
+        [first.id, first.id, second.id]
+    );
     let word = "Tell Ada yes, and ask Linus for the plan";
     assert_eq!(second.words[0].text, word);
     drop(ada);
@@ -564,8 +735,11 @@ fn a_message_that_was_stored_but_not_delivered_is_delivered_after_a_power_cut() 
     let id = asks(&ada, "Grace", "Is the parser yours?");
     let after = bench.after_power_cut();
     let grace = after.stage.enter();
-    let mail = grace.does();
+    let mail = grace.begins();
     assert_eq!(mail.matches("Is the parser yours?").count(), 1);
+    let answer = json!({"message": id.0, "text": "Yes, it is."});
+    grace.calls("reply", answer).unwrap();
+    grace.ends(Outcome::Completed);
     a_while();
     assert!(grace.is_left_alone());
     assert_eq!(delivery(&after, id), Delivery::Delivered);
@@ -677,6 +851,30 @@ fn workers_that_a_restart_has_cut_off_go_on_together() {
     assert_eq!(needs, 0);
 }
 
+#[test]
+fn what_the_user_types_on_a_terminal_begins_something_new() {
+    let bench = Bench::new();
+    on_terminals(&bench);
+    let (bot, ada) = bench.busy_bot("Ada");
+    bench.bot("Grace");
+    asks(&ada, "Grace", "Is the parser yours?");
+    bench.does(ChainCommand::Stop(bench.now().chains[0].id));
+    assert_eq!(ada.is_asked(), Asked::Interrupt);
+    ada.ends(Outcome::Interrupted);
+    // It goes on by itself, with what it has begun before, while the user types.
+    ada.tell(Update::Signal(Signal::Working));
+    bench.terminal(bench.home(bot)).type_text("Wait");
+    ada.tell(Update::Signal(Signal::Working));
+    let refused = say(&ada, "Grace", "And the tests?").unwrap_err();
+    assert!(refused.contains("the user has stopped this"), "{refused}");
+    ada.ends(Outcome::Completed);
+
+    bench.terminal(bench.home(bot)).type_text("Begin anew\r");
+    ada.tell(Update::Signal(Signal::Working));
+    asks(&ada, "Grace", "And the tests?");
+    assert_eq!(bench.now().chains.len(), 2);
+}
+
 /// Grace has begun to read a question of Ada, who waits for the answer.
 struct Exchange {
     ada: Actor,
@@ -719,6 +917,12 @@ fn asks(actor: &Actor, to: &str, text: &str) -> MessageId {
     let id = told.split("has the id ").nth(1).unwrap();
     let id = id.split('.').next().unwrap();
     MessageId(id.parse().unwrap())
+}
+
+/// Has every agent that starts from now on work in its own interface.
+fn on_terminals(bench: &Bench) {
+    let (name, value) = (AgentSettings::NAME.into(), json!({"mode": "Terminal"}));
+    bench.does(Command::Set { name, value });
 }
 
 fn limits(bench: &Bench, value: serde_json::Value) {

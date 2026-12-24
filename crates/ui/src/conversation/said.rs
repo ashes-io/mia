@@ -321,9 +321,7 @@ impl Language {
             Kind::Landing(fate) => match fate {
                 Fate::PutOff => self.pick("changes put off", "改动先放着"),
                 Fate::SentBack => self.pick("sent back to work", "被退回继续改"),
-                Fate::Proposed => {
-                    self.pick("changes are in a pull request", "改动已提 PR")
-                }
+                Fate::Proposed => self.pick("changes are in a pull request", "改动已提 PR"),
                 Fate::Merged => self.pick("changes merged", "改动已合并"),
                 Fate::Discarded => self.pick("changes discarded", "改动已丢弃"),
             },

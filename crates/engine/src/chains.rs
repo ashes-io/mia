@@ -3,14 +3,17 @@
 
 use std::collections::HashSet;
 
-use jiff::{civil::Date, tz::TimeZone};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use mia_domain::{
-    BotId, Cause, Chain, ChainCommand, ChainId, Delivery, Item, Kind, Limit, Limits, Message,
-    MessageCommand, NoReport, Outcome, Party, Prompt, Refused, SessionId, SessionState, Spent,
-    Word,
+    BotId, Cause, Chain, ChainCommand, ChainId, Delivery, Item, ItemState, Kind, Limit, Limits,
+    Message, MessageCommand, MessageId, NoReport, Outcome, Party, Refused, Session, SessionId,
+    SessionState, Spent, Word,
 };
 
-use crate::{core::Core, sessions::is_in_turn};
+use crate::{
+    core::{Core, new_id},
+    sessions::is_in_turn,
+};
 
 impl Core {
     pub fn chain_command(&mut self, command: ChainCommand) -> Result<(), Refused> {
@@ -159,9 +162,10 @@ impl Core {
         Ok(())
     }
 
-    /// The agent has begun with something the user has said. That begins a new chain, unless it
-    /// was said in one, or the one that the session is in waits for a word from the user.
-    pub fn user_spoke(&mut self, id: SessionId, prompt: &Prompt) {
+    /// The agent has begun with something the user has said, whose words are not known if they
+    /// were typed on a terminal. That begins a new chain, unless it was said in one, or the one
+    /// that the session is in waits for a word from the user.
+    pub fn user_spoke(&mut self, id: SessionId, said_in: Option<ChainId>, text: Option<String>) {
         let Ok(session) = self.known(id) else {
             return;
         };
@@ -170,23 +174,20 @@ impl Core {
         };
         let own = session.cause.and_then(|cause| self.chain(cause.chain));
         let paused = own.filter(|chain| chain.paused().is_some());
-        let word = Word {
-            to,
-            text: prompt.text.clone(),
-            at: self.now(),
-        };
-        let (chain, word) = match (prompt.chain, paused.map(|chain| chain.id)) {
+        let at = self.now();
+        let word = text.map(|text| Word { to, text, at });
+        let (chain, word) = match (said_in, paused.map(|chain| chain.id)) {
             // It is noted there already.
             (Some(chain), _) => (Some(chain), None),
             (None, Some(chain)) => {
-                let _ = self.let_go_on(chain, Some(word));
+                let _ = self.let_go_on(chain, word);
                 (Some(chain), None)
             }
-            (None, None) => (None, Some(word)),
+            (None, None) => (None, word),
         };
         let cause = chain.and_then(|id| self.chain(id)).map(Chain::cause);
         if let Ok(session) = self.existing(id) {
-            session.cause = cause;
+            session.cause = Some(cause.unwrap_or_else(|| Cause::new(new_id())));
         }
         if let Some(program) = self.programs.get_mut(&id) {
             program.word = word;
@@ -276,6 +277,39 @@ impl Core {
             }
             _ => None,
         }
+    }
+
+    /// The first of the questions its agent has read that a session still has to answer, unless
+    /// the answer may depend on something that is to come.
+    pub fn forgotten_question(&self, session: &Session, read: &[MessageId]) -> Option<MessageId> {
+        if read.is_empty() {
+            return None;
+        }
+        let open = self.ledger.workbench().open_questions();
+        let mut open = open.iter().filter(|it| read.contains(&it.id));
+        let forgotten = open.find(|it| !self.awaits_something(session, it.sent_at));
+        forgotten.map(|question| question.id)
+    }
+
+    /// Whether something is still to come that a session has asked for since then: an answer of
+    /// the user or of somebody else, or the report on a job.
+    pub fn awaits_something(&self, session: &Session, since: Timestamp) -> bool {
+        let workbench = self.ledger.workbench();
+        let asks_the_user = |item: &Item| {
+            item.asker == Some(session.id)
+                && item.since() >= since
+                && matches!(item.state(), ItemState::NeedsYou(_))
+        };
+        let own = session.speaks_for();
+        let is_own = |message: &Message| Some(message.from) == own && message.sent_at >= since;
+        // A worker whose job is over does not listen any more.
+        let is_open_job = |it: &Message| it.kind == Kind::Job && workbench.listens(it.to);
+        workbench.items.iter().any(asks_the_user)
+            || workbench.open_questions().into_iter().any(is_own)
+            || workbench
+                .messages
+                .iter()
+                .any(|it| is_own(it) && is_open_job(it))
     }
 
     /// The session in which messages to a bot or worker arrive.

@@ -2,7 +2,7 @@ use std::{mem, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    Project, ProjectId, Run, Session, SessionId, Workbench,
+    Project, ProjectId, Run, Session, SessionId, SharedList, Workbench,
 };
 use mia_store::{BotFolder, Change, Error, Page, Position, Store};
 use serde_json::Value;
@@ -31,15 +31,16 @@ pub struct Saved {
 }
 
 /// Something the workbench has a list of.
-pub trait Record: Sized {
+pub trait Record: Clone {
     type Id: Copy;
+    type List: List<Self>;
     fn id(&self) -> Self::Id;
     fn key(id: Self::Id) -> Key;
-    fn list(workbench: &mut Workbench) -> &mut Vec<Self>;
+    fn list(workbench: &mut Workbench) -> &mut Self::List;
 }
 
 macro_rules! records {
-    ($($record:ident($id:ident) in $list:ident,)*) => {
+    ($($record:ident($id:ident) in $list:ident: $kind:ident,)*) => {
         #[derive(Clone, Copy, PartialEq)]
         pub enum Key {
             $($record($id),)*
@@ -59,6 +60,7 @@ macro_rules! records {
 
         $(impl Record for $record {
             type Id = $id;
+            type List = $kind<$record>;
 
             fn id(&self) -> $id {
                 self.id
@@ -68,38 +70,47 @@ macro_rules! records {
                 Key::$record(id)
             }
 
-            fn list(workbench: &mut Workbench) -> &mut Vec<Self> {
-                workbench.$list.to_edit()
+            fn list(workbench: &mut Workbench) -> &mut Self::List {
+                &mut workbench.$list
             }
         })*
     };
 }
 
-/// A list of the workbench, which may be shared with older copies of it.
-trait List<T> {
-    fn to_edit(&mut self) -> &mut Vec<T>;
+/// A list of the workbench.
+pub trait List<T> {
+    fn add(&mut self, record: T);
+    fn edit(&mut self, is: impl Fn(&T) -> bool) -> Option<&mut T>;
 }
 
 impl<T> List<T> for Vec<T> {
-    fn to_edit(&mut self) -> &mut Vec<T> {
-        self
+    fn add(&mut self, record: T) {
+        self.push(record);
+    }
+
+    fn edit(&mut self, is: impl Fn(&T) -> bool) -> Option<&mut T> {
+        self.iter_mut().find(|record| is(record))
     }
 }
 
-impl<T: Clone> List<T> for Arc<Vec<T>> {
-    fn to_edit(&mut self) -> &mut Vec<T> {
-        Arc::make_mut(self)
+impl<T: Clone> List<T> for SharedList<T> {
+    fn add(&mut self, record: T) {
+        self.push(record);
+    }
+
+    fn edit(&mut self, is: impl Fn(&T) -> bool) -> Option<&mut T> {
+        self.edit(is)
     }
 }
 
 records! {
-    Project(ProjectId) in projects,
-    Bot(BotId) in bots,
-    Session(SessionId) in sessions,
-    Item(ItemId) in items,
-    Chain(ChainId) in chains,
-    Message(MessageId) in messages,
-    Automation(AutomationId) in automations,
+    Project(ProjectId) in projects: Vec,
+    Bot(BotId) in bots: Vec,
+    Session(SessionId) in sessions: Vec,
+    Item(ItemId) in items: Vec,
+    Chain(ChainId) in chains: SharedList,
+    Message(MessageId) in messages: SharedList,
+    Automation(AutomationId) in automations: Vec,
 }
 
 impl Ledger {
@@ -126,12 +137,12 @@ impl Ledger {
         key.change(&self.workbench)?;
         self.touch(key);
         let list = T::list(Arc::make_mut(&mut self.workbench));
-        list.iter_mut().find(|record| T::key(record.id()) == key)
+        list.edit(|record| T::key(record.id()) == key)
     }
 
     pub fn add<T: Record>(&mut self, record: T) {
         self.touch(T::key(record.id()));
-        T::list(Arc::make_mut(&mut self.workbench)).push(record);
+        T::list(Arc::make_mut(&mut self.workbench)).add(record);
     }
 
     /// A number for a new item, as the user sees it.
@@ -160,7 +171,7 @@ impl Ledger {
         self.delete::<Automation>(id, Change::DeleteAutomation(id));
     }
 
-    fn delete<T: Record>(&mut self, id: T::Id, change: Change<'static>) {
+    fn delete<T: Record<List = Vec<T>>>(&mut self, id: T::Id, change: Change<'static>) {
         let key = T::key(id);
         let list = T::list(Arc::make_mut(&mut self.workbench));
         list.retain(|record| T::key(record.id()) != key);

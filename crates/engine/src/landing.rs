@@ -321,10 +321,7 @@ impl Core {
         let known = self.known(worker);
         if let Some((bot, item)) = known.ok().and_then(|it| Some((it.bot()?, it.item()))) {
             // It follows from what the user does here and now, and from nothing said before.
-            let cause = Cause {
-                chain: new_id(),
-                hop: 0,
-            };
+            let cause = Cause::new(new_id());
             let (from, to) = (Party::Worker(worker), Party::Bot(bot));
             let _ = self.store(from, to, Kind::Landing(fate), text, item, cause);
         }

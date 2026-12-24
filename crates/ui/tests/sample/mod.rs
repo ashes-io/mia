@@ -291,12 +291,12 @@ pub fn stuck(l: Language) -> Workbench {
         "三个还没合并的分支，哪一个进这次发布？",
     );
     let again = l.pick("Are you sure?", "你确定吗？");
-    let mut messages = workbench.messages.to_vec();
-    messages.extend([
+    for message in [
         message(11, 3, CELIA, ROWAN, release, Delivery::Unconfirmed),
         message(12, 2, IRIS, CELIA, again, Delivery::Waiting),
-    ]);
-    workbench.messages = messages.into();
+    ] {
+        workbench.messages.push(message);
+    }
     let mut chain = Chain::new(id(2));
     let limits = Limits {
         turns: 0,

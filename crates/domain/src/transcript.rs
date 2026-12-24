@@ -4,7 +4,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
-use crate::{GitHubEvent, Inquiry, MessageId, Outcome, Response};
+use crate::{ChainId, GitHubEvent, Inquiry, MessageId, Outcome, Response};
 
 /// Something that happened in a session, as its transcript keeps it. A transcript only grows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -13,6 +13,9 @@ pub struct Event {
     /// How long it took until then, where that is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub took: Option<SignedDuration>,
+    /// The chain that a bot or worker was at work for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<ChainId>,
     pub entry: Entry,
 }
 
@@ -21,6 +24,7 @@ impl Event {
         Self {
             at,
             took: None,
+            chain: None,
             entry,
         }
     }
@@ -197,6 +201,8 @@ pub enum Nudge {
     GoOn,
     /// The job is not over before there is a report.
     ReportMissing,
+    /// Someone waits for the answer to this question.
+    ReplyMissing(MessageId),
 }
 
 /// How a program ended that was not asked to.

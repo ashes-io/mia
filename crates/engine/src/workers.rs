@@ -1,8 +1,10 @@
 //! Workers: sessions that do one job for a bot and end it with a report.
 
+use jiff::Timestamp;
 use mia_domain::{
-    BotId, Delivery, Entry, Fate, Item, ItemId, ItemState, Kind, Landing, LandingState, NoReport,
-    Outcome, Party, Passage, Project, Role, Session, SessionId, SessionState, Verdict, Workbench,
+    BotId, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
+    NoReport, Outcome, Party, Passage, Project, Role, Session, SessionId, SessionState, Verdict,
+    Workbench,
 };
 
 use crate::{
@@ -13,8 +15,8 @@ use crate::{
     tools::Told,
 };
 
-/// How much of a transcript a bot gets to read of its worker, in entries.
-const LATEST: u32 = 40;
+/// How much of a transcript a bot or worker gets to read of another, in entries.
+const LATEST: usize = 40;
 
 impl Core {
     /// Hands a job to a new worker. It begins as soon as there is a place for it.
@@ -171,18 +173,41 @@ impl Core {
     /// What a worker has said and done lately, for its bot to read.
     pub fn read_worker(&self, bot: BotId, name: &str) -> Told {
         let worker = worker_named(self.ledger.workbench(), bot, name)?;
-        Ok(format!("`{}`: {}\n", worker.title, describe(worker)) + &self.latest(worker.id)?)
+        Ok(
+            format!("`{}`: {}\n", worker.title, describe(worker))
+                + &self.latest(worker.id, None)?,
+        )
     }
 
-    /// The end of a transcript, for a model to read.
-    pub fn latest(&self, session: SessionId) -> Told {
-        let page = self.page(session, None, LATEST);
-        let page = page.map_err(|error| error.to_string())?;
+    /// The end of a transcript, for a model to read, or of what belongs to one chain in it.
+    pub fn latest(&self, session: SessionId, chain: Option<ChainId>) -> Told {
+        let mut messages = self.ledger.workbench().messages.iter();
+        let first = messages.find(|message| Some(message.chain) == chain);
+        let belongs = |event: &Event| chain.is_none() || event.chain == chain;
+        // Between the word that a chain follows from and its first message is nothing else.
+        let is_before =
+            |event: &Event| !belongs(event) && first.is_some_and(|it| event.at < it.sent_at);
+        let mut latest = Vec::new();
+        let mut before = None;
+        loop {
+            let page = self.page(session, before, LATEST as u32);
+            let page = page.map_err(|error| error.to_string())?;
+            let has_begun = page.events.first().is_none_or(is_before);
+            latest.extend(page.events.into_iter().rev().filter(belongs));
+            before = page.earlier;
+            if latest.len() >= LATEST || has_begun || before.is_none() {
+                break;
+            }
+        }
+        latest.truncate(LATEST);
         let mut text = String::new();
-        for event in page.events {
+        for event in latest.iter().rev() {
             if let Some(line) = self.retell(&event.entry) {
                 text += &format!("\n[{}] {line}\n", event.at.strftime("%H:%M"));
             }
+        }
+        if text.is_empty() {
+            text += "\nThere is no record of it.\n";
         }
         Ok(text)
     }
@@ -215,18 +240,13 @@ impl Core {
 
     /// Whether a worker that does nothing has a good reason to.
     pub fn is_awaiting_something(&self, worker: &Session) -> bool {
-        let workbench = self.ledger.workbench();
-        let own = Party::Worker(worker.id);
-        let asks_the_user = |item: &Item| {
-            item.asker == Some(worker.id) && matches!(item.state(), ItemState::NeedsYou(_))
-        };
+        let mut messages = self.ledger.workbench().messages.iter();
         !worker.queue.is_empty()
-            || workbench.items.iter().any(asks_the_user)
-            || workbench.open_questions().iter().any(|it| it.from == own)
-            || workbench.messages.iter().any(|message| {
+            || self.awaits_something(worker, Timestamp::MIN)
+            || messages.any(|message| {
                 let is_coming =
                     message.delivery.is_open() || message.delivery == Delivery::HandedOver;
-                message.to == own && message.kind.wakes() && is_coming
+                message.to == Party::Worker(worker.id) && message.kind.wakes() && is_coming
             })
     }
 }

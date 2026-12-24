@@ -60,8 +60,9 @@ pub enum Call {
         text: String,
     },
 
-    /// Read what the one who sent you a message has said and done lately. Only for when the
-    /// message leaves something open that you need.
+    /// Read what the one who sent you a message was told, has said and has done for the same
+    /// matter: from the word of the user or the message that it follows from up to now. You see
+    /// nothing of what else they do. Only for when the message leaves something open that you need.
     ReadSender {
         /// The `id` in the tag around the message.
         #[schemars(with = "u64")]

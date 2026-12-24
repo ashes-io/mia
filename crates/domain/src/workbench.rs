@@ -1,7 +1,6 @@
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
-    sync::Arc,
 };
 
 use jiff::Timestamp;
@@ -10,7 +9,7 @@ use serde_json::Value;
 use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Eyes, Item, ItemId, ItemState,
     Landing, LandingState, Limit, Message, MessageId, Outcome, Party, Project, ProjectId, Role,
-    Session, SessionId, SessionState, Setback,
+    Session, SessionId, SessionState, Setback, SharedList,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -20,9 +19,8 @@ pub struct Workbench {
     pub bots: Vec<Bot>,
     pub sessions: Vec<Session>,
     pub items: Vec<Item>,
-    // These two grow without end and seldom change, so copies of the workbench share them.
-    pub chains: Arc<Vec<Chain>>,
-    pub messages: Arc<Vec<Message>>,
+    pub chains: SharedList<Chain>,
+    pub messages: SharedList<Message>,
     pub automations: Vec<Automation>,
     /// The parts of the settings by name. Only the owner of a part knows its form.
     pub settings: BTreeMap<String, Value>,
@@ -151,8 +149,7 @@ impl Workbench {
 
     /// Ids count up and messages are never moved, so this stays quick however many there are.
     pub fn message(&self, id: MessageId) -> Option<&Message> {
-        let place = self.messages.binary_search_by_key(&id, |it| it.id);
-        Some(&self.messages[place.ok()?])
+        self.messages.at_key(&id, |message| message.id)
     }
 
     /// The session in which a bot and the user talk.
@@ -234,7 +231,7 @@ impl Workbench {
     fn other_needs(&self, bot: Option<BotId>) -> Vec<Need<'_>> {
         let mut held = HashSet::new();
         let mut unconfirmed = Vec::<(Party, Vec<&Message>)>::new();
-        for message in &*self.messages {
+        for message in self.messages.iter() {
             match message.delivery {
                 Delivery::Waiting => drop(held.insert(message.chain)),
                 Delivery::Unconfirmed => {

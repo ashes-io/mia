@@ -419,12 +419,18 @@ impl Core {
                 });
             }
         }
-        // Nobody has anything for the agent. A worker may still owe something itself.
+        // Nobody has anything for the agent. It may still owe something itself.
         let program = program?;
+        let has_ended_its_turn = session.state == SessionState::Idle(Some(Outcome::Completed));
+        if has_ended_its_turn
+            && !self.receiver(session).is_typed_to()
+            && let Some(question) = self.forgotten_question(session, &program.questions)
+        {
+            return at_once(Step::Nudge(Nudge::ReplyMissing(question)));
+        }
         if program.is_done {
             return at_once(Step::End { restart: false });
         }
-        let has_ended_its_turn = session.state == SessionState::Idle(Some(Outcome::Completed));
         if !session.has_open_job() || !has_ended_its_turn || self.is_awaiting_something(session) {
             None
         } else if program.is_reminded {

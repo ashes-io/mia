@@ -24,6 +24,7 @@ mod review;
 mod schedule;
 mod session;
 mod settings;
+mod shared_list;
 mod transcript;
 mod workbench;
 mod worktree;
@@ -59,6 +60,7 @@ pub use review::{
 pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
 pub use settings::{AgentPreferences, AgentSettings, Variable};
+pub use shared_list::SharedList;
 pub use transcript::{
     ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, Passage, ToolCall,
     ToolEnd, ToolKind, Usage,

@@ -37,7 +37,7 @@ impl Workbench {
     /// Every chain, the one in which something was said last coming first.
     pub fn conversations(&self) -> Vec<Conversation<'_>> {
         let mut messages = HashMap::<ChainId, Vec<Said>>::new();
-        for message in &*self.messages {
+        for message in self.messages.iter() {
             let said = messages.entry(message.chain).or_default();
             said.push(Said::Message(message));
         }
@@ -245,9 +245,7 @@ mod tests {
         assert_eq!(open(&deleted), [1]);
 
         let mut stopped = known;
-        let mut chains = stopped.chains.to_vec();
-        chains[0].stop();
-        stopped.chains = chains.into();
+        stopped.chains.edit(|it| it.id == id(1)).unwrap().stop();
         assert_eq!(open(&stopped), [2]);
     }
 
@@ -263,10 +261,9 @@ mod tests {
             text: text.into(),
             at: at(minute),
         };
-        let mut chains = workbench.chains.to_vec();
-        chains[0].user_spoke(word(1, "Ask Grace"));
-        chains[0].user_spoke(word(4, "Hurry"));
-        workbench.chains = chains.into();
+        let chain = workbench.chains.edit(|it| it.id == id(1)).unwrap();
+        chain.user_spoke(word(1, "Ask Grace"));
+        chain.user_spoke(word(4, "Hurry"));
 
         let conversations = workbench.conversations();
         let said: Vec<_> = conversations
