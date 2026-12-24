@@ -41,7 +41,7 @@ impl EventEmitter<Find> for FindBar {}
 
 impl FindBar {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = cx.language().pick("Find", "查找");
+        let name = cx.language().find();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(name));
         let changes = cx.subscribe(&input, |bar, input, event: &InputEvent, cx| match event {
             InputEvent::Change => {
@@ -86,7 +86,7 @@ impl FindBar {
         self.result = match found {
             Some(found) => found.into(),
             None if self.text.is_empty() => SharedString::default(),
-            None => cx.language().pick("Not found", "没有找到").into(),
+            None => cx.language().not_found().into(),
         };
         cx.notify();
     }
@@ -110,21 +110,21 @@ impl Render for FindBar {
             .floating(cx)
             .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(Find::Close)))
             .child(
-                text_field(&self.input, l.pick("Find", "查找"), cx)
+                text_field(&self.input, l.find(), cx)
                     .appearance(false)
                     .flex_1(),
             )
             .children(result)
             .child(
-                icon_button("earlier", Icon::Up.regular(), l.pick("Earlier", "往前找"))
+                icon_button("earlier", Icon::Up.regular(), l.earlier_match())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Find::Earlier))),
             )
             .child(
-                icon_button("later", Icon::Down.regular(), l.pick("Later", "往后找"))
+                icon_button("later", Icon::Down.regular(), l.later_match())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Find::Later))),
             )
             .child(
-                icon_button("close", Icon::Close.regular(), l.pick("Close", "关闭"))
+                icon_button("close", Icon::Close.regular(), l.close_the_search())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Find::Close))),
             )
     }
@@ -194,11 +194,11 @@ pub(crate) fn hit_colors(is_current: bool, p: &Palette) -> (Hsla, Option<Hsla>) 
 
 impl Language {
     /// Which of the hits it is. If not everything `is_whole`, there can be more of them.
+    /// Which of the hits it is. If not everything `is_whole`, there can be more of them.
     pub(crate) fn found(self, nth: usize, count: usize, is_whole: bool) -> String {
-        let more = if is_whole { "" } else { " …" };
-        match self {
-            Self::English => format!("{nth} of {count}{more}"),
-            Self::Chinese => format!("第 {nth} 处，共 {count} 处{more}"),
+        match is_whole {
+            true => self.match_of(count, nth),
+            false => self.match_of_more(count, nth),
         }
     }
 }

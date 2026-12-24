@@ -3,8 +3,8 @@ use std::rc::Rc;
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, STRONG,
-    Surfaces as _, TextSize as _, height, pt, radius,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, STRONG, Surfaces as _,
+    TextSize as _, height, pt, radius,
 };
 
 /// Two or three choices side by side, one of which is always chosen, for use on a panel.
@@ -119,7 +119,7 @@ pub fn session_tabs(
         let cross = div()
             .id("close")
             .role(Role::Button)
-            .aria_label(l.close(&session.title))
+            .aria_label(l.close_this(&session.title))
             .test_support()
             .flex()
             .flex_none()
@@ -153,15 +153,6 @@ pub fn session_tabs(
         .gap(pt(3.))
         .overflow_x_scroll()
         .track_scroll(scroll)
-}
-
-impl Language {
-    fn close(self, name: &str) -> String {
-        match self {
-            Self::English => format!("Close {name}"),
-            Self::Chinese => format!("关闭 {name}"),
-        }
-    }
 }
 
 /// What the three have in common: names, colours, keys and reports.

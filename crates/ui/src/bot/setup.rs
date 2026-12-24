@@ -181,10 +181,10 @@ pub fn way_lines(
         .filter(|mode| profile.capabilities(*mode).is_some())
         .collect();
     if offered.len() > 1 {
-        let usual_name = l.usual(profile.mode(None, usual).unwrap_or_default());
+        let usual_name = l.default_is(l.mode(profile.mode(None, usual).unwrap_or_default()));
         let names = std::iter::once(usual_name)
             .chain(offered.iter().map(|mode| l.mode(*mode).into()))
-            .collect::<Vec<SharedString>>();
+            .collect::<Vec<String>>();
         let wanted: Vec<_> = std::iter::once(None)
             .chain(offered.into_iter().map(Some))
             .collect();
@@ -200,19 +200,16 @@ pub fn way_lines(
                 },
                 cx,
             )
-            .aria_label(l.pick("Shown as", "显示方式"))
+            .aria_label(l.shown_as())
         };
-        let hint = l.pick(
-            "Chat is mia's own view, Terminal the agent's own interface.",
-            "聊天是 mia 自己的界面，终端是 agent 自带的界面。",
-        );
-        lines.push(FormLine::new(l.pick("Shown as", "显示方式"), control).hint(hint));
+        let hint = l.chat_is_mias_own_view();
+        lines.push(FormLine::new(l.shown_as(), control).hint(hint));
     }
 
-    let name = l.pick("What it may do", "它能做什么");
+    let name = l.what_it_may_do();
     let permissions = permissions(profile, setup.mode, usual).to_vec();
     if permissions.is_empty() {
-        let words = l.pick("Only the agent itself decides that.", "由 agent 自己决定。");
+        let words = l.only_the_agent_decides();
         lines.push(FormLine::new(
             name,
             spoken(words).text_color(cx.palette().soft),
@@ -266,10 +263,10 @@ fn agent_control(
             picture: None,
             title: profile.name.clone().into(),
             detail: match agents.installation(&profile.id, cx) {
-                None => l.pick("Looking for it…", "正在找…").into(),
+                None => l.looking_for_it().into(),
                 Some(Ok(installation)) => match installation.version {
                     Some(version) => version.to_string().into(),
-                    None => l.pick("Installed", "已安装").into(),
+                    None => l.agent_is_installed().into(),
                 },
                 Some(Err(obstacle)) => l.short_obstacle(obstacle).into(),
             },
@@ -330,12 +327,11 @@ pub fn obstacle_note(
     let l = cx.language();
     let words = match obstacle {
         Obstacle::NotInstalled(_) if profile.guide.is_some() => l.install_it(&profile.name),
-        Obstacle::NotInstalled(program) => l.no_such_program(program).into(),
+        Obstacle::NotInstalled(program) => l.no_such_program(program),
         obstacle => l.obstacle(obstacle),
     };
     let guide = profile.guide.clone().map(|guide| {
-        button("guide", l.pick("How to install it", "怎么安装"))
-            .on_click(move |_, _, cx| cx.open_url(&guide))
+        button("guide", l.how_to_install_it()).on_click(move |_, _, cx| cx.open_url(&guide))
     });
     div()
         .v_flex()
@@ -348,7 +344,7 @@ pub fn obstacle_note(
                 .flex_wrap()
                 .gap(pt(6.))
                 .children(guide)
-                .child(look_again(l.pick("Look again", "再找一次"), agents)),
+                .child(look_again(l.look_again(), agents)),
         )
 }
 
@@ -390,7 +386,7 @@ pub fn model_part(
             .items_start()
             .gap(pt(6.))
             .child(problem_note(l.no_models(&refused), cx))
-            .child(look_again(l.pick("Try again", "再试一次"), &agents))
+            .child(look_again(l.try_again(), &agents))
             .into_any_element(),
         None => spoken(l.asking_for_models(&profile.name))
             .list()
@@ -400,47 +396,11 @@ pub fn model_part(
 }
 
 impl Language {
-    fn usual(self, mode: Mode) -> SharedString {
-        match self {
-            Self::English => format!("Default ({})", self.mode(mode)),
-            Self::Chinese => format!("默认（{}）", self.mode(mode)),
-        }
-        .into()
-    }
-
     fn short_obstacle(self, obstacle: &Obstacle) -> &'static str {
         match obstacle {
-            Obstacle::NotInstalled(_) => self.pick("Not installed", "没有安装"),
-            Obstacle::TooOld { .. } => self.pick("Too old", "版本太旧"),
-            _ => self.pick("Does not run", "运行不了"),
+            Obstacle::NotInstalled(_) => self.not_installed(),
+            Obstacle::TooOld { .. } => self.agent_is_too_old(),
+            _ => self.agent_does_not_run(),
         }
-    }
-
-    fn no_such_program(self, program: &str) -> SharedString {
-        match self {
-            Self::English => format!("There is no program {program} that mia could start."),
-            Self::Chinese => format!("找不到能启动的程序 {program}。"),
-        }
-        .into()
-    }
-
-    fn install_it(self, agent: &str) -> String {
-        match self {
-            Self::English => format!(
-                "{agent} is not installed. Install it and sign in there once; until then nothing \
-                 can start with it."
-            ),
-            Self::Chinese => {
-                format!("没有安装 {agent}。请先装好并在里面登录一次，在那之前什么都启动不了。")
-            }
-        }
-    }
-
-    fn asking_for_models(self, agent: &str) -> SharedString {
-        match self {
-            Self::English => format!("Asking {agent} for its models…"),
-            Self::Chinese => format!("正在问 {agent} 有哪些模型…"),
-        }
-        .into()
     }
 }

@@ -208,7 +208,7 @@ impl Conversation {
                 let is_code = !matches!(call.kind, ToolKind::Search | ToolKind::Other);
                 let name = l.tool(call.kind, end.is_none(), &title, *end);
                 let name = match &took {
-                    Some(took) if end.is_some() => format!("{name}{}{took}", l.pick(", ", "，")),
+                    Some(took) if end.is_some() => [&name[..], took].join(l.between_clauses()),
                     // Nobody wants to hear another name every second.
                     _ => name,
                 };
@@ -341,14 +341,7 @@ impl Conversation {
         let mut all = Vec::new();
         if call.changes.is_empty() {
             if tells_more(&call) {
-                all.push(self.block(
-                    step,
-                    l.pick("Input", "输入"),
-                    &call.input,
-                    Part::Input,
-                    kind,
-                    cx,
-                ));
+                all.push(self.block(step, l.input(), &call.input, Part::Input, kind, cx));
             }
         } else {
             let lines: usize = (call.changes.iter().flat_map(|change| &change.hunks))
@@ -362,17 +355,10 @@ impl Conversation {
             }
         }
         if !output.is_empty() {
-            all.push(self.block(
-                step,
-                l.pick("Output", "输出"),
-                &output,
-                Part::Output,
-                kind,
-                cx,
-            ));
+            all.push(self.block(step, l.output(), &output, Part::Output, kind, cx));
         }
         if all.is_empty() {
-            let nothing = l.pick("Nothing more is known", "没有更多内容");
+            let nothing = l.nothing_more_is_known();
             all.push(
                 div()
                     .list()
@@ -567,55 +553,42 @@ impl Language {
             }
         }
         let count = |kind| calls.get(&kind).map_or(0, HashSet::len);
-        let parts = [
+        let mut said: Vec<_> = [
             (
                 count(ToolKind::Read),
-                ["read", "file", "files"],
-                ["读了", "个文件"],
+                self.read_files(count(ToolKind::Read)),
             ),
             (
                 count(ToolKind::Edit),
-                ["changed", "file", "files"],
-                ["改了", "个文件"],
+                self.changed_files(count(ToolKind::Edit)),
             ),
             (
                 count(ToolKind::Search),
-                ["searched", "time", "times"],
-                ["搜索了", "次"],
+                self.searched_times(count(ToolKind::Search)),
             ),
             (
                 count(ToolKind::Run),
-                ["ran", "command", "commands"],
-                ["运行了", "条命令"],
+                self.ran_commands(count(ToolKind::Run)),
             ),
             (
                 count(ToolKind::Fetch),
-                ["opened", "page", "pages"],
-                ["打开了", "个网页"],
+                self.opened_pages(count(ToolKind::Fetch)),
             ),
             (
                 count(ToolKind::Other),
-                ["used", "other tool", "other tools"],
-                ["用了", "次其他工具"],
+                self.used_other_tools(count(ToolKind::Other)),
             ),
-        ];
-        let parts = parts.into_iter().filter(|(count, ..)| *count > 0);
-        let mut said: Vec<_> = parts
-            .map(|(count, [did, one, many], [chinese, unit])| match self {
-                Self::English => format!("{did} {count} {}", if count == 1 { one } else { many }),
-                Self::Chinese => format!("{chinese} {count} {unit}"),
-            })
-            .collect();
+        ]
+        .into_iter()
+        .filter_map(|(count, words)| (count > 0).then_some(words))
+        .collect();
         if said.is_empty() && thoughts > 0 {
-            said.push(self.pick("thought about it", "思考过").into());
+            said.push(self.thought_about_it().into());
         }
         if failed > 0 {
-            said.push(match self {
-                Self::English => format!("{failed} failed"),
-                Self::Chinese => format!("{failed} 次失败"),
-            });
+            said.push(self.how_many_failed(failed));
         }
-        let line = said.join(self.pick(", ", "，"));
+        let line = said.join(self.between_clauses());
         let mut letters = line.chars();
         let first = letters.next().into_iter().flat_map(char::to_uppercase);
         first.chain(letters).collect()
@@ -624,57 +597,41 @@ impl Language {
     /// What a tool does or did.
     fn tool(self, kind: ToolKind, runs: bool, title: &str, end: Option<ToolEnd>) -> String {
         let doing = match (kind, runs) {
-            (ToolKind::Read, true) => self.pick("Reading", "正在读取"),
-            (ToolKind::Read, false) => self.pick("Read", "读取"),
-            (ToolKind::Edit, true) => self.pick("Changing", "正在修改"),
-            (ToolKind::Edit, false) => self.pick("Changed", "修改"),
-            (ToolKind::Search, true) => self.pick("Searching for", "正在搜索"),
-            (ToolKind::Search, false) => self.pick("Searched for", "搜索"),
-            (ToolKind::Run, true) => self.pick("Running", "正在运行"),
-            (ToolKind::Run, false) => self.pick("Ran", "运行"),
-            (ToolKind::Fetch, true) => self.pick("Opening", "正在打开"),
-            (ToolKind::Fetch, false) => self.pick("Opened", "打开"),
-            (ToolKind::Other, true) => self.pick("Using", "正在使用"),
-            (ToolKind::Other, false) => self.pick("Used", "使用"),
+            (ToolKind::Read, true) => self.reading(title),
+            (ToolKind::Read, false) => self.has_read(title),
+            (ToolKind::Edit, true) => self.changing(title),
+            (ToolKind::Edit, false) => self.has_changed(title),
+            (ToolKind::Search, true) => self.searching_for(title),
+            (ToolKind::Search, false) => self.searched_for(title),
+            (ToolKind::Run, true) => self.running(title),
+            (ToolKind::Run, false) => self.has_run(title),
+            (ToolKind::Fetch, true) => self.opening(title),
+            (ToolKind::Fetch, false) => self.has_opened(title),
+            (ToolKind::Other, true) => self.using(title),
+            (ToolKind::Other, false) => self.has_used(title),
         };
-        let end = end.and_then(|end| self.end(end));
-        let end = end.map(|end| format!("{}{end}", self.pick(", ", "，")));
-        format!("{doing} {title}{}", end.unwrap_or_default())
+        match end.and_then(|end| self.end(end)) {
+            None => doing,
+            Some(end) => [&doing, end].join(self.between_clauses()),
+        }
     }
 
     /// How a tool ended, if that is worth a word.
     fn end(self, end: ToolEnd) -> Option<&'static str> {
         Some(match end {
             ToolEnd::Succeeded => return None,
-            ToolEnd::Failed => self.pick("failed", "失败"),
-            ToolEnd::Denied => self.pick("not allowed", "未允许"),
-            ToolEnd::Canceled => self.pick("cut off", "被中断"),
+            ToolEnd::Failed => self.tool_failed(),
+            ToolEnd::Denied => self.not_allowed(),
+            ToolEnd::Canceled => self.tool_cut_off(),
         })
     }
 
     fn thought(self, is_over: bool, hint: &str) -> String {
-        let doing = match is_over {
-            true => self.pick("Thought", "想过"),
-            false => self.pick("Thinking", "正在思考"),
-        };
-        match hint {
-            "" => doing.into(),
-            _ => format!("{doing}{}{hint}", self.pick(": ", "：")),
-        }
-    }
-
-    fn answered(self, title: &str) -> String {
-        match self {
-            Self::English => format!("You were asked about {title}"),
-            Self::Chinese => format!("问过你：{title}"),
-        }
-    }
-
-    fn more_lines(self, count: usize) -> String {
-        match (self, count) {
-            (Self::English, 1) => "1 more line".into(),
-            (Self::English, _) => format!("{count} more lines"),
-            (Self::Chinese, _) => format!("还有 {count} 行"),
+        match (is_over, hint) {
+            (true, "") => self.thought_once().into(),
+            (false, "") => self.thinking().into(),
+            (true, _) => self.thought_that(hint),
+            (false, _) => self.thinking_that(hint),
         }
     }
 }

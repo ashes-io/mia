@@ -41,10 +41,7 @@ impl Language {
             Entry::Ended {
                 outcome: Outcome::Failed { reason, .. },
                 ..
-            } => Some(format!(
-                "{}: {reason}",
-                self.pick("The turn failed", "这一回合失败了")
-            )),
+            } => Some(self.turn_failed_because(reason)),
             Entry::Notice(Notice::Crashed(crash)) => Some(self.crashed(crash)),
             _ => None,
         })

@@ -195,13 +195,13 @@ fn ways(found: Result<&Source, &NoBrowser>, desk: &Entity<Desk>, cx: &App) -> Di
     let can_download = matches!(found, Err(NoBrowser::NotFound { .. }));
     let download = can_download.then(|| {
         let program = program.clone();
-        let label = l.pick("Download Chrome for Testing", "下载 Chrome for Testing");
+        let label = l.download_chrome_for_testing();
         main_button("download", label)
             .on_click(move |_, _, cx| program.update(cx, BrowserProgram::download))
     });
     let choose = {
         let desk = desk.clone();
-        button("choose", l.pick("Choose a browser…", "选择浏览器…"))
+        button("choose", l.choose_a_browser())
             .on_click(move |_, window, cx| choose(&desk, window, cx))
     };
     let is_chosen = matches!(found, Ok(Source::Chosen) | Err(NoBrowser::ChosenMissing(_)));
@@ -212,17 +212,14 @@ fn ways(found: Result<&Source, &NoBrowser>, desk: &Entity<Desk>, cx: &App) -> Di
                 desk.change_browser(|browser| browser.program = None, cx);
             });
         };
-        button("search", l.pick("Let mia find one", "让 mia 自己找")).on_click(search)
+        button("search", l.let_mia_find_one()).on_click(search)
     });
     let look = found.is_err().then(|| {
-        button("look", l.pick("Look again", "再找一次"))
+        button("look", l.look_again())
             .on_click(move |_, _, cx| program.update(cx, BrowserProgram::look_again))
     });
     let about = can_download.then(|| {
-        let about = l.pick(
-            "About 210 MB. It is kept apart from your own browser.",
-            "约 210 MB，和你自己的浏览器互不影响。",
-        );
+        let about = l.download_is_kept_apart();
         spoken(about).label().text_color(cx.palette().faint)
     });
     let buttons = div()
@@ -267,7 +264,7 @@ fn downloading(progress: &Fetched, program: &Entity<BrowserProgram>, cx: &App) -
                 .bg(p.blue.sign),
         );
     let program = program.clone();
-    let cancel = button("cancel", l.pick("Cancel", "取消"))
+    let cancel = button("cancel", l.cancel())
         .on_click(move |_, _, cx| program.update(cx, BrowserProgram::cancel));
     div().v_flex().gap(pt(8.)).pt(pt(4.)).child(bar).child(
         div()
@@ -322,14 +319,10 @@ impl Desk {
 impl Language {
     fn browser_from(self, source: &Source) -> SharedString {
         match source {
-            Source::Chosen => self.pick("The browser you have chosen", "你选择的浏览器"),
-            Source::Installed => self.pick("Installed on this machine", "这台电脑上已安装的浏览器"),
+            Source::Chosen => self.browser_is_your_choice(),
+            Source::Installed => self.browser_is_installed(),
             Source::Downloaded { version } => {
-                return match self {
-                    Self::English => format!("Chrome for Testing {version}, downloaded by mia"),
-                    Self::Chinese => format!("Chrome for Testing {version}，由 mia 下载"),
-                }
-                .into();
+                return self.browser_is_downloaded(version).into();
             }
         }
         .into()
@@ -337,73 +330,39 @@ impl Language {
 
     fn no_browser(self, reason: &NoBrowser) -> &'static str {
         match reason {
-            NoBrowser::NotFound { .. } => self.pick("No browser found", "没有找到浏览器"),
-            NoBrowser::ChosenMissing(_) => self.pick(
-                "The browser you have chosen is gone",
-                "你选择的浏览器不见了",
-            ),
-            NoBrowser::NoSandbox { .. } => self.pick(
-                "The browser cannot isolate its pages",
-                "浏览器无法把网页隔离起来",
-            ),
-            NoBrowser::Failed { .. } => self.pick("The browser did not start", "浏览器没有启动"),
+            NoBrowser::NotFound { .. } => self.no_browser_found(),
+            NoBrowser::ChosenMissing(_) => self.chosen_browser_is_gone(),
+            NoBrowser::NoSandbox { .. } => self.browser_cannot_isolate_pages(),
+            NoBrowser::Failed { .. } => self.browser_did_not_start(),
         }
     }
 
     fn what_to_do(self, reason: &NoBrowser) -> &'static str {
         match reason {
-            NoBrowser::NotFound { .. } => self.pick(
-                "mia shows pages with Chrome, Chromium or a relative. It looked for these:",
-                "mia 用 Chrome、Chromium 或同类浏览器显示网页。它找过这些：",
-            ),
-            NoBrowser::ChosenMissing(_) => self.pick("It was here:", "它原来在这里："),
-            NoBrowser::NoSandbox { .. } => self.pick(
-                "This system does not let it build a sandbox, and without one a page could reach \
-                 your files. So mia does not start it. A Chrome installed from Google's package \
-                 usually works; otherwise the administrator has to allow it. The browser said:",
-                "系统不允许它建立沙箱，而没有沙箱，网页就可能碰到你的文件，所以 mia 不会启动它。\
-                 用 Google 官方安装包装的 Chrome 通常可以用；否则需要管理员放行。浏览器的说明：",
-            ),
-            NoBrowser::Failed { .. } => self.pick("The browser said:", "浏览器的说明："),
+            NoBrowser::NotFound { .. } => self.mia_looked_for_these_browsers(),
+            NoBrowser::ChosenMissing(_) => self.browser_was_here(),
+            NoBrowser::NoSandbox { .. } => self.no_sandbox_for_the_browser(),
+            NoBrowser::Failed { .. } => self.browser_said(),
         }
     }
 
     fn downloading(self, progress: &Fetched) -> SharedString {
         const MB: u64 = 1_000_000;
         match progress {
-            Fetched::Part { total: 0, .. } => self
-                .pick("Asking for the newest version…", "正在查询最新版本…")
-                .into(),
+            Fetched::Part { total: 0, .. } => self.asking_for_the_newest_version().into(),
             Fetched::Part { bytes, total } => {
                 let (here, all) = (bytes / MB, total / MB);
-                match self {
-                    Self::English => format!("{here} of {all} MB"),
-                    Self::Chinese => format!("{here} / {all} MB"),
-                }
-                .into()
+                self.megabytes_so_far(all, here).into()
             }
-            Fetched::Unpacking | Fetched::Done(_) => self.pick("Unpacking…", "正在解压…").into(),
+            Fetched::Unpacking | Fetched::Done(_) => self.unpacking().into(),
         }
     }
 
     pub fn download_failed(self, failure: &DownloadError) -> SharedString {
         match failure {
-            DownloadError::Unreachable(reason) => match self {
-                Self::English => format!("The download failed: {reason}"),
-                Self::Chinese => format!("下载失败：{reason}"),
-            }
-            .into(),
-            DownloadError::NotOffered => self
-                .pick(
-                    "Google does not make it for this kind of machine",
-                    "Google 没有为这种机器提供它",
-                )
-                .into(),
-            DownloadError::Storage(reason) => match self {
-                Self::English => format!("The download could not be stored: {reason}"),
-                Self::Chinese => format!("下载的文件无法保存：{reason}"),
-            }
-            .into(),
+            DownloadError::Unreachable(reason) => self.download_did_not_work(reason).into(),
+            DownloadError::NotOffered => self.google_does_not_make_it().into(),
+            DownloadError::Storage(reason) => self.download_cannot_be_stored(reason).into(),
         }
     }
 }

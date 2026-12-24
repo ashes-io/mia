@@ -154,18 +154,12 @@ fn file(
 impl Language {
     /// What happened to a file apart from an ordinary change.
     pub(crate) fn change(self, kind: &ChangeKind) -> Option<SharedString> {
-        let word = match kind {
+        Some(match kind {
             ChangeKind::Edited => return None,
-            ChangeKind::Created => self.pick("new", "新建"),
-            ChangeKind::Deleted => self.pick("deleted", "删除"),
-            ChangeKind::Moved { from } => {
-                return Some(match self {
-                    Self::English => format!("moved from {from}").into(),
-                    Self::Chinese => format!("从 {from} 移来").into(),
-                });
-            }
-        };
-        Some(word.into())
+            ChangeKind::Created => self.file_is_new().into(),
+            ChangeKind::Deleted => self.file_is_deleted().into(),
+            ChangeKind::Moved { from } => self.file_is_moved(from).into(),
+        })
     }
 
     pub(crate) fn changed_file(
@@ -175,10 +169,9 @@ impl Language {
         added: usize,
         removed: usize,
     ) -> String {
-        let what = what.map(|what| format!(", {what}")).unwrap_or_default();
-        match self {
-            Self::English => format!("{path}{what}, {added} added, {removed} removed"),
-            Self::Chinese => format!("{path}{what}, 加 {added} 行，减 {removed} 行"),
+        match what {
+            None => self.lines_of_file(added, path, removed),
+            Some(what) => self.lines_of_file_and_more(added, path, removed, what),
         }
     }
 }

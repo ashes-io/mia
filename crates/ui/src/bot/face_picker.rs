@@ -60,7 +60,7 @@ pub fn face_picker(
         .gap(pt(6.))
         .child(
             base::RadioGroup::new("shapes")
-                .aria_label(l.pick("Ears", "耳朵"))
+                .aria_label(l.shape_of_the_ears())
                 .axis(Axis::Horizontal)
                 .flex()
                 .gap(pt(3.))
@@ -68,7 +68,7 @@ pub fn face_picker(
         )
         .child(
             base::RadioGroup::new("hues")
-                .aria_label(l.pick("Colour", "颜色"))
+                .aria_label(l.colour())
                 .axis(Axis::Horizontal)
                 .flex()
                 .gap(pt(3.))
@@ -79,23 +79,23 @@ pub fn face_picker(
 impl Language {
     fn ears(self, shape: Shape) -> &'static str {
         match shape {
-            Shape::Pointed => self.pick("Pointed ears", "尖耳朵"),
-            Shape::Round => self.pick("Round ears", "圆耳朵"),
-            Shape::Tall => self.pick("Tall ears", "长耳朵"),
-            Shape::Folded => self.pick("Folded ears", "垂耳朵"),
+            Shape::Pointed => self.pointed_ears(),
+            Shape::Round => self.round_ears(),
+            Shape::Tall => self.tall_ears(),
+            Shape::Folded => self.folded_ears(),
         }
     }
 
     fn hue(self, hue: Hue) -> &'static str {
         match hue {
-            Hue::Celadon => self.pick("Celadon", "青瓷"),
-            Hue::Amber => self.pick("Amber", "琥珀"),
-            Hue::Periwinkle => self.pick("Periwinkle", "长春花"),
-            Hue::Lilac => self.pick("Lilac", "丁香"),
-            Hue::Moss => self.pick("Moss", "苔藓"),
-            Hue::Lagoon => self.pick("Lagoon", "湖水"),
-            Hue::Sand => self.pick("Sand", "沙土"),
-            Hue::Pebble => self.pick("Pebble", "卵石"),
+            Hue::Celadon => self.celadon(),
+            Hue::Amber => self.amber(),
+            Hue::Periwinkle => self.periwinkle(),
+            Hue::Lilac => self.lilac(),
+            Hue::Moss => self.moss(),
+            Hue::Lagoon => self.lagoon(),
+            Hue::Sand => self.sand(),
+            Hue::Pebble => self.pebble(),
         }
     }
 }

@@ -17,10 +17,7 @@ impl Conversation {
         match notice {
             Notice::Compacted => {
                 let rule = || div().flex_1().h(pt(1.)).bg(p.line);
-                let words = l.pick(
-                    "The agent summed up what came before, to make room",
-                    "为了腾出空间，agent 把之前的内容概括了",
-                );
+                let words = l.the_agent_made_room();
                 div()
                     .h_flex()
                     .py(pt(12.))
@@ -33,28 +30,15 @@ impl Conversation {
                     .into_any_element()
             }
             Notice::OnTerminal => {
-                let words = l.pick(
-                    "The conversation went on in the agent's own interface. The agent remembers \
-                     what was said there, but it is not shown here.",
-                    "对话在 agent 自己的界面里继续过。那里说的话 agent 都记得，但这里看不到。",
-                );
+                let words = l.went_on_in_the_terminal();
                 note(Icon::Terminal, words, cx).into_any_element()
             }
             Notice::Remark(words) => note(Icon::Info, words.clone(), cx).into_any_element(),
             Notice::Nudged(nudge) => {
                 let words = match nudge {
-                    Nudge::GoOn => l.pick(
-                        "mia told the agent to go on where it was cut off",
-                        "mia 让 agent 从中断的地方继续",
-                    ),
-                    Nudge::ReportMissing => l.pick(
-                        "mia asked the agent for the report that is still missing",
-                        "mia 提醒 agent 还没有交报告",
-                    ),
-                    Nudge::ReplyMissing(_) => l.pick(
-                        "mia reminded the agent of a question that still waits for its answer",
-                        "mia 提醒 agent 还有一个问题没有回答",
-                    ),
+                    Nudge::GoOn => l.mia_let_it_go_on(),
+                    Nudge::ReportMissing => l.mia_asked_for_the_report(),
+                    Nudge::ReplyMissing(_) => l.mia_reminded_of_the_question(),
                     Nudge::Pages(news) => {
                         let news = news.iter().map(|news| {
                             note(Icon::Browser, l.page_news(news), cx).into_any_element()
@@ -108,7 +92,7 @@ impl Conversation {
             Outcome::Failed { reason, .. } => Some(reason.clone()),
             _ => None,
         };
-        let name = line.join(l.pick(", ", "，"));
+        let name = line.join(l.between_clauses());
         div()
             .id(("end", place.unsigned_abs()))
             .v_flex()
@@ -132,7 +116,7 @@ impl Conversation {
                         )
                     })
                     .children((!said.is_empty()).then(|| {
-                        let answer = l.pick("Copy the answer", "复制回答");
+                        let answer = l.copy_the_answer();
                         copy_button("copy", said.join("\n\n"), cx)
                             .tooltip(answer)
                             .accessibility_label(answer)
@@ -195,21 +179,17 @@ impl Language {
     }
 
     pub(super) fn crashed(self, crash: &Crash) -> String {
-        match (self, crash.code) {
-            (Self::English, Some(code)) => {
-                format!("The agent's program ended unexpectedly, with code {code}")
-            }
-            (Self::English, None) => "The agent's program was killed".into(),
-            (Self::Chinese, Some(code)) => format!("agent 的程序意外退出，代码 {code}"),
-            (Self::Chinese, None) => "agent 的程序被杀掉了".into(),
+        match crash.code {
+            Some(code) => self.program_ended_with(&code.to_string()),
+            None => self.program_was_killed().into(),
         }
     }
 
     fn outcome(self, outcome: &Outcome) -> Option<String> {
         let word = match outcome {
             Outcome::Completed => return None,
-            Outcome::Interrupted => self.pick("Interrupted", "已中断"),
-            Outcome::Failed { .. } => self.pick("Failed", "失败"),
+            Outcome::Interrupted => self.interrupted(),
+            Outcome::Failed { .. } => self.step_failed(),
         };
         Some(word.into())
     }
@@ -218,19 +198,17 @@ impl Language {
     /// worth a word.
     pub(super) fn lasted(self, time: SignedDuration) -> Option<String> {
         let seconds = time.as_secs().max(0);
-        let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
-        let [h, min, s] = match self {
-            Self::English => [" h", " min", " s"],
-            Self::Chinese => [" 小时", " 分", " 秒"],
-        };
-        let lasted = match (hours, minutes) {
-            (0, 0) if seconds == 0 => return None,
-            (0, 0) => format!("{seconds}{s}"),
-            (0, _) if seconds % 60 == 0 => format!("{minutes}{min}"),
-            (0, _) => format!("{minutes}{min} {}{s}", seconds % 60),
-            _ => format!("{hours}{h} {minutes}{min}"),
-        };
-        Some(lasted)
+        Some(match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
+            (0, 0, 0) => return None,
+            (0, 0, _) => self.seconds(seconds),
+            (0, minutes, 0) => self.minutes(minutes),
+            (0, minutes, seconds) => {
+                self.larger_and_smaller(&self.minutes(minutes), &self.seconds(seconds))
+            }
+            (hours, minutes, _) => {
+                self.larger_and_smaller(&self.hours(hours), &self.minutes(minutes))
+            }
+        })
     }
 
     pub fn tokens(self, count: u64) -> String {
@@ -240,10 +218,7 @@ impl Language {
             10_000..1_000_000 => format!("{}k", count / 1_000),
             _ => format!("{:.1}M", count as f64 / 1_000_000.),
         };
-        match self {
-            Self::English => format!("{count} tokens"),
-            Self::Chinese => format!("{count} token"),
-        }
+        self.count_of_tokens(&count)
     }
 }
 

@@ -19,8 +19,7 @@ pub use self::queue::queue;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, Surfaces as _, TextSize as _,
-    button, closeup::Place, icon_button, language::amid, main_icon_button, pt, radius, spoken,
-    window::desk::Desk,
+    button, closeup::Place, icon_button, main_icon_button, pt, radius, spoken, window::desk::Desk,
 };
 
 /// How many lines the field shows before it scrolls.
@@ -233,7 +232,7 @@ impl Composer {
         let composer = cx.weak_entity();
         let field = Textarea::new(&self.words)
             .appearance(false)
-            .aria_label(cx.language().pick("Message", "要说的话"))
+            .aria_label(cx.language().what_to_say())
             .on_paste(move |item, window, cx| {
                 let taken = composer.update(cx, |this, cx| this.paste(item, window, cx));
                 taken.unwrap_or(false)
@@ -259,37 +258,34 @@ impl Composer {
         let in_turn = session.state.is_running() && session.state != SessionState::Starting;
         let is_limited = session.state.waits_until(Timestamp::now()).is_some();
         let hint = if self.has_picture {
-            Some(l.pick(
-                "A picture can only be passed on as a file. Save it and drop it here.",
-                "图片只能作为文件交给 agent。先保存，再把文件拖到这里。",
-            ))
+            Some(l.pictures_are_files())
         } else if is_empty {
             None
         } else if in_turn {
-            Some(l.pick("Waits for the end of this turn", "这一回合结束后发送"))
+            Some(l.waits_for_the_end_of_the_turn())
         } else if is_limited {
-            Some(l.pick("Waits for the end of the limit", "用量限制结束后发送"))
+            Some(l.waits_for_the_end_of_the_limit())
         } else {
             None
         };
         let stop = in_turn.then(|| {
-            let (icon, name) = (Icon::Stop.filled(), l.pick("Stop · Esc", "停下 · Esc"));
+            let (icon, name) = (Icon::Stop.filled(), l.stop_with_escape());
             // Beside another main button it steps back.
             let stop = match is_empty {
                 true => main_icon_button("stop", icon, name),
                 false => icon_button("stop", icon, name),
             };
-            stop.accessibility_label(l.pick("Stop", "停下"))
+            stop.accessibility_label(l.stop_the_turn())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let now = (!is_empty && (in_turn || is_limited)).then(|| {
-            button("now", l.pick("Say it now", "现在就说"))
+            button("now", l.say_it_now())
                 .tooltip("Ctrl Enter")
                 .on_click(cx.listener(|this, _, window, cx| this.say(true, window, cx)))
         });
         // While there is nothing to send, all that can be done is to stop.
         let send = (!is_empty || !in_turn).then(|| {
-            main_icon_button("send", Icon::Send.filled(), l.pick("Send", "发送"))
+            main_icon_button("send", Icon::Send.filled(), l.send())
                 .disabled(is_empty)
                 .on_click(cx.listener(|this, _, window, cx| this.say(false, window, cx)))
         });
@@ -314,7 +310,7 @@ impl Composer {
     fn name_the_reader(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
         let who = self.desk.read(cx).who(session, cx);
-        let invitation = l.write_to(&who, session.is_worker());
+        let invitation = SharedString::from(l.invitation(&who, session.is_worker()));
         if self.invitation != invitation {
             self.invitation = invitation.clone();
             self.words.update(cx, |words, cx| {
@@ -356,13 +352,10 @@ impl Render for Composer {
 
 impl Language {
     /// What is said to a worker does not reach the bot itself.
-    fn write_to(self, who: &str, is_worker: bool) -> SharedString {
-        match (self, is_worker) {
-            (Self::English, false) => format!("Write to {who}"),
-            (Self::English, true) => format!("Write to {who}'s worker"),
-            (Self::Chinese, false) => format!("对{}说…", amid(who)),
-            (Self::Chinese, true) => format!("对{}的 worker 说…", amid(who)),
+    fn invitation(self, who: &str, is_worker: bool) -> String {
+        match is_worker {
+            false => self.write_to(who),
+            true => self.write_to_a_worker_of(who),
         }
-        .into()
     }
 }

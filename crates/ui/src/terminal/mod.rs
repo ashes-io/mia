@@ -511,7 +511,7 @@ impl Focusable for TerminalPane {
 
 impl Render for TerminalPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let nameless = || cx.language().pick("Terminal", "终端").into();
+        let nameless = || cx.language().terminal().into();
         let title = self.terminal.title().unwrap_or_else(nameless);
         let screen = div()
             .id("terminal")

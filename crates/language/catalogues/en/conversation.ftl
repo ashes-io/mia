@@ -1,0 +1,110 @@
+to-the-end = To the end
+the-conversation = Conversation
+copy = Copy
+the-agent-made-room = The agent summed up what came before, to make room
+went-on-in-the-terminal = The conversation went on in the agent's own interface. The agent remembers what was said there, but it is not shown here.
+mia-let-it-go-on = mia told the agent to go on where it was cut off
+mia-asked-for-the-report = mia asked the agent for the report that is still missing
+mia-reminded-of-the-question = mia reminded the agent of a question that still waits for its answer
+copy-the-answer = Copy the answer
+step-failed = Failed
+show-all = Show all
+show-less = Show less
+message-is-lost = A message that mia no longer has
+wakes-the-bot = wakes the bot
+hands-out-a-job = hands out a job
+asks = asks
+replies = replies
+cannot-answer-says-mia = cannot answer, says mia
+hands-this-over = hands this over
+reports-done = reports: done
+reports-not-done = reports: not done
+has-not-reported-says-mia = has not reported, says mia
+changes-were-put-off = changes put off
+sent-back-to-work = sent back to work
+changes-were-proposed = changes are in a pull request
+changes-were-merged = changes merged
+changes-were-discarded = changes discarded
+mentions-you = mentions
+pull-request-opened = pull request opened
+reviewed = reviewed
+comment-is-new = new comment
+pull-request-closed = pull request closed
+checks-finished = checks finished
+issue-opened = issue opened
+label-is-new = new label
+assigned-to-you = assigned to you
+input = Input
+output = Output
+nothing-more-is-known = Nothing more is known
+thought-about-it = thought about it
+tool-failed = failed
+not-allowed = not allowed
+tool-cut-off = cut off
+thought-once = Thought
+thinking = Thinking
+answered = You were asked about { $title }
+more-lines = { $count ->
+    [one] 1 more line
+   *[other] { $count } more lines
+}
+you-said = You: { $text }
+cannot-go-back = What came before cannot be loaded: { $reason }
+
+# What an agent did in several steps. mia sets these side by side, with a capital letter at the
+# beginning.
+read-files = { $count ->
+    [one] read 1 file
+   *[other] read { $count } files
+}
+changed-files = { $count ->
+    [one] changed 1 file
+   *[other] changed { $count } files
+}
+searched-times = { $count ->
+    [one] searched 1 time
+   *[other] searched { $count } times
+}
+ran-commands = { $count ->
+    [one] ran 1 command
+   *[other] ran { $count } commands
+}
+opened-pages = { $count ->
+    [one] opened 1 page
+   *[other] opened { $count } pages
+}
+used-other-tools = { $count ->
+    [one] used 1 other tool
+   *[other] used { $count } other tools
+}
+how-many-failed = { NUMBER($count) } failed
+
+# One step, while it goes on and afterwards.
+reading = Reading { $what }
+has-read = Read { $what }
+changing = Changing { $what }
+has-changed = Changed { $what }
+searching-for = Searching for { $what }
+searched-for = Searched for { $what }
+running = Running { $what }
+has-run = Ran { $what }
+opening = Opening { $what }
+has-opened = Opened { $what }
+using = Using { $what }
+has-used = Used { $what }
+thought-that = Thought: { $what }
+thinking-that = Thinking: { $what }
+
+is-a-draft = draft
+was-merged = merged
+was-not-merged = not merged
+approved = approved
+changes-requested = changes requested
+checks-passed = passed
+checks-failed = failed: { $checks }
+
+program-ended-with = The agent's program ended unexpectedly, with code { $code }
+program-was-killed = The agent's program was killed
+turn-failed-because = The turn failed: { $reason }
+match-of = { NUMBER($nth) } of { NUMBER($count) }
+match-of-more = { NUMBER($nth) } of { NUMBER($count) } …

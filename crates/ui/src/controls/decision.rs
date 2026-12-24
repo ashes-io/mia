@@ -308,7 +308,7 @@ fn question(
         let reply = reply.clone();
         Rc::new(move |answer, _, cx| reply.update(cx, |reply, cx| reply.pick(nth, answer, cx)))
     };
-    let own_words = cx.language().own_words();
+    let own_words = cx.language().in_your_own_words();
     let write = (!is_writing).then(|| {
         let reply = reply.clone();
         // Its icon stands under the edge of what is above it.
@@ -498,7 +498,7 @@ fn explained_button(
 
 /// Gives the answer. It is coral only when there is one to give.
 fn send_button(disabled: bool, cx: &App) -> Button {
-    let button = button("send", cx.language().pick("Answer", "回答"));
+    let button = button("send", cx.language().answer());
     match disabled {
         true => button.disabled(true),
         false => coral_button(button, cx),

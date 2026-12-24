@@ -99,9 +99,8 @@ fn control(
     picker.update(cx, |picker, cx| {
         picker.update(models, selection, on_change.clone(), window, cx);
     });
-    let name = l.pick("Model", "模型");
-    let model =
-        select(&picker.read(cx).state, name, cx).placeholder(l.pick("Choose a model", "选择模型"));
+    let name = l.model();
+    let model = select(&picker.read(cx).state, name, cx).placeholder(l.choose_a_model());
     let is_missing = unchosen == Unchosen::Missing && selection.model.is_none();
     let taken = options(models, selection.model.as_deref());
     let options: Vec<_> = (taken.into_iter().filter(|_| !is_missing))
@@ -130,10 +129,7 @@ fn control(
         .find(|it| Some(&it.id) == selection.model.as_ref());
     let is_unknown = chosen.is_some_and(|model| model.options.is_none());
     let unknown = is_unknown.then(|| {
-        let words = l.pick(
-            "Which options this model takes is not known",
-            "不知道这个模型有哪些选项",
-        );
+        let words = l.options_are_not_known();
         super::spoken(words).label().text_color(cx.palette().faint)
     });
     div()
@@ -296,7 +292,7 @@ impl Language {
     fn offers(self, models: &[ModelSpec], unchosen: Unchosen, chosen: Option<&str>) -> Vec<Offer> {
         let default = (unchosen == Unchosen::Default).then(|| Offer {
             id: None,
-            name: self.pick("Default", "默认").into(),
+            name: self.default().into(),
         });
         let offer = |model: &ModelSpec| Offer {
             id: Some(model.id.clone()),

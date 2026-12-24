@@ -227,22 +227,22 @@ impl Files {
         };
         if !paper.is_edited() {
             let name = match self.holds(file, cx) {
-                true => l.pick("Change", "修改"),
-                false => l.pick("Write", "动手写"),
+                true => l.change_this(),
+                false => l.write_the_file(),
             };
             let edit = act(|this, file, window, cx| this.edit(file, window, cx));
             return Some(row.child(button("edit", name).on_click(edit)));
         }
         let discard = act(|this, file, _, cx| this.discard(file, cx));
         if sheet.is_unchanged(cx) {
-            let done = button("done", l.pick("Done", "完成"));
+            let done = button("done", l.done_with_the_file());
             return Some(row.child(done.on_click(discard)));
         }
         let save = act(|this, file, _, cx| this.save(file, cx));
         Some(
-            row.child(button("discard", l.pick("Discard", "放弃修改")).on_click(discard))
+            row.child(button("discard", l.discard()).on_click(discard))
                 .child(
-                    button("save", l.pick("Save", "保存"))
+                    button("save", l.save())
                         .primary()
                         .disabled(sheet.other.is_some() || self.saving.is_some())
                         .on_click(save),
@@ -297,10 +297,7 @@ impl Files {
                 this.decide(&file, way, window, cx);
             }))
         };
-        let title = l.pick(
-            "The file has changed while you were writing",
-            "你写的时候，文件被改过了",
-        );
+        let title = l.file_changed_while_you_wrote();
         Some(
             div()
                 .id("difference")
@@ -312,36 +309,16 @@ impl Files {
                 .p(pt(12.))
                 .well(cx)
                 .child(spoken(title).list().font_weight(STRONG))
-                .child(
-                    spoken(l.pick(
-                        "Lines with a plus are only in your version, lines with a minus only in \
-                         the file.",
-                        "带加号的只在你写的这份里，带减号的只在文件里。",
-                    ))
-                    .list()
-                    .text_color(p.soft),
-                )
+                .child(spoken(l.how_versions_differ()).list().text_color(p.soft))
                 .child(diff(&[change], 200, cx))
                 .child(
                     div()
                         .h_flex()
                         .flex_wrap()
                         .gap(pt(6.))
-                        .child(way(
-                            "mine",
-                            l.pick("Keep my version", "保留我写的"),
-                            Way::KeepMine,
-                        ))
-                        .child(way(
-                            "other",
-                            l.pick("Take the one in the file", "用文件里的"),
-                            Way::TakeOther,
-                        ))
-                        .child(way(
-                            "both",
-                            l.pick("Put both in the editor", "两份都放进编辑框"),
-                            Way::PutTogether,
-                        )),
+                        .child(way("mine", l.keep_my_version(), Way::KeepMine))
+                        .child(way("other", l.take_that_of_the_file(), Way::TakeOther))
+                        .child(way("both", l.put_both_in_the_editor(), Way::PutTogether)),
                 ),
         )
     }
@@ -384,18 +361,14 @@ impl Sheet {
 
 impl Language {
     /// What a button is for, to someone who does not see what it stands beside.
-    fn with_file(self, deed: &str, file: &BotFile) -> String {
-        let file = self.file(file);
-        match self {
-            Self::English => format!("{deed} {file}"),
-            Self::Chinese => format!("{deed}{file}"),
-        }
+    fn with_file(self, button: &str, file: &BotFile) -> String {
+        self.button_of_file(button, &self.file(file))
     }
 
     fn file(self, file: &BotFile) -> SharedString {
         match file {
-            BotFile::Identity => self.pick("Identity", "身份").into(),
-            BotFile::Memory => self.pick("Memory", "记忆").into(),
+            BotFile::Identity => self.identity().into(),
+            BotFile::Memory => self.memory().into(),
             BotFile::Topic(topic) => topic.clone().into(),
         }
     }
