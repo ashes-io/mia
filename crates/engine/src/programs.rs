@@ -2,6 +2,7 @@
 
 use std::{collections::HashMap, fs, mem, sync::Arc};
 
+use jiff::{SignedDuration, Timestamp};
 use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
@@ -17,6 +18,10 @@ use crate::{
     stopwatch::Stopwatch,
 };
 
+/// How long an agent on its terminal may take to get ready, or to begin with what it was given,
+/// before the user is asked to look. Most take a few seconds, on a busy disk up to 40.
+const PATIENCE: SignedDuration = SignedDuration::from_mins(1);
+
 /// The program behind a session.
 pub struct Program {
     /// Tells it apart from those the session had before, which may still have something to say.
@@ -24,6 +29,10 @@ pub struct Program {
     state: ProgramState,
     /// The agent's own interface in Terminal mode.
     pub terminal: Option<Arc<Terminal>>,
+    /// The agent has been ready at least once.
+    was_ready: bool,
+    /// When the agent on its terminal should have reacted to what has happened last.
+    pub reacts_by: Option<Timestamp>,
     /// The transcript says that the conversation went on there.
     is_noted: bool,
     settings: Settings,
@@ -97,6 +106,22 @@ impl Program {
         terminal.is_some_and(|terminal| terminal.typed_since(self.typed))
     }
 
+    /// The agent has said something about its state.
+    fn reacted(&mut self, signal: &Signal, now: Timestamp) {
+        let Some(terminal) = &self.terminal else {
+            self.was_ready = true;
+            return;
+        };
+        // It may still have to get ready, or to begin with something it was given.
+        self.reacts_by = Some(now + PATIENCE);
+        if matches!(signal, Signal::Starting | Signal::Asking(_)) || self.was_ready {
+            return;
+        }
+        self.was_ready = true;
+        // The user has answered what it asked before.
+        self.typed = terminal.entered();
+    }
+
     pub fn is_ending(&self) -> bool {
         matches!(self.state, ProgramState::Ending { .. })
     }
@@ -134,6 +159,8 @@ impl Core {
             life,
             state: ProgramState::Starting(Vec::new()),
             terminal: None,
+            was_ready: false,
+            reacts_by: None,
             is_noted: false,
             settings: launch.settings.clone(),
             sent: HashMap::new(),
@@ -201,9 +228,35 @@ impl Core {
     }
 
     fn show_terminal(&mut self, id: SessionId, life: Life, terminal: Arc<Terminal>) {
+        let reacts_by = self.now() + PATIENCE;
         if let Some(program) = self.alive(id, life) {
             program.terminal = Some(terminal);
+            program.reacts_by = Some(reacts_by);
             self.lookers_on.stale.insert(id);
+        }
+    }
+
+    /// Notices the agents that should have reacted by now. Something on their terminals may keep
+    /// them from it, and only the user can see that.
+    pub fn look_for_the_silent(&mut self) {
+        let now = self.now();
+        for (id, program) in &mut self.programs {
+            if program.reacts_by.take_if(|time| *time <= now).is_none() {
+                continue;
+            }
+            let Some(session) = self.ledger.edit::<Session>(*id) else {
+                continue;
+            };
+            let is_silent = match session.state {
+                SessionState::Starting => true,
+                // What it was given waits while the user is typing.
+                SessionState::Idle(_) => program.is_sent_something() && !program.has_draft(),
+                _ => false,
+            };
+            if is_silent {
+                session.enter(SessionState::Unresponsive, now);
+                self.stirred = true;
+            }
         }
     }
 
@@ -265,6 +318,9 @@ impl Core {
             Update::Signal(Signal::Exited) => self.exited(id),
             Update::Signal(signal) => {
                 self.stirred = true;
+                if let Some(program) = self.programs.get_mut(&id) {
+                    program.reacted(&signal, now);
+                }
                 match &signal {
                     Signal::Ended(outcome) => self.turn_ended(id, outcome),
                     Signal::Working => self.turn_goes_on(id),
@@ -436,9 +492,7 @@ impl Core {
     }
 
     fn exited(&mut self, id: SessionId) {
-        let session = self.ledger.workbench().session(id);
-        let was_ready = session.is_none_or(|session| session.state != SessionState::Starting);
-        let program = self.programs.get(&id).filter(|_| !was_ready);
+        let program = self.programs.get(&id).filter(|it| !it.was_ready);
         self.ended(id, program.map(|it| Obstacle::Crashed(it.last_words())));
     }
 
@@ -552,6 +606,7 @@ impl Core {
         text: String,
         author: Author,
     ) {
+        let now = self.now();
         let Some(program) = self.programs.get_mut(&id) else {
             return;
         };
@@ -560,6 +615,7 @@ impl Core {
         };
         let connection = connection.clone();
         program.sent.insert(input, sent);
+        program.reacts_by = program.terminal.as_ref().map(|_| now + PATIENCE);
         self.after_saving(move || {
             connection.send(Input {
                 id: input,

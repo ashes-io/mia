@@ -26,6 +26,7 @@ finished-its-turn = Finished its turn
 interrupted = Interrupted
 stopped = Stopped
 starting = Starting
+does-not-respond = Does not respond
 it-no-longer-exists = it no longer exists
 there-is-nothing-in-it = there is nothing in it
 the-name-is-taken = the name is taken

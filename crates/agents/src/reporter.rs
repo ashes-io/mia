@@ -35,8 +35,8 @@ struct State {
     live: Live,
     /// The last one passed on.
     signal: Option<Signal>,
-    /// The last one that said that the agent is idle.
-    idle: Option<Signal>,
+    /// What applies while the agent neither works nor asks. At first it gets ready then.
+    idle: Signal,
     /// The transcript does not say yet how the agent's present work ended.
     busy: bool,
 }
@@ -59,7 +59,7 @@ impl Reporter {
             updates,
             live: Live::default(),
             signal: None,
-            idle: None,
+            idle: Signal::Starting,
             busy: false,
         })))
     }
@@ -201,13 +201,13 @@ impl State {
             }
             Signal::Ready => {
                 self.busy = false;
-                self.idle = Some(signal.clone());
+                self.idle = signal.clone();
             }
             Signal::Ended(outcome) => {
                 if self.busy {
                     self.end(outcome.clone(), None);
                 }
-                self.idle = Some(signal.clone());
+                self.idle = signal.clone();
             }
             Signal::Exited => {
                 if self.busy {
@@ -218,7 +218,8 @@ impl State {
                 // Whoever hears that the agent has exited may open the conversation again.
                 self.conversation = None;
             }
-            Signal::Started | Signal::Asking(_) => {}
+            Signal::Started => self.idle = signal.clone(),
+            Signal::Starting | Signal::Asking(_) => {}
         }
         if self.signal.as_ref() != Some(&signal) {
             self.signal = Some(signal.clone());
@@ -228,10 +229,10 @@ impl State {
 
     /// Says what the agent does after an inquiry was opened or closed.
     fn go_on(&mut self) {
-        let signal = match (self.live.inquiries.first(), &self.idle) {
-            (Some(inquiry), _) => Signal::Asking(inquiry.subject.dialog()),
-            (None, Some(idle)) if !self.busy => idle.clone(),
-            (None, _) => Signal::Working,
+        let signal = match self.live.inquiries.first() {
+            Some(inquiry) => Signal::Asking(inquiry.subject.dialog()),
+            None if self.busy => Signal::Working,
+            None => self.idle.clone(),
         };
         self.signal(signal);
     }
@@ -473,6 +474,19 @@ mod tests {
         let expected = [
             Update::Withdrawn(InquiryId("b".into())),
             Update::Signal(Signal::Exited),
+        ];
+        assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn an_agent_that_asks_before_it_is_ready_goes_on_getting_ready() {
+        let (reporter, heard) = new();
+        reporter.tell(Update::Asking(inquiry("a")));
+        heard.take();
+        reporter.tell(Update::Withdrawn(InquiryId("a".into())));
+        let expected = [
+            Update::Withdrawn(InquiryId("a".into())),
+            Update::Signal(Signal::Starting),
         ];
         assert_eq!(heard.take(), expected);
     }

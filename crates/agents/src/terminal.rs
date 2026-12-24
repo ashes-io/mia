@@ -65,6 +65,7 @@ pub struct Pane {
 struct State {
     reading: Reading,
     rest: Rest,
+    was_ready: bool,
     waiting: VecDeque<Input>,
     /// Given to the agent, which has not begun with it yet.
     given: Option<InputId>,
@@ -239,6 +240,10 @@ impl Pane {
             }
             let is_dialog = matches!(declared, Some(Declared::Blocked(_)));
             state.covered = is_dialog && state.empty == Some(typed);
+        }
+        if declared == Some(Declared::Idle) && !std::mem::replace(&mut state.was_ready, true) {
+            // What the user has typed and sent before were answers to what it asked.
+            state.empty = state.empty.max(Some(self.terminal.entered()));
         }
         match (declared, status) {
             (Some(Declared::Working), Some(status)) => self.leave_rest(&mut state, status.typed),

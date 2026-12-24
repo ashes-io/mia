@@ -140,6 +140,13 @@ fn arguments(setup: &Setup, hooks: Option<Value>) -> Vec<String> {
         settings["hooks"] = hooks;
         // The user chose theirs for another terminal than mia's, whose background it has to suit.
         settings["theme"] = "auto".into();
+        // It asks about these on a terminal only. The user has trusted the folder, and one server
+        // that they have rejected stays rejected.
+        settings["enableAllProjectMcpServers"] = json!(true);
+        if setup.settings.permission == PermissionMode::FullAccess {
+            // The user has given it in mia, which says what that means.
+            settings["skipDangerousModePermissionPrompt"] = json!(true);
+        }
     }
     add("--settings", settings.to_string());
     if !setup.instructions.is_empty() {

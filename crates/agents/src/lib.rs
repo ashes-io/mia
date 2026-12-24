@@ -53,6 +53,11 @@
 //! - The user's words are typed, and wait while the user may have something half-typed. Any other
 //!   input has to reach the agent by a way that leaves the keyboard alone, and is marked as not
 //!   being the user's.
+//!
+//! An agent that starts in a new folder or for the first time may ask something before it is ready.
+//! What the user has decided in mia already, an adapter passes on where the agent takes it for this
+//! session alone: that they trust the folder, for example. The user's own settings stay as they
+//! are, so whatever the agent asks all the same is for the user to answer.
 
 mod acp;
 mod agent;

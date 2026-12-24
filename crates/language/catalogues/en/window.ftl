@@ -12,3 +12,8 @@ debugging-lets-others-in = Every program of yours can see and use this window, b
 # A message of the desktop about several things at once.
 several-need-you = { NUMBER($count) } things need you
 and-more = and { NUMBER($count) } more
+
+# An agent that has not become ready, or does not begin. Nobody knows for sure why.
+agent-does-not-respond = The agent does not respond
+it-may-be-asking = It may be asking you something in its own interface
+have-a-look = Have a look

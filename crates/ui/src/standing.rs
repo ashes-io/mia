@@ -57,6 +57,7 @@ pub fn standing(
             let stop = SessionCommand::Stop(session.id);
             offer(words, l.pick("Stop", "停止"), stop)
         }
+        SessionState::Unresponsive => quiet(l.it_may_be_asking().into()),
         SessionState::Unknown => quiet(
             l.pick(
                 "The agent runs, but gives no signal of what it does",

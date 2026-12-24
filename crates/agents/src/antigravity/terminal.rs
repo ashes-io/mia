@@ -13,7 +13,7 @@ use std::{
 
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{InquiryId, PermissionMode, Response, Update};
-use mia_terminal::{Key, Terminal, Typed};
+use mia_terminal::{Key, Terminal};
 use serde_json::{Value, json};
 
 use super::hooks::{self, PRE_INVOCATION, PRE_TOOL_USE, Report, STOP};
@@ -99,7 +99,7 @@ fn load_tools(terminal: &Terminal, started: &Receiver<()>) {
     };
     let before = terminal.screen().text();
     // The user was faster. Their words must not get mixed up with this.
-    if terminal.typed_since(Typed::default()) || hold.paste("/mcp").is_err() {
+    if terminal.typed_since(terminal.entered()) || hold.paste("/mcp").is_err() {
         return;
     }
     press_enter(&hold, terminal, &before);

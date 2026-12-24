@@ -3,6 +3,7 @@
 use jiff::Timestamp;
 use mia_agents::{OpenError, Settings};
 use mia_domain::*;
+use mia_terminal::Key;
 use serde_json::json;
 
 use crate::{agent::*, bench::*};
@@ -350,6 +351,65 @@ fn an_agent_that_ends_on_its_terminal_before_it_is_ready_leaves_its_last_words()
     };
     let crashed = SessionState::CannotStart(Obstacle::Crashed(crash));
     bench.sees_state(session, &crashed);
+}
+
+#[test]
+fn an_agent_that_does_not_get_ready_on_its_terminal_needs_the_user() {
+    let bench = Bench::new();
+    bench.at("2026-07-01T10:00:00Z");
+    let mut new = bench.new_session(bench.project("work", true));
+    let session = new.id;
+    new.mode = Some(Mode::Terminal);
+    bench.stage.run_next("read answer; echo Declined; exit 1");
+    bench.does(SessionCommand::Start(new));
+    let terminal = bench.terminal(session);
+    bench.at("2026-07-01T10:00:59Z");
+    let state = |workbench: &Workbench| workbench.session(session).unwrap().state.clone();
+    assert_eq!(state(&bench.now()), SessionState::Starting);
+    bench.at("2026-07-01T10:01:00Z");
+    bench.sees_state(session, &SessionState::Unresponsive);
+
+    // The user looks there, and does not want it.
+    terminal.press(&Key::Enter.into());
+    let crash = Crash {
+        code: Some(1),
+        words: "\nDeclined".into(),
+    };
+    let crashed = SessionState::CannotStart(Obstacle::Crashed(crash));
+    bench.sees_state(session, &crashed);
+}
+
+#[test]
+fn an_agent_that_does_not_begin_with_what_it_was_given_needs_the_user() {
+    let bench = Bench::new();
+    bench.at("2026-07-01T10:00:00Z");
+    let mut new = bench.new_session(bench.project("work", true));
+    let session = new.id;
+    new.mode = Some(Mode::Terminal);
+    bench.does(SessionCommand::Start(new));
+    let agent = bench.stage.enter();
+    bench.say(session, "Test it");
+    let input = agent.is_sent();
+    let ready = SessionState::Idle(None);
+    let state = |workbench: &Workbench| workbench.session(session).unwrap().state.clone();
+
+    // As long as the user is typing, it waits for them.
+    let terminal = bench.terminal(session);
+    terminal.type_text("half a");
+    bench.at("2026-07-01T10:01:10Z");
+    assert_eq!(state(&bench.now()), ready);
+    terminal.press(&Key::Enter.into());
+    agent.tell(Update::Signal(Signal::Working));
+    agent.tell(Update::Signal(Signal::Ended(Outcome::Completed)));
+    let over = SessionState::Idle(Some(Outcome::Completed));
+    bench.sees_state(session, &over);
+
+    bench.at("2026-07-01T10:02:09Z");
+    assert_eq!(state(&bench.now()), over);
+    bench.at("2026-07-01T10:02:10Z");
+    assert_eq!(state(&bench.now()), SessionState::Unresponsive);
+    agent.takes(&input);
+    bench.sees_state(session, &SessionState::Working);
 }
 
 #[test]

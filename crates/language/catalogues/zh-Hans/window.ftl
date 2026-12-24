@@ -9,3 +9,7 @@ debugging-lets-others-in = mia是用--debug启动的，你的任何程序都能�
 
 several-need-you = 有{ $count }件事需要你
 and-more = 还有{ $count }件
+
+agent-does-not-respond = agent没有反应
+it-may-be-asking = 它可能正在自己的界面里问你什么
+have-a-look = 去看看

@@ -476,7 +476,8 @@ impl Core {
 
 /// Whether the agent is in the middle of a turn, as far as mia knows.
 pub fn is_in_turn(state: &SessionState) -> bool {
-    state.is_running() && *state != SessionState::Starting
+    let has_none = matches!(state, SessionState::Starting | SessionState::Unresponsive);
+    state.is_running() && !has_none
 }
 
 fn can_be_sent_something(program: &Program) -> bool {

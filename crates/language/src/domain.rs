@@ -143,6 +143,7 @@ impl Language {
             }
             SessionState::Stopped { interrupted: false } => self.stopped(),
             SessionState::Starting => self.starting(),
+            SessionState::Unresponsive => self.does_not_respond(),
             SessionState::CannotStart(obstacle) => return self.obstacle(obstacle),
         }
         .into()

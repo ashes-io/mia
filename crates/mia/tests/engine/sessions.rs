@@ -1,5 +1,7 @@
 //! Sessions of the user's own.
 
+use std::{path::Path, thread, time::Duration};
+
 use mia_domain::*;
 use mia_models::Helper;
 use mia_terminal::Key;
@@ -94,6 +96,37 @@ fn a_conversation_goes_on_in_the_other_mode_and_back_again() {
     for words in ["First", "In Chat.", "Second", "On the terminal.", "Third"] {
         assert!(last.mentions(words), "{words} is missing in {last:#?}");
     }
+}
+
+#[test]
+fn a_user_who_says_no_in_the_agents_own_interface_reads_there_why_it_does_not_start() {
+    let bench = Bench::new();
+    let (project, _) = bench.project("work");
+    // Claude Code has not heard yet that the user trusts this one.
+    bench.trust(Path::new("/elsewhere"));
+    let id = Uuid::new_v4().into();
+    bench.does(SessionCommand::Start(NewSession {
+        id,
+        project,
+        agent: agent(CLAUDE),
+        mode: Some(Mode::Terminal),
+        permission: PermissionMode::Ask,
+    }));
+    let asking = SessionState::Asking(Dialog::Approval);
+    bench.sees_session(id, |session| session.state == asking);
+    let page = bench.engine.session(id).next_blocking().unwrap();
+    let terminal = page.terminal.unwrap();
+    // It misses keys that come faster than any person is.
+    while terminal.exit().is_none() {
+        terminal.press(&Key::Enter.into());
+        thread::sleep(Duration::from_millis(1500));
+    }
+    bench.sees_session(id, |session| match &session.state {
+        SessionState::CannotStart(Obstacle::Crashed(crash)) => {
+            crash.words.contains("this folder isn't trusted")
+        }
+        _ => false,
+    });
 }
 
 #[test]

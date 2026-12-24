@@ -164,7 +164,6 @@ impl Bench {
     pub fn trust(&self, folder: &Path) {
         let config = json!({
             "hasCompletedOnboarding": true,
-            "bypassPermissionsModeAccepted": true,
             "customApiKeyResponses": {"approved": ["dummy"]},
             "projects": {folder.to_str().unwrap(): {"hasTrustDialogAccepted": true}},
         });

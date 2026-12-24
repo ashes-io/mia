@@ -181,6 +181,18 @@ fn what_the_user_answers_in_a_dialog_is_no_draft() {
 }
 
 #[test]
+fn what_the_user_answers_before_the_agent_is_ready_is_no_draft() {
+    // Nobody but the user knows that it asks something first.
+    let mut session = open("hear; status idle; hear; status working; status done; read -r end");
+    session.types("y");
+    session.until(&READY);
+    session.send("Hello", Author::User);
+    session.until(&DONE);
+    let heard = session.heard(2);
+    assert!(heard[1].contains("Hello"), "{heard:?}");
+}
+
+#[test]
 fn a_draft_from_before_a_dialog_is_still_one() {
     let mut session = open(
         "status idle; hear; status working; hear; status blocked:kind=permission; hear; \

@@ -26,6 +26,7 @@ finished-its-turn = 这一回合已完成
 interrupted = 已中断
 stopped = 已停止
 starting = 正在启动
+does-not-respond = 没有反应
 it-no-longer-exists = 它已经不存在了
 there-is-nothing-in-it = 里面什么也没有
 the-name-is-taken = 这个名字已经有了

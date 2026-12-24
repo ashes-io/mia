@@ -318,6 +318,19 @@ fn mia_knows_whether_the_user_has_typed_since_a_given_moment() {
 }
 
 #[test]
+fn mia_knows_whether_the_user_has_sent_what_they_typed() {
+    let terminal = recorder("");
+    let is_draft = || terminal.typed_since(terminal.entered());
+    assert!(!is_draft());
+    terminal.type_text("a");
+    assert!(is_draft());
+    terminal.press(&key("enter"));
+    assert!(!is_draft());
+    terminal.type_text("b");
+    assert!(is_draft());
+}
+
+#[test]
 fn a_status_knows_what_was_typed_before_it() {
     let terminal = run(
         r"read; printf '\e]7501;state=working\a'; sleep 0.2; printf '\e]7501;state=done\a'; read",

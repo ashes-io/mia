@@ -19,7 +19,8 @@ pub enum Update {
     Entry(Entry),
     /// More of what the agent is writing. The entry that follows holds all of it.
     Writing(Passage),
-    /// A tool is at work. This replaces what was said before about the same call.
+    /// A tool is at work. This replaces what was said before about the same call. An agent may only
+    /// tell of a quick one when it is over.
     Running(Running),
     Asking(Inquiry),
     /// The agent no longer needs an answer.

@@ -78,6 +78,22 @@ async fn an_agent_that_cannot_start_says_why(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn an_agent_that_does_not_respond_leads_the_user_to_it(cx: &mut TestAppContext) {
+    let mut workbench = english();
+    let docs = (workbench.sessions.iter_mut()).find(|session| session.id == id(17));
+    docs.unwrap().state = SessionState::Unresponsive;
+    let mut user = User::of(workbench, cx).await;
+    assert!(user.sees("Inbox, Two things need you"));
+    assert!(user.sees("The agent does not respond"));
+    assert!(user.sees("It may be asking you something in its own interface"));
+    user.click("Have a look");
+    assert_eq!(
+        chosen(&mut user, "sessions"),
+        Some("Update the API docs".into())
+    );
+}
+
+#[gpui_kit::test]
 async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppContext) {
     let mut user = User::of(sample::stuck(Language::English), cx).await;
     user.resize(1240., 1600.);
