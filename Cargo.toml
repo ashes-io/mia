@@ -38,6 +38,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 shlex = "2"
 signal-hook = "0.4"
 similar = "2.7"
+starlark = "=0.14.3"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
@@ -78,6 +79,10 @@ all = "warn"
 # and takes such a token.
 [patch.crates-io]
 gpui-fast-linux = { path = "vendor/gpui-fast-linux-0.1.24" }
+# It has serde_json keep numbers as text, in every crate of a program. Then types that find out from
+# the JSON what they are take no fraction for a number any more. The patch leaves that out, and warnings
+# about its generated code.
+starlark = { path = "vendor/starlark-0.14.3" }
 
 # Enough for a backtrace. Everything there is to know would double the size of each binary.
 [profile.dev]
