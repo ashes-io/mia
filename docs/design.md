@@ -105,6 +105,7 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 ## Conversation
 
 - **What the user says** stands at the right in a bubble in the colour of the bot it is said to, or a neutral one where there is none, no wider than three quarters. A link in it is underlined and has the colour of the text. **What the agent says** is plain text over the full width of the pane, without a portrait and without a frame, because in its own session there is no doubt who speaks. A conversation that is shorter than its pane begins at the top.
+- **Pictures** that the user shows stand in the bubble above the words: one alone 150 high, several side by side 90 high. Each has rounded corners and a hairline, and is as wide as it needs, between 0.6 and 1.8 times its height; the rest is cut off. A click shows the whole of it over the window. One that is gone leaves a quiet tile that says so.
 - **Somebody else** who speaks in a session, such as the bot that gave the task or another bot, has their portrait, their name, what this message is, and the time.
 - **What was done** is a card with a row for each, without lines between them: the icon for the kind of work in its colour, few words, and what it was done to. Items, workers and branches in it are pills with their sign, and lead there. More than three rows between two things said become one, "Read 2 files, ran 1 command".
 - **A turn that is over folds** to one line, "› Took 6 min 12 s · changed 3 files, ran 7 commands", with what was said last below it. It opens to everything that was done.
@@ -127,7 +128,8 @@ What mia could not do is said in a small notice at the lower edge, which takes n
 - `Escape` stops the turn, from anywhere in the session.
 - **What waits stands above the field**, joined to it, in the order in which the agent will read it. Each line can be said now, changed or taken back. If a turn fails or is stopped, everything is held back; a line says why, with a button that goes on.
 - What was not sent is kept for each session. The arrow up brings back what was said before. What could not be sent comes back into the field.
-- A file is passed on by its path, dropped anywhere on the session or pasted.
+- **A picture** that is pasted or dropped anywhere on the session stands above the words, 60 high, with a small cross on ink that takes it back. In the queue, a line says how many pictures go with its words. One that no agent would take is made smaller, or refused with the reason.
+- Another file is passed on by its path. In Terminal mode a picture is passed on that way, too.
 
 ## Terminal mode
 

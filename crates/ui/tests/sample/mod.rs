@@ -7,6 +7,7 @@ mod browser;
 mod cast;
 pub mod changes;
 mod exchanges;
+mod pictures;
 mod talks;
 
 use jiff::{SignedDuration, Timestamp};
@@ -15,7 +16,9 @@ use mia_ui::Language;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub use self::{automations::*, backstage::*, browser::*, cast::*, exchanges::*, talks::*};
+pub use self::{
+    automations::*, backstage::*, browser::*, cast::*, exchanges::*, pictures::*, talks::*,
+};
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()

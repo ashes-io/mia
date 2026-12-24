@@ -60,6 +60,8 @@ pub(crate) fn init(cx: &mut App) {
 pub enum TerminalPaneEvent {
     /// The user wants to see this address. A program chose it, so it is untrusted.
     OpenLink(String),
+    /// The user pastes something that is no text.
+    Paste(ClipboardItem),
 }
 
 /// Shows a terminal and takes the user's input for it. The program belongs to the terminal and
@@ -223,10 +225,13 @@ impl TerminalPane {
     }
 
     fn paste_item(&mut self, item: Option<ClipboardItem>, cx: &mut Context<Self>) {
-        if let Some(text) = item.and_then(|item| item.text()) {
-            self.terminal.paste(&text);
-            self.show_cursor(cx);
+        let Some(item) = item else { return };
+        let is_text = |entry: &ClipboardEntry| matches!(entry, ClipboardEntry::String(_));
+        match item.text() {
+            Some(text) if item.entries().iter().any(is_text) => self.terminal.paste(&text),
+            _ => cx.emit(TerminalPaneEvent::Paste(item)),
         }
+        self.show_cursor(cx);
     }
 
     /// Scrolls, or leaves the key to a program that has nothing to scroll back to.

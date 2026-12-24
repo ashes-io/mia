@@ -1,13 +1,12 @@
 //! The pictures of everybody who is no bot: mia's mark, the tiles of agents and the user.
 
-use std::{path::Path, sync::Arc};
-
 use gpui_kit::{prelude::*, *};
-use mia_domain::AgentTile;
+use mia_domain::{AgentTile, PictureId};
 
 use crate::{
     ActivePalette as _, HEADING, STRONG,
     colors::{MARK, agent_color},
+    portrait::own_picture,
 };
 
 /// mia's own mark: an m of two arches that overlap.
@@ -32,7 +31,7 @@ pub fn agent_tile(tile: AgentTile, size: Rems) -> Div {
 }
 
 /// The user: their picture or, if there is none, the first letter of the name they have chosen.
-pub fn user_picture(name: &str, picture: Option<Arc<Path>>, size: Rems, cx: &App) -> Div {
+pub fn user_picture(name: &str, picture: Option<PictureId>, size: Rems, cx: &App) -> Div {
     let p = cx.palette();
     let initial = name.trim().chars().take(1).flat_map(char::to_uppercase);
     let initial: String = initial.collect();
@@ -43,9 +42,9 @@ pub fn user_picture(name: &str, picture: Option<Arc<Path>>, size: Rems, cx: &App
             .text_color(p.ink)
             .font_weight(STRONG)
     };
-    let Some(file) = picture else { return letter() };
-    // The file may be gone.
-    let picture = img(file).size(size).rounded(size / 2.);
+    let Some(id) = picture else { return letter() };
+    // It may be gone.
+    let picture = own_picture(id, size).rounded(size / 2.);
     let picture = picture.with_fallback(move || letter().into_any_element());
     div().flex_none().size(size).child(picture)
 }

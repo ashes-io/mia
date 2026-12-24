@@ -16,8 +16,8 @@ use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, NewSession,
-    PageId, PictureId, ProviderId, Refused, Response, Session, SessionCommand, SessionId,
-    SessionState, Space, UserSettings, Words, Workbench,
+    PageId, ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState, Space,
+    UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -492,11 +492,6 @@ impl Desk {
         let mut user = self.user();
         change(&mut user);
         self.set(UserSettings::NAME, json!(user), cx);
-    }
-
-    /// Where a picture of the user's own is. It may be gone.
-    pub fn picture(&self, id: PictureId) -> Arc<Path> {
-        self.host.picture(id)
     }
 
     fn mind_the_agents(&self, cx: &mut Context<Self>) {
@@ -1399,13 +1394,13 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, collections::BTreeMap};
+    use std::{cell::RefCell, collections::BTreeMap, path::PathBuf};
 
     use gpui_kit::{Bounds, TestAppContext, WeakEntity, point, px, size};
     use mia_browser::{DownloadError, NoBrowser, Program, Refusal, Size};
     use mia_domain::{
         AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
-        PermissionMode, Portrait, Profile, Role, Run, Written,
+        PermissionMode, Picture, PictureId, Portrait, Profile, Role, Run, Written,
     };
     use mia_models::{Draft, Helper};
     use uuid::Uuid;
@@ -1534,8 +1529,23 @@ mod tests {
             Path::new("/")
         }
 
-        fn picture(&self, _: PictureId) -> Arc<Path> {
-            Path::new("/").into()
+        fn keep_picture(
+            &self,
+            _: SessionId,
+            _: PictureId,
+            _: Picture,
+            _: &mut App,
+        ) -> Task<Result<PathBuf, Refused>> {
+            unreachable!("nobody shows a picture")
+        }
+
+        fn picture(
+            &self,
+            _: Option<SessionId>,
+            _: PictureId,
+            _: &mut App,
+        ) -> Task<Result<Picture, Refused>> {
+            unreachable!("nobody looks at a picture")
         }
 
         fn agents(&self, _: &AgentSettings) -> Vec<Profile> {

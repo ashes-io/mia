@@ -269,7 +269,8 @@ impl Service {
         self.0.ask(keep, Refused::Unknown)
     }
 
-    pub fn picture(&self, session: SessionId, id: PictureId) -> Answer<Picture> {
+    /// A picture that was kept with a session or, without one, one of the user's own.
+    pub fn picture(&self, session: Option<SessionId>, id: PictureId) -> Answer<Picture> {
         self.look(Ask::Picture { session, id })
     }
 

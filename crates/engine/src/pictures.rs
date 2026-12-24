@@ -1,5 +1,5 @@
-//! Pictures that the user gives an agent. Each is a file among those of its session, and goes with
-//! them.
+//! Pictures of the user: those that they give an agent, each a file among those of its session that
+//! goes with them, and those of the user's own.
 
 use std::{fs, path::PathBuf};
 
@@ -31,8 +31,14 @@ impl Core {
         );
     }
 
-    pub fn show_picture(&mut self, session: SessionId, id: PictureId, answer: Sender<Picture>) {
-        let folder = self.pictures(session);
+    pub fn show_picture(
+        &mut self,
+        session: Option<SessionId>,
+        id: PictureId,
+        answer: Sender<Picture>,
+    ) {
+        let own = || self.ledger.pictures();
+        let folder = session.map_or_else(own, |session| self.pictures(session));
         self.in_background(
             move || {
                 let content = find_picture(&folder, id).and_then(|file| fs::read(file).ok());

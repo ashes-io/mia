@@ -9,7 +9,7 @@ use std::{
     fmt::Display,
     io,
     os::unix::process::CommandExt as _,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc,
@@ -26,8 +26,8 @@ use gpui_kit::{
 use mia_bridge::{Debugging, ToolResult};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, DataError, Event,
-    Installation, Loss, ModelSpec, Obstacle, PictureId, Profile, Refused, Run, SessionId, Space,
-    Trouble, Written,
+    Installation, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, Refused, Run, SessionId,
+    Space, Trouble, Written,
 };
 use mia_engine::{Answer, Position};
 use mia_link::{Build, Presence, Reply, Service};
@@ -434,8 +434,25 @@ impl Host for Behind {
         &self.0.mia.data
     }
 
-    fn picture(&self, id: PictureId) -> Arc<Path> {
-        mia_store::picture_file(&self.0.mia.data, id).into()
+    fn keep_picture(
+        &self,
+        session: SessionId,
+        id: PictureId,
+        picture: Picture,
+        cx: &mut App,
+    ) -> Task<Result<PathBuf, Refused>> {
+        let kept = self.0.service.keep_picture(session, id, picture);
+        cx.spawn(async move |_| kept.get().await)
+    }
+
+    fn picture(
+        &self,
+        session: Option<SessionId>,
+        id: PictureId,
+        cx: &mut App,
+    ) -> Task<Result<Picture, Refused>> {
+        let picture = self.0.service.picture(session, id);
+        cx.spawn(async move |_| picture.get().await)
     }
 
     fn is_debugged(&self) -> bool {

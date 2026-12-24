@@ -46,7 +46,9 @@ use self::{
     texts::{TextOf, Texts},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _, button,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _,
+    album::{Album, Thing},
+    button,
     closeup::{Change, Place},
     composer::Composer,
     declared::steps_card,
@@ -78,6 +80,7 @@ pub struct Conversation {
     desk: Entity<Desk>,
     session: SessionId,
     closeup: Entity<Closeup>,
+    album: Entity<Album>,
     rows: Rows,
     scroller: Entity<MessageScrollerState>,
     composer: Entity<Composer>,
@@ -102,6 +105,7 @@ impl Conversation {
     pub fn new(
         session: SessionId,
         desk: &Entity<Desk>,
+        album: &Entity<Album>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -128,10 +132,18 @@ impl Conversation {
                 .update(cx, |scroller, cx| scroller.remeasure(cx));
         })
         .detach();
-        let composer = cx.new(|cx| Composer::new(session, desk, &closeup, window, cx));
+        // How wide a picture is, and so how many stand side by side, is known only once it is there.
+        cx.observe(album, |this, _, cx| {
+            this.scroller
+                .update(cx, |scroller, cx| scroller.remeasure(cx));
+            cx.notify();
+        })
+        .detach();
+        let composer = cx.new(|cx| Composer::new(session, desk, &closeup, album, window, cx));
         let mut conversation = Self {
             desk: desk.clone(),
             session,
+            album: album.clone(),
             rows: Rows::default(),
             scroller,
             composer,
@@ -431,8 +443,9 @@ impl Render for Conversation {
             }))
             .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().quiet))
             .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
-                this.composer
-                    .update(cx, |composer, cx| composer.name_files(files, window, cx));
+                this.composer.update(cx, |composer, cx| {
+                    composer.add(Thing::files(files), window, cx)
+                });
             }))
             .child(self.aloud())
             .children(find_bar)

@@ -12,6 +12,7 @@ use mia_terminal::Terminal;
 
 use crate::{
     ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane, TerminalPaneEvent, TerminalTheme,
+    album::{Album, Thing, in_words},
     composer::queue,
     conversation::Conversation,
     link::open_link,
@@ -26,6 +27,7 @@ pub struct SessionView {
     desk: Entity<Desk>,
     session: SessionId,
     closeup: Entity<Closeup>,
+    album: Entity<Album>,
     /// Kept while the agent shows its own interface, so that it is found as it was left.
     conversation: Option<Entity<Conversation>>,
     /// Below the agent's own interface.
@@ -47,6 +49,7 @@ impl SessionView {
         cx: &mut Context<Self>,
     ) -> Self {
         let closeup = desk.update(cx, |desk, cx| desk.closeup(session, cx));
+        let host = desk.read(cx).host().clone();
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&closeup, |view, closeup, cx| {
             // A conversation follows the closeup by itself.
@@ -76,6 +79,7 @@ impl SessionView {
             session,
             setup: cx.new(|cx| Setup::new(session, desk, &closeup, cx)),
             closeup,
+            album: cx.new(|_| Album::new(session, host)),
             conversation: None,
             pane: None,
             shown: None,
@@ -105,8 +109,8 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Conversation> {
-        let (session, desk) = (self.session, &self.desk);
-        let new = || cx.new(|cx| Conversation::new(session, desk, window, cx));
+        let (session, desk, album) = (self.session, &self.desk, &self.album);
+        let new = || cx.new(|cx| Conversation::new(session, desk, album, window, cx));
         self.conversation.get_or_insert_with(new).clone()
     }
 
@@ -120,8 +124,9 @@ impl SessionView {
             .sized(self.desk.read(cx).terminal_font() as f32 * cx.zoom().factor());
         let new = || {
             let pane = cx.new(|cx| TerminalPane::new(terminal, theme.clone(), window, cx));
-            cx.subscribe(&pane, |_, _, TerminalPaneEvent::OpenLink(url), cx| {
-                open_link(url, cx);
+            cx.subscribe(&pane, |view, _, event, cx| match event {
+                TerminalPaneEvent::OpenLink(url) => open_link(url, cx),
+                TerminalPaneEvent::Paste(item) => view.name(Thing::pasted(item), cx),
             })
             .detach();
             pane
@@ -129,6 +134,28 @@ impl SessionView {
         let pane = self.pane.get_or_insert_with(new).clone();
         pane.update(cx, |pane, cx| pane.set_theme(theme, cx));
         pane
+    }
+
+    /// Writes into the agent's own interface where these things are. For that, mia first makes
+    /// files of the pictures.
+    fn name(&self, things: Vec<Thing>, cx: &mut Context<Self>) {
+        let Some(terminal) = self.closeup.read(cx).terminal().cloned() else {
+            return;
+        };
+        let places = things.into_iter().map(|thing| match thing.other_file() {
+            Some(file) => Task::ready(Ok(file.to_owned())),
+            None => self.album.update(cx, |album, cx| album.add(thing, cx)).1,
+        });
+        let (places, desk) = (places.collect::<Vec<_>>(), self.desk.clone());
+        cx.spawn(async move |_, cx| {
+            for place in places {
+                match place.await {
+                    Ok(file) => terminal.paste(&in_words(&file)),
+                    Err(refused) => desk.update(cx, |desk, cx| desk.refuse(refused, cx)),
+                }
+            }
+        })
+        .detach();
     }
 }
 
@@ -149,6 +176,13 @@ impl Render for SessionView {
             (Mode::Terminal, Some(terminal)) => {
                 let pane = self.pane(terminal, window, cx);
                 let speaks = (pane.entity_id(), pane.focus_handle(cx));
+                let pane = div()
+                    .size_full()
+                    .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().quiet))
+                    .on_drop(cx.listener(|view, files: &ExternalPaths, _, cx| {
+                        view.name(Thing::files(files), cx);
+                    }))
+                    .child(pane);
                 (pane.into_any_element(), Some(speaks))
             }
             (Mode::Terminal, None) => {

@@ -8,6 +8,7 @@ choose-picture = 选择图片…
 remove-picture = 移除图片
 picture-unreadable = 无法读取该文件：{ $reason }
 picture-unknown = 无法识别该图片，请选择PNG、JPEG或WebP
+picture-too-large = 图片过大，缩小后仍超出agent的上限
 
 notifications = 通知
 notifications-when = mia不在前台时，通过桌面通知提醒

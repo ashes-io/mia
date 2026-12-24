@@ -42,12 +42,6 @@ pub fn folder_in(data: &Path) -> PathBuf {
     data.join("pictures")
 }
 
-/// Where a picture of the user's own lies below mia's data folder, whether it is there or not. It
-/// is a PNG.
-pub fn picture_file(data: &Path, id: PictureId) -> PathBuf {
-    file(&folder_in(data), id, PictureKind::Png)
-}
-
 /// Removes all pictures of the user's own but these. One that cannot be removed only takes room,
 /// and gets another chance the next time.
 pub fn tidy(data: &Path, used: impl Iterator<Item = PictureId>) {

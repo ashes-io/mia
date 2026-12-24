@@ -67,7 +67,7 @@ pub enum Ask {
         picture: Picture,
     },
     Picture {
-        session: SessionId,
+        session: Option<SessionId>,
         id: PictureId,
     },
     /// Like the workbench.

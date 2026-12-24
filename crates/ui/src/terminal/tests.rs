@@ -343,8 +343,8 @@ async fn a_link_is_opened_with_control_and_a_click(cx: &mut TestAppContext) {
     click(&mut shown, 1, Modifiers::control());
     assert!(events.try_recv().is_err());
     click(&mut shown, 8, Modifiers::control());
-    let TerminalPaneEvent::OpenLink(link) = events.try_recv().expect("an event");
-    assert_eq!(link, "https://a.example/x");
+    let opened = TerminalPaneEvent::OpenLink("https://a.example/x".into());
+    assert_eq!(events.try_recv(), Ok(opened));
 }
 
 #[gpui_kit::test]
