@@ -10,8 +10,8 @@ use std::{
 use mia_agents::Agent;
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotId, Command, Event, Installation, Live, ModelSpec,
-    Profile, Refused, Run, SessionId, Workbench,
+    AgentId, AgentSettings, AutomationId, BotId, ChangedFile, Command, Event, Installation, Live,
+    Loss, ModelSpec, Profile, Refused, Review, Run, SessionId, Workbench,
 };
 use mia_models::{Draft, Helper};
 use mia_store::{BotFolder, Error, Position, Store};
@@ -21,6 +21,7 @@ use crate::{
     core::{Clock, Core, Inbox, LookersOn, all_agents},
     drafts::Drafts,
     follower::{Feed, Follower},
+    launch::Sender,
     ledger::Ledger,
 };
 
@@ -139,6 +140,8 @@ impl Engine {
             leaving: Vec::new(),
             errands: Default::default(),
             drafts: Drafts::default(),
+            reviews: Default::default(),
+            deeds: Default::default(),
             inbox: inbox.clone(),
             clock: world.clock,
             lookers_on: LookersOn::default(),
@@ -190,6 +193,25 @@ impl Engine {
         follower
     }
 
+    /// Follows what a worker has changed. mia looks again whenever the worker has done something,
+    /// and now and then because others may have.
+    pub fn review(&self, worker: SessionId) -> Follower<Result<Review, Refused>> {
+        let (feed, follower) = Feed::new();
+        self.inbox.put(move |core| core.follow_review(worker, feed));
+        follower
+    }
+
+    /// All lines of a changed file as one hunk of a unified diff, for whoever follows the review it
+    /// is from. If the file has changed once more since, a new review is about to come.
+    pub fn compare(&self, worker: SessionId, file: ChangedFile) -> Answer<String> {
+        self.ask_for(move |core, answer| core.compare(worker, file, answer))
+    }
+
+    /// What would be lost if the changes of a worker were discarded.
+    pub fn loss(&self, worker: SessionId) -> Answer<Loss> {
+        self.ask_for(move |core, answer| core.loss(worker, answer))
+    }
+
     /// Up to `limit` entries of a transcript that come before others.
     pub fn earlier(&self, session: SessionId, before: Position, limit: u32) -> Answer<Page> {
         self.ask(move |core| core.page(session, Some(before), limit))
@@ -222,27 +244,32 @@ impl Engine {
 
     /// Asks an agent for its models. It is started for that, which can take seconds.
     pub fn models(&self, agent: AgentId) -> Answer<Vec<ModelSpec>> {
-        let (sender, receiver) = async_channel::bounded(1);
-        self.inbox
-            .put(move |core| core.ask_for_models(&agent, sender));
-        Answer(receiver)
+        self.ask_for(move |core, answer| core.ask_for_models(&agent, answer))
     }
 
     /// Looks where the user has an agent. Its program is run for that, to ask for its version.
     pub fn find(&self, agent: AgentId) -> Answer<Installation> {
-        let (sender, receiver) = async_channel::bounded(1);
-        self.inbox.put(move |core| core.find_agent(&agent, sender));
-        Answer(receiver)
+        self.ask_for(move |core, answer| core.find_agent(&agent, answer))
     }
 
     /// Has a helper write a short text for the user, such as a commit message for a diff. It is
     /// written in `language`, called by its own name. There is always a draft; if whoever should
     /// have written it could not, that is said in it.
     pub fn draft(&self, helper: Helper, material: String, language: String) -> Answer<Draft> {
-        let (sender, receiver) = async_channel::bounded(1);
-        self.inbox
-            .put(move |core| core.draft(helper, material, language, sender));
-        Answer(receiver)
+        self.ask_for(move |core, answer| core.draft(helper, material, language, answer))
+    }
+
+    /// Like `draft`, about the changes of a worker: a commit message for what is not committed
+    /// yet, or the text of a pull request with all of them.
+    pub fn draft_about_changes(
+        &self,
+        worker: SessionId,
+        helper: Helper,
+        language: String,
+    ) -> Answer<Draft> {
+        self.ask_for(move |core, answer| {
+            core.draft_about_changes(worker, helper, language, answer);
+        })
     }
 
     /// Ends every agent and terminal, and waits for them up to `limit`. False if some are left
@@ -252,6 +279,16 @@ impl Engine {
         self.inbox.put(Core::quit);
         let ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
         ended.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Disconnected)
+    }
+
+    /// Asks for something that takes a while to find out.
+    fn ask_for<T: Send + 'static>(
+        &self,
+        question: impl FnOnce(&mut Core, Sender<T>) + Send + 'static,
+    ) -> Answer<T> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.inbox.put(move |core| question(core, sender));
+        Answer(receiver)
     }
 
     fn ask<T: Send + 'static>(

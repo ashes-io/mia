@@ -11,23 +11,17 @@ use std::{
 };
 
 use common::{User, paths, read, write};
-use mia_domain::Worktree;
-use mia_git::{ChangeKind, Changes, Content, FileChange, FileKind};
+use mia_domain::{ChangeKind, Changes, Content, FileKind, Worktree};
 
-use ChangeKind::{Added, Deleted, Modified};
+use ChangeKind::{Created, Deleted, Edited};
 
 /// Everything about the changed files that a person gets to see.
 fn seen(changes: &Changes) -> Vec<(&str, ChangeKind, FileKind, Option<FileKind>, Content)> {
-    let file =
-        |file: &'_ FileChange| (file.kind.clone(), file.file, file.was, file.content.clone());
-    changes
-        .files
-        .iter()
-        .map(|change| {
-            let (kind, is, was, content) = file(change);
-            (change.path.to_str().unwrap(), kind, is, was, content)
-        })
-        .collect()
+    let files = changes.files.iter().map(|file| {
+        let path = file.path.to_str().unwrap();
+        (path, file.kind.clone(), file.file, file.was, file.content)
+    });
+    files.collect()
 }
 
 fn text(added: usize, removed: usize) -> Content {
@@ -57,7 +51,8 @@ fn a_new_worktree_has_no_changes() {
     assert_eq!(changes.base, worktree.start);
     assert!(changes.files.is_empty());
     assert!(changes.uncommitted.is_empty());
-    assert_eq!(changes.count(), (0, 0));
+    let extent = changes.extent();
+    assert_eq!((extent.added, extent.removed), (0, 0));
 }
 
 #[test]
@@ -97,15 +92,15 @@ fn every_kind_of_change_is_told_apart() {
     assert_eq!(
         seen(&changes),
         [
-            ("README.md", Modified, File, None, text(1, 0)),
-            ("edited", Modified, File, None, text(2, 1)),
-            ("empty", Added, File, None, text(0, 0)),
+            ("README.md", Edited, File, None, text(1, 0)),
+            ("edited", Edited, File, None, text(2, 1)),
+            ("empty", Created, File, None, text(0, 0)),
             ("gone", Deleted, File, None, text(0, 20)),
-            ("link", Modified, Link, Some(File), text(1, 20)),
-            ("new/untracked.txt", Added, File, None, text(2, 0)),
+            ("link", Edited, Link, Some(File), text(1, 20)),
+            ("new/untracked.txt", Created, File, None, text(2, 0)),
             (
                 "picture.png",
-                Modified,
+                Edited,
                 File,
                 None,
                 Content::Binary {
@@ -113,10 +108,10 @@ fn every_kind_of_change_is_told_apart() {
                     after: 7
                 }
             ),
-            ("script.sh", Modified, Executable, Some(File), text(0, 0)),
+            ("script.sh", Edited, Executable, Some(File), text(0, 0)),
             (
                 "新/家",
-                ChangeKind::Renamed {
+                ChangeKind::Moved {
                     from: "moved".into()
                 },
                 File,
@@ -129,7 +124,8 @@ fn every_kind_of_change_is_told_apart() {
         changes.uncommitted,
         paths(["README.md", "empty", "new/untracked.txt"])
     );
-    assert_eq!(changes.count(), (7, 41));
+    let extent = changes.extent();
+    assert_eq!((extent.files, extent.added, extent.removed), (9, 7, 41));
 }
 
 #[test]
@@ -210,18 +206,19 @@ fn a_target_that_was_rewritten_does_not_add_to_the_changes() {
 fn files_that_are_too_large_to_show_are_only_named() {
     let user = User::new();
     let worktree = user.worktree();
-    let large = "0123456789abcde\n".repeat(200_000);
+    let large = "0123456789abcde\n".repeat(600_000);
     write(&worktree.path, "large.csv", &large);
     write(&worktree.path, "small.csv", &large[..160_000]);
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
     let too_large = Content::TooLarge {
         before: 0,
-        after: 3_200_000,
+        after: 9_600_000,
     };
     assert_eq!(changes.files[0].content, too_large);
     assert_eq!(changes.files[1].content, text(10_000, 0));
-    assert_eq!(git.diff(&changes, &changes.files[0]).unwrap(), []);
+    let lines = git.compare(&changes, &changes.files[0]).unwrap();
+    assert_eq!(lines, "");
 }
 
 #[test]
@@ -271,8 +268,8 @@ fn a_change_made_right_after_staging_is_seen() {
 
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
-    let diff = git.diff(&changes, &changes.files[0]).unwrap();
-    assert_eq!(diff[0].lines[0].text, "two");
+    let lines = git.compare(&changes, &changes.files[0]).unwrap();
+    assert!(lines.ends_with("+two\n"), "{lines}");
 }
 
 #[test]
@@ -281,7 +278,7 @@ fn a_file_that_is_renamed_but_not_committed_is_seen_as_such() {
     let worktree = user.worktree();
     user.git(&worktree.path, &["mv", "README.md", "说明.md"]);
     let changes = user.mia().changes(&worktree).unwrap();
-    let renamed = ChangeKind::Renamed {
+    let renamed = ChangeKind::Moved {
         from: "README.md".into(),
     };
     assert_eq!(
@@ -304,7 +301,7 @@ fn a_file_the_agent_stopped_tracking_counts_as_deleted() {
         seen(&changes),
         [
             (".env", Deleted, FileKind::File, None, text(0, 1)),
-            (".gitignore", Added, FileKind::File, None, text(1, 0)),
+            (".gitignore", Created, FileKind::File, None, text(1, 0)),
         ]
     );
 }
@@ -326,12 +323,13 @@ fn links_are_never_followed() {
     assert_eq!(
         seen(&changes),
         [
-            ("docs", Added, Link, None, text(1, 0)),
+            ("docs", Created, Link, None, text(1, 0)),
             ("docs/guide.md", Deleted, File, None, text(0, 1)),
         ]
     );
-    let diff = git.diff(&changes, &changes.files[0]).unwrap();
-    assert_eq!(diff[0].lines[0].text, secrets.to_str().unwrap());
+    let lines = git.compare(&changes, &changes.files[0]).unwrap();
+    let place = format!("+{}\n", secrets.display());
+    assert!(lines.contains(&place), "{lines}");
 }
 
 #[test]
@@ -391,13 +389,14 @@ fn repositories_inside_a_worktree_are_named_and_left_alone() {
         seen(&changes),
         [(
             "lib",
-            Modified,
+            Edited,
             FileKind::Repository,
             None,
             Content::Repository
         )]
     );
-    assert_eq!(git.diff(&changes, &changes.files[0]).unwrap(), []);
+    let lines = git.compare(&changes, &changes.files[0]).unwrap();
+    assert_eq!(lines, "");
 }
 
 /// Checks that the work is seen as it is.
@@ -410,13 +409,12 @@ fn assert_seen(user: &User, worktree: &Worktree) {
     assert_eq!(
         seen(&changes),
         [
-            ("README.md", Modified, FileKind::File, None, text(2, 0)),
-            ("new.txt", Added, FileKind::File, None, text(1, 0)),
+            ("README.md", Edited, FileKind::File, None, text(2, 0)),
+            ("new.txt", Created, FileKind::File, None, text(1, 0)),
         ]
     );
-    let diff = git.diff(&changes, &changes.files[0]).unwrap();
-    let lines: Vec<_> = diff[0].lines.iter().map(|line| &*line.text).collect();
-    assert_eq!(lines, ["# Decoder", "", "Edited."]);
+    let lines = git.compare(&changes, &changes.files[0]).unwrap();
+    assert_eq!(lines, "@@ -1 +1,3 @@\n # Decoder\n+\n+Edited.\n");
 }
 
 #[test]
@@ -436,14 +434,15 @@ fn the_users_settings_change_nothing() {
     );
     assert_seen(&user, &worktree);
 
-    let edited = lines("long").replace("long 2\n", "2\n");
-    write(&worktree.path, "long", edited.replace("long 15\n", "15\n"));
+    write(
+        &worktree.path,
+        "long",
+        lines("long").replace("long 2\n", "2\n"),
+    );
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
-    let diff = git.diff(&changes, &changes.files[1]).unwrap();
-    let lengths: Vec<_> = diff.iter().map(|hunk| hunk.lines.len()).collect();
-    // Lines 1 to 5 and 12 to 18, and one more for each edited line.
-    assert_eq!(lengths, [6, 8]);
+    let lines = git.compare(&changes, &changes.files[1]).unwrap();
+    assert_eq!(lines.lines().count(), 1 + 21);
 }
 
 #[test]

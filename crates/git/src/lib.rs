@@ -18,7 +18,7 @@
 //! | | Runs from the repository or its configuration |
 //! | --- | --- |
 //! | [`Git::repository`], [`Git::checkouts`], [`GitHub::pull_request`], [`GitHub::events`] | nothing: safe before the user trusts the project |
-//! | [`Git::ensure`], [`Git::changes`], [`Git::diff`], [`Git::standing`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
+//! | [`Git::ensure`], [`Git::changes`], [`Git::compare`], [`Git::standing`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
 //! | [`Git::merge`] | the same, and the program that signs |
 //! | [`Git::commit`] | the same, the program that signs, and all hooks |
 //! | [`Git::push`], [`GitHub::open`] | the same, all hooks, and what connects to the remote |
@@ -54,11 +54,8 @@ mod program;
 mod status;
 mod worktree;
 
-pub use changes::{ChangeKind, Changes, Content, FileChange, FileKind};
-pub use diff::{Hunk, Line, Side};
+pub use changes::Look;
 pub use error::Error;
 pub use events::News;
 pub use git::{Checkout, Git, Repository};
-pub use github::{Checks, GitHub, PullRequest, PullRequestState, Review};
-pub use landing::Standing;
-pub use loss::{Commit, Loss};
+pub use github::GitHub;

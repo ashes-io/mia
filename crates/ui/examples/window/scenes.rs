@@ -48,6 +48,18 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "changes-asked",
+        state: |l| landed(l, true),
+        memory: || opened(&[13, 12]),
+        acts: &[],
+    },
+    Scene {
+        name: "changes-unasked",
+        state: |l| landed(l, false),
+        memory: || opened(&[12, 13]),
+        acts: &[],
+    },
+    Scene {
         name: "stuck",
         state: |l| State {
             workbench: Ok(sample::stuck(l)),
@@ -918,6 +930,38 @@ fn usual(l: Language) -> State {
         workbench: Ok(sample::workbench(l)),
         backstage: Backstage::with(sample::talks(l)),
     }
+}
+
+/// The first worker has left changes, and its bot may have asked about the item.
+fn landed(l: Language, has_asked: bool) -> State {
+    let mut state = usual(l);
+    let workbench = state.workbench.as_mut().unwrap();
+    let mut workers = workbench.sessions.iter_mut();
+    let worker = workers.find(|it| it.id == id(12)).unwrap();
+    let extent = Extent {
+        files: 7,
+        added: 40,
+        removed: 9,
+        ..Extent::default()
+    };
+    sample::changes::leave(worker, extent);
+    let mut items = workbench.items.iter_mut();
+    let item = items.find(|it| it.number == 12).unwrap();
+    item.proceed(sample::ago(4)).unwrap();
+    if has_asked {
+        let question = l.pick(
+            "All tests pass, and I have read the changes. Merge them now?",
+            "测试都过了，改动我也看过了。现在合并吗？",
+        );
+        let question = Decision {
+            question: question.into(),
+            answers: Vec::new(),
+            several: false,
+            changes_of: Some(id(12)),
+        };
+        item.ask(question, sample::ago(3)).unwrap();
+    }
+    state
 }
 
 /// Something wakes the bots, and one of those fails.

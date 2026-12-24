@@ -5,8 +5,8 @@ mod common;
 use std::{fs, os::unix::fs::symlink};
 
 use common::{User, paths, read, write};
-use mia_domain::Worktree;
-use mia_git::{Commit, Error, Git, Loss};
+use mia_domain::{Commit, Loss, Worktree};
+use mia_git::{Error, Git};
 
 fn subjects(loss: &Loss) -> Vec<&str> {
     loss.commits.iter().map(|commit| &*commit.subject).collect()
@@ -37,8 +37,8 @@ fn a_worktree_with_nothing_to_lose_can_just_be_removed() {
     // Merged work is in the target.
     git.ensure(&worktree).unwrap();
     write(&worktree.path, "new.rs", "new\n");
-    user.commit_all(&worktree.path, "Work");
-    git.merge(&worktree, "Merge").unwrap();
+    let commit = user.commit_all(&worktree.path, "Work");
+    git.merge(&worktree, &commit, "Merge").unwrap();
     git.remove(&worktree, &Loss::default()).unwrap();
     assert_gone(&user, &worktree);
     assert_eq!(read(&user.project, "new.rs"), "new\n");
@@ -118,8 +118,8 @@ fn commits_that_are_kept_elsewhere_are_not_lost() {
     user.git(&user.folder, &["init", "--quiet", "--bare", remote]);
     user.git(&user.project, &["remote", "add", "origin", remote]);
     write(&worktree.path, "a", "");
-    user.commit_all(&worktree.path, "Pushed");
-    git.push(&worktree).unwrap();
+    let commit = user.commit_all(&worktree.path, "Pushed");
+    git.push(&worktree, &commit).unwrap();
     assert!(git.loss(&worktree).unwrap().is_empty());
 
     write(&worktree.path, "b", "");

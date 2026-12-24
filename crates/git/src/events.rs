@@ -4,13 +4,13 @@ use std::{
 };
 
 use jiff::{SignedDuration, Timestamp, fmt::rfc2822};
-use mia_domain::{Detail, EventKind, GitHubEvent, TrustedFolder};
+use mia_domain::{Checks, Detail, EventKind, GitHubEvent, TrustedFolder};
 use serde::Deserialize;
 
 use crate::{
-    Checks, Error, GitHub,
+    Error, GitHub,
     git::Place,
-    github::{Check, SIGN_IN},
+    github::{Check, SIGN_IN, sum},
     program::Call,
 };
 
@@ -401,7 +401,7 @@ impl PullRequest {
         // They can run again for the same commit.
         let id = format!("{} checked {at}", self.head_ref_oid);
         Some(GitHubEvent {
-            detail: Some(match Checks::sum(checks) {
+            detail: Some(match sum(checks) {
                 Checks::Failing(names) => Detail::ChecksFailed(names),
                 _ => Detail::ChecksPassed,
             }),

@@ -757,6 +757,7 @@ fn decisions(questions: Vec<wire::Question>) -> Vec<Decision> {
             .map(answer)
             .collect(),
         several: false,
+        changes_of: None,
     };
     questions.into_iter().map(decision).collect()
 }

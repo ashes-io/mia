@@ -1,8 +1,8 @@
 //! Workers: sessions that do one job for a bot and end it with a report.
 
 use mia_domain::{
-    BotId, Delivery, Entry, Item, ItemId, ItemState, Kind, NoReport, Outcome, Party, Passage,
-    Project, Role, Session, SessionId, SessionState, Verdict, Workbench,
+    BotId, Delivery, Entry, Fate, Item, ItemId, ItemState, Kind, Landing, LandingState, NoReport,
+    Outcome, Party, Passage, Project, Role, Session, SessionId, SessionState, Verdict, Workbench,
 };
 
 use crate::{
@@ -130,6 +130,31 @@ impl Core {
         }
     }
 
+    /// A worker by its name with the number of its item, if the user can decide on its changes.
+    pub fn worker_with_changes(
+        &self,
+        bot: BotId,
+        name: &str,
+    ) -> Result<(SessionId, Option<u32>), String> {
+        let workbench = self.ledger.workbench();
+        let worker = worker_named(workbench, bot, name)?;
+        let name = &worker.title;
+        if worker.has_open_job() {
+            return Err(format!(
+                "Nothing was asked, because `{name}` has not reported yet."
+            ));
+        }
+        if worker.landing.as_ref().is_some_and(Landing::is_over) {
+            return Err(format!(
+                "Nothing was asked: the user has already decided on the changes of `{name}`, \
+                 and they are {}.",
+                fate(worker).unwrap_or_default()
+            ));
+        }
+        let item = worker.item().and_then(|item| workbench.item(item));
+        Ok((worker.id, item.map(|item| item.number)))
+    }
+
     pub fn stop_worker(&mut self, bot: BotId, name: &str) -> Told {
         let worker = worker_named(self.ledger.workbench(), bot, name)?;
         let (id, name) = (worker.id, worker.title.clone());
@@ -218,12 +243,34 @@ pub fn describe(worker: &Session) -> String {
         SessionState::Stopped { interrupted: true } => "cut off in the middle of its work",
         SessionState::Stopped { interrupted: false } => "waiting for a place to work",
     };
-    match worker.verdict {
-        None => state.into(),
-        Some(Verdict::Succeeded) => "has reported success".into(),
-        Some(Verdict::Failed) => "has reported a failure".into(),
-        Some(Verdict::Missing(_)) => "is over without a report".into(),
+    let verdict = match worker.verdict {
+        None => return state.into(),
+        Some(Verdict::Succeeded) => "has reported success",
+        Some(Verdict::Failed) => "has reported a failure",
+        Some(Verdict::Missing(_)) => "is over without a report",
+    };
+    match fate(worker) {
+        Some(fate) => format!("{verdict}; its changes are {fate}"),
+        None => verdict.into(),
     }
+}
+
+/// What has become of the changes of a worker, in words.
+fn fate(worker: &Session) -> Option<&'static str> {
+    Some(match worker.landing.as_ref()?.state {
+        LandingState::WithBot | LandingState::Undecided => "waiting for the user to decide",
+        LandingState::Decided(Fate::PutOff) => "put off by the user",
+        LandingState::Decided(Fate::SentBack) => "sent back to it",
+        LandingState::Decided(Fate::Proposed) => "in a pull request",
+        LandingState::Decided(Fate::Merged) => "merged",
+        LandingState::Decided(Fate::Discarded) => "discarded",
+    })
+}
+
+/// Whether the user has not said yet what becomes of the changes of a worker.
+pub fn awaits_decision(worker: &Session) -> bool {
+    let landing = worker.landing.as_ref();
+    landing.is_some_and(|landing| !matches!(landing.state, LandingState::Decided(_)))
 }
 
 pub fn workers_of(workbench: &Workbench, bot: BotId) -> impl Iterator<Item = &Session> {

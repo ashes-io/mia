@@ -60,6 +60,10 @@ _Avoid_: Base, parent
 What a **Worker** did in its **Worktree**, committed or not.
 _Avoid_: Diff, patch
 
+**Landing**:
+What becomes of a **Worker**'s **Changes** once its job is over: merged into the **Target**, put into a pull request, sent back to the **Worker**, put off or discarded. Only the user decides it.
+_Avoid_: Delivery, integration
+
 **Mode**:
 How a **Session** is shown: Chat, mia's own view of the conversation, or Terminal, the **Agent**'s own interface.
 _Avoid_: Surface, view type

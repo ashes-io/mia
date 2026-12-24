@@ -3,6 +3,7 @@
 mod automations;
 mod backstage;
 mod cast;
+pub mod changes;
 mod exchanges;
 mod talks;
 

@@ -6,7 +6,7 @@ use mia_domain::{BotId, Item, ItemCommand, ItemError, ItemId, ItemState, Refused
 use crate::{
     core::{Core, new_id},
     tools::Told,
-    workers::open_jobs,
+    workers::{awaits_decision, open_jobs},
 };
 
 impl Core {
@@ -79,6 +79,9 @@ impl Core {
             let session = self.ledger.workbench().session(*asker);
             session.is_some_and(|it| it.has_open_job() || !it.is_worker())
         });
+        for worker in self.workers_of_item(id) {
+            self.leave_to_bot(worker);
+        }
         let session = match asker {
             Some(session) => session,
             None => self.home(owner)?,
@@ -87,6 +90,11 @@ impl Core {
         let words = format!("> {question}\n> (#{number})\n\n{text}");
         self.add_prompt(session, words, None)?;
         Ok(())
+    }
+
+    fn workers_of_item(&self, item: ItemId) -> Vec<SessionId> {
+        let workers = self.ledger.workbench().workers(item);
+        workers.map(|worker| worker.id).collect()
     }
 
     pub fn create_item(&mut self, bot: BotId, title: String, done_means: String) -> Told {
@@ -104,6 +112,21 @@ impl Core {
     pub fn update_item(&mut self, bot: BotId, update: ItemUpdate) -> Told {
         let ItemUpdate { item, change } = update;
         let id = self.own_item(bot, item)?;
+        let undecided = {
+            let mut workers = self.ledger.workbench().workers(id);
+            workers
+                .find(|worker| awaits_decision(worker))
+                .map(|it| it.title.clone())
+        };
+        if change == ItemChange::Finish
+            && let Some(name) = undecided
+        {
+            return Err(format!(
+                "Nothing was changed: the changes of `{name}` are still in its worktree, and only the \
+                 user says what becomes of them. mia asks them when you end your turn, and you \
+                 get a message when they have decided. Leave #{item} open until then."
+            ));
+        }
         let outcome = self.change_item(id, |item, jobs, now| match change {
             ItemChange::Proceed => {
                 item.reopen(now);
@@ -125,9 +148,17 @@ impl Core {
 
     /// Puts a question to the user, on the item that cannot go on without the answer.
     pub fn ask_user(&mut self, asker: SessionId, question: UserQuestion) -> Told {
-        let UserQuestion { decision, item } = question;
+        let UserQuestion {
+            mut decision,
+            item,
+            changes_of,
+        } = question;
         let session = self.known(asker).map_err(|error| error.to_string())?;
         let bot = session.bot().ok_or("only bots and workers have items")?;
+        let worker = changes_of.map(|name| self.worker_with_changes(bot, &name));
+        let worker = worker.transpose()?;
+        decision.changes_of = worker.map(|(worker, _)| worker);
+        let item = item.or(worker.and_then(|(_, item)| item));
         let id = match (item, session.item()) {
             // A worker sees no other items than its own.
             (Some(number), None) => self.open_item(bot, number)?,

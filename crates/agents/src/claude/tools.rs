@@ -177,6 +177,7 @@ pub fn questions(input: &Value) -> Vec<Decision> {
             question: question.question,
             answers: question.options.into_iter().map(answer).collect(),
             several: question.multi_select,
+            changes_of: None,
         })
         .collect()
 }

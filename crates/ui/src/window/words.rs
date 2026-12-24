@@ -3,8 +3,9 @@
 use gpui_kit::SharedString;
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Dialog, Failure, ItemError, Mode, NoReport, Obstacle, Outcome, Party,
-    PermissionMode, Refused, Role, Session, SessionState, Verdict, Workbench,
+    Bot, ChainId, Dialog, Failure, Fate, ItemError, Landing, LandingState, Mode, NoReport,
+    Obstacle, Outcome, Party, PermissionMode, Refused, Role, Session, SessionState, Verdict,
+    Workbench,
 };
 
 use super::desk::{Page, Panel};
@@ -33,17 +34,35 @@ impl Language {
         }
     }
 
-    /// How things are in a session: what came of the job of a worker that rests after it, and
-    /// otherwise what the agent is doing.
+    /// How things are in a session: what came of the job of a worker that rests after it and of
+    /// its changes, and otherwise what the agent is doing.
     pub fn progress(self, session: &Session, now: Timestamp) -> SharedString {
         let rests = matches!(
             session.state,
             SessionState::Idle(_) | SessionState::Stopped { .. }
         );
         match session.verdict.filter(|_| rests) {
-            Some(verdict) => self.verdict(verdict).into(),
+            Some(verdict) => {
+                let landing = session.landing.as_ref();
+                let landing = landing.and_then(|landing| self.landing(landing));
+                let verdict = SharedString::from(self.verdict(verdict));
+                joined([Some(verdict), landing].into_iter().flatten())
+            }
             None => self.doing(&session.state, now),
         }
+    }
+
+    /// What became of changes, unless that is up to the bot or the worker for now.
+    fn landing(self, landing: &Landing) -> Option<SharedString> {
+        let words = match landing.state {
+            LandingState::WithBot | LandingState::Decided(Fate::SentBack) => return None,
+            LandingState::Undecided => self.pick("Changes wait for you", "改动等你决定"),
+            LandingState::Decided(Fate::PutOff) => self.pick("Changes put off", "改动先放着"),
+            LandingState::Decided(Fate::Proposed) => self.pick("In a pull request", "已提 PR"),
+            LandingState::Decided(Fate::Merged) => self.pick("Merged", "已合并"),
+            LandingState::Decided(Fate::Discarded) => self.pick("Discarded", "改动已丢弃"),
+        };
+        Some(words.into())
     }
 
     fn verdict(self, verdict: Verdict) -> &'static str {
@@ -319,6 +338,7 @@ impl Language {
             }
             Refused::Quitting => self.pick("mia is about to end", "mia 正在退出"),
             Refused::Agent(obstacle) => return self.obstacle(obstacle),
+            Refused::Landing(hurdle) => return self.hurdle(hurdle),
             Refused::WrongSetting(reason)
             | Refused::NotSaved(reason)
             | Refused::NotWritten(reason)

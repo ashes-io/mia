@@ -1,6 +1,7 @@
 use std::{io, path::PathBuf};
 
 use jiff::Timestamp;
+use mia_domain::Hurdle;
 
 /// Why something did not happen. Unless a function says otherwise, nothing has changed then.
 #[derive(Debug, thiserror::Error)]
@@ -51,4 +52,20 @@ pub enum Error {
     Failed { command: String, said: String },
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+impl From<Error> for Hurdle {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Changed => Self::Changed,
+            Error::NoFolder(_) => Self::Gone,
+            Error::Conflicts(files) => Self::Conflicts(files),
+            Error::InTheWay { folder, files } => Self::InTheWay { folder, files },
+            Error::NoTarget => Self::NoTarget,
+            Error::NoRemote => Self::NoRemote,
+            Error::NotInstalled(program) => Self::NotInstalled(program.into()),
+            Error::SignedOut => Self::SignedOut,
+            other => Self::Failed(other.to_string()),
+        }
+    }
 }

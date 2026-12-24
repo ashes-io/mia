@@ -5,8 +5,8 @@ mod common;
 use std::{fs, path::Path};
 
 use common::{User, paths, read, write};
-use mia_domain::{CommitId, Worktree};
-use mia_git::{Error, Standing};
+use mia_domain::{CommitId, Standing, Worktree};
+use mia_git::Error;
 
 /// The message of a commit and its files, each with a letter for its kind of change.
 fn show(user: &User, folder: &Path, commit: &str) -> String {
@@ -18,6 +18,19 @@ fn show(user: &User, folder: &Path, commit: &str) -> String {
 fn work(user: &User, worktree: &Worktree, name: &str, content: &str) -> CommitId {
     write(&worktree.path, name, content);
     user.commit_all(&worktree.path, "Work")
+}
+
+const CLEAN: Standing = Standing::Clean {
+    target_has_moved: false,
+};
+const APART: Standing = Standing::Clean {
+    target_has_moved: true,
+};
+
+fn standing(user: &User, worktree: &Worktree) -> Standing {
+    let git = user.mia();
+    let look = git.changes(worktree).unwrap();
+    git.standing(worktree, &look).unwrap()
 }
 
 fn status(user: &User) -> String {
@@ -33,7 +46,7 @@ fn a_commit_holds_exactly_what_was_seen() {
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
     let message = "修复超时\n\n#42 is a heading here, not a comment.";
-    let commit = git.commit(&worktree, &changes, message).unwrap();
+    let commit = git.commit(&worktree, &changes.snapshot, message).unwrap();
     assert_eq!(user.commit(&worktree.path, "mia/fix-it-000001"), commit);
     assert_eq!(
         show(&user, &worktree.path, "HEAD"),
@@ -57,7 +70,9 @@ fn what_nobody_has_seen_is_not_committed() {
     write(&worktree.path, "a", "seen\n");
     let changes = git.changes(&worktree).unwrap();
     let refuse = || {
-        let refused = git.commit(&worktree, &changes, "Work").unwrap_err();
+        let refused = git
+            .commit(&worktree, &changes.snapshot, "Work")
+            .unwrap_err();
         assert!(matches!(refused, Error::Changed), "{refused:?}");
     };
     write(&worktree.path, "a", "not seen\n");
@@ -68,7 +83,7 @@ fn what_nobody_has_seen_is_not_committed() {
     assert_eq!(user.commit(&worktree.path, "HEAD"), worktree.start);
 
     fs::remove_file(worktree.path.join("b")).unwrap();
-    git.commit(&worktree, &changes, "Work").unwrap();
+    git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     refuse();
 }
 
@@ -85,7 +100,9 @@ fn the_users_hooks_have_their_say_about_a_commit() {
         "if git grep --cached TODO; then echo 还有没做完的事 >&2; exit 1; fi",
     );
     user.script(&hooks.join("commit-msg"), "echo 'Reviewed: yes' >> $1");
-    let refused = git.commit(&worktree, &changes, "Work").unwrap_err();
+    let refused = git
+        .commit(&worktree, &changes.snapshot, "Work")
+        .unwrap_err();
     assert_eq!(
         refused.to_string(),
         "`git commit` failed: a:TODO\n还有没做完的事"
@@ -94,7 +111,7 @@ fn the_users_hooks_have_their_say_about_a_commit() {
 
     write(&worktree.path, "a", "done\n");
     let changes = git.changes(&worktree).unwrap();
-    git.commit(&worktree, &changes, "Work").unwrap();
+    git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     let message = user.git(&worktree.path, &["log", "-1", "--format=%B"]);
     assert_eq!(message, "Work\nReviewed: yes");
 }
@@ -112,7 +129,9 @@ fn a_merge_the_agent_left_unfinished_is_not_committed() {
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
     assert_eq!(changes.uncommitted, paths(["README.md"]));
-    let refused = git.commit(&worktree, &changes, "Merge").unwrap_err();
+    let refused = git
+        .commit(&worktree, &changes.snapshot, "Merge")
+        .unwrap_err();
     assert!(
         matches!(&refused, Error::Conflicts(files) if *files == paths(["README.md"])),
         "{refused:?}"
@@ -121,7 +140,7 @@ fn a_merge_the_agent_left_unfinished_is_not_committed() {
     write(&worktree.path, "README.md", "both\n");
     user.git(&worktree.path, &["add", "README.md"]);
     let changes = git.changes(&worktree).unwrap();
-    git.commit(&worktree, &changes, "Merge").unwrap();
+    git.commit(&worktree, &changes.snapshot, "Merge").unwrap();
     let parents = user.git(&worktree.path, &["log", "-1", "--format=%p"]);
     assert_eq!(parents.split(' ').count(), 2);
 }
@@ -142,10 +161,10 @@ fn commits_and_merges_are_signed_if_the_user_wants_that() {
     write(&worktree.path, "a", "");
     let git = user.mia();
     let changes = git.changes(&worktree).unwrap();
-    git.commit(&worktree, &changes, "Work").unwrap();
+    let commit = git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     write(&user.project, "b", "");
     user.commit_all(&user.project, "Theirs");
-    git.merge(&worktree, "Merge").unwrap();
+    git.merge(&worktree, &commit, "Merge").unwrap();
     for name in ["mia/fix-it-000001", "main"] {
         let commit = user.git(&user.project, &["cat-file", "commit", name]);
         assert!(commit.contains("gpgsig SIGNED"), "{commit}");
@@ -157,17 +176,17 @@ fn work_is_merged_into_the_branch_it_came_from() {
     let user = User::new();
     let git = user.mia();
     let worktree = user.worktree();
-    assert_eq!(git.standing(&worktree).unwrap(), Standing::Nothing);
+    assert_eq!(standing(&user, &worktree), Standing::Nothing);
     let commit = work(&user, &worktree, "new.rs", "new\n");
-    assert_eq!(git.standing(&worktree).unwrap(), Standing::Clean);
+    assert_eq!(standing(&user, &worktree), CLEAN);
 
-    assert_eq!(git.merge(&worktree, "Merge").unwrap(), commit);
+    assert_eq!(git.merge(&worktree, &commit, "Merge").unwrap(), commit);
     assert_eq!(user.commit(&user.project, "main"), commit);
     assert_eq!(read(&user.project, "new.rs"), "new\n");
     assert_eq!(status(&user), "## main");
-    assert_eq!(git.standing(&worktree).unwrap(), Standing::Contained);
+    assert_eq!(standing(&user, &worktree), Standing::Contained);
     // Once more changes nothing.
-    assert_eq!(git.merge(&worktree, "Merge").unwrap(), commit);
+    assert_eq!(git.merge(&worktree, &commit, "Merge").unwrap(), commit);
 }
 
 #[test]
@@ -179,8 +198,8 @@ fn a_target_that_has_moved_on_keeps_what_it_has() {
     write(&user.project, "theirs.rs", "theirs\n");
     let theirs = user.commit_all(&user.project, "Theirs");
 
-    assert_eq!(git.standing(&worktree).unwrap(), Standing::Clean);
-    let merged = git.merge(&worktree, "合并登录修复\n").unwrap();
+    assert_eq!(standing(&user, &worktree), APART);
+    let merged = git.merge(&worktree, &ours, "合并登录修复\n").unwrap();
     assert_eq!(user.commit(&user.project, "main"), merged);
     let log = user.git(&user.project, &["log", "-1", "--format=%an %H %P %B"]);
     assert_eq!(log, format!("青 {merged} {theirs} {ours} 合并登录修复"));
@@ -207,7 +226,7 @@ fn a_target_that_is_not_checked_out_is_merged_into_as_well() {
     );
     fs::remove_dir_all(&gone).unwrap();
 
-    assert_eq!(git.merge(&worktree, "Merge").unwrap(), commit);
+    assert_eq!(git.merge(&worktree, &commit, "Merge").unwrap(), commit);
     assert_eq!(user.commit(&user.project, "main"), commit);
     assert_eq!(status(&user), "## other\n M README.md");
 }
@@ -220,16 +239,18 @@ fn a_conflict_is_reported_and_leaves_no_trace() {
     write(&worktree.path, "说明.md", "ours\n");
     write(&worktree.path, "fine", "");
     fs::remove_file(worktree.path.join("src/main.rs")).unwrap();
-    work(&user, &worktree, "README.md", "ours\n");
+    let ours = work(&user, &worktree, "README.md", "ours\n");
     write(&user.project, "说明.md", "theirs\n");
     write(&user.project, "src/main.rs", "fn main() { theirs() }\n");
     write(&user.project, "README.md", "theirs\n");
     let theirs = user.commit_all(&user.project, "Theirs");
 
     let files = paths(["README.md", "src/main.rs", "说明.md"]);
-    let standing = git.standing(&worktree).unwrap();
-    assert_eq!(standing, Standing::Conflicts(files.clone()));
-    let refused = git.merge(&worktree, "Merge").unwrap_err();
+    assert_eq!(
+        standing(&user, &worktree),
+        Standing::Conflicts(files.clone())
+    );
+    let refused = git.merge(&worktree, &ours, "Merge").unwrap_err();
     assert!(
         matches!(&refused, Error::Conflicts(found) if *found == files),
         "{refused:?}"
@@ -263,7 +284,7 @@ fn what_the_user_has_not_committed_survives_a_merge() {
         write(&user.project, name, content);
         write(&user.project, "src/main.rs", "fn main() { mine() }\n");
         let before = status(&user);
-        let refused = git.merge(&worktree, "Merge").unwrap_err();
+        let refused = git.merge(&worktree, &commit, "Merge").unwrap_err();
         assert!(
             matches!(&refused, Error::InTheWay { folder, files }
                 if *folder == user.project && *files == paths([name])),
@@ -279,10 +300,42 @@ fn what_the_user_has_not_committed_survives_a_merge() {
     }
 
     // Changes that are not in the way stay as they are.
-    assert_eq!(git.merge(&worktree, "Merge").unwrap(), commit);
+    assert_eq!(git.merge(&worktree, &commit, "Merge").unwrap(), commit);
     assert_eq!(status(&user), "## main\n M src/main.rs");
     assert_eq!(read(&user.project, "src/main.rs"), "fn main() { mine() }\n");
     assert_eq!(read(&user.project, "README.md"), "ours\n");
+}
+
+#[test]
+fn work_that_is_not_committed_stands_as_if_it_were() {
+    let user = User::new();
+    let worktree = user.worktree();
+    write(&worktree.path, "README.md", "ours\n");
+    assert_eq!(standing(&user, &worktree), CLEAN);
+    write(&user.project, "README.md", "theirs\n");
+    user.commit_all(&user.project, "Theirs");
+    let objects = || user.git(&user.project, &["count-objects"]);
+    let before = objects();
+    let conflicts = Standing::Conflicts(paths(["README.md"]));
+    assert_eq!(standing(&user, &worktree), conflicts);
+    assert_eq!(objects(), before);
+    write(&worktree.path, "README.md", "theirs\n");
+    assert_eq!(standing(&user, &worktree), Standing::Contained);
+}
+
+#[test]
+fn only_the_commit_that_was_named_is_merged_and_pushed() {
+    let user = User::new();
+    let git = user.mia();
+    let worktree = user.worktree();
+    let origin = add_remote(&user, "origin");
+    let seen = work(&user, &worktree, "a", "");
+    work(&user, &worktree, "b", "");
+    git.push(&worktree, &seen).unwrap();
+    let pushed = user.git(&origin, &["rev-parse", "mia/fix-it-000001"]);
+    assert_eq!(pushed, seen.0);
+    assert_eq!(git.merge(&worktree, &seen, "Merge").unwrap(), seen);
+    assert_eq!(user.commit(&user.project, "main"), seen);
 }
 
 #[test]
@@ -291,7 +344,7 @@ fn work_without_a_target_cannot_be_merged() {
     let git = user.mia();
     user.git(&user.project, &["checkout", "--quiet", "-b", "short-lived"]);
     let worktree = user.worktree();
-    work(&user, &worktree, "a", "");
+    let commit = work(&user, &worktree, "a", "");
     user.git(&user.project, &["checkout", "--quiet", "main"]);
     user.git(&user.project, &["branch", "-D", "short-lived"]);
     for worktree in [
@@ -301,33 +354,33 @@ fn work_without_a_target_cannot_be_merged() {
             ..worktree.clone()
         },
     ] {
-        let refused = git.merge(worktree, "Merge").unwrap_err();
+        let refused = git.merge(worktree, &commit, "Merge").unwrap_err();
         assert!(matches!(refused, Error::NoTarget), "{refused:?}");
-        let refused = git.standing(worktree).unwrap_err();
-        assert!(matches!(refused, Error::NoTarget), "{refused:?}");
+        assert_eq!(standing(&user, worktree), Standing::NoTarget);
     }
 }
 
 #[test]
 fn a_squash_merge_is_recognised_as_far_as_that_is_certain() {
     let user = User::new();
-    let git = user.mia();
     let worktree = user.worktree();
     work(&user, &worktree, "new.rs", "one\n");
     work(&user, &worktree, "new.rs", "one\ntwo\n");
     user.git(&user.project, &["merge", "--squash", "mia/fix-it-000001"]);
     user.commit_all(&user.project, "Squashed");
-    assert_eq!(git.standing(&worktree).unwrap(), Standing::Contained);
+    assert_eq!(standing(&user, &worktree), Standing::Contained);
 
     write(&user.project, "README.md", "something else\n");
     user.commit_all(&user.project, "Go on");
-    assert_eq!(git.standing(&worktree).unwrap(), Standing::Contained);
+    assert_eq!(standing(&user, &worktree), Standing::Contained);
 
     // Whether the target replaced the work or never had it cannot be known.
     write(&user.project, "new.rs", "one\nthree\n");
     user.commit_all(&user.project, "Change it");
-    let standing = git.standing(&worktree).unwrap();
-    assert_eq!(standing, Standing::Conflicts(paths(["new.rs"])));
+    assert_eq!(
+        standing(&user, &worktree),
+        Standing::Conflicts(paths(["new.rs"]))
+    );
 }
 
 /// Gives the project a remote and returns the remote's folder.
@@ -345,20 +398,20 @@ fn work_is_pushed_to_where_its_target_is_pushed() {
     let git = user.mia();
     let worktree = user.worktree();
     let commit = work(&user, &worktree, "a", "");
-    let refused = git.push(&worktree).unwrap_err();
+    let refused = git.push(&worktree, &commit).unwrap_err();
     assert!(matches!(refused, Error::NoRemote), "{refused:?}");
 
     let arrived = |remote: &Path| user.try_git(remote, &["rev-parse", "mia/fix-it-000001"]);
     let only = add_remote(&user, "somewhere");
-    assert_eq!(git.push(&worktree).unwrap(), "mia/fix-it-000001");
+    assert_eq!(git.push(&worktree, &commit).unwrap(), "mia/fix-it-000001");
     assert_eq!(arrived(&only), (true, commit.0.clone()));
 
     let other = add_remote(&user, "elsewhere");
-    let refused = git.push(&worktree).unwrap_err();
+    let refused = git.push(&worktree, &commit).unwrap_err();
     assert!(matches!(refused, Error::NoRemote), "{refused:?}");
 
     let origin = add_remote(&user, "origin");
-    git.push(&worktree).unwrap();
+    git.push(&worktree, &commit).unwrap();
     assert!(arrived(&origin).0);
     assert!(!arrived(&other).0);
 
@@ -366,7 +419,7 @@ fn work_is_pushed_to_where_its_target_is_pushed() {
         &user.project,
         &["config", "remote.pushDefault", "elsewhere"],
     );
-    git.push(&worktree).unwrap();
+    git.push(&worktree, &commit).unwrap();
     assert!(arrived(&other).0);
 }
 
@@ -376,15 +429,16 @@ fn pushing_overwrites_nothing_and_asks_the_users_hook() {
     let git = user.mia();
     let worktree = user.worktree();
     let origin = add_remote(&user, "origin");
-    work(&user, &worktree, "a", "");
-    git.push(&worktree).unwrap();
+    let commit = work(&user, &worktree, "a", "");
+    git.push(&worktree, &commit).unwrap();
     let pushed = user.git(&origin, &["rev-parse", "mia/fix-it-000001"]);
 
     user.git(
         &worktree.path,
         &["commit", "--quiet", "--amend", "-m", "Rewritten"],
     );
-    let refused = git.push(&worktree).unwrap_err();
+    let commit = user.commit(&worktree.path, "HEAD");
+    let refused = git.push(&worktree, &commit).unwrap_err();
     assert!(matches!(refused, Error::Failed { .. }), "{refused:?}");
     assert_eq!(
         user.git(&origin, &["rev-parse", "mia/fix-it-000001"]),
@@ -394,10 +448,10 @@ fn pushing_overwrites_nothing_and_asks_the_users_hook() {
     let hook = user.project.join(".git/hooks/pre-push");
     user.script(&hook, "echo 今天不行 >&2; exit 1");
     user.git(&worktree.path, &["checkout", "--quiet", "-b", "another"]);
-    let refused = git.push(&worktree).unwrap_err().to_string();
+    let refused = git.push(&worktree, &commit).unwrap_err().to_string();
     assert!(refused.contains("今天不行"), "{refused}");
 
     user.git(&worktree.path, &["checkout", "--quiet", "--detach"]);
-    let refused = git.push(&worktree).unwrap_err();
+    let refused = git.push(&worktree, &commit).unwrap_err();
     assert!(matches!(refused, Error::NoBranch), "{refused:?}");
 }

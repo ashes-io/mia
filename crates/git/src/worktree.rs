@@ -67,6 +67,8 @@ impl Git {
         if self.is_folder_in(&repository, &start, &inside)? {
             folder.extend(&inside);
         }
+        // It can be a repository without files, which has no status.
+        let user = self.status(Place::Folder(project.path()));
         Ok(Worktree {
             repository,
             path,
@@ -74,6 +76,7 @@ impl Git {
             branch,
             start,
             target,
+            left_out: user.map_or(0, |user| user.uncommitted.len()),
         })
     }
 

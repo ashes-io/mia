@@ -98,7 +98,7 @@ impl Core {
         let is_known = known.is_some();
         let mut chain = known.unwrap_or_else(|| Chain::new(cause.chain));
         let admission = match chain.admit(&message, &limits) {
-            // What mia says in place of someone must arrive, whatever was sent before.
+            // What mia itself has to say must arrive, whatever was sent before.
             Err(_) if kind.is_automatic() => Admission::Deliver,
             admission => admission?,
         };

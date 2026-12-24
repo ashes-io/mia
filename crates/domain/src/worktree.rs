@@ -16,6 +16,10 @@ pub struct Worktree {
     pub start: CommitId,
     /// The branch the work came from and is merged into. `None` if the project was on none.
     pub target: Option<String>,
+    /// How many files the user had changed and not committed when the work began. The worker does
+    /// not see those changes.
+    #[serde(default)]
+    pub left_out: usize,
 }
 
 /// Git's name for a commit, in full.

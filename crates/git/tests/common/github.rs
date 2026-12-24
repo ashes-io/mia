@@ -107,6 +107,7 @@ pub fn pull_request() -> Value {
         "id": "PR_12",
         "number": 12,
         "url": "http://github.localhost/ashes/decoder/pull/12",
+        "baseRefName": "main",
         "state": "OPEN",
         "isDraft": false,
         "headRefOid": "0123456789012345678901234567890123456789",

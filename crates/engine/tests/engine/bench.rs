@@ -385,6 +385,14 @@ fn environment(stage: &Path) -> Vec<(OsString, OsString)> {
     let mut environment: Vec<_> = env::vars_os().collect();
     environment.push(("PATH".into(), path.unwrap()));
     environment.push(("STAGE".into(), stage.into()));
+    for (name, value) in [
+        ("GIT_AUTHOR_NAME", "Lin"),
+        ("GIT_AUTHOR_EMAIL", "lin@example.com"),
+        ("GIT_COMMITTER_NAME", "Lin"),
+        ("GIT_COMMITTER_EMAIL", "lin@example.com"),
+    ] {
+        environment.push((name.into(), value.into()));
+    }
     environment
 }
 

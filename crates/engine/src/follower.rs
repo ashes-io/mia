@@ -47,12 +47,16 @@ impl<T> Feed<T> {
         (feed, Follower { news, bell })
     }
 
+    pub fn is_followed(&self) -> bool {
+        !self.bell.is_closed()
+    }
+
     /// Adds to the news that have not been collected yet. False if nobody follows any more.
     pub fn tell(&self, add: impl FnOnce(&mut Option<T>)) -> bool {
         add(&mut lock(&self.news));
         // A bell that still rings from the last time is as good.
         let _ = self.bell.try_send(());
-        !self.bell.is_closed()
+        self.is_followed()
     }
 }
 

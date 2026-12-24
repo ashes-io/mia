@@ -1,51 +1,11 @@
 use std::{fs, io, path::PathBuf};
 
-use mia_domain::{CommitId, Worktree};
+use mia_domain::{Commit, CommitId, Loss, Worktree};
 
 use crate::{
     Error, Git,
     git::{Place, path_from},
 };
-
-/// What exists only in a worktree, and is gone once that is removed.
-#[derive(Clone, Debug, Default)]
-pub struct Loss {
-    /// Files whose changes are in no commit.
-    pub files: Vec<PathBuf>,
-    /// Commits that are on no other branch, on no tag, and on no remote as far as is known.
-    /// The newest comes first.
-    pub commits: Vec<Commit>,
-    /// Folders with a repository of their own: submodules and what the agent has cloned or
-    /// begun. Mia does not look into them, so it cannot say whether anything in them is new.
-    pub repositories: Vec<PathBuf>,
-    /// Files, and whole folders where possible, that git was told to ignore: mostly what
-    /// builds leave behind.
-    pub ignored: Vec<PathBuf>,
-    /// The content of all files, as git names it.
-    tree: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Commit {
-    pub id: CommitId,
-    /// The first line of its message.
-    pub subject: String,
-}
-
-impl Loss {
-    /// Whether nothing is lost but ignored files.
-    pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.commits.is_empty() && self.repositories.is_empty()
-    }
-
-    /// Whether whoever agreed to `self` knew about everything in `now`.
-    fn covers(&self, now: &Self) -> bool {
-        now.is_empty()
-            || self.tree == now.tree
-                && self.commits == now.commits
-                && self.repositories == now.repositories
-    }
-}
 
 impl Git {
     /// Finds out what [`remove`](Self::remove) would destroy.
@@ -54,7 +14,7 @@ impl Git {
         let mut tips = Vec::new();
         if worktree.path.exists() {
             let status = self.status(Place::Worktree(worktree))?;
-            loss.tree = Some(self.snapshot(worktree, &status)?.tree);
+            loss.tree = Some(self.snapshot(worktree, &status)?.0.tree);
             loss.repositories = self.submodules(worktree)?;
             loss.repositories.extend(status.repositories);
             if worktree.path.join(".git").is_dir() {

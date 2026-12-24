@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{BotId, ChainId, ItemId, SessionId};
+use crate::{BotId, ChainId, Fate, ItemId, SessionId};
 
 /// Counts up with every message, so it also gives their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -44,6 +44,8 @@ pub enum Kind {
     Handoff,
     /// Ends a worker's job.
     Report(Verdict),
+    /// The user has decided what becomes of a worker's changes. Written by mia.
+    Landing(Fate),
     /// Informs, and never wakes its receiver.
     Note,
 }
@@ -77,10 +79,14 @@ pub enum NoReport {
 
 impl Kind {
     pub fn wakes(self) -> bool {
-        self != Self::Note
+        !matches!(
+            self,
+            Self::Note | Self::Landing(Fate::PutOff | Fate::SentBack)
+        )
     }
 
-    /// Whether mia has written it in place of someone who could not.
+    /// Whether mia has written it: what the user has decided, or something in place of someone
+    /// who could not.
     pub fn is_automatic(self) -> bool {
         matches!(
             self,
@@ -88,6 +94,7 @@ impl Kind {
                 automatic: true,
                 ..
             } | Self::Report(Verdict::Missing(_))
+                | Self::Landing(_)
         )
     }
 
@@ -95,8 +102,10 @@ impl Kind {
     pub fn is_allowed(self, from: Party, to: Party) -> bool {
         use Kind::*;
         match (from, to) {
-            (Party::Bot(from), Party::Bot(to)) => from != to && !matches!(self, Job | Report(_)),
-            (Party::Bot(_), Party::Worker(_)) => !matches!(self, Handoff | Report(_)),
+            (Party::Bot(from), Party::Bot(to)) => {
+                from != to && !matches!(self, Job | Report(_) | Landing(_))
+            }
+            (Party::Bot(_), Party::Worker(_)) => !matches!(self, Handoff | Report(_) | Landing(_)),
             (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff),
             (Party::Worker(_), Party::Worker(_)) => false,
         }
@@ -169,6 +178,16 @@ impl Message {
             Kind::Report(Verdict::Missing(_)) => {
                 "kind=\"report\" succeeded=\"false\" automatic=\"true\"".into()
             }
+            Kind::Landing(fate) => {
+                let changes = match fate {
+                    Fate::PutOff => "put off",
+                    Fate::SentBack => "sent back",
+                    Fate::Proposed => "in a pull request",
+                    Fate::Merged => "merged",
+                    Fate::Discarded => "discarded",
+                };
+                format!("kind=\"landing\" changes=\"{changes}\"")
+            }
             Kind::Note => "kind=\"note\"".into(),
         };
         let item = item
@@ -203,6 +222,7 @@ mod tests {
         automatic: false,
     };
     const REPORT: Kind = Kind::Report(Verdict::Succeeded);
+    const MERGED: Kind = Kind::Landing(Fate::Merged);
 
     fn bot(n: u128) -> Party {
         Party::Bot(Uuid::from_u128(n).into())
@@ -228,11 +248,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_note_lets_its_receiver_sleep() {
-        for kind in [Kind::Job, Kind::Question, REPLY, Kind::Handoff, REPORT] {
+    fn what_needs_nothing_done_lets_its_receiver_sleep() {
+        let landing = |fate| Kind::Landing(fate);
+        for kind in [Kind::Job, Kind::Question, REPLY, Kind::Handoff, REPORT]
+            .into_iter()
+            .chain([Fate::Proposed, Fate::Merged, Fate::Discarded].map(landing))
+        {
             assert!(kind.wakes(), "{kind:?}");
         }
-        assert!(!Kind::Note.wakes());
+        for kind in [Kind::Note, landing(Fate::PutOff), landing(Fate::SentBack)] {
+            assert!(!kind.wakes(), "{kind:?}");
+        }
     }
 
     #[test]
@@ -243,14 +269,27 @@ mod tests {
             REPLY,
             Kind::Handoff,
             REPORT,
+            MERGED,
             Kind::Note,
         ];
         let cases = [
-            (bot(1), bot(2), [false, true, true, true, false, true]),
-            (bot(1), worker(1), [true, true, true, false, false, true]),
-            (worker(1), bot(1), [false, true, true, false, true, true]),
-            (worker(1), worker(2), [false; 6]),
-            (bot(1), bot(1), [false; 6]),
+            (
+                bot(1),
+                bot(2),
+                [false, true, true, true, false, false, true],
+            ),
+            (
+                bot(1),
+                worker(1),
+                [true, true, true, false, false, false, true],
+            ),
+            (
+                worker(1),
+                bot(1),
+                [false, true, true, false, true, true, true],
+            ),
+            (worker(1), worker(2), [false; 7]),
+            (bot(1), bot(1), [false; 7]),
         ];
         for (from, to, allowed) in cases {
             for (kind, allowed) in kinds.into_iter().zip(allowed) {
@@ -325,6 +364,7 @@ mod tests {
                 "kind=\"report\" succeeded=\"false\" automatic=\"true\"",
             ),
             (Kind::Handoff, "kind=\"handoff\""),
+            (MERGED, "kind=\"landing\" changes=\"merged\""),
             (Kind::Note, "kind=\"note\""),
         ];
         for (kind, attributes) in cases {

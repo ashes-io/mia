@@ -16,7 +16,7 @@ use mia_domain::{
 
 use super::{
     desk::{Desk, Page, Place, Shown},
-    entries,
+    entries, landing,
     tell::{Tell, To},
 };
 use crate::{
@@ -44,6 +44,8 @@ enum Line {
     Bot(BotId),
     Home(SessionId),
     Decision(ItemId),
+    /// The changes of a worker that wait for a decision.
+    Changes(SessionId),
     Dialog(SessionId),
     Automation(AutomationId),
     Chain(ChainId),
@@ -125,6 +127,7 @@ impl Column {
         }];
         lines.extend(overview.needs_you.iter().map(|need| match need {
             Need::Decision { item, .. } => Line::Decision(item.id),
+            Need::Changes { worker, .. } => Line::Changes(worker.id),
             Need::Session(session) => Line::Dialog(session.id),
             Need::Automation { automation, .. } => Line::Automation(automation.id),
             Need::Chain { chain, .. } => Line::Chain(chain.id),
@@ -218,6 +221,7 @@ impl Column {
                 let item = workbench.item(*item)?;
                 card(entries::decision(desk, item, Shown::InList, window, cx)?)
             }
+            Line::Changes(worker) => card(landing::changes(desk, *worker, cx)?),
             Line::Dialog(session) => card(entries::dialog(desk, *session, window, cx)?),
             Line::Automation(automation) => card(entries::automation(desk, *automation, cx)?),
             Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),

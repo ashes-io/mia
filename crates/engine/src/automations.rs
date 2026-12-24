@@ -36,6 +36,8 @@ pub struct Errands {
     prechecks: HashMap<AutomationId, Errand>,
     /// By the project that is looked at.
     pub looks: HashMap<ProjectId, Look>,
+    /// By the worker whose changes are in it.
+    pub pull_requests: HashMap<SessionId, Look>,
 }
 
 /// Work on another thread that must not take forever.
@@ -55,7 +57,8 @@ impl Errand {
 
 impl Errands {
     fn under_way(&self) -> impl Iterator<Item = &Errand> {
-        let looks = self.looks.values().filter_map(|look| match look {
+        let looks = self.looks.values().chain(self.pull_requests.values());
+        let looks = looks.filter_map(|look| match look {
             Look::UnderWay(errand) => Some(errand),
             Look::Pause(_) => None,
         });

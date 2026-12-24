@@ -19,7 +19,7 @@ use crate::{
     main_button, section_label, spoken,
     window::{
         desk::{Desk, Shown},
-        entries,
+        entries, landing,
         words::joined,
     },
 };
@@ -162,13 +162,21 @@ impl Items {
                         .filter_map(|session| entries::session(&self.0, session, cx)),
                 )
         });
+        let question = entries::decision(&self.0, item, Shown::InPlace, window, cx);
+        // A question of the bot stands for the changes as well.
+        let undecided = workbench.workers(item.id).filter(|it| it.is_undecided());
+        let changes: Vec<_> = undecided
+            .filter(|_| question.is_none())
+            .filter_map(|worker| landing::changes(&self.0, worker.id, cx))
+            .collect();
         div()
             .v_flex()
             .gap(px(14.))
             .children(back)
             .child(title)
             .children(done_means)
-            .children(entries::decision(&self.0, item, Shown::InPlace, window, cx))
+            .children(question)
+            .children(changes)
             .child(self.deeds(item, cx))
             .children(sessions)
             .children(history(item, cx))

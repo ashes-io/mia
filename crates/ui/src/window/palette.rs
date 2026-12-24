@@ -195,7 +195,10 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
             .iter()
             .map(|need| match need {
                 Need::Decision { item, .. } => l.item_entry(item, workbench),
-                Need::Session(session) => l.session_entry(session, workbench),
+                Need::Changes {
+                    worker: session, ..
+                }
+                | Need::Session(session) => l.session_entry(session, workbench),
                 Need::Automation { automation, .. } => l.automation_entry(automation, workbench),
                 Need::Chain { chain, .. } => Entry {
                     goal: Goal::Chain(chain.id),

@@ -28,6 +28,7 @@ use crate::{
     follower::Feed,
     ledger::{Ledger, Saved},
     programs::Program,
+    review::Reviews,
 };
 
 /// Everything the engine is doing. It belongs to one thread, on which all of its methods run, so
@@ -58,6 +59,9 @@ pub struct Core {
     pub leaving: Vec<Arc<Terminal>>,
     pub errands: Errands,
     pub drafts: Drafts,
+    pub reviews: Reviews,
+    /// Worktrees that are being changed or removed. Nobody else may do anything there.
+    pub deeds: HashMap<SessionId, Cancel>,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,
@@ -75,7 +79,7 @@ pub struct Core {
 
 pub type Clock = Box<dyn Fn() -> Timestamp + Send>;
 
-type Receipt = async_channel::Sender<Result<(), Refused>>;
+pub type Receipt = async_channel::Sender<Result<(), Refused>>;
 
 /// Work for the engine's thread.
 type Task = Box<dyn FnOnce(&mut Core) + Send>;
@@ -145,7 +149,10 @@ impl Core {
 
     /// Whether nothing runs that mia has started.
     fn is_alone(&self) -> bool {
-        self.programs.is_empty() && self.drafts.open.is_empty()
+        self.programs.is_empty()
+            && self.drafts.open.is_empty()
+            && self.reviews.is_empty()
+            && self.deeds.is_empty()
     }
 
     /// How long to wait for the next task at most. `None` is as long as it takes.
@@ -153,7 +160,12 @@ impl Core {
         if self.ledger.has_changes() {
             return Some(SAVE_AGAIN);
         }
-        let due = [self.due, self.answers_due, self.next_due()];
+        let due = [
+            self.due,
+            self.answers_due,
+            self.next_due(),
+            self.next_review(),
+        ];
         let due = due.into_iter().flatten().min()?;
         let left = due.duration_since(self.now());
         Some(Duration::try_from(left).map_or(Duration::ZERO, |left| left.min(LOOK_AT_CLOCK)))
@@ -175,6 +187,8 @@ impl Core {
         let waits = sessions.filter_map(|session| session.state.waits_until(now));
         self.due = waits.min();
         self.run_what_is_due();
+        self.look_at_changes();
+        self.look_at_pull_requests();
     }
 
     /// Follows up on what has happened: starts what can start now, saves everything, and only
@@ -234,6 +248,9 @@ impl Core {
                 Command::Session(command) => self.session_command(command),
                 Command::Bot(command) => self.bot_command(command),
                 Command::Item(command) => self.item_command(command),
+                Command::Changes { worker, deed } => {
+                    return self.deal_with_changes(worker, deed, receipt);
+                }
                 Command::Chain(command) => self.chain_command(command),
                 Command::Message(command) => self.message_command(command),
                 Command::Project(command) => self.project_command(command),
@@ -243,6 +260,11 @@ impl Core {
                 Command::Retry => Ok(()),
             }
         };
+        self.acknowledge(outcome, receipt);
+    }
+
+    /// Says what came of a command: at once if it was refused, and else when all is saved.
+    pub fn acknowledge(&mut self, outcome: Result<(), Refused>, receipt: Receipt) {
         match outcome {
             Ok(()) => self.receipts.push(receipt),
             refused => {
@@ -380,6 +402,8 @@ impl Core {
         self.quitting = true;
         self.errands.cancel();
         self.drafts.open.values().for_each(Cancel::cancel);
+        self.reviews.cancel();
+        self.deeds.values().for_each(Cancel::cancel);
         let sessions: Vec<_> = self.programs.keys().copied().collect();
         for session in sessions {
             self.end_program(session, false);
@@ -410,6 +434,14 @@ impl Core {
                 && !self.is_awaiting_something(worker)
             {
                 self.give_up(id, NoReport::MiaEnded, "mia ended while it did nothing.");
+            }
+            // Others may have done something in the worktree since, or merged what is there.
+            if let Ok(worker) = self.known(id)
+                && worker.verdict.is_some()
+                && let Some(worktree) = &worker.worktree
+                && worktree.path.exists()
+            {
+                self.tidy_up(id);
             }
         }
         self.recover_runs();

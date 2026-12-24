@@ -4,6 +4,7 @@ mod column;
 pub mod desk;
 mod divider;
 pub mod entries;
+pub mod landing;
 mod news;
 mod palette;
 mod rail;

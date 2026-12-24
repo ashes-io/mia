@@ -2,8 +2,8 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Mode, Party, PermissionMode, ProjectId,
-    Queue, SessionId, Usage, Verdict, Worktree,
+    AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Landing, LandingState, Mode, Party,
+    PermissionMode, ProjectId, Queue, SessionId, Usage, Verdict, Worktree,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -34,6 +34,10 @@ pub struct Session {
     /// from the disk, if there was nothing in it to lose.
     #[serde(default)]
     pub worktree: Option<Worktree>,
+    /// What becomes of what a worker has changed. Nothing before its job is over for the first
+    /// time, or if it has changed nothing.
+    #[serde(default)]
+    pub landing: Option<Landing>,
     #[serde(default)]
     pub spent: Spent,
 }
@@ -75,6 +79,7 @@ impl Session {
             cause: None,
             verdict: None,
             worktree: None,
+            landing: None,
             spent: Spent::default(),
         }
     }
@@ -135,6 +140,12 @@ impl Session {
     /// Whether a worker still owes its bot a report.
     pub fn has_open_job(&self) -> bool {
         self.is_worker() && self.verdict.is_none()
+    }
+
+    /// Whether the user has to say what becomes of a worker's changes.
+    pub fn is_undecided(&self) -> bool {
+        let landing = self.landing.as_ref();
+        landing.is_some_and(|landing| landing.state == LandingState::Undecided)
     }
 
     /// Whoever sends messages from here.

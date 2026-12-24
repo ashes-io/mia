@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use mia_domain::{
-    self as domain, AgentId, AgentSettings, BotId, ChainId, InputId, Limits, MessageId, Mode,
+    self as domain, AgentId, AgentSettings, BotId, ChainId, InputId, Limits, Loss, MessageId, Mode,
     NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
     Session, SessionCommand, SessionId, SessionState, Signal,
 };
@@ -71,6 +71,7 @@ impl Core {
             Resume(session) => self.resume(session),
             BeginAnew(session) => {
                 self.require_active_bot(session)?;
+                self.require_free(session)?;
                 if self.programs.contains_key(&session) {
                     return Err(Refused::AtWork);
                 }
@@ -104,6 +105,7 @@ impl Core {
             }
             Delete(session) => {
                 self.known(session)?;
+                self.require_free(session)?;
                 self.delete_session(session);
                 Ok(())
             }
@@ -204,6 +206,7 @@ impl Core {
             }
             return Ok(());
         }
+        self.require_free(id)?;
         let session = self.known(id)?;
         // Without a conversation there is nothing to go on with.
         let nudge = match session.state {
@@ -243,7 +246,7 @@ impl Core {
         } else {
             self.forget(id);
             if let Some(worktree) = worktree {
-                self.clear_away(worktree, |_| {});
+                self.clear_away(id, worktree, |_| Ok(Loss::default()));
             }
         }
     }
@@ -264,6 +267,12 @@ impl Core {
             Some(bot) if bot.paused => Err(Refused::BotPaused),
             _ => Ok(()),
         }
+    }
+
+    /// Nothing may begin in a worktree that is just being changed or removed.
+    fn require_free(&self, id: SessionId) -> Result<(), Refused> {
+        let is_free = !self.deeds.contains_key(&id);
+        is_free.then_some(()).ok_or(Refused::AtWork)
     }
 
     /// The mode for a session with this agent: the one that is `wanted`, or else the one chosen
@@ -296,6 +305,11 @@ impl Core {
             return;
         }
         self.mind_the_mail();
+        self.begin_what_can();
+        self.ask_about_changes();
+    }
+
+    fn begin_what_can(&mut self) {
         let workbench = self.ledger.workbench();
         let bots = workbench.bots.iter();
         let paused: HashSet<BotId> = bots.filter(|bot| bot.paused).map(|bot| bot.id).collect();
@@ -361,7 +375,7 @@ impl Core {
             }
             _ => false,
         };
-        if !is_free {
+        if !is_free || self.deeds.contains_key(&id) {
             return None;
         }
         if let Some(program) = program {

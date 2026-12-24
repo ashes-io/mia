@@ -42,6 +42,20 @@ fn a_worker_gets_a_folder_and_a_branch_named_after_its_job() {
 }
 
 #[test]
+fn what_the_user_has_not_committed_is_counted_and_left_out() {
+    let user = User::new();
+    assert_eq!(user.worktree().left_out, 0);
+    write(&user.project, ".gitignore", "*.log\n");
+    write(&user.project, "x.log", "");
+    write(&user.project, "new/file", "");
+    fs::remove_file(user.project.join("README.md")).unwrap();
+    let project = project(&user.project);
+    let git = user.mia();
+    let worktree = git.plan(&project, session(2), "Go on", &user.worktrees);
+    assert_eq!(worktree.unwrap().left_out, 3);
+}
+
+#[test]
 fn names_never_collide() {
     let user = User::new();
     let git = user.mia();
