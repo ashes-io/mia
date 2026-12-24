@@ -574,6 +574,69 @@ async fn several_questions_are_answered_where_the_work_stopped(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+async fn a_number_gives_an_answer(cx: &mut TestAppContext) {
+    let talk = sample::publish(Language::English);
+    let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
+    // The keyboard is in the field, and there is no ninth answer.
+    user.press("alt-9");
+    assert_eq!(user.asked(), []);
+    user.press("alt-2");
+    user.press("alt-1");
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("publish".into()),
+        response: Response::Approval("session".into()),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
+async fn the_numbers_go_on_from_one_question_to_the_next(cx: &mut TestAppContext) {
+    let live = Live {
+        inquiries: vec![sample::questions(Language::English)],
+        ..Live::default()
+    };
+    let talk = Script::since(9).after(0, user("Fix it")).now(live);
+    let mut user = looking_at(SessionState::Asking(Dialog::Question), talk, cx).await;
+    for key in ["alt-2", "alt-3", "alt-4", "alt-4"] {
+        user.press(key);
+    }
+    user.click_in("conversation", "Answer");
+    let answers = vec![vec!["The replacement character".into()], vec!["0.9".into()]];
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("questions".into()),
+        response: Response::Answers(answers),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
+async fn what_a_bot_asks_about_an_item_stands_at_its_field_once_it_has_stopped(
+    cx: &mut TestAppContext,
+) {
+    let home = id(100 + sample::CELIA);
+    let mut workbench = sample::workbench(Language::English);
+    let mut items = workbench.items.iter_mut();
+    items.find(|item| item.id == id(12)).unwrap().asker = Some(home);
+    let open = [Uuid::from_u128(100 + sample::CELIA)];
+    let memory = json!({ "language": "English", "tabs": open, "recent": open });
+    workbench.settings.insert("window".into(), memory);
+    let talk = Script::since(9).after(0, user("Fix it")).over();
+    let backstage = Backstage::with([(home, talk)]);
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    assert!(user.see(|window| {
+        let conversation = window.within("conversation");
+        let question = "All tests pass. Merge into main now?";
+        !conversation.find_all_by_label(question).is_empty()
+    }));
+    user.press("alt-3");
+    let item = id(12);
+    let text = "Not yet".into();
+    assert_eq!(user.asked(), [ItemCommand::Answer { item, text }.into()]);
+}
+
+#[gpui_kit::test]
 async fn messages_stand_under_the_name_of_their_sender(cx: &mut TestAppContext) {
     let talk = Script::since(9)
         .after(0, Entry::Messages(vec![MessageId(2)]))

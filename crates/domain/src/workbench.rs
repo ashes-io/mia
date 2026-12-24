@@ -200,6 +200,13 @@ impl Workbench {
             .or_else(|| self.home(item.owner))
     }
 
+    /// The item with a question of this session's that the user has not answered yet.
+    pub fn asked_by(&self, session: SessionId) -> Option<&Item> {
+        let is_open = |item: &&Item| matches!(item.state(), ItemState::NeedsYou(_));
+        let mut open = self.items.iter().filter(is_open);
+        open.find(|item| item.asker == Some(session))
+    }
+
     /// How a bot is doing, taking all its sessions and items together.
     pub fn presence(&self, bot: &Bot, now: Timestamp) -> Presence {
         if bot.paused {
