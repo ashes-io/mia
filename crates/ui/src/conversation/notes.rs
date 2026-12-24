@@ -1,13 +1,13 @@
 //! What happens around the conversation: how turns end, and what else is worth a line.
 
 use gpui_kit::{base::SelectableText, component::StyledExt as _, prelude::*, *};
-use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Crash, Entry, Notice, Nudge, Outcome, PageNews, Passage, Permit, Usage};
+use jiff::SignedDuration;
+use mia_domain::{Crash, Notice, Nudge, Outcome, PageNews, Permit};
 
-use super::{Conversation, copy_button};
+use super::Conversation;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, TextSize as _, closeup::Place, height,
-    note, pt, radius, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Sign, Surfaces as _, TextSize as _,
+    closeup::Place, note, pt, sign, spoken,
 };
 
 impl Conversation {
@@ -56,80 +56,36 @@ impl Conversation {
         }
     }
 
-    /// The end of a turn, with what it took.
-    pub(super) fn ended(
-        &self,
-        place: Place,
-        at: Timestamp,
-        outcome: &Outcome,
-        usage: Option<Usage>,
-        cx: &App,
-    ) -> AnyElement {
+    /// The end of a turn, if it did not end as it should.
+    pub(super) fn ended(&self, place: Place, outcome: &Outcome, cx: &App) -> AnyElement {
         let l = cx.language();
-        let p = cx.palette();
-        let closeup = self.closeup.read(cx);
-        let mut began = None;
-        let mut said = Vec::new();
-        for (_, event) in closeup.events().rev().skip_while(|(it, _)| *it >= place) {
-            match &event.entry {
-                Entry::User(_) | Entry::Messages(_) | Entry::Woken { .. } => {
-                    // What was said in the middle of the turn belongs to it.
-                    began = Some(event.at);
-                }
-                Entry::Ended { .. } | Entry::Notice(Notice::Crashed(_) | Notice::OnTerminal) => {
-                    break;
-                }
-                Entry::Passage(Passage::Text(text)) => said.push(&text[..]),
-                _ => {}
+        let (state, words, reason) = match outcome {
+            Outcome::Completed => return div().into_any_element(),
+            Outcome::Interrupted => (Sign::Stopped, l.interrupted(), None),
+            Outcome::Failed { reason, .. } => {
+                let reason = Some(reason.clone()).filter(|it| !it.trim().is_empty());
+                (Sign::Failed, l.step_failed(), reason)
             }
-        }
-        said.reverse();
-        let time = began.and_then(|began| l.lasted(at.duration_since(began)));
-        let tokens = usage.map(|usage| l.tokens(usage.input + usage.output));
-        let parts = [l.outcome(outcome), time, tokens];
-        let line = parts.into_iter().flatten().collect::<Vec<_>>();
-        let reason = match outcome {
-            Outcome::Failed { reason, .. } => Some(reason.clone()),
-            _ => None,
         };
-        let name = line.join(l.between_clauses());
+        let p = cx.palette();
         div()
             .id(("end", place.unsigned_abs()))
-            .v_flex()
-            .pt(pt(2.))
-            .pb(pt(8.))
-            .child(
-                div()
-                    .h_flex()
-                    .gap(pt(6.))
-                    .min_h(height::SMALL)
-                    .label()
-                    .text_color(p.faint)
-                    .when(!line.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .id("took")
-                                .role(Role::Label)
-                                .aria_label(name)
-                                .test_support()
-                                .child(line.join("  ·  ")),
-                        )
-                    })
-                    .children((!said.is_empty()).then(|| {
-                        let answer = l.copy_the_answer();
-                        copy_button("copy", said.join("\n\n"), cx)
-                            .tooltip(answer)
-                            .accessibility_label(answer)
-                    })),
-            )
+            .flex()
+            .gap(pt(8.))
+            .py(pt(5.))
+            .detail()
+            .text_color(p.soft)
+            .child(div().flex_none().pt(pt(1.)).child(sign(state, pt(14.), cx)))
+            .child(spoken(words).flex_none())
             .children(reason.map(|reason| {
                 div()
                     .id("reason")
                     .role(Role::Label)
                     .aria_label(reason.clone())
                     .test_support()
-                    .list()
-                    .text_color(p.soft)
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(p.faint)
                     .child(SelectableText::new("words", reason).in_paint_order())
             }))
             .into_any_element()
@@ -143,7 +99,6 @@ pub(super) fn last_words(
     cx: &App,
 ) -> Option<impl IntoElement + use<>> {
     let words = SharedString::from(crash.words.trim().to_owned());
-    let p = cx.palette();
     (!words.is_empty()).then(|| {
         div()
             .id(("last words", place.unsigned_abs()))
@@ -154,8 +109,7 @@ pub(super) fn last_words(
             .mb(pt(6.))
             .px(pt(10.))
             .py(pt(6.))
-            .rounded(radius::CONTROL)
-            .bg(p.well)
+            .well(cx)
             .code()
             .child(SelectableText::new("words", words).in_paint_order())
     })
@@ -183,15 +137,6 @@ impl Language {
             Some(code) => self.program_ended_with(&code.to_string()),
             None => self.program_was_killed().into(),
         }
-    }
-
-    fn outcome(self, outcome: &Outcome) -> Option<String> {
-        let word = match outcome {
-            Outcome::Completed => return None,
-            Outcome::Interrupted => self.interrupted(),
-            Outcome::Failed { .. } => self.step_failed(),
-        };
-        Some(word.into())
     }
 
     /// How long something took, to the second as long as that says something. A moment is not

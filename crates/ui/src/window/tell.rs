@@ -103,7 +103,7 @@ impl Tell {
     }
 
     /// The words stay in the field until they have arrived.
-    fn tell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn tell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let words = self.words.read(cx).value().trim().to_owned();
         if words.is_empty() || self.telling.is_some() {
             return;
@@ -134,13 +134,17 @@ impl Render for Tell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bot = self.to.bot(self.desk.read(cx).workbench());
         let is_paused = bot.is_some_and(|it| it.paused);
-        Textarea::new(&self.words)
+        let field = Textarea::new(&self.words)
             .aria_label(self.hint.clone())
-            .small()
-            .min_h(height::SMALL)
-            .list()
-            .bg(cx.palette().card)
-            .disabled(is_paused)
+            .disabled(is_paused);
+        match self.to {
+            To::Home(_) => {
+                let field = field.small().min_h(height::SMALL).list();
+                field.bg(cx.palette().card)
+            }
+            // It lies in a card there.
+            To::Chain(..) => field.appearance(false).reading(),
+        }
     }
 }
 

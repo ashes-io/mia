@@ -6,13 +6,12 @@ went-on-in-the-terminal = 对话在agent自己的界面里继续过。那里说�
 mia-let-it-go-on = mia让agent从中断的地方继续
 mia-asked-for-the-report = mia提醒agent还没有交报告
 mia-reminded-of-the-question = mia提醒agent还有一个问题没有回答
-copy-the-answer = 复制回答
 step-failed = 失败
 show-all = 显示全部
 show-less = 收起
 message-is-lost = 一条mia已经没有的消息
 wakes-the-bot = 唤醒了bot
-hands-out-a-job = 交代任务
+hands-out-a-job = 分派工作
 asks = 问
 replies = 回复
 cannot-answer-says-mia = 没法回答（mia代为说明）
@@ -71,6 +70,11 @@ has-used = 使用 { $what }
 thought-that = 想过：{ $what }
 thinking-that = 正在思考：{ $what }
 
+has-created-file = 新建 { $file }
+has-deleted-file = 删除 { $file }
+has-moved-file = 移动 { $file }，原来在 { $from }
+lines-changed = 加{ $added }行，减{ $removed }行
+
 is-a-draft = 草稿
 was-merged = 已合并
 was-not-merged = 没有合并
@@ -88,3 +92,8 @@ match-of-more = 第{ $nth }处，共{ $count }处 …
 turn-took = 用时{ $time }
 turn-took-for = 用时{ $time } · { $work }
 turn-without-a-trace = 做了什么
+
+quote = 引用
+was-read = 已读
+
+is-at-step = { $step }，第{ $nth }步，共{ $count }步

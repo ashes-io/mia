@@ -18,8 +18,16 @@ use mia_domain::{Entry, Prompt, Session, SessionCommand, SessionId, SessionState
 pub use self::queue::queue;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, Surfaces as _, TextSize as _,
-    button, circle, closeup::Place, icon_button, main_icon_button, pt, spoken, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Measures as _, Surfaces as _,
+    TextSize as _, asking, circle,
+    closeup::Place,
+    icon_button, main_icon_button, pt,
+    setup::{Room, Setup},
+    small_button, spoken,
+    window::{
+        desk::{Asked, Desk, Shown},
+        entries,
+    },
 };
 
 /// How many lines the field shows before it scrolls.
@@ -30,6 +38,8 @@ pub struct Composer {
     session: SessionId,
     closeup: Entity<Closeup>,
     words: Entity<TextareaState>,
+    setup: Entity<Setup>,
+    room: Room,
     /// Which of the user's earlier words stand in the field, until they are changed.
     recalled: Option<Place>,
     /// The user has pasted a picture, which cannot be passed on.
@@ -75,11 +85,15 @@ impl Composer {
             },
         )
         .detach();
+        let setup = cx.new(|cx| Setup::new(session, desk, closeup, cx));
+        cx.observe(&setup, |_, _, cx| cx.notify()).detach();
         Self {
             desk: desk.clone(),
             session,
             closeup: closeup.clone(),
             words,
+            setup,
+            room: Room::Enough,
             recalled: None,
             has_picture: false,
             invitation: SharedString::default(),
@@ -116,6 +130,36 @@ impl Composer {
             words.replace(names, window, cx);
             words.focus(window, cx);
         });
+    }
+
+    /// Lets the user choose files to write down.
+    fn add_files(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(files))) = chosen.await {
+                let files = ExternalPaths(files.into());
+                this.update_in(cx, |this, window, cx| this.name_files(&files, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Puts what somebody has said below the user's own words, for an answer to it.
+    pub fn quote(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let quoted = text.trim().lines().map(|line| format!("> {line}\n"));
+        let quoted: String = quoted.collect();
+        let now = self.words.read(cx).value();
+        match now.trim_end() {
+            "" => self.write(&format!("{quoted}\n"), window, cx),
+            now => self.write(&format!("{now}\n\n{quoted}\n"), window, cx),
+        }
+        self.words.update(cx, |words, cx| words.focus(window, cx));
     }
 
     /// Takes a paste that is no text.
@@ -239,8 +283,8 @@ impl Composer {
             })
             .reading();
         div()
-            .px(pt(4.))
-            .pt(pt(4.))
+            .px(pt(5.))
+            .pt(pt(5.))
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                 this.recall(true, window, cx);
             }))
@@ -250,24 +294,57 @@ impl Composer {
             .child(field)
     }
 
-    /// What can be done with what is written, and what will happen then.
+    /// What the agent has stopped for, because the user can answer it or write something else.
+    fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let desk = &self.desk;
+        let card = match desk.read(cx).question(self.session, cx)? {
+            Asked::BySession(session, id) => {
+                let inquiry = self.closeup.read(cx).inquiry(&id).cloned()?;
+                asking::card(desk, session, &inquiry, Shown::InPlace, window, cx)
+            }
+            Asked::ByItem(item) => {
+                let item = desk.read(cx).workbench().item(item).cloned()?;
+                entries::decision(desk, &item, Shown::InPlace, window, cx)?
+            }
+        };
+        let question = div()
+            .id("question")
+            // It may be a long command, and what was said before belongs to it.
+            .max_h(window.viewport_size().height / 2.)
+            .overflow_y_scroll()
+            .px(pt(13.))
+            .pt(pt(12.))
+            .pb(pt(4.))
+            .child(card.bare().numbered());
+        Some(question.into_any_element())
+    }
+
+    /// What will happen with what is written, unless it goes to the agent at once.
+    fn hint(&self, session: &Session, cx: &App) -> Option<impl IntoElement + use<>> {
+        let l = cx.language();
+        let hint = if self.has_picture {
+            l.pictures_are_files()
+        } else if self.is_empty(cx) {
+            return None;
+        } else if in_turn(session) {
+            l.waits_for_the_end_of_the_turn()
+        } else if is_limited(session) {
+            l.waits_for_the_end_of_the_limit()
+        } else {
+            return None;
+        };
+        Some(spoken(hint).label().text_color(cx.palette().faint))
+    }
+
+    fn is_empty(&self, cx: &App) -> bool {
+        self.words.read(cx).value().trim().is_empty()
+    }
+
+    /// What to add and what the agent may do without asking, its model, and what can be done with
+    /// what is written.
     fn foot(&self, session: &Session, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let is_empty = self.words.read(cx).value().trim().is_empty();
-        // What is said to an agent that still starts begins its turn.
-        let in_turn = session.state.is_running() && session.state != SessionState::Starting;
-        let is_limited = session.state.waits_until(Timestamp::now()).is_some();
-        let hint = if self.has_picture {
-            Some(l.pictures_are_files())
-        } else if is_empty {
-            None
-        } else if in_turn {
-            Some(l.waits_for_the_end_of_the_turn())
-        } else if is_limited {
-            Some(l.waits_for_the_end_of_the_limit())
-        } else {
-            None
-        };
+        let (is_empty, in_turn) = (self.is_empty(cx), in_turn(session));
         let stop = in_turn.then(|| {
             let (icon, name) = (Icon::Stop.filled(), l.stop_with_escape());
             // Beside another main button it steps back.
@@ -279,8 +356,8 @@ impl Composer {
                 .accessibility_label(l.stop_the_turn())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
-        let now = (!is_empty && (in_turn || is_limited)).then(|| {
-            button("now", l.say_it_now())
+        let now = (!is_empty && (in_turn || is_limited(session))).then(|| {
+            small_button("now", l.say_it_now())
                 .tooltip("Ctrl Enter")
                 .on_click(cx.listener(|this, _, window, cx| this.say(true, window, cx)))
         });
@@ -290,28 +367,65 @@ impl Composer {
                 .disabled(is_empty)
                 .on_click(cx.listener(|this, _, window, cx| this.say(false, window, cx)))
         });
-        div()
+        let add = icon_button("add", Icon::Add.regular(), l.add_files())
+            .on_click(cx.listener(|this, _, window, cx| this.add_files(window, cx)));
+        let room = self.room;
+        let (permission, model, fill) = self.setup.update(cx, |setup, cx| {
+            let permission = setup.permission(session, cx).into_any_element();
+            let model = setup.model(session, room, cx).into_any_element();
+            (permission, model, setup.fill(cx))
+        });
+        let hint = self.hint(session, cx);
+        let (above, beside) = match room {
+            Room::Enough => (None, hint),
+            Room::Little => (hint, None),
+        };
+        let row = div()
             .h_flex()
-            .gap(pt(6.))
-            .pl(pt(12.))
-            .pr(pt(6.))
-            .pb(pt(6.))
+            .gap(pt(2.))
+            .child(add)
+            .child(div().flex_none().child(permission))
             .child(
                 div()
+                    .flex()
                     .flex_1()
-                    .min_w_0()
-                    .children(hint.map(|hint| spoken(hint).label().text_color(cx.palette().faint))),
+                    .justify_end()
+                    .px(pt(6.))
+                    .children(beside),
             )
-            .children(stop)
-            .children(now)
-            .children(send)
+            .children(fill)
+            .child(div().min_w_0().child(model))
+            .child(
+                div()
+                    .h_flex()
+                    .flex_none()
+                    .ml(pt(4.))
+                    .gap(pt(6.))
+                    .children(stop)
+                    .children(now)
+                    .children(send),
+            );
+        div()
+            .v_flex()
+            .gap(pt(4.))
+            .px(pt(7.))
+            .pt(pt(3.))
+            .pb(pt(7.))
+            .children(above.map(|hint| div().px(pt(7.)).child(hint)))
+            .child(row)
     }
 
     /// Says to whom the user speaks here.
     fn name_the_reader(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
-        let who = self.desk.read(cx).who(session, cx);
-        let invitation = SharedString::from(l.invitation(&who, session.is_worker()));
+        let desk = self.desk.read(cx);
+        let who = desk.who(session, cx);
+        let invitation = SharedString::from(match desk.question(session.id, cx) {
+            Some(Asked::ByItem(_)) => l.or_say_what_you_think().to_owned(),
+            // What is said to a worker does not reach the bot itself.
+            _ if session.is_worker() => l.write_to_a_worker_of(&who),
+            _ => l.write_to(&who),
+        });
         if self.invitation != invitation {
             self.invitation = invitation.clone();
             self.words.update(cx, |words, cx| {
@@ -319,6 +433,39 @@ impl Composer {
             });
         }
     }
+
+    /// Finds out how much room there is, which is known only once it has been drawn.
+    fn mind_the_room(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static + use<> {
+        let (composer, known) = (cx.weak_entity(), self.room);
+        move |parts, window, cx| {
+            let width = parts.first().map(|part| cx.points(part.size.width));
+            let room = width.map_or(known, Room::of);
+            if room == known {
+                return;
+            }
+            let composer = composer.clone();
+            window.defer(cx, move |_, cx| {
+                let learn = |composer: &mut Self, cx: &mut Context<Self>| {
+                    composer.room = room;
+                    cx.notify();
+                };
+                composer.update(cx, learn).ok();
+            });
+        }
+    }
+}
+
+/// Whether what is said now comes in the middle of a turn. To an agent that still starts it is
+/// the beginning of one.
+fn in_turn(session: &Session) -> bool {
+    session.state.is_running() && session.state != SessionState::Starting
+}
+
+fn is_limited(session: &Session) -> bool {
+    session.state.waits_until(Timestamp::now()).is_some()
 }
 
 impl Focusable for Composer {
@@ -340,22 +487,24 @@ impl Render for Composer {
         });
         let queue = queue(&self.desk, &session, Some(Rc::new(on_change)), cx);
         let queue = queue.map(|queue| div().border_b_1().border_color(p.line).child(queue));
-        div()
+        let question = self.question(window, cx);
+        let place = self.setup.read(cx).place(&session, cx);
+        let card = div()
             .v_flex()
             .overflow_hidden()
             .field_card(cx)
             .children(queue)
+            .children(question)
             .child(self.field(cx))
-            .child(self.foot(&session, cx))
-    }
-}
-
-impl Language {
-    /// What is said to a worker does not reach the bot itself.
-    fn invitation(self, who: &str, is_worker: bool) -> String {
-        match is_worker {
-            false => self.write_to(who),
-            true => self.write_to_a_worker_of(who),
-        }
+            .child(self.foot(&session, cx));
+        let below = match place {
+            Some(place) => div().px(pt(6.)).pt(pt(7.)).pb(pt(9.)).child(place),
+            None => div().h(pt(12.)),
+        };
+        div()
+            .v_flex()
+            .on_children_prepainted(self.mind_the_room(cx))
+            .child(card)
+            .child(below)
     }
 }

@@ -1,6 +1,7 @@
 //! What the user, other bots and automations say, and how the user has answered.
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use jiff::Timestamp;
 use mia_domain::{
     Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
     Subject, Verdict,
@@ -8,13 +9,15 @@ use mia_domain::{
 
 use super::{
     Conversation, TextOf,
+    bar::{Bar, SAID},
     find::Part,
+    links::with_links,
     prose::{Flow, prose},
     rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
-    button, closeup::Place, portrait, pt, radius, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, TextSize as _, Tones, button,
+    closeup::Place, portrait, pt, radius, spoken, standing::clock, window::words::joined,
 };
 
 /// So much of what the user says is shown before they ask for the rest. They know it, and are
@@ -40,13 +43,13 @@ impl Conversation {
                 automation,
                 instructions,
                 events,
-            } => self.woken(place, automation, &instructions, &events, cx),
+            } => self.woken(place, event.at, automation, &instructions, &events, cx),
             Entry::Passage(Passage::Text(text)) => self.passage(TextOf::Entry(place), &text, cx),
             Entry::Answered { inquiry, response } => {
                 self.answer(place, &inquiry.subject, &response, cx)
             }
             Entry::Notice(notice) => self.notice(place, &notice, cx),
-            Entry::Ended { outcome, usage } => self.ended(place, event.at, &outcome, usage, cx),
+            Entry::Ended { outcome, .. } => self.ended(place, &outcome, cx),
             // These are steps.
             Entry::Passage(Passage::Reasoning(_)) | Entry::Tool { .. } | Entry::Act(_) => {
                 div().into_any_element()
@@ -54,36 +57,66 @@ impl Conversation {
         }
     }
 
-    /// At the right and on a ground of its own, letter by letter as it was typed.
+    /// At the right in the colour of the bot, letter by letter as it was typed.
     fn users_words(&mut self, place: Place, text: &str, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
-        let p = cx.palette();
         let beginning = beginning(text);
         let is_long = beginning.len() < text.len();
         let is_whole = !is_long || self.unabridged.contains(&Step::Entry(place));
         let shown = if is_whole { text } else { beginning };
+        // Whatever the agent does after that is a better sign.
+        let is_last = self
+            .closeup
+            .read(cx)
+            .events()
+            .next_back()
+            .map(|(last, _)| last)
+            == Some(place);
+        let words = self.found_text("words", shown, 0, place, Part::Words, cx);
+        let has_marks = !self.marks(place, Part::Words).is_empty();
+        let words = with_links(shown, words, has_marks);
+        let read = is_last.then(|| spoken(l.was_read()).label().text_color(cx.palette().faint));
         div()
             .id("user")
             .role(Role::Group)
             .aria_label(l.you_said(text))
             .test_support()
+            .group(SAID)
             .v_flex()
             .items_end()
-            .pt(pt(18.))
-            .pb(pt(8.))
+            .gap(pt(3.))
+            .py(pt(6.))
             .child(
                 div()
-                    .max_w(relative(0.74))
-                    .px(pt(11.))
-                    .py(pt(6.))
-                    .rounded(radius::PANE)
-                    .rounded_br(pt(3.))
-                    .bg(p.said)
-                    .reading()
-                    .child(self.found_text("words", shown, 0, place, Part::Words, cx)),
+                    .flex()
+                    .w_full()
+                    .justify_end()
+                    .items_end()
+                    .gap(pt(6.))
+                    .child(self.bar(text, cx))
+                    .child(bubble(self.tones(cx), cx).child(words)),
             )
             .children(is_long.then(|| self.rest(Step::Entry(place), is_whole, cx)))
+            .children(read)
             .into_any_element()
+    }
+
+    /// The colours of the bot whose session this is.
+    pub(super) fn tones(&self, cx: &App) -> Option<Tones> {
+        let bot = self.state(cx)?.bot()?;
+        let bot = self.desk.read(cx).workbench().bot(bot)?;
+        Some(Tones::of(bot.portrait.tones(), cx.palette()))
+    }
+
+    pub(super) fn bar(&self, text: &str, cx: &mut Context<Self>) -> Bar {
+        let text = SharedString::from(text.to_owned());
+        let (conversation, quoted) = (cx.weak_entity(), text.clone());
+        Bar::new(text).on_quote(move |window, cx| {
+            let quote = |this: &mut Self, cx: &mut Context<Self>| {
+                (this.composer).update(cx, |composer, cx| composer.quote(&quoted, window, cx));
+            };
+            conversation.update(cx, quote).ok();
+        })
     }
 
     /// Shows the rest of something long, or puts it away again.
@@ -111,7 +144,7 @@ impl Conversation {
             }))
     }
 
-    /// Under the face and name of whoever sent it.
+    /// Beside the portrait of whoever sent it.
     fn message(&mut self, place: Place, id: MessageId, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
@@ -123,19 +156,36 @@ impl Conversation {
         };
         let sender = workbench.bot_of(message.from);
         let sender = sender.and_then(|bot| workbench.bot(bot));
+        let picture = match sender {
+            Some(bot) => portrait(bot.portrait, SPEAKS).into_any_element(),
+            None => pictured(Icon::Agent, cx),
+        };
         let name = l.party(message.from, &workbench);
-        let picture = sender.map(|bot| portrait(bot.portrait, pt(18.)));
         let how = l.message(message);
+        let head = said_by(&name, how, message.sent_at, cx);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
-        framed(("message", id.0), picture, name.into(), how, cx)
-            .child(div().reading().child(prose(&state, Flow::Still, cx)))
+        let words = div().reading().child(prose(&state, Flow::Still, cx));
+        speaker(("message", id.0), format!("{name} {how}"), picture, head)
+            .child(words)
+            .child(self.floating_bar(&message.text, cx))
             .into_any_element()
+    }
+
+    /// The bar over the upper right corner of something without a ground of its own.
+    pub(super) fn floating_bar(
+        &self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let bar = div().absolute().top(pt(-6.)).right_0();
+        bar.child(self.bar(text, cx))
     }
 
     /// What an automation has woken the bot for, and what has happened on GitHub.
     fn woken(
         &mut self,
         place: Place,
+        at: Timestamp,
         automation: String,
         instructions: &str,
         events: &[GitHubEvent],
@@ -143,9 +193,6 @@ impl Conversation {
     ) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let picture = Icon::Automations.regular();
-        let picture = picture.flex_none().text_color(p.faint);
-        let how = l.wakes_the_bot();
         let state = self.text(TextOf::Entry(place), instructions, cx);
         let events = events.iter().enumerate().map(|(nth, event)| {
             let what = l.happened(event);
@@ -159,13 +206,17 @@ impl Conversation {
                 .child(title)
                 .child(
                     div()
+                        .second()
                         .text_color(p.faint)
                         .child(format!("#{}  ·  {what}", event.number)),
                 )
         });
         let events: Vec<_> = events.collect();
         let id = ("woken", place.unsigned_abs());
-        framed(id, Some(picture), automation.into(), how, cx)
+        let how = l.wakes_the_bot();
+        let picture = pictured(Icon::Automations, cx);
+        let head = said_by(&automation, how, at, cx);
+        speaker(id, format!("{automation} {how}"), picture, head)
             .child(div().reading().child(prose(&state, Flow::Still, cx)))
             .children(events)
             .into_any_element()
@@ -210,58 +261,98 @@ impl Conversation {
             .justify_end()
             .py(pt(8.))
             .child(
-                div()
+                bubble(self.tones(cx), cx)
                     .v_flex()
                     .gap(pt(6.))
-                    .max_w(relative(0.74))
-                    .px(pt(11.))
-                    .py(pt(6.))
-                    .rounded(radius::PANE)
-                    .rounded_br(pt(3.))
-                    .bg(p.said)
                     .children(pairs),
             )
             .into_any_element()
     }
 }
 
-/// Around what does not come from the user.
-pub fn frame<Id: Into<ElementId>>(
-    id: Id,
-    name: String,
-    cx: &App,
-) -> impl IntoElement + ParentElement + use<Id> {
+/// The bubble with what the user says, in the colours of whoever hears it.
+pub fn bubble(hearer: Option<Tones>, cx: &App) -> Div {
+    let said = hearer.map_or(cx.palette().said, |tones| tones.said);
     div()
+        .max_w(relative(0.75))
+        .px(pt(13.))
+        .py(pt(7.))
+        .rounded(radius::PANE)
+        .rounded_br(pt(4.))
+        .bg(said)
+        .reading()
+}
+
+/// How large the portrait of somebody is who speaks.
+pub const SPEAKS: Rems = pt(24.);
+
+/// Somebody else who speaks: beside their portrait who they are and what this is, and below that
+/// what they say. `name` tells all of the first for whoever hears it.
+pub fn speaker<Id: Into<ElementId>>(
+    id: Id,
+    name: impl Into<SharedString>,
+    picture: impl IntoElement,
+    head: Div,
+) -> Speaker {
+    let around = div()
         .id(id)
         .role(Role::Group)
         .aria_label(name)
-        .test_support()
-        .v_flex()
-        .my(pt(8.))
-        .px(pt(12.))
-        .pt(pt(8.))
-        .pb(pt(10.))
-        .gap(pt(6.))
-        .card(cx)
+        .group(SAID)
+        .flex()
+        .gap(pt(9.))
+        .py(pt(6.))
+        .child(picture);
+    let said = div().relative().v_flex().flex_1().min_w_0().gap(pt(4.));
+    let head = head.h_flex().min_h(SPEAKS).gap(pt(8.)).list();
+    Speaker {
+        around,
+        said: said.child(head),
+    }
 }
 
-/// A frame that begins with who says it and how.
-fn framed<Id: Into<ElementId>, Picture: IntoElement>(
-    id: Id,
-    picture: Option<Picture>,
-    name: SharedString,
-    how: &'static str,
-    cx: &App,
-) -> impl IntoElement + ParentElement + use<Id, Picture> {
-    frame(id, format!("{name} {how}"), cx).child(
-        div()
-            .h_flex()
-            .gap(pt(6.))
-            .list()
-            .children(picture)
-            .child(div().min_w_0().truncate().font_weight(STRONG).child(name))
-            .child(div().flex_none().text_color(cx.palette().faint).child(how)),
-    )
+/// The name of somebody who speaks, what this is, and when it came.
+fn said_by(name: &str, how: &str, at: Timestamp, cx: &App) -> Div {
+    let clock = clock(at, Timestamp::now());
+    let about = div().flex_none().second().text_color(cx.palette().faint);
+    let name = div().min_w_0().truncate().child(name.to_owned());
+    div()
+        .child(name.font_weight(STRONG))
+        .child(about.child(joined([how, &clock])))
+}
+
+/// See [`speaker`].
+#[derive(IntoElement)]
+pub struct Speaker {
+    around: Stateful<Div>,
+    said: Div,
+}
+
+impl ParentElement for Speaker {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.said.extend(elements);
+    }
+}
+
+impl RenderOnce for Speaker {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.around.test_support().child(self.said)
+    }
+}
+
+/// In the place of a portrait, for whoever has none.
+pub fn pictured(icon: Icon, cx: &App) -> AnyElement {
+    let p = cx.palette();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(SPEAKS)
+        .rounded(SPEAKS * 0.24)
+        .bg(p.quiet)
+        .child(icon.regular().text_color(p.soft))
+        .into_any_element()
 }
 
 /// Text of several parts, which is read out as one.

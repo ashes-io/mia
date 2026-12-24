@@ -14,7 +14,7 @@ use gpui_kit::{
     *,
 };
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Answer, Portrait};
+use mia_domain::{Answer, Decision, Portrait};
 
 use super::{button, button::tall_button, icon_button, reply::Question, reply::Reply, spoken};
 use crate::{
@@ -41,6 +41,7 @@ pub struct DecisionCard {
     also: Vec<(SharedString, Vec<Answer>, OnAnswer)>,
     wide: bool,
     bare: bool,
+    numbered: bool,
     disabled: bool,
     slides_in: bool,
 }
@@ -100,6 +101,7 @@ impl DecisionCard {
             also: Vec::new(),
             wide: false,
             bare: false,
+            numbered: false,
             disabled: false,
             slides_in: false,
         }
@@ -176,6 +178,12 @@ impl DecisionCard {
         self
     }
 
+    /// Each answer carries the number that gives it together with Alt.
+    pub fn numbered(mut self) -> Self {
+        self.numbered = true;
+        self
+    }
+
     /// When the question arose. The card slides in while that is news, and not each time it comes
     /// into sight.
     pub fn since(mut self, since: Timestamp) -> Self {
@@ -223,14 +231,22 @@ impl RenderOnce for DecisionCard {
             true => body,
             false => body.px(pt(16.)).pt(pt(14.)).pb(pt(16.)),
         };
+        let mut number = self.numbered.then_some(1);
         let body = match self.matter {
             Matter::Choice {
                 question,
                 answers,
                 on_answer,
             } => {
-                let answers =
-                    quick_answers(&answers, None, self.wide, self.disabled, on_answer, cx);
+                let answers = quick_answers(
+                    &answers,
+                    number,
+                    None,
+                    self.wide,
+                    self.disabled,
+                    on_answer,
+                    cx,
+                );
                 body.child(asked(question, cx))
                     .child(evidence)
                     .child(below(pt(12.)).child(answers))
@@ -240,7 +256,10 @@ impl RenderOnce for DecisionCard {
                 let mut evidence = Some(evidence);
                 let questions = (0..count).map(|nth| {
                     let evidence = evidence.take();
-                    question(&reply, nth, evidence, self.wide, self.disabled, cx)
+                    let first = number;
+                    let count = reply.read(cx).questions()[nth].decision.answers.len();
+                    number = first.map(|first| first + count);
+                    question(&reply, nth, first, evidence, self.wide, self.disabled, cx)
                 });
                 let questions: Vec<_> = questions.collect();
                 let send = (!reply.read(cx).is_quick()).then(|| {
@@ -250,7 +269,7 @@ impl RenderOnce for DecisionCard {
                     let give = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                         give.update(cx, |reply, cx| reply.give(cx));
                     };
-                    below(pt(14.)).flex().child(send.on_click(give))
+                    below(pt(14.)).child(send.self_start().on_click(give))
                 });
                 body.child(div().v_flex().gap(pt(16.)).children(questions))
                     .children(send)
@@ -268,6 +287,7 @@ impl RenderOnce for DecisionCard {
                 .child(spoken(about).list().text_color(p.soft))
                 .child(quick_answers(
                     &answers,
+                    None,
                     None,
                     self.wide,
                     self.disabled,
@@ -403,13 +423,15 @@ fn asked(question: SharedString, cx: &App) -> impl IntoElement {
 
 /// Something that belongs to a question, below its words and not below its sign.
 fn below(gap: Rems) -> Div {
-    div().pl(pt(23.)).pt(gap)
+    div().v_flex().pl(pt(23.)).pt(gap)
 }
 
-/// One of the questions, with its answers and room for the user's own.
+/// One of the questions, with its answers and room for the user's own. `first` is the number of the
+/// first answer, if they carry numbers.
 fn question(
     reply: &Entity<Reply>,
     nth: usize,
+    first: Option<usize>,
     evidence: Option<Div>,
     wide: bool,
     disabled: bool,
@@ -441,6 +463,7 @@ fn question(
         (true, _) => write.map(|write| div().flex().child(write)),
         (false, true) => Some(quick_answers(
             &decision.answers,
+            first,
             write,
             wide,
             disabled,
@@ -448,13 +471,7 @@ fn question(
             cx,
         )),
         (false, false) => Some(marked_answers(
-            &decision.answers,
-            decision.several,
-            picked,
-            write,
-            disabled,
-            on_answer,
-            cx,
+            decision, first, picked, write, disabled, on_answer, cx,
         )),
     };
     let field = is_writing.then(|| {
@@ -485,10 +502,24 @@ fn question(
         .children(field.map(|it| below(pt(10.)).child(it)))
 }
 
+/// The number that gives an answer together with Alt. There are nine such keys.
+fn number(first: Option<usize>, nth: usize) -> Option<Div> {
+    let number = first? + nth;
+    let shown = || {
+        div()
+            .flex_none()
+            .second()
+            .opacity(0.6)
+            .child(number.to_string())
+    };
+    (number <= 9).then(shown)
+}
+
 /// Answers of which one press picks one, side by side, or below each other where they have to be
 /// explained and there is no room for that beside each other.
 fn quick_answers(
     answers: &[Answer],
+    first: Option<usize>,
     more: Option<Button>,
     wide: bool,
     disabled: bool,
@@ -500,8 +531,11 @@ fn quick_answers(
     let is_short = details.all(|detail| detail.chars().count() <= SHORT);
     let buttons = answers.iter().enumerate().map(|(nth, answer)| {
         let button = match (&answer.detail, explained) {
-            (_, false) => tall_button(nth, answer.text.clone().into()),
-            (detail, true) => explained_button(nth, answer, detail.as_deref(), disabled, cx),
+            (_, false) => tall_button(nth, answer.text.clone().into()).children(number(first, nth)),
+            (detail, true) => {
+                let detail = detail.as_deref();
+                explained_button(nth, answer, detail, disabled, cx).children(number(first, nth))
+            }
         };
         let button = match answer.recommended {
             true if !disabled => button.primary(),
@@ -533,8 +567,8 @@ const BESIDE_MARK: Rems = pt(24.);
 
 /// Answers that are picked now and given later.
 fn marked_answers(
-    answers: &[Answer],
-    several: bool,
+    decision: &Decision,
+    first: Option<usize>,
     picked: &BTreeSet<usize>,
     more: Option<Button>,
     disabled: bool,
@@ -542,7 +576,7 @@ fn marked_answers(
     cx: &App,
 ) -> Div {
     let p = cx.palette();
-    let marks = answers.iter().enumerate().map(|(nth, answer)| {
+    let marks = decision.answers.iter().enumerate().map(|(nth, answer)| {
         let label = SharedString::from(answer.text.clone());
         let detail = (answer.detail.clone()).map(|detail| {
             div()
@@ -555,7 +589,7 @@ fn marked_answers(
             on_answer(nth, window, cx);
         };
         let checked = picked.contains(&nth);
-        match several {
+        let mark = match decision.several {
             true => Checkbox::new(nth)
                 .pr(BESIDE_MARK)
                 .label(label)
@@ -572,9 +606,17 @@ fn marked_answers(
                 .on_click(on_click)
                 .children(detail)
                 .into_any_element(),
-        }
+        };
+        div()
+            .flex()
+            .justify_between()
+            .gap(pt(8.))
+            .child(div().min_w_0().child(mark))
+            .children(number(first, nth).map(|number| number.pt(pt(2.))))
     });
-    (div().v_flex().gap(pt(8.)))
+    (div().v_flex().max_w_full().gap(pt(8.)))
+        // As wide as the longest one, so that the numbers stand below each other near by.
+        .when(first.is_some(), |it| it.self_start())
         .children(marks)
         .children(more.map(|more| more.self_start()))
 }
@@ -599,7 +641,7 @@ fn explained_button(
     };
     let content = div()
         .v_flex()
-        .w_full()
+        .flex_1()
         .min_w_0()
         .py(pt(6.))
         .gap(pt(2.))

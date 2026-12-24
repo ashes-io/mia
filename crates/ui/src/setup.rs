@@ -1,5 +1,5 @@
-//! The line below a session: where it works, with which agent and how freely, and what waits for
-//! it.
+//! How the agent of a session works: its model and what it may do without asking, which the user
+//! can change, how full its context is, and where it works.
 
 use gpui_kit::{
     component::{
@@ -7,6 +7,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenuItem},
         popover::Popover,
+        progress::ProgressCircle,
         tooltip::Tooltip,
     },
     prelude::*,
@@ -17,36 +18,40 @@ use mia_domain::{
     Session, SessionCommand, SessionId, SessionState,
 };
 
-use super::{desk::Desk, words::joined};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, TextSize as _, button, chip,
-    closeup::Change, height, model_control, pt, spoken,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, TextSize as _, agent_tile,
+    button, chip,
+    closeup::Change,
+    height, model_control, pictured_chip, pt, spoken,
+    window::{desk::Desk, words::joined},
 };
 
 /// From here on it matters how full the agent's context is, because soon it has to sum up what
 /// was said.
 const FULL: f32 = 0.8;
 
-pub struct Status {
+pub struct Setup {
     desk: Entity<Desk>,
     session: SessionId,
-    /// How full its agent's context is.
     fill: Option<Fill>,
-    /// What the user is choosing for the session. It is sent once they are done.
+    /// What the user is choosing. It is sent once they are done.
     choosing: Option<Selection>,
 }
 
-impl Status {
-    pub fn new(desk: &Entity<Desk>, session: SessionId, cx: &mut Context<Self>) -> Self {
+impl Setup {
+    pub fn new(
+        session: SessionId,
+        desk: &Entity<Desk>,
+        closeup: &Entity<Closeup>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
-        cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        let closeup = desk.update(cx, |desk, cx| desk.closeup(session, cx));
         // An agent at work has news a hundred times a second, and hardly ever about this.
-        cx.subscribe(&closeup, |status, closeup, _: &Change, cx| {
+        cx.subscribe(closeup, |setup, closeup, _: &Change, cx| {
             let fill = &closeup.read(cx).live().context;
-            if status.fill != *fill {
-                status.fill.clone_from(fill);
+            if setup.fill != *fill {
+                setup.fill.clone_from(fill);
                 cx.notify();
             }
         })
@@ -71,38 +76,51 @@ impl Status {
         })
     }
 
-    /// The agent and what the user has chosen for it, in the agent's own words.
-    fn agent(&self, session: &Session, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The agent and what the user has chosen for it, in the agent's own words. Where there is
+    /// little `room` its tile has to stand for its name.
+    pub fn model(
+        &self,
+        session: &Session,
+        room: Room,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let l = cx.language();
         let choice = &session.agent;
         let agents = self.desk.read(cx).agents().read(cx);
-        let name = match agents.profile(&choice.agent) {
-            Some(profile) => profile.name.clone(),
-            None => choice.agent.0.clone(),
-        };
+        let profile = agents.profile(&choice.agent);
+        let name = profile.map_or(&choice.agent.0, |it| &it.name).clone();
+        let tile = profile.map(|it| agent_tile(it.tile, pt(14.)));
         let models = self.models(session, cx).and_then(Result::ok);
         let in_use = self.fill.as_ref().map(|fill| &fill.model);
         let chosen = words_of(&choice.selection, in_use, &models.unwrap_or_default());
-        let shown = joined(std::iter::once(name).chain(chosen));
-        let trigger = chip("agent", shown.clone(), cx)
-            .icon(Icon::Agent.regular())
-            .accessibility_label(format!("{}: {shown}", l.pick("Model", "模型")))
+        let all = joined(std::iter::once(&name).chain(&chosen));
+        let shown = match room {
+            Room::Little if tile.is_some() && !chosen.is_empty() => joined(&chosen),
+            _ => all.clone(),
+        };
+        let trigger = pictured_chip("agent", tile, shown, cx)
+            .accessibility_label(l.model_is(&all))
+            .child(Icon::Down.regular().size(pt(12.)).flex_none())
             .max_w_full();
-        let status = cx.entity();
+        let trigger = match room {
+            Room::Little => trigger.tooltip(all),
+            Room::Enough => trigger,
+        };
+        let setup = cx.entity();
         let session = session.clone();
         let content = {
-            let (status, session) = (status.clone(), session.clone());
+            let (setup, session) = (setup.clone(), session.clone());
             move |_: &mut _, window: &mut Window, cx: &mut Context<_>| {
-                status.update(cx, |status, cx| status.choice(&session, window, cx))
+                setup.update(cx, |setup, cx| setup.choice(&session, window, cx))
             }
         };
-        Popover::new(ElementId::Uuid(session.id.into()))
-            .anchor(Anchor::BottomLeft)
+        Popover::new("model")
+            .anchor(Anchor::BottomRight)
             .trigger(trigger)
             .on_open_change(move |open, _, cx| {
-                status.update(cx, |status, cx| match open {
-                    true => status.begin_choosing(&session, cx),
-                    false => status.end_choosing(&session, cx),
+                setup.update(cx, |setup, cx| match open {
+                    true => setup.begin_choosing(&session, cx),
+                    false => setup.end_choosing(&session, cx),
                 });
             })
             .content(content)
@@ -148,8 +166,8 @@ impl Status {
         let quiet = |words: SharedString| spoken(words).list().text_color(p.soft);
         let content = match (self.models(session, cx), &self.choosing) {
             (Some(Ok(models)), Some(chosen)) => {
-                let on_change = cx.listener(|status, chosen: &Selection, _, cx| {
-                    status.choosing = Some(chosen.clone());
+                let on_change = cx.listener(|setup, chosen: &Selection, _, cx| {
+                    setup.choosing = Some(chosen.clone());
                     cx.notify();
                 });
                 let on_change = move |chosen, window: &mut Window, cx: &mut App| {
@@ -159,10 +177,9 @@ impl Status {
             }
             (Some(Err(refused)), _) => {
                 let agents = self.desk.read(cx).agents().clone();
-                let again =
-                    button("again", l.pick("Try again", "再试一次")).on_click(move |_, _, cx| {
-                        agents.update(cx, |agents, cx| agents.look_again(cx))
-                    });
+                let again = button("again", l.try_again()).on_click(move |_, _, cx| {
+                    agents.update(cx, |agents, cx| agents.look_again(cx))
+                });
                 div()
                     .v_flex()
                     .items_start()
@@ -171,22 +188,15 @@ impl Status {
                     .child(again)
                     .into_any_element()
             }
-            _ => quiet(
-                l.pick(
-                    "Asking the agent for its models…",
-                    "正在问 agent 有哪些模型…",
-                )
-                .into(),
-            )
-            .into_any_element(),
+            _ => {
+                let agent = &session.agent.agent;
+                let profile = self.desk.read(cx).agents().read(cx).profile(agent);
+                let name = profile.map_or(&agent.0, |profile| &profile.name);
+                quiet(l.asking_for_models(name).into()).into_any_element()
+            }
         };
-        let restarts = (session.mode == Mode::Terminal && session.state.has_program()).then(|| {
-            let words = l.pick(
-                "The agent starts again with this as soon as it is idle. The conversation stays.",
-                "agent 空闲后会带着新的选择重新启动，对话会保留。",
-            );
-            quiet(words.into()).label()
-        });
+        let restarts = (session.mode == Mode::Terminal && session.state.has_program())
+            .then(|| quiet(l.starts_again_with_this().into()).label());
         div()
             .v_flex()
             .w(pt(264.))
@@ -197,7 +207,11 @@ impl Status {
 
     /// What the agent may do without asking. Full access stands out, because nothing holds the
     /// agent back then.
-    fn permission(&self, session: &Session, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn permission(
+        &self,
+        session: &Session,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let l = cx.language();
         let chosen = session.permission;
         let agents = self.desk.read(cx).agents().read(cx);
@@ -206,21 +220,17 @@ impl Status {
         let offered = offered.map_or(vec![chosen], |it| it.permissions.clone());
         let trigger = chip("permission", l.permission(chosen), cx)
             .icon(Icon::Permission.regular())
-            .accessibility_label(format!(
-                "{}: {}",
-                l.pick("Permission", "权限"),
-                l.permission(chosen)
-            ));
+            .accessibility_label(l.permission_is(l.permission(chosen)));
         let trigger: Button = match chosen {
             // Seen at a glance.
-            PermissionMode::FullAccess => trigger.primary(),
+            PermissionMode::FullAccess => trigger.primary().text_color(cx.palette().main.on),
             _ => trigger,
         };
-        let status = cx.entity();
+        let setup = cx.entity();
         let session = session.clone();
         trigger.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
             offered.iter().fold(menu, |menu, &permission| {
-                let (status, session) = (status.clone(), session.clone());
+                let (setup, session) = (setup.clone(), session.clone());
                 let item = PopupMenuItem::element(move |_, cx| {
                     div()
                         .v_flex()
@@ -238,9 +248,9 @@ impl Status {
                         .checked(permission == chosen)
                         .on_click(move |_, _, cx| {
                             if permission != chosen {
-                                status.update(cx, |status, cx| {
+                                setup.update(cx, |setup, cx| {
                                     let selection = session.agent.selection.clone();
-                                    status.change(&session, selection, permission, cx);
+                                    setup.change(&session, selection, permission, cx);
                                 });
                             }
                         }),
@@ -249,8 +259,8 @@ impl Status {
         })
     }
 
-    /// How much room is left in the agent's context: a thin bar, and words once it gets tight.
-    fn fill(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    /// How much room is left in the agent's context: a small ring, and words once it gets tight.
+    pub fn fill(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let l = cx.language();
         let p = cx.palette();
         let Fill {
@@ -261,12 +271,14 @@ impl Status {
         let window = window.filter(|window| *window > 0)?;
         let share = (used as f32 / window as f32).min(1.);
         let is_tight = share >= FULL;
-        let words = l.full(share);
-        let details = joined([
+        let words = l.context_is_full((share * 100.).round());
+        let details = SharedString::from(joined([
             words.clone(),
             format!("{} / {}", l.tokens(used), l.tokens(window)),
             model,
-        ]);
+        ]));
+        let color = if is_tight { p.ink } else { p.faint };
+        let ring = ProgressCircle::new("ring").value(share * 100.).color(color);
         Some(
             div()
                 .id("fill")
@@ -276,73 +288,92 @@ impl Status {
                 .h_flex()
                 .flex_none()
                 .gap(pt(6.))
+                .px(pt(4.))
+                .label()
                 .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
                 .children(is_tight.then(|| div().text_color(p.ink).child(words)))
-                .child(
-                    div().w(pt(28.)).h(pt(4.)).rounded_full().bg(p.track).child(
-                        div()
-                            .h_full()
-                            .rounded_full()
-                            .w(relative(share))
-                            .bg(if is_tight { p.ink } else { p.faint }),
-                    ),
-                ),
+                .child(ring.size(pt(13.))),
+        )
+    }
+
+    /// The project and the branch the agent works in, and what waits to be said to it.
+    pub fn place(&self, session: &Session, cx: &App) -> Option<impl IntoElement + use<>> {
+        let p = cx.palette();
+        let workbench = self.desk.read(cx).workbench();
+        let part = |icon: Icon, text: SharedString| {
+            div()
+                .h_flex()
+                .min_w_0()
+                .gap(pt(5.))
+                .child(icon.regular().flex_none())
+                .child(spoken(text).truncate())
+        };
+        let project = session.project.and_then(|id| workbench.project(id));
+        let project = project.map(|it| part(Icon::Projects, it.name.clone().into()));
+        let branch = session.worktree.as_ref();
+        let branch = branch.map(|it| part(Icon::Branch, it.branch.clone().into()));
+        let mail = workbench.waiting_mail(session);
+        let mail = (mail > 0).then(|| {
+            let words = cx.language().waiting_mail(mail, &session.state);
+            part(Icon::Mail, words)
+        });
+        let mut parts = [project, branch, mail].into_iter().flatten().peekable();
+        parts.peek()?;
+        Some(
+            div()
+                .h_flex()
+                .min_w_0()
+                .gap(pt(14.))
+                .second()
+                .text_color(p.faint)
+                .children(parts),
         )
     }
 }
 
-impl Render for Status {
+/// How much room there is beside each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    Little,
+    Enough,
+}
+
+impl Room {
+    /// Below this the agent is known by its tile alone.
+    const ENOUGH: f32 = 460.;
+
+    pub fn of(points: f32) -> Self {
+        match points >= Self::ENOUGH {
+            true => Self::Enough,
+            false => Self::Little,
+        }
+    }
+}
+
+/// The line below the agent's own interface, where the user has no field of mia's.
+impl Render for Setup {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let workbench = self.desk.read(cx).workbench().clone();
-        let Some(session) = workbench.session(self.session).cloned() else {
+        let Some(session) = self.desk.read(cx).workbench().session(self.session) else {
             return div().into_any_element();
         };
-        let part = || div().h_flex().h(pt(28.)).px(pt(6.)).gap(pt(6.));
-        let place = |icon: Icon, text: SharedString| {
-            let icon = icon.regular().flex_none();
-            part()
-                .max_w(pt(216.))
-                .child(icon.text_color(p.faint))
-                .child(spoken(text).truncate())
-        };
-        let project = session.project.and_then(|id| workbench.project(id));
-        let project = project.map(|it| place(Icon::Projects, it.name.clone().into()));
-        let branch = session.worktree.as_ref();
-        let branch = branch.map(|it| place(Icon::Branch, it.branch.clone().into()));
-        let mail = workbench.waiting_mail(&session);
-        let mail = (mail > 0).then(|| place(Icon::Mail, l.waiting_mail(mail, &session.state)));
+        let session = session.clone();
+        let place = self.place(&session, cx);
         div()
-            .id("status")
+            .id("setup")
             .h_flex()
             .flex_none()
-            .h(height::ROW)
-            .pl(pt(6.))
-            .pr(pt(6.))
+            .h(height::HEADER)
+            .pl(pt(16.))
+            .pr(pt(9.))
             .gap(pt(4.))
-            .border_t_1()
-            .border_color(p.line)
-            .label()
-            .text_color(p.soft)
-            .child(div().min_w_0().child(self.agent(&session, cx)))
-            .child(div().flex_none().child(self.permission(&session, cx)))
+            .child(div().flex_1().min_w_0().children(place))
+            .child(self.permission(&session, cx))
             .child(
-                // What has no room wraps out of sight, whole. The first one can do that only if it
-                // is not really the first.
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .flex_1()
                     .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .child(div().h(pt(28.)))
-                    .children(project.map(|it| it.flex_none()))
-                    .children(branch.map(|it| it.flex_none())),
+                    .child(self.model(&session, Room::Enough, cx)),
             )
-            .children(mail.map(|mail| mail.min_w_0()))
-            .children(self.fill(cx).map(|fill| part().flex_none().child(fill)))
+            .children(self.fill(cx))
             .into_any_element()
     }
 }
@@ -372,14 +403,6 @@ fn words_of(selection: &Selection, in_use: Option<&String>, models: &[ModelSpec]
 }
 
 impl Language {
-    fn full(self, share: f32) -> String {
-        let percent = (share * 100.).round();
-        match self {
-            Self::English => format!("Context {percent}% full"),
-            Self::Chinese => format!("上下文用了 {percent}%"),
-        }
-    }
-
     fn waiting_mail(self, count: usize, state: &SessionState) -> SharedString {
         let turn = *state == SessionState::Working;
         match self {

@@ -2,7 +2,9 @@
 
 mod acts;
 mod aloud;
+mod bar;
 mod find;
+mod links;
 mod notes;
 mod prose;
 mod rows;
@@ -11,7 +13,12 @@ mod steps;
 mod texts;
 mod turns;
 
-use std::{cell::RefCell, collections::HashSet, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    time::Duration,
+};
 
 use gpui_kit::{
     base::TextSelection,
@@ -23,29 +30,29 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, Passage, Session, SessionId};
+use mia_domain::{Entry, Passage, Session, SessionId, SessionState};
 
 pub use self::{
+    bar::Bar,
     notes::rounded,
     prose::{Flow, prose},
-    said::frame,
+    said::{SPEAKS, bubble, pictured, speaker},
 };
 
 use self::{
+    bar::SAID,
     find::Finding,
     rows::{Earlier, Row, Rows, Step},
     texts::{TextOf, Texts},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _, asking, button,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _, button,
     closeup::{Change, Place},
     composer::Composer,
+    declared::steps_card,
     pt, spoken,
     standing::standing,
-    window::{
-        desk::{Asked, Desk, Finds, Shown},
-        entries,
-    },
+    window::desk::{Desk, Finds},
 };
 
 /// The entries before the ones that are known are loaded once this many rows or less are left
@@ -75,8 +82,8 @@ pub struct Conversation {
     scroller: Entity<MessageScrollerState>,
     composer: Entity<Composer>,
     texts: Texts,
-    /// Steps of which everything is shown.
-    open_steps: HashSet<Step>,
+    /// Steps that the user has opened or closed. All others do that by themselves.
+    opened: HashMap<Step, bool>,
     /// Stretches of work that show all their steps, by the place of the first.
     open_work: HashSet<Place>,
     /// Long things that are shown to the end.
@@ -99,7 +106,11 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> Self {
         let closeup = desk.update(cx, |desk, cx| desk.closeup(session, cx));
-        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(desk, |this, _, cx| {
+            this.mind_the_time(cx);
+            cx.notify();
+        })
+        .detach();
         cx.subscribe_in(&closeup, window, |this, _, change, window, cx| {
             this.follow(*change, window, cx);
         })
@@ -125,7 +136,7 @@ impl Conversation {
             scroller,
             composer,
             texts: Texts::default(),
-            open_steps: HashSet::new(),
+            opened: HashMap::new(),
             open_work: HashSet::new(),
             unabridged: HashSet::new(),
             finding: None,
@@ -207,10 +218,11 @@ impl Conversation {
                 }
                 _ => continue,
             };
-            for kept in [&mut self.open_steps, &mut self.unabridged] {
-                if kept.remove(&before) {
-                    kept.insert(Step::Entry(place));
-                }
+            if let Some(is_open) = self.opened.remove(&before) {
+                self.opened.insert(Step::Entry(place), is_open);
+            }
+            if self.unabridged.remove(&before) {
+                self.unabridged.insert(Step::Entry(place));
             }
         }
         if let Some((place, text)) = written {
@@ -218,10 +230,11 @@ impl Conversation {
         }
     }
 
-    /// Counts the seconds while a tool runs, and down to another attempt to reach the model.
+    /// Counts the seconds while the agent is at work, and down to another attempt to reach the
+    /// model.
     fn mind_the_time(&mut self, cx: &mut Context<Self>) {
-        let live = self.closeup.read(cx).live();
-        let counts = live.retrying.is_some() || !live.running.is_empty();
+        let state = self.state(cx).map(|session| &session.state);
+        let counts = matches!(state, Some(SessionState::Working | SessionState::Starting));
         if counts && self.ticking.is_none() {
             self.ticking = Some(cx.spawn(async |this, cx| {
                 loop {
@@ -288,35 +301,6 @@ impl Conversation {
             .into_any_element()
     }
 
-    /// What the agent has stopped for, right above the field, because the user can answer it or
-    /// write something else.
-    fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let desk = &self.desk;
-        let card = match desk.read(cx).question(self.session, cx)? {
-            Asked::BySession(session, id) => {
-                let inquiry = self.closeup.read(cx).inquiry(&id).cloned()?;
-                let since = self.state(cx)?.since;
-                asking::card(desk, session, &inquiry, Shown::InPlace, window, cx).since(since)
-            }
-            Asked::ByItem(item) => {
-                let item = desk.read(cx).workbench().item(item).cloned()?;
-                entries::decision(desk, &item, Shown::InPlace, window, cx)?
-            }
-        };
-        let question = div()
-            .id("question")
-            .flex_none()
-            // It may be a long command, and what was said before belongs to it.
-            .max_h(window.viewport_size().height / 2.)
-            .overflow_y_scroll()
-            // Its edge lies outside of the card.
-            .px(pt(1.))
-            .pt(pt(1.))
-            .pb(pt(8.))
-            .child(card);
-        Some(question.into_any_element())
-    }
-
     fn give_answer(&mut self, GiveAnswer(number): &GiveAnswer, cx: &mut Context<Self>) {
         self.desk.update(cx, |desk, cx| {
             if let Some(asked) = desk.question(self.session, cx) {
@@ -325,12 +309,21 @@ impl Conversation {
         });
     }
 
-    /// Below everything that was said.
+    /// Below everything that was said: how far the agent is with what it has set itself.
     fn now(&self, cx: &App) -> AnyElement {
-        let standing = self
-            .state(cx)
-            .and_then(|session| standing(&self.desk, session, self.closeup.read(cx), cx));
-        standing.unwrap_or_else(|| div().into_any_element())
+        let is_running = self.state(cx).is_some_and(|it| it.state.is_running());
+        let steps = &self.closeup.read(cx).live().steps;
+        let card = is_running.then(|| steps_card(steps, self.tones(cx), cx));
+        div()
+            .when_some(card.flatten(), |row, card| row.py(pt(6.)).child(card))
+            .into_any_element()
+    }
+
+    /// Right above the field: what the agent is doing, or why it does nothing.
+    fn standing(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let session = self.state(cx)?;
+        let standing = standing(&self.desk, session, self.closeup.read(cx), cx)?;
+        Some(div().px(pt(6.)).pb(pt(7.)).child(standing))
     }
 
     /// What the agent says to the user.
@@ -340,10 +333,15 @@ impl Conversation {
             _ => Flow::Still,
         };
         let state = self.text(of, text, cx);
+        // Nobody can answer before it is said to the end.
+        let bar = (flow == Flow::Still).then(|| self.floating_bar(text, cx));
         div()
+            .group(SAID)
+            .relative()
             .py(pt(6.))
             .reading()
             .child(prose(&state, flow, cx))
+            .children(bar)
             .into_any_element()
     }
 
@@ -391,10 +389,9 @@ impl Focusable for Conversation {
 }
 
 impl Render for Conversation {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let question = self.question(window, cx);
         self.texts.begin_frame();
         self.on_screen.borrow_mut().clear();
         let rows = MessageScroller::new(
@@ -450,10 +447,8 @@ impl Render for Conversation {
             .child(
                 div()
                     .flex_none()
-                    // Its text stands under that of the conversation.
-                    .px(pt(8.))
-                    .pb(pt(8.))
-                    .children(question)
+                    .px(pt(10.))
+                    .children(self.standing(cx))
                     .child(self.composer.clone()),
             )
     }

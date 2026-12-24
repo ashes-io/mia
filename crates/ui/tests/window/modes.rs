@@ -104,7 +104,7 @@ async fn a_program_that_was_started_again_is_shown(cx: &mut TestAppContext) {
 async fn an_agent_that_has_ended_can_be_started_from_its_place(cx: &mut TestAppContext) {
     let ended = SessionState::Stopped { interrupted: false };
     let mut user = in_terminal(ended, None, cx).await;
-    assert!(user.sees("The agent is not running."));
+    assert!(user.sees("The agent is not running"));
     user.click("Start it");
     assert_eq!(user.asked(), [SessionCommand::Resume(id(SESSION)).into()]);
 }

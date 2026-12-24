@@ -19,9 +19,11 @@ mod tag;
 mod text;
 mod tiles;
 
-pub use button::{button, chip, circle, icon_button, main_button, main_icon_button, small_button};
+pub use button::{
+    button, chip, circle, icon_button, main_button, main_icon_button, pictured_chip, small_button,
+};
 pub use decision::DecisionCard;
-pub use diff::{count_lines, diff, line_counts};
+pub use diff::{changed_lines, count_lines, diff, line_counts};
 pub use empty::empty_state;
 pub use field::{Named, select, text_field};
 pub use find::{Find, FindBar};

@@ -97,10 +97,21 @@ pub fn circle(button: Button) -> Button {
 
 /// A quiet button that shows a current setting and lets the user change it.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    pictured_chip(id, None::<Drawing>, label, cx)
+}
+
+/// A chip with something before its label that is no icon, such as the tile of an agent.
+pub fn pictured_chip(
+    id: impl Into<ElementId>,
+    picture: Option<impl IntoElement>,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
     let label = label.into();
     let words = div().min_w_0().truncate().child(label.clone());
     round(Button::new(id))
         .accessibility_label(label)
+        .children(picture)
         .child(words.detail())
         .small()
         .ghost()

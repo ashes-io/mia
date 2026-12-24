@@ -6,7 +6,6 @@ went-on-in-the-terminal = The conversation went on in the agent's own interface.
 mia-let-it-go-on = mia told the agent to go on where it was cut off
 mia-asked-for-the-report = mia asked the agent for the report that is still missing
 mia-reminded-of-the-question = mia reminded the agent of a question that still waits for its answer
-copy-the-answer = Copy the answer
 step-failed = Failed
 show-all = Show all
 show-less = Show less
@@ -95,6 +94,12 @@ has-used = Used { $what }
 thought-that = Thought: { $what }
 thinking-that = Thinking: { $what }
 
+# What became of a file.
+has-created-file = Created { $file }
+has-deleted-file = Deleted { $file }
+has-moved-file = Moved { $file } from { $from }
+lines-changed = { NUMBER($added) } added, { NUMBER($removed) } removed
+
 is-a-draft = draft
 was-merged = merged
 was-not-merged = not merged
@@ -113,3 +118,10 @@ match-of-more = { NUMBER($nth) } of { NUMBER($count) } …
 turn-took = Took { $time }
 turn-took-for = Took { $time } · { $work }
 turn-without-a-trace = What was done
+
+# What was said.
+quote = Quote
+was-read = Read
+
+# The steps into which an agent has divided its work.
+is-at-step = { $step }, step { NUMBER($nth) } of { NUMBER($count) }

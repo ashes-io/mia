@@ -1,0 +1,61 @@
+//! What can be done with something that was said. It is seen while the pointer is over that or the
+//! keyboard is in it.
+
+use std::rc::Rc;
+
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
+
+use super::copy_button;
+use crate::{ActiveLanguage as _, Icon, Surfaces as _, icon_button, pt};
+
+/// The group whose pointer brings up the bar in it.
+pub const SAID: &str = "said";
+
+type OnQuote = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub struct Bar {
+    text: SharedString,
+    on_quote: Option<OnQuote>,
+}
+
+impl Bar {
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            on_quote: None,
+        }
+    }
+
+    /// Lets the user begin an answer with it.
+    pub fn on_quote(mut self, on_quote: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_quote = Some(Rc::new(on_quote));
+        self
+    }
+}
+
+impl RenderOnce for Bar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = window.use_keyed_state("bar", cx, |_, cx| cx.focus_handle());
+        let focus = focus.read(cx).clone();
+        let has_keyboard = focus.contains_focused(window, cx) && window.last_input_was_keyboard();
+        let quote = self.on_quote.map(|on_quote| {
+            icon_button("quote", Icon::Quote.regular(), cx.language().quote())
+                .size(pt(22.))
+                .on_click(move |_, window, cx| on_quote(window, cx))
+        });
+        div()
+            .id("bar")
+            .test_support()
+            .track_focus(&focus)
+            .h_flex()
+            .flex_none()
+            .p(pt(1.))
+            .floating(cx)
+            .opacity(0.)
+            .group_hover(SAID, |bar| bar.opacity(1.))
+            .when(has_keyboard, |bar| bar.opacity(1.))
+            .child(copy_button("copy", self.text, cx))
+            .children(quote)
+    }
+}

@@ -115,7 +115,12 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
         Shown::InPlace => IN_PLACE,
     };
     if !call.changes.is_empty() {
-        return Some(diff(&call.changes, lines, cx).into_any_element());
+        let ground = div().well(cx).py(pt(6.)).overflow_hidden();
+        return Some(
+            ground
+                .child(diff(&call.changes, lines, cx))
+                .into_any_element(),
+        );
     }
     if !matches!(call.kind, ToolKind::Mia | ToolKind::Other) || call.input.trim().is_empty() {
         return None;

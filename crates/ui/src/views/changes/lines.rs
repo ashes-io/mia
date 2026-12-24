@@ -543,7 +543,10 @@ impl Review {
                     .soft_wrap(!self.lines.text.has_long_lines)
                     .span_highlights(self.hits(cx));
                 let diff = self.line_actions(diff, cx);
-                let diff = diff.border_0().font_family(MONO);
+                let diff = diff
+                    .border_0()
+                    .font_family(MONO)
+                    .font_features(FontFeatures::disable_ligatures());
                 div().flex_1().min_h_0().child(diff).into_any_element()
             }
         };
