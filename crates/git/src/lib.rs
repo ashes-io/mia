@@ -1,6 +1,6 @@
-//! What mia does with git and GitHub: a worktree for each worker, what has changed in it, and
-//! how that gets to where it belongs. It runs the user's own `git` and `gh`, which know who the
-//! user is, how they sign and where they are signed in.
+//! What mia does with git and GitHub: a worktree for each worker, a branch for each mission, what
+//! has changed there, and how that gets to where it belongs. It runs the user's own `git` and
+//! `gh`, which know who the user is, how they sign and where they are signed in.
 //!
 //! [`Git::plan`] chooses a [`Worktree`](mia_domain::Worktree), a plain record that mia stores.
 //! Everything else takes this record, so there is nothing to open again after a restart.
@@ -18,13 +18,17 @@
 //! | | Runs from the repository or its configuration |
 //! | --- | --- |
 //! | [`Git::repository`], [`Git::checkouts`], [`GitHub::pull_request`], [`GitHub::events`] | nothing: safe before the user trusts the project |
+//! | [`Git::plan_member`], [`Git::ensure_branch`] | nothing |
 //! | [`Git::ensure`], [`Git::changes`], [`Git::compare`], [`Git::standing`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
 //! | [`Git::merge`] | the same, and the program that signs |
-//! | [`Git::commit`] | the same, the program that signs, and all hooks |
+//! | [`Git::commit`], [`Git::commit_and_merge`] | the same, the program that signs, and all hooks |
 //! | [`Git::push`], [`GitHub::open`] | the same, all hooks, and what connects to the remote |
 //!
 //! Which repository on GitHub is meant is up to the project's configuration, so
 //! [`GitHub::events`] takes only a trusted project all the same.
+//!
+//! What mia does while the user is not there, such as joining the work of a mission, it does with
+//! [`Git::unattended`]. That runs no hooks and signs nothing, also when it commits.
 //!
 //! There is a worktree only for a [`TrustedFolder`](mia_domain::TrustedFolder), because
 //! [`Git::plan`] takes nothing else.

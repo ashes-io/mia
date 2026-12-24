@@ -9,9 +9,9 @@ use serde_json::Value;
 
 use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Item, ItemId, ItemState,
-    Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, PictureId,
-    Presence, Project, ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
-    Space, UserSettings,
+    Landing, LandingState, Limit, Message, MessageId, Mission, Outcome, PageRequest, Party,
+    PictureId, Presence, Project, ProjectId, Role, Session, SessionId, SessionState, Setback,
+    SharedList, Space, UserSettings,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -24,6 +24,7 @@ pub struct Workbench {
     pub chains: SharedList<Chain>,
     pub messages: SharedList<Message>,
     pub automations: Vec<Automation>,
+    pub missions: Vec<Mission>,
     /// The parts of the settings by name. Only the owner of a part knows its form.
     pub settings: BTreeMap<String, Value>,
 }

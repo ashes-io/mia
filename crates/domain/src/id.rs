@@ -33,9 +33,12 @@ ids! {
     BotId,
     /// Everything that follows from one word of the user or one automation run.
     ChainId,
+    /// A duty that the user has added.
+    DutyId,
     /// Something given to an agent to work on.
     InputId,
     ItemId,
+    MissionId,
     /// A picture of the user's own that mia keeps. What it shows never changes.
     PictureId,
     ProjectId,

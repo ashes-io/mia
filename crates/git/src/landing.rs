@@ -92,6 +92,33 @@ impl Git {
         Ok(commit_id(&call.output()?))
     }
 
+    /// Commits what is not committed and merges all of it into the target. Returns the target's
+    /// last commit. If this leads to conflicts, nothing is committed either.
+    ///
+    /// The `message` is for the commit, or else for the one that joins both sides. What `seen` is
+    /// for and what runs is as for [`commit`](Self::commit) and [`merge`](Self::merge).
+    pub fn commit_and_merge(
+        &self,
+        worktree: &Worktree,
+        seen: &Snapshot,
+        message: &str,
+    ) -> Result<CommitId, Error> {
+        let look = self.changes(worktree)?;
+        if look.snapshot != *seen {
+            return Err(Error::Changed);
+        }
+        if let Standing::Conflicts(files) = self.standing(worktree, &look)? {
+            return Err(Error::Conflicts(files));
+        }
+        let commit = self.commit(worktree, seen, message)?;
+        if look.uncommitted.is_empty() {
+            self.merge(worktree, &commit, message)
+        } else {
+            let message = format!("Merge branch '{}'", worktree.branch);
+            self.merge(worktree, &commit, &message)
+        }
+    }
+
     /// Merges a commit of the worktree into the target and returns the target's last commit.
     /// There is a new commit with this `message` only if the target has moved on.
     ///
@@ -205,11 +232,12 @@ impl Git {
             .call(place, "config")
             .args(["--type=bool", "--default=false", "--get", "commit.gpgSign"])
             .output()?;
+        let is_signed = self.is_attended && line(&signed) == b"true";
         let [ours, theirs] = parents;
         let call = self
             .call(place, "commit-tree")
             .args(["-p", &ours.0, "-p", &theirs.0, "-F", "-"])
-            .args((line(&signed) == b"true").then_some("-S"))
+            .args(is_signed.then_some("-S"))
             .arg(tree)
             .input(message);
         Ok(commit_id(&call.output()?))

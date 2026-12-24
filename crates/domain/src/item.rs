@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, SessionId, Space};
+use crate::{ItemId, Part, SessionId, Space};
 
 /// A piece of work that is tracked until it is done or canceled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -21,6 +21,9 @@ pub struct Item {
     /// The session whose agent asked the user last, and hears the answer.
     #[serde(default)]
     pub asker: Option<SessionId>,
+    /// What it is in the plan of a mission, if it belongs to one.
+    #[serde(default)]
+    pub part: Option<Part>,
 }
 
 /// A state that an item was in before.
@@ -106,6 +109,7 @@ impl Item {
             since: now,
             past: Vec::new(),
             asker: None,
+            part: None,
         }
     }
 

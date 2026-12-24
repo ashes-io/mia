@@ -2,7 +2,8 @@ use std::{mem, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    PictureId, Project, ProjectId, Run, Session, SessionId, SharedList, Space, Workbench,
+    Mission, MissionId, PictureId, Project, ProjectId, Run, Session, SessionId, SharedList, Space,
+    Workbench,
 };
 use mia_store::{Change, Error, Page, Position, SpaceFolder, Store};
 use serde_json::Value;
@@ -111,6 +112,7 @@ records! {
     Chain(ChainId) in chains: SharedList,
     Message(MessageId) in messages: SharedList,
     Automation(AutomationId) in automations: Vec,
+    Mission(MissionId) in missions: Vec,
 }
 
 impl Ledger {
@@ -169,6 +171,10 @@ impl Ledger {
 
     pub fn delete_automation(&mut self, id: AutomationId) {
         self.delete::<Automation>(id, Change::DeleteAutomation(id));
+    }
+
+    pub fn delete_mission(&mut self, id: MissionId) {
+        self.delete::<Mission>(id, Change::DeleteMission(id));
     }
 
     fn delete<T: Record<List = Vec<T>>>(&mut self, id: T::Id, change: Change<'static>) {

@@ -1,0 +1,85 @@
+use serde::{Deserialize, Serialize};
+
+use crate::Duty;
+
+/// How a mission is arranged. What that means is all in its [`Arrangement`], so nothing else in mia
+/// asks which formation a mission has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Formation {
+    Orchestrator,
+    Swarm,
+    Teamwork,
+    Workflow,
+}
+
+/// The rules of a formation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Arrangement {
+    pub lead: Leads,
+    pub talks_with: TalksWith,
+    /// What the user has to agree to before anything begins.
+    pub needs_approval: Option<NeedsApproval>,
+    /// The duties that have to pass every item before it is joined. If there are none, whoever
+    /// leads says whether the work is good.
+    pub gate: &'static [Duty],
+}
+
+/// Who divides the goal and hands out the parts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leads {
+    /// The one that the user talks to.
+    Bot,
+    /// A member with that duty. The bot stays with the user.
+    Member,
+    Script,
+}
+
+/// Who may write to whom in a mission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TalksWith {
+    /// Each member and whoever leads write to each other.
+    Lead,
+    /// Everybody writes to everybody.
+    Everybody,
+    /// Results go to the script, and nothing else is said.
+    Nobody,
+}
+
+/// What a mission begins with once the user has agreed to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeedsApproval {
+    /// What is to be reached, and how one can tell.
+    Brief,
+    Script,
+}
+
+impl Formation {
+    pub fn arrangement(self) -> Arrangement {
+        match self {
+            Self::Orchestrator => Arrangement {
+                lead: Leads::Bot,
+                talks_with: TalksWith::Lead,
+                needs_approval: None,
+                gate: &[],
+            },
+            Self::Swarm => Arrangement {
+                lead: Leads::Bot,
+                talks_with: TalksWith::Everybody,
+                needs_approval: None,
+                gate: &[Duty::Review],
+            },
+            Self::Teamwork => Arrangement {
+                lead: Leads::Member,
+                talks_with: TalksWith::Lead,
+                needs_approval: Some(NeedsApproval::Brief),
+                gate: &[Duty::Review, Duty::Challenge, Duty::Audit],
+            },
+            Self::Workflow => Arrangement {
+                lead: Leads::Script,
+                talks_with: TalksWith::Nobody,
+                needs_approval: Some(NeedsApproval::Script),
+                gate: &[],
+            },
+        }
+    }
+}

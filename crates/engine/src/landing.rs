@@ -35,7 +35,7 @@ impl Core {
                 return self.change_worktree(
                     worker,
                     receipt,
-                    move |git, worktree| merge(git, worktree, &seen, &message),
+                    move |git, worktree| git.commit_and_merge(worktree, &seen, &message),
                     move |core, commit| {
                         let text = format!("The user has merged these changes, as {commit}.");
                         core.are_merged(worker, commit, text);
@@ -471,30 +471,6 @@ fn next_landing(was: Option<Landing>, review: &Review, now: jiff::Timestamp) -> 
     }
     landing.extent = extent;
     landing
-}
-
-/// Commits what is not committed, and merges all of it. Nothing is committed if merging would
-/// lead to conflicts.
-fn merge(
-    git: &Git,
-    worktree: &Worktree,
-    seen: &Snapshot,
-    message: &str,
-) -> Result<CommitId, Error> {
-    let look = git.changes(worktree)?;
-    if look.snapshot != *seen {
-        return Err(Error::Changed);
-    }
-    if let Standing::Conflicts(files) = git.standing(worktree, &look)? {
-        return Err(Error::Conflicts(files));
-    }
-    let commit = git.commit(worktree, seen, message)?;
-    if look.uncommitted.is_empty() {
-        git.merge(worktree, &commit, message)
-    } else {
-        let message = format!("Merge branch '{}'", worktree.branch);
-        git.merge(worktree, &commit, &message)
-    }
 }
 
 /// Whether nothing would be lost but what was proposed, up to its last commit.
