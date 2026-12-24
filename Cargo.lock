@@ -5039,6 +5039,7 @@ dependencies = [
  "mia-store",
  "mia-terminal",
  "mia-ui",
+ "mia-workflow",
  "mock-api",
  "raw-window-handle",
  "rustix",
@@ -5311,6 +5312,7 @@ dependencies = [
 name = "mia-workflow"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "starlark",

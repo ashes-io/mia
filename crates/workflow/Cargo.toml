@@ -8,12 +8,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-serde_json.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+# A number in what a script asks for has to be the same after it was written down and read.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 starlark.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-serde.workspace = true
 
 [lints]
 workspace = true

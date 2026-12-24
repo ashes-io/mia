@@ -15,7 +15,9 @@ use starlark::{
     },
 };
 
-use crate::{Answers, Call, Error, Fault, Job, Limits, Line, Next, Place, Position, Progress};
+use crate::{
+    Answers, Call, Error, Fault, Input, Job, Limits, Line, Next, Place, Position, Progress,
+};
 
 /// Python as far as models write it out of habit. A script is one file and cannot load others.
 const DIALECT: Dialect = Dialect {
@@ -39,17 +41,13 @@ static GLOBALS: LazyLock<Globals> = LazyLock::new(|| {
 ///
 /// The limits stop a script that does too much by mistake. One that is made for it can still use up
 /// the memory of the process or its stack, which ends the process.
-pub fn run(
-    script: &str,
-    args: &Map<String, Json>,
-    answers: &Answers,
-    limits: Limits,
-) -> Result<Progress, Error> {
-    let script =
-        AstModule::parse("workflow", script.to_owned(), &DIALECT).map_err(|error| told(&error))?;
-    RUN.set(Run::new(answers.clone(), limits));
+pub fn run(input: &Input) -> Result<Progress, Error> {
+    let limits = input.limits;
+    let script = AstModule::parse("workflow", input.script.clone(), &DIALECT)
+        .map_err(|error| told(&error))?;
+    RUN.set(Run::new(input.answers.clone(), limits));
     let (ended, steps) = Module::with_temp_heap(|module| {
-        module.set("args", module.heap().alloc(args));
+        module.set("args", module.heap().alloc(&input.args));
         let mut eval = Evaluator::new(&module);
         let limited = eval
             .set_max_heap_size(MEMORY)
