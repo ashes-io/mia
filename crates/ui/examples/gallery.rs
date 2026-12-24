@@ -166,7 +166,7 @@ impl Gallery {
                     .px(px(10.))
                     .pt(px(16.))
                     .pb(px(10.))
-                    .child(l.needs_you(2)),
+                    .child(l.pick("Two things need you", "2 件事等你决定")),
             )
             .child(
                 div()
@@ -620,7 +620,7 @@ impl Render for Gallery {
             panel().gap(px(14.)).p(px(20.)).child(title).child(content)
         };
         let nothing = empty_state(
-            l.needs_you(0),
+            l.pick("Nothing needs you", "没有等你处理的事"),
             l.pick(
                 "Three bots are at work. You will hear from them here.",
                 "三个 bot 正在干活，有事会在这里告诉你。",

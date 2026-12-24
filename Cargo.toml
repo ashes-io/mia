@@ -16,6 +16,8 @@ async-channel = "2.5"
 base64 = "0.22"
 command-fds = "0.3"
 dirs = "6"
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
 image = { version = "0.25", default-features = false, features = ["png"] }
 jiff = { version = "1", features = ["serde"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
@@ -37,6 +39,7 @@ similar = "2.7"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
+unic-langid = { version = "0.9", features = ["likelysubtags"] }
 ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
 x11rb = "0.13"
@@ -53,6 +56,7 @@ mia-domain = { path = "crates/domain" }
 mia-engine = { path = "crates/engine" }
 mia-git = { path = "crates/git" }
 mia-keyring = { path = "crates/keyring" }
+mia-language = { path = "crates/language" }
 mia-models = { path = "crates/models" }
 mia-program = { path = "crates/program" }
 mia-store = { path = "crates/store" }

@@ -1,5 +1,7 @@
 //! The top of the window: search, look, news and settings. The window is moved by it.
 
+use std::iter;
+
 use gpui_kit::{
     Anchor,
     assets::IconName,
@@ -113,7 +115,7 @@ fn search_field(desk: &Entity<Desk>, room: Pixels, cx: &App) -> impl IntoElement
 
 fn look_menu(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let l = cx.language();
-    let name = l.pick("Theme and language", "主题和语言");
+    let name = l.look();
     let desk = desk.clone();
     icon_button("look", IconName::SunMoon, name).dropdown_menu_with_anchor(
         Anchor::TopRight,
@@ -121,11 +123,11 @@ fn look_menu(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
             let l = cx.language();
             let state = desk.read(cx);
             let (appearance, language) = (state.appearance(), state.language());
-            let mut menu = menu.min_w(px(160.)).label(l.pick("Theme", "主题"));
+            let mut menu = menu.min_w(px(160.)).label(l.theme());
             for (name, mode) in [
-                (l.pick("Like the system", "跟随系统"), None),
-                (l.pick("Light", "浅色"), Some(ThemeMode::Light)),
-                (l.pick("Dark", "深色"), Some(ThemeMode::Dark)),
+                (l.like_the_system(), None),
+                (l.theme_light(), Some(ThemeMode::Light)),
+                (l.theme_dark(), Some(ThemeMode::Dark)),
             ] {
                 let desk = desk.clone();
                 menu = menu.item(
@@ -136,12 +138,9 @@ fn look_menu(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
                         }),
                 );
             }
-            menu = menu.separator().label(l.pick("Language", "语言"));
-            for (name, choice) in [
-                (l.pick("Like the system", "跟随系统"), None),
-                ("English", Some(Language::English)),
-                ("简体中文", Some(Language::Chinese)),
-            ] {
+            menu = menu.separator().label(l.language());
+            let languages = Language::ALL.map(|it| (it.language_name(), Some(it)));
+            for (name, choice) in iter::once((l.like_the_system(), None)).chain(languages) {
                 let desk = desk.clone();
                 menu = menu.item(
                     PopupMenuItem::new(name)
