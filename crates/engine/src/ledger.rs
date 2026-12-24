@@ -2,7 +2,7 @@ use std::{mem, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    Project, ProjectId, Run, Session, SessionId, SharedList, Workbench,
+    PictureId, Project, ProjectId, Run, Session, SessionId, SharedList, Workbench,
 };
 use mia_store::{BotFolder, Change, Error, Page, Position, Store};
 use serde_json::Value;
@@ -266,6 +266,10 @@ impl Ledger {
 
     pub fn bot_folder(&self, bot: BotId) -> std::io::Result<BotFolder> {
         self.store.bot_folder(bot)
+    }
+
+    pub fn keep_picture(&self, picture: PictureId, png: &[u8]) -> std::io::Result<()> {
+        self.store.keep_picture(picture, png)
     }
 
     fn touch(&mut self, key: Key) {

@@ -19,6 +19,7 @@ mod live;
 mod mailbox;
 mod message;
 mod model;
+mod notices;
 mod outline;
 mod page;
 mod portrait;
@@ -31,6 +32,7 @@ mod settings;
 mod shared_list;
 mod transcript;
 mod trouble;
+mod user;
 mod workbench;
 mod worktree;
 
@@ -58,6 +60,7 @@ pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update}
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
+pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
 pub use portrait::{Animal, Character, Person, Portrait};
@@ -76,5 +79,6 @@ pub use transcript::{
     ToolCall, ToolEnd, ToolKind, Usage,
 };
 pub use trouble::{DataError, Trouble};
+pub use user::{Picture, UserSettings};
 pub use workbench::{Need, Overview, UnderWay, Work, Workbench};
 pub use worktree::{CommitId, Worktree};

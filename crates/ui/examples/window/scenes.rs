@@ -402,9 +402,43 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "settings-you",
+        state: |l| {
+            let mut state = usual(l);
+            let user = json!({ "name": l.pick("Lin", "林"), "picture": id::<Uuid>(1) });
+            let workbench = state.workbench.as_mut().unwrap();
+            workbench.settings.insert(UserSettings::NAME.into(), user);
+            state
+        },
+        memory: || set_at(json!("You")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-notices",
+        state: usual,
+        memory: || set_at(json!("Notices")),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-keys",
+        state: usual,
+        memory: || {
+            let mut memory = set_at(json!("Keys"));
+            memory["keys"] = json!({ "Search": { "short": "ctrl-j", "anywhere": null } });
+            memory
+        },
+        acts: &[|window, cx| {
+            let l = cx.language();
+            let quit = l.shortcut_keys("Ctrl Q", l.short_keys(), l.quit_mia());
+            click("window", &quit, window, cx);
+            window.press("ctrl-,", cx);
+        }],
+    },
+    Scene {
         name: "settings-browser",
         state: |l| {
-            let state = usual(l);
+            let mut state = usual(l);
+            state.workbench.as_mut().unwrap().projects[0].lasting_logins = true;
             let browser = &state.backstage.browser;
             browser.finds(Ok(sample::downloaded("159.0.8154.112")));
             browser.offers(Ok(Some("160.0.8201.44".into())));

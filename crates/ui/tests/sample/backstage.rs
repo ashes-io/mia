@@ -246,6 +246,15 @@ impl Host for Backstage {
         Path::new("/home/you/.local/share/mia")
     }
 
+    /// All of them show the same.
+    fn picture(&self, _: PictureId) -> Arc<Path> {
+        Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/sample/picture.png"
+        ))
+        .into()
+    }
+
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
         let agents = self.agents.borrow();
         let known = agents.iter().map(|it| it.profile.clone());

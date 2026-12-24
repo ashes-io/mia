@@ -83,13 +83,14 @@ impl General {
             [
                 FormLine::new(l.pick("Theme", "主题"), theme),
                 FormLine::new(l.pick("Language", "语言"), language),
+                self.terminal(l, cx),
             ],
             cx,
         )
     }
 
-    fn terminal(&self, l: Language, cx: &App) -> Div {
-        let name = l.pick("Size of letters", "字号");
+    fn terminal(&self, l: Language, cx: &App) -> FormLine {
+        let name = l.terminal_letters();
         let font = self.font.read(cx);
         let size = div()
             .h_flex()
@@ -101,39 +102,7 @@ impl General {
                     .text_color(cx.palette().soft)
                     .child(l.pick("pixels", "像素")),
             );
-        let desk = self.desk.clone();
-        let keys = choice(
-            "keys",
-            [
-                l.pick("Go to the program", "交给里面的程序"),
-                l.pick("Go to mia", "交给 mia"),
-            ],
-            self.desk.read(cx).takes_keys().into(),
-            move |nth, _, cx| desk.update(cx, |desk, cx| desk.set_takes_keys(nth == 1, cx)),
-            cx,
-        );
-        form(
-            [
-                FormLine::new(name, size)
-                    .problem(font.problem().map(|problem| l.complaint(problem))),
-                FormLine::new(l.pick("Shortcuts of mia", "mia 的快捷键"), keys)
-                    .hint(l.pick(
-                        "Ctrl K, Ctrl Q, Ctrl 1 to Ctrl 9, Ctrl , and F6.",
-                        "Ctrl K、Ctrl Q、Ctrl 1 到 Ctrl 9、Ctrl , 和 F6。",
-                    ))
-                    .note(Some(
-                        spoken(l.pick(
-                            "mia always takes Ctrl Shift with K, F, W, B or Q, Ctrl Tab and Ctrl F6. \
-                             All other keys go to the program.",
-                            "Ctrl Shift 加 K、F、W、B、Q，以及 Ctrl Tab、Ctrl F6 始终归 mia。其他按键\
-                             都交给里面的程序。",
-                        ))
-                        .label()
-                        .text_color(cx.palette().faint),
-                    )),
-            ],
-            cx,
-        )
+        FormLine::new(name, size).problem(font.problem().map(|problem| l.complaint(problem)))
     }
 
     fn data(&self, l: Language, cx: &App) -> Div {
@@ -174,8 +143,6 @@ impl Render for General {
                 cx,
             ))
             .child(self.look(l, cx))
-            .child(form_name(l.pick("In a terminal", "终端里"), None, cx))
-            .child(self.terminal(l, cx))
             .child(form_name(l.pick("Your data", "你的数据"), None, cx))
             .child(self.data(l, cx))
     }

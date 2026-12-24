@@ -11,9 +11,11 @@ mod environment;
 mod general;
 mod helpers;
 mod key;
+mod keys;
 mod limits;
 mod model;
 mod models;
+mod notices;
 mod option;
 pub mod places;
 mod provider;
@@ -21,6 +23,7 @@ mod providers;
 mod request;
 mod setup;
 mod trial;
+mod user;
 mod words;
 
 use std::rc::Rc;
@@ -145,6 +148,9 @@ impl Settings {
         };
         match spot {
             Spot::General => general::open(desk, window, cx),
+            Spot::You => user::open(desk, window, cx),
+            Spot::Notices => notices::open(desk, cx),
+            Spot::Keys => keys::open(desk, cx),
             Spot::NewProvider => providers::open_new(desk, setup, window, cx),
             Spot::Provider(id) if is_known(spot) => provider::open(*id, desk, setup, window, cx),
             Spot::Providers | Spot::Provider(_) => providers::open(desk, setup, cx),
@@ -320,6 +326,9 @@ const MOST_RESULTS: usize = 50;
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     General,
+    You,
+    Notices,
+    Keys,
     Agents,
     Browser,
     Providers,
@@ -329,8 +338,11 @@ enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 10] = [
         Self::General,
+        Self::You,
+        Self::Notices,
+        Self::Keys,
         Self::Agents,
         Self::Browser,
         Self::Providers,
@@ -342,6 +354,9 @@ impl Part {
     fn icon(self) -> Icon {
         match self {
             Self::General => Icon::Settings,
+            Self::You => Icon::Profile,
+            Self::Notices => Icon::News,
+            Self::Keys => Icon::Keyboard,
             Self::Agents => Icon::Agent,
             Self::Browser => Icon::Browser,
             Self::Providers => Icon::Provider,
@@ -355,6 +370,9 @@ impl Part {
     fn spot(self) -> Spot {
         match self {
             Self::General => Spot::General,
+            Self::You => Spot::You,
+            Self::Notices => Spot::Notices,
+            Self::Keys => Spot::Keys,
             Self::Agents => Spot::Agents,
             Self::Browser => Spot::Browser,
             Self::Providers => Spot::Providers,
@@ -369,6 +387,9 @@ impl Spot {
     fn part(&self) -> Part {
         match self {
             Self::General => Part::General,
+            Self::You => Part::You,
+            Self::Notices => Part::Notices,
+            Self::Keys => Part::Keys,
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
             Self::Browser => Part::Browser,
             Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
@@ -473,6 +494,9 @@ impl Language {
     fn part(self, part: Part) -> &'static str {
         match part {
             Part::General => self.pick("General", "通用"),
+            Part::You => self.you(),
+            Part::Notices => self.notifications(),
+            Part::Keys => self.shortcuts(),
             Part::Agents => self.pick("Agents", "Agent"),
             Part::Browser => self.pick("Browser", "浏览器"),
             Part::Providers => self.pick("Providers", "服务商"),

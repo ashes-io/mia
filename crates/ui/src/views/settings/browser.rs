@@ -6,17 +6,19 @@ use gpui_kit::{
     *,
 };
 use mia_browser::{DownloadError, Program, Source};
+use mia_domain::ProjectCommand;
 
 use super::{head, live_line, well, words::Problem};
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveText, browser_setup, button, form, pt,
-    window::desk::Desk,
+    ActiveLanguage as _, FormLine, Language, LiveText, browser_setup, button, form, form_name, pt,
+    switch, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     let program = desk.read(cx).browser_program().clone();
     let mirror = mirror(desk, window, cx);
     cx.new(|cx| {
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&program, |_, _, cx| cx.notify()).detach();
         cx.observe(&mirror, |_, _, cx| cx.notify()).detach();
         Page {
@@ -100,6 +102,32 @@ impl Page {
     }
 }
 
+impl Page {
+    /// For each project, whether logins last in it. `None` if there is no project.
+    fn logins(&self, l: Language, cx: &App) -> Option<Div> {
+        let projects = &self.desk.read(cx).workbench().projects;
+        let lines = projects.iter().map(|known| {
+            let (desk, project) = (self.desk.clone(), known.id);
+            let name = l.lasting_logins_of(&known.name);
+            let id = ElementId::Uuid(project.into());
+            let toggle = switch(id, name, known.lasting_logins).on_change(move |keep, _, cx| {
+                let keep = *keep;
+                let command = ProjectCommand::KeepLogins { project, keep };
+                desk.update(cx, |desk, cx| desk.send(command, cx));
+            });
+            FormLine::new(known.name.clone(), toggle)
+        });
+        let about = Some(l.lasting_logins_about());
+        (!projects.is_empty()).then(|| {
+            div()
+                .v_flex()
+                .gap(pt(14.))
+                .child(form_name(l.lasting_logins(), about, cx))
+                .child(form(lines, cx))
+        })
+    }
+}
+
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
@@ -130,6 +158,7 @@ impl Render for Page {
                 cx,
             ))
             .child(form(lines.into_iter().flatten(), cx))
+            .children(self.logins(l, cx))
     }
 }
 

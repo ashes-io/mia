@@ -4,10 +4,10 @@ use gpui_kit::*;
 use mia_domain::Profile;
 use mia_models::{Helper, Settings};
 
-use super::{Part, limits::Bound};
+use super::{Part, limits::Bound, notices::Call};
 use crate::{
     Language,
-    window::{desk::Spot, search::fit, words::joined},
+    window::{desk::Spot, keys::Shortcut, search::fit, words::joined},
 };
 
 /// Something the user can set.
@@ -50,12 +50,8 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                         "language english chinese 语言 英文 中文 简体",
                     ),
                     (
-                        l.pick("Size of letters in a terminal", "终端里的字号"),
+                        l.terminal_letters(),
                         "terminal font size letters 终端 字号 字体 大小",
-                    ),
-                    (
-                        l.pick("Shortcuts in a terminal", "终端里的快捷键"),
-                        "terminal keys shortcuts keyboard 终端 快捷键 按键 键盘",
                     ),
                     (
                         l.pick("Your data", "你的数据"),
@@ -64,6 +60,28 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                 ] {
                     all.push(setting(Spot::General, name, within.clone(), also));
                 }
+            }
+            Part::You => {
+                for (name, also) in [
+                    (l.your_name(), "your name me 你的名字 称呼"),
+                    (l.your_picture(), "picture photo avatar me 头像 图片 照片"),
+                ] {
+                    all.push(setting(Spot::You, name, within.clone(), also));
+                }
+            }
+            Part::Notices => all.extend(Call::ALL.map(|call| {
+                let also = "notification notices desktop alert 通知 提醒 桌面";
+                setting(Spot::Notices, l.call(call).0, within.clone(), also)
+            })),
+            Part::Keys => {
+                let also = "keys shortcut keyboard 快捷键 按键 键盘";
+                let names = Shortcut::ALL.map(|shortcut| l.shortcut(shortcut));
+                all.extend(
+                    names
+                        .into_iter()
+                        .chain([l.short_keys_in_terminal()])
+                        .map(|name| setting(Spot::Keys, name, within.clone(), also)),
+                );
             }
             Part::Agents => {
                 for (name, also) in [
@@ -104,6 +122,10 @@ pub fn all(models: &Settings, agents: &[Profile], l: Language) -> Vec<Setting> {
                     (
                         l.browser_mirror(),
                         "mirror download address chrome 镜像 下载 地址",
+                    ),
+                    (
+                        l.lasting_logins(),
+                        "logins profile cookies signed in account project 登录 账号 项目 资料",
                     ),
                 ] {
                     all.push(setting(Spot::Browser, name, within.clone(), also));
@@ -186,6 +208,9 @@ impl Part {
     fn also(self) -> &'static str {
         match self {
             Self::General => "general look 通用 外观",
+            Self::You => "you user me 你 用户 我",
+            Self::Notices => "notices alert desktop 提醒 桌面",
+            Self::Keys => "keyboard terminal 键盘 按键 终端",
             Self::Agents => "agent cli install mode permission environment 安装 模式 权限 环境变量",
             Self::Browser => "browser chrome chromium web pages 浏览器 网页",
             Self::Providers => {

@@ -4,6 +4,7 @@ mod column;
 pub mod desk;
 mod divider;
 pub mod entries;
+pub mod keys;
 pub mod landing;
 mod leaving;
 mod news;
@@ -77,15 +78,6 @@ actions!(
 #[action(namespace = mia, no_json)]
 struct GoTo(usize);
 
-/// Where mia's keys work.
-const KEYS: &str = "MainWindow";
-/// The same, if mia takes even those that a program in a terminal may want for itself.
-const ALL_KEYS: &str = "MainWindow takes_keys";
-/// Where those work that belong to the program in a terminal, or to a page.
-const KEYS_OUTSIDE_TERMINALS: &str = "MainWindow && !Terminal && !Page";
-/// Where those work that belong to the program unless the user wants otherwise.
-const SHORT_KEYS: &str = "MainWindow && !Page && (!Terminal || takes_keys)";
-
 /// Below this width in points the side panel covers the stage.
 const WIDE: f32 = 1100.;
 /// Below this width the column covers it too, when it is asked for.
@@ -99,35 +91,7 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("mia", "mia");
     crate::conversation::init(cx);
     crate::views::init(cx);
-    let outside = Some(KEYS_OUTSIDE_TERMINALS);
-    let short = Some(SHORT_KEYS);
-    cx.bind_keys([
-        KeyBinding::new("ctrl-k", Search, short),
-        KeyBinding::new("ctrl-shift-k", Search, Some(KEYS)),
-        KeyBinding::new("ctrl-shift-w", CloseTab, Some(KEYS)),
-        KeyBinding::new("ctrl-tab", NextTab, Some(KEYS)),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, Some(KEYS)),
-        KeyBinding::new("ctrl-shift-b", ToggleSide, Some(KEYS)),
-        KeyBinding::new("ctrl-f", FindText, outside),
-        KeyBinding::new("ctrl-shift-f", FindText, outside),
-        KeyBinding::new("ctrl-,", OpenSettings, short),
-        KeyBinding::new("f6", NextPart, short),
-        KeyBinding::new("shift-f6", PreviousPart, short),
-        KeyBinding::new("ctrl-f6", NextPart, Some(KEYS)),
-        KeyBinding::new("f7", NextChange, outside),
-        KeyBinding::new("shift-f7", PreviousChange, outside),
-        KeyBinding::new("ctrl-=", Larger, Some(KEYS)),
-        KeyBinding::new("ctrl-+", Larger, Some(KEYS)),
-        KeyBinding::new("ctrl--", Smaller, Some(KEYS)),
-        KeyBinding::new("ctrl-0", UsualSize, Some(KEYS)),
-        KeyBinding::new("ctrl-q", Quit, short),
-        KeyBinding::new("ctrl-shift-q", Quit, Some(KEYS)),
-    ]);
-    let places = [
-        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
-    ];
-    let to_place = |(nth, key)| KeyBinding::new(key, GoTo(nth), short);
-    cx.bind_keys(places.into_iter().enumerate().map(to_place));
+    keys::init(cx);
 }
 
 fn bounds(frame: Option<Frame>, cx: &App) -> WindowBounds {
@@ -592,13 +556,13 @@ impl Render for MainWindow {
             }
         };
         let desk = self.content.as_ref().ok().map(|parts| parts.desk.read(cx));
-        let keys = match desk.is_some_and(Desk::takes_keys) {
-            true => ALL_KEYS,
-            false => KEYS,
+        let context = match desk.is_some_and(Desk::takes_keys) {
+            true => keys::ALL_KEYS,
+            false => keys::KEYS,
         };
         content
             .id("window")
-            .key_context(keys)
+            .key_context(context)
             .track_focus(&self.focus)
             .rounded_tl(corners.top_left)
             .rounded_tr(corners.top_right)
@@ -689,88 +653,5 @@ impl MainWindow {
         if let Ok(parts) = &self.content {
             parts.desk.update(cx, act);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-
-    use gpui_kit::{
-        AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
-        ParentElement as _, Render, TestAppContext, Window, div, test::TestWindowExt as _,
-    };
-
-    use super::{ALL_KEYS, KEYS, NextPart, Rc, Search};
-
-    /// A window with nothing but a place for a program in it.
-    struct Shell {
-        keys: &'static str,
-        terminal: FocusHandle,
-        heard: Rc<RefCell<Vec<String>>>,
-    }
-
-    impl Render for Shell {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let (window, program) = (self.heard.clone(), self.heard.clone());
-            let next = self.heard.clone();
-            div()
-                .key_context(self.keys)
-                .on_action(move |_: &Search, _, _| window.borrow_mut().push("search".into()))
-                .on_action(move |_: &NextPart, _, _| next.borrow_mut().push("next part".into()))
-                .child(
-                    div()
-                        .key_context("Terminal")
-                        .track_focus(&self.terminal)
-                        .on_key_down(move |event, _, _| {
-                            program.borrow_mut().push(event.keystroke.key.clone())
-                        }),
-                )
-        }
-    }
-
-    /// Presses keys while a program in a terminal has the keyboard, and tells who heard them.
-    fn press(keys: &'static str, cx: &mut TestAppContext) -> Vec<String> {
-        cx.update(crate::init);
-        let heard = Rc::<RefCell<Vec<String>>>::default();
-        let window = cx.add_window(|window, cx| {
-            let terminal = cx.focus_handle();
-            window.focus(&terminal, cx);
-            Shell {
-                keys,
-                terminal,
-                heard: heard.clone(),
-            }
-        });
-        for key in [
-            "ctrl-k",
-            "ctrl-f",
-            "f6",
-            "escape",
-            "ctrl-shift-k",
-            "ctrl-f6",
-        ] {
-            cx.update_window(window.into(), |_, window, cx| {
-                window.render_frame(cx);
-                window.press(key, cx);
-            })
-            .unwrap();
-        }
-        heard.take()
-    }
-
-    #[gpui_kit::test]
-    async fn a_program_in_a_terminal_gets_all_keys_but_those_with_a_way_around(
-        cx: &mut TestAppContext,
-    ) {
-        let heard = press(KEYS, cx);
-        assert_eq!(heard, ["k", "f", "f6", "escape", "search", "next part"]);
-    }
-
-    #[gpui_kit::test]
-    async fn the_user_can_have_the_short_keys_work_in_a_terminal(cx: &mut TestAppContext) {
-        let heard = press(ALL_KEYS, cx);
-        let expected = ["search", "f", "next part", "escape", "search", "next part"];
-        assert_eq!(heard, expected);
     }
 }

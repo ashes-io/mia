@@ -3,7 +3,6 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::SignedDuration;
 use mia_domain::Limits;
-use serde::Deserialize as _;
 
 use super::{
     head,
@@ -52,10 +51,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// The limits as the user has left them.
 fn in_force(desk: &Entity<Desk>, cx: &App) -> Limits {
-    let kept = desk.read(cx).setting(Limits::NAME);
-    // What cannot be read has no effect in the engine either.
-    kept.and_then(|kept| Limits::deserialize(kept).ok())
-        .unwrap_or_default()
+    desk.read(cx).part(Limits::NAME)
 }
 
 fn change(desk: &Entity<Desk>, change: impl FnOnce(&mut Limits), cx: &mut App) {

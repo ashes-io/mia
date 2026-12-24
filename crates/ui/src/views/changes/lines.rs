@@ -21,6 +21,7 @@ use crate::{
     STRONG, TextSize as _,
     controls::{Needle, hit_colors},
     icon_button, line_counts, pt, small_button, spoken,
+    window::keys::Shortcut,
 };
 
 /// From this width in points on both sides of a change can stand beside each other.
@@ -589,6 +590,10 @@ impl Review {
             }))
             .child(counts);
         let has_changes = !lines.text.changes.is_empty();
+        let keyed = |name, shortcut| match self.desk.read(cx).keys(shortcut).first() {
+            Some(keys) => l.with_keys(&keys.to_string(), name).into(),
+            None => SharedString::from(name),
+        };
         let tools = has_changes.then(|| {
             let tools = div().h_flex().flex_none().gap(pt(2.));
             tools
@@ -596,7 +601,7 @@ impl Review {
                     icon_button(
                         "previous-change",
                         Icon::Up,
-                        l.pick("Previous change (Shift F7)", "上一处改动（Shift F7）"),
+                        keyed(l.previous_change(), Shortcut::PreviousChange),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
                 )
@@ -604,7 +609,7 @@ impl Review {
                     icon_button(
                         "next-change",
                         Icon::Down,
-                        l.pick("Next change (F7)", "下一处改动（F7）"),
+                        keyed(l.next_change(), Shortcut::NextChange),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
                 )

@@ -6,8 +6,8 @@ use std::{
 };
 
 use mia_domain::{
-    Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, Project, ProjectId, Run,
-    Session, SessionId, Workbench,
+    Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, PictureId, Project,
+    ProjectId, Run, Session, SessionId, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::{
     bot_folder::{BotFolder, create_folder},
+    pictures,
     schema::{STEPS, migrate},
 };
 
@@ -120,6 +121,8 @@ impl Store {
             .into_iter()
             .collect(),
         };
+        // One that was chosen for somebody who never came to be is gone with this too.
+        pictures::tidy(folder, workbench.pictures());
         let numbers = workbench.items.iter().map(|item| item.number);
         let ids = workbench.messages.iter().map(|message| message.id);
         let store = Self {
@@ -192,6 +195,16 @@ impl Store {
     /// The bot's own folder, which is created if it does not exist.
     pub fn bot_folder(&self, bot: BotId) -> io::Result<BotFolder> {
         BotFolder::open(self.folder.join("bots").join(bot.to_string()))
+    }
+
+    /// Keeps a picture until mia starts the next time, and for as long as the workbench names it.
+    /// What was kept under this id before is never replaced.
+    pub fn keep_picture(&self, picture: PictureId, png: &[u8]) -> io::Result<()> {
+        pictures::keep(&self.folder, picture, png)
+    }
+
+    pub fn has_picture(&self, picture: PictureId) -> bool {
+        pictures::picture_file(&self.folder, picture).exists()
     }
 }
 

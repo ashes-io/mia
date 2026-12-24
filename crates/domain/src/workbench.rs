@@ -4,12 +4,14 @@ use std::{
 };
 
 use jiff::Timestamp;
+use serde::Deserialize as _;
 use serde_json::Value;
 
 use crate::{
     Automation, AutomationId, Bot, BotId, Chain, Decision, Delivery, Item, ItemId, ItemState,
-    Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, Presence,
-    Project, ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
+    Landing, LandingState, Limit, Message, MessageId, Outcome, PageRequest, Party, PictureId,
+    Presence, Project, ProjectId, Role, Session, SessionId, SessionState, Setback, SharedList,
+    UserSettings,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -148,6 +150,13 @@ impl Work<'_> {
 }
 
 impl Workbench {
+    /// The pictures of the user's own that somebody has.
+    pub fn pictures(&self) -> impl Iterator<Item = PictureId> {
+        let user = self.settings.get(UserSettings::NAME);
+        let user = user.and_then(|user| UserSettings::deserialize(user).ok());
+        user.and_then(|user| user.picture).into_iter()
+    }
+
     pub fn project(&self, id: ProjectId) -> Option<&Project> {
         self.projects.iter().find(|project| project.id == id)
     }

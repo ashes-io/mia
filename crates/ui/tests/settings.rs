@@ -31,6 +31,7 @@ use mia_models::{
     Settings, presets,
 };
 use mia_store::{Change, Store};
+use mia_ui::Language;
 use mock_api::{Answer, Failure, MockApi};
 use serde_json::json;
 use server::answer_once;
@@ -82,11 +83,12 @@ async fn theme_and_language_change_at_once(cx: &mut TestAppContext) {
 async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestAppContext) {
     let mut user = in_settings("General", Settings::default(), cx).await;
     assert!(user.sees("/home/you/.local/share/mia"));
-    user.fill("Size of letters", "99");
+    user.fill("Size of letters in a terminal", "99");
     user.press("enter");
     let problem = "This must be a whole number from 8 to 32.";
     assert_eq!(user.names(Role::Alert), [problem]);
-    user.fill("Size of letters", "16");
+    user.fill("Size of letters in a terminal", "16");
+    user.click("Keys");
     user.click("Go to mia");
     user.pause();
     let kept = user.kept("window").unwrap();
@@ -1219,6 +1221,20 @@ fn browser_settings(user: &User) -> BrowserSettings {
 }
 
 #[gpui_kit::test]
+async fn logins_last_in_the_projects_that_the_user_chooses(cx: &mut TestAppContext) {
+    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    user.resize(1400., 4000.);
+    user.press("ctrl-,");
+    user.click("Browser");
+    user.click("Keep logins in stream-kit");
+    let expected = ProjectCommand::KeepLogins {
+        project: sample::id(2),
+        keep: true,
+    };
+    assert_eq!(user.asked(), [expected.into()]);
+}
+
+#[gpui_kit::test]
 async fn the_page_of_the_browser_says_which_one_it_is(cx: &mut TestAppContext) {
     let mut user = in_settings("Browser", Settings::default(), cx).await;
     assert!(user.sees("Installed on this machine"));
@@ -1332,4 +1348,142 @@ async fn a_browser_can_come_from_a_mirror_that_nobody_can_listen_in_on(cx: &mut 
     );
     user.fill("Mirror", "");
     assert_eq!(browser_settings(&user), BrowserSettings::default());
+}
+
+// The user
+
+fn user_settings(user: &User) -> UserSettings {
+    let kept = user.kept(UserSettings::NAME);
+    serde_json::from_value(kept.expect("something was kept")).unwrap()
+}
+
+#[gpui_kit::test]
+async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
+    let mut user = in_settings("You", Settings::default(), cx).await;
+    user.fill("Name", "Lin");
+    assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));
+
+    let folder = tempfile::tempdir().unwrap();
+    let letter = folder.path().join("letter.txt");
+    fs::write(&letter, "Dear Lin").unwrap();
+    user.click("Choose a picture…");
+    (user.cx).simulate_path_prompt_response(|_| Some(vec![letter]));
+    let problem = "This is no picture that mia knows. Take a PNG, JPEG or WebP.";
+    user.wait(|user| user.names(Role::Alert) == [problem]);
+    assert_eq!(user_settings(&user).picture, None);
+
+    let photograph = folder.path().join("me.png");
+    let grey = image::Rgb([90, 90, 90]);
+    let image = image::RgbImage::from_pixel(400, 300, grey);
+    image.save(&photograph).unwrap();
+    user.click("Choose a picture…");
+    (user.cx).simulate_path_prompt_response(|_| Some(vec![photograph]));
+    user.wait_to_see("Remove the picture");
+    let id = user_settings(&user).picture.unwrap();
+    let kept = user.asked().into_iter().find_map(|command| match command {
+        Command::KeepPicture { id: kept, picture } if kept == id => Some(picture),
+        _ => None,
+    });
+    let kept = image::load_from_memory(kept.unwrap().bytes()).unwrap();
+    assert_eq!((kept.width(), kept.height()), (300, 300));
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+    assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));
+
+    user.click("Remove the picture");
+    assert_eq!(user_settings(&user).picture, None);
+    user.fill("Name", "");
+    assert_eq!(user_settings(&user), UserSettings::default());
+}
+
+// Notifications
+
+#[gpui_kit::test]
+async fn the_user_says_what_the_desktop_calls_them_for(cx: &mut TestAppContext) {
+    let mut user = in_settings("Notifications", Settings::default(), cx).await;
+    let kept = |user: &User| {
+        let kept = user.kept(NoticeSettings::NAME).expect("it was kept");
+        serde_json::from_value::<NoticeSettings>(kept).unwrap()
+    };
+    user.click("Finished work");
+    let without_changes = NoticeSettings {
+        changes: false,
+        ..NoticeSettings::default()
+    };
+    assert_eq!(kept(&user), without_changes);
+    user.click("Finished work");
+    assert_eq!(kept(&user), NoticeSettings::default());
+}
+
+// Keys
+
+#[gpui_kit::test]
+async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext) {
+    let mut user = in_settings("Keys", Settings::default(), cx).await;
+    let searches_with = |keys: &str, user: &mut User| {
+        user.press(keys);
+        let is_open = user.sees("New bot, Go to");
+        if is_open {
+            user.press("escape");
+        }
+        is_open
+    };
+    assert!(searches_with("ctrl-k", &mut user));
+
+    user.click("Search and commands, Keys: Ctrl K");
+    assert!(user.sees("Search and commands, Keys: Press the keys…"));
+    user.press("ctrl-j");
+    assert!(user.sees("Search and commands, Keys: Ctrl J"));
+    assert!(!searches_with("ctrl-k", &mut user), "nobody has them now");
+    assert!(searches_with("ctrl-j", &mut user));
+
+    // Keys that mean something already stay what they are.
+    for (keys, problem) in [
+        ("ctrl-q", "These keys belong to “Quit mia” already."),
+        (
+            "j",
+            "These keys would write something. Hold Ctrl, Alt or Super with them.",
+        ),
+        ("ctrl-2", "Ctrl with a number leads to a bot."),
+        (
+            "ctrl-c",
+            "These keys do something in texts, lists, pages or terminals already.",
+        ),
+    ] {
+        user.click("Search and commands, Keys: Ctrl J");
+        user.press(keys);
+        assert_eq!(user.names(Role::Alert), [problem]);
+        assert!(user.sees("Search and commands, Keys: Ctrl J"));
+    }
+
+    user.click("Search and commands, Keys: Ctrl J");
+    user.press("escape");
+    assert!(user.sees("Search and commands, Keys: Ctrl J"));
+    assert_eq!(user.names(Role::Alert), [""; 0]);
+
+    user.pause();
+    let kept = &user.kept("window").unwrap()["keys"];
+    let expected = json!({"Search": {"short": "ctrl-j", "anywhere": "ctrl-shift-k"}});
+    assert_eq!(*kept, expected);
+
+    user.click("Usual keys for Search and commands");
+    assert!(searches_with("ctrl-k", &mut user));
+}
+
+#[gpui_kit::test]
+async fn a_shortcut_can_do_without_keys(cx: &mut TestAppContext) {
+    let mut user = in_settings("Keys", Settings::default(), cx).await;
+    user.click("Side panel, Also in a terminal: Ctrl Shift B");
+    user.press("backspace");
+    assert!(user.sees("Side panel, Also in a terminal: None"));
+}
+
+#[gpui_kit::test]
+async fn chosen_keys_are_there_when_the_window_opens_again(cx: &mut TestAppContext) {
+    let keys = json!({"Settings": {"short": "f9", "anywhere": null}});
+    let memory = json!({"language": "English", "keys": keys});
+    let mut user = User::who_remembers(memory, Workbench::default(), cx).await;
+    user.press("ctrl-,");
+    assert!(!user.sees("General"));
+    user.press("f9");
+    assert!(user.sees("General"));
 }

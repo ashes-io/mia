@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::{
     desk::{Desk, Page, Place},
+    keys::Shortcut,
     leaving,
     news::news,
     palette,
@@ -109,6 +110,15 @@ pub fn debugged(host: &dyn Host, cx: &App) -> Option<impl IntoElement + use<>> {
 fn search_field(desk: &Entity<Desk>, room: f32, cx: &App) -> impl IntoElement {
     let p = cx.palette();
     let words = palette::hint(cx.language());
+    let keys = desk.read(cx).keys(Shortcut::Search);
+    let keys = keys.first().filter(|_| room >= TIGHT);
+    let keys = keys.map(|keys| {
+        div()
+            .flex_none()
+            .font_family(MONO)
+            .label()
+            .child(keys.to_string())
+    });
     let desk = desk.clone();
     base::Button::new("search")
         .accessibility_label(words)
@@ -127,9 +137,7 @@ fn search_field(desk: &Entity<Desk>, room: f32, cx: &App) -> impl IntoElement {
         .hover(|field| field.bg(p.pressed))
         .child(Icon::Search.regular().flex_none())
         .child(div().flex_1().min_w_0().truncate().text_left().child(words))
-        .children(
-            (room >= TIGHT).then(|| div().flex_none().font_family(MONO).label().child("Ctrl K")),
-        )
+        .children(keys)
 }
 
 fn look_menu(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {

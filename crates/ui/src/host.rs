@@ -1,11 +1,11 @@
 //! What the window needs from the rest of mia.
 
-use std::{collections::BTreeMap, path::Path, rc::Rc};
+use std::{collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
 
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, Installation, Loss,
-    ModelSpec, Obstacle, Profile, Refused, Review, Run, SessionId,
+    ModelSpec, Obstacle, PictureId, Profile, Refused, Review, Run, SessionId,
 };
 use mia_models::{Draft, Helper};
 
@@ -52,6 +52,9 @@ pub trait Host: 'static {
 
     /// Where mia keeps its data.
     fn folder(&self) -> &Path;
+
+    /// Where a picture of the user's own is. It may be gone.
+    fn picture(&self, id: PictureId) -> Arc<Path>;
 
     /// Whether other programs can see and use the window, which it then says.
     fn is_debugged(&self) -> bool {

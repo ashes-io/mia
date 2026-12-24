@@ -199,3 +199,28 @@ async fn what_goes_well_is_no_reason_to_call(cx: &mut TestAppContext) {
     called.wait(60);
     assert_eq!(called.told(), []);
 }
+
+#[gpui_kit::test]
+async fn nobody_is_called_for_what_they_do_not_want_to_hear_of(cx: &mut TestAppContext) {
+    let quietly = |mut workbench: Workbench| {
+        let settings = NoticeSettings {
+            questions: false,
+            ..NoticeSettings::default()
+        };
+        let settings = serde_json::json!(settings);
+        (workbench.settings).insert(NoticeSettings::NAME.into(), settings);
+        workbench
+    };
+    let mut called = Called::by(quiet(), cx).await;
+    called.show(quietly(asking(2)));
+    called.wait(60);
+    assert_eq!(called.told(), []);
+
+    let mut later = asking(1);
+    let worker = later.sessions.last_mut().unwrap();
+    worker.state = SessionState::Idle(Some(Outcome::Completed));
+    sample::changes::leave(worker, Extent::default());
+    called.show(quietly(later));
+    called.wait(3);
+    assert_eq!(called.told().len(), 1);
+}
