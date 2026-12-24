@@ -4,13 +4,16 @@
 use std::cmp::Reverse;
 
 use gpui_kit::{
-    component::{ActiveTheme as _, Selectable as _, StyledExt as _, tooltip::Tooltip},
+    component::{
+        ActiveTheme as _, Selectable as _, StyledExt as _, button::Button, tooltip::Tooltip,
+    },
     prelude::*,
     *,
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Mode, PageId, Presence, Profile, Role as SessionRole, Session, SessionId, SessionState,
+    Mission, MissionCommand, MissionId, Mode, PageId, Presence, Profile, Role as SessionRole,
+    Session, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,14 +26,17 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
-    Surfaces as _, TextSize as _, button, choice, height, icon_button, pt, sign, spoken,
-    views::new_session,
+    Surfaces as _, TextSize as _, button, choice, height, icon_button, mission::MissionStands,
+    portrait, pt, sign, spoken, views::new_session,
 };
 
 /// From this width on, in points, there is room for the choice between Chat and Terminal.
 const ROOM_FOR_MODES: f32 = 380.;
 /// From this width on there is room for words beside the sign, and for the side panel's button.
 const ROOM_FOR_WORDS: f32 = 560.;
+
+/// How large the picture before the title is.
+const PICTURE: Rems = pt(20.);
 
 /// More than anyone reads through; the search finds the rest.
 const OFFERED: usize = 40;
@@ -42,13 +48,34 @@ pub enum Content {
     Session(SessionId),
     /// One of the pages that a session has in the browser.
     Page(SessionId, PageId),
+    /// A team at work on one goal. It has a name where it is kept, because its number alone could
+    /// be that of a session.
+    Mission {
+        mission: MissionId,
+    },
 }
 
 impl Content {
     /// The session it is, or belongs to.
-    pub fn session(self) -> SessionId {
+    pub fn session(self) -> Option<SessionId> {
         match self {
-            Self::Session(session) | Self::Page(session, _) => session,
+            Self::Session(session) | Self::Page(session, _) => Some(session),
+            Self::Mission { .. } => None,
+        }
+    }
+
+    /// Of whatever stands for it.
+    pub fn id(self) -> ElementId {
+        ElementId::Uuid(match self {
+            Self::Session(session) | Self::Page(session, _) => session.into(),
+            Self::Mission { mission } => mission.into(),
+        })
+    }
+
+    pub fn is_there(self, workbench: &Workbench) -> bool {
+        match self {
+            Self::Session(session) | Self::Page(session, _) => workbench.session(session).is_some(),
+            Self::Mission { mission } => workbench.mission(mission).is_some(),
         }
     }
 }
@@ -56,6 +83,12 @@ impl Content {
 impl From<SessionId> for Content {
     fn from(session: SessionId) -> Self {
         Self::Session(session)
+    }
+}
+
+impl From<MissionId> for Content {
+    fn from(mission: MissionId) -> Self {
+        Self::Mission { mission }
     }
 }
 
@@ -100,7 +133,9 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let panes = state.panes();
     let content = panes.shown(pane).copied();
     let is_active = panes.active() == pane;
-    let session = content.and_then(|content| state.workbench().session(content.session()));
+    let workbench = state.workbench();
+    let session = content.and_then(Content::session);
+    let session = session.and_then(|session| workbench.session(session));
     let modes = session
         .filter(|session| content == Some(session.id.into()) && width >= ROOM_FOR_MODES)
         .map(|session| modes(desk, session, cx));
@@ -113,7 +148,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             true => name(content, state, cx),
             false => div().flex_1(),
         })
-        .children(session.and_then(|it| standing(it, width >= ROOM_FOR_WORDS, cx)))
+        .children(standing(content, workbench, width >= ROOM_FOR_WORDS, cx))
         .children(modes);
     let arrange = |change: fn(&mut Panes<Content>, PaneId)| {
         let desk = desk.clone();
@@ -139,10 +174,28 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             .selected(state.side().is_some())
             .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side))
     };
+    // Where there is no room for both, the session of a member has taken the place of its mission.
+    let led_from = session.and_then(|session| workbench.mission_of(session.id));
+    let led_from = led_from.map(|mission| Content::from(mission.id));
+    let led_from = led_from.filter(|mission| panes.pane_of(mission).is_none());
+    let back = led_from.map(|mission| {
+        let desk = desk.clone();
+        icon_button("mission", Icon::Team, l.show_the_mission())
+            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(mission, cx)))
+    });
+    let steer = match content {
+        Some(Content::Mission { mission }) => workbench.mission(mission),
+        _ => None,
+    };
+    let steer = steer.and_then(|mission| pause(desk, mission, l));
     let buttons = div().h_flex().flex_none().gap(pt(2.));
     let buttons = if panes.is_alone() {
         let side = session.is_some().then(side);
-        buttons.children(side).child(divide)
+        buttons
+            .children(back)
+            .children(steer)
+            .children(side)
+            .child(divide)
     } else if is_active || is_pointed {
         let (icon, words) = match panes.is_filled() {
             true => (Icon::Shrink, l.back_to_its_place()),
@@ -157,6 +210,8 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         let has_side = is_active && session.is_some() && width >= ROOM_FOR_WORDS;
         let side = has_side.then(side);
         buttons
+            .children(back)
+            .children(steer)
             .children(side)
             .child(divide)
             .child(fill)
@@ -169,6 +224,17 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     head.when(seat.is_last, |head| head.pr_0())
         .child(buttons)
         .children(of_window)
+}
+
+/// Interrupts a mission that is at work. How one that has stopped goes on is asked below.
+fn pause(desk: &Entity<Desk>, mission: &Mission, l: Language) -> Option<Button> {
+    let (desk, id) = (desk.clone(), mission.id);
+    let pause = icon_button("pause", Icon::Pause, l.pause_the_mission());
+    mission.is_at_work().then(|| {
+        pause.on_click(move |_, _, cx| {
+            desk.update(cx, |desk, cx| desk.send(MissionCommand::Stop(id), cx));
+        })
+    })
 }
 
 fn head() -> Div {
@@ -194,6 +260,10 @@ pub fn title_of(content: Option<Content>, desk: &Desk, cx: &App) -> Called {
             let found = desk.web().read(cx).find(page);
             found.map(|(_, page)| l.page_name(page).into())
         }
+        Some(Content::Mission { mission }) => {
+            let mission = desk.workbench().mission(mission);
+            mission.map(|mission| l.mission(mission, desk.workbench()).into())
+        }
         None => None,
     };
     name.unwrap_or_else(|| l.new_pane().into())
@@ -204,12 +274,24 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
     let l = cx.language();
     let p = cx.palette();
     let workbench = desk.workbench();
-    let session = content.and_then(|content| workbench.session(content.session()));
-    let whose = session.map(|session| {
-        let whose = match content {
-            Some(Content::Page(..)) => l.session(session, workbench),
-            _ => whose(session, desk, cx),
-        };
+    let (picture, whose) = match content {
+        Some(Content::Session(id)) => workbench.session(id).map(|session| {
+            let picture = entries::picture(session, workbench, PICTURE, cx);
+            (Some(picture), whose(session, desk, cx))
+        }),
+        Some(Content::Page(id, _)) => workbench.session(id).map(|session| {
+            let picture = entries::picture(session, workbench, PICTURE, cx);
+            (Some(picture), l.session(session, workbench))
+        }),
+        Some(Content::Mission { mission }) => workbench.mission(mission).map(|mission| {
+            let bot = workbench.bot(mission.space.bot);
+            let picture = bot.map(|bot| portrait(bot.portrait, PICTURE).into_any_element());
+            (picture, l.about_mission(mission, workbench))
+        }),
+        None => None,
+    }
+    .unzip();
+    let whose = whose.map(|whose| {
         let whose = div().min_w_0().ml(pt(8.)).truncate().child(whose);
         whose.detail().font_weight(PLAIN).text_color(p.faint)
     });
@@ -218,7 +300,7 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
         .flex_1()
         .min_w_0()
         .gap(pt(8.))
-        .children(session.map(|session| entries::picture(session, workbench, pt(20.), cx)))
+        .children(picture.flatten())
         .child(
             title_of(content, desk, cx)
                 .drawn(p.soft)
@@ -228,14 +310,21 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
         )
 }
 
-/// The bot, the project and the agent that a session belongs to. The Home of a bot has the bot in
-/// its name.
+/// The bot, the project and the agent that a session belongs to, or what a member of a mission is
+/// there for. The Home of a bot has the bot in its name.
 fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
     let l = cx.language();
     let workbench = desk.workbench();
     let agent = &session.agent.agent;
     let profile = desk.agents().read(cx).profile(agent);
     let agent = profile.map_or(&agent.0, |profile| &profile.name).clone();
+    if let Some(mission) = workbench.mission_of(session.id)
+        && let Some(member) = mission.member(session.id)
+    {
+        let duty = l.duty(&member.duty, &mission.terms.duties);
+        let mission = l.mission(mission, workbench);
+        return joined([duty, mission, agent.into()]);
+    }
     let bot = session.bot().and_then(|bot| workbench.bot(bot));
     match session.role {
         SessionRole::Home(space) => {
@@ -250,11 +339,25 @@ fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
     }
 }
 
-/// The sign of its state, with the word for it where there is room.
-fn standing(session: &Session, has_room: bool, cx: &App) -> Option<Div> {
-    let now = Timestamp::now();
-    let state = Sign::of(Presence::of(&session.state, now))?;
-    let words = cx.language().doing(&session.state, now);
+/// The sign of how it stands, with the word for it where there is room.
+fn standing(
+    content: Option<Content>,
+    workbench: &Workbench,
+    has_room: bool,
+    cx: &App,
+) -> Option<Div> {
+    let l = cx.language();
+    let (state, words) = match content? {
+        Content::Session(session) | Content::Page(session, _) => {
+            let (session, now) = (workbench.session(session)?, Timestamp::now());
+            let state = Sign::of(Presence::of(&session.state, now))?;
+            (state, l.doing(&session.state, now))
+        }
+        Content::Mission { mission } => {
+            let stands = MissionStands::of(workbench.mission(mission)?, workbench, l);
+            (stands.sign, stands.words)
+        }
+    };
     let p = cx.palette();
     let color = match state {
         Sign::NeedsYou => p.coral.text,
@@ -266,7 +369,7 @@ fn standing(session: &Session, has_room: bool, cx: &App) -> Option<Div> {
             .truncate()
             .detail()
             .text_color(color)
-            .child(words)
+            .child(spoken(words))
     });
     Some(
         div()
@@ -306,7 +409,8 @@ fn modes(desk: &Entity<Desk>, session: &Session, cx: &App) -> impl IntoElement +
     }
 }
 
-/// Asks what a pane should show. Sessions that need the user come first, then those at work.
+/// Asks what a pane should show. Missions come first, then sessions that need the user, then those
+/// at work.
 pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
     let state = desk.read(cx);
@@ -320,22 +424,25 @@ pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement 
         let is_running = session.state.is_running();
         (!needs_user, !is_running, Reverse(session.since))
     });
-    let rows = sessions.into_iter().take(OFFERED).filter_map(|session| {
-        let (desk, session) = (desk.clone(), session.id);
-        let show = {
-            let desk = desk.clone();
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                desk.update(cx, |desk, cx| {
-                    desk.arrange(
-                        |panes, _| panes.bring(session.into(), Target::Into(pane)),
-                        cx,
-                    );
-                });
-            }
-        };
-        entries::session_that(&desk, session, show, cx)
+    let show = |content: Content| {
+        let desk = desk.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            desk.update(cx, |desk, cx| {
+                desk.arrange(|panes, _| panes.bring(content, Target::Into(pane)), cx);
+            });
+        }
+    };
+    let missions = state.workbench().missions.iter();
+    let missions = missions.filter(|mission| {
+        !mission.is_over() && state.panes().pane_of(&mission.id.into()).is_none()
     });
-    let rows: Vec<_> = rows.collect();
+    let missions =
+        missions.map(|mission| entries::mission_that(desk, mission, show(mission.id.into()), cx));
+    let sessions = sessions
+        .into_iter()
+        .take(OFFERED)
+        .filter_map(|session| entries::session_that(desk, session.id, show(session.id.into()), cx));
+    let rows: Vec<_> = missions.chain(sessions).collect();
     let question = match rows.is_empty() {
         true => l.no_other_session(),
         false => l.what_to_show(),
@@ -406,9 +513,7 @@ impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         const WIDTH: f32 = 320.;
         let state = self.desk.read(cx);
-        let session = self.content.map(Content::session);
-        let session = session.and_then(|session| state.workbench().session(session));
-        let sign = session.and_then(|session| standing(session, false, cx));
+        let sign = standing(self.content, state.workbench(), false, cx);
         let view = self.view.clone().map(|Seen { view, size }| {
             let view = div().w(size.width).h(size.height).child(view);
             div().h(pt(200.)).overflow_hidden().child(view)

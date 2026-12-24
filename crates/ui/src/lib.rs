@@ -21,6 +21,7 @@ mod language;
 mod likeness;
 mod link;
 mod measure;
+mod mission;
 mod photograph;
 mod picture;
 mod portrait;

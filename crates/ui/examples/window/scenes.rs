@@ -329,6 +329,81 @@ pub const SCENES: &[Scene] = &[
         }],
     },
     Scene {
+        name: "overview-mission",
+        state: |l| at_work_together(sample::mission(l, Formation::Swarm), l),
+        memory: || at("Overview"),
+        acts: &[],
+    },
+    // Missions
+    Scene {
+        name: "mission",
+        state: |l| at_work_together(sample::mission(l, Formation::Swarm), l),
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-by-duty",
+        state: |l| at_work_together(sample::crowded_mission(l, Formation::Orchestrator), l),
+        memory: mission_open,
+        acts: &[|window, cx| {
+            let by_duty = cx.language().pick("By duty", "按职责");
+            click("stage", by_duty, window, cx)
+        }],
+    },
+    Scene {
+        name: "mission-with-a-lead",
+        state: |l| at_work_together(sample::mission(l, Formation::Teamwork), l),
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-of-a-script",
+        state: |l| at_work_together(sample::mission(l, Formation::Workflow), l),
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-stopped",
+        state: |l| {
+            let mut workbench = sample::mission(l, Formation::Swarm);
+            let mission = &mut workbench.missions[0];
+            mission.terms.limits.tokens = Some(600_000);
+            mission.begin_turn(sample::ago(2));
+            for session in &mut workbench.sessions {
+                if workbench.missions[0].member(session.id).is_some() {
+                    session.state = SessionState::Idle(Some(Outcome::Completed));
+                }
+            }
+            at_work_together(workbench, l)
+        },
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-begun",
+        state: |l| {
+            let mut workbench = sample::mission(l, Formation::Orchestrator);
+            let old = workbench.missions.remove(0);
+            workbench.items.retain(|item| item.part.is_none());
+            let members = |session: &Session| old.member(session.id).is_some();
+            workbench.sessions.retain(|session| !members(session));
+            let new = Mission::new(old.id, old.space, old.terms, old.worktree, sample::ago(1));
+            workbench.missions.push(new);
+            at_work_together(workbench, l)
+        },
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-beside",
+        state: |l| at_work_together(sample::mission(l, Formation::Swarm), l),
+        memory: mission_open,
+        acts: &[|window, cx| {
+            let name = cx.language().pick("Field", "页面");
+            open_row("stage", name, window, cx)
+        }],
+    },
+    Scene {
         name: "overview-crowded",
         state: |l| State {
             workbench: Ok(crowded(l)),
@@ -1951,6 +2026,22 @@ fn crash() -> Crash {
     }
 }
 
+/// A window with the mission in its only pane.
+fn mission_open() -> Value {
+    json!({ "panes": sample::mission_pane(sample::COUPONS) })
+}
+
+/// Members on four agents, each of whom says what it is at.
+fn at_work_together(workbench: Workbench, l: Language) -> State {
+    let mut state = with_all_agents(usual(l));
+    state.workbench = Ok(workbench);
+    let talks = sample::talks(l).into_iter().chain(sample::at_it(l));
+    let agents = state.backstage.agents.clone();
+    state.backstage = Backstage::with(talks);
+    state.backstage.agents = agents;
+    state
+}
+
 /// A window with this session open.
 fn opened(session: u128) -> Value {
     json!({ "panes": sample::panes(&[&[session]]) })
@@ -2036,6 +2127,11 @@ fn with_teams(teams: Vec<Team>, l: Language) -> State {
             .settings
             .insert(TeamSettings::NAME.into(), settings);
     }
+    with_all_agents(state)
+}
+
+/// Four agents, each with a model that can think harder or less hard.
+fn with_all_agents(state: State) -> State {
     let mut agents = sample::cast();
     let version = Version(1, 11, 0);
     let levels = |levels: &[&str], model: &mut ModelSpec| {

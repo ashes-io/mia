@@ -716,7 +716,7 @@ impl Gallery {
                     l.pick("Fix the stream decoder", "修复流式解码器"),
                     cx,
                 ))
-                .child(banner_pill(state, says, cx))
+                .child(banner_pill(Sign::of(state), says, cx))
         };
         let banners = [
             banner(

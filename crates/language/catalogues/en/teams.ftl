@@ -69,3 +69,12 @@ what-judging-means = Says whether the work of others is good
 it-only-looks = Only looks
 what-looking-means = Changes nothing that others get to see
 what-removing-a-duty-does = All teams lose it. Missions that have begun keep it.
+
+formation-orchestrator = Orchestrator
+formation-swarm = Swarm
+formation-teamwork = Teamwork
+formation-workflow = Workflow
+how-an-orchestrator-works = { $bot } hands out the work and gets the reports
+how-a-swarm-works = Everybody works together on one board
+how-teamwork-goes = From milestone to milestone, each one judged
+how-a-workflow-goes = By a script, with results in a fixed form

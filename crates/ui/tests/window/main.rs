@@ -14,6 +14,7 @@ mod inbox;
 mod items;
 mod leaving;
 mod messages;
+mod missions;
 mod modes;
 mod overview;
 mod panes;

@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Bot, BotCommand, BotId, Item, Need, Presence, Project, Role as SessionRole, Session, SessionId,
+    Bot, BotCommand, BotId, Item, Mission, Need, Presence, Project, Role as SessionRole, Session,
     Space, TileColor, Workbench,
 };
 
@@ -23,15 +23,17 @@ use super::{
     keys::Shortcut,
     news::news,
     palette,
-    pane::{Ghost, Held},
+    pane::{Content, Ghost, Held},
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
     Sign, Surfaces as _, TextSize as _,
     bot::{join, spaces},
     colors::agent_color,
-    count_badge, height, icon_button, mark, portrait, pt, radius, sign, spoken, user_picture,
-    views::{new_session, settings},
+    count_badge, height, icon_button, mark,
+    mission::{Everybody, MissionStands},
+    portrait, pt, radius, sign, spoken, user_picture,
+    views::{new_session, overview, settings},
 };
 
 /// How long a finished worker stays among the sessions of its bot.
@@ -40,6 +42,21 @@ const STAYS: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 pub struct Column {
     desk: Entity<Desk>,
     scroll: ScrollHandle,
+}
+
+/// A row that stands for something with a pane.
+struct Entry {
+    content: Content,
+    picture: AnyElement,
+    name: SharedString,
+    /// What is said of it to those who do not see the row.
+    spoken: String,
+    time: Option<String>,
+    /// At the right, unless it is the picture.
+    sign: Option<Sign>,
+    is_open: bool,
+    /// How far it is set in.
+    inset: Rems,
 }
 
 impl Column {
@@ -128,7 +145,7 @@ impl Column {
         let workbench = state.workbench();
         let now = Timestamp::now();
         let needs = workbench.overview(None, now).needs_you.len();
-        let active = workbench.active(now).len();
+        let active = overview::count(workbench, now);
         let automations = workbench.automations.iter().filter(|it| !it.paused).count();
         let number = |count: usize| {
             let number = div().label().text_color(cx.palette().faint);
@@ -202,8 +219,24 @@ impl Column {
             rows.push(self.bot(bot, &needs, cx));
             if open == Some(bot.id) {
                 let spaces = spaces(bot.id, workbench).into_iter().map(|space| {
+                    let mission = workbench.mission_in(space);
+                    let is_member =
+                        |session| mission.is_some_and(|it| it.member(session).is_some());
                     let workers = workers_of(space, workbench, now);
-                    self.group(workbench.home(space), workers, cx)
+                    div()
+                        .v_flex()
+                        .flex_none()
+                        .children(
+                            workbench
+                                .home(space)
+                                .map(|it| self.session(it, pt(29.), cx)),
+                        )
+                        .children(mission.map(|it| self.mission(it, cx)))
+                        .children(
+                            workers
+                                .filter(|it| !is_member(it.id))
+                                .map(|it| self.session(it, pt(47.), cx)),
+                        )
                 });
                 let spaces = div().v_flex().flex_none().children(spaces);
                 let spaces = spaces.children(self.join(bot.id, cx));
@@ -271,19 +304,19 @@ impl Column {
         let row = Styled::rounded(row, radius::CARD);
         match home {
             Some(home) => row
-                .on_drag(Held::Content(home.into()), self.ghost(home))
+                .on_drag(Held::Content(home.into()), self.ghost(home.into()))
                 .into_any_element(),
             None => row.into_any_element(),
         }
     }
 
-    /// What floats under the pointer while a session is dragged out of the column.
+    /// What floats under the pointer while something is dragged out of the column.
     fn ghost(
         &self,
-        session: SessionId,
+        content: Content,
     ) -> impl Fn(&Held, Point<Pixels>, &mut Window, &mut App) -> Entity<Ghost> + use<> {
         let desk = self.desk.clone();
-        move |_, grip, _, cx| Ghost::new(&desk, Some(session.into()), None, grip.x, cx)
+        move |_, grip, _, cx| Ghost::new(&desk, Some(content), None, grip.x, cx)
     }
 
     /// What takes a bot into another project, as faint as what is not there yet.
@@ -309,29 +342,60 @@ impl Column {
         Some(div().flex_none().w_full().pl(pt(29.)).child(row))
     }
 
-    /// What a bot has in one space, below the Home that stands for it.
-    fn group<'a>(
-        &self,
-        heading: Option<&Session>,
-        sessions: impl Iterator<Item = &'a Session>,
-        cx: &App,
-    ) -> Div {
+    /// A mission, and while the user is at it everybody who takes part.
+    fn mission(&self, mission: &Mission, cx: &App) -> Div {
+        let l = cx.language();
+        let state = self.desk.read(cx);
+        let now = Timestamp::now();
+        let workbench = state.workbench();
+        let shown = state.shown().filter(|_| state.page().is_none());
+        let is_open = shown == Some(mission.id.into());
+        let current = shown.and_then(Content::session);
+        let is_at_it = is_open || current.is_some_and(|it| mission.member(it).is_some());
+        let stands = MissionStands::of(mission, workbench, l);
+        let name = l.mission(mission, workbench);
+        let time = l.time_of_mission(mission);
+        let row = Entry {
+            content: mission.id.into(),
+            picture: Icon::Team.when_on(is_open).into_any_element(),
+            spoken: format!("{name}, {}, {time}", stands.words),
+            name,
+            time: Some(time),
+            sign: Some(stands.sign),
+            is_open,
+            inset: pt(47.),
+        };
+        let everybody = Everybody::of(mission, workbench);
+        // The bot that leads stands above them already.
+        let members = everybody.present();
+        let members = members.filter(|one| is_at_it && mission.member(one.session.id).is_some());
+        let members = members.map(|one| {
+            let name = l.session(one.session, workbench);
+            let presence = Presence::of(&one.session.state, now);
+            Entry {
+                content: one.session.id.into(),
+                picture: portrait(one.portrait, pt(18.)).into_any_element(),
+                spoken: format!("{name}, {}", l.presence(presence)),
+                name: name.into(),
+                time: None,
+                sign: Sign::of(presence),
+                is_open: current == Some(one.session.id),
+                inset: pt(65.),
+            }
+        });
+        let rows = std::iter::once(row).chain(members);
         div()
             .v_flex()
             .flex_none()
-            .children(heading.and_then(|it| self.session(it, pt(29.), cx)))
-            .children(sessions.filter_map(|it| self.session(it, pt(47.), cx)))
+            .children(rows.map(|row| self.entry(row, cx)))
     }
 
-    /// 27 high, set in below its bot or its project.
-    fn session(&self, session: &Session, inset: Rems, cx: &App) -> Option<AnyElement> {
+    fn session(&self, session: &Session, inset: Rems, cx: &App) -> AnyElement {
         let l = cx.language();
-        let p = cx.palette();
         let state = self.desk.read(cx);
         let now = Timestamp::now();
         let workbench = state.workbench();
         let is_open = state.page().is_none() && state.is_current(session.id);
-        let of_state = |presence| Sign::of(presence).map(|it| sign(it, pt(14.), cx));
         let (picture, name, stands) = match session.role {
             SessionRole::Home(space) => {
                 let (icon, name) = match workbench.project_name(space.project) {
@@ -339,11 +403,11 @@ impl Column {
                     None => (Icon::Home, l.no_project().into()),
                 };
                 let icon = icon.when_on(is_open).into_any_element();
-                (icon, name, of_state(workbench.presence_in(space, now)))
+                (icon, name, Sign::of(workbench.presence_in(space, now)))
             }
             _ => {
-                let picture = match of_state(Presence::of(&session.state, now)) {
-                    Some(sign) => sign,
+                let picture = match Sign::of(Presence::of(&session.state, now)) {
+                    Some(it) => sign(it, pt(14.), cx),
                     None if session.verdict.is_some() => sign(Sign::Done, pt(14.), cx),
                     None => Icon::Chat.regular().into_any_element(),
                 };
@@ -355,13 +419,29 @@ impl Column {
             SessionRole::Home(space) if workbench.is_paused(space) => l.paused().into(),
             _ => l.progress(session, now),
         };
-        let spoken = format!("{name}, {how}, {time}");
-        let id = session.id;
-        let row = base::Button::new(ElementId::Uuid(id.into()))
-            .accessibility_label(spoken)
-            .aria_selected(is_open)
-            .on_click(entries::opens(&self.desk, id))
-            .on_drag(Held::Content(id.into()), self.ghost(id))
+        let row = Entry {
+            content: session.id.into(),
+            picture,
+            spoken: format!("{name}, {how}, {time}"),
+            name: name.into(),
+            time: Some(time),
+            sign: stands,
+            is_open,
+            inset,
+        };
+        self.entry(row, cx)
+    }
+
+    /// 27 high, set in below what it belongs to.
+    fn entry(&self, entry: Entry, cx: &App) -> AnyElement {
+        let content = entry.content;
+        let p = cx.palette();
+        let time = |time| div().flex_none().label().text_color(p.faint).child(time);
+        let row = base::Button::new(content.id())
+            .accessibility_label(entry.spoken)
+            .aria_selected(entry.is_open)
+            .on_click(entries::opens(&self.desk, content))
+            .on_drag(Held::Content(content), self.ghost(content))
             .keyboard_ring(cx)
             .w_full()
             .h(height::ROW)
@@ -374,19 +454,24 @@ impl Column {
                     .w(pt(16.))
                     .flex()
                     .justify_center()
-                    .child(picture),
+                    .child(entry.picture),
             )
-            .child(div().flex_1().min_w_0().truncate().text_left().child(name))
-            .child(div().flex_none().label().text_color(p.faint).child(time))
-            .children(stands);
-        Some(
-            div()
-                .flex_none()
-                .w_full()
-                .pl(inset)
-                .child(raised(row, is_open, cx))
-                .into_any_element(),
-        )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_left()
+                    .child(entry.name),
+            )
+            .children(entry.time.map(time))
+            .children(entry.sign.map(|it| sign(it, pt(14.), cx)));
+        div()
+            .flex_none()
+            .w_full()
+            .pl(entry.inset)
+            .child(raised(row, entry.is_open, cx))
+            .into_any_element()
     }
 
     /// Where the bots will be.
@@ -425,7 +510,7 @@ impl Column {
             let sessions = workbench.sessions.iter();
             let own = sessions
                 .filter(move |it| matches!(it.role, SessionRole::Direct) && it.project == project);
-            own.filter_map(|session| self.session(session, pt(21.), cx))
+            own.map(|session| self.session(session, pt(21.), cx))
         };
         let mut rows = Vec::new();
         for project in &workbench.projects {
@@ -693,11 +778,13 @@ impl Language {
             .filter(|it| it.state.is_running())
             .max_by_key(|it| it.since);
         if let Some(session) = working {
-            let line = match session.role {
-                SessionRole::Home(_) => self.doing(&session.state, now),
-                _ => self.session(session, workbench),
+            let mission = workbench.mission_of(session.id);
+            let line = match (&session.role, mission) {
+                (SessionRole::Home(_), _) => self.doing(&session.state, now).into(),
+                (_, Some(mission)) => self.mission(mission, workbench),
+                (_, None) => self.session(session, workbench).into(),
             };
-            return (line.into(), Some(session.since));
+            return (line, Some(session.since));
         }
         let last = own().max_by_key(|it| it.since);
         let line = last.map_or(self.bot_ready().into(), |it| self.progress(it, now));

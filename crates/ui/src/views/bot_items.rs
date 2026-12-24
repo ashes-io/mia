@@ -51,6 +51,7 @@ enum Line {
     /// An automation that keeps failing.
     Failing(AutomationId),
     Chain(ChainId),
+    /// A mission that has stopped by itself.
     Mission(MissionId),
     Proposal(MissionId),
     Unconfirmed(Party, Vec<MessageId>),
@@ -217,7 +218,7 @@ impl BotItems {
             Line::Page(session, wish) => card(entries::page(desk, *session, wish, cx)?),
             Line::Failing(automation) => card(entries::automation(desk, *automation, cx)?),
             Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
-            Line::Mission(mission) => card(entries::mission(desk, *mission, cx)?),
+            Line::Mission(mission) => card(entries::mission(desk, *mission, Shown::InList, cx)?),
             Line::Proposal(proposal) => card(entries::proposal(desk, *proposal, cx)?),
             Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
             Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),

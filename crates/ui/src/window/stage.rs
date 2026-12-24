@@ -12,7 +12,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Mode, PageId, SessionId};
+use mia_domain::{MissionId, Mode, PageId, SessionId};
 
 use super::{
     desk::Desk,
@@ -25,7 +25,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
     empty_state, height, pt, radius, spoken,
-    views::{self, PageView, SessionView},
+    views::{self, MissionView, PageView, SessionView},
 };
 
 /// What a pane needs at least.
@@ -45,9 +45,10 @@ pub struct Stage {
     /// Kept while a session has a pane, so that it is found as it was left.
     sessions: HashMap<SessionId, Entity<SessionView>>,
     pages: HashMap<(SessionId, PageId), Entity<PageView>>,
+    missions: HashMap<MissionId, Entity<MissionView>>,
     panes: HashMap<PaneId, Frame>,
     /// The active pane with what it shows.
-    active: (PaneId, Option<(Content, Mode)>),
+    active: (PaneId, Option<(Content, Option<Mode>)>),
     /// That has changed, and the keyboard has yet to follow the user there.
     has_moved: bool,
     /// The pane is the same and shows something else, so that what had the keyboard there is gone.
@@ -126,6 +127,7 @@ impl Stage {
             desk: desk.clone(),
             sessions: HashMap::new(),
             pages: HashMap::new(),
+            missions: HashMap::new(),
             panes: HashMap::new(),
             active: (desk.read(cx).panes().active(), None),
             has_moved: false,
@@ -149,9 +151,10 @@ impl Stage {
             .retain(|session, _| has_pane(Content::Session(*session)));
         self.pages
             .retain(|(session, page), _| has_pane(Content::Page(*session, *page)));
+        (self.missions).retain(|mission, _| has_pane((*mission).into()));
         (self.panes).retain(|pane, _| all.iter().any(|(id, _)| id == pane));
-        let shown = panes.shown(panes.active()).copied();
-        let shown = desk.current().and_then(|it| Some((shown?, it.mode)));
+        let mode = desk.current().map(|session| session.mode);
+        let shown = desk.shown().map(|content| (content, mode));
         let active = (panes.active(), shown);
         if active != self.active {
             self.has_moved = true;
@@ -204,6 +207,7 @@ impl Stage {
         Some(match content {
             Content::Session(session) => self.sessions.get(&session)?.clone().into(),
             Content::Page(session, page) => self.pages.get(&(session, page))?.clone().into(),
+            Content::Mission { mission } => self.missions.get(&mission)?.clone().into(),
         })
     }
 
@@ -393,6 +397,13 @@ impl Stage {
                     .size_full()
                     .child(div().flex_1().min_h_0().child(view))
                     .children(views::notes(session, web, cx))
+                    .into_any_element()
+            }
+            Some(Content::Mission { mission }) => {
+                let open = || cx.new(|cx| MissionView::new(mission, &self.desk, cx));
+                let view = self.missions.entry(mission).or_insert_with(open);
+                AnyView::from(view.clone())
+                    .cached(StyleRefinement::default().size_full())
                     .into_any_element()
             }
             None if is_alone => {
