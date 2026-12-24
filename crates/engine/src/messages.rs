@@ -2,7 +2,7 @@
 
 use mia_bridge::SendKind;
 use mia_domain::{
-    Act, Admission, BotId, Item, ItemId, ItemState, Kind, MessageId, Party, Session, SessionId,
+    Act, Admission, Item, ItemId, ItemState, Kind, MessageId, Party, Session, SessionId, Space,
 };
 
 use crate::{
@@ -22,14 +22,16 @@ impl Core {
         text: String,
         item: Option<u32>,
     ) -> Told {
-        let bot = self.known(sender).ok().and_then(Session::bot);
-        let bot = bot.ok_or("This session has no bot.")?;
-        let item = item.map(|number| self.own_item(bot, number)).transpose()?;
+        let space = self.known(sender).ok().and_then(Session::space);
+        let space = space.ok_or("This session has no bot.")?;
+        let item = item
+            .map(|number| self.own_item(space, number))
+            .transpose()?;
         let workbench = self.ledger.workbench();
-        let to = match self.other_bot(bot, to) {
+        let to = match self.space_beside(space, to) {
             Some(other) => Party::Bot(other),
             None => {
-                let worker = worker_named(workbench, bot, to);
+                let worker = worker_named(workbench, space, to);
                 let worker = worker.map_err(|_| nobody(to))?;
                 if kind == SendKind::Note && !worker.has_open_job() {
                     return Err(format!(
@@ -48,8 +50,8 @@ impl Core {
     pub fn message_bot(&mut self, worker: SessionId, kind: SendKind, text: String) -> Told {
         let session = self.known(worker).map_err(|error| error.to_string())?;
         let item = session.item();
-        let bot = session.bot().ok_or("This session has no bot.")?;
-        self.send_out(worker, Party::Bot(bot), kind, text, item)
+        let employer = session.employer().ok_or("Nobody has given you a job.")?;
+        self.send_out(worker, Party::Bot(employer), kind, text, item)
     }
 
     fn send_out(
@@ -144,13 +146,13 @@ impl Core {
     pub fn hand_over(
         &mut self,
         sender: SessionId,
-        bot: BotId,
+        space: Space,
         number: u32,
         to: &str,
         text: String,
     ) -> Told {
-        let id = self.open_item(bot, number)?;
-        let to = self.other_bot(bot, to).ok_or_else(|| nobody(to))?;
+        let id = self.open_item(space, number)?;
+        let to = self.space_beside(space, to).ok_or_else(|| nobody(to))?;
         self.require_awake(Party::Bot(to))?;
         let workbench = self.ledger.workbench();
         if open_jobs(workbench, id) > 0 {
@@ -176,22 +178,21 @@ impl Core {
         Ok((Act::Sent(posted.id), told))
     }
 
-    fn other_bot(&self, bot: BotId, name: &str) -> Option<BotId> {
+    /// Where another bot gets what is sent from this space: in the same project, whether it has
+    /// worked there before or not.
+    fn space_beside(&self, space: Space, name: &str) -> Option<Space> {
         let mut bots = self.ledger.workbench().bots.iter();
-        let other = bots.find(|other| other.id != bot && is_same_name(&other.name, name));
-        other.map(|other| other.id)
+        let other = bots.find(|other| other.id != space.bot && is_same_name(&other.name, name));
+        other.map(|other| space.of(other.id))
     }
 
     /// Whether someone who gets a message can do anything about it.
     fn require_awake(&self, to: Party) -> Result<(), String> {
-        let Party::Bot(bot) = to else {
-            return Ok(());
-        };
-        match self.ledger.workbench().bot(bot) {
-            Some(bot) if bot.paused => Err(format!(
+        match to {
+            Party::Bot(space) if self.ledger.workbench().is_paused(space) => Err(format!(
                 "Nothing was sent: the user has paused `{}`, so it does nothing before they let \
                  it go on.",
-                bot.name
+                self.name_of(to)
             )),
             _ => Ok(()),
         }

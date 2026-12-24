@@ -1,13 +1,14 @@
 //! Bots and the session in which each of them talks to the user.
 
 use mia_domain::{
-    Bot, BotCommand, BotFile, BotId, Item, Refused, Role, Session, SessionId, SessionState,
+    Bot, BotCommand, BotFile, BotId, Item, Mode, Refused, Role, Session, SessionId, SessionState,
+    Space,
 };
 use mia_store::BotFileError;
 
 use crate::{
     core::{Core, new_id},
-    workers::workers_of,
+    workers::workers_in,
 };
 
 impl Core {
@@ -17,38 +18,36 @@ impl Core {
             BotCommand::Create { bot, identity } => self.create_bot(bot, &identity),
             BotCommand::Edit(bot) => self.edit_bot(bot),
             BotCommand::Write {
-                bot,
+                space,
                 file,
                 seen,
                 text,
             } => {
-                self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
-                self.write_bot_file(bot, &file, seen.as_deref(), &text)?;
-                let home = self.ledger.workbench().home(bot).map(|home| home.id);
-                if file == BotFile::Identity
-                    && let Some(program) = home.and_then(|home| self.programs.get_mut(&home))
-                {
-                    program.outdated = true;
+                if !self.ledger.workbench().has_space(space) {
+                    return Err(Refused::Gone);
+                }
+                self.write_bot_file(space, &file, seen.as_deref(), &text)?;
+                if file == BotFile::Identity {
+                    for home in self.homes_of(space.bot) {
+                        if let Some(program) = self.programs.get_mut(&home) {
+                            program.outdated = true;
+                        }
+                    }
                 }
                 Ok(())
             }
             BotCommand::Pause { bot, paused } => {
                 let known: &mut Bot = self.ledger.edit(bot).ok_or(Refused::Gone)?;
                 known.paused = paused;
-                if paused {
-                    self.end_programs_of_bot(bot);
-                } else {
-                    self.give_up_late_runs(bot);
-                    self.resume_workers(bot);
-                }
+                self.pause_or_go_on(bot);
                 Ok(())
             }
             BotCommand::Delete(bot) => self.delete_bot(bot),
-            BotCommand::Tell { bot, text } => {
+            BotCommand::Tell { space, text } => {
                 if text.trim().is_empty() {
                     return Err(Refused::Empty);
                 }
-                let home = self.home(bot)?;
+                let home = self.home(space)?;
                 self.say(home, text, false)
             }
         }
@@ -56,22 +55,22 @@ impl Core {
 
     fn create_bot(&mut self, bot: Bot, identity: &str) -> Result<(), Refused> {
         self.check_bot(&bot)?;
-        self.write_bot_file(bot.id, &BotFile::Identity, None, identity)?;
-        let id = bot.id;
+        let space = Space::without_project(bot.id);
+        self.write_bot_file(space, &BotFile::Identity, None, identity)?;
         self.ledger.add(bot);
         // The user goes there next.
-        self.home(id)?;
+        self.home(space)?;
         Ok(())
     }
 
     fn write_bot_file(
         &self,
-        bot: BotId,
+        space: Space,
         file: &BotFile,
         seen: Option<&str>,
         text: &str,
     ) -> Result<(), Refused> {
-        let folder = self.ledger.bot_folder(bot).map_err(BotFileError::from);
+        let folder = self.ledger.space_folder(space).map_err(BotFileError::from);
         let written = folder.and_then(|folder| folder.write(file, seen, text));
         written.map_err(|error| match error {
             BotFileError::Changed => Refused::Changed,
@@ -98,15 +97,25 @@ impl Core {
         let known: &mut Bot = self.ledger.edit(bot.id).ok_or(Refused::Gone)?;
         let before = std::mem::replace(known, bot.clone());
         if bot.paused && !before.paused {
-            self.end_programs_of_bot(bot.id);
+            self.pause_or_go_on(bot.id);
         }
         if bot.browser != before.browser {
             self.offer_browser(bot.id, bot.browser);
         }
-        let Some(home) = self.ledger.workbench().home(bot.id).map(|home| home.id) else {
-            return Ok(());
-        };
         let mode = self.mode(&bot.agent.agent, bot.mode)?;
+        for home in self.homes_of(bot.id) {
+            self.edit_home(home, &before, &bot, mode)?;
+        }
+        Ok(())
+    }
+
+    fn edit_home(
+        &mut self,
+        home: SessionId,
+        before: &Bot,
+        bot: &Bot,
+        mode: Mode,
+    ) -> Result<(), Refused> {
         let session = self.existing(home)?;
         session.title = bot.name.clone();
         if before.agent.agent != bot.agent.agent {
@@ -135,14 +144,17 @@ impl Core {
 
     fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
         self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
-        self.withdraw_mail_to(bot);
+        let spaces: Vec<_> = self.ledger.workbench().spaces_of(bot).collect();
+        for space in spaces {
+            self.withdraw_mail_to(space);
+        }
         for session in self.sessions_of_bot(bot) {
             self.delete_session(session);
         }
         let now = self.now();
         let items = self.ledger.workbench().items.iter();
         let items: Vec<_> = items
-            .filter(|item| item.owner == bot && !item.is_closed())
+            .filter(|item| item.owner.bot == bot && !item.is_closed())
             .map(|item| item.id)
             .collect();
         for item in items {
@@ -152,7 +164,7 @@ impl Core {
         }
         let automations = self.ledger.workbench().automations.iter();
         let automations: Vec<_> = automations
-            .filter(|automation| automation.bot == bot)
+            .filter(|automation| automation.space.bot == bot)
             .map(|automation| automation.id)
             .collect();
         for automation in automations {
@@ -162,24 +174,35 @@ impl Core {
         Ok(())
     }
 
-    /// The session in which a bot and the user talk. Its agent starts with the first word there.
-    pub fn home(&mut self, id: BotId) -> Result<SessionId, Refused> {
+    /// The session in which a bot and the user talk in this space, which the bot has from then on.
+    /// Its agent starts with the first word there.
+    pub fn home(&mut self, space: Space) -> Result<SessionId, Refused> {
         let workbench = self.ledger.workbench();
-        if let Some(home) = workbench.home(id) {
+        if let Some(home) = workbench.home(space) {
             return Ok(home.id);
         }
-        let title = workbench.bot(id).ok_or(Refused::Gone)?.name.clone();
-        self.open_session(id, Role::Home(id), title)
+        if let Some(project) = space.project {
+            workbench.project(project).ok_or(Refused::Gone)?;
+        }
+        let title = workbench.bot(space.bot).ok_or(Refused::Gone)?.name.clone();
+        self.open_session(Role::Home(space), title)
+    }
+
+    /// The Homes of a bot in all its spaces.
+    fn homes_of(&self, bot: BotId) -> Vec<SessionId> {
+        let workbench = self.ledger.workbench();
+        let homes = workbench
+            .spaces_of(bot)
+            .filter_map(|space| workbench.home(space));
+        homes.map(|home| home.id).collect()
     }
 
     /// Adds a session in which a bot works as the user has set it up.
-    pub fn open_session(
-        &mut self,
-        bot: BotId,
-        role: Role,
-        title: String,
-    ) -> Result<SessionId, Refused> {
-        let bot = self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
+    pub fn open_session(&mut self, role: Role, title: String) -> Result<SessionId, Refused> {
+        let bot = role.space().map(|space| space.bot);
+        let bot = bot
+            .and_then(|bot| self.ledger.workbench().bot(bot))
+            .ok_or(Refused::Gone)?;
         let mode = self.mode(&bot.agent.agent, bot.mode)?;
         let session = Session {
             title,
@@ -200,10 +223,26 @@ impl Core {
             .collect()
     }
 
+    /// Ends what runs in the spaces of a bot that are paused now, and lets go on in the others
+    /// what was cut off.
+    fn pause_or_go_on(&mut self, bot: BotId) {
+        let spaces: Vec<_> = self.ledger.workbench().spaces_of(bot).collect();
+        for space in spaces {
+            if self.ledger.workbench().is_paused(space) {
+                for session in self.sessions_in(space) {
+                    self.end_program(session, false);
+                }
+            } else {
+                self.give_up_late_runs(space);
+                self.resume_workers(space);
+            }
+        }
+    }
+
     /// Lets those go on whose work was cut off when the bot was paused.
-    fn resume_workers(&mut self, bot: BotId) {
+    fn resume_workers(&mut self, space: Space) {
         let interrupted = SessionState::Stopped { interrupted: true };
-        let workers = workers_of(self.ledger.workbench(), bot);
+        let workers = workers_in(self.ledger.workbench(), space);
         let workers: Vec<_> = workers
             .filter(|worker| worker.has_open_job() && worker.state == interrupted)
             .map(|worker| worker.id)
@@ -213,10 +252,10 @@ impl Core {
         }
     }
 
-    fn end_programs_of_bot(&mut self, bot: BotId) {
-        for session in self.sessions_of_bot(bot) {
-            self.end_program(session, false);
-        }
+    fn sessions_in(&self, space: Space) -> Vec<SessionId> {
+        let sessions = self.ledger.workbench().sessions.iter();
+        let own = sessions.filter(|session| session.space() == Some(space));
+        own.map(|session| session.id).collect()
     }
 }
 

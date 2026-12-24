@@ -105,9 +105,9 @@ impl Core {
             *known = chain;
         }
         self.ledger.add(message);
-        if let Party::Bot(bot) = to {
+        if let Party::Bot(space) = to {
             // Without a bot nobody will read it, and nobody has to.
-            let _ = self.home(bot);
+            let _ = self.home(space);
         }
         self.stirred = true;
         Ok(Posted { id, admission })
@@ -244,7 +244,7 @@ impl Core {
     pub fn name_of(&self, party: Party) -> String {
         let workbench = self.ledger.workbench();
         let name = match party {
-            Party::Bot(bot) => workbench.bot(bot).map(|bot| bot.name.clone()),
+            Party::Bot(space) => workbench.bot(space.bot).map(|bot| bot.name.clone()),
             Party::Worker(session) => workbench.session(session).map(|it| it.title.clone()),
         };
         name.unwrap_or_else(|| "someone who was deleted".into())

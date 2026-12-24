@@ -11,11 +11,11 @@ use mia_agents::Agent;
 use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotId, ChangedFile, Command, Event, Installation, Live,
-    Loss, ModelSpec, Profile, Refused, Review, Run, SessionId, Workbench,
+    AgentId, AgentSettings, AutomationId, ChangedFile, Command, Event, Installation, Live, Loss,
+    ModelSpec, Profile, Refused, Review, Run, SessionId, Space, Workbench,
 };
 use mia_models::{Draft, Helper};
-use mia_store::{BotFolder, Error, Position, Store};
+use mia_store::{Error, Position, SpaceFolder, Store};
 use mia_terminal::Terminal;
 use serde::{Deserialize, Serialize};
 
@@ -242,11 +242,13 @@ impl Engine {
         })
     }
 
-    /// Where a bot has its identity and memory.
-    pub fn bot_folder(&self, bot: BotId) -> Answer<BotFolder> {
+    /// Where a bot has its identity, and what it remembers in this space.
+    pub fn space_folder(&self, space: Space) -> Answer<SpaceFolder> {
         self.ask(move |core| {
-            core.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
-            let folder = core.ledger.bot_folder(bot);
+            if !core.ledger.workbench().has_space(space) {
+                return Err(Refused::Gone);
+            }
+            let folder = core.ledger.space_folder(space);
             folder.map_err(|error| Refused::Unreadable(error.to_string()))
         })
     }

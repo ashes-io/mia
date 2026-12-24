@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    AutomationId, Bot, BotCommand, BotId, ChainId, ItemId, MessageId, Need, Party, SessionId, Wish,
-    Work,
+    AutomationId, Bot, BotCommand, BotId, ChainId, ItemId, MessageId, Need, Party, SessionId,
+    Space, Wish, Work,
 };
 
 use super::{
@@ -143,8 +143,9 @@ impl Column {
             Need::CutOff(workers) => Line::CutOff(workers.iter().map(|worker| worker.id).collect()),
             Need::Page { session, request } => Line::Page(session.id, request.wish.clone()),
         }));
-        let home = bot.and_then(|bot| workbench.home(bot));
-        lines.extend(home.map(|home| Line::Home(home.id)));
+        let spaces = bot.into_iter().flat_map(|bot| workbench.spaces_of(bot));
+        let homes = spaces.filter_map(|space| workbench.home(space));
+        lines.extend(homes.map(|home| Line::Home(home.id)));
 
         let work = |works: Vec<Work>| -> Vec<Vec<Line>> {
             let lines = |work| match work {
@@ -278,8 +279,11 @@ impl Column {
                 desk.update(cx, |desk, cx| desk.go(profile, cx));
             }),
         );
-        let new_item = icon_button("new-item", Icon::Add, l.pick("New item", "新事项"))
-            .on_click(act(new_item::open));
+        let new_item = icon_button("new-item", Icon::Add, l.pick("New item", "新事项")).on_click(
+            act(|bot, desk, window, cx| {
+                new_item::open(Space::without_project(bot), desk, window, cx);
+            }),
+        );
         let pause = icon_button("pause", icon, name).on_click({
             let desk = desk.clone();
             move |_, _, cx| {

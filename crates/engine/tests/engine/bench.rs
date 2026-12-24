@@ -239,13 +239,17 @@ impl Bench {
 
     pub fn tell(&self, bot: BotId, text: &str) {
         let text = text.into();
-        self.does(BotCommand::Tell { bot, text });
+        self.does(BotCommand::Tell {
+            space: space(bot),
+            text,
+        });
     }
 
     #[track_caller]
     pub fn home(&self, bot: BotId) -> SessionId {
-        let workbench = self.sees(|workbench| workbench.home(bot).is_some());
-        workbench.home(bot).unwrap().id
+        let space = space(bot);
+        let workbench = self.sees(|workbench| workbench.home(space).is_some());
+        workbench.home(space).unwrap().id
     }
 
     /// The terminal of a session as soon as it is there.
@@ -334,16 +338,23 @@ pub fn agent_of(id: &str) -> AgentChoice {
     }
 }
 
+/// Where a bot sits as long as nobody has given it a project.
+pub fn space(bot: BotId) -> Space {
+    Space::without_project(bot)
+}
+
 pub fn new_bot(name: &str) -> Bot {
     Bot {
         id: new_id(),
         name: name.into(),
+        position: "engineer".into(),
         job: "Keeps the decoder fast.".into(),
         portrait: Portrait::for_new_bot(None, &[]),
         agent: agent_of(SCRIPTED),
         mode: None,
         permission: PermissionMode::Ask,
         paused: false,
+        paused_in: Default::default(),
         browser: true,
     }
 }

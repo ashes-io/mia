@@ -337,7 +337,7 @@ fn an_item_that_is_handed_over_is_the_job_of_the_other_bot() {
         mail.contains(kind) && mail.contains("The build is ready."),
         "{mail}"
     );
-    assert_eq!(bench.now().items[0].owner, grace);
+    assert_eq!(bench.now().items[0].owner, space(grace));
     assert!(hand_over().unwrap_err().contains("You have no item #1"));
     drop(worker);
 }
@@ -579,7 +579,7 @@ fn what_the_user_writes_into_a_chain_belongs_to_it_and_lets_it_go_on() {
     limits(&bench, json!({}));
     let chain = workbench.chains[0].id;
     let say = |chain, text: &str| {
-        let (to, text) = (Party::Bot(to), text.into());
+        let (to, text) = (Party::Bot(space(to)), text.into());
         bench.tries(ChainCommand::Say { chain, to, text })
     };
     assert_eq!(say(chain, " "), Err(Refused::Empty));
@@ -807,7 +807,7 @@ fn an_item_comes_back_when_nobody_reads_its_handoff() {
         let (other, grace) = bench.busy_bot("Grace");
         let job = json!({"item": 1, "to": "Grace", "text": "The build is ready."});
         ada.calls("hand_over", job).unwrap();
-        assert_eq!(bench.now().items[0].owner, other);
+        assert_eq!(bench.now().items[0].owner, space(other));
         if by_deleting {
             bench.does(BotCommand::Delete(other));
             grace.leaves();
@@ -815,7 +815,7 @@ fn an_item_comes_back_when_nobody_reads_its_handoff() {
             bench.does(MessageCommand::TakeBack(vec![last(&bench).id]));
         }
         let item = bench.now().items[0].clone();
-        assert_eq!((item.owner, item.is_closed()), (bot, false));
+        assert_eq!((item.owner, item.is_closed()), (space(bot), false));
     }
 }
 

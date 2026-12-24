@@ -437,7 +437,7 @@ fn a_bot_sees_what_it_can_refer_to() {
 fn a_worker_knows_its_job_and_the_rules_of_its_bot_but_not_its_memory() {
     let bench = Bench::new();
     let bot = bench.bot("Ada");
-    let folder = bench.engine.bot_folder(bot).wait().unwrap();
+    let folder = bench.engine.space_folder(space(bot)).wait().unwrap();
     let memory = &BotFile::Memory;
     folder
         .write(memory, None, "The user is on holiday.")

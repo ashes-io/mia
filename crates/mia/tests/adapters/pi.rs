@@ -11,7 +11,7 @@ use std::{
 use mia_bridge::Bridge;
 use mia_domain::{
     Effect, Entry, Inquiry, Line, Notice, OptionValue, Outcome, PermissionMode, Response, Role,
-    Selection, Subject as About, ToolEnd, Update,
+    Selection, Space, Subject as About, ToolEnd, Update,
 };
 use mia_terminal::Key;
 use mock_api::Answer;
@@ -549,7 +549,7 @@ fn pi_works_when_mia_hangs_up_on_a_call() {
     });
     let bridge = bridge.unwrap();
     let mut setup = bench.setup();
-    let bot = Role::Home(Uuid::from_u128(1).into());
+    let bot = Role::Home(Space::without_project(Uuid::from_u128(1).into()));
     setup.mia.access = bridge.grant(Uuid::from_u128(2).into(), bot);
     let mut session = bench.open(setup);
     let (tool, arguments) = tool_of_mia("overview", json!({}));

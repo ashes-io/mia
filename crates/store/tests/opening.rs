@@ -79,6 +79,10 @@ fn a_database_in_the_first_format_still_opens() {
         portraits,
         [person(Person::Headphones), person(Person::Star)]
     );
+    let space = Space::without_project(state.bots[0].id);
+    assert_eq!(state.sessions[0].space(), Some(space));
+    assert_eq!(state.items[0].owner, space);
+    assert_eq!(state.messages[0].from, Party::Bot(space));
     let failed = Outcome::Failed {
         reason: "429".into(),
         retry_at: None,
@@ -109,6 +113,62 @@ fn a_database_in_the_first_format_still_opens() {
     assert_eq!(transcript.events, [json!({ "text": "hello" })]);
     assert_eq!(store.next_item_number(), 13);
     assert_eq!(store.next_message_id(), MessageId(9));
+}
+
+#[test]
+fn what_bots_did_before_they_had_spaces_in_projects_belongs_to_no_project() {
+    let folder = tempfile::tempdir().unwrap();
+    let old = Connection::open(folder.path().join("mia.db")).unwrap();
+    for step in [
+        include_str!("../src/schema/1.sql"),
+        include_str!("../src/schema/2.sql"),
+        include_str!("../src/schema/3.sql"),
+        include_str!("format-3.sql"),
+    ] {
+        old.execute_batch(step).unwrap();
+    }
+    old.pragma_update(None, "user_version", 3).unwrap();
+    drop(old);
+
+    let (store, state) = Store::open(folder.path()).unwrap();
+    let [ada, grace] = [0, 1].map(|nth| Space::without_project(state.bots[nth].id));
+    let sessions = &state.sessions;
+    let (item, digest) = (state.items[0].id, state.automations[0].id);
+    let roles: Vec<_> = sessions.iter().map(|session| session.role).collect();
+    let expected = [
+        Role::Home(ada),
+        Role::Worker {
+            space: ada,
+            item: Some(item),
+        },
+        Role::Run {
+            space: ada,
+            automation: digest,
+        },
+        Role::Direct,
+    ];
+    assert_eq!(roles, expected);
+    assert_eq!(sessions[1].project, Some(state.projects[0].id));
+    assert_eq!(state.items[0].owner, ada);
+    assert_eq!(state.automations[0].space, ada);
+
+    let (ada, worker) = (Party::Bot(ada), Party::Worker(sessions[1].id));
+    let grace = Party::Bot(grace);
+    let sent: Vec<_> = state.messages.iter().map(|it| (it.from, it.to)).collect();
+    assert_eq!(sent, [(ada, worker), (worker, ada), (ada, grace)]);
+    let words = state.chains[0].words.iter();
+    let words: Vec<_> = words.map(|word| (word.to, &*word.text)).collect();
+    assert_eq!(words, [(ada, "Fix it"), (worker, "Hurry"), (ada, "Well?")]);
+
+    let transcript = store.transcript(sessions[0].id, None, 9).unwrap();
+    let entries = transcript.events.into_iter();
+    let entries = entries.map(|event| serde_json::from_value::<Event>(event).unwrap().entry);
+    let expected = [
+        Entry::Act(Act::LookedAround),
+        Entry::Act(Act::Read(grace)),
+        Entry::Act(Act::Read(worker)),
+    ];
+    assert_eq!(entries.collect::<Vec<_>>(), expected);
 }
 
 #[test]
@@ -162,8 +222,8 @@ fn write_until_killed() {
             id,
             chain: Uuid::from_u128(1).into(),
             hop: 0,
-            from: Party::Bot(Uuid::from_u128(1).into()),
-            to: Party::Bot(Uuid::from_u128(2).into()),
+            from: Party::Bot(Space::without_project(Uuid::from_u128(1).into())),
+            to: Party::Bot(Space::without_project(Uuid::from_u128(2).into())),
             kind: Kind::Note,
             text: "x".repeat(8192),
             item: None,

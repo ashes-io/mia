@@ -3,7 +3,7 @@
 
 use mia_browser::PageId;
 use mia_domain::{
-    AgentId, AutomationId, BotId, ChangedFile, Command, Event, Live, SessionId, Trouble,
+    AgentId, AutomationId, ChangedFile, Command, Event, Live, SessionId, Space, Trouble,
 };
 use mia_engine::Position;
 use mia_models::Helper;
@@ -57,7 +57,7 @@ pub enum Ask {
         automation: AutomationId,
         limit: u32,
     },
-    Files(BotId),
+    Files(Space),
     /// Like the workbench.
     Pages,
     /// Like the workbench.

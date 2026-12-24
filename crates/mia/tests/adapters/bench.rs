@@ -18,7 +18,7 @@ use mia_agents::{
 use mia_bridge::{Ask, Bridge, Call, HookInput, HookOutput, Responder, ToolResult};
 use mia_domain::{
     Cancel, Entry, InputId, Inquiry, Mode, Outcome, Passage, PermissionMode, Role, Selection,
-    Signal, StepState, TrustedFolder, Update,
+    Signal, Space, StepState, TrustedFolder, Update,
 };
 use mia_terminal::{Command, Key, Palette, Size, State, Terminal};
 use mock_api::MockApi;
@@ -133,7 +133,7 @@ impl Bench {
 
     /// A new conversation in which the agent has to ask before it does anything.
     pub fn setup(&self) -> Setup {
-        let bot = Role::Home(Uuid::from_u128(1).into());
+        let bot = Role::Home(Space::without_project(Uuid::from_u128(1).into()));
         Setup {
             folder: TrustedFolder::made_by_mia(&self.folder),
             private: self.private(),

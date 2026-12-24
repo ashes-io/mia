@@ -184,7 +184,7 @@ impl Host for Backstage {
             return Task::ready(Err(refused));
         }
         let BotCommand::Write {
-            bot,
+            space,
             file,
             seen,
             text,
@@ -196,7 +196,7 @@ impl Host for Backstage {
             return Task::ready(Ok(()));
         };
         let mut files = self.files.borrow_mut();
-        let files = files.entry(bot).or_default();
+        let files = files.entry(space.bot).or_default();
         if files.get(&file) != seen.as_ref() {
             return Task::ready(Err(Refused::Changed));
         }
@@ -280,8 +280,12 @@ impl Host for Backstage {
         Task::ready(Ok(runs.into_iter().take(limit as usize).collect()))
     }
 
-    fn files(&self, bot: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
-        let files = self.files.borrow().get(&bot).cloned();
+    fn files(
+        &self,
+        space: Space,
+        _: &mut App,
+    ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
+        let files = self.files.borrow().get(&space.bot).cloned();
         let written = |(file, text)| {
             let changed_at = Some(ago(125));
             (file, Written { text, changed_at })

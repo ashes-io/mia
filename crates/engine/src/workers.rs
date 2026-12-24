@@ -2,9 +2,9 @@
 
 use jiff::Timestamp;
 use mia_domain::{
-    Act, BotId, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
+    Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
     NoReport, Outcome, PageAct, Party, Passage, Project, Role, Session, SessionId, SessionState,
-    Verdict, Workbench,
+    Space, Verdict, Workbench,
 };
 
 use crate::{
@@ -23,15 +23,17 @@ impl Core {
     pub fn start_worker(
         &mut self,
         sender: SessionId,
-        bot: BotId,
+        space: Space,
         project: &str,
         task: String,
         item: Option<u32>,
     ) -> Told {
         let known = self.ledger.workbench();
-        let project = trusted_project(known, project)?.id;
-        let item = item.map(|number| self.open_item(bot, number)).transpose()?;
-        let employer = known.bot(bot).ok_or("this bot was deleted")?.clone();
+        let project = trusted_project(known, space, project)?.id;
+        let item = item
+            .map(|number| self.open_item(space, number))
+            .transpose()?;
+        let employer = known.bot(space.bot).ok_or("this bot was deleted")?.clone();
         let mode = self.mode(&employer.agent.agent, employer.mode);
         let mut worker = Session {
             project: Some(project),
@@ -39,13 +41,13 @@ impl Core {
             permission: employer.permission,
             ..Session::new(
                 new_id(),
-                Role::Worker { bot, item },
+                Role::Worker { space, item },
                 employer.agent,
                 self.now(),
             )
         };
         worker.name_after(&task);
-        worker.title = self.unused_name(bot, &worker.title);
+        worker.title = self.unused_name(space, &worker.title);
         let (id, name) = (worker.id, worker.title.clone());
         let posted = self.post(sender, Party::Worker(id), Kind::Job, task, item);
         let posted = posted.map_err(|refusal| format!("Nothing was started: {refusal}."))?;
@@ -62,9 +64,9 @@ impl Core {
         Ok((Act::Sent(posted.id), told))
     }
 
-    /// Agents name workers by their titles, so no two of a bot's workers share one.
-    fn unused_name(&self, bot: BotId, title: &str) -> String {
-        let workers: Vec<_> = workers_of(self.ledger.workbench(), bot).collect();
+    /// Agents name workers by their titles, so no two in one space share one.
+    fn unused_name(&self, space: Space, title: &str) -> String {
+        let workers: Vec<_> = workers_in(self.ledger.workbench(), space).collect();
         let is_used = |name: &str| workers.iter().any(|it| is_same_name(&it.title, name));
         let numbered = (2..).map(|n| format!("{title} ({n})"));
         let mut names = std::iter::once(title.to_owned()).chain(numbered);
@@ -74,9 +76,8 @@ impl Core {
     /// The worker says that its job is over. This is the only way to end one well.
     pub fn report(&mut self, worker: SessionId, succeeded: bool, text: String) -> Told {
         let session = self.known(worker).map_err(|error| error.to_string())?;
-        let Role::Worker { bot, item } = session.role else {
-            return Err("Only a worker has a job to report on.".into());
-        };
+        let employer = session.employer();
+        let employer = employer.ok_or("Only a worker has a job to report on.")?;
         // A report that comes after mia has given up on it is still worth more than none.
         if matches!(session.verdict, Some(Verdict::Succeeded | Verdict::Failed)) {
             return Err(
@@ -90,8 +91,9 @@ impl Core {
         } else {
             Verdict::Failed
         };
+        let (to, item) = (Party::Bot(employer), session.item());
         let posted = self
-            .post(worker, Party::Bot(bot), Kind::Report(verdict), text, item)
+            .post(worker, to, Kind::Report(verdict), text, item)
             .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;
         self.set_verdict(worker, verdict);
         if let Some(program) = self.programs.get_mut(&worker) {
@@ -107,18 +109,16 @@ impl Core {
         let Ok(session) = self.known(worker) else {
             return;
         };
-        let Role::Worker { bot, item } = session.role else {
+        let Some(employer) = session.employer().filter(|_| session.has_open_job()) else {
             return;
         };
-        if !session.has_open_job() {
-            return;
-        }
+        let (to, item) = (Party::Bot(employer), session.item());
         let verdict = Verdict::Missing(reason);
         let text = format!(
             "This worker did not report. {why}\n\nWhat it has done so far is still there: see \
              `read_worker`."
         );
-        let sent = self.post(worker, Party::Bot(bot), Kind::Report(verdict), text, item);
+        let sent = self.post(worker, to, Kind::Report(verdict), text, item);
         self.set_verdict(worker, verdict);
         if let Ok(Posted { id: message, .. }) = sent
             && reason == NoReport::StoppedByBot
@@ -139,11 +139,11 @@ impl Core {
     /// A worker by its name with the number of its item, if the user can decide on its changes.
     pub fn worker_with_changes(
         &self,
-        bot: BotId,
+        space: Space,
         name: &str,
     ) -> Result<(SessionId, Option<u32>), String> {
         let workbench = self.ledger.workbench();
-        let worker = worker_named(workbench, bot, name)?;
+        let worker = worker_named(workbench, space, name)?;
         let name = &worker.title;
         if worker.has_open_job() {
             return Err(format!(
@@ -161,8 +161,8 @@ impl Core {
         Ok((worker.id, item.map(|item| item.number)))
     }
 
-    pub fn stop_worker(&mut self, bot: BotId, name: &str) -> Told {
-        let worker = worker_named(self.ledger.workbench(), bot, name)?;
+    pub fn stop_worker(&mut self, space: Space, name: &str) -> Told {
+        let worker = worker_named(self.ledger.workbench(), space, name)?;
         let (id, name) = (worker.id, worker.title.clone());
         if !worker.has_open_job() {
             return Err(format!("The job of `{name}` is over already."));
@@ -174,8 +174,8 @@ impl Core {
     }
 
     /// What a worker has said and done lately, for its bot to read.
-    pub fn read_worker(&self, bot: BotId, name: &str) -> Told {
-        let worker = worker_named(self.ledger.workbench(), bot, name)?;
+    pub fn read_worker(&self, space: Space, name: &str) -> Told {
+        let worker = worker_named(self.ledger.workbench(), space, name)?;
         let latest = self.latest(worker.id, None)?;
         let told = format!("`{}`: {}\n{latest}", worker.title, describe(worker));
         Ok((Act::Read(Party::Worker(worker.id)), told))
@@ -327,27 +327,37 @@ pub fn awaits_decision(worker: &Session) -> bool {
     landing.is_some_and(|landing| !matches!(landing.state, LandingState::Decided(_)))
 }
 
-pub fn workers_of(workbench: &Workbench, bot: BotId) -> impl Iterator<Item = &Session> {
-    let is_worker = move |session: &&Session| session.bot() == Some(bot) && session.is_worker();
+pub fn workers_in(workbench: &Workbench, space: Space) -> impl Iterator<Item = &Session> {
+    let is_worker = move |session: &&Session| session.space() == Some(space) && session.is_worker();
     workbench.sessions.iter().filter(is_worker)
 }
 
 pub fn worker_named<'a>(
     workbench: &'a Workbench,
-    bot: BotId,
+    space: Space,
     name: &str,
 ) -> Result<&'a Session, String> {
-    let mut workers = workers_of(workbench, bot);
+    let mut workers = workers_in(workbench, space);
     let worker = workers.find(|worker| is_same_name(&worker.title, name));
     worker.ok_or_else(|| format!("You have no worker `{name}`. `overview` lists them."))
 }
 
+/// The projects that a bot knows in a space: the one to which it belongs, or else all.
+pub fn projects_in(workbench: &Workbench, space: Space) -> impl Iterator<Item = &Project> {
+    let projects = workbench.projects.iter();
+    projects.filter(move |project| space.project.is_none_or(|own| own == project.id))
+}
+
 /// The project that a bot names, if the user trusts it.
-pub fn trusted_project<'a>(workbench: &'a Workbench, name: &str) -> Result<&'a Project, String> {
-    let mut projects = workbench.projects.iter();
+pub fn trusted_project<'a>(
+    workbench: &'a Workbench,
+    space: Space,
+    name: &str,
+) -> Result<&'a Project, String> {
+    let mut projects = projects_in(workbench, space);
     let project = projects.find(|project| is_same_name(&project.name, name));
     let project = project.ok_or_else(|| {
-        let names: Vec<_> = workbench.projects.iter().map(|it| &*it.name).collect();
+        let names: Vec<_> = projects_in(workbench, space).map(|it| &*it.name).collect();
         match &names[..] {
             [] => "There is no project yet. Ask the user to add one in mia.".into(),
             names => format!("There is no project `{name}`, only: {}.", names.join(", ")),

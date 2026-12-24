@@ -9,8 +9,8 @@ use std::{
 use mia_agents::{Author, Setup};
 use mia_bridge::Bridge;
 use mia_domain::{
-    Dialog, Entry, Inquiry, Mode, Outcome, PermissionMode, Role, Signal, Subject as About, Update,
-    Usage,
+    Dialog, Entry, Inquiry, Mode, Outcome, PermissionMode, Role, Signal, Space, Subject as About,
+    Update, Usage,
 };
 use mia_terminal::Key;
 use mock_api::Answer;
@@ -376,7 +376,7 @@ fn pi_works_on_a_terminal_when_mia_hangs_up() {
     });
     let bridge = bridge.unwrap();
     let mut setup = bench.setup();
-    let bot = Role::Home(Uuid::from_u128(1).into());
+    let bot = Role::Home(Space::without_project(Uuid::from_u128(1).into()));
     setup.mia.access = bridge.grant(Uuid::from_u128(2).into(), bot);
     let mut session = bench.open_in(Mode::Terminal, setup);
     // The hook that waits for orders.

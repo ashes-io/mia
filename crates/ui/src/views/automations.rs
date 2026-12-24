@@ -231,7 +231,7 @@ pub fn row(
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
     );
     let row = row
-        .icon(entries::owner(workbench.bot(automation.bot)))
+        .icon(entries::owner(workbench.bot(automation.space.bot)))
         .sign(Sign::of(presence));
     let row = row.detail(detail);
     match next {
@@ -356,7 +356,7 @@ impl Detail {
         let p = cx.palette();
         let workbench = self.desk.read(cx).workbench();
         let (now, zone) = (Timestamp::now(), TimeZone::system());
-        let bot = workbench.bot(automation.bot);
+        let bot = workbench.bot(automation.space.bot);
         let picture = bot.map(|bot| portrait(bot.portrait, pt(30.)));
         let name = bot.map(|bot| l.bot(bot)).unwrap_or_default();
         let whose = match automation.planned_by {

@@ -6,7 +6,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{BotId, ItemCommand, NewItem};
+use mia_domain::{ItemCommand, NewItem, Space};
 use uuid::Uuid;
 
 use crate::{
@@ -15,15 +15,15 @@ use crate::{
 };
 
 /// Lets the user write down some work for a bot, and have it begun now or later.
-pub fn open(bot: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
+pub fn open(space: Space, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     let l = cx.language();
     let workbench = desk.read(cx).workbench().clone();
-    let Some(known) = workbench.bot(bot) else {
+    let Some(known) = workbench.bot(space.bot) else {
         return;
     };
     let title = l.new_item_for(&l.bot(known));
-    let paused = known.paused;
-    let form = cx.new(|cx| Form::new(bot, paused, desk, window, cx));
+    let paused = workbench.is_paused(space);
+    let form = cx.new(|cx| Form::new(space, paused, desk, window, cx));
     window.open_dialog(cx, move |dialog, _, cx| {
         dialog
             .w(cx.pixels(pt(380.)))
@@ -34,7 +34,7 @@ pub fn open(bot: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) 
 
 struct Form {
     desk: Entity<Desk>,
-    bot: BotId,
+    space: Space,
     /// A paused bot begins nothing.
     paused: bool,
     title: Entity<InputState>,
@@ -43,7 +43,7 @@ struct Form {
 
 impl Form {
     fn new(
-        bot: BotId,
+        space: Space,
         paused: bool,
         desk: &Entity<Desk>,
         window: &mut Window,
@@ -71,7 +71,7 @@ impl Form {
         title.update(cx, |title, cx| title.focus(window, cx));
         Self {
             desk: desk.clone(),
-            bot,
+            space,
             paused,
             title,
             done_means,
@@ -86,7 +86,7 @@ impl Form {
         let id = Uuid::now_v7().into();
         let item = NewItem {
             id,
-            owner: self.bot,
+            owner: self.space,
             title,
             done_means: self.done_means.read(cx).value().trim().to_owned(),
         };

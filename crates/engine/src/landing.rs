@@ -249,7 +249,9 @@ impl Core {
         }
         let mail = self.waiting_mail();
         let undecided = with_bot.into_iter().filter(|worker| {
-            let mail = worker.bot().and_then(|bot| mail.get(&Party::Bot(bot)));
+            let mail = worker
+                .employer()
+                .and_then(|space| mail.get(&Party::Bot(space)));
             !self.has_first_word(worker, mail)
         });
         for worker in undecided.map(|worker| worker.id).collect::<Vec<_>>() {
@@ -261,10 +263,8 @@ impl Core {
     /// knows: it is in a turn or will soon be, or another worker of the item is not done.
     fn has_first_word(&self, worker: &Session, mail: Option<&Waiting>) -> bool {
         let workbench = self.ledger.workbench();
-        let Some(bot) = worker.bot().and_then(|bot| workbench.bot(bot)) else {
-            return false;
-        };
-        let Some(home) = workbench.home(bot.id).filter(|_| !bot.paused) else {
+        let employer = worker.employer().filter(|it| !workbench.is_paused(*it));
+        let Some(home) = employer.and_then(|it| workbench.home(it)) else {
             return false;
         };
         let mut others = worker
@@ -321,10 +321,11 @@ impl Core {
             }
         }
         let known = self.known(worker);
-        if let Some((bot, item)) = known.ok().and_then(|it| Some((it.bot()?, it.item()))) {
+        if let Some((employer, item)) = known.ok().and_then(|it| Some((it.employer()?, it.item())))
+        {
             // It follows from what the user does here and now, and from nothing said before.
             let cause = Cause::new(new_id());
-            let (from, to) = (Party::Worker(worker), Party::Bot(bot));
+            let (from, to) = (Party::Worker(worker), Party::Bot(employer));
             let _ = self.store(from, to, Kind::Landing(fate), text, item, cause);
         }
     }
@@ -438,8 +439,8 @@ impl Core {
     }
 
     fn discuss(&mut self, worker: SessionId, text: String) -> Result<(), Refused> {
-        let bot = self.known(worker)?.bot().ok_or(Refused::Gone)?;
-        let home = self.home(bot)?;
+        let employer = self.known(worker)?.employer().ok_or(Refused::Gone)?;
+        let home = self.home(employer)?;
         self.say(home, text, false)?;
         self.leave_to_bot(worker);
         Ok(())

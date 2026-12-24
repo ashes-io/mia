@@ -109,7 +109,7 @@ async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
     let [Command::Item(ItemCommand::Create(item)), begin] = &asked[..] else {
         panic!("an item is created and begun, and not {asked:#?}");
     };
-    assert_eq!(item.owner, id(CELIA));
+    assert_eq!(item.owner, sample::space(CELIA));
     assert_eq!(item.title, "Speed up the tests");
     assert_eq!(item.done_means, "They take a minute.");
     assert_eq!(*begin, ItemCommand::Begin(item.id).into());
@@ -124,7 +124,10 @@ async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
     let [Command::Item(ItemCommand::Create(item))] = &asked[..] else {
         panic!("an item is only created, and not {asked:#?}");
     };
-    assert_eq!((item.owner, &*item.title), (id(DOCS), "Explain the grid"));
+    assert_eq!(
+        (item.owner, &*item.title),
+        (sample::space(DOCS), "Explain the grid")
+    );
 }
 
 #[gpui_kit::test]
@@ -140,7 +143,7 @@ async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut Test
     user.press("enter");
 
     let tell = Command::from(BotCommand::Tell {
-        bot: id(CELIA),
+        space: sample::space(CELIA),
         text: "Merge it tomorrow".into(),
     });
     assert_eq!(user.asked(), [tell.clone(), tell]);
@@ -161,7 +164,7 @@ async fn a_paused_bot_is_told_nothing(cx: &mut TestAppContext) {
     let [Command::Item(ItemCommand::Create(item))] = &asked[..] else {
         panic!("an item is only created, and not {asked:#?}");
     };
-    assert_eq!(item.owner, id(OTTO));
+    assert_eq!(item.owner, sample::space(OTTO));
 }
 
 #[gpui_kit::test]

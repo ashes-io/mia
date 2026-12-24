@@ -36,7 +36,7 @@ fn rows(user: &mut User) -> Vec<String> {
 fn say(chain: u128, to: u128, text: &str) -> Command {
     let say = ChainCommand::Say {
         chain: id(chain),
-        to: Party::Bot(id(to)),
+        to: Party::Bot(sample::space(to)),
         text: text.into(),
     };
     say.into()
@@ -181,8 +181,8 @@ async fn a_new_message_appears_below_the_others(cx: &mut TestAppContext) {
     let question = Message {
         id: MessageId(999),
         kind: Kind::Question,
-        from: Party::Bot(id(sample::DOCS)),
-        to: Party::Bot(id(IRIS)),
+        from: Party::Bot(sample::space(sample::DOCS)),
+        to: Party::Bot(sample::space(IRIS)),
         text: "In the morning?".into(),
         sent_at: ago(0),
         ..last.clone()

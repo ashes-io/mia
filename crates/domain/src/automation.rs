@@ -4,15 +4,15 @@ use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AutomationId, BotId, Detail, EventKind, GitHubEvent, Obstacle, Outcome, ProjectId, Schedule,
-    SessionId,
+    AutomationId, Detail, EventKind, GitHubEvent, Obstacle, Outcome, ProjectId, Schedule,
+    SessionId, Space,
 };
 
-/// A rule that wakes a bot.
+/// A rule that wakes a bot in one of its spaces.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Automation {
     pub id: AutomationId,
-    pub bot: BotId,
+    pub space: Space,
     #[serde(flatten)]
     pub plan: Plan,
     #[serde(default)]
@@ -198,14 +198,14 @@ impl Automation {
     /// An automation that begins with what is due or happens from `now` on.
     pub fn new(
         id: AutomationId,
-        bot: BotId,
+        space: Space,
         plan: Plan,
         planned_by: Planner,
         now: Timestamp,
     ) -> Self {
         Self {
             id,
-            bot,
+            space,
             plan,
             planned_by,
             paused: false,
@@ -489,8 +489,14 @@ mod tests {
             run_in: RunIn::Home,
             precheck: None,
         };
-        let (id, bot) = (Uuid::from_u128(1).into(), Uuid::from_u128(2).into());
-        Automation::new(id, bot, plan, Planner::User, at(1000))
+        let space = Space::without_project(Uuid::from_u128(2).into());
+        Automation::new(
+            Uuid::from_u128(1).into(),
+            space,
+            plan,
+            Planner::User,
+            at(1000),
+        )
     }
 
     fn every(minutes: u32) -> Automation {

@@ -20,7 +20,7 @@ fn ask_and_answer(mode: Mode) {
     let bench = Bench::new();
     let ada = bench.bot_with("Ada", agent(CLAUDE), mode);
     bench.bot_with("Grace", agent("codex"), mode);
-    bench.trust(bench.engine.bot_folder(ada).wait().unwrap().path());
+    bench.trust(bench.engine.space_folder(space(ada)).wait().unwrap().path());
     let model = &bench.mock.agent;
     let call = |tool: &str, arguments| Answer::new().call(format!("mcp__mia__{tool}"), arguments);
     let ask = |to: &str, text: &str| {
@@ -39,8 +39,7 @@ fn ask_and_answer(mode: Mode) {
     model.push_for("You are Grace", Answer::new().text("Ada knows now."));
     model.push_for("You are Ada", Answer::new().text("The parser is Grace's."));
 
-    let text = "Find out whose the parser is".into();
-    bench.does(BotCommand::Tell { bot: ada, text });
+    bench.tell(ada, "Find out whose the parser is");
     let workbench = bench.sees(|workbench| {
         let delivered = |it: &&Message| it.delivery == Delivery::Delivered;
         let done = SessionState::Idle(Some(Outcome::Completed));

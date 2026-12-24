@@ -17,7 +17,7 @@ use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, PageId,
     PictureId, ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState,
-    UserSettings, Workbench,
+    Space, UserSettings, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -455,7 +455,7 @@ impl Desk {
         let host = self.host.clone();
         let files = self.files.entry(bot);
         files
-            .or_insert_with(|| cx.new(|cx| Files::new(host, bot, cx)))
+            .or_insert_with(|| cx.new(|cx| Files::new(host, Space::without_project(bot), cx)))
             .clone()
     }
 
@@ -870,7 +870,7 @@ impl Desk {
             return;
         };
         let Some(session) = self.workbench.session_of(item) else {
-            return self.go(Place::Bot(item.owner), cx);
+            return self.go(Place::Bot(item.owner.bot), cx);
         };
         let (session, is_only_here) = (session.id, session.item() != Some(id));
         self.open(session, cx);
@@ -918,11 +918,12 @@ impl Desk {
     /// Passes the user's words on to a bot, and goes to where it answers. Tells whether it has
     /// got them.
     pub fn tell(&mut self, bot: BotId, text: String, cx: &mut Context<Self>) -> Task<bool> {
-        let told = self.order(BotCommand::Tell { bot, text }, cx);
+        let space = Space::without_project(bot);
+        let told = self.order(BotCommand::Tell { space, text }, cx);
         cx.spawn(async move |desk, cx| {
             let is_told = told.await;
             desk.update(cx, |desk, cx| {
-                let home = desk.workbench.home(bot).map(|home| home.id);
+                let home = desk.workbench.home(space).map(|home| home.id);
                 if let Some(home) = home.filter(|_| is_told) {
                     desk.open(home, cx);
                 }
@@ -1256,7 +1257,7 @@ mod tests {
     fn workbench() -> Workbench {
         let session = |n| {
             let role = Role::Worker {
-                bot: id(1),
+                space: Space::without_project(id(1)),
                 item: (n == 7).then_some(id(1)),
             };
             Session {
@@ -1266,7 +1267,8 @@ mod tests {
             }
         };
         let now = Timestamp::UNIX_EPOCH;
-        let mut item = Item::new(id(1), 1, "Merge".into(), String::new(), id(1), now);
+        let owner = Space::without_project(id(1));
+        let mut item = Item::new(id(1), 1, "Merge".into(), String::new(), owner, now);
         let decision = Decision {
             question: "Merge now?".into(),
             ..Decision::default()
@@ -1276,12 +1278,14 @@ mod tests {
             bots: vec![Bot {
                 id: id(1),
                 name: "Celia".into(),
+                position: String::new(),
                 job: String::new(),
                 portrait: Portrait::for_new_bot(None, &[]),
                 agent: agent(),
                 mode: None,
                 permission: PermissionMode::Ask,
                 paused: false,
+                paused_in: Default::default(),
                 browser: true,
             }],
             sessions: (1..=7).map(session).collect(),
@@ -1355,7 +1359,7 @@ mod tests {
 
         fn files(
             &self,
-            _: BotId,
+            _: Space,
             _: &mut App,
         ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
             Task::ready(Ok(BTreeMap::new()))

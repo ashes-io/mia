@@ -9,7 +9,7 @@ use gpui_kit::{
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{BotCommand, BotFile, BotId, ChangeKind, FileChange, Hunk, Refused, Written};
+use mia_domain::{BotCommand, BotFile, ChangeKind, FileChange, Hunk, Refused, Space, Written};
 
 use super::Paper;
 use crate::{
@@ -17,14 +17,14 @@ use crate::{
     button, diff, pt, spoken,
 };
 
-/// The files of a bot, and what the user is writing into them.
+/// The files of a bot in one of its spaces, and what the user is writing into them.
 ///
 /// The bot may change them at any time, and so may the user with an editor of their own. What the
 /// user writes here therefore says which text it was made from. If the file holds another one by
 /// then, both stay until the user has decided.
 pub struct Files {
     host: Rc<dyn Host>,
-    bot: BotId,
+    space: Space,
     sheets: BTreeMap<BotFile, Sheet>,
     /// Why the files cannot be read, or the last thing could not be written.
     problem: Option<Refused>,
@@ -52,10 +52,10 @@ enum Way {
 }
 
 impl Files {
-    pub fn new(host: Rc<dyn Host>, bot: BotId, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: Rc<dyn Host>, space: Space, cx: &mut Context<Self>) -> Self {
         let mut files = Self {
             host,
-            bot,
+            space,
             sheets: BTreeMap::new(),
             problem: None,
             reading: None,
@@ -95,7 +95,7 @@ impl Files {
         if self.reading.is_some() || self.saving.is_some() {
             return;
         }
-        let files = self.host.files(self.bot, cx);
+        let files = self.host.files(self.space, cx);
         self.reading = Some(cx.spawn(async move |this, cx| {
             let files = files.await;
             this.update(cx, |this, cx| {
@@ -157,7 +157,7 @@ impl Files {
         };
         let text = sheet.paper.read(cx).text(cx).to_string();
         let command = BotCommand::Write {
-            bot: self.bot,
+            space: self.space,
             file: file.clone(),
             seen: sheet.seen.clone(),
             text: text.clone(),

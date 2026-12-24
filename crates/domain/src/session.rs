@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Landing, LandingState, Mode,
-    PageRequests, Party, PermissionMode, ProjectId, Queue, SessionId, Usage, Verdict, Worktree,
+    PageRequests, Party, PermissionMode, ProjectId, Queue, SessionId, Space, Usage, Verdict,
+    Worktree,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -12,6 +13,7 @@ pub struct Session {
     pub id: SessionId,
     pub role: Role,
     pub title: String,
+    /// That of its space, if that has one.
     pub project: Option<ProjectId>,
     pub agent: AgentChoice,
     pub mode: Mode,
@@ -70,7 +72,7 @@ impl Session {
             id,
             role,
             title: String::new(),
-            project: None,
+            project: role.space().and_then(|space| space.project),
             agent,
             mode: Mode::default(),
             permission: PermissionMode::default(),
@@ -122,9 +124,19 @@ impl Session {
 
     /// The bot that works or talks here.
     pub fn bot(&self) -> Option<BotId> {
+        self.space().map(|space| space.bot)
+    }
+
+    /// The space to which this belongs.
+    pub fn space(&self) -> Option<Space> {
+        self.role.space()
+    }
+
+    /// Where the bot is that has given a worker its job and hears what comes of it.
+    pub fn employer(&self) -> Option<Space> {
         match self.role {
-            Role::Home(bot) | Role::Worker { bot, .. } | Role::Run { bot, .. } => Some(bot),
-            Role::Direct => None,
+            Role::Worker { space, .. } => Some(space),
+            _ => None,
         }
     }
 
@@ -154,7 +166,7 @@ impl Session {
     /// Whoever sends messages from here.
     pub fn speaks_for(&self) -> Option<Party> {
         match self.role {
-            Role::Home(bot) | Role::Run { bot, .. } => Some(Party::Bot(bot)),
+            Role::Home(space) | Role::Run { space, .. } => Some(Party::Bot(space)),
             Role::Worker { .. } => Some(Party::Worker(self.id)),
             Role::Direct => None,
         }
@@ -165,10 +177,10 @@ impl Session {
         self.has_open_job() && self.state == SessionState::Stopped { interrupted: true }
     }
 
-    /// Whose messages arrive here. A bot has its own delivered to its Home.
+    /// Whose messages arrive here. A bot has its own delivered to its Home in each space.
     pub fn receives_for(&self) -> Option<Party> {
         match self.role {
-            Role::Home(bot) => Some(Party::Bot(bot)),
+            Role::Home(space) => Some(Party::Bot(space)),
             Role::Worker { .. } => Some(Party::Worker(self.id)),
             Role::Run { .. } | Role::Direct => None,
         }
@@ -181,17 +193,26 @@ const TITLE_LENGTH: usize = 80;
 /// Why a session exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
-    /// Where a bot and the user talk.
-    Home(BotId),
+    /// Where a bot and the user talk. There is one in each space.
+    Home(Space),
     /// One job a bot handed out, in a worktree of its own.
-    Worker { bot: BotId, item: Option<ItemId> },
+    Worker { space: Space, item: Option<ItemId> },
     /// Opened by an automation.
     Run {
-        bot: BotId,
+        space: Space,
         automation: AutomationId,
     },
     /// Opened by the user, with no bot.
     Direct,
+}
+
+impl Role {
+    pub fn space(self) -> Option<Space> {
+        match self {
+            Self::Home(space) | Self::Worker { space, .. } | Self::Run { space, .. } => Some(space),
+            Self::Direct => None,
+        }
+    }
 }
 
 /// What an agent has declared about itself. Never derived from what it shows or writes.

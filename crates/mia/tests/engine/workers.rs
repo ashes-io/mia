@@ -37,8 +37,7 @@ fn a_bot_starts_two_workers_at_once_and_both_report() {
     model.push_for("You are Ada", Answer::new().text("A report is there."));
     model.push_for("You are Ada", Answer::new().text("So is the other."));
 
-    let text = "Have the parser and the manual written".into();
-    bench.does(BotCommand::Tell { bot, text });
+    bench.tell(bot, "Have the parser and the manual written");
     let workbench = bench.sees(|workbench| {
         let delivered = |it: &&Message| it.delivery == Delivery::Delivered;
         let is_report = |it: &&Message| matches!(it.kind, Kind::Report(_));
@@ -47,7 +46,7 @@ fn a_bot_starts_two_workers_at_once_and_both_report() {
         let both = messages.filter(is_report).filter(delivered).count() == 2;
         // The model reads the last one a moment after it was delivered.
         both && workbench
-            .home(bot)
+            .home(space(bot))
             .is_some_and(|home| home.state == at_rest)
     });
     let workers: Vec<_> = workbench
@@ -85,8 +84,7 @@ fn a_worker_whose_program_is_killed_is_reported_to_its_bot() {
     model.push_for("You are Ada", Answer::new().text("It is at work."));
     model.push_for("parser-only", Answer::new().text("Let me").hold("never"));
     model.push_for("kind=\"report\"", Answer::new().text("That went wrong."));
-    let text = "Have the parser written".into();
-    bench.does(BotCommand::Tell { bot, text });
+    bench.tell(bot, "Have the parser written");
     let is_worker = |session: &&Session| session.is_worker();
     let workbench = bench.sees(|workbench| {
         let mut workers = workbench.sessions.iter().filter(is_worker);
@@ -97,7 +95,7 @@ fn a_worker_whose_program_is_killed_is_reported_to_its_bot() {
 
     let dead = bench.sees_session(worker, |worker| worker.verdict.is_some());
     assert_eq!(dead.verdict, Some(Verdict::Missing(NoReport::ProgramEnded)));
-    let home = workbench.home(bot).unwrap().id;
+    let home = workbench.home(space(bot)).unwrap().id;
     bench.sees_entry(home, &text_entry("That went wrong."));
 }
 
@@ -110,10 +108,9 @@ fn a_decision_of_the_user_reaches_the_bot_that_asked() {
     model.push(tool(Answer::new(), "ask_user", question));
     model.push(Answer::new().text("I have asked you."));
     model.push(Answer::new().text("Then I wait."));
-    let text = "Prepare the release".into();
-    bench.does(BotCommand::Tell { bot, text });
+    bench.tell(bot, "Prepare the release");
     let workbench = bench.sees(|workbench| {
-        let home = workbench.home(bot);
+        let home = workbench.home(space(bot));
         let asked = workbench.items.first();
         asked.is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_)))
             && home.is_some_and(|it| it.state == SessionState::Idle(Some(Outcome::Completed)))
@@ -121,7 +118,7 @@ fn a_decision_of_the_user_reaches_the_bot_that_asked() {
     let item = workbench.items[0].id;
     let text = "No".into();
     bench.does(ItemCommand::Answer { item, text });
-    let home = workbench.home(bot).unwrap().id;
+    let home = workbench.home(space(bot)).unwrap().id;
     bench.sees_entry(home, &text_entry("Then I wait."));
     let requests = bench.mock.agent.requests();
     assert!(requests[2].mentions("> Ship it today?"), "{requests:#?}");
@@ -138,10 +135,9 @@ fn nothing_runs_in_a_project_that_the_user_has_not_trusted() {
     let job = json!({"project": "decoder", "task": "Write the parser"});
     model.push(tool(Answer::new(), "start_worker", job));
     model.push(Answer::new().text("You have to trust it first."));
-    let text = "Have the parser written".into();
-    bench.does(BotCommand::Tell { bot, text });
-    let workbench = bench.sees(|workbench| workbench.home(bot).is_some());
-    let home = workbench.home(bot).unwrap().id;
+    bench.tell(bot, "Have the parser written");
+    let workbench = bench.sees(|workbench| workbench.home(space(bot)).is_some());
+    let home = workbench.home(space(bot)).unwrap().id;
     bench.sees_entry(home, &text_entry("You have to trust it first."));
 
     let requests = bench.mock.agent.requests();

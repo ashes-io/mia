@@ -7,8 +7,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    BotId, Decision, Item, ItemCommand, ItemId, ItemState, Role as SessionRole, Session,
-    SessionCommand, SessionId, Workbench,
+    Decision, Item, ItemCommand, ItemId, ItemState, Role as SessionRole, Session, SessionCommand,
+    SessionId, Space, Workbench,
 };
 
 use super::new_item;
@@ -220,12 +220,12 @@ impl Items {
     /// All the items of a bot, the open ones first.
     fn all(
         &self,
-        bot: BotId,
+        space: Space,
         workbench: &Workbench,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let l = cx.language();
-        let items = workbench.items.iter().filter(|item| item.owner == bot);
+        let items = workbench.items.iter().filter(|item| item.owner == space);
         let (closed, open): (Vec<&Item>, Vec<&Item>) = items.rev().partition(|it| it.is_closed());
         let group = |name: &'static str, items: Vec<&Item>| {
             (!items.is_empty()).then(|| {
@@ -252,7 +252,7 @@ impl Items {
         let desk = self.0.clone();
         let new = button("new-item", l.pick("New item", "新事项"))
             .icon(Icon::Add.regular())
-            .on_click(move |_, window, cx| new_item::open(bot, &desk, window, cx));
+            .on_click(move |_, window, cx| new_item::open(space, &desk, window, cx));
         div()
             .v_flex()
             .gap(pt(8.))
@@ -356,8 +356,8 @@ impl Render for Items {
         let item = desk.item().map(|item| item.id);
         let content = match (item.and_then(|item| workbench.item(item)), role) {
             (Some(item), _) => self.item(item, &workbench, window, cx).into_any_element(),
-            (None, Some(SessionRole::Home(bot))) => {
-                self.all(bot, &workbench, cx).into_any_element()
+            (None, Some(SessionRole::Home(space))) => {
+                self.all(space, &workbench, cx).into_any_element()
             }
             _ => {
                 let title = l.pick("No item", "没有事项");

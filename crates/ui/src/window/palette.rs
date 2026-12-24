@@ -14,7 +14,7 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Mode, Need, PageId,
-    Presence, SessionId, Wish, Workbench,
+    Presence, SessionId, Space, Wish, Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
@@ -192,7 +192,7 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         Goal::Tell(bot, text) => {
             desk.update(cx, |desk, cx| desk.tell(bot, text, cx).detach());
         }
-        Goal::NewItem(bot) => new_item::open(bot, desk, window, cx),
+        Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
         Goal::NewSession => new_session::open(desk, window, cx),
         Goal::Do(deed) => desk.update(cx, |desk, cx| match deed {
             Deed::ToggleSide => desk.toggle_side(cx),
@@ -397,7 +397,7 @@ impl Language {
 
     fn item_entry(self, item: &mia_domain::Item, workbench: &Workbench) -> Entry {
         let number = format!("#{}", item.number);
-        let owner = workbench.bot(item.owner).map(|bot| self.bot(bot));
+        let owner = workbench.bot(item.owner.bot).map(|bot| self.bot(bot));
         Entry {
             goal: Goal::Item(item.id),
             name: item.title.clone().into(),
@@ -423,7 +423,7 @@ impl Language {
     }
 
     fn automation_entry(self, automation: &Automation, workbench: &Workbench) -> Entry {
-        let bot = workbench.bot(automation.bot).map(|bot| self.bot(bot));
+        let bot = workbench.bot(automation.space.bot).map(|bot| self.bot(bot));
         let what = self.pick("Automation", "自动化").to_owned();
         Entry {
             goal: Goal::Automation(automation.id),

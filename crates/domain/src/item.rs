@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{BotId, ItemId, SessionId};
+use crate::{ItemId, SessionId, Space};
 
 /// A piece of work that is tracked until it is done or canceled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -12,7 +12,7 @@ pub struct Item {
     pub title: String,
     /// What has to be true for the item to be done.
     pub done_means: String,
-    pub owner: BotId,
+    pub owner: Space,
     state: ItemState,
     #[serde(default)]
     since: Timestamp,
@@ -93,7 +93,7 @@ impl Item {
         number: u32,
         title: String,
         done_means: String,
-        owner: BotId,
+        owner: Space,
         now: Timestamp,
     ) -> Self {
         Self {
@@ -181,7 +181,7 @@ impl Item {
         }
     }
 
-    pub fn hand_to(&mut self, owner: BotId) -> Result<(), ItemError> {
+    pub fn hand_to(&mut self, owner: Space) -> Result<(), ItemError> {
         self.require_open()?;
         self.owner = owner;
         Ok(())
@@ -232,8 +232,8 @@ mod tests {
 
     use super::*;
 
-    fn bot(n: u128) -> BotId {
-        Uuid::from_u128(n).into()
+    fn bot(n: u128) -> Space {
+        Space::without_project(Uuid::from_u128(n).into())
     }
 
     fn item() -> Item {

@@ -7,16 +7,16 @@ use std::{
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, PictureId, Project,
-    ProjectId, Run, Session, SessionId, Workbench,
+    ProjectId, Run, Session, SessionId, Space, Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
-    bot_folder::{BotFolder, create_folder},
     pictures,
     schema::{STEPS, migrate},
+    space_folder::{SpaceFolder, create_folder},
 };
 
 /// The open database. Only one can exist for a folder at a time.
@@ -192,9 +192,9 @@ impl Store {
         )
     }
 
-    /// The bot's own folder, which is created if it does not exist.
-    pub fn bot_folder(&self, bot: BotId) -> io::Result<BotFolder> {
-        BotFolder::open(self.folder.join("bots").join(bot.to_string()))
+    /// The folder of a bot for one of its spaces, which is created if it does not exist.
+    pub fn space_folder(&self, space: Space) -> io::Result<SpaceFolder> {
+        SpaceFolder::open(&self.folder, space)
     }
 
     /// Keeps a picture until mia starts the next time, and for as long as the workbench names it.

@@ -116,8 +116,8 @@ async fn the_palette_quits_too_and_asks_only_if_something_is_at_work(cx: &mut Te
         run_in: RunIn::Home,
         precheck: None,
     };
-    let (bot, now) = (idle.bots[0].id, sample::ago(1));
-    idle.automations = vec![Automation::new(id(1), bot, hourly, Planner::User, now)];
+    let (space, now) = (sample::space(sample::CELIA), sample::ago(1));
+    idle.automations = vec![Automation::new(id(1), space, hourly, Planner::User, now)];
     user.show(Ok(idle));
     user.press("ctrl-q");
     assert!(!user.sees("Quit in the middle of work?"));

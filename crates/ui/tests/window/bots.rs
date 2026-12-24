@@ -19,7 +19,8 @@ fn created(user: &User) -> (Bot, String) {
 
 /// mia with this bot, which has not been told anything yet.
 fn with(bot: Bot) -> Result<Workbench, Trouble> {
-    let home = Session::new(id(9), Role::Home(bot.id), bot.agent.clone(), sample::ago(0));
+    let role = Role::Home(Space::without_project(bot.id));
+    let home = Session::new(id(9), role, bot.agent.clone(), sample::ago(0));
     Ok(Workbench {
         bots: vec![bot],
         sessions: vec![home],
@@ -60,8 +61,8 @@ async fn a_bot_can_be_told_something_before_it_is_ready(cx: &mut TestAppContext)
     let Command::Bot(BotCommand::Create { bot, .. }) = create else {
         panic!("a bot is created first, and not {create:#?}");
     };
-    let text = "prepare the release".into();
-    assert_eq!(tell, [BotCommand::Tell { bot: bot.id, text }.into()]);
+    let (space, text) = (Space::without_project(bot.id), "prepare the release".into());
+    assert_eq!(tell, [BotCommand::Tell { space, text }.into()]);
 }
 
 #[gpui_kit::test]
@@ -94,11 +95,8 @@ async fn a_bot_that_is_ready_late_does_not_take_the_keyboard_from_the_palette(
     user.show(with(celia));
     user.type_in(" the release");
     user.press("enter");
-    let text = "prepare the release".into();
-    assert_eq!(
-        user.asked()[1..],
-        [BotCommand::Tell { bot: id, text }.into()]
-    );
+    let (space, text) = (Space::without_project(id), "prepare the release".into());
+    assert_eq!(user.asked()[1..], [BotCommand::Tell { space, text }.into()]);
 
     // Then it is the turn of the conversation.
     user.type_in("And tell everybody");
@@ -134,14 +132,12 @@ async fn a_new_bot_can_have_the_habit_of_its_template(cx: &mut TestAppContext) {
     let asked = user.asked();
     let [
         Command::Bot(BotCommand::Create { bot, .. }),
-        Command::Automation(AutomationCommand::Create {
-            bot: whom, plan, ..
-        }),
+        Command::Automation(AutomationCommand::Create { space, plan, .. }),
     ] = &asked[..]
     else {
         panic!("a bot is created with its automation, and not {asked:#?}");
     };
-    assert_eq!(*whom, bot.id);
+    assert_eq!(*space, Space::without_project(bot.id));
     assert_eq!(plan.wake, sample::at(sample::cron("0 9 * * 1")));
 }
 

@@ -11,9 +11,8 @@ use std::{
 
 use mia_browser::{DownloadError, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size};
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, Event,
-    Installation, Loss, ModelSpec, Profile, Refused, Review, Run, SessionId, Trouble, Workbench,
-    Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, Installation, Loss,
+    ModelSpec, Profile, Refused, Review, Run, SessionId, Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{Draft, Helper};
@@ -236,9 +235,9 @@ impl Service {
         self.look(Ask::Runs { automation, limit })
     }
 
-    /// What is in the files of a bot now.
-    pub fn files(&self, bot: BotId) -> Answer<Vec<(BotFile, Written)>> {
-        self.look(Ask::Files(bot))
+    /// What is in the files of a bot now, as seen from this space.
+    pub fn files(&self, space: Space) -> Answer<Vec<(BotFile, Written)>> {
+        self.look(Ask::Files(space))
     }
 
     /// Every agent there is with these settings, whether it is installed or not. Both ends have

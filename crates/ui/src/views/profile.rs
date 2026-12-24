@@ -11,7 +11,7 @@ use gpui_kit::{
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Workbench};
+use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Space, Workbench};
 
 use super::automations;
 use crate::{
@@ -227,7 +227,7 @@ impl Profile {
             return;
         };
         let has_talked = workbench
-            .home(self.bot)
+            .home(Space::without_project(self.bot))
             .is_some_and(|home| home.native_id.is_some());
         if bot.agent.agent == setup.agent.agent || !has_talked {
             return self.change(cx, |bot| setup.apply(bot));
@@ -395,7 +395,7 @@ impl Profile {
         let workbench = self.desk.read(cx).workbench().clone();
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let all = workbench.automations.iter();
-        let own = all.filter(|automation| automation.bot == self.bot);
+        let own = all.filter(|automation| automation.space.bot == self.bot);
         let rows: Vec<_> = own
             .map(|it| automations::row(it, &workbench, now, &zone, &self.desk, cx))
             .collect();
@@ -670,10 +670,10 @@ impl Language {
             .filter(|session| session.bot() == Some(bot))
             .count();
         let automations = workbench.automations.iter();
-        let automations = automations.filter(|it| it.bot == bot).count();
+        let automations = automations.filter(|it| it.space.bot == bot).count();
         let items = workbench.items.iter();
         let items = items
-            .filter(|item| item.owner == bot && !item.is_closed())
+            .filter(|item| item.owner.bot == bot && !item.is_closed())
             .count();
         let count = |count: usize, one: &str, many: &str| match count {
             1 => format!("1 {one}"),

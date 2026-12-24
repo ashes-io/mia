@@ -335,7 +335,7 @@ impl Teller<'_> {
 
     fn session(&self, party: Party) -> Name {
         let session = match party {
-            Party::Bot(bot) => self.workbench.home(bot),
+            Party::Bot(space) => self.workbench.home(space),
             Party::Worker(worker) => self.workbench.session(worker),
         };
         Name {

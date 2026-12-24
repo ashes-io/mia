@@ -28,7 +28,7 @@ fn asking(sessions: u128) -> Workbench {
     let mut workbench = quiet();
     for n in 1..=sessions {
         let role = Role::Worker {
-            bot: id(CELIA),
+            space: sample::space(CELIA),
             item: None,
         };
         let title = format!("Job {n}");

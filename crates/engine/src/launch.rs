@@ -13,7 +13,7 @@ use mia_domain::{
 };
 use mia_git::Git;
 use mia_keyring::Secret;
-use mia_store::BotFolder;
+use mia_store::SpaceFolder;
 use mia_terminal::{Palette, Size, Terminal};
 
 use crate::{core::Core, instructions};
@@ -32,8 +32,8 @@ pub struct Launch {
     worktree: Option<Worktree>,
     /// Where all worktrees are.
     worktrees: PathBuf,
-    /// The bot that works or talks here.
-    bot: Option<(Bot, BotFolder)>,
+    /// The bot that works or talks here, and what it remembers in this space.
+    bot: Option<(Bot, SpaceFolder)>,
     session: SessionId,
     role: Role,
     mode: Mode,
@@ -116,9 +116,9 @@ impl Core {
         }
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
         let bot = session
-            .bot()
-            .and_then(|bot| self.ledger.workbench().bot(bot))
-            .map(|bot| Ok((bot.clone(), self.ledger.bot_folder(bot.id)?)))
+            .space()
+            .and_then(|space| Some((self.ledger.workbench().bot(space.bot)?, space)))
+            .map(|(bot, space)| Ok((bot.clone(), self.ledger.space_folder(space)?)))
             .transpose()
             .map_err(failed)?;
         let cancel = Cancel::default();
@@ -161,8 +161,8 @@ impl Core {
     /// folder. Only a project that the user trusts has one.
     pub fn folder(&self, session: &Session) -> Result<TrustedFolder, Obstacle> {
         match session.role {
-            Role::Home(bot) | Role::Run { bot, .. } => {
-                let folder = self.ledger.bot_folder(bot).map_err(failed)?;
+            Role::Home(space) | Role::Run { space, .. } => {
+                let folder = self.ledger.space_folder(space).map_err(failed)?;
                 Ok(TrustedFolder::made_by_mia(folder.path()))
             }
             Role::Direct | Role::Worker { .. } => {
