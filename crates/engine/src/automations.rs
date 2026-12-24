@@ -422,7 +422,7 @@ impl Core {
     /// Takes note of how far a run has come, for now and for the history.
     fn note(&mut self, run: Run, result: RunResult) {
         let now = self.now();
-        let run = Run { result, ..run };
+        let run = run.turned(result, now);
         if let Ok(automation) = self.edit(run.automation) {
             automation.note(run.clone(), now);
             self.ledger.keep(run);
@@ -460,7 +460,9 @@ impl Core {
         for run in self.runs_in(session) {
             if let RunResult::Started(_) = run.result {
                 let outcome = outcome.clone();
-                self.note(run, RunResult::Ended { session, outcome });
+                let program = self.programs.get(&session);
+                let said = program.and_then(|program| program.said.clone());
+                self.note(Run { said, ..run }, RunResult::Ended { session, outcome });
                 // Nothing else ever wakes the bot in a session that was opened for one run. If
                 // the user has something to say there, its program starts again.
                 if let Ok(Role::Run { .. }) = self.known(session).map(|session| session.role)

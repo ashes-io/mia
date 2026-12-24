@@ -127,6 +127,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     const DAY: i64 = 24 * 60;
     let mut by_hand = run(MORNING, 190, ended(home, Outcome::Completed));
     by_hand.by_hand = true;
+    by_hand.took = Some(SignedDuration::from_secs(48));
+    let said = "Three pull requests wait for you.";
+    by_hand.said = Some(l.pick(said, "有三个 pull request 在等你。").into());
     let failed = Outcome::Failed {
         reason: l.pick("the model is overloaded", "模型过载了").into(),
         retry_at: None,

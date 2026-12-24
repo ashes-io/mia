@@ -3,6 +3,7 @@
 //! Nothing here touches files, the network or a clock. Callers pass in the time and new
 //! identifiers, so every rule can be checked with plain values.
 
+mod active;
 mod agent;
 pub mod any_path;
 mod automation;
@@ -36,12 +37,14 @@ mod user;
 mod workbench;
 mod worktree;
 
+pub use active::{Active, Tally};
 pub use agent::{AgentTile, Capabilities, Installation, Profile, TileColor, Version};
 pub use automation::{
     Automation, Failure, Plan, Planner, Precheck, Run, RunIn, RunResult, Setback, Wake, Watch,
 };
 pub use bot::{
     AgentChoice, AgentId, Bot, BotFile, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
+    Written,
 };
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
@@ -55,7 +58,7 @@ pub use id::{
     AutomationId, BotId, ChainId, InputId, ItemId, PictureId, ProjectId, ProviderId, SessionId,
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
-pub use item::{Answer, Decision, Item, ItemError, ItemState, Past};
+pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update};
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};

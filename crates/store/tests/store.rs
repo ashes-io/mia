@@ -198,11 +198,8 @@ fn watching() -> Automation {
 
 fn run(at: &str, result: RunResult) -> Run {
     Run {
-        automation: id(1),
-        at: at.parse().unwrap(),
-        by_hand: false,
-        events: Vec::new(),
         result,
+        ..Run::new(id(1), at.parse().unwrap())
     }
 }
 

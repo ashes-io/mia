@@ -7,7 +7,8 @@ use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Cancel, Cause, Crash, Delivery, Entry, Event, InputId, Loss, MessageId, NoReport, Notice,
-    Nudge, Obstacle, Outcome, Session, SessionId, SessionState, Signal, Update, Word, Worktree,
+    Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, Update, Word,
+    Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
 
@@ -50,6 +51,8 @@ pub struct Program {
     pub is_reminded: bool,
     /// The questions that the agent has read and neither answered nor was reminded of.
     pub questions: Vec<MessageId>,
+    /// The first line of what the agent has said last in this turn.
+    pub said: Option<String>,
     /// What the user has said last, until a chain follows from it.
     pub word: Option<Word>,
     /// What the user had typed into the terminal when the agent last began a turn.
@@ -142,6 +145,9 @@ impl Program {
     }
 }
 
+/// How many characters of a line a history shows at most.
+const LINE: usize = 300;
+
 impl Core {
     /// Starts the agent of a session that has no program.
     pub fn start_program(&mut self, id: SessionId, nudge: Option<Nudge>) {
@@ -174,6 +180,7 @@ impl Core {
             typed: Typed::default(),
             stopwatch: Stopwatch::default(),
             crash: None,
+            said: None,
             cancel,
             orphan: None,
         };
@@ -354,6 +361,11 @@ impl Core {
                 {
                     program.crash = Some(crash.clone());
                 }
+                if let Entry::Passage(Passage::Text(text)) = &entry
+                    && let Some(program) = self.programs.get_mut(&id)
+                {
+                    program.said = first_line(text);
+                }
                 self.reviews.touch(id);
                 if let Entry::Ended {
                     usage: Some(usage), ..
@@ -391,6 +403,7 @@ impl Core {
         let Some(sent) = program.sent.remove(&input) else {
             return;
         };
+        program.said = None;
         program.is_reminded = matches!(sent, Sent::Nudge(Nudge::ReportMissing));
         if mem::take(&mut program.interrupt_soon)
             && let Some(connection) = self.connection(id)
@@ -644,4 +657,10 @@ impl Core {
             |_, ()| {},
         );
     }
+}
+
+/// The first line in which something stands, for a history and not for reading all of it.
+fn first_line(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(line.chars().take(LINE).collect())
 }

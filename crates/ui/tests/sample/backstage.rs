@@ -16,7 +16,7 @@ use mia_models::{Draft, Helper};
 use mia_terminal::Terminal;
 use mia_ui::{Browser, Closeup, Earlier, Excerpt, Host, News, TellReview};
 
-use super::{Cast, Scripted, added, cast};
+use super::{Cast, Scripted, added, ago, cast};
 
 /// How many entries of a transcript are known at first, and how many come with each step back.
 pub const PAGE: usize = 100;
@@ -280,13 +280,14 @@ impl Host for Backstage {
         Task::ready(Ok(runs.into_iter().take(limit as usize).collect()))
     }
 
-    fn files(&self, bot: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
-        Task::ready(Ok(self
-            .files
-            .borrow()
-            .get(&bot)
-            .cloned()
-            .unwrap_or_default()))
+    fn files(&self, bot: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
+        let files = self.files.borrow().get(&bot).cloned();
+        let written = |(file, text)| {
+            let changed_at = Some(ago(125));
+            (file, Written { text, changed_at })
+        };
+        let files = files.unwrap_or_default().into_iter().map(written);
+        Task::ready(Ok(files.collect()))
     }
 
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {

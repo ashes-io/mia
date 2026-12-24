@@ -201,7 +201,9 @@ fn what_only_the_engine_knows_can_be_asked_for() {
 
     let bot = house.bench.bot("Lin");
     let files = window.files(bot).wait().unwrap();
-    assert_eq!(files[0], (BotFile::Identity, "Never push to main.".into()));
+    let (file, written) = &files[0];
+    assert_eq!(*file, BotFile::Identity);
+    assert_eq!(written.text, "Never push to main.");
     assert_eq!(window.runs(new_id(), 5).wait(), Err(Refused::Gone));
     assert_eq!(window.loss(new_id()).wait(), Err(Refused::Gone));
     let nothing = Sees::new(window.review(new_id()));

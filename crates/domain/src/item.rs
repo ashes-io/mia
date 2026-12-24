@@ -32,6 +32,15 @@ pub struct Past {
     pub answer: Option<String>,
 }
 
+/// Something that the user has decided about an item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Decided<'a> {
+    pub item: &'a Item,
+    pub decision: &'a Decision,
+    pub answer: &'a str,
+    pub at: Timestamp,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ItemState {
     Planned,
@@ -112,6 +121,22 @@ impl Item {
     /// The states it was in before, the first one first.
     pub fn past(&self) -> &[Past] {
         &self.past
+    }
+
+    /// What the user has decided about it, the first decision first.
+    pub fn decided(&self) -> impl Iterator<Item = Decided<'_>> {
+        // A state ends when the next one begins.
+        let next = self.past.iter().skip(1).map(|past| past.since);
+        let ends = next.chain([self.since]);
+        (self.past.iter().zip(ends)).filter_map(|(past, at)| match (&past.state, &past.answer) {
+            (ItemState::NeedsYou(decision), Some(answer)) => Some(Decided {
+                item: self,
+                decision,
+                answer,
+                at,
+            }),
+            _ => None,
+        })
     }
 
     pub fn is_closed(&self) -> bool {
@@ -248,6 +273,22 @@ mod tests {
     #[test]
     fn a_new_item_is_planned() {
         assert_eq!(item().state(), &ItemState::Planned);
+    }
+
+    #[test]
+    fn what_the_user_decided_is_remembered_with_when() {
+        let mut item = item();
+        item.ask(decision(), at(1)).unwrap();
+        // A question that the bot takes back is none that was decided.
+        item.proceed(at(2)).unwrap();
+        item.ask(decision(), at(3)).unwrap();
+        item.decide("Wait", at(5)).unwrap();
+        item.ask(decision(), at(6)).unwrap();
+        item.decide("Merge", at(7)).unwrap();
+        item.finish(0, at(9)).unwrap();
+        let decided: Vec<_> = item.decided().map(|it| (it.answer, it.at)).collect();
+        assert_eq!(decided, [("Wait", at(5)), ("Merge", at(7))]);
+        assert_eq!(item.decided().next().unwrap().decision, &decision());
     }
 
     #[test]

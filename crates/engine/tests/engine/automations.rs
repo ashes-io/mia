@@ -128,6 +128,31 @@ fn a_bot_is_woken_in_its_home_whenever_it_is_time() {
 }
 
 #[test]
+fn a_run_remembers_how_long_it_took_and_what_the_bot_said_last() {
+    let bench = Bench::new();
+    bench.at("2026-12-23T09:00:00Z");
+    let (bot, agent) = bench.busy_bot("Ada");
+    agent.says("Hello.");
+    agent.ends(Outcome::Completed);
+    let id = bench.plan(bot, hourly());
+    bench.at("2026-12-23T10:00:00Z");
+    agent.begins();
+    agent.says("I look through them.");
+    agent.says("\nThree new issues.\n\nOne of them matters.");
+    bench.at("2026-12-23T10:00:48Z");
+    agent.ends(Outcome::Completed);
+    let run = bench.sees_end(id, "2026-12-23T10:00:00Z").run.unwrap();
+    assert_eq!(run.said.as_deref(), Some("Three new issues."));
+    assert_eq!(run.took, Some(SignedDuration::from_secs(48)));
+
+    // Nothing is made up for a run in which nothing was said.
+    bench.at("2026-12-23T11:00:00Z");
+    agent.does();
+    let run = bench.sees_end(id, "2026-12-23T11:00:00Z").run.unwrap();
+    assert_eq!(run.said, None);
+}
+
+#[test]
 fn a_reminder_comes_once() {
     let bench = Bench::new();
     bench.at("2026-12-23T09:00:00Z");

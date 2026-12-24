@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
 use gpui_kit::{App, Task, WeakEntity};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, Installation, Loss,
-    ModelSpec, Obstacle, PictureId, Profile, Refused, Review, Run, SessionId,
+    ModelSpec, Obstacle, PictureId, Profile, Refused, Review, Run, SessionId, Written,
 };
 use mia_models::{Draft, Helper};
 
@@ -80,7 +80,7 @@ pub trait Host: 'static {
     ) -> Task<Result<Vec<Run>, Refused>>;
 
     /// What is in the files of a bot now. The bot changes them at any time, and nobody says so.
-    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>>;
+    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, Written>, Refused>>;
 
     /// The browser that agents and the user see pages with.
     fn browser(&self) -> Rc<dyn Browser>;

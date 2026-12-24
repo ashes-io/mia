@@ -8,7 +8,8 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{BotCommand, BotFile, BotId, ChangeKind, FileChange, Hunk, Refused};
+use jiff::Timestamp;
+use mia_domain::{BotCommand, BotFile, BotId, ChangeKind, FileChange, Hunk, Refused, Written};
 
 use super::Paper;
 use crate::{
@@ -37,6 +38,7 @@ struct Sheet {
     paper: Entity<Paper>,
     /// What the text on the paper was made from. `None` if there was no such file.
     seen: Option<String>,
+    changed_at: Option<Timestamp>,
     /// What the file holds instead, once that turns out while the user is writing.
     other: Option<Option<String>>,
 }
@@ -111,7 +113,7 @@ impl Files {
         }));
     }
 
-    fn follow(&mut self, mut files: BTreeMap<BotFile, String>, cx: &mut Context<Self>) {
+    fn follow(&mut self, mut files: BTreeMap<BotFile, Written>, cx: &mut Context<Self>) {
         let l = cx.language();
         let always = [BotFile::Identity, BotFile::Memory];
         let all: BTreeSet<_> = files.keys().cloned().chain(always).collect();
@@ -119,11 +121,14 @@ impl Files {
             self.sheets.entry(file.clone()).or_insert_with(|| Sheet {
                 paper: cx.new(|cx| Paper::new(l.file(file), "", cx)),
                 seen: None,
+                changed_at: None,
                 other: None,
             });
         }
         for (file, sheet) in &mut self.sheets {
-            sheet.follow(files.remove(file), cx);
+            let written = files.remove(file);
+            sheet.changed_at = written.as_ref().and_then(|it| it.changed_at);
+            sheet.follow(written.map(|it| it.text), cx);
         }
         self.sheets
             .retain(|file, sheet| all.contains(file) || sheet.paper.read(cx).is_edited());
@@ -231,7 +236,12 @@ impl Files {
                 false => l.write_the_file(),
             };
             let edit = act(|this, file, window, cx| this.edit(file, window, cx));
-            return Some(row.child(button("edit", name).on_click(edit)));
+            let changed = sheet.changed_at.map(|at| {
+                let ago = l.elapsed(Timestamp::now().duration_since(at));
+                spoken(ago).label().text_color(cx.palette().faint)
+            });
+            let edit = button("edit", name).on_click(edit);
+            return Some(row.children(changed).child(edit));
         }
         let discard = act(|this, file, _, cx| this.discard(file, cx));
         if sheet.is_unchanged(cx) {

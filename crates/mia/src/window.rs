@@ -9,7 +9,7 @@ use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, DataError, Event,
     Installation, Loss, ModelSpec, Obstacle, PictureId, Profile, Refused, Run, SessionId, Trouble,
-    Workbench,
+    Workbench, Written,
 };
 use mia_engine::{Answer, Engine, Follower, Position, StartError, World};
 use mia_models::{Draft, Helper};
@@ -152,7 +152,7 @@ impl Host for Behind {
         cx.spawn(async move |_| answer(runs).await)
     }
 
-    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
+    fn files(&self, bot: BotId, cx: &mut App) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
         let folder = self.0.ask(|engine| engine.bot_folder(bot));
         cx.background_spawn(async move {
             let files = answer(folder).await?.files();
