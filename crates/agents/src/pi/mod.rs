@@ -112,7 +112,7 @@ impl Agent for Pi {
                     .env(OPTIONS, options.to_string());
                 let is_resumed = resume.is_some();
                 let chat =
-                    chat::Chat::open(command, is_resumed, setup.settings, &setup.cancel, reporter)?;
+                    chat::Chat::open(command, is_resumed, setup.settings, &setup.leash, reporter)?;
                 Ok(Box::new(chat))
             }
             View::Terminal(start) => {
@@ -132,7 +132,7 @@ impl Agent for Pi {
                     .env("PI_PROGRAM_STATUS", "1")
                     .envs(setup.mia.access);
                 let terminal = start(command)?;
-                terminal::wait_for_start(&terminal, &ready, &setup.cancel);
+                terminal::wait_for_start(&terminal, &ready, &setup.leash.cancel);
                 let terminal = terminal::OnTerminal::open(terminal, setup.settings, reporter);
                 Ok(Box::new(terminal))
             }

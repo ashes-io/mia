@@ -155,12 +155,13 @@ impl Core {
         let Some(session) = self.ledger.workbench().session(id).cloned() else {
             return;
         };
-        let launch = match self.launch(&session) {
+        let mut launch = match self.launch(&session) {
             Ok(launch) => launch,
             Err(obstacle) => return self.cannot_start(id, obstacle),
         };
+        launch.leash.tap = self.tap(id);
         let life = Life(new_id());
-        let cancel = launch.cancel.clone();
+        let cancel = launch.leash.cancel.clone();
         let program = Program {
             life,
             state: ProgramState::Starting(Vec::new()),
@@ -640,6 +641,9 @@ impl Core {
 
     pub fn forget(&mut self, id: SessionId) {
         self.lives.remove(&id);
+        if let Some(taps) = &mut self.taps {
+            taps.remove(&id);
+        }
         let browser = self.browser.clone();
         self.after_saving(move || browser.end_session(id));
         let folder = self.private.join(id.to_string());

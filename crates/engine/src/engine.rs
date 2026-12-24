@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use mia_agents::Agent;
+use mia_agents::{Agent, Overheard};
 use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
@@ -43,6 +43,9 @@ pub struct World {
     pub browser: Arc<Browser>,
     /// What the user's own programs get to see, usually all that mia itself does.
     pub environment: Vec<(OsString, OsString)>,
+    /// Whether to keep what mia and the programs of the sessions say to each other, for
+    /// [`Engine::overheard`].
+    pub listens_in: bool,
     pub clock: Clock,
 }
 
@@ -150,6 +153,7 @@ impl Engine {
             worktrees: world.data.join("worktrees"),
             programs: Default::default(),
             lives: Default::default(),
+            taps: world.listens_in.then(Default::default),
             leaving: Vec::new(),
             errands: Default::default(),
             drafts: Drafts::default(),
@@ -247,6 +251,19 @@ impl Engine {
     /// Up to `limit` entries of a transcript that come before others.
     pub fn earlier(&self, session: SessionId, before: Position, limit: u32) -> Answer<Page> {
         self.ask(move |core| core.page(session, Some(before), limit))
+    }
+
+    /// What mia and the programs of a session have said to each other lately, after the message with
+    /// this number. It is as it went over the wire, except for what lets an agent use mia. Nothing
+    /// if the engine does not [listen in](World::listens_in).
+    pub fn overheard(&self, session: SessionId, after: u64) -> Answer<Vec<Overheard>> {
+        self.ask(move |core| {
+            let known = core.ledger.workbench().session(session);
+            known.ok_or(Refused::Gone)?;
+            let taps = core.taps.as_ref();
+            let tap = taps.and_then(|taps| taps.get(&session));
+            Ok(tap.map(|tap| tap.since(after)).unwrap_or_default())
+        })
     }
 
     /// What came of an automation up to now: its last runs, up to `limit`, the newest first.

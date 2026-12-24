@@ -94,6 +94,11 @@ impl Desktop {
         self.home().join(".local/share/mia")
     }
 
+    /// What is in here is gone when the user leaves.
+    pub fn run(&self) -> PathBuf {
+        self.root.path().join("run")
+    }
+
     pub fn display(&self) -> &str {
         &self.display
     }
@@ -119,7 +124,7 @@ impl Desktop {
             .env("LANG", "C.UTF-8")
             .env("DISPLAY", &self.display)
             .env("DBUS_SESSION_BUS_ADDRESS", &self.bus)
-            .env("XDG_RUNTIME_DIR", self.root.path().join("run"))
+            .env("XDG_RUNTIME_DIR", self.run())
             .envs(self.variables.iter().cloned())
             .stdin(Stdio::null())
             .stdout(Stdio::null())

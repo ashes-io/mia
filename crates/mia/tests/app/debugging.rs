@@ -3,6 +3,8 @@
 use std::{
     fs,
     io::{BufRead as _, BufReader, Write as _},
+    os::unix::fs::PermissionsExt as _,
+    path::Path,
     process::{Child, ChildStdin, Stdio},
     sync::mpsc::{self, Receiver},
     thread,
@@ -239,10 +241,87 @@ fn an_agent_gets_to_work_and_is_allowed_something() {
     tools.waits_for(allow);
     assert!(mock.agent.requests()[0].mentions("做一个文件"));
     assert!(!made.exists());
+    tools.does("mia_wait", json!({"at": "/bots", "present": "阿青"}));
+    tools.does("mia_wait", json!({"at": "/sessions", "present": "Asking"}));
     tools.clicks(allow);
+    tools.does(
+        "mia_wait",
+        json!({"at": "/sessions", "absent": "Asking", "seconds": 50}),
+    );
     tools.waits_for("The file is there.");
     assert!(made.exists());
     assert!(!tools.outline().contains(allow));
+}
+
+#[test]
+fn mia_tells_what_it_knows_and_does_things_without_its_window() {
+    let desktop = Desktop::new();
+    let work = Work::on(&desktop);
+    let _mia = desktop.start(&["--debug"]);
+    let mut tools = Tools::on(&desktop, &["mcp"]);
+    tools.wait_for_window(&desktop);
+    work.begins();
+    let drawing = tools.does("mia_frames", json!({}));
+    assert!(
+        drawing["longest"].as_f64() >= drawing["median"].as_f64(),
+        "{drawing}"
+    );
+    desktop.close(&desktop.sees_window());
+    desktop.sees_no_window();
+
+    let session = format!("/sessions/{}", work.session);
+    let state = json!({"at": format!("{session}/state"), "present": "Working"});
+    tools.does("mia_wait", state);
+    let title = tools.does("mia_state", json!({"at": format!("{session}/title")}));
+    assert_eq!(title, "Speed up the parser");
+    let refusal = tools.call("mia_state", json!({"at": "/sessions/none"}));
+    let session = work.session.to_string();
+    assert!(refusal.unwrap_err().contains(&session));
+
+    let said = tools.does("mia_transcript", json!({"session": session}));
+    assert!(said["entries"].to_string().contains("Speed up"), "{said}");
+    assert!(
+        said["now"]["writing"].to_string().contains("Half of it"),
+        "{said}"
+    );
+
+    let heard = tools.does(
+        "mia_protocol",
+        json!({"session": session, "limit": 1_000_000}),
+    );
+    let has_said = |side: &str, words: &str| {
+        let mut said = heard["entries"].as_array().unwrap().iter();
+        said.any(|it| it["from"] == side && it.to_string().contains(words))
+    };
+    assert!(has_said("mia", "Speed up the parser"), "{heard}");
+    assert!(has_said("agent", "Half of it"), "{heard}");
+    assert!(!heard.to_string().contains(&work.mock.url()), "{heard}");
+
+    let say = json!({"session": session, "words": {"text": "And the lexer"}, "steer": false});
+    let say = json!({"command": {"Session": {"Say": say}}});
+    tools.does("mia_command", say);
+    let queue = json!({"at": format!("/sessions/{session}/queue"), "present": "And the lexer"});
+    tools.does("mia_wait", queue);
+    let log = tools.does("mia_log", json!({}))["entries"].take();
+    let change = log.as_array().unwrap().last().unwrap();
+    assert!(
+        change["at"].as_str().unwrap().starts_with("/sessions/"),
+        "{log}"
+    );
+    let after = json!({"after": change["number"]});
+    assert_eq!(tools.does("mia_log", after)["entries"], json!([]));
+    let refusal = tools.call("mia_command", json!({"command": {"Session": {"Fly": 1}}}));
+    let refusal = refusal.unwrap_err();
+    assert!(
+        refusal.contains("Fly") && refusal.contains("Interrupt"),
+        "{refusal}"
+    );
+
+    // The settings of an agent may hold keys.
+    let known = tools.does("mia_state", json!({"limit": 1_000_000}));
+    assert!(known["settings"]["agents"].is_string(), "{known}");
+    assert!(!known.to_string().contains(&work.mock.url()), "{known}");
+    assert!(tools.call("browser_tabs", json!({})).is_err());
 }
 
 #[test]
@@ -278,6 +357,17 @@ fn nobody_sees_into_a_mia_that_was_not_started_for_it() {
     assert!(words.contains("mia quit"), "{words}");
     assert!(tools.call("browser_tabs", json!({})).is_err());
     assert!(mia.is_running());
+}
+
+#[test]
+fn no_other_user_gets_near_a_mia_that_is_debugged() {
+    let desktop = Desktop::new();
+    let _mia = desktop.start(&["--debug"]);
+    Tools::on(&desktop, &["mcp"]).wait_for_window(&desktop);
+    let socket = desktop.run().join("mia/debug.sock");
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&socket), 0o600);
+    assert_eq!(mode(socket.parent().unwrap()), 0o700);
 }
 
 #[test]
@@ -393,9 +483,7 @@ fn codex_sees_the_window() {
     let desktop = Desktop::new();
     let _mia = desktop.start(&["--debug"]);
     desktop.sees_window();
-    let run = desktop.command("true");
-    let run = run.get_envs().find(|(name, _)| *name == "XDG_RUNTIME_DIR");
-    let run = run.and_then(|(_, run)| run?.to_str());
+    let run = desktop.run();
     let mia = env!("CARGO_BIN_EXE_mia");
     // It passes on only a few variables by itself.
     let mia = json!({"command": mia, "args": ["mcp"], "env": {"XDG_RUNTIME_DIR": run}});

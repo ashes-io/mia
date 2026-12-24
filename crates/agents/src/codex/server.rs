@@ -9,7 +9,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_domain::Cancel;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -18,7 +17,7 @@ use super::{
     wire::Message,
 };
 use crate::{
-    OpenError,
+    Leash, OpenError,
     program::{Output, PATIENCE, Program, Said},
 };
 
@@ -42,7 +41,10 @@ pub struct Client {
 impl Client {
     pub fn send(&self, message: &Value) {
         match &self.socket {
-            Some(socket) => socket.send(message),
+            Some(socket) => {
+                self.program.is_told(message);
+                socket.send(message);
+            }
             None => self.program.send(message),
         }
     }
@@ -55,17 +57,17 @@ impl Client {
 
 impl Server {
     /// Starts a server for mia alone.
-    pub fn start(mut command: Command, cancel: &Cancel) -> Result<Self, OpenError> {
+    pub fn start(mut command: Command, leash: &Leash) -> Result<Self, OpenError> {
         command.arg("app-server");
-        let (program, output) = Program::start(command, cancel)?;
+        let (program, output) = Program::start(command, leash)?;
         let socket = None;
         Self::greet(Client { program, socket }, output)
     }
 
     /// Starts a server on this socket, where others can talk to it as well.
-    pub fn listen(mut command: Command, socket: &Path, cancel: &Cancel) -> Result<Self, OpenError> {
+    pub fn listen(mut command: Command, socket: &Path, leash: &Leash) -> Result<Self, OpenError> {
         command.args(["app-server", "--listen", &address(socket)]);
-        let (program, output) = Program::start(command, cancel)?;
+        let (program, output) = Program::start(command, leash)?;
         let end = Instant::now() + PATIENCE;
         let stream = loop {
             // Codex makes a link here, because the real path has to be short.

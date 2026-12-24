@@ -70,6 +70,7 @@ impl Bench {
             agents,
             browser: Arc::new(Browser::new(data.path().join("browser"))),
             environment: environment(folder.path()),
+            listens_in: false,
             clock: Box::new(move || clock.lock().unwrap().unwrap_or_else(Timestamp::now)),
         });
         let engine = Arc::new(engine.expect("the engine starts"));

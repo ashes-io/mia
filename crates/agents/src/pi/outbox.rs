@@ -160,14 +160,15 @@ pub fn order(order: &Value) -> Value {
 mod tests {
     use std::{process::Command, sync::Arc};
 
-    use mia_domain::Cancel;
-
     use super::*;
-    use crate::program::{Output, Said};
+    use crate::{
+        Leash,
+        program::{Output, Said},
+    };
 
     /// An outbox to a program that repeats what it is told.
     fn outbox() -> (Outbox, Arc<Program>, Output) {
-        let (program, output) = Program::start(Command::new("cat"), &Cancel::new()).unwrap();
+        let (program, output) = Program::start(Command::new("cat"), &Leash::default()).unwrap();
         let program = Arc::new(program);
         (Outbox::new(Arc::downgrade(&program)), program, output)
     }

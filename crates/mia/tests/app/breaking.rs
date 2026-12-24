@@ -1,9 +1,6 @@
 //! The service breaks, or is another one than before.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf, process::Command};
 
 use mia_domain::SessionState;
 
@@ -64,7 +61,10 @@ fn two_windows_have_the_same_service() {
 fn install(desktop: &Desktop) -> PathBuf {
     let mia = desktop.folder("bin").join("mia");
     let new = mia.with_extension("new");
-    fs::copy(Path::new(MIA), &new).unwrap();
+    // Nobody can start a file that is open for writing. If this program had it open, every other
+    // program that a test starts at that moment would have it too for a while.
+    let copy = Command::new("cp").arg(MIA).arg(&new).status();
+    assert!(copy.unwrap().success());
     fs::rename(new, &mia).unwrap();
     mia
 }

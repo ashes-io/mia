@@ -16,7 +16,7 @@ use std::{
 };
 
 use jiff::Timestamp;
-use mia_bridge::{DebugQuestion, Debugging, Responder, ToolResult};
+use mia_bridge::{DebugCall, DebugQuestion, Debugging, Responder, ToolResult};
 use mia_browser::Browser;
 use mia_domain::{DataError, Matter, ProjectCommand, Trouble, Workbench};
 use mia_engine::{Engine, StartError, World};
@@ -26,8 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Call, Desktop, Mia, Reaction, Request, Wish, Word, crash, ending, noticeboard::Noticeboard,
-    notices::Notices, tray::Tray,
+    Call, Desktop, Mia, Reaction, Request, Wish, Word, crash, debug::Witness, ending,
+    noticeboard::Noticeboard, notices::Notices, start, tray::Tray,
 };
 
 /// How long the engine may take to end its agents.
@@ -98,6 +98,7 @@ pub fn run(mia: Mia, silent: Option<String>) -> io::Result<()> {
         let _ = hear.send(Happening::Notice(about, token));
     })?;
     let mut life = Life {
+        witness: Witness::new(start::log(&mia)),
         mia,
         windows,
         tray,
@@ -147,6 +148,7 @@ fn debugging(mia: &Mia, happens: &Sender<Happening>) -> io::Result<Debugging> {
 
 struct Life {
     mia: Mia,
+    witness: Witness,
     windows: Windows,
     /// Stands for the windows while there is none.
     tray: Tray,
@@ -220,7 +222,12 @@ impl Life {
 
     fn follow(&mut self, happening: Happening) -> ControlFlow<Reason> {
         match happening {
-            Happening::News(workbench) => self.known = workbench,
+            Happening::News(workbench) => {
+                if self.mia.is_debugged {
+                    self.witness.sees(&workbench);
+                }
+                self.known = workbench;
+            }
             Happening::Tray(wish, token) => {
                 if let Err(error) = self.start_mia(&wish, token) {
                     eprintln!("mia cannot follow the tray: {error}");
@@ -231,7 +238,7 @@ impl Life {
                     eprintln!("mia cannot follow the notice: {error}");
                 }
             }
-            Happening::Debug(question, answer) => self.pass_on(question, answer),
+            Happening::Debug(question, answer) => self.debug(question, answer),
             Happening::End => return Break(Reason::Meant),
             Happening::EngineGone => return Break(Reason::Broken),
             Happening::Window(heard) => return self.hear(heard),
@@ -353,21 +360,34 @@ impl Life {
         Ok(())
     }
 
+    /// Does what whoever debugs mia wants, or has a window do it.
+    fn debug(&self, question: DebugQuestion, answer: Responder<ToolResult>) {
+        let call = match question.clone().read() {
+            Ok(DebugCall::Mia(call)) => call,
+            Ok(DebugCall::Page(_) | DebugCall::Window(_)) => return self.pass_on(question, answer),
+            Err(advice) => return tell(answer, ToolResult::error(advice)),
+        };
+        let Some(engine) = self.engine.clone() else {
+            let words = "mia knows nothing, because it cannot use its data. Its window says why";
+            return tell(answer, ToolResult::error(words));
+        };
+        let witness = self.witness.clone();
+        thread::spawn(move || tell(answer, witness.answer(call, &engine)));
+    }
+
     /// Has a window do what whoever debugs mia wants.
     fn pass_on(&self, question: DebugQuestion, answer: Responder<ToolResult>) {
         let Some(window) = self.windows.open().last().copied() else {
             let words = "mia runs without a window. To open one, start mia again with the same \
                  `--data`";
-            let _ = answer.send(ToolResult::error(words));
-            return;
+            return tell(answer, ToolResult::error(words));
         };
         let reply = self.windows.ask(window, value(&Word::Debug(question)));
         // Some things take a while, and the service goes on meanwhile.
         thread::spawn(move || {
             let result = reply.wait().ok().and_then(understood);
             let closed = || ToolResult::error("the window has closed meanwhile");
-            // They may have lost patience.
-            let _ = answer.send(result.unwrap_or_else(closed));
+            tell(answer, result.unwrap_or_else(closed));
         });
     }
 
@@ -435,6 +455,7 @@ impl Life {
             agents: mia_agents::agents(),
             browser: Arc::new(Browser::new(self.mia.data.join("browser"))),
             environment: env::vars_os().collect(),
+            listens_in: self.mia.is_debugged,
             clock: Box::new(Timestamp::now),
         }
     }
@@ -455,6 +476,11 @@ impl Life {
             Reason::Meant | Reason::MakesRoom => Ok(()),
         }
     }
+}
+
+fn tell(whoever_asked: Responder<ToolResult>, answer: ToolResult) {
+    // They may have lost patience.
+    let _ = whoever_asked.send(answer);
 }
 
 fn cause(error: StartError) -> DataError {

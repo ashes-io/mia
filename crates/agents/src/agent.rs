@@ -11,7 +11,7 @@ use mia_domain::{
 };
 use mia_terminal::{Command, Terminal};
 
-use crate::Cli;
+use crate::{Cli, Tap};
 
 /// An agent CLI as the rest of mia sees it. Everything peculiar to one CLI stays behind this.
 pub trait Agent: Send + Sync {
@@ -83,8 +83,16 @@ pub struct Setup {
     /// Added to what the agent is told by its maker. Empty if there is nothing to add.
     pub instructions: String,
     pub mia: Mia,
+    pub leash: Leash,
+}
+
+/// How mia holds on to an agent.
+#[derive(Clone, Default)]
+pub struct Leash {
     /// Ends the agent, also while it still starts. `open` fails then.
     pub cancel: Cancel,
+    /// Hears what mia and the agent's program say to each other.
+    pub tap: Tap,
 }
 
 /// What can be changed while the agent runs.

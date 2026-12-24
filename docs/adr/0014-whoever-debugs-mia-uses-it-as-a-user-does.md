@@ -6,6 +6,8 @@ What is in the window is what it tells a screen reader, read through the support
 
 It has a socket of its own, which exists only with `--debug`. mia refuses every program that descends from it, because an agent could otherwise answer its own questions. That is no wall, since agents run as the user too; `--help` and the README say so.
 
+What no window shows comes from the service alone: what mia knows, its log, and what mia and an agent's program say to each other, which is kept only with `--debug`. Secrets are left out where these are made, and not looked for afterwards. Of the settings only those parts are told that are known to hold none, and the message that gives an agent the key to mia is kept without it.
+
 ## Considered options
 
 - **The driver that gpui-kit has for this**: an environment variable turns it on in any mia, and it knows elements only by their names in the code.

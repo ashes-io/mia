@@ -2,13 +2,13 @@
 
 use std::{path::Path, process::Command, time::Instant};
 
-use mia_domain::{Cancel, ModelSpec, PermissionMode};
+use mia_domain::{ModelSpec, PermissionMode};
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use super::{MODE, Quirks, options::Options, wire::*};
 use crate::{
-    OpenError,
+    Leash, Mia, OpenError,
     program::{Output, PATIENCE, Program, Said},
 };
 
@@ -26,11 +26,8 @@ pub struct Greeting {
 
 impl Greeting {
     /// Starts the command, and lets the agent introduce itself.
-    pub fn begin(
-        command: Command,
-        cancel: &Cancel,
-    ) -> Result<(Self, AgentCapabilities), OpenError> {
-        let (program, output) = Program::start(command, cancel)?;
+    pub fn begin(command: Command, leash: &Leash) -> Result<(Self, AgentCapabilities), OpenError> {
+        let (program, output) = Program::start(command, leash)?;
         let mut greeting = Self {
             program,
             output,
@@ -66,6 +63,26 @@ impl Greeting {
     ) -> Result<Result<Value, Refusal>, OpenError> {
         self.count += 1;
         self.program.send(&request(self.count, method, &params));
+        self.answer()
+    }
+
+    /// Asks for a session in which the agent has mia's own server. Nobody overhears what lets it in
+    /// there.
+    pub fn request_session(
+        &mut self,
+        method: &str,
+        mut params: Value,
+        mia: &Mia,
+    ) -> Result<Result<Value, Refusal>, OpenError> {
+        self.count += 1;
+        let shown = request(self.count, method, &params);
+        params["mcpServers"] = json!([server(mia)]);
+        let message = request(self.count, method, &params);
+        self.program.send_secret(&message, &shown);
+        self.answer()
+    }
+
+    fn answer(&mut self) -> Result<Result<Value, Refusal>, OpenError> {
         loop {
             match self
                 .output
@@ -97,6 +114,18 @@ impl Greeting {
     }
 }
 
+/// mia's own server, for the list of those that the agent is to connect to.
+fn server(mia: &Mia) -> Value {
+    let variables = mia.access.iter();
+    let variables = variables.map(|(name, value)| json!({"name": name, "value": value}));
+    json!({
+        "name": "mia",
+        "command": mia.program,
+        "args": ["mcp"],
+        "env": variables.collect::<Vec<_>>(),
+    })
+}
+
 impl From<Refusal> for OpenError {
     fn from(refusal: Refusal) -> Self {
         match refusal.code {
@@ -113,7 +142,7 @@ pub fn models(
     folder: &Path,
     quirks: &dyn Quirks,
 ) -> Result<(Vec<ModelSpec>, Option<String>), OpenError> {
-    let (mut greeting, agent) = Greeting::begin(command, &Cancel::new())?;
+    let (mut greeting, agent) = Greeting::begin(command, &Leash::default())?;
     let new = json!({"cwd": folder, "mcpServers": []});
     let session = greeting.request("session/new", new)??;
     let mut options = Options::new(&session["configOptions"]);

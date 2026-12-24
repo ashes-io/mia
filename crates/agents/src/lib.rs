@@ -70,12 +70,16 @@ mod describe;
 mod pi;
 mod program;
 mod reporter;
+mod tap;
 mod terminal;
 
 use mia_domain::CustomAgent;
 
-pub use agent::{Agent, Author, Connection, Input, Mia, OpenError, Settings, Setup, Updates, View};
+pub use agent::{
+    Agent, Author, Connection, Input, Leash, Mia, OpenError, Settings, Setup, Updates, View,
+};
 pub use cli::{Cli, CliError};
+pub use tap::{Overheard, Speaker, Tap};
 
 /// Every agent mia has an adapter for.
 pub fn agents() -> Vec<Box<dyn Agent>> {

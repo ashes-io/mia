@@ -12,10 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_agents::{Author, Cli, Connection, Input, Mia, OpenError, Settings, Setup, View, custom};
-use mia_domain::{
-    AgentId, Cancel, CustomAgent, Dialog, Mode, Outcome, Signal, TrustedFolder, Update,
+use mia_agents::{
+    Author, Cli, Connection, Input, Leash, Mia, OpenError, Settings, Setup, View, custom,
 };
+use mia_domain::{AgentId, CustomAgent, Dialog, Mode, Outcome, Signal, TrustedFolder, Update};
 use mia_terminal::{Key, Palette, Size, Terminal};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -63,7 +63,7 @@ fn try_open(script: &str, resume: Option<&str>) -> Result<Session, OpenError> {
             program: "/bin/mia".into(),
             access: [("MIA_SOCKET", "/run/mia".into()), ("MIA_TOKEN", "t".into())],
         },
-        cancel: Cancel::new(),
+        leash: Leash::default(),
     };
     let (sender, updates) = mpsc::channel();
     let hand_on = move |update| {

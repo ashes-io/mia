@@ -9,14 +9,14 @@ mod wire;
 use std::path::Path;
 
 use mia_domain::{
-    AgentId, AgentTile, Cancel, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec,
+    AgentId, AgentTile, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec,
     PermissionMode, Profile, TileColor, Version,
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{Agent, Cli, Connection, OpenError, Setup, Updates, View, reporter::Reporter};
+use crate::{Agent, Cli, Connection, Leash, OpenError, Setup, Updates, View, reporter::Reporter};
 
 pub struct Claude;
 
@@ -69,7 +69,7 @@ impl Agent for Claude {
     fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
         let mut command = cli.command(folder);
         command.args(HEADLESS).arg("--no-session-persistence");
-        let (.., greeting) = chat::start(command, &Cancel::new())?;
+        let (.., greeting) = chat::start(command, &Leash::default())?;
         let models = Vec::<wire::Model>::deserialize(&greeting["models"]).unwrap_or_default();
         Ok(models.into_iter().map(model).collect())
     }
@@ -93,7 +93,7 @@ impl Agent for Claude {
                     .arg("--allow-dangerously-skip-permissions")
                     .args(arguments(&setup, None))
                     .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1");
-                let chat = chat::Chat::open(command, setup.settings, &setup.cancel, reporter)?;
+                let chat = chat::Chat::open(command, setup.settings, &setup.leash, reporter)?;
                 Ok(Box::new(chat))
             }
             View::Terminal(start) => {
