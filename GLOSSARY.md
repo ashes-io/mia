@@ -12,6 +12,10 @@ _Avoid_: Workspace, store, model
 The part of mia that does the work: it has the data, runs the **Agents**, and goes on without a window. There is one for each data folder.
 _Avoid_: Daemon, server, backend
 
+**Device**:
+A computer from which the user opens windows of a **Service** that runs on another one. It is let in after it has been paired once, and the user can turn it away again.
+_Avoid_: Client, remote, host
+
 ### Who does the work
 
 **Agent**:

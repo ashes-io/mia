@@ -6,7 +6,7 @@ This replaces "One process with an optional window". That one kept the work goin
 
 - **Starting.** `mia` starts the service if none runs for this data folder, detached from the window, the terminal and the desktop that started it, in the environment of the login shell, and then opens a window. Closing the window ends the window's process.
 - **Ending.** The service ends when the user quits mia, when the session of the desktop ends, or by itself when there is no window, nothing at work and nothing planned. Starting again is quick and shows everything as it was.
-- **The link** is a Unix socket that belongs to the user alone. What goes over it are the types that window and engine already share. A follower hears first how things are and then what has changed, so a window can come, go and come back at any time, and more than one may be open. What is large, such as the picture of a page, goes over as shared memory.
+- **The link** (what carries it is replaced by "Windows reach the service over WebSocket, here and from afar") is a Unix socket that belongs to the user alone. What goes over it are the types that window and engine already share. A follower hears first how things are and then what has changed, so a window can come, go and come back at any time, and more than one may be open. What is large, such as the picture of a page, goes over as shared memory.
 - **One version.** Both ends are the same program, and say so when they meet. After an update an older service is asked to end as soon as nobody is at work, and the new one takes over its sessions. There is no promise between versions.
 - **If the service breaks**, windows say so, start it again, and it recovers as after a power cut.
 
