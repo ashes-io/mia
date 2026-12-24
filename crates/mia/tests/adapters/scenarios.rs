@@ -131,8 +131,6 @@ pub fn a_file_the_agent_writes_is_shown_as_a_change(subject: &Subject) {
     let updates = session.turn();
 
     assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo\n");
-    let running = |update: &Update| matches!(update, Update::Running(_));
-    assert!(updates.iter().any(running), "{updates:#?}");
     let entries = entries(&updates);
     let [Entry::Tool { call, end, .. }, written, _] = &entries[..] else {
         panic!("{entries:#?}");

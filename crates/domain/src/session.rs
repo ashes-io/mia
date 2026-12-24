@@ -199,6 +199,8 @@ pub enum Role {
 pub enum Signal {
     /// The program runs, and may never say more than that.
     Started,
+    /// The agent goes on getting ready, after it has asked something.
+    Starting,
     /// The agent is ready and has not been given anything to do yet.
     Ready,
     Working,
@@ -236,6 +238,10 @@ pub enum Outcome {
 pub enum SessionState {
     /// The program is being started, which can take seconds.
     Starting,
+    /// The program runs, but should have become ready long ago, or have begun with what it was
+    /// given. Nobody knows why it has not. It may show something on its terminal that only the user
+    /// can answer.
+    Unresponsive,
     /// The program could not be started, and will not be by itself.
     CannotStart(Obstacle),
     /// The program runs, but has not said what it is doing.
@@ -298,6 +304,7 @@ impl SessionState {
     pub fn after(&self, signal: Signal) -> Self {
         match (signal, self) {
             (Signal::Started, _) => Self::Unknown,
+            (Signal::Starting, _) => Self::Starting,
             (Signal::Ready, Self::Idle(last)) => Self::Idle(last.clone()),
             (Signal::Ready, _) => Self::Idle(None),
             (Signal::Working, _) => Self::Working,
@@ -316,7 +323,7 @@ impl SessionState {
     pub fn is_running(&self) -> bool {
         matches!(
             self,
-            Self::Starting | Self::Unknown | Self::Working | Self::Asking(_)
+            Self::Starting | Self::Unresponsive | Self::Unknown | Self::Working | Self::Asking(_)
         )
     }
 
@@ -328,7 +335,7 @@ impl SessionState {
     /// Whether the session cannot go on until the user acts.
     pub fn needs_user(&self, now: Timestamp) -> bool {
         match self {
-            Self::Asking(_) | Self::CannotStart(_) => true,
+            Self::Asking(_) | Self::Unresponsive | Self::CannotStart(_) => true,
             Self::Idle(Some(Outcome::Failed { .. })) => self.waits_until(now).is_none(),
             _ => false,
         }
@@ -363,6 +370,7 @@ mod tests {
         use SessionState::*;
         let cases = [
             (Signal::Started, Unknown),
+            (Signal::Starting, Starting),
             (Signal::Ready, Idle(None)),
             (Signal::Working, Working),
             (Signal::Asking(Dialog::Approval), Asking(Dialog::Approval)),
@@ -376,6 +384,7 @@ mod tests {
         for (signal, expected) in cases {
             for before in [
                 Starting,
+                Unresponsive,
                 Unknown,
                 Idle(None),
                 Working,
@@ -400,6 +409,7 @@ mod tests {
             (Idle(None), false),
             (Unknown, false),
             (Starting, false),
+            (Unresponsive, false),
             (Stopped { interrupted: true }, true),
         ];
         for (before, interrupted) in cases {
@@ -511,6 +521,7 @@ mod tests {
             Asking(Dialog::Approval),
             Asking(Dialog::Question),
             Idle(Some(failed())),
+            Unresponsive,
             CannotStart(Obstacle::NotTrusted),
         ] {
             assert!(state.needs_user(Timestamp::UNIX_EPOCH), "{state:?}");

@@ -162,11 +162,13 @@ impl Core {
         if self.ledger.has_changes() {
             return Some(SAVE_AGAIN);
         }
+        let programs = self.programs.values();
         let due = [
             self.due,
             self.answers_due,
             self.next_due(),
             self.next_review(),
+            programs.filter_map(|program| program.reacts_by).min(),
         ];
         let due = due.into_iter().flatten().min()?;
         let left = due.duration_since(self.now());
@@ -188,6 +190,7 @@ impl Core {
         let sessions = self.ledger.workbench().sessions.iter();
         let waits = sessions.filter_map(|session| session.state.waits_until(now));
         self.due = waits.min();
+        self.look_for_the_silent();
         self.run_what_is_due();
         self.look_at_changes();
         self.look_at_pull_requests();

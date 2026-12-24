@@ -34,7 +34,7 @@ impl Presence {
         match state {
             SessionState::Unknown => Self::Unknown,
             SessionState::Starting | SessionState::Working => Self::Working,
-            SessionState::Asking(_) => Self::NeedsYou,
+            SessionState::Asking(_) | SessionState::Unresponsive => Self::NeedsYou,
             SessionState::CannotStart(_) => Self::Failed,
             SessionState::Idle(Some(Outcome::Failed { .. })) if state.needs_user(now) => {
                 Self::Failed
@@ -71,6 +71,7 @@ mod tests {
             ),
             (SessionState::Asking(Dialog::Approval), Presence::NeedsYou),
             (SessionState::Asking(Dialog::Question), Presence::NeedsYou),
+            (SessionState::Unresponsive, Presence::NeedsYou),
             (failed(None), Presence::Failed),
             (failed(Some(now)), Presence::Failed),
             (

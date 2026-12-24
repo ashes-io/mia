@@ -323,7 +323,7 @@ impl Language {
             });
         }
         let why = match session.state {
-            SessionState::Unknown => self.pick(
+            SessionState::Unknown | SessionState::Unresponsive => self.pick(
                 "The agent gives no signal, and may be at work. End it to switch",
                 "agent 没有报告状态，可能正在工作。结束它之后才能切换",
             ),

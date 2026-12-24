@@ -19,6 +19,7 @@ macro_rules! every_scenario_on_a_terminal {
         $crate::every_scenario! { $subject, on_terminal =>
             a_turn_the_user_starts_is_followed
             an_approval_is_given_on_the_terminal
+            full_access_is_asked_about_neither_at_the_start_nor_later
             a_question_is_answered_on_the_terminal
             what_the_user_stops_was_interrupted
             what_the_user_stops_at_once_was_interrupted
@@ -127,6 +128,24 @@ pub fn an_approval_is_given_on_the_terminal(subject: &Subject) {
     assert!(!bench.folder.join("made.txt").exists());
     let answered = Update::Withdrawn(inquiry.id);
     session.insist(own(subject).accept, |update| *update == answered);
+    let updates = session.turn();
+
+    let expected = [Signal::Working, Signal::Ended(Outcome::Completed)];
+    assert_eq!(signals(&updates), expected);
+    assert!(bench.folder.join("made.txt").exists());
+}
+
+/// The user has given it in mia, and never before in the agent's own interface.
+pub fn full_access_is_asked_about_neither_at_the_start_nor_later(subject: &Subject) {
+    let bench = Bench::new(subject);
+    let (tool, arguments) = (subject.shell)("touch made.txt", PermissionMode::FullAccess);
+    bench.mock.agent.push(Answer::new().call(tool, arguments));
+    bench.mock.agent.push(Answer::new().text("Made."));
+    let mut setup = bench.setup();
+    setup.settings.permission = PermissionMode::FullAccess;
+    let mut session = bench.open_in(Mode::Terminal, setup);
+
+    session.enter("Make it");
     let updates = session.turn();
 
     let expected = [Signal::Working, Signal::Ended(Outcome::Completed)];

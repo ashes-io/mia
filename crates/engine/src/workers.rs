@@ -257,6 +257,7 @@ pub fn describe(worker: &Session) -> String {
     let state = match &worker.state {
         SessionState::Starting | SessionState::Working => "working",
         SessionState::Asking(_) => "waiting for the user to answer it",
+        SessionState::Unresponsive => "not responding, and may be waiting for the user",
         SessionState::Unknown => "running, but it does not say what it is doing",
         SessionState::CannotStart(_) => "could not be started",
         SessionState::Idle(Some(Outcome::Failed { .. })) => "stuck, because its last turn failed",

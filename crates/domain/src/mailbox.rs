@@ -50,7 +50,9 @@ impl Receiver<'_> {
     /// `wakes` says whether any waiting message is one that wakes its receiver.
     pub fn next_step(&self, wakes: bool, now: Timestamp) -> MailStep {
         match self.state {
-            SessionState::Unknown => MailStep::Hold(Hold::UnknownState),
+            SessionState::Unknown | SessionState::Unresponsive => {
+                MailStep::Hold(Hold::UnknownState)
+            }
             SessionState::Starting => MailStep::Hold(Hold::Starting),
             SessionState::CannotStart(_) => MailStep::Hold(Hold::CannotStart),
             SessionState::Working => MailStep::Hold(Hold::Working),
@@ -117,6 +119,7 @@ mod tests {
             (Stopped { interrupted: true }, MailStep::Resume),
             (Unknown, MailStep::Hold(Hold::UnknownState)),
             (Starting, MailStep::Hold(Hold::Starting)),
+            (Unresponsive, MailStep::Hold(Hold::UnknownState)),
             (
                 CannotStart(Obstacle::NotTrusted),
                 MailStep::Hold(Hold::CannotStart),

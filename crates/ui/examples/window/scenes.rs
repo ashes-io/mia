@@ -1005,6 +1005,20 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "terminal-silent",
+        state: |l| {
+            let talk = Talk {
+                terminal: Some(sample::interface(QUESTION)),
+                ..Talk::default()
+            };
+            changed(talking(l, SessionState::Unresponsive, talk), |session| {
+                session.mode = Mode::Terminal;
+            })
+        },
+        memory: || opened(&[SHOWN]),
+        acts: &[],
+    },
+    Scene {
         name: "terminal-ended",
         state: |l| {
             let ended = SessionState::Stopped { interrupted: false };
@@ -1426,6 +1440,11 @@ printf '\033[32m●\033[0m \033[1mRun\033[0m cargo test width\r\n'
 printf '  \033[2m12 passed\033[0m\r\n\r\n'
 printf '\033[32m●\033[0m An emoji is one character now, 数字和标点也一样.\r\n\r\n'
 printf '\033[2m──────────────────────────────────────────────\033[0m\r\n> '"#;
+
+/// The same, before it is ready.
+const QUESTION: &str = r#"printf '\033[1mSign in\033[0m\r\n\r\n'
+printf '\033[36m❯ With your account\033[0m\r\n  With an API key\r\n\r\n'
+printf '\033[2menter to choose\033[0m'"#;
 
 fn crash() -> Crash {
     Crash {

@@ -276,7 +276,9 @@ impl Core {
         }
         match home.state {
             SessionState::Starting | SessionState::Working | SessionState::Asking(_) => true,
-            SessionState::CannotStart(_) | SessionState::Unknown => false,
+            SessionState::CannotStart(_) | SessionState::Unresponsive | SessionState::Unknown => {
+                false
+            }
             _ if home.state.waits_until(self.now()).is_some() => false,
             _ => {
                 let program = self.programs.get(&home.id);

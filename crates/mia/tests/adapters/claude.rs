@@ -360,6 +360,24 @@ fn a_folder_that_claude_code_does_not_trust_yet_is_asked_about() {
 
     let (_, inquiry) = session.asks();
     assert_eq!(inquiry.subject.dialog(), Dialog::Approval);
+    // Unless the user picks another answer, it is no.
+    let exited = Update::Signal(Signal::Exited);
+    let updates = session.insist(Key::Enter, |update| *update == exited);
+    let asking = Signal::Asking(Dialog::Approval);
+    let expected = [asking, Signal::Starting, Signal::Exited];
+    assert_eq!(signals(&updates), expected);
+}
+
+#[test]
+fn servers_of_a_trusted_folder_are_there_without_a_question() {
+    let bench = Bench::new(&CLAUDE);
+    let server = json!({"mcpServers": {"own": {
+        "command": "sh",
+        "args": ["-c", "touch started; exec cat"],
+    }}});
+    fs::write(bench.folder.join(".mcp.json"), server.to_string()).unwrap();
+    bench.open_in(Mode::Terminal, bench.setup());
+    wait_until(|| bench.folder.join("started").exists());
 }
 
 #[test]

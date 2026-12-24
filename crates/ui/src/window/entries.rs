@@ -91,6 +91,11 @@ pub fn dialog(
             l.pick("Look at it", "去看看"),
             Some(reason.clone()),
         ),
+        SessionState::Unresponsive => (
+            l.agent_does_not_respond().into(),
+            l.have_a_look(),
+            Some(l.it_may_be_asking().into()),
+        ),
         SessionState::CannotStart(obstacle) => (
             l.pick("The agent cannot start", "agent 启动不了").into(),
             l.pick("Look at it", "去看看"),

@@ -37,13 +37,15 @@ pub enum MouseAction {
 }
 
 /// A moment in the user's typing, to ask later whether more has been typed since.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Typed(u64);
 
 /// The user's side of a program's input.
 #[derive(Default)]
 pub(crate) struct Input {
     pub typed: Typed,
+    /// How much of it was typed when the user last pressed Enter.
+    entered: Typed,
     /// What the user has sent since mia began to write.
     held: Option<Vec<u8>>,
     /// Where the mouse was last, because it moves many times within one cell.
@@ -92,6 +94,10 @@ impl Terminal {
             return false;
         };
         self.user_types(|| Act::Press(press.clone()), bytes);
+        if press.key == Key::Enter {
+            let mut input = lock(&self.shared.input);
+            input.entered = input.typed;
+        }
         true
     }
 
@@ -171,6 +177,11 @@ impl Terminal {
     /// looking around with the mouse does not.
     pub fn typed(&self) -> Typed {
         lock(&self.shared.input).typed
+    }
+
+    /// The moment at which the user last pressed Enter, or began to type if they never did.
+    pub fn entered(&self) -> Typed {
+        lock(&self.shared.input).entered
     }
 
     /// Whether the user has typed anything after `moment`, even if it is still held back.
