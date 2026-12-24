@@ -4,64 +4,70 @@ What mia looks like and why. Screens are built from these rules; a screen that n
 
 ## Ideas
 
-mia takes Orca and Mira as its models. From Orca come the bones: bots in a list with what they are at, a calm conversation, a panel with the items of a bot, state in colour, panes that can be divided. From Mira comes the skin: content that floats as a rounded sheet on a quiet ground, cards, icons on coloured tiles. The user has asked for both, for a look that is not plain, for clean colours, and for small, fine elements. mia's marks, colours and pictures are its own.
+mia takes Orca and Mira as its models. From Orca come the bones: bots in a list with what they are at, a calm conversation, a panel with the items of a bot, state in colour, panes that can be divided. From Mira comes the skin: content that floats on a quiet ground, and cards. The user has asked for both, for a look that is not plain, for clean colours, for small, fine elements, and for depth: cards with small radii and shadows, in layers. mia's marks, colours and pictures are its own.
 
-1. **Who is at what.** Bots and workers have an emblem, a name, and one line that says what they are doing right now. Whoever looks at the list knows how things stand.
-2. **Calm where one reads, colour where one looks.** What is said stands as plain text on a quiet sheet. State, kinds of work, bots and changes have colour, so that the eye finds them.
+1. **Who is at what.** Bots and workers have a portrait, a name, and one line that says what they are doing right now. Whoever looks at the list knows how things stand.
+2. **Calm where one reads, colour where one looks.** What is said stands as plain text on a quiet pane. State, kinds of work, bots and changes have colour, so that the eye finds them.
 3. **Many at once.** The user works with several agents at the same time and sees them at the same time, side by side or all of them in the overview.
-4. **What needs the user is loud, and only that.** Coral marks what waits for the user and nothing else: never decoration, never an ordinary button. It can be answered on the spot. If nothing on screen is coral, nobody is waiting.
-5. **Clean.** Surfaces are neutral, opaque and few. Colour stands on them full and unmixed, and only in small places: emblems, signs, icons, one filled button, the banner of a bot. Never as a veil over a surface, as a glow, as a coloured shadow, or as a gradient behind text, because that is what looks dirty.
+4. **What needs the user is loud, and only that.** Coral marks what waits for the user and nothing else: never decoration, never a button. It can be answered on the spot. If nothing on screen is coral, nobody is waiting.
+5. **Clean.** Surfaces are neutral, opaque and few. Colour stands on them full and unmixed: in small places such as signs and icons, and as the bots' own colours. Never as a veil over a surface, as a glow, as a coloured shadow, or as a gradient behind text, because that is what looks dirty.
 6. **Everything answers.** What can be pressed moves when it is touched, what arrives comes in, what is at work can be seen to be at work. Nothing keeps the user waiting for its movement.
 7. **Small and fine.** Text and controls are as small as they can be and still be read with ease, edges are as thin as a hair, type is light, and space, not size, sets things apart. Whoever needs it larger makes the whole of mia larger.
+8. **Layers that mean something.** The ground, on it the panes, in them the cards, above all what floats: whatever lies higher is lighter and throws a deeper, softer shadow. Only what is open, what is alive or what can be acted on is raised. The rest is text and space.
+9. **Of today.** Space and weight put things in order, not frames. No box lies in a box, no header is a bar of its own, no button has an outline, no line stands where space does the same.
 
-Nothing on screen is a cartoon: no animals, no faces, no mascots, no emoji as signs. The user has turned them down.
+10. **The characters are what one remembers.** Every bot is somebody, with a face and a colour of their own. They lean out of their banners, and what the user says to them stands in their colour, so that it is seen at a glance who is who. Where one reads, everything around them is quiet.
+
+Portraits are the only pictures of people and animals. No emoji stand as signs.
 
 ## Layout
 
 ```text
-┌────┬──────────────────────────────────────────────────────────────────────────────────┐
-│ m  │ ▤ ← →               search, or say what to do   Ctrl K            ▢ ◫ ◨ ▦   – □ × │
-│    ├────────────────────┬───────────────────────────────────────┬─────────────────────┤
-│ ⌂  │ Work               │ ▣ session ×  ▣ session  +  Chat|Term ◫│ ░░ banner of the ░░ │
-│ ✉2 │ 5 busy, 2 for you  │                                       │ ▣ bot               │
-│ ▦  │ Bots             + │        ╭ what the user said ╮         │ name, what it is    │
-│ 💬 │ ▣ name        2 m  │ what the agent says                   │ Items Changes Files │
-│ ◷  │   what it is at    │ ▪ what it did  (item) (worker)        │ ╭ waits for you ──╮ │
-│ ▭  │   ⌂ Home session   │ Took 6 min 12 s ›                     │ ╰ answer  answer ─╯ │
-│    │   ◔ worker    4 m  │ ╭ changes, a command, a plan ──────╮  │ In progress 2       │
-│    │ Projects         + │ ╰──────────────────────────────────╯  │ ◔ item       18 m   │
-│ 🔔 │ ▣ project          │                                       │ Waits for others 1  │
-│ ⚙  │   ◔ session  12 m  │ ╭ the field ───────────────────────╮  │ Planned 2           │
-│ ◯  │ ╭ used today ────╮ │ ╰ + permission      model  send ───╯  │ Done 14             │
-│    │ ╰ ▬▬▬▬▬ ▬▬ ▬ ────╯ │ folder  branch                        │                     │
-└────┴────────────────────┴───────────────────────────────────────┴─────────────────────┘
+┌─────────────────────┬──────────────────────────────────────────┬─────────────────────┐
+│ m mia             ▤ │ ▣ who  what it is     Chat|Terminal  ◨ ◫ │ Items Changes – □ × │
+│ search      Ctrl K  │ what the agent says                      │ ▣ bot               │
+│                     │            ╭ what the user said ╮        │   what it is        │
+│ ✉ Waits for you   2 │ ╭ what it did   (item) (worker) ───────╮ │ Waits for you     1 │
+│ ▦ Overview        8 │ ╰──────────────────────────────────────╯ │ ╭ ● item     2 m  ╮ │
+│ 💬 Messages         │ › Took 6 min 12 s                        │ In progress       2 │
+│ ◷ Automations       │ ╭ changes, a command, a plan ──────────╮ │   ◔ item    41 m    │
+│ Bots              + │ ╰──────────────────────────────────────╯ │     ▬▬▬▬▬▬── 3/5    │
+│ ▣ name       2 m  ● │                                          │   ◔ item     6 m    │
+│   what it is at     │ ╭ ● the question ──────────────────────╮ │ Waits for others  1 │
+│   ╭ ⌂ Home   2 m  ╮ │ │ answer  answer                       │ │ Planned           2 │
+│     ◔ worker 4 m    │ │                                      │ │ Done             14 │
+│ ▣ name       6 m  ◔ │ │ the field                            │ │                     │
+│ Projects          + │ ╰ +  permission           model  send ─╯ │                     │
+│ used today  ▬▬▬▬▬▬  │ folder  branch                           │                     │
+└─────────────────────┴──────────────────────────────────────────┴─────────────────────┘
 ```
 
-- **The ground** fills the window in one neutral tone. The rail, the list and the top bar stand directly on it. The panes and the side panel are **sheets** on it, with a radius of 10, 8 from each other and from the edge of the window.
-- **Rail**, 50 wide: mia's mark in 26, then the places as icons of 20 on tiles of 34: **Work**, **Waits for you** with a coral number, **Overview**, **Messages**, **Automations**, **Projects**; at the foot what is new, the settings and the user. The place that is open has a filled icon in blue on a raised tile. Every icon has its name in a tooltip.
-- **Top bar**, 38 high: a button that folds the list away, back and forward, the search in the middle, how the stage is divided, and the window's own buttons where the desktop leaves them to mia.
-- **List**, 224 wide: the name of the place in 15 and a line on how things stand. In Work, Waits for you and Overview it has the bots and the projects. Messages and Automations have their own lists here, and the settings their groups.
-- **A bot in the list** is a row of 42: emblem of 28 with its state at the lower right corner, name, the time, and below them the one line of what it is at, or in coral the question it has. The bot that is open lies on a raised card and has its sessions below it, in rows of 26: Home, then its workers, each with a sign for its state, the agent that runs it, its name and for how long. Finished ones go after a day, or when their item ends.
-- **A project** has a tile with its two letters and below it the sessions that the user has begun in it.
-- **At the foot of the list** a card says what has been used today, as a bar with a part for each agent, and has the button that lets everybody pause.
-- **Side panel**, 284 wide: the bot of the active session. Above is a banner in the colours of its emblem with its sign large and faint in it, the emblem of 44 on its edge, the name, and what it is. Below are **Items**, **Changes**, **Files**, which are the texts the bot keeps, and **Browser**. Items begins with what waits for the user, as a card that can be answered, then the items in groups with their number: in progress, waits for others, planned, done. A session without a bot has a panel with Changes and Browser. The panel opens by itself when something in it matters, closes when that is over, and otherwise does what the user last told it. Each of its parts can be dragged into a pane.
-- **Browser**: back, forward, reload, the address; who has control, "北斗 is using this page" with the button "Let me", or "You have control" with "Hand back to 北斗"; then the page. A ring in the bot's colour shows where it clicks. Pressing or typing in the page takes over. Several pages are tabs of the pane.
-- **Pages** that are not a conversation, such as Waits for you, the settings, an automation or the start, are one column of 640 on the stage with a heading of 18.
-- Below 1100 pixels the side panel lies over the stage when it is opened. Below 1000 panes stand behind each other once one of them would be narrower than 360. Below 860 the list folds away; a place in the rail draws it over the stage, and picking something or Escape puts it away. The smallest window is 420 by 320.
-- The window opens as it was left: its size, the panes with their tabs, dragged widths, theme and language.
+- **The ground** fills the window in one neutral tone. The side column stands directly on it. The panes and the side panel lie on it, with a radius of 10, 8 from each other and from the edge of the window. There is no bar over them, so that they have the whole height.
+- **Side column**, 232 wide, plain on the ground. From the top: mia's mark and name with the button that folds the column away; the search; the places as four tiles, two beside each other and 52 high, each with its icon, its name and a number: **Waits for you** with a coral one, **Overview**, **Messages** and **Automations**; the **bots**; the **projects** with the sessions that the user has begun in them; and at the foot what has been used today, as a bar with a part for each agent, with the button that lets everybody pause, above the user, what is new, and the settings. Bots and projects scroll; the rest stays. In the settings, their groups stand here.
+- **A bot in the column** is a row of 44: portrait of 30, name, below it the one line of what it is at or the question it has, and at the right the time and the sign of its state. The bot that is open has its sessions below it, set in, in rows of 27: Home, then its workers, each with its sign, its name and for how long. The one session, bot or place that is open lies on a raised card, and nothing else in the column does. Finished ones go after a day, or when their item ends.
+- **Side panel**, 300 wide: the bot of the active session. Its parts are **Items**, **Changes**, **Files**, which are the texts the bot keeps, and **Browser**. Items begins with the banner of the bot, 82 high, with its name and what it is, then the items in groups, each under its name and number: waits for you, in progress, waits for others, planned, done, automations. What waits for the user lies on a card, the rest are plain rows. A session without a bot has a panel with Changes and Browser. The panel opens by itself when something in it matters, closes when that is over, and otherwise does what the user last told it.
+- **Browser**: back, reload, the address; who has control, "北斗 is using this page" with the button "Let me", or "You have control" with "Hand back to 北斗"; then the page. A blue ring shows where it clicks. Pressing or typing in the page takes over. A page can also have a pane of its own.
+- **The window's own buttons**, where the desktop leaves them to mia, stand at the right end of whatever header is at the upper right corner of the window, a little apart from the header's own. The window is moved by the top of the side column, by the header of the side panel or of a page, and by that of a pane that is alone.
+- **Content uses the width it has.** A conversation, a list, a page reaches from edge to edge of its pane, with 16 left free at each side. Nothing stands in a narrow column in the middle. Pages such as Waits for you and the settings put their cards in two columns from 900 on, the overview as many as fit at 270 each.
+- **A page** begins with its name in 18 and beside it, faint, how things stand, in one row of 52.
+- Below 1100 pixels the side panel lies over the panes when it is opened. Below 860 the side column folds away; a button in the header at the upper left draws it over the panes, and picking something or Escape puts it away. The smallest window is 420 by 320.
+- The window opens as it was left: its size, the panes, dragged widths, theme and language.
 
 ## Several agents at once
 
-- **The stage is divided into panes** by the user, to the right and downwards, as often as each keeps 360 by 220. Each pane has tabs of its own, and a tab is a session, in Chat or in Terminal, or a panel. All panes live: what one agent writes is seen while the user writes to another.
-- **The row of tabs**, 36 high, is all that a pane has above its content: the tabs, each with an emblem and a title, a button for a new one, and at the right the choice between Chat and Terminal, the button that divides the pane, and what else can be done. Which folder and which branch a session works in stands below its field. The tabs scroll once their titles could no longer be told apart, and fade out where they are cut off.
-- **Dividing**: drag a tab, a bot, a worker or a part of the side panel to the edge of a pane, and a shade shows where it will stand; or use the button in the row of tabs; or pick one of four layouts in the top bar, which fills the panes with the sessions used last. The gaps between panes can be dragged, and a double click makes both sides equal. A pane whose last tab is closed goes, and its neighbours take its place.
-- **The active pane** has a ring in blue. It alone has the full field; the others have a single line that becomes the full field once it is used. Keys go to the active pane. A pane can fill the stage and go back with the same button. The side panel follows the active pane, and stays closed while more than one pane is open unless the user opens it.
-- **The overview** shows everybody at once: a card for each session that is at work, waits for the user or waits for others, those that need the user first, three beside each other and each as high as its content needs, up to 186. It has who it is, the agent, the last thing they said or did, the steps of a declared plan, and what they are doing for how long; a question is answered right there. A click opens the session, a click with `Ctrl` puts it into a pane beside what is open.
-- Panes and cards that are not seen draw nothing, and a stage with eight busy agents stays as fast as one with a single one.
+- **The content area is an arrangement of panes** that the user makes: divided to the right and downwards, as often and in whatever proportions they like, as long as each pane keeps 280 by 180. **Each pane shows one session**, in Chat or in Terminal, or one page of a browser. There are no tabs: what is open is seen, all of it and at the same time, and what one agent writes appears while the user writes to another. Only the content area can be arranged; the side column and the side panel keep their places.
+- **The header of a pane**, 44 high, is all it has above its content, on the same surface and without a line below it. While there are several panes, the whole of it takes hold of the pane. It has the portrait, the title, whose it is, its state, the choice between Chat and Terminal, and the buttons that divide the pane, let it fill the content area, and close it. Only the active pane shows these buttons; the others have one with three dots until the pointer is over them. A pane that is alone has only the button that divides. Which folder and which branch a session works in stands below its field, where there is room.
+- **Dragging**: a pane by its header, or a bot, a worker or a session from the side column. What is dragged floats under the pointer, and the place where it will stand is shown at its full size in pale blue: at one of the four sides of a pane, or along a whole side of the content area. In the middle of a pane, the two change places. Escape puts everything back.
+- **Dividing** with the button or the key asks in the new pane what to show, with the sessions that need the user first. The gaps between panes can be dragged, and a double click makes both sides equal. The neighbours of a pane that is closed take its place; its session goes on.
+- **Pressing a session in the side column** goes to its pane if it has one. Otherwise it takes the place of what the active pane shows; with `Ctrl` it gets a pane beside it.
+- **The active pane** has a ring in blue while there is more than one. Keys go to it, and the side panel follows it. The side panel stays closed while more than one pane is open unless the user opens it.
+- **Where the content area is too small** for its panes, they shrink to what they need at least, and then only the active one is shown until there is room again. The arrangement itself does not change.
+- **The overview** shows everybody at once: a card for each session that is at work, waits for the user or waits for others, those that need the user first. At its top is a banner of 50 with the bot, the title, whose it is and the state as a pill; below it the last thing they said or did, the steps of a declared plan, and what they are doing for how long; a question is answered right there. A click opens the session, a click with `Ctrl` puts it into a pane beside what is open.
+- Panes and cards that are not seen draw nothing, and eight busy panes stay as fast as a single one.
 
 ## State
 
-Each state has a sign with a shape of its own, so that it is known without its colour. A sign is 14, or 12 on an emblem, where it stands at the lower right corner, cut out with a gap. A word always says the same.
+Each state has a sign with a shape of its own, so that it is known without its colour. A sign is 14, or 13 in a header, and stands at the right end of its row, never on a portrait. A word always says the same.
 
 | State | Sign | Colour |
 | --- | --- | --- |
@@ -79,8 +85,8 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 ## What needs the user
 
 - **Waits for you** is what mia opens with when something does. Its heading says how many things there are; below it are the cards, and below those what is in progress, with the steps of its plan if the agent declares one.
-- **A card that asks** is raised, with an edge of one pixel in coral: emblem, name and item of who asks, the question in 14, below it what it is about in a well (a branch with its size, a command with the reason for it), and the answers. The one that is meant to be given is coral; the others are plain. They stand side by side and wrap, no wider than their words. What an answer applies to is said in its tooltip. Whoever wants to use their own words finds a small button at the end.
-- **It stands also where it stopped the work**: in the conversation if the agent itself has stopped, and in the panel of its bot, as the same card without its first line. Answering it in one place answers it everywhere. Only the answers that the agent offers are there.
+- **A card that asks** has a banner of 48 with who asks and about which item; then the coral sign with the question in 14, below it what it is about in a well (a branch with its size, a command with the reason for it), and the answers. The one that is meant to be given is in ink; the others are plain. They stand side by side and wrap, no wider than their words, and carry the number that gives them together with `Alt`. What an answer applies to is said in its tooltip. Whoever wants to use their own words finds a small button at the end.
+- **It stands also where it stopped the work**: joined to the top of the field if the agent itself has stopped, so that the user can answer or write something else, and in the panel of its bot. Answering it in one place answers it everywhere. Only the answers that the agent offers are there.
 - **A notice of the desktop** calls the user while mia is not in front or has no window, only for what begins to need them. A click on it leads there. What comes within two seconds is one notice, and there is no other for half a minute.
 
 ## Coming and going
@@ -92,25 +98,25 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 
 ## Conversation
 
-- **What the user says** stands at the right in a bubble in pale blue, or deep blue in the dark, no wider than three quarters. **What the agent says** is plain text over the full width of the column, without an emblem and without a frame, because in its own session there is no doubt who speaks. The column is at most 660 wide and stands in the middle.
-- **Somebody else** who speaks in a session, such as the bot that gave the task or another bot, has their emblem, their name in their colour, what this message is, and the time.
-- **What was done** is a row for each: the icon for the kind of work in its colour, few words, and what it was done to. Items, workers and branches in it are pills with their sign, and lead there. More than three rows between two things said become one, "Read 2 files, ran 1 command".
-- **A turn that is over folds** to one line, "Took 6 min 12 s ›", with what was said last below it. It opens to everything that was done.
-- **Changes** are a card with the file, how much was added and removed, and the lines in colour. **A command** is a card with the command and its last lines, and for as long as it runs its sign and how long. **A plan** that the agent declares is a card with the step it is at and a bar for each: done green, the present one amber. mia never counts progress that nobody has declared.
+- **What the user says** stands at the right in a bubble in the colour of the bot it is said to, or a neutral one where there is none, no wider than three quarters. A link in it is underlined and has the colour of the text. **What the agent says** is plain text over the full width of the pane, without a portrait and without a frame, because in its own session there is no doubt who speaks. A conversation that is shorter than its pane begins at the top.
+- **Somebody else** who speaks in a session, such as the bot that gave the task or another bot, has their portrait, their name, what this message is, and the time.
+- **What was done** is a card with a row for each, without lines between them: the icon for the kind of work in its colour, few words, and what it was done to. Items, workers and branches in it are pills with their sign, and lead there. More than three rows between two things said become one, "Read 2 files, ran 1 command".
+- **A turn that is over folds** to one line, "› Took 6 min 12 s · changed 3 files, ran 7 commands", with what was said last below it. It opens to everything that was done.
+- **Changes** are a card with the file, how much was added and removed, and the lines in colour. **A command** is a card with the command and its last lines, and for as long as it runs its sign and how long. **A plan** that the agent declares is a card with the step it is at, how many there are, and one thin bar in the bot's colour for how far it is. mia never counts progress that nobody has declared.
 - **What a message of the user has become** stands below it, small and faint: read, waits for the end of the turn, has not arrived, can be taken back. These are the states that mia knows of, never an invention.
 - **Long things are cut** after 12 lines, with "Show all" below. Of a command's output the end is kept, because it tells how it went.
 - **Above the field** a line says what is being done, with the sign for work, and for how long. In the same place stands when it is tried again, until when a limit lasts, or what went wrong with a button that leads on.
 - **Under the pointer** a message has a small bar: copy, quote, and what else can be done with it.
 - **The end stays in sight** while the user is there. Once they scroll back or select something, nothing moves under them, and a button leads to what is new.
-- Text is Markdown, with code in colour and a button to copy it. Headings in it are 16, 14.5 and 13. An image is a link: showing it would tell its server that the text was read. Only web and mail addresses open. Mentioning somebody with `@` shows their name on their colour.
+- Text is Markdown, with code in colour and a button to copy it. Headings in it are 16, 14.5 and 13. An image is a link: showing it would tell its server that the text was read. Only web and mail addresses open. Mentioning somebody with `@` shows their portrait and name as a pill.
 - `Ctrl F` finds text in everything that was said and done, also where it is folded, from the end backwards.
 
 What mia could not do is said in a small notice at the lower edge, which takes no focus and stays until it is closed.
 
 ## Writing
 
-- **The field** is a raised card at the lower edge of a pane, with a radius of 9. Above are the words, growing to twelve lines; below them a row: what to add and what the agent may do without asking at the left, its model at the right, and one button that sends, or stops while the agent works. Below the card stand the folder and the branch. Opening a session puts the keyboard there.
-- The model opens the one control for a model and its options. The choice is sent once, when the user closes it, because an agent in Terminal mode starts again for it. Full access is ink on the stage, inverted, so that it is seen at a glance; the other permissions are plain. How full the context is, is a ring beside the model, and from 80 percent on also said in words.
+- **The field** is a card at the lower edge of a pane, 10 from its sides, with the deepest shadow of all cards. Above are the words, growing to twelve lines; below them a row: what to add and what the agent may do without asking at the left, its model with the tile of its agent at the right, and one button that sends, or stops while the agent works. Below the card stand the folder and the branch. Opening a session puts the keyboard there.
+- The model opens the one control for a model and its options. The choice is sent once, when the user closes it, because an agent in Terminal mode starts again for it. Full access is ink on the pane, inverted, so that it is seen at a glance; the other permissions are plain. How full the context is, is a ring beside the model, and from 80 percent on also said in words.
 - `Enter` sends, `Shift Enter` breaks the line. While the agent works, `Enter` lets the words wait for the end of the turn and `Ctrl Enter` says them at once. What will happen is said beside the button as soon as something is written.
 - `Escape` stops the turn, from anywhere in the session.
 - **What waits stands above the field**, joined to it, in the order in which the agent will read it. Each line can be said now, changed or taken back. If a turn fails or is stopped, everything is held back; a line says why, with a button that goes on.
@@ -119,7 +125,7 @@ What mia could not do is said in a small notice at the lower edge, which takes n
 
 ## Terminal mode
 
-The agent's own interface fills the pane without a frame, in mia's type and colours. The row of tabs stays the same; permission, model and context stand in one line below. While no program runs, the place says why and offers the way on.
+The agent's own interface fills the pane without a frame, in mia's type and colours. The header stays the same; permission, model and context stand in one line below. While no program runs, the place says why and offers the way on.
 
 What is said there is not in the conversation, so a line in it says that it went on elsewhere. An agent that can follow the background of its terminal is told to, because the user may have chosen its colours for another one.
 
@@ -127,89 +133,91 @@ Chat and Terminal cannot be exchanged in the middle of a turn. The choice is dim
 
 ## Bots
 
-- **A new bot** needs a name and nothing else; everything has a value that works. Who it is stands at the left, how it works at the right, and below 960 pixels one after the other. Its emblem is drawn at once and can be changed. One that is not ready yet waits while the user looks elsewhere.
-- **Templates** come first, as cards with a large icon on a coloured tile and what the template brings along, such as when it starts by itself. Trying another one keeps what was written for the one before.
-- **The profile** has the same order. What is changed there counts at once. Only the texts of its files are saved with a button, because the bot writes them too. When both have written, both versions stand there as a diff, and nothing is lost until the user has chosen.
+- **A new bot** needs a name and nothing else; everything has a value that works. Who it is stands at the left, how it works at the right, and below 960 pixels one after the other. Its portrait is picked at once, one that no other bot has, and can be changed. One that is not ready yet waits while the user looks elsewhere.
+- **Templates** come first, as cards with a banner of 74 that has its name and when it starts by itself, and below what it does. Trying another one keeps what was written for the one before.
+- **The profile** has the same order, with the character at the left on a banner of 300 by 250, below it the name, what it is, how much it has done, and the way to its Home. What is changed there counts at once. Only the texts of its files are saved with a button, because the bot writes them too. When both have written, both versions stand there as a diff, and nothing is lost until the user has chosen.
 - **An agent that cannot be used** stays among the others, with what is wrong in place of its version and what to do below.
-- **Picking a bot** brings its Home session into the active pane, with the keyboard in the field, and its panel beside it. If its session does not run, the first words start it; they stay in the field until the bot has got them. The profile opens as a tab from the banner.
+- **Picking a bot** brings its Home session into the active pane, with the keyboard in the field, and its panel beside it. If its session does not run, the first words start it; they stay in the field until the bot has got them. The profile opens from the banner at the top of the panel.
 - **An item** opens in the side panel in place of the list of items, with a way back: how it stands and what it is, when it counts as done, its question if it has one, what the user can do about it, its sessions with what came of them, and what has happened so far, the newest first. Whatever ends it while workers are at it asks first.
-- **The changes of a worker** ask by themselves once its bot has nothing more to say: how large they are, and buttons that do at once what they say. While the item has a question, they stand below it on the same card, which has one answer in coral and not two.
+- **The changes of a worker** ask by themselves once its bot has nothing more to say: how large they are, and buttons that do at once what they say. While the item has a question, they stand below it on the same card, which has one answer in ink and not two.
 - **A session of the user's own** begins with a dialog that has the same lines as a bot: agent, model, mode and permission, below the project.
-- **Automations and messages** have their list beside the rail and one entry of it on the stage. Below 860 pixels there is one of the two, with a way back. What the user has changed or written there waits while they look elsewhere.
-- **An automation** says when it runs in words, with its next three times below, so that nobody has to know cron, though those who do can write it. Its plan is saved with a button, because half a plan must not run. Its history says what came of each run, and why one was left out. In the list, those that fail come first.
-- **Messages** are one conversation for all that follows from one word of the user, or one run of an automation. Each says who told whom, and as long as it has not arrived, what is open and what the user can do about it. Everybody in it has their emblem and name, the user stands at the right; the user writes to one of them, or mentions others with `@`.
+- **Automations and messages** have their list at the left of the page and one entry of it beside it. Below 860 pixels there is one of the two, with a way back. What the user has changed or written there waits while they look elsewhere.
+- **An automation** says when it runs in words, on the banner of its bot, with its next three times below, so that nobody has to know cron, though those who do can write it. Its plan is saved with a button, because half a plan must not run. Its history says what came of each run, and why one was left out. In the list, those that fail come first.
+- **Messages** are one conversation for all that follows from one word of the user, or one run of an automation. Each is a card beside the portrait of who says it, with who told whom and what kind of message it is above, and as long as it has not arrived, what is open and what the user can do about it. Everybody in it has their portrait and name, the user stands at the right; the user writes to one of them, or mentions others with `@`.
 
-## Emblems
+## Portraits
 
-- **An emblem** is a rounded square, its radius 28 percent of its size, with a white sign on a ground that runs through three bright neighbours of one colour from the upper left to the lower right; a hair of light along its edge, nothing dark in it. The sign is made of one to five shapes in white at full, nine or five tenths, so that where they overlap there is depth.
-- Signs: petals, two discs, arcs, prism, moon, star, wave, ring. Together with the grounds they make 64 emblems; a new bot gets one whose sign and ground nobody has yet. In place of it the user may choose a picture of their own.
-
-| Ground | From | Over | To | Middle |
-| --- | --- | --- | --- | --- |
-| jade | `#34E0A1` | `#0FBF8F` | `#00A596` | `#12C796` |
-| amber | `#FFC53D` | `#FF9A2E` | `#FF7A2F` | `#FF9A2E` |
-| iris | `#8E9BFF` | `#6B72FF` | `#6250F5` | `#6B72FF` |
-| orchid | `#FF8CCB` | `#F05CC0` | `#C94BE8` | `#F05CC0` |
-| moss | `#B5E550` | `#6CCB4A` | `#2DB55F` | `#6CCB4A` |
-| sky | `#4FD8FF` | `#1FA8FF` | `#2B7BFF` | `#1FA8FF` |
-| rose | `#FF9BA8` | `#F7647F` | `#E8457A` | `#F7647F` |
-| slate | `#A3AEC2` | `#7C899F` | `#5F6C84` | `#8793A8` |
-
-- Sizes: 44 on a banner, 28 in the list, 26 on cards, 22 where somebody speaks, 15 in a tab, 12 to 14 where it only accompanies a name.
-- A worker has the emblem of its bot. A name in a bot's colour is its middle colour mixed with ink until it can be read: at least 4.5 to 1.
-- An agent such as Claude Code is a small tile with a letter: C on orange, X on graphite, π on violet, A on sky. A project is a tile with two letters. The user is a circle, with an initial or a picture.
-- **mia's own mark** is an `m` of two arches in white on a ground from `#FF7A50` over `#FF5630` to `#F5402A`, the one exception to the rule of coral, because it is mia's signature.
-- **Large icons**, on the cards of the start and of templates, are filled and white on a tile of 32 in one full colour.
+- **A portrait** is the head of a character, drawn like a comic: contours in dark plum, hair and clothes in two tones with a sharp edge between them, bright eyes with lights in them, a plain ground in one colour with a few printed dots. Everybody looks at the user and is friendly. The radius is 24 percent of the size.
+- There are two sets of 24: **people** and **animals**. All are drawn for mia, of nobody who exists. A new bot gets one of the people that no bot has yet; the user can pick another from both sets, have one picked at random, or take a picture of their own.
+- Each exists three times: as a whole from 33 on; below that closer, without the dots, so that the face stays readable; and as a **bust** without a ground. Sizes: 52 where one is picked, 30 in the side column, 26 to 32 on cards and beside messages, 20 in a header, 17 to 24 where it only accompanies a name.
+- **A banner** is a surface in the ground of the portrait, in the dark in a deep tone of the same colour, with printed dots that grow towards the upper right corner. The bust stands on its lower edge and leans out over the upper one by a sixth of its height. Text on it is ink in the light and white in the dark, and signs stand on it in a pill.
+- **The bot's own colours**, for each portrait: the ground and the dots of its banner in both themes, the bubble, which in the dark is the ground of the banner, and the bar. `look/portraits/tones.tsv` in the drawing has them all. A picture of the user's own gets the colours of the portrait whose ground is nearest to its own.
+- **The start** has six busts side by side that look over the upper edge of the field.
+- A worker has the portrait of its bot.
+- An agent such as Claude Code is a tile with a white letter, 30 in the settings and 16 beside a model: C on `#E8703A`, X on `#3B4152`, π on `#7C5CFF`, A on `#2F6BFF`. A project is an icon of a folder. The user is a circle, with an initial or a picture.
+- **mia's own mark** is an `m` of two arches that overlap, in `#FF5630`, `#FFB199` and where both are `#D63A1E`, the one exception to the rule of coral, because it is mia's signature.
 
 ## Colour
 
 | Name | Light | Dark | Use |
 | --- | --- | --- | --- |
-| ground | `#F1F2F5` | `#101113` | the window |
-| sheet | `#FFFFFF` | `#191A1D` | panes, side panel |
-| raised | `#FFFFFF` | `#232529` | cards, the field, menus, dialogs, plain buttons, the bot and the place that are open |
-| on the ground | `#FFFFFF` | `#1B1C1F` | the search, the card for use |
-| well | `#F6F7F9` | `#121315` | what lies in a sheet: code, changes, commands, terminals, pills |
-| line | `#E6E8EC`, stronger `#D9DCE2` | `#2A2C31`, stronger `#363940` | edges, dividers |
-| hover, selected | `#F3F4F7`, `#ECEEF2` | `#1F2024`, `#2A2C31` | rows, tabs |
-| ink | `#16181D` | `#F4F5F7` | text |
-| soft | `#4A4F5A` | `#B9BCC4` | secondary text, icons |
-| faint | `#626875` | `#9498A2` | labels, times, hints |
-| blue | `#1D5CF0` | `#7AA5FF` | mia's own colour: links, focus, what is selected, waits for others |
-| blue, filled | `#1D63F5` | `#2F6BFF` | the main button of a view, sending, switches; white on it |
-| words of the user | `#E5EEFF` | `#1F3A78` | the bubble |
-| **coral** | `#C92B0B` | `#FF8563` | **waits for the user, only** |
-| coral, filled | `#DB330D`, white on it | `#FF6B45`, `#240800` on it | the answer that is meant to be given |
-| coral, sign | `#F24E26` | `#FF6B45` | the disc, the edge of a card that asks |
+| ground | `#EFF0F3` | `#09090B` | the window |
+| pane | `#FAFAFB` | `#131416` | panes, side panel, terminals |
+| card | `#FFFFFF` | `#1E1F22` | cards, the field, what is open in the side column, what floats |
+| well | `#F3F4F6` | `#191A1D` | what lies in a card: a command, a branch |
+| quiet | `#EDEEF1` | `#26272B` | plain buttons, pills, choices, code within a sentence |
+| hover | `#F0F1F4`, on the ground `#E6E8EC` | `#1B1C1F` | rows |
+| line | `#ECEDF0` | `#222327` | between rows of settings and of long lists, nowhere else |
+| track | `#E4E6EB` | `#303238` | what is left of a bar, the ring of who is at work |
+| place for a pane | `#E3ECFF` | `#1D2A48` | where a dragged pane will stand |
+| ink | `#15171C` | `#F4F4F6` | text |
+| ink, filled | `#17191E`, `#FFFFFF` on it | `#F2F3F5`, `#17191E` on it | the main button of a view, sending, switches |
+| soft | `#4B4F59` | `#B2B5BD` | secondary text, icons |
+| faint | `#646873` | `#8F939D` | labels, times, hints |
+| tile | `#E6E8ED` | `#151619` | the search and the places in the side column |
+| words of the user | `#ECEDF1` | `#26282C` | the bubble where no bot is spoken to |
+| blue | `#1D5CF0` | `#7AA5FF` | links, focus, the active pane, waits for others |
+| **coral** | `#C92B0B`, sign `#F24E26` | `#FF8563`, sign `#FF6B45` | **waits for the user, only** |
 | amber, sign | `#F09A00` | `#FFC53D` | at work, changing; never for text |
 | green | `#077845`, sign `#0FA35F` | `#4ADE95`, sign `#2BD07F` | done, running, added |
 | red | `#D11A48` | `#FF7D9A` | failed, removed |
-| violet | `#7038F0`, sign `#8B5CF6` | `#B79CFF`, sign `#9B7BFF` | searching, automations, branches |
+| violet | `#6B34E8`, sign `#7C5CFF` | `#B79CFF`, sign `#9B87FF` | searching, automations, branches |
 | teal | `#0A7390`, sign `#0A9CBD` | `#5AD1EE`, sign `#22C3E6` | handing over, agents |
-| lines added, removed | `#E5F8EE`, `#FFEBEF` | `#12301F`, `#3A1620` | changes |
+| lines added, removed | `#E9F9F0`, `#FFF0F2` | `#14281D`, `#341920` | changes |
 
-Every colour is opaque: what lies on something else has a value of its own and is not mixed from two. The bubble and the lines of changes are the only coloured surfaces that carry text besides filled buttons. Text keeps a contrast of at least 4.5 to 1 on every surface it appears on; a test measures all pairs in both themes.
+Every colour of a surface is opaque: what lies on something else has a value of its own and is not mixed from two. Lines of changes, the place for a pane, and the banners and bubbles of bots are the only coloured surfaces. Text keeps a contrast of at least 4.5 to 1 on every surface it appears on; a test measures all pairs in both themes.
 
-**Edges and shadows.** Sheets and cards have an edge of one pixel in line. What is raised has, besides, a neutral shadow: 10 down, 24 soft, drawn in by 10, 14 percent in the light, and 12, 28, 12 and 60 percent in the dark. Menus and dialogs have it twice as deep. A card that asks has its edge in coral and is otherwise like any other.
+**Edges and shadows.** The edge of a layer is a breath of one pixel, not a line. Its shadow is soft, mostly below it, in the neutral tone `#141721` in the light and in black in the dark, never coloured. Written as down, soft, drawn in, strength:
+
+| Layer | Light: edge and shadows | Dark: edge in white and shadows |
+| --- | --- | --- |
+| card, what is open in the side column | 4.5 %; 1 1 0 3 %; 4 10 -4 10 % | 5 %; 1 2 0 30 %; 6 14 -6 60 % |
+| pane, side panel | 3 %; 1 2 0 3 %; 14 34 -16 16 % | 4.5 %; 16 40 -16 90 % |
+| the field | 5 %; 2 4 -1 5 %; 18 40 -14 22 % | 7.5 %; 2 6 0 35 %; 20 44 -14 95 % |
+| menus, dialogs, what is dragged | 6 %; 8 16 -4 10 %; 36 72 -16 36 % | 10 %; 10 20 -4 60 %; 40 80 -16 100 % |
+
+A filled coral pill, `#DB330D` with white on it, in the dark `#FF6B45` with `#240800`, says "waits for you" on a banner. Behind a dialog and the search everything is dimmed by a tenth, in the dark by four tenths.
 
 A failure that needs the user is shown in coral like any other decision. A failure that will resolve itself, such as a usage limit with a known end, is *waiting*. Destructive actions are ordinary buttons that ask once, naming what will be lost.
 
 ## Icons
 
-**Fluent System Icons**, bundled: *regular* as a rule, *filled* for the place that is selected, for what is switched on, for kinds of work, and in filled buttons. 16 everywhere and 20 in the rail, each in the drawing that was made for that size and never scaled, except with the whole of mia. In the settings they stand white on a tile of 18 in a full colour. mia draws its own only where the set has none.
+**Fluent System Icons**, bundled: *regular* as a rule, *filled* for the place that is selected, for what is switched on, for kinds of work, and in filled buttons. 16 everywhere, in the drawing that was made for that size and never scaled, except with the whole of mia. mia draws its own only where the set has none.
 
 ## Type
 
 - **Figtree** for the interface and **JetBrains Mono** for code and terminals, both bundled. Chinese falls back to the system's Noto Sans CJK SC or its equivalent, also inside monospaced text. Code shows its characters as they are, without ligatures.
-- Sizes: 22 for the heading of the start, 18 for that of a page, 15 to 16 for the name of a place, of the overview and of a bot on its panel, 13 to 14 for a question, 13 for what is said, 12.5 for names, rows and tabs, 12 for buttons and details, 11 to 11.5 for labels, times, second lines and code. Nothing smaller except a number in a badge and a letter on a tile.
+- Sizes: 26 for the heading of the start, 18 for the name of a page, 14 for that of a bot on its panel and for a question, 13.5 for the title of a pane, 13 for what is said, 12.5 for names, rows and titles, 12 for buttons and details, 11 to 11.5 for labels, times, second lines and code. Nothing smaller except a number in a badge and a letter on a tile.
 - **The whole of mia** can be made larger or smaller, from 80 to 200 percent, with `Ctrl +`, `Ctrl -` and `Ctrl 0` and in the settings. Every size here goes through that one factor, type, icons, rows and gaps alike.
-- Weights: 400 as a rule, 500 for names, titles, buttons and what is selected, 600 for headings of places and pages. Nothing is heavier. Chinese is regular, medium and bold at the same places.
-- What is said has a line height of 21.
+- Weights: 400 as a rule, 500 for names, titles, buttons and what is selected, 600 for headings and the titles of panes. Nothing is heavier. Chinese is regular, medium and bold at the same places.
+- What is said has a line height of 22.
 
 ## Shape
 
-- Radius 6 for rows, tabs, buttons and tiles of icons, 8 for wells, cards of work and bots in the list, 9 for cards, the field and tiles in the rail, 10 for sheets and bubbles, whose lower right corner is 3; circles only for the user, signs and numbers.
-- Buttons are 26 high, small ones 24, items 27, sessions in the list 26, bots 42, the row of tabs 36, the top bar 38. Settings have rows of at least 50, with the name at the left and the control at the right edge. What can be pressed answers in the whole of its row, also where it looks smaller.
+- Radii are small: 7 for rows, buttons, choices and wells, 8 for cards, 10 for panes, the field, bubbles and what floats; the lower right corner of a bubble is 3. Circles only for the user, for sending, for signs, numbers and switches.
+- **Cards** are for what is alive: what an agent did, a change, a question, a session in the overview, a group of settings. A card never lies in a card; what needs a place of its own in one is a well.
+- **Plain buttons** are filled in the quiet tone, the main one in ink. Buttons that are only an icon have nothing around them until the pointer is over them.
+- Buttons are 28 high, small ones 26, places 29, sessions in the column 27, bots 44, the header of a pane 44, that of a page 52. Settings have rows of at least 52, with the name at the left and the control at the right edge. What can be pressed answers in the whole of its row, also where it looks smaller.
 - Spacing in steps of 2, usually 6, 8 and 12.
 
 ## Motion
@@ -217,10 +225,10 @@ A failure that needs the user is shown in coral like any other decision. A failu
 Movement is quick and quiet: 140 to 220 milliseconds, slowing down towards the end, without bouncing.
 
 - Under the pointer a row fills and a card that can be opened lifts by 1. Pressed, a button shrinks to 98 percent.
-- A message comes in from 6 below while it fades in. A card that asks does the same, and the number in the rail pulses once.
+- A message comes in from 6 below while it fades in. A card that asks does the same, and the coral number pulses once.
 - The arc of whoever is at work runs around once in 1.6 seconds, all arcs together.
-- When an item is done, its sign turns into the tick and light runs over the emblem of its bot once.
-- Places change by fading with a slide of 8. Panes move to their new places when the stage is divided.
+- When an item is done, its sign turns into the tick and light runs over the portrait of its bot once.
+- Places change by fading with a slide of 8. Panes move to their new places when the arrangement changes. A pane that is taken up rises from its place.
 - Nothing moves in a window or a pane that is not seen, and with reduced motion everything is there at once. A window in which nobody is busy draws no frames.
 
 ## Words
@@ -241,17 +249,20 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Ctrl K` | search and commands | `Ctrl Shift K` |
 | `Ctrl 1` | what waits for you | |
 | `Ctrl 2` … `Ctrl 9` | the bots, in the order of the list | |
-| `F6`, `Shift F6` | the next or previous part of the window: rail, top bar, list, each pane, side panel | `Ctrl F6` |
-| `Ctrl Tab`, `Ctrl Shift Tab` | the next or previous tab of the pane | the same |
-| `Ctrl Shift W` | close the tab | the same |
+| `F6`, `Shift F6` | the next or previous part of the window: side column, each pane, side panel | `Ctrl F6` |
+| `Ctrl Tab`, `Ctrl Shift Tab` | the pane that was active before, and further back | the same |
+| `Ctrl Shift W` | close the pane | the same |
+| `Ctrl B` | fold the side column away, and back | |
 | `Ctrl Shift B` | open or close the side panel | the same |
 | `Ctrl \`, `Ctrl Shift \` | divide the pane to the right, or downwards | `Ctrl Shift \` to the right |
 | `Alt` with an arrow | the pane in that direction | `Ctrl Shift` with it |
-| `Ctrl Shift Enter` | let the pane fill the stage, and back | the same |
+| `Alt Shift` with an arrow | move the pane in that direction | `Ctrl Alt Shift` with it |
+| `Alt 1` … `Alt 9` | the answer with that number | |
+| `Ctrl Shift Enter` | let the pane fill the content area, and back | the same |
 | `Ctrl F` | find in the session | `Ctrl Shift F` |
 | `Enter`, `Ctrl Enter` | send, or while the agent works, wait and say it at once | |
 | `Escape` | stop the agent's turn | |
 | `Ctrl ,` | settings | |
 | `Ctrl +`, `Ctrl -`, `Ctrl 0` | make mia larger, smaller, or as it was | the same |
 | `Ctrl Q` | quit mia | `Ctrl Shift Q` |
-| arrow keys | move within a list or a row of tabs, or move the edge that has focus | |
+| arrow keys | move within a list, or move the edge that has focus | |
