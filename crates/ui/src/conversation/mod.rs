@@ -23,7 +23,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, InquiryId, Passage, Session, SessionId};
+use mia_domain::{Entry, Passage, Session, SessionId};
 
 pub use self::{
     prose::{Flow, prose},
@@ -41,12 +41,30 @@ use crate::{
     composer::Composer,
     pt, spoken,
     standing::standing,
-    window::desk::{Desk, Finds, Shown},
+    window::{
+        desk::{Asked, Desk, Finds, Shown},
+        entries,
+    },
 };
 
 /// The entries before the ones that are known are loaded once this many rows or less are left
 /// above.
 const NEAR_THE_START: usize = 6;
+
+/// Gives the answer with this number to what the agent has stopped for.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = mia, no_json)]
+struct GiveAnswer(usize);
+
+const KEYS: &str = "Conversation";
+
+pub(crate) fn init(cx: &mut App) {
+    let keys = [
+        "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
+    ];
+    let give = |(key, number)| KeyBinding::new(key, GiveAnswer(number), Some(KEYS));
+    cx.bind_keys(keys.into_iter().zip(1..).map(give));
+}
 
 pub struct Conversation {
     desk: Entity<Desk>,
@@ -231,7 +249,7 @@ impl Conversation {
         self.desk.read(cx).workbench().session(self.session)
     }
 
-    fn row(&mut self, nth: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&mut self, nth: usize, cx: &mut Context<Self>) -> AnyElement {
         // After a failure it is up to the user to try again.
         if nth < NEAR_THE_START && self.closeup.read(cx).failure().is_none() {
             self.closeup.update(cx, Closeup::load_earlier);
@@ -254,7 +272,6 @@ impl Conversation {
                 };
                 self.passage(TextOf::Writing, &text, cx)
             }
-            Row::Inquiry(id) => self.inquiry(&id, window, cx),
             Row::Now => self.now(cx),
         };
         let on_screen = self.on_screen.clone();
@@ -270,25 +287,41 @@ impl Conversation {
             .into_any_element()
     }
 
-    /// What the agent asks, where its work has stopped.
-    fn inquiry(&self, id: &InquiryId, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(inquiry) = self.closeup.read(cx).inquiry(id).cloned() else {
-            return div().into_any_element();
+    /// What the agent has stopped for, right above the field, because the user can answer it or
+    /// write something else.
+    fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let desk = &self.desk;
+        let card = match desk.read(cx).question(self.session, cx)? {
+            Asked::BySession(session, id) => {
+                let inquiry = self.closeup.read(cx).inquiry(&id).cloned()?;
+                let since = self.state(cx)?.since;
+                asking::card(desk, session, &inquiry, Shown::InPlace, window, cx).since(since)
+            }
+            Asked::ByItem(item) => {
+                let item = desk.read(cx).workbench().item(item).cloned()?;
+                entries::decision(desk, &item, Shown::InPlace, window, cx)?
+            }
         };
-        let since = self.state(cx).map(|session| session.since);
-        let card = asking::card(
-            &self.desk,
-            self.session,
-            &inquiry,
-            Shown::InPlace,
-            window,
-            cx,
-        );
-        let card = match since {
-            Some(since) => card.since(since),
-            None => card,
-        };
-        div().py(pt(8.)).child(card).into_any_element()
+        let question = div()
+            .id("question")
+            .flex_none()
+            // It may be a long command, and what was said before belongs to it.
+            .max_h(window.viewport_size().height / 2.)
+            .overflow_y_scroll()
+            // Its edge lies outside of the card.
+            .px(pt(1.))
+            .pt(pt(1.))
+            .pb(pt(8.))
+            .child(card);
+        Some(question.into_any_element())
+    }
+
+    fn give_answer(&mut self, GiveAnswer(number): &GiveAnswer, cx: &mut Context<Self>) {
+        self.desk.update(cx, |desk, cx| {
+            if let Some(asked) = desk.question(self.session, cx) {
+                desk.answer_by_number(&asked, *number, cx);
+            }
+        });
     }
 
     /// Below everything that was said.
@@ -357,15 +390,16 @@ impl Focusable for Conversation {
 }
 
 impl Render for Conversation {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
+        let question = self.question(window, cx);
         self.texts.begin_frame();
         self.on_screen.borrow_mut().clear();
         let rows = MessageScroller::new(
             "transcript",
             self.scroller.clone(),
-            cx.processor(|this, nth, window, cx| this.row(nth, window, cx)),
+            cx.processor(|this, nth, _, cx| this.row(nth, cx)),
         )
         .with_row_style(StyleRefinement::default().px_0().pb_0())
         .with_list_style(StyleRefinement::default().pt_0().pb(pt(16.)))
@@ -386,6 +420,8 @@ impl Render for Conversation {
             .role(Role::Region)
             .aria_label(l.the_conversation())
             .test_support()
+            .key_context(KEYS)
+            .on_action(cx.listener(|this, answer, _, cx| this.give_answer(answer, cx)))
             .track_focus(&self.focus)
             .v_flex()
             .size_full()
@@ -416,6 +452,7 @@ impl Render for Conversation {
                     // Its text stands under that of the conversation.
                     .px(pt(8.))
                     .pb(pt(8.))
+                    .children(question)
                     .child(self.composer.clone()),
             )
     }

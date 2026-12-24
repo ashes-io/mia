@@ -91,6 +91,17 @@ impl Reply {
         }
     }
 
+    /// Picks an answer by its number, which goes on from one question to the next.
+    pub fn pick_by_number(&mut self, mut number: usize, cx: &mut Context<Self>) {
+        for question in 0..self.questions.len() {
+            let count = self.questions[question].decision.answers.len();
+            if (1..=count).contains(&number) {
+                return self.pick(question, number - 1, cx);
+            }
+            number = number.saturating_sub(count);
+        }
+    }
+
     /// Lets the user answer in their own words.
     pub(super) fn start_writing(
         &mut self,

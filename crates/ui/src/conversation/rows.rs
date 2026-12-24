@@ -1,7 +1,7 @@
 //! Which rows a conversation has: one for whatever is said, one for each stretch of work in
 //! between, and one for each turn that is over, which stands for all that was done in it.
 
-use mia_domain::{Act, Entry, Inquiry, InquiryId, Live, Notice, Passage, Subject};
+use mia_domain::{Act, Entry, Inquiry, Live, Notice, Passage, Subject};
 
 use crate::closeup::Place;
 
@@ -19,7 +19,6 @@ pub enum Row {
     Turn(Turn),
     /// What the agent is saying.
     Writing,
-    Inquiry(InquiryId),
     /// How things stand now. Always the last row.
     Now,
 }
@@ -223,7 +222,7 @@ fn places(row: &Row) -> impl Iterator<Item = Place> {
     let (one, steps) = match row {
         Row::Entry(place) | Row::Said(place) | Row::Aside(place) => (Some(*place), &[][..]),
         Row::Steps(steps) => (None, &steps[..]),
-        Row::Turn(_) | Row::Writing | Row::Inquiry(_) | Row::Now => (None, &[][..]),
+        Row::Turn(_) | Row::Writing | Row::Now => (None, &[][..]),
     };
     let steps = steps.iter().filter_map(|step| match step {
         Step::Entry(place) | Step::Act(place) => Some(*place),
@@ -298,9 +297,6 @@ fn add_live(rows: &mut Vec<Row>, live: &Live) {
     }
     for running in &live.running {
         add_step(rows, Step::Running(running.call.id.clone()));
-    }
-    for inquiry in &live.inquiries {
-        rows.push(Row::Inquiry(inquiry.id.clone()));
     }
     rows.push(Row::Now);
 }

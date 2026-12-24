@@ -578,6 +578,43 @@ impl Desk {
         }
     }
 
+    /// What the agent of a session has stopped for. While it works, no question to the user is in
+    /// its way.
+    pub fn question(&self, session: SessionId, cx: &App) -> Option<Asked> {
+        let closeup = self.close_look(session);
+        let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first());
+        if let Some(inquiry) = inquiry {
+            return Some(Asked::BySession(session, inquiry.id.clone()));
+        }
+        if self.workbench.session(session)?.state.is_running() {
+            return None;
+        }
+        Some(Asked::ByItem(self.workbench.asked_by(session)?.id))
+    }
+
+    /// Gives the answer with this number to a question that is shown in its place.
+    pub fn answer_by_number(&mut self, asked: &Asked, number: usize, cx: &mut Context<Self>) {
+        if self.is_answered(asked) {
+            return;
+        }
+        if let Asked::BySession(session, id) = asked {
+            let closeup = self.close_look(*session);
+            let inquiry = closeup.and_then(|it| it.read(cx).inquiry(id));
+            if let Some(mia_domain::Subject::Tool { approvals, .. }) = inquiry.map(|it| &it.subject)
+            {
+                let approval = number.checked_sub(1).and_then(|nth| approvals.get(nth));
+                if let Some(response) = approval.map(|it| Response::Approval(it.id.clone())) {
+                    self.respond(*session, id, response, cx);
+                }
+                return;
+            }
+        }
+        if let Some((reply, _)) = self.replies.get(&(asked.clone(), Shown::InPlace)) {
+            let reply = reply.clone();
+            reply.update(cx, |reply, cx| reply.pick_by_number(number, cx));
+        }
+    }
+
     pub fn is_answered(&self, asked: &Asked) -> bool {
         self.answered.contains(asked)
     }
