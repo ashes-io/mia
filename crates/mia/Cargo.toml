@@ -24,6 +24,7 @@ mia-models.workspace = true
 mia-service.workspace = true
 mia-store.workspace = true
 mia-ui.workspace = true
+mia-workflow.workspace = true
 raw-window-handle.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde.workspace = true

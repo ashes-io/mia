@@ -1,9 +1,9 @@
 //! Scripts, what agents answer, and what comes of it. No agent is there.
 
 use mia_workflow::{
-    Answer, Answers, Call, Error, Fault, Job, Limits, Next, Position, Progress, run,
+    Answer, Answers, Call, Error, Fault, Input, Job, Limits, Next, Position, Progress, run,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 type Result<T = ()> = std::result::Result<T, Error>;
 
@@ -39,7 +39,11 @@ fn agents(job: &Job) -> std::result::Result<Value, String> {
 }
 
 fn go(script: &str, answers: &Answers) -> Result<Progress> {
-    run(script, &Map::new(), answers, Limits::default())
+    run(&Input {
+        script: script.to_owned(),
+        answers: answers.clone(),
+        ..Input::default()
+    })
 }
 
 /// Plays a script to its end. Gives how it ended, and all that was asked by the way.
@@ -207,9 +211,12 @@ phase("Late")
 #[test]
 fn a_script_gets_what_it_was_started_with() -> Result {
     let args = json!({"files": ["a", "b"], "most": 0.7, "count": 3, "none": null});
-    let args = args.as_object().expect("it is one");
     let script = "print(args['files'][1], args['most'], args['count'] + 1, args['none'])";
-    let progress = run(script, args, &Answers::new(), Limits::default())?;
+    let progress = run(&Input {
+        script: script.to_owned(),
+        args: args.as_object().cloned().expect("it is one"),
+        ..Input::default()
+    })?;
     assert_eq!(progress.next, Next::End("b 0.7 4 None\n".to_owned()));
     assert_eq!(output("print(args)")?, "{}\n");
     Ok(())
@@ -321,12 +328,17 @@ parallel([1, 2], one)
 
 #[test]
 fn what_never_ends_or_asks_for_too_much_is_stopped() {
-    let limits = Limits {
-        steps: 100_000,
-        agents: 10,
-    };
     let stopped = |script: &str| {
-        run(script, &Map::new(), &Answers::new(), limits).map_err(|error| error.fault)
+        let input = Input {
+            script: script.to_owned(),
+            limits: Limits {
+                steps: 100_000,
+                agents: 10,
+                ..Limits::default()
+            },
+            ..Input::default()
+        };
+        run(&input).map_err(|error| error.fault)
     };
     let ten = "parallel(range(10), lambda n: agent(str(n), duty='build'))";
     assert!(stopped(ten).is_ok());

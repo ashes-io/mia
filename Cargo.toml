@@ -67,6 +67,7 @@ mia-service = { path = "crates/service" }
 mia-store = { path = "crates/store" }
 mia-terminal = { path = "crates/terminal" }
 mia-ui = { path = "crates/ui" }
+mia-workflow = { path = "crates/workflow" }
 mock-api = { path = "crates/mock-api" }
 
 [workspace.lints.rust]

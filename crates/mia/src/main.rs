@@ -43,6 +43,7 @@ for agents and for mia itself:
        mia keep PROGRAM ...      become this program, but end when mia does
        mia ask SHELL             become this shell and have it tell its environment
        mia tell                  tell it
+       mia workflow              run the script of a workflow until it needs an agent
        mia start                 start the service, and return when it can be reached
        mia serve [SHELL]         be the service in the environment that is there
        mia window CALL           open a window for this call";
@@ -135,6 +136,7 @@ fn main() -> ExitCode {
         ["keep", _, ..] => keep(&arguments[1], &arguments[2..]),
         ["ask", shell] => mia_service::become_shell(shell),
         ["tell"] => mia_service::tell(),
+        [mia_workflow::COMMAND] => mia_workflow::serve(),
         ["start"] => explained(mia().and_then(|mia| launch(&mia))),
         ["serve"] => explained(mia().and_then(|mia| Ok(mia_service::run(mia, None)?))),
         // This login shell has not told its environment.
