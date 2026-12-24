@@ -85,6 +85,8 @@ pub enum Act {
     /// Brought an item into this state. It may be in another by now.
     Moved(ItemId, ItemState),
     Stopped(SessionId),
+    /// Proposed a mission for this item. It may have begun by now, or was dismissed.
+    Proposed(MissionId, ItemId),
     /// Began this mission.
     Began(MissionId),
     /// Ended the mission that it leads.

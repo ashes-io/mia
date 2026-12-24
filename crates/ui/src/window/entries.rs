@@ -6,8 +6,8 @@ use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Answer, AutomationCommand, AutomationId, Bot, BotId, ChainCommand, ChainId, Decided, Dialog,
     Item, ItemId, ItemState, Limit, MessageCommand, MessageId, MissionCommand, MissionId,
-    MissionState, Mode, Need, Outcome, Party, Presence, Session, SessionCommand, SessionId,
-    SessionState, Wish, Workbench,
+    MissionState, Mode, Need, Outcome, Party, Presence, ProposalCommand, Session, SessionCommand,
+    SessionId, SessionState, Wish, Words, Workbench,
 };
 
 use super::{
@@ -38,6 +38,7 @@ pub fn need(
         Need::Automation { automation: it, .. } => automation(desk, it.id, cx),
         Need::Chain { chain: it, .. } => chain(desk, it.id, Shown::InList, cx),
         Need::Mission { mission: it, .. } => mission(desk, it.id, cx),
+        Need::Proposal(it) => proposal(desk, it.id, cx),
         Need::Unconfirmed { to, messages } => {
             let messages: Vec<_> = messages.iter().map(|message| message.id).collect();
             unconfirmed(desk, *to, &messages, cx)
@@ -261,6 +262,51 @@ pub fn mission(desk: &Entity<Desk>, mission: MissionId, cx: &App) -> Option<Deci
     let card = card.since(mission.since()).detail(l.halt(halt)?);
     let desk = desk.clone();
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_item(goal, cx))))
+}
+
+/// Whether a mission that a bot has proposed may begin.
+pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<DecisionCard> {
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let proposal = workbench.proposal(proposal)?;
+    let goal = workbench.item(proposal.terms.goal)?;
+    let l = cx.language();
+    let (id, session) = (proposal.id, proposal.session);
+    let begin = ProposalCommand::Begin {
+        proposal: id,
+        title: goal.title.clone(),
+        done_means: goal.done_means.clone(),
+        terms: Box::new(proposal.terms.clone()),
+    };
+    let on_answer = {
+        let desk = desk.clone();
+        move |nth, _: &mut Window, cx: &mut App| {
+            let command = match nth {
+                0 => begin.clone(),
+                _ => ProposalCommand::Dismiss {
+                    proposal: id,
+                    words: Words::default(),
+                },
+            };
+            desk.update(cx, |desk, cx| desk.send(command, cx));
+        }
+    };
+    let card = DecisionCard::choice(
+        ElementId::Uuid(id.into()),
+        l.proposal(proposal, workbench),
+        answers(&[l.begin_the_mission(), l.dismiss_the_proposal()]),
+        on_answer,
+    );
+    let from = Party::Bot(proposal.space);
+    let name = l.party(from, workbench);
+    let card = asked_by(card, workbench.bot_of(from), name, state, l);
+    let detail = match workbench.hurdle_of(proposal) {
+        Some(hurdle) => l.before_it_can_begin(&l.hurdle(&hurdle)),
+        None => goal.done_means.clone(),
+    };
+    let card = card.since(proposal.since).detail(detail);
+    let desk = desk.clone();
+    Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(session, cx))))
 }
 
 /// Whether to send messages again that may or may not have reached someone.

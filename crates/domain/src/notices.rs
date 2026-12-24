@@ -33,7 +33,8 @@ impl NoticeSettings {
             Need::Decision { .. }
             | Need::Page { .. }
             | Need::Chain { .. }
-            | Need::Mission { .. } => self.questions,
+            | Need::Mission { .. }
+            | Need::Proposal(_) => self.questions,
             Need::Session(session) if matches!(session.state, SessionState::Asking(_)) => {
                 self.questions
             }

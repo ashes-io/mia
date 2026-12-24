@@ -6,10 +6,10 @@ use std::iter;
 
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
-    Act, Cancel, Cause, Delivery, Duty, Ending, Formation, Item, ItemId, ItemState, Kind, Loss,
-    Manner, Member, Mission, MissionCommand, MissionId, MissionSettings, MissionState, NoReport,
-    Nudge, Outcome, Part, Party, Portrait, Refused, Role, Session, SessionId, SessionState, Space,
-    TeamSettings, Terms, TrustedFolder, Usage, Verdict, Worktree,
+    Act, Cancel, Cause, Delivery, Duty, Ending, Item, ItemId, ItemState, Kind, Loss, Manner,
+    Member, Mission, MissionCommand, MissionId, MissionState, NoReport, Nudge, Outcome, Part,
+    Party, Portrait, Refused, Role, Session, SessionId, SessionState, Space, Usage, Verdict,
+    Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -18,8 +18,9 @@ use crate::{
     core::{Core, Receipt, new_id},
     instructions::Brief,
     messages::held,
+    proposals::describe_brief,
     tools::Told,
-    workers::{open_jobs, trusted_project, worker_named, workers_in},
+    workers::{open_jobs, worker_named, workers_in},
 };
 
 impl Core {
@@ -100,72 +101,7 @@ impl Core {
         }
     }
 
-    /// A bot wants to begin a mission that is to reach what an item says.
-    pub fn begin_mission(&mut self, lead: SessionId, item: u32, answer: Responder<ToolResult>) {
-        let (space, goal, folder) = match self.new_goal(lead, item) {
-            Ok(goal) => goal,
-            Err(why) => return self.answer_call(lead, Err(why), answer),
-        };
-        let MissionSettings { limits, duties } = self.setting(MissionSettings::NAME);
-        let teams: TeamSettings = self.setting(TeamSettings::NAME);
-        let terms = Terms {
-            goal: goal.id,
-            formation: Formation::Orchestrator,
-            limits,
-            duties,
-            team: teams.team(space.bot).cloned(),
-        };
-        self.found_mission(space, terms, goal.title, folder, move |core, begun| {
-            core.answer_call(lead, begun, answer);
-        });
-    }
-
-    /// Begins a mission. What comes of it is known once mia has chosen the branch.
-    fn found_mission(
-        &mut self,
-        space: Space,
-        terms: Terms,
-        title: String,
-        folder: TrustedFolder,
-        then: impl FnOnce(&mut Self, Told) + Send + 'static,
-    ) {
-        let id = new_id::<MissionId>();
-        let (git, root) = (self.git(Cancel::new()), self.worktrees.clone());
-        self.in_background(
-            move || git.plan(&folder, id, &title, &root),
-            move |core, planned| {
-                let begun = match planned {
-                    Ok(worktree) => core.add_mission(id, space, terms, worktree),
-                    Err(error) => Err(format!("Nothing was begun: {error}.")),
-                };
-                then(core, begun);
-            },
-        );
-    }
-
-    /// The item with this number and the project, if a mission can begin for it.
-    fn new_goal(
-        &self,
-        lead: SessionId,
-        number: u32,
-    ) -> Result<(Space, Item, TrustedFolder), String> {
-        let workbench = self.ledger.workbench();
-        let space = self.known(lead).ok().and_then(Session::space);
-        let space = space.ok_or("This session has no bot.")?;
-        self.require_no_mission(space)?;
-        let item = self.open_item(space, number)?;
-        let item = workbench.item(item).ok_or("The item is gone.")?;
-        let project = space.project.and_then(|project| workbench.project(project));
-        let project = project.ok_or(
-            "Nothing was begun: a mission belongs to a project, and here you work for none. Ask \
-             the user to talk to you about it in the project.",
-        )?;
-        let project = trusted_project(workbench, space, &project.name)?;
-        let folder = project.folder().ok_or("The project is not trusted.")?;
-        Ok((space, item.clone(), folder))
-    }
-
-    fn require_no_mission(&self, space: Space) -> Result<(), String> {
+    pub fn require_no_mission(&self, space: Space) -> Result<(), String> {
         let workbench = self.ledger.workbench();
         let Some(mission) = workbench.mission_in(space) else {
             return Ok(());
@@ -179,34 +115,9 @@ impl Core {
         ))
     }
 
-    fn add_mission(
-        &mut self,
-        id: MissionId,
-        space: Space,
-        terms: Terms,
-        worktree: Worktree,
-    ) -> Told {
-        self.require_no_mission(space)?;
-        let now = self.now();
-        let goal = self
-            .ledger
-            .edit::<Item>(terms.goal)
-            .ok_or("The item is gone.")?;
-        let _ = goal.proceed(now);
-        let told = format!(
-            "The mission for #{} has begun, on the branch `{}`. End your turn now: mia wakes you at \
-             once, with the tools and the instructions for leading it.",
-            goal.number, worktree.branch
-        );
-        let mission = Mission::new(id, space, terms, worktree, now);
-        self.ledger.add(mission);
-        self.renew_lead(space);
-        Ok((Act::Began(id), told))
-    }
-
     /// Whoever leads a mission has other tools and instructions than before and after that, so its
     /// program starts again once it is idle.
-    fn renew_lead(&mut self, space: Space) {
+    pub fn renew_lead(&mut self, space: Space) {
         self.stirred = true;
         let home = self.ledger.workbench().home(space).map(|home| home.id);
         if let Some(program) = home.and_then(|home| self.programs.get_mut(&home)) {
@@ -790,11 +701,15 @@ impl Core {
             .iter()
             .map(|it| it.name(&mission.terms.duties))
             .collect();
+        let brief = mission.terms.brief.as_ref();
+        let brief = brief.map_or(String::new(), describe_brief);
         format!(
-            "{goal}{state}, on the branch `{}`, after {} turns. Its members can have these \
-             duties: {}",
+            "{goal}{state}, in the formation `{}`, on the branch `{}`, after {} of {} turns. Its \
+             members can have these duties: {}{brief}",
+            mission.terms.formation.name(),
             mission.worktree.branch,
             mission.used().turns,
+            mission.terms.limits.turns,
             duties.join(", ")
         )
     }

@@ -50,6 +50,7 @@ enum Line {
     Failing(AutomationId),
     Chain(ChainId),
     Mission(MissionId),
+    Proposal(MissionId),
     Unconfirmed(Party, Vec<MessageId>),
     CutOff(Vec<SessionId>),
     Group(Group, usize),
@@ -133,6 +134,7 @@ impl BotItems {
             Need::Automation { automation, .. } => Line::Failing(automation.id),
             Need::Chain { chain, .. } => Line::Chain(chain.id),
             Need::Mission { mission, .. } => Line::Mission(mission.id),
+            Need::Proposal(proposal) => Line::Proposal(proposal.id),
             Need::Unconfirmed { to, messages } => {
                 Line::Unconfirmed(*to, messages.iter().map(|message| message.id).collect())
             }
@@ -214,6 +216,7 @@ impl BotItems {
             Line::Failing(automation) => card(entries::automation(desk, *automation, cx)?),
             Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
             Line::Mission(mission) => card(entries::mission(desk, *mission, cx)?),
+            Line::Proposal(proposal) => card(entries::proposal(desk, *proposal, cx)?),
             Line::Unconfirmed(to, messages) => card(entries::unconfirmed(desk, *to, messages, cx)?),
             Line::CutOff(workers) => card(entries::cut_off(desk, workers, cx)?),
             Line::Group(group, count) if group.folds() => {

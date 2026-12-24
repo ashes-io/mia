@@ -9,8 +9,8 @@ use std::{
 
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
-    Ask, Call, Gone, ItemChange, ItemUpdate, NewAutomation, NewMember, NewPart, NewWake, PageCall,
-    Responder, SendKind, ToolResult, UserQuestion,
+    Ask, Call, FormationName, Gone, ItemChange, ItemUpdate, NewAutomation, NewMember, NewMission,
+    NewPart, NewRequirement, NewWake, PageCall, Responder, SendKind, ToolResult, UserQuestion,
 };
 use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule, Space};
 use serde_json::{Value, json};
@@ -615,9 +615,21 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
     let elsewhere = server.tools().len();
     let mut server = Server::ready(&mia.bridge.grant(session(1), home));
     assert_eq!(names(&server.tools())[elsewhere..], ["begin_mission"]);
-    server.call(1, "begin_mission", json!({"item": 3}));
+    let mission = json!({"item": 3, "formation": "teamwork", "off_limits": ["The API"],
+        "requirements": [{"text": "It is fast.", "check": "`bench` says 10 ms."}]});
+    server.call(1, "begin_mission", mission);
     let (call, _) = called(&mia);
-    assert_eq!(call, Call::BeginMission { item: 3 });
+    let mission = NewMission {
+        item: 3,
+        formation: Some(FormationName::Teamwork),
+        requirements: vec![NewRequirement {
+            text: "It is fast.".into(),
+            check: "`bench` says 10 ms.".into(),
+        }],
+        off_limits: vec!["The API".into()],
+        script: None,
+    };
+    assert_eq!(call, Call::BeginMission(mission));
 
     mia.bridge.offer_lead(session(1));
     server.next();

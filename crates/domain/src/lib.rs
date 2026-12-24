@@ -8,6 +8,7 @@ mod agent;
 pub mod any_path;
 mod automation;
 mod bot;
+mod brief;
 mod cancel;
 mod chain;
 mod command;
@@ -30,6 +31,7 @@ mod part;
 mod picture;
 mod portrait;
 mod presence;
+mod proposal;
 mod queue;
 mod review;
 mod schedule;
@@ -54,11 +56,12 @@ pub use bot::{
     AgentChoice, AgentId, Bot, BotFile, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
     Written,
 };
+pub use brief::{Brief, Requirement};
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
     AutomationCommand, BotCommand, ChainCommand, Command, Deed, ItemCommand, MessageCommand,
-    MissionCommand, NewItem, NewSession, ProjectCommand, Refused, SessionCommand,
+    MissionCommand, NewItem, NewSession, ProjectCommand, ProposalCommand, Refused, SessionCommand,
 };
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
@@ -85,6 +88,7 @@ pub use part::{Part, PartError};
 pub use picture::{Picture, PictureKind};
 pub use portrait::{Animal, Character, Person, Portrait};
 pub use presence::Presence;
+pub use proposal::{Proposal, WishedMission};
 pub use queue::{Prompt, PromptState, Queue};
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,

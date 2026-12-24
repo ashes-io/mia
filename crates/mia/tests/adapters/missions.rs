@@ -3,8 +3,8 @@
 use std::process::Command;
 
 use mia_domain::{
-    Bot, BotCommand, BotId, Ending, Item, ItemState, MissionState, Mode, PermissionMode, Portrait,
-    Session, SessionState, Space,
+    Bot, BotCommand, BotId, Ending, Formation, Item, ItemState, MissionState, Mode, PermissionMode,
+    Portrait, ProposalCommand, Session, SessionCommand, SessionState, Space, WishedMission, Words,
 };
 use mock_api::Answer;
 use serde_json::{Value, json};
@@ -79,8 +79,26 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
     calls("Ada", "end_mission", json!({"reached": true}));
     ends("Ada");
 
-    let text = "Make the decoder".into();
-    mia.does(BotCommand::Tell { space, text });
+    let wish = WishedMission {
+        formation: Formation::Swarm,
+        team: None,
+    };
+    mia.does(SessionCommand::Say {
+        session: mia.now().home(space).unwrap().id,
+        words: Words {
+            wish: Some(wish),
+            ..Words::from("Make the decoder")
+        },
+        steer: false,
+    });
+    wait_until(|| mia.now().proposal_in(space).is_some());
+    let proposal = mia.now().proposals[0].clone();
+    mia.does(ProposalCommand::Begin {
+        proposal: proposal.id,
+        title: "Decoder".into(),
+        done_means: "It decodes.".into(),
+        terms: Box::new(proposal.terms),
+    });
     // What comes during a turn is read in it, and here the report is for the next one.
     wait_until(|| {
         let workbench = mia.now();
@@ -97,6 +115,7 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
     let workbench = mia.now();
     let mission = &workbench.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
+    assert_eq!(mission.terms.formation, Formation::Swarm);
     let is_done = |item: &Item| *item.state() == ItemState::Done;
     assert!(workbench.parts_of(mission.id).all(is_done));
     let branch = &mission.worktree.branch;

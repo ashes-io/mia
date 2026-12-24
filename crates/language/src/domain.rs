@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use mia_domain::{
     Bot, ChainId, Contents, Dialog, Failure, Fate, Halt, Hurdle, ItemError, Landing, LandingState,
     Mission, MissionLimit, Mode, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit,
-    Refused, Role, Session, SessionState, Verdict, Wish, Words, Workbench,
+    Proposal, Refused, Role, Session, SessionState, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -64,6 +64,12 @@ impl Language {
     pub fn stopped_mission(self, mission: &Mission, workbench: &Workbench) -> String {
         let goal = workbench.item(mission.terms.goal);
         self.mission_has_stopped(goal.map_or("", |item| &item.title))
+    }
+
+    /// What the user is asked when a bot has proposed a mission.
+    pub fn proposal(self, proposal: &Proposal, workbench: &Workbench) -> String {
+        let goal = workbench.item(proposal.terms.goal);
+        self.mission_is_proposed(goal.map_or("", |item| &item.title))
     }
 
     /// Why a mission has stopped, as far as the user has not done it.
@@ -294,6 +300,7 @@ impl Language {
                 self.obstacle(&Obstacle::NotInstalled(program.clone()))
             }
             Hurdle::SignedOut => self.failure(&Failure::SignedOut),
+            Hurdle::NoAuthor => self.git_has_no_author().into(),
             Hurdle::Failed(reason) => reason.clone(),
         }
     }

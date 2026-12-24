@@ -18,7 +18,7 @@
 //! | | Runs from the repository or its configuration |
 //! | --- | --- |
 //! | [`Git::repository`], [`Git::checkouts`], [`GitHub::pull_request`], [`GitHub::events`] | nothing: safe before the user trusts the project |
-//! | [`Git::plan_member`], [`Git::ensure_branch`] | nothing |
+//! | [`Git::plan_member`], [`Git::ensure_branch`], [`Git::require_author`] | nothing |
 //! | [`Git::ensure`], [`Git::changes`], [`Git::compare`], [`Git::standing`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
 //! | [`Git::merge`] | the same, and the program that signs |
 //! | [`Git::commit`], [`Git::commit_and_merge`] | the same, the program that signs, and all hooks |

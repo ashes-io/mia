@@ -141,6 +141,15 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "missions-proposed",
+        state: |l| State {
+            workbench: Ok(sample::proposed(l)),
+            ..usual(l)
+        },
+        memory: || at("Inbox"),
+        acts: &[],
+    },
+    Scene {
         name: "missions-halted",
         state: |l| State {
             workbench: Ok(sample::halted(l)),
@@ -1758,6 +1767,7 @@ fn with_pictures(l: Language) -> State {
     let words = |text: &str, pictures: &[u128]| Words {
         text: text.into(),
         pictures: pictures.iter().copied().map(id).collect(),
+        ..Words::default()
     };
     let slow = l.pick(
         "The report looks like this since yesterday. What is wrong with it?",

@@ -24,7 +24,7 @@ const FINISHED_WORKERS: usize = 10;
 impl Core {
     pub fn call(&mut self, session: SessionId, call: Call, answer: Responder<ToolResult>) {
         match call {
-            Call::BeginMission { item } => self.begin_mission(session, item, answer),
+            Call::BeginMission(new) => self.begin_mission(session, new, answer),
             Call::EndMission { reached } => self.end_mission(session, reached, answer),
             call => {
                 let told = self.carry_out(session, call);
@@ -80,7 +80,7 @@ impl Core {
             Call::HandOver { item, to, text } => self.hand_over(session, space, item, &to, text),
             Call::SetAutomation(new) => self.set_automation(space, new),
             Call::DeleteAutomation { name } => self.drop_automation(space, &name),
-            Call::BeginMission { .. } | Call::EndMission { .. } | Call::Page(_) => {
+            Call::BeginMission(_) | Call::EndMission { .. } | Call::Page(_) => {
                 unreachable!("these are not answered at once")
             }
         }
@@ -136,8 +136,8 @@ impl Core {
         let items = items.map(|item| {
             let (number, title) = (item.number, &item.title);
             let (state, done) = (in_words(item.state()), &item.done_means);
-            let part = self.describe_part(item);
-            format!("#{number} {title}: {state}{part}. Done means: {done}")
+            let (part, proposal) = (self.describe_part(item), self.describe_proposal(item.id));
+            format!("#{number} {title}: {state}{part}{proposal}. Done means: {done}")
         });
 
         let mut text = String::new();

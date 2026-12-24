@@ -23,7 +23,11 @@ fn say(session: SessionId, text: &str, pictures: Vec<PictureId>) -> SessionComma
     let text = text.into();
     SessionCommand::Say {
         session,
-        words: Words { text, pictures },
+        words: Words {
+            text,
+            pictures,
+            ..Words::default()
+        },
         steer: false,
     }
 }
@@ -52,6 +56,7 @@ fn a_picture_goes_to_the_agent_with_the_words_and_stays_with_the_session() {
         Entry::User(Words {
             text: text.into(),
             pictures,
+            ..Words::default()
         })
     };
     let transcript = bench.reads(session, |entries| entries.len() == 3);

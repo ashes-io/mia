@@ -33,6 +33,21 @@ fn member(user: &User, mission: &Worktree, n: u128, job: &str) -> Worktree {
     worktree
 }
 
+#[test]
+fn nobody_can_commit_before_git_knows_the_user() {
+    let user = User::new();
+    let check = || user.mia().require_author(&project(&user.project));
+    check().unwrap();
+    write(
+        &user.folder,
+        ".gitconfig",
+        "[user]\nuseConfigOnly = true\nname = 青\n",
+    );
+    assert!(matches!(check(), Err(Error::NoAuthor)));
+    user.git(&user.project, &["config", "user.email", "qing@example.com"]);
+    check().unwrap();
+}
+
 /// Joins all that is in the worktree of a member.
 fn join(user: &User, member: &Worktree) -> Result<CommitId, Error> {
     let git = user.mia().unattended();

@@ -60,11 +60,14 @@ impl Core {
     pub fn users_input(&self, session: &Session, id: InputId, words: Words) -> Input {
         let folder = self.pictures(session.id);
         let pictures = words.pictures.iter();
+        let wish = words.wish;
+        let wish = wish.and_then(|wish| self.describe_wish(session, wish));
+        let text = words.text + &wish.unwrap_or_default();
         let input = Input {
             pictures: pictures
                 .filter_map(|id| find_picture(&folder, *id))
                 .collect(),
-            ..Input::new(id, words.text, Author::User)
+            ..Input::new(id, text, Author::User)
         };
         let profile = self.agent(&session.agent.agent).map(|(_, profile)| profile);
         let capabilities = profile

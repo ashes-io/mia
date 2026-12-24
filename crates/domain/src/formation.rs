@@ -54,6 +54,16 @@ pub enum NeedsApproval {
 }
 
 impl Formation {
+    /// How agents and the user call it to each other.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Orchestrator => "orchestrator",
+            Self::Swarm => "swarm",
+            Self::Teamwork => "teamwork",
+            Self::Workflow => "workflow",
+        }
+    }
+
     pub fn arrangement(self) -> Arrangement {
         match self {
             Self::Orchestrator => Arrangement {

@@ -41,6 +41,9 @@ pub enum Error {
         folder: PathBuf,
         files: Vec<PathBuf>,
     },
+    /// Git does not know in whose name to commit.
+    #[error("git has no name and email address for commits")]
+    NoAuthor,
     /// The user has not signed in with `gh auth login`.
     #[error("the GitHub CLI is not signed in")]
     SignedOut,
@@ -65,6 +68,7 @@ impl From<Error> for Hurdle {
             Error::NoRemote => Self::NoRemote,
             Error::NotInstalled(program) => Self::NotInstalled(program.into()),
             Error::SignedOut => Self::SignedOut,
+            Error::NoAuthor => Self::NoAuthor,
             other => Self::Failed(other.to_string()),
         }
     }

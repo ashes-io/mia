@@ -6,7 +6,8 @@ use serde_json::Value;
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party, PermissionMode, Permit,
-    Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Words,
+    Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Terms,
+    Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -24,6 +25,7 @@ pub enum Command {
     },
     Chain(ChainCommand),
     Mission(MissionCommand),
+    Proposal(ProposalCommand),
     Message(MessageCommand),
     Project(ProjectCommand),
     Automation(AutomationCommand),
@@ -225,6 +227,21 @@ pub enum MissionCommand {
     Cancel(MissionId),
 }
 
+/// What the user does about a mission that a bot has proposed. Nobody else begins it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ProposalCommand {
+    /// Begins the mission with exactly this, whether the user has changed any of it or not. The
+    /// goal stays the same item.
+    Begin {
+        proposal: MissionId,
+        title: String,
+        done_means: String,
+        terms: Box<Terms>,
+    },
+    /// The user does not want it like that. The bot hears so, with their words if there are any.
+    Dismiss { proposal: MissionId, words: Words },
+}
+
 /// What the user does about a conversation among bots and workers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChainCommand {
@@ -326,6 +343,12 @@ impl From<ChainCommand> for Command {
 impl From<MissionCommand> for Command {
     fn from(command: MissionCommand) -> Self {
         Self::Mission(command)
+    }
+}
+
+impl From<ProposalCommand> for Command {
+    fn from(command: ProposalCommand) -> Self {
+        Self::Proposal(command)
     }
 }
 

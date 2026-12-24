@@ -265,6 +265,7 @@ impl Core {
                 }
                 Command::Chain(command) => self.chain_command(command),
                 Command::Mission(command) => return self.mission_command(command, receipt),
+                Command::Proposal(command) => return self.proposal_command(command, receipt),
                 Command::Message(command) => self.message_command(command),
                 Command::Project(command) => self.project_command(command),
                 Command::Automation(command) => self.automation_command(command),

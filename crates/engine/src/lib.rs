@@ -62,6 +62,7 @@ mod pages;
 mod pictures;
 mod programs;
 mod projects;
+mod proposals;
 mod review;
 mod sessions;
 mod stopwatch;

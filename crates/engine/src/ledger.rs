@@ -2,7 +2,7 @@ use std::{mem, path::PathBuf, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    Mission, MissionId, Picture, PictureId, Project, ProjectId, Run, Session, SessionId,
+    Mission, MissionId, Picture, PictureId, Project, ProjectId, Proposal, Run, Session, SessionId,
     SharedList, Space, Workbench,
 };
 use mia_store::{Change, Error, Page, Position, SpaceFolder, Store};
@@ -113,6 +113,7 @@ records! {
     Message(MessageId) in messages: SharedList,
     Automation(AutomationId) in automations: Vec,
     Mission(MissionId) in missions: Vec,
+    Proposal(MissionId) in proposals: Vec,
 }
 
 impl Ledger {
@@ -175,6 +176,10 @@ impl Ledger {
 
     pub fn delete_mission(&mut self, id: MissionId) {
         self.delete::<Mission>(id, Change::DeleteMission(id));
+    }
+
+    pub fn delete_proposal(&mut self, id: MissionId) {
+        self.delete::<Proposal>(id, Change::DeleteProposal(id));
     }
 
     fn delete<T: Record<List = Vec<T>>>(&mut self, id: T::Id, change: Change<'static>) {

@@ -19,6 +19,7 @@ pub fn all(workbench: &Workbench) -> Value {
         messages,
         automations,
         missions,
+        proposals,
         settings,
     } = workbench;
     let settings: Map<_, _> = settings
@@ -37,6 +38,7 @@ pub fn all(workbench: &Workbench) -> Value {
         "messages": by_id(messages.iter()),
         "automations": by_id(automations),
         "missions": by_id(missions),
+        "proposals": by_id(proposals),
         "settings": settings,
     })
 }

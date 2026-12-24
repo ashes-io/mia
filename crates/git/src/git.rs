@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mia_domain::{Cancel, CommitId, Worktree};
+use mia_domain::{Cancel, CommitId, TrustedFolder, Worktree};
 
 use crate::{
     Error,
@@ -143,6 +143,22 @@ impl Git {
             commit: born.then(|| commit_id(&commit)),
             branch: self.branch(Place::Folder(folder))?,
         })
+    }
+
+    /// Fails with [`Error::NoAuthor`] if git does not know in whose name to commit. Without that,
+    /// nothing can come of any work.
+    pub fn require_author(&self, project: &TrustedFolder) -> Result<(), Error> {
+        let place = Place::Folder(project.path());
+        let is_known = |who: &&str| self.call(place, "var").arg(who).output().is_ok();
+        if ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]
+            .iter()
+            .all(is_known)
+        {
+            return Ok(());
+        }
+        // Where git can do nothing at all, it is not for want of an author.
+        self.branch(place)?;
+        Err(Error::NoAuthor)
     }
 
     fn check_version(&self, folder: &Path) -> Result<(), Error> {

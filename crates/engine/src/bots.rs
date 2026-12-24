@@ -226,6 +226,7 @@ impl Core {
         for mission in missions {
             self.ledger.delete_mission(mission);
         }
+        self.forget_proposals(|proposal| proposal.space == space);
         if let Some(bot) = self.ledger.edit::<Bot>(space.bot) {
             bot.paused_in.remove(&space.project);
         }

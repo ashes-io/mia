@@ -20,6 +20,7 @@ mod modes;
 mod pages;
 mod pictures;
 mod projects;
+mod proposals;
 mod quitting;
 mod recovery;
 #[path = "../../../git/tests/common/script.rs"]

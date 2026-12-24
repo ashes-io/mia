@@ -374,6 +374,8 @@ pub fn halted(l: Language) -> Workbench {
             limits: MissionLimits::default(),
             duties: Vec::new(),
             team: None,
+            brief: None,
+            script: None,
         };
         Mission::new(id(item), space(bot), terms, worktree, ago(minutes))
     };
@@ -385,6 +387,24 @@ pub fn halted(l: Language) -> Workbench {
         release.fall_silent(ago(5));
     }
     workbench.missions = vec![errors, release];
+    workbench
+}
+
+/// The same, but a bot has proposed a mission.
+pub fn proposed(l: Language) -> Workbench {
+    let mut workbench = halted(l);
+    let Mission {
+        id, space, terms, ..
+    } = workbench.missions.swap_remove(0);
+    workbench.missions.clear();
+    workbench.proposals.push(Proposal {
+        id,
+        space,
+        session: workbench.home(space).expect("the bot has a home").id,
+        terms,
+        hurdle: Some(Hurdle::NoAuthor),
+        since: ago(3),
+    });
     workbench
 }
 

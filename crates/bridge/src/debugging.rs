@@ -100,8 +100,8 @@ pub enum WindowCall {
 )]
 pub enum MiaCall {
     /// See what mia knows, as JSON: its projects, bots, sessions, items, chains, messages,
-    /// automations and missions, each under its id, and its settings. Where something is left out
-    /// it says how much that is; ask for that part alone.
+    /// automations, missions and the proposals for them, each under its id, and its settings. Where
+    /// something is left out it says how much that is; ask for that part alone.
     MiaState {
         /// The way to a part, such as `/sessions` or `/sessions/ID/state`. All of it if you do
         /// not say.

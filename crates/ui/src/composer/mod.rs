@@ -71,7 +71,7 @@ impl Composer {
     ) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
         cx.observe(album, |_, _, cx| cx.notify()).detach();
-        let Words { text, pictures } = desk.read(cx).draft(session);
+        let Words { text, pictures, .. } = desk.read(cx).draft(session);
         let words = cx.new(|cx| {
             let end = text.len();
             let mut words = TextareaState::new(window, cx)
@@ -234,6 +234,7 @@ impl Composer {
         let words = Words {
             text: self.words.read(cx).value().into(),
             pictures: self.pictures.clone(),
+            ..Words::default()
         };
         if words.is_empty() {
             return;
@@ -309,6 +310,7 @@ impl Composer {
         let draft = Words {
             text: self.words.read(cx).value().into(),
             pictures: self.pictures.iter().copied().filter(is_there).collect(),
+            ..Words::default()
         };
         self.desk
             .update(cx, |desk, cx| desk.set_draft(self.session, draft, cx));

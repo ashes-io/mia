@@ -11,7 +11,8 @@ use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
     Halt, Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission,
     MissionState, Outcome, PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId,
-    Role, Session, SessionId, SessionState, Setback, SharedList, Space, UserSettings, Wish,
+    Proposal, Role, Session, SessionId, SessionState, Setback, SharedList, Space, UserSettings,
+    Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -25,6 +26,7 @@ pub struct Workbench {
     pub messages: SharedList<Message>,
     pub automations: Vec<Automation>,
     pub missions: Vec<Mission>,
+    pub proposals: Vec<Proposal>,
     /// The parts of the settings by name. Only the owner of a part knows its form.
     pub settings: BTreeMap<String, Value>,
 }
@@ -69,6 +71,8 @@ pub enum Need<'a> {
     /// A mission has stopped by itself. Nobody in it begins anything until the user lets it go on
     /// or cancels it.
     Mission { mission: &'a Mission, halt: Halt },
+    /// A mission begins only once the user has agreed to it.
+    Proposal(&'a Proposal),
     /// Nobody knows whether the agent has got these messages, so only the user sends them again.
     Unconfirmed {
         to: Party,
@@ -131,6 +135,7 @@ impl Need<'_> {
             Self::Automation { setback, .. } => setback.since,
             Self::Chain { chain, .. } => chain.since(),
             Self::Mission { mission, .. } => mission.since(),
+            Self::Proposal(proposal) => proposal.since,
             Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
             Self::CutOff(workers) => earliest(workers.iter().map(|worker| worker.since)),
             Self::Page { request, .. } => request.since,
@@ -152,6 +157,7 @@ impl Need<'_> {
             Self::Automation { automation, .. } => Matter::Automation(automation.id),
             Self::Chain { chain, .. } => Matter::Chain(chain.id),
             Self::Mission { mission, .. } => Matter::Item(mission.terms.goal),
+            Self::Proposal(proposal) => Matter::Session(proposal.session),
             Self::Unconfirmed { messages, .. } => Matter::Chain(messages[0].chain),
             Self::CutOff(workers) => Matter::Session(workers[0].id),
         }
@@ -179,6 +185,7 @@ impl Need<'_> {
                 })
             }
             Self::Mission { mission, .. } => scope.has(Some(mission.space)),
+            Self::Proposal(proposal) => scope.has(Some(proposal.space)),
             Self::Unconfirmed { to, .. } => scope.has(workbench.space_of(*to)),
             Self::CutOff(workers) => workers.iter().any(|worker| scope.has(worker.space())),
         }
@@ -465,7 +472,8 @@ impl Workbench {
             let requests = session.page_requests.open().iter();
             requests.map(move |request| Need::Page { session, request })
         });
-        let needs = chains.chain(missions).chain(unconfirmed);
+        let proposals = self.proposals.iter().map(Need::Proposal);
+        let needs = chains.chain(missions).chain(proposals).chain(unconfirmed);
         let needs = needs.chain(cut_off).chain(pages);
         needs.filter(|need| need.is_in(scope, self)).collect()
     }

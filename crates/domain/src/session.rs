@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Landing, LandingState, Mode,
     PageRequests, Party, PermissionMode, ProjectId, Queue, SessionId, Space, Usage, Verdict,
-    Worktree,
+    WishedMission, Worktree,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -44,6 +44,9 @@ pub struct Session {
     pub spent: Spent,
     #[serde(default)]
     pub page_requests: PageRequests,
+    /// How the user wants what they said last to be worked on.
+    #[serde(default)]
+    pub wish: Option<WishedMission>,
 }
 
 /// The tokens an agent has used on the last day on which it used any, without what came from a
@@ -86,6 +89,7 @@ impl Session {
             landing: None,
             spent: Spent::default(),
             page_requests: PageRequests::default(),
+            wish: None,
         }
     }
 
