@@ -1,0 +1,9 @@
+# The look of rooms
+
+PROTOTYPE, throwaway: a drawing of mia's main views, made to settle how they look. The rules that came out of it are in `docs/design.md` on `main`; nothing here is part of the product.
+
+- `look/pictures`: every scene, light and dark. `split` and `overview` show several agents at once; `single`, `inbox`, `settings` and `start` the rest.
+- `look/style.css`: the exact colours, sizes, radii and shadows.
+- `look/build.py`: draws the scenes into `look/out`. `sh(k)` has the shapes of the emblems as paths, `em` their ground and light, `who` the state around them.
+
+To draw them again: `mkdir look/out look/fonts`, put `figtree-latin-wght-normal.woff2` (npm `@fontsource-variable/figtree`) and `JetBrainsMono-Regular.ttf` into `look/fonts`, unpack npm `@fluentui/svg-icons` into `look/fluent`, have Playwright's headless Chromium, and run `python3 look/build.py [scene…]`.
