@@ -46,19 +46,19 @@ work-is-done = 活干完了，这些改动怎么处理？
 work-ended-early = 活没干完就停了，已有的改动怎么处理？
 chat = 聊天
 terminal = 终端
-before-it-changes-a-file = 改文件、运行命令之前都先问你
-asks-only-before-commands = 运行命令之前才问你
-never-asks-and-can-do = 什么都不问，你能做的它都能做
-asks-first = 先问再做
-edits-files-freely = 可以直接改文件
-full-access = 完全放行
+before-it-changes-a-file = 修改文件、运行命令前先询问
+asks-only-before-commands = 仅在运行命令前询问
+never-asks-and-can-do = 不询问，权限与你相同
+asks-first = 先询问
+edits-files-freely = 可改文件
+full-access = 完全访问
 cut-off = { $count ->
     [1] mia退出时，“{ $title }”被打断了
    *[other] mia退出时，{ $count }个worker被打断了
 }
 can-go-on-in = { $time }后可以继续
 failed-because = 失败：{ $reason }
-no-word-of-models = agent没有说有哪些模型：{ $reason }
+no-word-of-models = agent未提供模型列表：{ $reason }
 
 did-it-arrive = { $count ->
     [1] { $name }收到这条消息了吗？
@@ -69,16 +69,16 @@ project-is-no-longer-here = 项目已经不在mia里
 project-is-not-trusted = 你还没有信任这个项目
 does-not-know-the-agent = mia不认识{ $name }这个agent
 agent-does-not-have-this-mode = 这个agent没有这种模式
-is-not-installed = 没有安装{ $program }
-program-does-not-run = { $program }运行不了：{ $reason }
-is-too-old = { $program } { $found }太旧，mia需要{ $needed }
-value-is-no-longer-there = 密钥环里已经没有{ $variable }的值了
+is-not-installed = 未安装{ $program }
+program-does-not-run = 无法运行{ $program }：{ $reason }
+is-too-old = { $program } { $found }版本过低，mia需要{ $needed }
+value-is-no-longer-there = 密钥环中已没有{ $variable }的值
 keyring-cannot-be-used = 密钥环无法使用：{ $reason }
 no-worktree-could-be-made = 无法为它创建worktree：{ $reason }
 agent-no-longer-has-the-conversation = agent已经没有这段对话了
 agent-refused = agent拒绝启动：{ $reason }
-agent-ended-while-starting = agent在启动时退出了：{ $words }
-agent-did-not-get-ready = agent没有及时准备好
+agent-ended-while-starting = agent启动时退出：{ $words }
+agent-did-not-get-ready = agent未及时就绪
 system-refused = 系统不允许：{ $reason }
 precheck-cannot-be-run = 前置检查运行不了：{ $reason }
 precheck-took-too-long = 前置检查花的时间太长

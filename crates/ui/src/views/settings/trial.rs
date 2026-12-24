@@ -41,25 +41,16 @@ pub fn trial(
     let line = div().h_flex().flex_wrap().gap(pt(8.)).min_h(height::SMALL);
     let test = dress(button("test", label));
     match outcome {
-        None => line.child(test.on_click(press)).child(
-            spoken(l.pick(
-                "One short, real call. It costs a few tokens.",
-                "发送一次简短的真实请求，会用掉少量 token。",
-            ))
-            .list()
-            .text_color(p.faint),
-        ),
+        None => line
+            .child(test.on_click(press))
+            .child(spoken(l.what_a_test_does()).list().text_color(p.faint)),
         Some(None) => line
-            .child(button("stop", l.pick("Stop", "停止")).on_click(press))
+            .child(button("stop", l.stop()).on_click(press))
             .child(Spinner::new())
-            .child(
-                spoken(l.pick("Waiting for the answer…", "正在等回答……"))
-                    .list()
-                    .text_color(p.soft),
-            ),
+            .child(spoken(l.waiting_for_the_answer()).list().text_color(p.soft)),
         Some(Some(Ok(time))) => line
             .child(test.on_click(press))
-            .child(well(l.answered_in(*time), cx)),
+            .child(well(l.answer_took(*time), cx)),
         Some(Some(Err(error))) => line.child(test.on_click(press)).child(
             div()
                 .flex_1()
@@ -70,15 +61,11 @@ pub fn trial(
 }
 
 impl Language {
-    fn answered_in(self, time: Duration) -> SharedString {
-        let (count, unit) = match time.as_millis() {
-            ..1000 => (time.as_millis().to_string(), self.pick("ms", "毫秒")),
-            _ => (format!("{:.1}", time.as_secs_f32()), self.pick("s", "秒")),
+    fn answer_took(self, time: Duration) -> String {
+        let time = match time.as_millis() {
+            milliseconds @ ..1000 => self.milliseconds(milliseconds as u64),
+            _ => self.seconds((time.as_secs_f64() * 10.).round() / 10.),
         };
-        match self {
-            Self::English => format!("Answered in {count} {unit}"),
-            Self::Chinese => format!("{count} {unit}后收到回答"),
-        }
-        .into()
+        self.answered_in(&time)
     }
 }

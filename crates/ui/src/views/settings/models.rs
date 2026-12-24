@@ -13,10 +13,15 @@ use gpui_kit::{
 use mia_domain::ProviderId;
 use mia_models::{Model, Provider};
 
-use super::{head, setup::Setup, trial::trial, way_back};
+use super::{
+    page::{Entry, Group, group, page},
+    setup::Setup,
+    trial::trial,
+};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Row, TextSize as _,
-    button, empty_state, main_button, problem_note, pt, radius, section_label, spoken, text_field,
+    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Sign,
+    TextSize as _, button, empty_state, form, height, main_button, problem_note, pt, radius, sign,
+    spoken, text_field,
     window::{
         desk::{Desk, Spot},
         search::fit,
@@ -38,7 +43,7 @@ pub fn open(
 ) -> AnyView {
     cx.new(|cx| {
         cx.observe(setup, |_, _, cx| cx.notify()).detach();
-        let search = search_field(window, cx);
+        let search = search_field(cx.language().search_the_models(), window, cx);
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         Models {
             desk: desk.clone(),
@@ -49,8 +54,7 @@ pub fn open(
     .into()
 }
 
-fn search_field(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    let hint = cx.language().pick("Search", "搜索");
+fn search_field(hint: &'static str, window: &mut Window, cx: &mut App) -> Entity<InputState> {
     cx.new(|cx| InputState::new(window, cx).placeholder(hint))
 }
 
@@ -64,34 +68,23 @@ impl Render for Models {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let providers = self.setup.read(cx).providers();
-        let page = div().v_flex().gap(pt(12.)).child(head(
-            l.pick("Models", "模型"),
-            l.pick(
-                "The models of your providers that mia can use.",
-                "各个服务商那里 mia 可以使用的模型。",
-            ),
-            cx,
-        ));
+        let page = page(l.models_heading(), l.about_models());
         if providers.is_empty() {
             let desk = self.desk.clone();
-            let title = l.pick("No model yet", "还没有模型");
-            let hint = l.pick(
-                "Models belong to a provider, so add one of those first.",
-                "模型属于服务商，所以要先添加服务商。",
-            );
             let add = main_button("add-provider", l.add_a_provider()).on_click(move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
             });
-            let add = div().pt(pt(12.)).child(add);
-            return page.child(empty_state(title, hint, cx).child(add));
+            let none = empty_state(l.no_model_yet(), l.models_need_a_provider(), cx);
+            return page.above([none.child(div().pt(pt(12.)).child(add))]);
         }
         let many = providers.iter().map(|it| it.models.len()).sum::<usize>() >= MANY;
         let query = self.search.read(cx).value();
         let query = query.trim();
-        let name = l.pick("Search the models", "搜索模型");
-        let search = many.then(|| text_field(&self.search, name, cx));
-        let mut nothing = true;
-        let groups = providers.iter().map(|provider| {
+        let search = many.then(|| {
+            let search = text_field(&self.search, l.search_the_models(), cx);
+            div().max_w(pt(320.)).child(search)
+        });
+        let groups = providers.iter().filter_map(|provider| {
             let found: Vec<_> = (0..provider.models.len())
                 .filter(|nth| {
                     let model = &provider.models[*nth];
@@ -99,57 +92,59 @@ impl Render for Models {
                 })
                 .collect();
             if found.is_empty() && !query.is_empty() {
-                return div();
+                return None;
             }
-            nothing = false;
-            let label = section_label(provider.name.clone(), found.len(), cx).pt(pt(4.));
-            let add = query.is_empty().then(|| add_more(provider, &self.desk, l));
-            div()
-                .v_flex()
-                .child(label)
-                .children(rows(provider, found, &self.desk, l))
-                .child(div().flex().px(pt(8.)).pt(pt(6.)).children(add))
+            let models = models(provider, found, &self.desk, cx);
+            let add = add_more(provider, &self.desk, l);
+            Some(group(provider.name.clone(), models).action(add))
         });
-        let groups: Vec<_> = groups.collect();
-        let nothing = nothing.then(|| {
-            spoken(l.pick("No model is called that.", "没有这样的模型。"))
+        let mut groups: Vec<_> = groups.collect();
+        let nothing = groups.is_empty().then(|| {
+            spoken(l.no_model_is_called_that())
                 .list()
                 .text_color(cx.palette().faint)
         });
-        page.children(search)
-            .child(div().v_flex().gap(pt(12.)).mx(pt(-8.)).children(groups))
-            .children(nothing)
+        let second = groups.split_off(groups.len().div_ceil(2));
+        page.above(search).above(nothing).left(groups).right(second)
     }
 }
 
 /// Models of a provider by their numbers, each leading to its own page.
-fn rows(
+fn models(
     provider: &Provider,
     which: impl IntoIterator<Item = usize>,
     desk: &Entity<Desk>,
-    l: Language,
-) -> impl IntoIterator<Item = Row> {
-    let row = |nth: usize| {
+    cx: &App,
+) -> Div {
+    let l = cx.language();
+    let entries = which.into_iter().map(|nth| {
         let model = &provider.models[nth];
         let (desk, spot) = (desk.clone(), Spot::Model(provider.id, nth));
         let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
             desk.update(cx, |desk, cx| desk.open_settings(spot.clone(), cx));
         };
         let id = ElementId::from((ElementId::Uuid(provider.id.into()), format!("{nth}")));
-        let row = Row::new(id, model.name.clone(), open).detail(l.about_model(model));
+        let entry = Entry::new(id, model.name.clone(), l.about_model(model), open);
         match model.options.len() {
-            0 => row,
-            count => row.time(l.options(count)),
+            0 => entry,
+            count => entry.state(None, l.options(count)),
         }
-    };
-    which.into_iter().map(row).collect::<Vec<_>>()
+    });
+    let entries: Vec<_> = entries.collect();
+    match entries.is_empty() {
+        true => {
+            let none = spoken(l.choose_models_for_mia()).list();
+            div().child(none.text_color(cx.palette().soft))
+        }
+        false => form(entries, cx),
+    }
 }
 
 fn add_more(provider: &Provider, desk: &Entity<Desk>, l: Language) -> impl IntoElement + use<> {
     let (desk, spot) = (desk.clone(), Spot::AddModels(provider.id));
     button(
         ElementId::from((ElementId::Uuid(provider.id.into()), "add")),
-        l.pick("Add models", "添加模型"),
+        l.add_models(),
     )
     .accessibility_label(l.add_models_to(&provider.name))
     .on_click(move |_, _, cx| {
@@ -163,34 +158,16 @@ pub fn of_provider(
     desk: &Entity<Desk>,
     setup: &Entity<Setup>,
     cx: &App,
-) -> Div {
+) -> Group {
     let l = cx.language();
     let trial = provider.models.first().map(|model| {
-        trial(
-            provider.id,
-            0,
-            l.test_with(&model.name),
-            setup,
-            |test| test,
-            cx,
-        )
+        let label = l.test_with(&model.name);
+        trial(provider.id, 0, label, setup, |test| test, cx)
     });
-    let none = provider.models.is_empty().then(|| {
-        spoken(l.pick(
-            "Choose which of its models mia may use.",
-            "选择 mia 可以使用它的哪些模型。",
-        ))
-        .list()
-        .text_color(cx.palette().soft)
-    });
-    let rows = rows(provider, 0..provider.models.len(), desk, l);
-    div()
-        .v_flex()
-        .gap(pt(8.))
-        .children(trial)
-        .children(none)
-        .child(div().v_flex().mx(pt(-8.)).children(rows))
-        .child(div().flex().child(add_more(provider, desk, l)))
+    let all = models(provider, 0..provider.models.len(), desk, cx);
+    group(l.models_heading(), all)
+        .action(add_more(provider, desk, l))
+        .below(trial)
 }
 
 /// Where models of a provider are added, from its own list or by hand.
@@ -204,7 +181,7 @@ pub fn open_new(
     setup.update(cx, |setup, cx| setup.list_models(provider, cx));
     cx.new(|cx| {
         cx.observe(setup, |_, _, cx| cx.notify()).detach();
-        let search = search_field(window, cx);
+        let search = search_field(cx.language().name_or_id(), window, cx);
         search.update(cx, |search, cx| search.focus(window, cx));
         cx.subscribe(&search, |page: &mut AddModels, _, event, cx| {
             if let InputEvent::PressEnter { .. } = event {
@@ -267,15 +244,15 @@ impl AddModels {
             Some(_) => div()
                 .h_flex()
                 .gap(pt(6.))
-                .text_color(p.blue.text)
-                .child(Icon::Done.regular())
-                .child(l.pick("Added", "已添加")),
+                .text_color(p.soft)
+                .child(sign(Sign::Done, pt(14.), cx))
+                .child(l.added()),
             None => div()
                 .h_flex()
                 .gap(pt(6.))
                 .text_color(p.soft)
                 .child(Icon::Add.regular())
-                .child(l.pick("Add", "添加")),
+                .child(l.add()),
         };
         let (desk, provider) = (self.desk.clone(), self.provider);
         let model_to_add = model.clone();
@@ -285,7 +262,7 @@ impl AddModels {
             }),
             None => page.add(model_to_add.clone(), cx),
         });
-        base::Button::new(("model", nth))
+        let row = base::Button::new(("model", nth))
             .accessibility_label(match added {
                 Some(_) => l.added_named(&model.name),
                 None => l.add_named(&model.name),
@@ -293,7 +270,7 @@ impl AddModels {
             .on_click(press)
             .keyboard_ring(cx)
             .w_full()
-            .h(pt(44.))
+            .min_h(height::DOUBLE)
             .px(pt(8.))
             .gap(pt(8.))
             .rounded(radius::CONTROL)
@@ -306,7 +283,8 @@ impl AddModels {
                     .child(div().list().truncate().child(model.name.clone()))
                     .child(div().label().truncate().text_color(p.faint).child(about)),
             )
-            .child(end.flex_none().list())
+            .child(end.flex_none().list());
+        div().p(pt(4.)).child(row)
     }
 }
 
@@ -338,7 +316,7 @@ impl Render for AddModels {
                 let provider = self.provider;
                 let again = {
                     let setup = self.setup.clone();
-                    button("again", l.pick("Try again", "再试一次")).on_click(move |_, _, cx| {
+                    button("again", l.try_again()).on_click(move |_, _, cx| {
                         setup.update(cx, |setup, cx| setup.list_models(provider, cx));
                     })
                 };
@@ -374,10 +352,7 @@ impl Render for AddModels {
                     .map(|(_, it)| it.clone())
                     .collect();
                 if models.is_empty() {
-                    let none = l.pick(
-                        "The provider lists no models. Type the id of the one you want.",
-                        "服务商没有列出任何模型。请直接输入想用的模型的 ID。",
-                    );
+                    let none = l.no_models_are_listed();
                     state = Some(spoken(none).list().text_color(p.soft).into_any_element());
                 }
             }
@@ -385,10 +360,7 @@ impl Render for AddModels {
 
         // Whatever the list says, the user may know better.
         let by_hand = (!query.is_empty() && !is_listed).then(|| {
-            let about = l.pick(
-                "This very id, though it is not listed",
-                "列表里没有，按这个 ID 添加",
-            );
+            let about = l.id_is_not_listed();
             let model = Model::new(query.clone());
             self.offer(usize::MAX, &model, about.into(), place(&query), l, cx)
                 .into_any_element()
@@ -408,28 +380,19 @@ impl Render for AddModels {
                 cx.notify();
             }))
         });
-        let name = l.pick("Name or id of a model", "模型的名称或 ID");
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(way_back(
+        let search = text_field(&self.search, l.name_or_id(), cx);
+        let models: Vec<_> = by_hand.into_iter().chain(rows).collect();
+        page(l.add_models(), l.how_to_find_a_model())
+            .back(
                 Spot::Provider(self.provider),
-                provider_name.clone(),
+                &provider_name,
                 &self.desk,
                 cx,
-            ))
-            .child(head(
-                l.pick("Add models", "添加模型"),
-                l.pick(
-                    "Choose from the provider's list, or type an id that is not in it.",
-                    "从服务商的列表里选，或者输入列表里没有的 ID。",
-                ),
-                cx,
-            ))
-            .child(text_field(&self.search, name, cx))
-            .children(state)
-            .child(div().v_flex().mx(pt(-8.)).children(by_hand).children(rows))
-            .children(more.map(|more| div().flex().child(more)))
+            )
+            .above([div().max_w(pt(320.)).child(search)])
+            .above(state)
+            .above((!models.is_empty()).then(|| form(models, cx)))
+            .above(more.map(|more| div().flex().child(more)))
             .into_any_element()
     }
 }
@@ -448,66 +411,7 @@ fn short(tokens: u64) -> String {
 
 impl Language {
     fn about_model(self, model: &Model) -> SharedString {
-        let context = model.context_window.map(|tokens| match self {
-            Self::English => format!("{} context", short(tokens)),
-            Self::Chinese => format!("{} 上下文", short(tokens)),
-        });
+        let context = (model.context_window).map(|tokens| self.context_of(&short(tokens)));
         joined([Some(model.id.clone()), context].into_iter().flatten()).into()
-    }
-
-    fn options(self, count: usize) -> SharedString {
-        match (self, count) {
-            (Self::English, 1) => "1 option".into(),
-            (Self::English, _) => format!("{count} options").into(),
-            (Self::Chinese, _) => format!("{count} 个选项").into(),
-        }
-    }
-
-    fn add_models_to(self, provider: &str) -> SharedString {
-        match self {
-            Self::English => format!("Add models of {provider}"),
-            Self::Chinese => format!("添加 {provider} 的模型"),
-        }
-        .into()
-    }
-
-    fn test_with(self, model: &str) -> SharedString {
-        match self {
-            Self::English => format!("Test with {model}"),
-            Self::Chinese => format!("用 {model} 测试"),
-        }
-        .into()
-    }
-
-    fn asking(self, provider: &str) -> SharedString {
-        match self {
-            Self::English => format!("Asking {provider} for its models…"),
-            Self::Chinese => format!("正在向 {provider} 询问它的模型……"),
-        }
-        .into()
-    }
-
-    fn add_named(self, model: &str) -> SharedString {
-        match self {
-            Self::English => format!("Add {model}"),
-            Self::Chinese => format!("添加 {model}"),
-        }
-        .into()
-    }
-
-    fn added_named(self, model: &str) -> SharedString {
-        match self {
-            Self::English => format!("{model}, added"),
-            Self::Chinese => format!("{model}，已添加"),
-        }
-        .into()
-    }
-
-    fn show_more(self, count: usize) -> SharedString {
-        match self {
-            Self::English => format!("Show {count} more"),
-            Self::Chinese => format!("再显示 {count} 个"),
-        }
-        .into()
     }
 }

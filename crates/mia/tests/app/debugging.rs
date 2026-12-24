@@ -195,7 +195,7 @@ fn whoever_debugs_mia_sees_its_window_and_uses_it() {
     assert_eq!(pages["pages"][0]["id"], "mia");
 
     tools.clicks(r#"button "Settings""#);
-    let group = tools.sees(r#"tab "General""#);
+    let group = tools.sees(r#"tab "Look and language""#);
     assert!(group.line.contains(" selected "), "{}", group.line);
     let button = tools.sees(r#"button "Settings""#);
 

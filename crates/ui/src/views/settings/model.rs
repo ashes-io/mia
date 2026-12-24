@@ -13,17 +13,17 @@ use mia_domain::{OptionKind, OptionSpec, OptionValue, ProviderId};
 use mia_models::{Capabilities, Field, Model, ModelOption, Prompt, Provider, presets};
 
 use super::{
-    ask_once, head, live_line,
+    ask_once, live_line,
     option::OptionForm,
+    page::{group, page},
     request::request_view,
     setup::Setup,
     trial::trial,
-    way_back,
     words::{Problem, read_tokens},
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, LiveText, STRONG,
-    TextSize as _, button, choice, form, form_name, icon_button, main_button, option_control, pt,
+    TextSize as _, button, choice, form, icon_button, main_button, option_control, pt,
     window::{
         desk::{Desk, Spot},
         words::joined,
@@ -92,17 +92,14 @@ type UseText = fn(&mut ModelPage, &str, &mut Context<ModelPage>) -> Result<(), P
 
 /// What mia can know about a model: how to say it, and where it is kept.
 type Ability = (
-    &'static str,
-    &'static str,
+    fn(Language) -> &'static str,
     fn(&mut Capabilities) -> &mut Option<bool>,
 );
 
 const ABILITIES: [Ability; 3] = [
-    ("Reads images", "看图", |it| &mut it.images),
-    ("Calls tools", "调用工具", |it| &mut it.tools),
-    ("Reasons before it answers", "先思考再回答", |it| {
-        &mut it.reasoning
-    }),
+    (|l| l.reads_images(), |it| &mut it.images),
+    (|l| l.calls_tools(), |it| &mut it.tools),
+    (|l| l.reasons_first(), |it| &mut it.reasoning),
 ];
 
 const KNOWN: [Option<bool>; 3] = [None, Some(true), Some(false)];
@@ -174,15 +171,10 @@ impl ModelPage {
     }
 
     fn about(&self, model: &Model, l: Language, cx: &mut Context<Self>) -> impl IntoElement {
-        let abilities = ABILITIES.map(|(english, chinese, ability)| {
+        let abilities = ABILITIES.map(|(name, ability)| {
             let known = *ability(&mut model.capabilities.clone());
             let this = cx.entity();
-            let options = [
-                l.pick("Unknown", "未知"),
-                l.pick("Yes", "能"),
-                l.pick("No", "不能"),
-            ];
-            let name = l.pick(english, chinese);
+            let options = [l.unknown(), l.yes(), l.no()];
             let choice = choice(
                 "ability",
                 options,
@@ -193,13 +185,10 @@ impl ModelPage {
                 },
                 cx,
             );
-            FormLine::new(name, choice)
+            FormLine::new(name(l), choice)
         });
-        let id = l.pick("Id", "ID");
-        let tokens = l.pick(
-            "In tokens, such as 200000 or 200K.",
-            "以 token 计，比如 200000 或 200K。",
-        );
+        let id = l.id();
+        let tokens = l.tokens_as_a_number();
         let trouble = |field: Field| {
             let error = self
                 .setup
@@ -208,12 +197,12 @@ impl ModelPage {
             error.map(|error| l.call_error(error))
         };
         let lines = [
-            live_line(l.pick("Name", "名称"), &self.name, l, cx),
+            live_line(l.model_name(), &self.name, l, cx),
             live_line(id, &self.id, l, cx)
-                .hint(l.pick("The provider's own name for it.", "服务商用的名字。"))
+                .hint(l.id_at_the_provider())
                 .or_problem(trouble(Field::Model)),
-            live_line(l.pick("Context window", "上下文窗口"), &self.context, l, cx).hint(tokens),
-            live_line(l.pick("Output limit", "输出上限"), &self.output, l, cx)
+            live_line(l.context_window(), &self.context, l, cx).hint(tokens),
+            live_line(l.output_limit(), &self.output, l, cx)
                 .hint(tokens)
                 .or_problem(trouble(Field::OutputLimit)),
         ];
@@ -240,10 +229,7 @@ impl ModelPage {
                     let this = this.clone();
                     ask_once(
                         l.remove_option_question(&label),
-                        l.pick(
-                            "Its values and its piece of JSON are lost.",
-                            "它的取值和那段 JSON 会丢失。",
-                        ),
+                        l.what_goes_with_an_option(),
                         l.remove(&label),
                         move |_, cx| this.update(cx, |page, cx| page.remove_option(nth, cx)),
                         window,
@@ -316,7 +302,7 @@ impl ModelPage {
             }
         }
         if let Some((None, form)) = &self.option {
-            lines.push(self.opened(form, l.pick("New option", "新选项").into(), l, cx));
+            lines.push(self.opened(form, l.new_option().into(), l, cx));
         }
         div()
             .v_flex()
@@ -341,17 +327,15 @@ impl ModelPage {
             }))
         };
         let buttons = match is_new {
-            false => vec![close(l.pick("Done", "完成"))],
+            false => vec![close(l.model_done())],
             true => {
                 let (this, form) = (cx.entity(), form.clone());
-                let add = main_button("add", l.pick("Add the option", "添加这个选项")).on_click(
-                    move |_, _, cx| {
-                        if OptionForm::add(&form, cx) {
-                            this.update(cx, |page, _| page.option = None);
-                        }
-                    },
-                );
-                vec![add, close(l.pick("Cancel", "取消"))]
+                let add = main_button("add", l.add_the_option()).on_click(move |_, _, cx| {
+                    if OptionForm::add(&form, cx) {
+                        this.update(cx, |page, _| page.option = None);
+                    }
+                });
+                vec![add, close(l.cancel())]
             }
         };
         div()
@@ -372,7 +356,7 @@ impl ModelPage {
         let known = known.map(|(provider, _)| suggestions(provider, model));
         let known = known.unwrap_or_default();
         let this = cx.entity();
-        button("add-option", l.pick("Add an option", "添加选项"))
+        button("add-option", l.add_an_option())
             .child(Icon::Down.regular().text_color(cx.palette().faint))
             .dropdown_menu(move |menu, _, _| {
                 let menu = known.iter().fold(menu, |menu, (name, option)| {
@@ -391,7 +375,7 @@ impl ModelPage {
                     menu.separator()
                 };
                 let this = this.clone();
-                let other = l.pick("One that mia does not know…", "mia 不认识的选项…");
+                let other = l.option_mia_does_not_know();
                 menu.item(PopupMenuItem::new(other).on_click(move |_, window, cx| {
                     this.update(cx, |page, cx| page.edit(None, window, cx));
                 }))
@@ -458,18 +442,8 @@ impl Render for ModelPage {
             .ok()
             .filter(|_| self.option.is_none())
             .map(|request| {
-                div()
-                    .v_flex()
-                    .gap(pt(8.))
-                    .child(form_name(
-                        l.pick("What mia sends", "mia 发送的内容"),
-                        Some(l.pick(
-                            "With the defaults of its options, and without the headers.",
-                            "按各选项的默认值，不含请求头。",
-                        )),
-                        cx,
-                    ))
-                    .child(request_view(&request, None, cx))
+                let request = request_view(&request, None, cx);
+                group(l.what_mia_sends(), request).about(l.how_a_model_is_tested())
             });
         let remove = {
             let (desk, setup, at) = (
@@ -482,10 +456,7 @@ impl Render for ModelPage {
                 let (desk, setup) = (desk.clone(), setup.clone());
                 ask_once(
                     l.remove_question(&name),
-                    l.pick(
-                        "Its limits and options are lost. Nothing changes at the provider itself.",
-                        "它的上限和选项会丢失。服务商那边不会有任何变化。",
-                    ),
+                    l.what_goes_with_a_model(),
                     l.remove(&name),
                     move |_, cx| {
                         setup.update(cx, |setup, cx| setup.remove_model(at.0, at.1, cx));
@@ -496,45 +467,23 @@ impl Render for ModelPage {
                 );
             })
         };
-        let options = l.pick("Options", "选项");
-        let about_options = l.pick(
-            "What can be chosen each time this model is asked, with the value that applies \
-             otherwise.",
-            "每次使用这个模型时可以选择的内容，以及不选时采用的值。",
+        let test = trial(
+            provider.id,
+            self.nth,
+            l.test(),
+            &self.setup,
+            |test| test.primary(),
+            cx,
         );
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(way_back(
-                Spot::Provider(provider.id),
-                provider.name.clone(),
-                &self.desk,
-                cx,
-            ))
-            .child(head(
-                model.name.clone(),
-                l.pick(
-                    "What mia knows about this model. Models differ, so all of it can be changed.",
-                    "mia 对这个模型的了解。各个模型不一样，所以都可以改。",
-                ),
-                cx,
-            ))
-            .child(
-                trial(
-                    provider.id,
-                    self.nth,
-                    l.pick("Test", "测试"),
-                    &self.setup,
-                    |test| test.primary(),
-                    cx,
-                )
-                .children(trouble),
-            )
-            .child(self.about(&model, l, cx))
-            .child(form_name(options, Some(about_options), cx))
-            .child(self.options(&model, l, window, cx))
-            .children(request)
-            .child(div().flex().pt(pt(8.)).child(remove))
+        let options = group(l.model_options(), self.options(&model, l, window, cx))
+            .about(l.about_options_of_a_model());
+        page(model.name.clone(), l.about_a_model())
+            .back(Spot::Provider(provider.id), &provider.name, &self.desk, cx)
+            .actions([remove])
+            .above([test.children(trouble)])
+            .left([group(l.what_it_can_do(), self.about(&model, l, cx))])
+            .right([options])
+            .right(request)
             .into_any_element()
     }
 }
@@ -544,32 +493,8 @@ impl Language {
     pub(super) fn example_prompt(self) -> Prompt<'static> {
         Prompt {
             instructions: "",
-            input: self.pick("The question", "要问的内容"),
+            input: self.the_question(),
         }
-    }
-
-    pub(super) fn look_at(self, provider: &str) -> SharedString {
-        match self {
-            Self::English => format!("Look at {provider}"),
-            Self::Chinese => format!("去看 {provider}"),
-        }
-        .into()
-    }
-
-    fn edit(self, option: &str) -> SharedString {
-        match self {
-            Self::English => format!("Edit {option}"),
-            Self::Chinese => format!("编辑 {option}"),
-        }
-        .into()
-    }
-
-    fn remove_option_question(self, option: &str) -> SharedString {
-        match self {
-            Self::English => format!("Remove the option {option}?"),
-            Self::Chinese => format!("移除选项 {option}？"),
-        }
-        .into()
     }
 
     /// Which values an option takes, in short.
@@ -577,15 +502,11 @@ impl Language {
         match kind {
             OptionKind::Choice(choices) => {
                 let names: Vec<_> = choices.iter().map(|choice| &*choice.label).collect();
-                names.join(self.pick(", ", "、")).into()
+                self.row(&names).into()
             }
-            OptionKind::Switch => self.pick("On or off", "开关").into(),
-            OptionKind::Number { min, max, step } => match self {
-                Self::English => format!("{min} to {max} in steps of {step}"),
-                Self::Chinese => format!("{min} 到 {max}，步长 {step}"),
-            }
-            .into(),
-            OptionKind::Text => self.pick("Any text", "任意文字").into(),
+            OptionKind::Switch => self.on_or_off().into(),
+            OptionKind::Number { min, max, step } => self.numbers_from(*min, *max, *step).into(),
+            OptionKind::Text => self.any_text().into(),
         }
     }
 }

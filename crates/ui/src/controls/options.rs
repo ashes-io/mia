@@ -283,7 +283,7 @@ impl Language {
         }
     }
 
-    fn wrong(self, error: &OptionError) -> String {
+    pub fn wrong(self, error: &OptionError) -> String {
         match error {
             OptionError::OutOfRange { min, max } => self.has_to_be_between(*min, *max),
             OptionError::OffStep { min, step } => self.goes_up_in_steps(*min, *step),

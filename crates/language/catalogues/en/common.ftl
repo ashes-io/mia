@@ -28,6 +28,8 @@ days = { NUMBER($count) } d
 # Between things that stand in a row.
 between-things = ,{" "}
 
+milliseconds = { NUMBER($count) } ms
+
 # What counts as long as nothing else is chosen.
 default-is = Default ({ $value })
 

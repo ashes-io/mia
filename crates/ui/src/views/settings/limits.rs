@@ -5,12 +5,12 @@ use jiff::SignedDuration;
 use mia_domain::Limits;
 
 use super::{
-    head,
+    page::{group, page},
     words::{Problem, read_tokens, whole},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
-    form_name, pt, spoken, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form, pt,
+    spoken, text_field, window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -40,7 +40,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
                 Ok(())
             };
             let now = limits.tokens_per_day.map(|it| it.to_string());
-            let no_limit = cx.language().pick("No limit", "不限");
+            let no_limit = cx.language().no_limit();
             LiveText::new(now.unwrap_or_default(), no_limit, use_text, window, cx)
         };
         cx.observe(&tokens, |_, _, cx| cx.notify()).detach();
@@ -155,6 +155,7 @@ impl Page {
             .child(self.number(bound, name, cx))
             .child(words(unit, cx));
         FormLine::new(name, field)
+            .small()
             .hint(hint)
             .problem(self.problem(bound, l, cx))
     }
@@ -173,6 +174,7 @@ impl Page {
             .child(words(minute, cx));
         let problem = self.problem(Bound::PerPair, l, cx);
         FormLine::new(name, fields)
+            .small()
             .hint(hint)
             .problem(problem.or_else(|| self.problem(Bound::PairMinutes, l, cx)))
     }
@@ -185,21 +187,14 @@ impl Page {
             .h_flex()
             .gap(pt(6.))
             .child(div().w(pt(100.)).child(text_field(text.input(), name, cx)))
-            .child(words(l.pick("tokens", "个 token"), cx));
+            .child(words(l.unit_tokens(), cx));
         FormLine::new(name, field)
-            .hint(l.pick(
-                "A bot that has used up its day waits for a word from you, and its automations \
-                 for tomorrow.",
-                "用完之后，bot 要等你发话，它的自动化要等到明天。",
-            ))
+            .small()
+            .hint(l.when_a_bot_has_used_up_its_day())
             .note(Some(
-                spoken(l.pick(
-                    "Such as 500K. Only what agents report is counted, without what came from a \
-                     cache.",
-                    "比如 500K。只计入 agent 报告的用量，不含缓存命中的部分。",
-                ))
-                .label()
-                .text_color(cx.palette().faint),
+                spoken(l.which_tokens_are_counted())
+                    .label()
+                    .text_color(cx.palette().faint),
             ))
             .problem(text.problem().map(|problem| l.complaint(problem)))
     }
@@ -224,101 +219,58 @@ impl Render for Page {
         ];
         let messages =
             [Bound::RepeatSeconds, Bound::ReplyHours].map(|bound| self.line(bound, l, cx));
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(head(
-                l.pick("Limits", "上限"),
-                l.pick(
-                    "They keep bots from talking in circles and from doing too much at once. An \
-                     empty field stands for the usual value.",
-                    "防止 bot 之间说个没完，或同时做太多事。留空就用平常的值。",
-                ),
-                cx,
-            ))
-            .child(form(by_themselves, cx))
-            .child(form_name(
-                l.pick("Among bots", "bot 之间"),
-                Some(l.pick(
-                    "At one of these limits, the bots pause until you say something.",
-                    "到了其中一个上限，bot 就停下来，等你说话。",
-                )),
-                cx,
-            ))
-            .child(form(among_bots, cx))
-            .child(form_name(l.pick("Messages", "消息"), None, cx))
-            .child(form(messages, cx))
+        page(l.limits(), l.about_limits())
+            .left([group(l.how_much_they_do(), form(by_themselves, cx))])
+            .right([
+                group(l.among_bots(), form(among_bots, cx)).about(l.at_one_of_these_limits()),
+                group(l.messages(), form(messages, cx)),
+            ])
     }
 }
 
 impl Language {
     pub(super) fn tokens_per_day(self) -> &'static str {
-        self.pick("What a bot uses in a day", "一个 bot 一天的用量")
+        self.what_a_bot_uses()
     }
 
     /// What a bound is called, what stands after its number, and what it is for.
     pub(super) fn bound(self, bound: Bound) -> (&'static str, &'static str, &'static str) {
         match bound {
             Bound::Sessions => (
-                self.pick("Sessions at once", "同时工作的会话"),
-                self.pick("sessions", "个会话"),
-                self.pick(
-                    "An agent you speak to yourself always answers.",
-                    "你亲自对话的 agent 不受此限。",
-                ),
+                self.sessions_at_once(),
+                self.sessions(),
+                self.you_are_always_answered(),
             ),
             Bound::RunsADay => (
-                self.pick("Runs of an automation", "一个自动化的运行"),
-                self.pick("in a day", "次，每天"),
-                self.pick(
-                    "Only when GitHub or the bot itself sets it off. Times that you set always hold.",
-                    "只限由 GitHub 或 bot 自己引起的。你定的时间不受此限。",
-                ),
+                self.runs_of_an_automation(),
+                self.in_a_day(),
+                self.which_wakes_are_counted(),
             ),
             Bound::Turns => (
-                self.pick("Turns without you", "没有你参与的回合"),
-                self.pick("turns", "个回合"),
-                self.pick(
-                    "How much agents may do in all after one word of yours.",
-                    "你说一句话之后，各个 agent 加起来最多能做多少。",
-                ),
+                self.turns_without_you(),
+                self.turns(),
+                self.how_much_follows_one_word(),
             ),
             Bound::Hops => (
-                self.pick("Messages in a row", "接连的消息"),
-                self.pick("messages", "条消息"),
-                self.pick(
-                    "Each one sent because of the one before.",
-                    "每一条都由前一条引起。",
-                ),
+                self.messages_in_a_row(),
+                self.unit_messages(),
+                self.messages_because_of_messages(),
             ),
             Bound::PerPair => (
-                self.pick("Between the same two", "同样两方之间"),
-                self.pick("messages within", "条消息，在"),
-                self.pick(
-                    "From one bot to another, or between a bot and a worker.",
-                    "从一个 bot 到另一个，或 bot 与 worker 之间。",
-                ),
+                self.between_the_same_two(),
+                self.messages_within(),
+                self.messages_among_agents(),
             ),
-            Bound::PairMinutes => (
-                self.pick("Minutes", "分钟"),
-                self.pick("minutes", "分钟之内"),
-                "",
-            ),
+            Bound::PairMinutes => (self.label_minutes(), self.within_minutes(), ""),
             Bound::RepeatSeconds => (
-                self.pick("The same words again", "同样的话"),
-                self.pick("seconds", "秒"),
-                self.pick(
-                    "For so long, the same text to the same receiver is refused.",
-                    "在这段时间内，发给同一对象的相同内容会被拒绝。",
-                ),
+                self.the_same_words_again(),
+                self.unit_seconds(),
+                self.how_long_repeats_are_refused(),
             ),
             Bound::ReplyHours => (
-                self.pick("Waiting for a reply", "等待回复"),
-                self.pick("hours", "小时"),
-                self.pick(
-                    "After that, mia tells whoever asked that no answer came.",
-                    "过了这段时间，mia 会告诉提问的一方没有等到回答。",
-                ),
+                self.waiting_for_a_reply(),
+                self.unit_hours(),
+                self.when_no_answer_came(),
             ),
         }
     }

@@ -297,7 +297,7 @@ impl Key {
             },
             cx,
         );
-        let source = FormLine::new(l.pick("Where it comes from", "密钥来自"), source);
+        let source = FormLine::new(l.where_it_comes_from(), source);
         let second = match self.source {
             Source::None => None,
             Source::Environment => Some(self.variable_line(l, cx)),
@@ -311,15 +311,15 @@ impl Key {
     }
 
     fn variable_line(&self, l: Language, cx: &mut Context<Self>) -> FormLine {
-        let name = l.pick("Variable", "变量名");
+        let name = l.variable();
         let variable = self.variable.read(cx);
         let field = text_field(variable.input(), name, cx).code();
         let wrong = variable.problem().map(|problem| l.complaint(problem));
         let (missing, note) = match &self.state {
             _ if wrong.is_some() => (None, None),
-            State::Missing(error) => (Some(l.call_error(error)), None),
+            State::Missing(error) => (Some(l.call_error(error).into()), None),
             State::Found => {
-                let seen = l.pick("mia sees this variable.", "mia 能看到这个变量。");
+                let seen = l.mia_sees_this_variable();
                 (None, Some(well(seen, cx)))
             }
             State::Looking | State::Storing | State::Untyped => (None, None),
@@ -330,31 +330,28 @@ impl Key {
     }
 
     fn stored_line(&self, l: Language, cx: &mut Context<Self>) -> FormLine {
-        let replace = button("replace-key", l.pick("Replace…", "更换…"))
-            .accessibility_label(l.pick("Replace the key", "更换密钥"))
+        let replace = button("replace-key", l.replace())
+            .accessibility_label(l.replace_the_key())
             .on_click(cx.listener(|key, _, window, cx| {
                 key.replacing = true;
                 key.typed.update(cx, |typed, cx| typed.focus(window, cx));
                 cx.notify();
             }));
         let this = cx.entity();
-        let delete = button("delete-key", l.pick("Delete…", "删除…"))
-            .accessibility_label(l.pick("Delete the key", "删除密钥"))
+        let delete = button("delete-key", l.delete_something())
+            .accessibility_label(l.delete_the_key())
             .on_click(move |_, window, cx| {
                 let this = this.clone();
                 ask_once(
-                    l.pick("Delete the key?", "删除这个密钥？"),
-                    l.pick(
-                        "It is removed from the system keyring, and mia cannot bring it back.",
-                        "它会从系统密钥环里删掉，mia 没有办法恢复。",
-                    ),
-                    l.pick("Delete the key", "删除密钥"),
+                    l.delete_the_key_question(),
+                    l.key_cannot_be_brought_back(),
+                    l.delete_the_key(),
                     move |_, cx| this.update(cx, Self::delete),
                     window,
                     cx,
                 );
             });
-        let stored = l.pick("Stored in the system keyring", "已存进系统密钥环");
+        let stored = l.stored_in_the_system_keyring();
         let control = div()
             .h_flex()
             .flex_wrap()
@@ -363,23 +360,23 @@ impl Key {
             .child(well(stored, cx).mr(pt(6.)))
             .child(replace)
             .child(delete);
-        FormLine::new(l.pick("Key", "密钥"), control)
+        FormLine::new(l.key(), control)
     }
 
     /// The field for a new key. That of a draft is stored when its provider is added.
     fn typed_line(&self, l: Language, with_button: bool, cx: &mut Context<Self>) -> FormLine {
-        let name = l.pick("Key", "密钥");
+        let name = l.key();
         let field = text_field(&self.typed, name, cx)
             .content_type(InputContentType::Password)
             .code();
         let busy = matches!(self.state, State::Looking | State::Storing);
         let store = with_button.then(|| {
-            button("store-key", l.pick("Store the key", "存入密钥环"))
+            button("store-key", l.store_the_key())
                 .disabled(self.is_storing())
                 .on_click(cx.listener(|key, _, window, cx| key.store(window, cx)))
         });
         let cancel = self.replacing.then(|| {
-            button("keep-key", l.pick("Cancel", "取消"))
+            button("keep-key", l.cancel())
                 .ghost()
                 .on_click(cx.listener(|key, _, _, cx| {
                     key.replacing = false;
@@ -395,20 +392,18 @@ impl Key {
             .children(cancel)
             .children((busy && with_button).then(Spinner::new));
         let problem = match &self.state {
-            State::Untyped => Some(l.pick("Enter the key.", "请输入密钥。").into()),
+            State::Untyped => Some(l.enter_the_key().into()),
             // That it is missing is no news before the user has tried to go on without it.
-            State::Missing(CallError::MissingKey) => {
-                self.known_for.as_ref().map(|address| l.moved(address))
-            }
+            State::Missing(CallError::MissingKey) => self
+                .known_for
+                .as_ref()
+                .map(|address| l.key_belongs_to_another_address(address)),
             // Anything else, such as a wrong address, is said where it is wrong.
             State::Missing(error) if error.field() == Some(Field::Key) => Some(l.call_error(error)),
             _ => None,
         };
         FormLine::new(name, row)
-            .hint(l.pick(
-                "It goes to the system keyring and is never shown again.",
-                "它会存进系统密钥环，之后不再显示。",
-            ))
+            .hint(l.key_is_never_shown_again())
             .problem(problem)
     }
 }
@@ -416,23 +411,9 @@ impl Key {
 impl Language {
     fn source(self, source: Source) -> &'static str {
         match source {
-            Source::None => self.pick("No key", "不用密钥"),
-            Source::Environment => self.pick("Environment", "环境变量"),
-            Source::Keyring => self.pick("Keyring", "系统密钥环"),
+            Source::None => self.no_key(),
+            Source::Environment => self.environment(),
+            Source::Keyring => self.keyring(),
         }
-    }
-
-    /// A key is only sent to the address it was entered for.
-    fn moved(self, address: &str) -> SharedString {
-        match self {
-            Self::English => format!(
-                "The key was entered for {address} and goes nowhere else. Enter it again for this \
-                 address."
-            ),
-            Self::Chinese => {
-                format!("密钥是为 {address} 输入的，不会发到别处。请为现在的地址重新输入。")
-            }
-        }
-        .into()
     }
 }

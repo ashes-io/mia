@@ -14,14 +14,18 @@ use mia_domain::{
 use mia_keyring::{KeyringError, Secret};
 
 use super::{
-    agents, ask_once, command::CommandForm, environment::Environment, head, live_line, way_back,
-    well, words::Problem,
+    agents, ask_once,
+    command::CommandForm,
+    environment::Environment,
+    live_line,
+    page::{group, page},
+    well,
+    words::Problem,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, Measures as _,
-    TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, LiveText, Measures as _, TextSize as _,
     bot::{Setup, look_again, model_part, obstacle_note, way_lines},
-    button, form, form_name, height, problem_note, pt, spoken,
+    button, form, height, problem_note, pt, spoken,
     thread::on_a_thread,
     window::{
         MEDIUM,
@@ -99,7 +103,7 @@ fn program(
             Ok(())
         }
     };
-    let looked_up = cx.language().pick("Found by its name", "按名字查找");
+    let looked_up = cx.language().found_by_its_name();
     LiveText::new(path.unwrap_or_default(), looked_up, use_path, window, cx)
 }
 
@@ -127,10 +131,7 @@ impl AgentPage {
         let page = cx.entity();
         ask_once(
             l.remove_question(name),
-            l.pick(
-                "Bots and sessions that use it cannot start until they get another agent.",
-                "用它的 bot 和会话要先换一个 agent，才能再启动。",
-            ),
+            l.it_is_still_in_use(),
             l.remove(name),
             move |_, cx| page.update(cx, Self::remove),
             window,
@@ -183,8 +184,11 @@ impl AgentPage {
     ) -> Div {
         let l = cx.language();
         let agents = self.desk.read(cx).agents();
-        let again = look_again(l.pick("Look again", "再找一次"), agents);
-        let words = l.whereabouts(found);
+        let again = look_again(l.look_again(), agents);
+        let words = match found {
+            None => l.looking_for_it().into(),
+            Some(_) => l.whereabouts(profile, found),
+        };
         let line = div().h_flex().flex_wrap().gap(pt(8.)).min_h(height::SMALL);
         let wait = |words: SharedString| spoken(words).list().text_color(cx.palette().soft);
         // Only its answer shows that a program which mia does not know is an agent.
@@ -192,15 +196,15 @@ impl AgentPage {
         match (found, models) {
             (None, _) => line.child(wait(words)),
             (Some(Err(obstacle)), _) => obstacle_note(profile, obstacle, agents, cx),
-            (Some(Ok(_)), None) if has_to_answer => line.child(wait(
-                l.pick("Waiting for its answer…", "正在等它回应…").into(),
-            )),
+            (Some(Ok(_)), None) if has_to_answer => {
+                line.child(wait(l.waiting_for_its_answer().into()))
+            }
             (Some(Ok(_)), Some(Err(refused))) if has_to_answer => {
                 let reason = l.gives_no_answer(&l.refused(refused));
                 line.child(problem_note(reason, cx)).child(again)
             }
             (Some(Ok(_)), _) if has_to_answer => {
-                let answers = l.pick("It answers", "它有回应");
+                let answers = l.it_answers();
                 line.child(well(joined([answers, &*words]), cx))
                     .child(again)
             }
@@ -241,10 +245,7 @@ impl AgentPage {
         let model = has_models.then(|| {
             let set = set.clone();
             let control = model_part("model", &self.desk, &setup, profile, set, window, cx);
-            FormLine::new(
-                l.pick("Model and options", "模型和选项"),
-                div().w_full().child(control),
-            )
+            FormLine::new(l.model_and_options(), div().w_full().child(control))
         });
         let usual = self.desk.read(cx).agent_settings().mode;
         let narrow = cx.points(window.viewport_size().width) < MEDIUM;
@@ -264,9 +265,8 @@ impl AgentPage {
         let is_chosen = agents::preferences(&self.desk, &self.agent, cx)
             .program
             .is_some();
-        let nothing_there = (is_missing && is_chosen)
-            .then(|| l.pick("There is no program at this path.", "这个路径上没有程序。"));
-        let line = live_line(l.pick("Path", "路径"), path, l, cx)
+        let nothing_there = (is_missing && is_chosen).then(|| l.no_program_at_this_path());
+        let line = live_line(l.path(), path, l, cx)
             .hint(l.where_it_is_looked_up(&profile.program))
             .or_problem(nothing_there);
         form([line], cx)
@@ -301,81 +301,30 @@ impl Render for AgentPage {
         };
         let remove = matches!(self.start, Start::Command(_)).then(|| {
             let name = profile.name.clone();
-            let remove = button("remove", l.remove_named(&name))
+            button("remove", l.remove_named(&name))
                 .disabled(self.leaving.is_some())
                 .on_click(cx.listener(move |page, _, window, cx| {
                     page.ask_to_remove(&name, window, cx);
-                }));
-            div().flex().pt(pt(8.)).child(remove)
+                }))
         });
-        let kept_back = self.kept_back.as_ref();
-        div()
-            .v_flex()
-            .gap(pt(12.))
-            .child(way_back(
-                Spot::Agents,
-                l.pick("Agents", "Agent"),
-                &self.desk,
-                cx,
-            ))
-            .child(head(
-                profile.name.clone(),
-                l.pick(
-                    "How mia runs this agent on your machine.",
-                    "mia 在这台机器上怎样运行它。",
-                ),
-                cx,
-            ))
-            .child(self.state(&profile, found.as_ref(), models.as_ref(), cx))
-            .child(form_name(
-                l.pick("Usual choices", "平常的选择"),
-                Some(l.pick(
-                    "New bots and sessions begin with these. A bot without a model or view of its \
-                     own follows each change here.",
-                    "新的 bot 和会话从这些开始。没有单独选模型和显示方式的 bot，会跟着这里变。",
-                )),
-                cx,
-            ))
-            .child(self.usual(&profile, has_models, window, cx))
-            .child(form_name(l.pick("Program", "程序"), None, cx))
-            .child(start)
-            .child(form_name(
-                l.pick("Environment", "环境变量"),
-                Some(l.pick(
-                    "The agent gets these beside what mia itself was started with.",
-                    "除了 mia 启动时的环境变量，agent 还会得到这些。",
-                )),
-                cx,
-            ))
-            .child(self.environment.clone())
-            .children(remove)
-            .children(kept_back.map(|error| problem_note(l.stays_for_its_secrets(error), cx)))
+        let kept_back = (self.kept_back.as_ref()).map(|error| {
+            problem_note(l.stays_for_its_secrets(&error.to_string()), cx).into_any_element()
+        });
+        let state = self.state(&profile, found.as_ref(), models.as_ref(), cx);
+        let usual = group(
+            l.usual_choices(),
+            self.usual(&profile, has_models, window, cx),
+        )
+        .about(l.what_new_sessions_begin_with());
+        let environment =
+            group(l.environment(), self.environment.clone()).about(l.what_the_agent_gets_besides());
+        page(profile.name.clone(), l.how_this_agent_is_run())
+            .back(Spot::Agents, l.agents(), &self.desk, cx)
+            .actions(remove)
+            .above(kept_back)
+            .above([state])
+            .left([usual])
+            .right([group(l.program(), start), environment])
             .into_any_element()
-    }
-}
-
-impl Language {
-    fn gives_no_answer(self, reason: &str) -> String {
-        match self {
-            Self::English => format!("It does not answer as an ACP agent does: {reason}"),
-            Self::Chinese => format!("它没有像 ACP agent 那样回应：{reason}"),
-        }
-    }
-
-    fn stays_for_its_secrets(self, error: &KeyringError) -> String {
-        match self {
-            Self::English => {
-                format!("It is still here, because its secrets are still in the keyring: {error}")
-            }
-            Self::Chinese => format!("它的机密还留在密钥环里，所以没有删除：{error}"),
-        }
-    }
-
-    fn where_it_is_looked_up(self, program: &str) -> SharedString {
-        match self {
-            Self::English => format!("Without one, mia looks for {program} in your PATH."),
-            Self::Chinese => format!("不填时，mia 在 PATH 里找 {program}。"),
-        }
-        .into()
     }
 }

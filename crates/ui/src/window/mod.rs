@@ -90,7 +90,6 @@ const STAGE_WIDTH: f32 = 400.;
 pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("mia", "mia");
     crate::conversation::init(cx);
-    crate::views::init(cx);
     keys::init(cx);
 }
 

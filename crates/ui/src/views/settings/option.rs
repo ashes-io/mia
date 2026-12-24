@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::{live_line, request::request_view, setup::Setup, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveLines, LiveText,
-    TextSize as _, choice, form, option_control, pt, text_field,
+    TextSize as _, choice, option_control, pt, rows, text_field,
 };
 
 /// The form for one option. Every sound change goes to the model at once. A new option is kept
@@ -298,7 +298,7 @@ impl OptionForm {
             .request(&model, &chosen, &l.example_prompt())
             .ok()?;
         let shown = request_view(&request, piece.as_ref(), cx);
-        Some(FormLine::new(l.with_value(&value), shown))
+        Some(FormLine::new(l.what_is_sent_with(&value), shown))
     }
 }
 
@@ -442,26 +442,18 @@ impl Render for OptionForm {
             cx,
         );
         let mut lines = vec![
-            live_line(
-                l.pick("Name of the option", "选项的名称"),
-                &self.label,
-                l,
-                cx,
-            ),
-            FormLine::new(l.pick("Takes", "取值方式"), kind),
+            live_line(l.name_of_the_option(), &self.label, l, cx),
+            FormLine::new(l.takes(), kind),
         ];
         match self.parts.kind {
             Kind::Choice => lines.push(
-                live_line(l.pick("Allowed values", "可选的值"), &self.values, l, cx).hint(l.pick(
-                    "As the provider writes them, with commas between them.",
-                    "按服务商的写法，用逗号隔开。",
-                )),
+                live_line(l.allowed_values(), &self.values, l, cx).hint(l.values_with_commas()),
             ),
             Kind::Number => {
                 let bounds = [
-                    (l.pick("From", "最小"), &self.min),
-                    (l.pick("To", "最大"), &self.max),
-                    (l.pick("Step", "步长"), &self.step),
+                    (l.from(), &self.min),
+                    (l.to(), &self.max),
+                    (l.step(), &self.step),
                 ];
                 let problem = bounds.iter().find_map(|(_, field)| {
                     field.read(cx).problem().map(|problem| l.complaint(problem))
@@ -475,12 +467,12 @@ impl Render for OptionForm {
                         .child(div().w(pt(64.)).child(field))
                 });
                 let fields = div().flex().flex_wrap().gap(pt(10.)).children(fields);
-                lines.push(FormLine::new(l.pick("Range", "范围"), fields).problem(problem));
+                lines.push(FormLine::new(l.range(), fields).problem(problem));
             }
             Kind::Switch | Kind::Text => {}
         }
 
-        let name = l.pick("Adds to the request", "加进请求的内容");
+        let name = l.adds_to_the_request();
         let request = self.request.read(cx);
         let problem = request.problem().map(|problem| l.complaint(problem));
         let field = Textarea::new(request.input())
@@ -505,7 +497,7 @@ impl Render for OptionForm {
             };
             // Its own default would be shown as what applies without one.
             let spec = OptionSpec {
-                label: l.pick("Default value", "默认值").into(),
+                label: l.default_value().into(),
                 default: None,
                 ..option.spec.clone()
             };
@@ -518,54 +510,39 @@ impl Render for OptionForm {
                 cx,
             );
             lines.push(
-                FormLine::new(l.pick("Default", "默认"), div().w_full().child(control)).hint(
-                    l.pick(
-                        "Sent when nothing else is chosen. Without one, the provider decides.",
-                        "没有另外选择时就发送它。不设的话由服务商决定。",
-                    ),
-                ),
+                FormLine::new(l.default(), div().w_full().child(control))
+                    .hint(l.about_the_usual_value()),
             );
         }
         let lines = lines.into_iter().map(IntoElement::into_any_element);
         let example = self.example(l, cx).map(IntoElement::into_any_element);
-        form(lines.chain(example), cx)
+        rows(lines.chain(example), cx)
     }
 }
 
 impl Language {
     fn kind(self, kind: Kind) -> &'static str {
         match kind {
-            Kind::Choice => self.pick("One of several", "几选一"),
-            Kind::Switch => self.pick("On or off", "开关"),
-            Kind::Number => self.pick("A number", "数字"),
-            Kind::Text => self.pick("Any text", "任意文字"),
+            Kind::Choice => self.one_of_several(),
+            Kind::Switch => self.on_or_off(),
+            Kind::Number => self.a_number(),
+            Kind::Text => self.any_text(),
         }
     }
 
     fn place_of(self, kind: Kind) -> &'static str {
         match kind {
-            Kind::Switch => self.pick(
-                "A piece of JSON. Without {value} in it, it is sent only when the switch is on.",
-                "一段 JSON。里面没有 {value} 时，只在开关打开时发送。",
-            ),
-            _ => self.pick(
-                "A piece of JSON, in which {value} stands for the value.",
-                "一段 JSON，其中 {value} 代表所选的值。",
-            ),
+            Kind::Switch => self.about_json_of_a_switch(),
+            _ => self.about_json_with_a_value(),
         }
     }
 
-    fn with_value(self, value: &OptionValue) -> SharedString {
-        let value = match value {
-            OptionValue::Switch(true) => self.pick("on", "开").into(),
-            OptionValue::Switch(false) => self.pick("off", "关").into(),
+    fn what_is_sent_with(self, value: &OptionValue) -> String {
+        self.with_value(&match value {
+            OptionValue::Switch(true) => self.on().into(),
+            OptionValue::Switch(false) => self.off().into(),
             OptionValue::Number(number) => number.to_string(),
             OptionValue::Text(text) => text.clone(),
-        };
-        match self {
-            Self::English => format!("With “{value}”, mia sends"),
-            Self::Chinese => format!("取“{value}”时，mia 会发送"),
-        }
-        .into()
+        })
     }
 }
