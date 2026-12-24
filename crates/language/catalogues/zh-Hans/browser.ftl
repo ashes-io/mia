@@ -1,3 +1,56 @@
+pages = 网页
+new-page = 新页面
+open-a-page = 打开一个网页
+close-page = 关闭{ $page }
+
+page-address = 地址
+type-an-address = 输入地址
+page-back = 后退
+page-forward = 前进
+page-reload = 重新加载
+stop-loading = 停止加载
+
+page-in-use = { $who }正在操作
+let-me = 我来
+page-is-yours = 现在由你操作
+hand-page-back = 交还给{ $who }
+
+link-in-new-page = 在新页面打开链接
+copy-link = 复制链接
+copy-text = 复制
+paste-text = 粘贴
+
+page-says = { $site }说
+page-ok = 好
+page-cancel = 取消
+leave-page = 离开这个页面吗？你填写的内容可能会丢失。
+leave = 离开
+stay = 留在这里
+page-wants-a-file = 网页想要一个文件
+page-wants-files = 网页想要一些文件
+choose-files = 选择…
+give-no-files = 不给
+
+empty-page = 空白页
+empty-page-about = 在上面输入地址。
+page-crashed = 这个页面崩溃了
+page-crashed-about = 浏览器和其他页面不受影响。
+load-page-again = 重新加载这个页面
+no-page = 没有打开的网页
+no-page-about = agent打开的网页会出现在这里，你也可以自己打开。
+page-opening = 正在打开…
+page-opening-about = 浏览器会随第一个页面启动。
+page-not-opened = 页面打不开
+browser-ended = 浏览器意外退出了
+browser-ended-about = 所有页面都随它关闭了。打开下一个页面时，它会重新启动。
+open-page-again = 重新打开这个页面
+
+file-downloaded = { $file }已下载
+show-in-folder = 在文件夹中显示
+address-leads-out = { $address }要用别的程序打开
+open-outside = 打开
+dismiss-note = 知道了
+
 download-chrome-for-testing = 下载Chrome for Testing
 choose-a-browser = 选择浏览器…
 let-mia-find-one = 让mia自己找

@@ -22,6 +22,11 @@ pub struct BrowserProgram {
     checking: Option<Task<()>>,
 }
 
+/// mia has looked for a browser once more, so what could not be done before may work now.
+pub struct LookedAgain;
+
+impl EventEmitter<LookedAgain> for BrowserProgram {}
+
 struct Download {
     progress: Fetched,
     /// Dropping these ends it.
@@ -47,6 +52,7 @@ impl BrowserProgram {
 
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
         self.found = self.browser.find();
+        cx.emit(LookedAgain);
         cx.notify();
     }
 
@@ -156,7 +162,7 @@ pub fn browser_setup(desk: &Entity<Desk>, cx: &App) -> Div {
 }
 
 /// Why no page can be opened, and what the user can do about it.
-fn no_browser(reason: &NoBrowser, desk: &Entity<Desk>, cx: &App) -> Div {
+pub fn no_browser(reason: &NoBrowser, desk: &Entity<Desk>, cx: &App) -> Div {
     let l = cx.language();
     let p = cx.palette();
     let details = match reason {

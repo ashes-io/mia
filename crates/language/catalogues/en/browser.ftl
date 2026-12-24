@@ -1,3 +1,62 @@
+# The pages that agents and the user open, and what is done there.
+
+pages = Pages
+new-page = New page
+open-a-page = Open a page
+close-page = Close { $page }
+
+page-address = Address
+type-an-address = Type an address
+page-back = Back
+page-forward = Forward
+page-reload = Reload
+stop-loading = Stop loading
+
+page-in-use = { $who } is using this page
+let-me = Let me
+page-is-yours = You have control
+hand-page-back = Hand back to { $who }
+
+link-in-new-page = Open the link in a new page
+copy-link = Copy the link
+copy-text = Copy
+paste-text = Paste
+
+# What a page asks while it stands still.
+page-says = { $site } says
+page-ok = OK
+page-cancel = Cancel
+leave-page = Leave this page? What you have entered may be lost.
+leave = Leave
+stay = Stay
+page-wants-a-file = The page wants a file
+page-wants-files = The page wants files
+choose-files = Choose…
+give-no-files = Give it none
+
+# What there is to see in place of a page.
+empty-page = An empty page
+empty-page-about = Type an address above.
+page-crashed = This page has crashed
+page-crashed-about = The browser and its other pages go on.
+load-page-again = Load it again
+no-page = No page is open
+no-page-about = Pages that the agent opens appear here, and you can open some yourself.
+page-opening = Opening…
+page-opening-about = The browser starts with its first page.
+page-not-opened = The page could not be opened
+browser-ended = The browser has ended
+browser-ended-about = All its pages are gone with it. It starts again with the next one.
+open-page-again = Open the page again
+
+# What has happened beside a page.
+file-downloaded = { $file } has been downloaded
+show-in-folder = Show in folder
+address-leads-out = { $address } needs another program
+open-outside = Open
+dismiss-note = Dismiss
+
+# Which browser mia uses, and where it gets one.
 download-chrome-for-testing = Download Chrome for Testing
 choose-a-browser = Choose a browser…
 let-mia-find-one = Let mia find one

@@ -1,9 +1,245 @@
-use gpui_kit::*;
+//! The part of the side panel with the pages of the current session.
 
-use super::Missing;
-use crate::window::desk::Desk;
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use mia_browser::{Page, Refusal};
+use mia_domain::SessionId;
 
-/// The built-in browser.
-pub fn open(_: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
-    Missing::open(|l| l.pick("There is no browser yet", "还没有浏览器"), cx)
+use super::PageView;
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Icon, Row, TextSize as _,
+    browser::{BrowserProgram, Note, Web, no_browser},
+    button, empty_state, icon_button,
+    link::{can_open, open_link},
+    main_button, pt, section_label, spoken,
+    window::desk::Desk,
+};
+
+pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|cx| Pages::new(desk, cx)).into()
+}
+
+struct Pages {
+    desk: Entity<Desk>,
+    web: Entity<Web>,
+    /// The page in front.
+    shown: Option<Entity<PageView>>,
+    /// The user has asked for a new page, and gets the keyboard there once it is open.
+    is_awaited: bool,
+}
+
+impl Pages {
+    fn new(desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+        let web = desk.read(cx).web().clone();
+        let program = desk.read(cx).browser_program().clone();
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&web, |_, _, cx| cx.notify()).detach();
+        cx.observe(&program, |_, _, cx| cx.notify()).detach();
+        Self {
+            desk: desk.clone(),
+            web,
+            shown: None,
+            is_awaited: false,
+        }
+    }
+
+    /// Opens a page for the user, an empty one if there is no address.
+    fn open_page(&mut self, session: SessionId, address: Option<&str>, cx: &mut Context<Self>) {
+        // A browser may have been installed or removed since.
+        let program = self.desk.read(cx).browser_program().clone();
+        program.update(cx, BrowserProgram::look_again);
+        self.is_awaited = true;
+        self.web
+            .update(cx, |web, cx| web.open(session, address, cx));
+    }
+
+    /// Shows the page in front.
+    fn follow(&mut self, session: SessionId, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.web.read(cx).front(session).map(|page| page.id);
+        let shown = self.shown.as_ref().map(|view| view.read(cx).page());
+        if shown != front {
+            let view = |page| cx.new(|cx| PageView::new(page, &self.desk, window, cx));
+            self.shown = front.map(view);
+        }
+        if let Some(view) = &self.shown
+            && !self.web.read(cx).is_opening(session)
+            && std::mem::take(&mut self.is_awaited)
+        {
+            window.focus(&view.focus_handle(cx), cx);
+        }
+    }
+
+    fn list(&self, session: SessionId, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let web = self.web.read(cx);
+        let pages = web.pages(session);
+        let front = web.front(session).map(|page| page.id);
+        let rows: Vec<_> = (pages.iter())
+            .map(|page| self.row(session, page, Some(page.id) == front, cx))
+            .collect();
+        let open = icon_button("new-page", Icon::Add, l.new_page())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_page(session, None, cx)));
+        div()
+            .v_flex()
+            .flex_none()
+            .px(pt(8.))
+            .pb(pt(8.))
+            .child(
+                div()
+                    .h_flex()
+                    .child(section_label(l.pages(), pages.len(), cx).flex_1())
+                    .child(open),
+            )
+            .child(
+                div()
+                    .id("pages")
+                    .role(Role::List)
+                    .aria_label(l.pages())
+                    .test_support()
+                    // More of them leave too little room for the page.
+                    .max_h(pt(4.5 * 27.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
+    }
+
+    fn row(
+        &self,
+        session: SessionId,
+        page: &Page,
+        is_shown: bool,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let p = cx.palette();
+        let id = page.id;
+        let name = l.page_name(page);
+        let (show, close) = (self.web.clone(), self.web.clone());
+        let color = if page.loading { p.blue.sign } else { p.faint };
+        let row = Row::new(("page", id.0), name.clone(), move |_, _, cx| {
+            show.update(cx, |web, cx| web.show(session, id, cx));
+        })
+        .icon(Icon::Browser.regular().text_color(color))
+        .selected(is_shown);
+        div()
+            .h_flex()
+            .gap(pt(2.))
+            .child(div().flex_1().min_w_0().child(row))
+            .child(
+                icon_button(("close", id.0), Icon::Close, l.close_page(&name))
+                    .on_click(move |_, _, cx| close.read(cx).close(id)),
+            )
+    }
+
+    /// What there is to see while no page is open.
+    fn no_page(&self, session: SessionId, cx: &mut Context<Self>) -> AnyElement {
+        let l = cx.language();
+        let web = self.web.read(cx);
+        if web.is_opening(session) {
+            let state = empty_state(l.page_opening(), l.page_opening_about(), cx);
+            return state.size_full().into_any_element();
+        }
+        let found = self.desk.read(cx).browser_program().read(cx).found();
+        let refusal = web.refusal(session);
+        // Whether it starts can only be told by starting it.
+        let missing = match refusal {
+            Some(Refusal::NoBrowser(reason)) => Some(reason),
+            _ => found.as_ref().err(),
+        };
+        if let Some(reason) = missing {
+            return div()
+                .id("no-browser")
+                .size_full()
+                .overflow_y_scroll()
+                .p(pt(16.))
+                .child(no_browser(reason, &self.desk, cx))
+                .into_any_element();
+        }
+        let lost = web.lost(session).map(str::to_owned);
+        let (state, label) = match (refusal, &lost) {
+            (Some(refusal), _) => (
+                empty_state(l.page_not_opened(), refusal.to_string(), cx),
+                l.open_a_page(),
+            ),
+            (None, Some(_)) => (
+                empty_state(l.browser_ended(), l.browser_ended_about(), cx),
+                l.open_page_again(),
+            ),
+            (None, None) => (
+                empty_state(l.no_page(), l.no_page_about(), cx),
+                l.open_a_page(),
+            ),
+        };
+        let open = main_button("open-page", label).on_click(cx.listener(move |this, _, _, cx| {
+            this.open_page(session, lost.as_deref(), cx);
+        }));
+        state.size_full().child(open.mt(pt(8.))).into_any_element()
+    }
+
+    /// Something that has happened beside the pages, until the user puts it away.
+    fn note(
+        &self,
+        nth: usize,
+        session: SessionId,
+        note: &Note,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let (icon, words, act) = match note {
+            Note::Downloaded(file) => {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                let words = l.file_downloaded(&name);
+                let file = file.clone();
+                let show = button("show", l.show_in_folder())
+                    .on_click(move |_, _, cx| cx.reveal_path(&file));
+                (Icon::Read, words, Some(show))
+            }
+            Note::LedOut(address) => {
+                let to = address.clone();
+                let open = can_open(address).then(|| {
+                    button("open", l.open_outside()).on_click(move |_, _, cx| open_link(&to, cx))
+                });
+                (Icon::Open, l.address_leads_out(address), open)
+            }
+        };
+        let (web, note) = (self.web.clone(), note.clone());
+        let dismiss =
+            icon_button("dismiss", Icon::Close, l.dismiss_note()).on_click(move |_, _, cx| {
+                web.update(cx, |web, cx| web.dismiss(session, &note, cx));
+            });
+        div()
+            .id(("note", nth))
+            .h_flex()
+            .flex_none()
+            .min_h(pt(36.))
+            .pl(pt(12.))
+            .pr(pt(8.))
+            .gap(pt(6.))
+            .child(icon.regular().flex_none().text_color(cx.palette().faint))
+            .child(spoken(words).detail().flex_1().min_w_0().truncate())
+            .children(act)
+            .child(dismiss)
+    }
+}
+
+impl Render for Pages {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = div().id("browser").test_support().v_flex().size_full();
+        let Some(session) = self.desk.read(cx).current().map(|session| session.id) else {
+            return panel;
+        };
+        self.follow(session, window, cx);
+        let list = self.shown.is_some().then(|| self.list(session, cx));
+        let content = match &self.shown {
+            Some(view) => view.clone().into_any_element(),
+            None => self.no_page(session, cx),
+        };
+        let notes = self.web.read(cx).notes(session).take(3).enumerate();
+        let notes: Vec<_> = notes
+            .map(|(nth, note)| self.note(nth, session, note, cx))
+            .collect();
+        panel
+            .children(list)
+            .child(div().flex_1().min_h_0().child(content))
+            .children(notes)
+    }
 }

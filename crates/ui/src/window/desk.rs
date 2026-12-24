@@ -15,8 +15,8 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, ProviderId,
-    Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
+    Command, Decision, Deed, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode, PageId,
+    ProviderId, Refused, Response, Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,8 +24,12 @@ use serde_json::Value;
 use super::warning::{Warning, has_chinese};
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
-    agents::Agents, bot::Files, browser::BrowserProgram, choose_appearance, choose_language,
-    choose_zoom, closeup::Change, views,
+    agents::Agents,
+    bot::Files,
+    browser::{BrowserProgram, LookedAgain, Web},
+    choose_appearance, choose_language, choose_zoom,
+    closeup::Change,
+    views,
 };
 
 /// Where what the window remembers is kept among the settings.
@@ -244,6 +248,7 @@ pub struct Desk {
     host: Rc<dyn Host>,
     agents: Entity<Agents>,
     browser_program: Entity<BrowserProgram>,
+    web: Entity<Web>,
     /// The files of the bots whose profiles were looked at.
     files: HashMap<BotId, Entity<Files>>,
     /// The item that the user has opened, and the session that they see it beside.
@@ -311,10 +316,26 @@ impl Desk {
             }
         })
         .detach();
+        let browser = host.browser();
+        let web = cx.new(|cx| Web::new(browser.clone(), cx));
+        cx.observe(&web, |desk, _, cx| {
+            let before = desk.side();
+            desk.mind_the_side(cx);
+            if desk.side() != before {
+                cx.notify();
+            }
+        })
+        .detach();
+        let browser_program = cx.new(|_| BrowserProgram::new(browser));
+        cx.subscribe(&browser_program, |desk, _, _: &LookedAgain, cx| {
+            desk.web.update(cx, Web::forget_refusals);
+        })
+        .detach();
         let agent_settings = agent_settings(workbench.settings.get(AgentSettings::NAME));
         let mut desk = Self {
             workbench,
-            browser_program: cx.new(|_| BrowserProgram::new(host.browser())),
+            browser_program,
+            web,
             agents: cx.new(|_| Agents::new(host.clone(), agent_settings)),
             files: HashMap::new(),
             item: None,
@@ -338,7 +359,7 @@ impl Desk {
             side_is_wide: false,
             proposal: None,
         };
-        desk.mind_the_side();
+        desk.mind_the_side(cx);
         desk.mind_the_closeups(cx);
         desk
     }
@@ -384,6 +405,18 @@ impl Desk {
     /// Which browser there is.
     pub fn browser_program(&self) -> &Entity<BrowserProgram> {
         &self.browser_program
+    }
+
+    /// The pages of the sessions.
+    pub fn web(&self) -> &Entity<Web> {
+        &self.web
+    }
+
+    /// Goes to a page of a session.
+    pub fn open_page(&mut self, session: SessionId, page: PageId, cx: &mut Context<Self>) {
+        self.web.update(cx, |web, cx| web.show(session, page, cx));
+        self.open(session, cx);
+        self.open_side(Panel::Browser, cx);
     }
 
     /// Who works or talks in a session: its bot, or the agent itself if it has none.
@@ -915,9 +948,9 @@ impl Desk {
 
     /// Opens the side panel when something in it begins to matter, and closes it when that is
     /// over. What the user did meanwhile stays.
-    fn mind_the_side(&mut self) {
+    fn mind_the_side(&mut self, cx: &App) {
         let matter = self.current().and_then(|session| {
-            let panel = views::panel_that_matters(&self.workbench, session)?;
+            let panel = views::panel_that_matters(session, self, cx)?;
             Some((session.id, panel))
         });
         if matter == self.matter {
@@ -1054,7 +1087,7 @@ impl Desk {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
-        self.mind_the_side();
+        self.mind_the_side(cx);
         self.mind_the_closeups(cx);
         self.keep_soon(cx);
         cx.notify();

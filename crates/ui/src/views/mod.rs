@@ -12,19 +12,21 @@ pub mod messages;
 mod new_bot;
 pub mod new_item;
 pub mod new_session;
+mod page;
 mod profile;
 mod projects;
 mod session;
 pub mod settings;
 
+pub use page::PageView;
 pub use session::SessionView;
 
 use gpui_kit::{prelude::*, *};
-use mia_domain::{BotId, Session, SessionId, Workbench};
+use mia_domain::{BotId, Session, SessionId};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Language, Measures as _, empty_state, pt,
+    ActivePalette as _, Measures as _, pt,
     window::{
         MEDIUM,
         desk::{Desk, Page, Panel},
@@ -34,6 +36,7 @@ use crate::{
 /// Sets up the keys that work in one view only.
 pub fn init(cx: &mut App) {
     changes::init(cx);
+    page::init(cx);
 }
 
 /// Opens the pages. Each takes all the room beside the rail.
@@ -102,9 +105,17 @@ pub fn panel(panel: Panel, desk: &Entity<Desk>, window: &mut Window, cx: &mut Ap
 
 /// The panel that holds something the user should see now, if there is one. The side panel
 /// opens itself for it.
-pub fn panel_that_matters(workbench: &Workbench, session: &Session) -> Option<Panel> {
-    let item = items::matters(workbench, session).then_some(Panel::Items);
-    item.or_else(|| session.is_undecided().then_some(Panel::Changes))
+pub fn panel_that_matters(session: &Session, desk: &Desk, cx: &App) -> Option<Panel> {
+    let web = desk.web().read(cx);
+    if items::matters(desk.workbench(), session) {
+        Some(Panel::Items)
+    } else if session.is_undecided() {
+        Some(Panel::Changes)
+    } else if !web.pages(session.id).is_empty() {
+        Some(Panel::Browser)
+    } else {
+        None
+    }
 }
 
 /// Whether there is room for a list and one entry of it side by side.
@@ -135,24 +146,4 @@ fn side_by_side(
         .size_full()
         .children(list)
         .children(entry.map(|entry| div().flex_1().min_w_0().child(entry)))
-}
-
-/// Says that a part of mia is still missing.
-struct Missing(fn(Language) -> &'static str);
-
-impl Missing {
-    fn open(title: fn(Language) -> &'static str, cx: &mut App) -> AnyView {
-        cx.new(|_| Self(title)).into()
-    }
-}
-
-impl Render for Missing {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let hint = l.pick(
-            "This part of mia is not built yet.",
-            "mia 的这一部分还没做好。",
-        );
-        empty_state((self.0)(l), hint, cx).size_full()
-    }
 }
