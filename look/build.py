@@ -1,27 +1,24 @@
-import sys,os; S=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,S+'/portraits')
-import parts as V; from parts import *; import more
+import sys,os; S=os.path.dirname(os.path.abspath(__file__)); 
+import parts as V; from parts import *; import csv
 bar=V.bar=lambda d,n,w='':f'<span class="pbar" style="display:block;{w}"><i style="width:{round((d+.5)*100/n)}%"></i></span>'
 flat=lambda b,st='':f'<div style="{st}">{b}</div>'
-MAP=dict(a='qing',b='bai',c='yu',d='wen',f='dou',g='ding',h='xun',i='zhang')
+MAP=dict(a='headphones',b='elder',c='raincoat',d='pencil',f='star',g='straw-hat',h='beanie',i='suit')
+P='portraits'
+TONES={r[1]:r for r in csv.reader(open(S+'/portraits/tones.tsv'),delimiter='\t')}
+PEOPLE,ANIMALS=([k for k,r in TONES.items() if r[0]==s] for s in('people','animals'))
+def art(k,role): return f'../{P}/{TONES[MAP.get(k,k)][0]}/{role}/{MAP.get(k,k)}.webp'
+def pic(k,z): return f'<img class="pic" src="{art(k,"portrait" if z>=33 else "small")}" width="{z}" height="{z}" style="border-radius:{z*.24:.1f}px">'
 _mk=V.mk
-def mk(k,z=22): return _mk('mia',z) if k=='mia' else more.pic(MAP.get(k,k),round(z*1.18))
+def mk(k,z=22): return _mk('mia',z) if k=='mia' else pic(k,round(z*1.18))
 V.mk=mk
 import colorsys
-def tone(k):
-    v=more.W[MAP.get(k,k)]()[1]; L=re.search(r'<rect width="100" height="100" fill="(#\w+)"',v)[1]; D=re.search(r'<g fill="(#\w+)"><circle',v)[1]
-    h,l,t=colorsys.rgb_to_hls(*[int(L[i:i+2],16)/255 for i in(1,3,5)]); dk=lambda li,sa:'#%02X%02X%02X'%tuple(round(x*255) for x in colorsys.hls_to_rgb(h,li,min(t,1)*sa))
-    q=(.36,.92) if .03<h<.17 else (.27,.72) if .17<=h<.3 else (.25,.66)
-    lum=lambda x: sum(w*(c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4) for w,c in zip((.2126,.7152,.0722),[int(x[i:i+2],16)/255 for i in(1,3,5)]))
-    l,sa=q
-    while 1.05/(lum(dk(l+.045,sa))+.05)<4.6: l-=.005
-    return L,D,dk(l,sa),dk(l+.045,sa)
+def tone(k): return TONES[MAP.get(k,k)][2:6]
 def own(k):
     "the variables of a bot: bubble and bar, light and dark"
     a,b,c,d=tone(k); h,l,t=colorsys.rgb_to_hls(*[int(a[i:i+2],16)/255 for i in(1,3,5)]); f=lambda l,s_:'#%02X%02X%02X'%tuple(round(x*255) for x in colorsys.hls_to_rgb(h,l,s_))
     return f'--ul:{f(.905,.78)};--ud:{c};--al:{f(.43 if .1<h<.55 else .55,.78)};--ad:{a}'
-def bust(k,z,x):
-    more.A.n+=1; a,v=more.W[MAP.get(k,k)](); v=re.sub(r'<rect width="100" height="100"[^>]*/>','',v,count=1); v=re.sub(r'<g fill="#\w+"><circle.*?</g>','',v,count=1)
-    return f'<svg class="bust" style="{x}" width="{z}" height="{round(z*.96)}" viewBox="2 1 96 92"><defs>{a.defs}<clipPath id="{a.p}f"><rect x="-10" y="-30" width="120" height="123"/></clipPath></defs><g clip-path="url(#{a.p}f)">{v}</g></svg>'
+def bust(k,z,x): z=round(z*BUST); return f'<img class="bust" src="{art(k,"bust")}" width="{z}" height="{z}" style="{x}">'
+BUST=1.12
 def dots(h,w=150):
     o=''
     for j in range(0,h//6+1):
@@ -81,7 +78,7 @@ def panel():
     pl=lambda t,d,n:f'<div class="r g8 xx faint" style="margin:3px 0 1px 23px;height:auto"><span class="t">{t}</span>{bar(d,n,"flex:1;min-width:50px")}<span>{d+1}/{n}</span></div>'
     g=lambda t,n,b,up=False:f'<div class="gh"><span class="sp">{t}</span><span style="font-weight:400">{n}</span></div>'+(card(b,'padding:3px 2px') if up else flat(b))
     return f'''<div class="pane" style="{own('a')}">{top([('','事项'),('','改动'),('','文件'),('','浏览器')],0,'',True)}
-<div style="padding:4px 8px 0;display:flex;flex-direction:column;gap:1px">{ban("a",82,f'<div class="on" style="padding:0 104px 0 13px"><div class="r g4"><span style="font-size:16px;font-weight:600;line-height:22px">阿青</span></div><div class="x lo" style="line-height:16px;margin-top:1px">写代码，记得 shop-web 的约定</div></div>',98,'right:6px','margin:8px 0 4px')}
+<div style="padding:4px 8px 0;display:flex;flex-direction:column;gap:1px">{ban("a",82,f'<div class="on" style="padding:0 112px 0 13px"><div class="r g4"><span style="font-size:16px;font-weight:600;line-height:22px">阿青</span></div><div class="x lo" style="line-height:16px;margin-top:1px">写代码，记得 shop-web 的约定</div></div>',98,'right:6px','margin:8px 0 4px')}
 {g("等你",1,it("need","修复流式解码器","2 分"),True)}{g("进行中",2,it("work","整理错误类型","41 分",pl("改写入端",2,5))+it("work","给日志加上会话编号","6 分",pl("找出所有写日志的地方",0,3)))}{g("等别人",1,it("wait","升级到新版协议","等 CI"))}{g("打算做",2,it("plan","长回复滚动时会卡","1 天")+it("plan","把日期换成当地时间","2 天"))}{g("做完了",14,it("done","登录后回到原来的页面","3 时")+it("done","复现丢字的问题","昨天")+it("done","深色模式下的链接颜色","昨天"))}{g("自动化",1,f'<div class="it"><div class="r"><span style="color:var(--faint)">{ic("clock","regular","width:14px;height:14px")}</span><span class="t sp">早上的问题汇总</span><span class="xx faint">每天 9:00</span></div></div>')}</div></div>'''
 def work():
     return frame(side(),f'<div class="stage" style="grid-template-columns:minmax(0,1fr) 300px">{pane(head(mk("a",17),"阿青","主会话","",stt2("need","等你")+sm+PAN(True),True,only=True),talk(),k="a")}{panel()}</div>')
@@ -109,7 +106,7 @@ def panes(drag=False):
     D2=D.replace('grid-area:d','grid-area:d'); 
     return frame(side(k=2),f'<div class="stage" style="grid-template-columns:1.12fr 1fr .92fr;grid-template-rows:1fr 1fr;grid-template-areas:\'a b d\' \'a b z\'">{A}{B}{D2}{zone}</div>{gh}')
 def inbox():
-    def c(k,item,q_,sub,more_,ans): return f'<div class="tile">{ban(k,48,f"<div class=on style='padding:0 14px 0 78px;display:flex;align-items:center;gap:8px'><span class=ttl>{BOT[k][2]}</span><span class='sp t x lo'>{item}</span>{ic('open')}</div>",64,"left:9px")}<div class="tb" style="padding:15px 16px 16px"><div class="r g8">{gl("need",15)}<span style="font-size:15px;line-height:21px;font-weight:600">{q_}</span></div><div class="soft" style="margin:2px 0 12px 23px">{sub}</div><div style="margin-left:23px">{more_}</div><div class="r g6" style="margin:14px 0 0 23px">{ans}<span class="sp"></span><span class="ib">{ic("chat")}</span></div></div></div>'
+    def c(k,item,q_,sub,more_,ans): return f'<div class="tile">{ban(k,48,f"<div class=on style='padding:0 14px 0 86px;display:flex;align-items:center;gap:8px'><span class=ttl>{BOT[k][2]}</span><span class='sp t x lo'>{item}</span>{ic('open')}</div>",64,"left:9px")}<div class="tb" style="padding:15px 16px 16px"><div class="r g8">{gl("need",15)}<span style="font-size:15px;line-height:21px;font-weight:600">{q_}</span></div><div class="soft" style="margin:2px 0 12px 23px">{sub}</div><div style="margin-left:23px">{more_}</div><div class="r g6" style="margin:14px 0 0 23px">{ans}<span class="sp"></span><span class="ib">{ic("chat")}</span></div></div></div>'
     w='background:var(--well);border-radius:7px;height:33px;padding:0 11px;gap:9px'
     a=c('a','修复流式解码器 · 2 分','现在合并到 main 吗？','测试都过了，改动只在解码器里。',f'<div class="r x" style="{w}">{ic("branch","regular","color:var(--vio)")}<span>fix/decoder</span><span class="faint sp">到 main</span>{plus_(86,12)}<span class="faint">3 个文件</span></div>',answers('合并','先看改动','再等等'))
     b=c('d','更新接口文档 · 刚刚','可以运行这条命令吗？','发布新的页面，发版说明里的链接才能打开。',f'<div class="r" style="{w}">{wk("window_console","green")}<span class="mono">npm publish --access public ./docs/api</span></div>',f'<span class="bt p">这次允许</span><span class="bt">以后都允许</span><span class="bt">不允许</span>')
@@ -120,7 +117,7 @@ def inbox():
 {grp("今天决定过的 3",row('a','先修丢字，别的排到后面','阿青 · 你说了：先修这个','','2 时','done')+row('b','PR 209 可以合并','老白 · 你选了：合并','','3 时','done')+row('d','每周一写更新说明','文档员 · 你选了：以后都允许','','5 时','done'))}</div></div></div>''')
 def overview():
     def tile(k,st_,x,t,sub,body,ft):
-        hd=ban(k,50,f'<div class="on" style="padding:0 11px 0 76px;display:flex;align-items:center;gap:8px"><div class="sp"><div class="t ttl" style="line-height:18px;font-size:13px">{t}</div><div class="t xx lo" style="line-height:15px">{sub}</div></div>{stt(st_,x)}</div>',66,'left:7px')
+        hd=ban(k,50,f'<div class="on" style="padding:0 11px 0 84px;display:flex;align-items:center;gap:8px"><div class="sp"><div class="t ttl" style="line-height:18px;font-size:13px">{t}</div><div class="t xx lo" style="line-height:15px">{sub}</div></div>{stt(st_,x)}</div>',66,'left:7px')
         return f'<div class="tile" style="{own(k)}">{hd}<div class="tb"><div style="flex:1;min-height:0;overflow:hidden">{body}</div><div style="padding-top:10px">{ft}</div></div></div>'
     lv=lambda t:f'<div class="x faint t">{t}</div>'
     pl=lambda t,d,n:f'<div class="r xx faint" style="margin:11px 0 6px"><span class="t sp">{t}</span><span>{d+1} / {n}</span></div>{bar(d,n)}'
@@ -149,7 +146,7 @@ def settings():
     return frame(left,f'<div class="stage">{pg}</div>')
 def start():
     c=lambda k,t,d,x:f'<div class="tile">{ban(k,74,f"<div class=on style='padding:0 0 0 14px'><div style='font-size:14px;font-weight:600'>{t}</div><div class='xx lo' style='margin-top:1px'>{x}</div></div>",92,"right:6px")}<div class="tb soft x" style="line-height:18px;min-height:74px">{d}</div></div>'
-    crowd=''.join(bust(k,z,f'left:{x}px') for k,z,x in(('yuan',92,0),('cat',84,70),('mo',98,134),('bai',90,214),('fox',88,286),('dou',94,356)))
+    crowd=''.join(bust(k,z,f'left:{x}px') for k,z,x in(('astronaut',92,0),('cat',84,70),('witch',98,134),('elder',90,214),('fox',88,286),('star',94,356)))
     pg=f'''<div class="pane">{pagehead("","")}<div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 18px 34px"><div style="position:relative;height:96px;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:16px"><div style="font-size:28px;line-height:38px;font-weight:600;letter-spacing:-.025em">今天做点什么？</div><div class="soft" style="font-size:13px;margin-top:2px">写下来，挑一个 agent，马上开始。</div><div class="crowd">{crowd}</div></div>{box("比如：把结算页改成两栏，手机上还是一栏","Claude Code · Opus · high")}<div class="m" style="margin:22px 2px 26px">或者请一个 bot，长期替你管一摊事</div><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px">{c('a','写代码','接下事情，分给几个 worker 一起做，做完来问你要不要合并。','每件事一个分支')}{c('b','审查','盯着每个新的 PR，把问题说清楚，也说哪里做得好。','有新 PR 就开始')}{c('d','写文档','代码变了，文档跟着变。每周说一次改了哪些。','每周一早上')}{c('c','发版','写变更日志、打标签，等 CI 通过再发布。','每次发版')}{c('g','整理','清掉用不着的依赖和代码，每次只动一小块。','每天晚上')}</div></div></div>'''
     return frame(side('','',0,True),f'<div class="stage">{pg}</div>')
 def messages():
@@ -168,7 +165,7 @@ def auto():
     h=lambda g,d,t,x,s_="":f'<div class="sr" style="min-height:46px">{gl(g)}<span style="width:92px" class="soft">{d}</span><span class="sp t">{t}</span>{s_}<span class="xx faint" style="width:52px;text-align:right">{x}</span></div>'
     ts=lambda a,b,on:f'<div class="card" style="flex:1;padding:11px 13px;{"" if on else "background:var(--well);box-shadow:none"}"><div class="xx faint">{a}</div><div style="font-size:15px;font-weight:600;line-height:22px">{b}</div></div>'
     d=f'''<div class="r g10" style="margin-bottom:14px"><span style="font-size:15px;font-weight:600">早上的问题汇总</span><span class="sp"></span><span class="bt">{ic("play")}现在跑一次</span><span class="sw"></span></div>
-{ban("a",92,'<div class="on" style="padding:0 130px 0 16px"><div style="font-size:19px;font-weight:600;line-height:27px;letter-spacing:-.01em">每个工作日早上 9:00</div><div class="lo x">阿青会醒来做这件事，做完在主会话里告诉你</div></div>',108,'right:14px','margin-top:14px')}
+{ban("a",92,'<div class="on" style="padding:0 130px 0 16px"><div style="font-size:19px;font-weight:600;line-height:27px;letter-spacing:-.01em">每个工作日早上 9:00</div><div class="lo x">阿青会醒来做这件事，做完在主会话里告诉你</div></div>',90,'right:14px','margin-top:14px')}
 <div class="r g8" style="margin:12px 0 20px">{ts("下一次","明天 9:00",True)}{ts("再下一次","周五 9:00",False)}{ts("然后","下周一 9:00",False)}</div>
 <div class="m" style="margin:0 2px 7px">要做的事</div><div class="card" style="padding:12px 14px;font-size:13px;line-height:21px">看看夜里来了哪些新问题，把重复的合在一起，挑出最值得先看的一个，说清楚为什么。</div>
 <div class="m" style="margin:20px 2px 7px">以前</div><div class="grp">{h("done","今天 9:00","3 个新问题，最值得先看的是流式输出丢字","48 秒")}{h("done","昨天 9:00","没有新问题","12 秒")}{h("stop" if False else "plan","周一 9:00","电脑没开，没有跑","")}{h("done","上周五 9:00","5 个新问题，合并了 2 个重复的","1 分")}</div>'''
@@ -176,7 +173,7 @@ def auto():
     return frame(side('auto',''),f'<div class="stage"><div class="pane">{pagehead("自动化","3 件事会自己开始",f"<span class='bt p'>{ic('add')}新的自动化</span>")}<div style="flex:1;min-height:0;display:flex"><div class="lst" style="width:300px">{lst}</div><div style="flex:1;min-width:0;padding:0 16px 0 14px">{d}</div></div></div></div>')
 def bot_():
     a,b,c_,d=tone('a'); rw=lambda t,s_,x:f'<div class="sr"><div class="sp"><div>{t}</div><div class="h2">{s_}</div></div>{x}</div>'
-    hero=f'<div class="ban" style="height:250px;border-radius:10px;--bl:{a};--dl:{b};--bd:{c_};--dd:{d};margin-top:26px">{dots(250,330)}{bust("a",272,"left:50%;margin-left:-136px")}<span class="st" style="position:absolute;right:10px;top:10px;padding:0 10px;height:25px">换个样子</span></div>'
+    hero=f'<div class="ban" style="height:164px;border-radius:10px;--bl:{a};--dl:{b};--bd:{c_};--dd:{d};margin-top:26px">{dots(164,330)}{bust("a",176,"left:50%;margin-left:-99px")}<span class="st" style="position:absolute;z-index:1;right:10px;top:10px;padding:0 10px;height:25px">换个样子</span></div>'
     tk=lambda t:f'<div class="m" style="margin:0 2px 7px">{t}</div>'
     fl=lambda n,t,x:f'<div class="sr" style="min-height:44px">{ic("document_text","regular","color:var(--faint)")}<span class="m">{n}</span><span class="sp t faint">{t}</span><span class="xx faint">{x}</span>{ic("chevron_right","regular","width:12px;height:12px;color:var(--faint)")}</div>'
     pg=f'''<div style="display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;padding:0 16px"><div>{hero}<div style="font-size:22px;font-weight:600;line-height:30px;margin:14px 2px 0;letter-spacing:-.015em">阿青</div><div class="soft" style="margin:0 2px 14px">写代码，记得 shop-web 的约定</div><div class="r g6"><span class="bt p">{ic("chat")}去说话</span><span class="bt">{ic("pause")}让它歇着</span></div>
@@ -222,11 +219,15 @@ def changes():
     pn=f'''<div class="pane">{top([('','事项'),('','改动'),('','文件'),('','浏览器')],1,'',True)}<div style="padding:4px 10px;display:flex;flex-direction:column;gap:2px;flex:1;min-height:0"><div class="r g6" style="height:32px;padding:0 4px">{ic("branch","regular","color:var(--vio)")}<span class="m">fix/decoder</span><span class="faint sp">到 main</span>{plus_(95,14)}</div>{f("decoder.rs","src/stream",44,8,True)}{f("emoji.rs","tests",42,0)}{f("reader.rs","src/stream",9,6)}<div class="dc" style="margin-top:10px"><div class="h"><span class="mono sp t">src/stream/decoder.rs</span>{plus_(44,8)}</div><div style="padding:2px 0 8px;overflow:hidden">{df}</div></div><div style="margin-top:auto;padding:8px 0 6px" class="r g6"><span class="bt p">合并到 main</span><span class="bt">开个 PR</span><span class="sp"></span><span class="ib">{ic("more_horizontal")}</span></div></div></div>'''
     return frame(side(),f'<div class="stage" style="grid-template-columns:minmax(0,1fr) 340px">{pane(head(mk("a",17),"阿青","主会话","",stt2("work","工作中")+smt+PAN(True),True,only=True),t,k="a")}{pn}</div>')
 def faces():
-    b=work(); f=lambda k,on=False:f'<span style="border-radius:11px;padding:2px;box-shadow:{"0 0 0 2px var(--blue)" if on else "none"}">{more.pic(k,44)}</span>'
+    b=work(); f=lambda k,on=False:f'<span style="border-radius:11px;padding:2px;box-shadow:{"0 0 0 2px var(--blue)" if on else "none"}">{pic(k,44)}</span>'
     g=lambda t,ks,o='':f'<div class="x faint" style="margin:10px 2px 6px">{t}</div><div style="display:grid;grid-template-columns:repeat(8,48px);gap:6px">{"".join(f(k,k==o) for k in ks)}</div>'
-    pop=f'<div class="float" style="right:18px;top:92px;width:452px;padding:12px 13px 14px"><div class="r g8"><span class="m sp" style="font-size:13px">换个样子</span><span class="bt" style="height:26px">{ic("arrow_shuffle")}随便换一个</span><span class="ib">{ic("dismiss")}</span></div>{g("人物",more.PEOPLE,"qing")}{g("动物",more.ANIMALS)}</div>'
+    pop=f'<div class="float" style="right:18px;top:92px;width:452px;padding:12px 13px 14px"><div class="r g8"><span class="m sp" style="font-size:13px">换个样子</span><span class="bt" style="height:26px">{ic("arrow_shuffle")}随便换一个</span><span class="ib">{ic("dismiss")}</span></div>{g("人物",PEOPLE,"headphones")}{g("动物",ANIMALS)}</div>'
     return b.replace('<div class="app">','<div class="app" style="position:relative">',1)[:-6]+pop+'</div>'
-SC=dict(work=work,panes=panes,drag=lambda:panes(True),inbox=inbox,overview=overview,settings=settings,start=start,faces=faces,messages=messages,auto=auto,bot=bot_,search=search,changes=changes)
+def portraits():
+    big=lambda ks:'<div style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px">'+''.join(f'<img src="{art(k,"portrait")}" style="width:100%;border-radius:24%;display:block">' for k in ks)+'</div>'
+    row=lambda ks:'<div class="r" style="gap:12px;margin-top:14px">'+''.join(pic(k,24) for k in ks)+'</div>'
+    return '<div style="padding:26px 30px;height:880px;box-sizing:border-box;background:var(--sheet)">'+''.join(f'<div class="h2" style="margin:{m}px 0 12px">{t}</div>{big(ks)}{row(ks)}' for t,ks,m in(('人物',PEOPLE,0),('动物',ANIMALS,34)))+'</div>'
+SC=dict(portraits=portraits,work=work,panes=panes,drag=lambda:panes(True),inbox=inbox,overview=overview,settings=settings,start=start,faces=faces,messages=messages,auto=auto,bot=bot_,search=search,changes=changes)
 if __name__=='__main__':
     jobs=[]
     for n in sys.argv[1:] or SC:

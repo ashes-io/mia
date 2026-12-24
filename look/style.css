@@ -150,3 +150,5 @@ svg.i{width:16px;height:16px;fill:currentColor;flex:none;display:block}
 .kind{height:18px;border-radius:5px;padding:0 6px;font-size:11px;line-height:18px;background:var(--psel);color:var(--soft);font-weight:500}
 .sr2{display:flex;align-items:center;gap:10px;height:36px;border-radius:7px;padding:0 10px}.sr2.on{background:var(--psel)}
 .veil{position:absolute;inset:0;background:rgba(16,18,26,.10)}.dark .veil{background:rgba(0,0,0,.42)}
+
+img.pic{display:block;flex:none;object-fit:cover}
