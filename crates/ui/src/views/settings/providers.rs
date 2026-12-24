@@ -76,7 +76,8 @@ impl Render for Providers {
                 "mia works without one. Add one to have a model of your choice write for you.",
                 "没有也能用。想让自己选的模型来写这些文字时，再添加。",
             );
-            return page.child(empty_state(title, hint, cx).child(add.mt(pt(12.))));
+            let add = div().pt(pt(12.)).child(add);
+            return page.child(empty_state(title, hint, cx).child(add));
         }
         let rows = setup.providers().iter().map(|provider| {
             let (desk, id) = (self.desk.clone(), provider.id);

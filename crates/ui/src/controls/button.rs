@@ -24,7 +24,8 @@ pub fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>) ->
     giving_way(button.small(), height::SMALL, 9.)
 }
 
-/// Pressed, it gives way a little on every side. What is around it stays where it is.
+/// Pressed, it gives way a little on every side. What is around it stays where it is. This takes the
+/// margins of the button, so a distance to others comes from what is around it.
 fn giving_way(button: Button, height: Rems, padding: f32) -> Button {
     button.h(height).px(pt(padding)).active(move |pressed| {
         pressed

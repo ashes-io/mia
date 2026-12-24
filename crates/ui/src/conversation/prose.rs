@@ -27,8 +27,9 @@ pub enum Flow {
     Still,
 }
 
-/// The text of `state`, in the size and colour of what is around it.
-pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> TextView {
+/// The text of `state`, in the size and colour of what is around it. Screen readers find it whole
+/// and as it is read, without the signs of Markdown.
+pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> impl IntoElement + use<> {
     let p = cx.palette();
     let mut code_block = StyleRefinement::default()
         .bg(p.well)
@@ -56,7 +57,7 @@ pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> TextView {
             background_color: Some(p.selected.into()),
             ..Default::default()
         });
-    TextView::new(state)
+    let view = TextView::new(state)
         .style(style)
         .inline_code_style(StyleRefinement::default().text_size(pt(11.5)))
         .list_style(StyleRefinement::default().text_color(p.faint))
@@ -69,7 +70,14 @@ pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> TextView {
         .selectable(true)
         .stream_fade(flow == Flow::Streaming)
         .on_link_click(|url, _, _, cx| open_link(url, cx))
-        .code_block_actions(|block, _, cx| copy_button("copy", block.code(), cx))
+        .code_block_actions(|block, _, cx| copy_button("copy", block.code(), cx));
+    let words = state.read(cx).rendered_text();
+    div()
+        .id("prose")
+        .role(Role::Label)
+        .aria_label(words.as_str().trim_end().to_owned())
+        .test_support()
+        .child(view)
 }
 
 static EXTENSIONS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {

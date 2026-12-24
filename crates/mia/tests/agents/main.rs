@@ -2,6 +2,8 @@
 //! the engine that answers them is played by the tests.
 
 mod clients;
+#[path = "../codex/mod.rs"]
+mod codex;
 mod hook;
 mod mcp;
 mod socket;

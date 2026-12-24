@@ -1,0 +1,360 @@
+//! How somebody who works on mia looks into one that runs. They get the tools that agents have
+//! for the browser, and with these mia's own window is a page like any other.
+
+use std::{
+    fs, io,
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    process,
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use rustix::net::sockopt::socket_peercred;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{
+    PageCall, PageNumber, Responder, ToolResult,
+    listener::Listener,
+    mcp, tools,
+    wire::{Lines, Sender},
+};
+
+/// What is asked of a mia that is debugged.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DebugCall {
+    /// One of the tools for the browser.
+    Page(PageCall<Surface>),
+    /// One of the tools that only debugging has.
+    Mia(MiaCall),
+}
+
+/// `mia` for mia's own window, or the number of a page, from `browser_tabs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Surface {
+    Window(Window),
+    Page(PageNumber),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Window {
+    Mia,
+}
+
+/// As in [`PageCall`], there is one variant for each tool, and the comments are what the model
+/// reads.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum MiaCall {
+    /// Use the mouse in mia's window for what `browser_click` cannot do: point at something,
+    /// click at a place, use another button, click twice, or drag.
+    MiaMouse {
+        /// Where to do it.
+        at: Spot,
+        /// Where to let go, if this is to drag.
+        #[serde(default)]
+        #[schemars(with = "Spot")]
+        to: Option<Spot>,
+        /// `left` if you do not say. With `none` the mouse only points.
+        #[serde(default)]
+        button: Button,
+        /// How often to click. 1 if you do not say.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        clicks: Option<u32>,
+    },
+
+    /// Give mia's window another size.
+    MiaResize {
+        /// In the pixels of its pictures.
+        width: u32,
+        height: u32,
+    },
+}
+
+/// The number of an element in the last snapshot, or a place in the picture of the whole window.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Spot {
+    Element(u32),
+    Place { x: f32, y: f32 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Button {
+    #[default]
+    Left,
+    Right,
+    Middle,
+    None,
+}
+
+/// Of those for the browser, only what there is a use for.
+const TOOLS: [&str; 10] = [
+    "browser_tabs",
+    "browser_snapshot",
+    "browser_click",
+    "browser_fill",
+    "browser_press",
+    "browser_scroll",
+    "browser_wait",
+    "browser_screenshot",
+    "mia_mouse",
+    "mia_resize",
+];
+
+const INSTRUCTIONS: &str = "mia is a desktop program in which a user works with coding agents. \
+    These tools show and operate one that was started with `mia --debug`, for whoever works on \
+    mia itself. Its window is the page `mia`: look at it with `browser_snapshot` and \
+    `browser_screenshot`, and use it with the numbers of its elements. In `browser_wait` for \
+    the window, `present` and `absent` take a part of a line of its snapshot, such as \
+    `button \"Stop\"`, and `loaded` waits until nothing in it changes any more. A picture of the \
+    whole window has one pixel for each of the window's. Places for `mia_mouse` are counted in \
+    these, and so is `box` in a snapshot: left, top, width and height. What you do there is done: a message that you send reaches a real agent.";
+
+/// The name of the socket in the folder of a mia that is debugged.
+const SOCKET: &str = "debug.sock";
+
+/// How long either side may take to say who it is.
+const LIMIT: Duration = Duration::from_secs(2);
+
+/// More than any tool takes. A mia that is silent for longer hangs.
+const PATIENCE: Duration = Duration::from_secs(58);
+
+/// Lets the user's programs look into this mia, except for those that it has started itself.
+/// Dropping it ends that.
+pub struct Debugging {
+    _listener: Listener,
+}
+
+/// The first line of every connection, sent by mia: the folder with its data, or why it does not
+/// serve this program.
+type Greeting = Result<String, String>;
+
+/// The only line that the other side sends.
+#[derive(Serialize, Deserialize)]
+struct Question {
+    tool: String,
+    arguments: Value,
+}
+
+impl Debugging {
+    /// Listens in `folder`, which is created if needed and closed to other users. `data` is what
+    /// tells this mia apart from others.
+    ///
+    /// `mia` is called on many threads and must not block.
+    pub fn open(
+        folder: &Path,
+        data: &Path,
+        mia: impl Fn(DebugCall, Responder<ToolResult>) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let data = data.display().to_string();
+        let listener = Listener::open(folder, SOCKET, move |stream| {
+            answer(&stream, &data, &mia);
+        })?;
+        Ok(Self {
+            _listener: listener,
+        })
+    }
+
+    /// Whether the mia that runs in `folder` lets others look into it.
+    pub fn is_open(folder: &Path) -> bool {
+        UnixStream::connect(folder.join(SOCKET)).is_ok()
+    }
+}
+
+fn answer(
+    stream: &UnixStream,
+    data: &str,
+    mia: impl Fn(DebugCall, Responder<ToolResult>),
+) -> Option<()> {
+    stream.set_read_timeout(Some(LIMIT)).ok()?;
+    stream.set_write_timeout(Some(LIMIT)).ok()?;
+    let sender = Sender::new(stream.try_clone().ok()?);
+    let mut lines = Lines::new(stream.try_clone().ok()?);
+    let greeting: Greeting = match is_mine(stream) {
+        Some(false) => Ok(data.into()),
+        // Such as an agent, which could answer its own questions in the window.
+        _ => Err("mia lets no program look into it that it has started itself".into()),
+    };
+    sender.send(&greeting);
+    greeting.ok()?;
+    let Question { tool, arguments } = lines.receive()?;
+    stream.set_read_timeout(None).ok()?;
+    let answer = Responder::new(move |result: Option<ToolResult>| {
+        sender.send(&result.unwrap_or_else(|| ToolResult::error("mia could not do this")))
+    });
+    match parse(&tool, arguments) {
+        Ok(call) => mia(call, answer),
+        Err(advice) => {
+            let _ = answer.send(ToolResult::error(advice));
+        }
+    }
+    // The connection is needed until the answer has gone out, and the other side then ends it.
+    while lines.next().is_some() {}
+    Some(())
+}
+
+/// Whether the program at the other end descends from this one. `None` if nobody can say.
+fn is_mine(stream: &UnixStream) -> Option<bool> {
+    let mut id = socket_peercred(stream).ok()?.pid.as_raw_nonzero().get();
+    while id > 1 {
+        if id.unsigned_abs() == process::id() {
+            return Some(true);
+        }
+        let stat = fs::read_to_string(format!("/proc/{id}/stat")).ok()?;
+        // The name before the last parenthesis may hold anything.
+        let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+        id = fields.nth(1)?.parse().ok()?;
+    }
+    Some(false)
+}
+
+fn definitions() -> &'static [Value] {
+    static TOOLS_THERE_ARE: LazyLock<Vec<Value>> = LazyLock::new(|| {
+        let mut tools = tools::describe::<PageCall<Surface>>();
+        tools.extend(tools::describe::<MiaCall>());
+        tools.retain(|tool| TOOLS.iter().any(|name| tool["name"] == *name));
+        tools
+    });
+    &TOOLS_THERE_ARE
+}
+
+fn parse(tool: &str, arguments: Value) -> Result<DebugCall, String> {
+    let definition = definitions().iter().find(|it| it["name"] == tool);
+    if tool.starts_with("browser_") {
+        tools::read(tool, arguments, definition).map(DebugCall::Page)
+    } else {
+        tools::read(tool, arguments, definition).map(DebugCall::Mia)
+    }
+}
+
+/// An MCP server for whoever debugs mia. It looks for the mia anew with each call, so that this
+/// can end and start again.
+pub struct Debugger<F> {
+    /// The folders in which a mia may listen.
+    folders: Arc<F>,
+    calls: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl<F> Debugger<F> {
+    pub fn new(folders: F) -> Self {
+        Self {
+            folders: Arc::new(folders),
+            calls: Mutex::default(),
+        }
+    }
+
+    /// Returns once every call has its answer. So a shell can write a line and close the pipe.
+    pub fn finish(self) {
+        let calls = self.calls.into_inner();
+        for call in calls.unwrap_or_else(PoisonError::into_inner) {
+            let _ = call.join();
+        }
+    }
+}
+
+impl<F: Fn() -> Vec<PathBuf> + Send + Sync + 'static> mcp::Server for Debugger<F> {
+    fn instructions(&self) -> Option<&str> {
+        Some(INSTRUCTIONS)
+    }
+
+    fn tools(&self) -> Option<Vec<&'static Value>> {
+        Some(definitions().iter().collect())
+    }
+
+    fn call(&self, tool: &str, arguments: Value, answer: Responder<ToolResult>) {
+        let folders = self.folders.clone();
+        let question = Question {
+            tool: tool.into(),
+            arguments,
+        };
+        let call = thread::spawn(move || {
+            let result = ask(&folders(), &question);
+            let _ = answer.send(result.unwrap_or_else(ToolResult::error));
+        });
+        let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+        calls.retain(|call| !call.is_finished());
+        calls.push(call);
+    }
+}
+
+/// Asks the mia that listens in one of the folders.
+fn ask(folders: &[PathBuf], question: &Question) -> Result<ToolResult, String> {
+    let mut found = Vec::new();
+    let mut refusal = None;
+    for mia in folders.iter().filter_map(|folder| Mia::reach(folder)) {
+        match mia {
+            Ok(mia) => found.push(mia),
+            Err(words) => refusal = Some(words),
+        }
+    }
+    match found.len() {
+        0 => Err(refusal.unwrap_or_else(|| {
+            "No mia that can be debugged is running. Start one with `mia --debug --data FOLDER`, \
+             where FOLDER is a new one for its data"
+                .into()
+        })),
+        1 => found.remove(0).ask(question),
+        _ => {
+            let folders: Vec<_> = found.into_iter().map(|mia| mia.data).collect();
+            Err(format!(
+                "Several are running. Start this server as `mia mcp --data FOLDER` with one of \
+                 these folders: {}",
+                folders.join(", ")
+            ))
+        }
+    }
+}
+
+/// A mia that can be debugged, as another program sees it.
+struct Mia {
+    stream: UnixStream,
+    lines: Lines,
+    /// The folder with its data.
+    data: String,
+}
+
+impl Mia {
+    /// The one that listens in this folder, if there is one, or why it does not serve this
+    /// program.
+    fn reach(folder: &Path) -> Option<Result<Self, String>> {
+        let stream = UnixStream::connect(folder.join(SOCKET)).ok()?;
+        stream.set_read_timeout(Some(LIMIT)).ok()?;
+        stream.set_write_timeout(Some(LIMIT)).ok()?;
+        let mut lines = Lines::new(stream.try_clone().ok()?);
+        let greeting: Greeting = lines.receive()?;
+        Some(greeting.map(|data| Self {
+            stream,
+            lines,
+            data,
+        }))
+    }
+
+    fn ask(mut self, question: &Question) -> Result<ToolResult, String> {
+        let _ = self.stream.set_read_timeout(Some(PATIENCE));
+        let asked = Instant::now();
+        Sender::new(self.stream).send(question);
+        self.lines.receive().ok_or_else(|| {
+            if asked.elapsed() < PATIENCE {
+                "mia has ended before it could answer. See what it wrote to its standard error, \
+                 and start it again to go on"
+            } else {
+                "mia runs but does not answer: its window hangs. Ending its process is the only \
+                 way out"
+            }
+            .into()
+        })
+    }
+}

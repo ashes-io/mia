@@ -11,7 +11,9 @@ publish.workspace = true
 async-channel.workspace = true
 dirs.workspace = true
 gpui-fast-linux.workspace = true
-gpui-kit.workspace = true
+# With what tells a test what is in a window. It changes nothing in what the window does.
+gpui-kit = { workspace = true, features = ["test-support"] }
+image.workspace = true
 jiff.workspace = true
 ksni.workspace = true
 mia-agents.workspace = true
@@ -33,6 +35,7 @@ signal-hook.workspace = true
 x11rb.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 mia-terminal.workspace = true
 mock-api.workspace = true
 tempfile.workspace = true

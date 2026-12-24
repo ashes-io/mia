@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# A mia to look at and to try out as a user would, on a desktop in a container of its own. Its
+# agents are the real ones and talk to the mock API.
+#
+#   scripts/live start                    build mia and open its window with new data
+#   scripts/live TOOL [ARGUMENTS] [FILE]  use a tool of `mia mcp`. A picture goes to FILE
+#   scripts/live mock LINE                tell the mock API something, such as the next reply
+#   scripts/live stop
+#
+#   scripts/live browser_snapshot '{"page": "mia"}'
+#   scripts/live browser_click '{"page": "mia", "element": 12}'
+#   scripts/live browser_screenshot '{"page": "mia"}' out/live/before.png
+#   scripts/live mock '{"agent": {"steps": [{"text": "All tests pass."}]}}'
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+name=$(basename "$PWD")-live
+# What the tests have built is of use here too.
+target=/target/test
+programs=$target/debug
+here=/tmp/live
+
+# These two run in the container.
+open_mia() {
+    mkdir -p "$here" out/live ~/.codex
+    git init -q -b main "$here/work"
+    git -C "$here/work" -c user.name=Lin -c user.email=lin@example.com commit -q --allow-empty -m Begin
+
+    mkfifo "$here/mock"
+    # Somebody has it open all the time, or the mock API would hear only the first line.
+    exec 3<> "$here/mock"
+    "$programs/mock-api" --port 4010 < "$here/mock" > out/live/requests.jsonl &
+    echo '{"agent_always": {"steps": [{"text": "The mock API has nothing better to say."}]}}' >&3
+    echo '{"plain_always": {"steps": [{"text": "Something"}]}}' >&3
+
+    export ANTHROPIC_BASE_URL=http://127.0.0.1:4010 ANTHROPIC_API_KEY=dummy MOCK_API_KEY=dummy \
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1
+    jq -n --arg work "$here/work" '{hasCompletedOnboarding: true, customApiKeyResponses: {approved: ["dummy"]},
+        projects: {($work): {hasTrustDialogAccepted: true}}}' > ~/.claude.json
+    cat > ~/.codex/config.toml <<< '
+        model = "gpt-6.1-sol"
+        model_provider = "mock"
+        check_for_update_on_startup = false
+        [model_providers.mock]
+        name = "mock"
+        base_url = "http://127.0.0.1:4010/v1"
+        env_key = "MOCK_API_KEY"
+        wire_api = "responses"
+        supports_websockets = false
+        [features]
+        plugins = false'
+
+    export -p > "$here/environment"
+    exec "$programs/mia" --debug --data "$here/data" "$here/work"
+}
+
+use_tool() {
+    local tool=$1 arguments=${2-} file=${3-} call answer
+    . "$here/environment"
+    call='{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: $tool, arguments: $arguments}}'
+    call=$(jq -cn --arg tool "$tool" --argjson arguments "${arguments:-{\}}" "$call")
+    answer=$("$programs/mia" mcp <<< "$call")
+    if jq -e '.result.content[0].type == "image"' <<< "$answer" > /dev/null; then
+        file=${file:-out/live/picture.png}
+        jq -r '.result.content[0].data' <<< "$answer" | base64 -d > "$file"
+        echo "$file"
+        return
+    fi
+    # An outline is easier to read as it was before it became a part of an answer in JSON.
+    jq -r '.error.message // .result.content[0].text' <<< "$answer" |
+        jq -cRrs '. as $words | try (fromjson | del(.untrusted_content), .untrusted_content // empty) catch $words'
+    jq -e '.result.isError == false' <<< "$answer" > /dev/null
+}
+
+case ${1-} in
+    start)
+        CARGO_TARGET_DIR=$target scripts/box cargo build -p mia -p mock-api
+        docker rm --force "$name" > /dev/null 2>&1 || true
+        scripts/box --named "$name" scripts/desktop scripts/live inside > /dev/null
+        for _ in {1..120}; do
+            [[ $(docker inspect --format '{{.State.Running}}' "$name") == true ]] || break
+            scripts/live browser_wait '{"page": "mia", "loaded": true}' 2> /dev/null && exit
+            sleep 0.5
+        done
+        docker logs "$name" >&2
+        exit 1
+        ;;
+    inside) open_mia ;;
+    stop) docker rm --force "$name" > /dev/null ;;
+    mock) docker exec --interactive "$name" sh -c "cat > $here/mock" <<< "$2" ;;
+    "") sed -n '2,/^set/{/^set/d; s/^# \{0,1\}//; p}' "$0" ;;
+    use) shift; use_tool "$@" ;;
+    *) exec docker exec "$name" scripts/live use "$@" ;;
+esac

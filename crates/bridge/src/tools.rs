@@ -6,7 +6,7 @@ use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
     transform::RecursiveTransform,
 };
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::PageCall;
@@ -437,7 +437,7 @@ struct Tools {
 }
 
 /// Describes the tools that an enum has a variant for.
-fn describe<T: JsonSchema>() -> Vec<Value> {
+pub fn describe<T: JsonSchema>() -> Vec<Value> {
     let schema = SchemaSettings::draft2020_12()
         .with(|settings| settings.inline_subschemas = true)
         .with_transform(RecursiveTransform(|schema: &mut Schema| {
@@ -464,6 +464,21 @@ fn describe<T: JsonSchema>() -> Vec<Value> {
 
 /// Reads the arguments of a tool, or explains to the model how to give them.
 pub fn parse(name: &str, arguments: Value) -> Result<Call, String> {
+    let expected = definitions(&[name]).pop();
+    if name.starts_with("browser_") {
+        read(name, arguments, expected).map(Call::Page)
+    } else {
+        read(name, arguments, expected)
+    }
+}
+
+/// Reads a call into an enum with a variant for each tool. `definition` is what the model was
+/// told about this one.
+pub fn read<T: DeserializeOwned>(
+    name: &str,
+    arguments: Value,
+    definition: Option<&Value>,
+) -> Result<T, String> {
     let arguments = if arguments.is_null() {
         json!({})
     } else {
@@ -479,16 +494,11 @@ pub fn parse(name: &str, arguments: Value) -> Result<Call, String> {
         Some((argument, _)) => Err(format!("`{argument}` is empty; fill it in or leave it out")),
         None => {
             let call = json!({"name": name, "arguments": arguments});
-            let call = if name.starts_with("browser_") {
-                PageCall::deserialize(call).map(Call::Page)
-            } else {
-                Call::deserialize(call)
-            };
-            call.map_err(|error| error.to_string())
+            serde_json::from_value(call).map_err(|error| error.to_string())
         }
     };
     call.map_err(|problem| {
-        let expected = definitions(&[name]).pop().map(|tool| &tool["inputSchema"]);
+        let expected = definition.map(|tool| &tool["inputSchema"]);
         format!(
             "Nothing was done, because the arguments of `{name}` are wrong: {problem}. \
              They have to match this JSON schema: {}",

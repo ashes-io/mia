@@ -19,6 +19,7 @@ use crate::{
     Places,
     complaint::Complaint,
     crash,
+    debug::Door,
     instance::{Call, Desktop, Instance, Visit, Wish},
     startup,
     tray::Tray,
@@ -41,10 +42,16 @@ pub enum Happening {
 const LIMIT: Duration = Duration::from_secs(15);
 
 /// Runs mia until the user, the system or the end of the desktop ends it. If there is one that
-/// runs, that does what is wanted instead.
+/// runs, that does what is wanted instead. With `debug`, other programs of the user can look into
+/// this one.
 ///
 /// `silent` is the user's login shell, if that has not told its environment.
-pub fn run(places: Places, call: Call, silent: Option<String>) -> Result<(), Complaint> {
+pub fn run(
+    places: Places,
+    debug: bool,
+    call: Call,
+    silent: Option<String>,
+) -> Result<(), Complaint> {
     let (happens, happenings) = async_channel::unbounded();
     let visits = happens.clone();
     let hear = move |visit| {
@@ -55,11 +62,12 @@ pub fn run(places: Places, call: Call, silent: Option<String>) -> Result<(), Com
         return Ok(());
     };
     let told_to_end = signals()?;
+    let door = debug.then(|| Door::open(&places)).transpose()?;
     let report = crash::left_behind(&places.data).map(Warning::Crashed);
     crash::watch(&places.data);
     let warnings = report.into_iter().chain(silent.map(Warning::SilentShell));
 
-    let mia = Rc::new(Mia::new(places));
+    let mia = Rc::new(Mia::new(places, debug));
     let outcome = Rc::new(RefCell::new(Ok(())));
     let life = Life {
         mia: mia.clone(),
@@ -73,6 +81,9 @@ pub fn run(places: Places, call: Call, silent: Option<String>) -> Result<(), Com
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
             mia_ui::init(cx);
+            if let Some(door) = door {
+                door.serve(life.mia.clone(), cx);
+            }
             cx.spawn(async move |cx| {
                 if told_to_end.recv().await.is_ok() {
                     cx.update(|cx| cx.quit());
@@ -325,7 +336,8 @@ fn with_window(
     let _ = handle.update(cx, |_, window, cx| act(window, cx));
 }
 
-fn x11_window(window: &Window) -> Option<u32> {
+/// The number that the window has on an X server.
+pub fn x11_window(window: &Window) -> Option<u32> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
         _ => None,

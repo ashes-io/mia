@@ -7,6 +7,7 @@ use gpui_kit::{
     component::{
         Selectable as _, StyledExt as _, ThemeMode, TitleBar,
         menu::{DropdownMenu as _, PopupMenuItem},
+        tooltip::Tooltip,
     },
     prelude::*,
     *,
@@ -19,7 +20,7 @@ use super::{
     palette,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, MONO,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, KeyboardRing as _, Language, MONO,
     Measures as _, TextSize as _, height, icon_button, mark, pt, radius, spoken,
 };
 
@@ -29,7 +30,9 @@ const TIGHT: f32 = 620.;
 pub fn title_bar(desk: &Entity<Desk>, window: &Window, cx: &App) -> impl IntoElement {
     let l = cx.language();
     let p = cx.palette();
-    let room = cx.points(window.viewport_size().width);
+    let debugged = debugged(&**desk.read(cx).host(), cx);
+    let taken = if debugged.is_some() { 90. } else { 0. };
+    let room = cx.points(window.viewport_size().width) - taken;
     let tight = room < TIGHT;
     let in_settings = desk.read(cx).place() == Place::Page(Page::Settings);
     let settings = {
@@ -65,7 +68,8 @@ pub fn title_bar(desk: &Entity<Desk>, window: &Window, cx: &App) -> impl IntoEle
                 .gap(pt(8.))
                 .pr(pt(8.))
                 .child(mark(pt(20.)))
-                .children((!tight).then(|| spoken("mia").place())),
+                .children((!tight).then(|| spoken("mia").place()))
+                .children(debugged),
         )
         .child(search_field(desk, room, cx))
         .child(
@@ -80,6 +84,25 @@ pub fn title_bar(desk: &Entity<Desk>, window: &Window, cx: &App) -> impl IntoEle
                 .child(news(desk, cx))
                 .child(settings),
         )
+}
+
+/// Says that other programs see and use this window too.
+pub fn debugged(host: &dyn Host, cx: &App) -> Option<impl IntoElement + use<>> {
+    let l = cx.language();
+    let p = cx.palette();
+    host.is_debugged().then(|| {
+        div()
+            .id("debugged")
+            .h_flex()
+            .flex_none()
+            .h(height::SMALL)
+            .px(pt(8.))
+            .rounded(radius::CONTROL)
+            .bg(p.selected)
+            .label()
+            .tooltip(move |window, cx| Tooltip::new(l.debugging_lets_others_in()).build(window, cx))
+            .child(spoken(l.debugging()))
+    })
 }
 
 /// Looks like a field, and opens the palette that has the real one.

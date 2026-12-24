@@ -1,0 +1,13 @@
+# Whoever debugs mia uses it as a user does
+
+An agent that works on mia has to see what it has made and to try it out. `mia --debug` lets it: `mia mcp`, started outside of any session, offers the tools that agents have for the pages of the browser, and mia's own window is one more page.
+
+What is in the window is what it tells a screen reader, read through the support that gpui-kit has for tests, and the mouse and the keys go in as events of the window. So neither the window nor the engine has code for debugging, and what an agent cannot find there, a blind user cannot find either. This support is in every mia that is built and does nothing until somebody looks. Pictures come from the X server, because GPUI cannot draw into memory on Linux.
+
+It has a socket of its own, which exists only with `--debug`. mia refuses every program that descends from it, because an agent could otherwise answer its own questions. That is no wall, since agents run as the user too; `--help` and the README say so.
+
+## Considered options
+
+- **The driver that gpui-kit has for this**: an environment variable turns it on in any mia, and it knows elements only by their names in the code.
+- **AT-SPI, as screen readers use it**: needs a session bus and a mia that believes in a screen reader, and has no pictures.
+- **Pictures and `xdotool` alone**: whoever uses them guesses places from pixels.

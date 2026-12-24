@@ -8,3 +8,26 @@
 - Each agent is covered beyond the happy path: streaming, tool calls, approvals, multi-turn and resumed sessions, cancellation, API errors, rate limits, timeouts, truncated or malformed streams, and a crashed or missing CLI.
 - What all agents must do alike is written once, as scenarios in `crates/mia/tests/adapters` that go through the interface of `mia-agents`. A new adapter describes its CLI there and runs all of them; only what is peculiar to it gets tests of its own.
 - `git` and `gh` are the real programs too. Repositories are made in temporary folders, and `gh` talks to a server that the tests start (`crates/git/tests/common/github.rs`). Only the engine's own tests have a stand-in for `gh`, which plays what a test has written for it (`crates/engine/tests/stand-in`).
+
+## Trying out a change
+
+Tests do not see that something looks wrong or is awkward to use. For that, open mia and use it. It says over MCP what is in its window, takes pictures of it and does there what a user does; `scripts/live` keeps one running in a container of its own, with a project in a new repository and with agents that talk to the mock API:
+
+```sh
+scripts/live start                                                       # build it and open it, with new data
+scripts/live browser_snapshot '{"page": "mia"}'                          # what is in the window, line by line
+scripts/live browser_click '{"page": "mia", "element": 12}'              # 12 is the number at the end of a line
+scripts/live browser_fill '{"page": "mia", "element": 14, "text": "阿青"}'
+scripts/live browser_press '{"page": "mia", "key": "Control+k"}'
+scripts/live browser_wait '{"page": "mia", "present": "button \"Stop\""}'
+scripts/live browser_screenshot '{"page": "mia"}' out/live/before.png    # `element` takes a picture of one thing only
+scripts/live mia_resize '{"width": 800, "height": 600}'
+scripts/live mia_mouse '{"at": 12, "button": "none"}'                    # point at it, click with another button, drag
+scripts/live mock '{"agent": {"steps": [{"text": "All tests pass."}]}}'  # what an agent gets to hear next
+scripts/live stop
+```
+
+- `box` is where something is: left, top, width and height, in the pixels of a picture of the whole window. `mia_mouse` takes such places too, as `{"x": 200, "y": 90}`.
+- A tool answers when the window has come to rest. For what an agent does, wait with `browser_wait`: `present` and `absent` take a part of a line.
+- `out/live/requests.jsonl` has what the agents have asked the mock API, and `docker logs` of the container what mia has written to its standard error.
+- An MCP client uses the same tools through `mia mcp`, which describes them. In a session of mia that command has the tools of the session instead. `mia mcp --data FOLDER` means the mia that was started with `--debug --data FOLDER`.

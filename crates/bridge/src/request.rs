@@ -41,13 +41,13 @@ pub struct HookOutput {
 }
 
 /// What a tool tells the model.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolResult {
     pub(crate) content: Content,
     pub(crate) is_error: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Content {
     Text(String),
     /// A PNG file in Base64.

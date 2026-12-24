@@ -53,6 +53,11 @@ pub trait Host: 'static {
     /// Where mia keeps its data.
     fn folder(&self) -> &Path;
 
+    /// Whether other programs can see and use the window, which it then says.
+    fn is_debugged(&self) -> bool {
+        false
+    }
+
     /// Every agent mia can run with these settings, whether the user has it or not.
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile>;
 

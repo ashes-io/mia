@@ -1,6 +1,10 @@
 //! Something for mia to do: a session in which Claude Code gets to work as soon as mia starts.
 
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use jiff::Timestamp;
 use mia_domain::*;
@@ -29,6 +33,19 @@ impl Work {
                 .into(),
             ..Default::default()
         };
+        work.with(desktop, agent)
+    }
+
+    /// The same with another program in the place of Claude Code.
+    pub fn with_program(desktop: &Desktop, program: &Path) -> Self {
+        let agent = AgentPreferences {
+            program: Some(program.into()),
+            ..Default::default()
+        };
+        Self::without_environment(desktop).with(desktop, agent)
+    }
+
+    fn with(self, desktop: &Desktop, agent: AgentPreferences) -> Self {
         let agents = AgentSettings {
             agents: BTreeMap::from([(AgentId("claude".into()), agent)]),
             ..Default::default()
@@ -37,7 +54,7 @@ impl Work {
         let (mut store, _) = Store::open(&desktop.data()).unwrap();
         let setting = Change::Setting(AgentSettings::NAME, &agents);
         store.save(&[setting]).unwrap();
-        work
+        self
     }
 
     /// What tells Claude Code where the mock API is.

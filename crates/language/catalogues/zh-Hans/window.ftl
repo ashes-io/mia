@@ -3,3 +3,6 @@ theme = 主题
 theme-light = 浅色
 theme-dark = 深色
 language = 语言
+
+debugging = 调试中
+debugging-lets-others-in = mia是用--debug启动的，你的任何程序都能查看和操作这个窗口。
