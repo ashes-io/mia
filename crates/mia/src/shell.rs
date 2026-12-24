@@ -31,28 +31,26 @@ const LIMIT: Duration = Duration::from_secs(10);
 const ITS_OWN: [&str; 4] = ["_", "SHLVL", "PWD", "OLDPWD"];
 
 /// The environment that mia and all it starts are to have. In a terminal, that is the one which
-/// is there.
-pub fn environment() -> Environment {
+/// is there. Fails with the name of the shell if that has not told it.
+pub fn environment() -> Result<Environment, String> {
     let own = || env::vars_os().collect::<Environment>();
     if io::stdin().is_terminal() || io::stdout().is_terminal() || io::stderr().is_terminal() {
-        return own();
+        return Ok(own());
     }
     // The system names the user's login shell there.
     let Some(shell) = env::var_os("SHELL").filter(|shell| !shell.is_empty()) else {
-        return own();
+        return Ok(own());
     };
     match ask(Path::new(&shell)) {
         Ok(mut told) => {
             told.retain(|(name, _)| !is_its_own(name));
             told.extend(own().into_iter().filter(|(name, _)| is_its_own(name)));
-            told
+            Ok(told)
         }
         Err(error) => {
-            eprintln!(
-                "mia goes on without the environment of {}: {error}",
-                shell.display()
-            );
-            own()
+            let shell = shell.to_string_lossy().into_owned();
+            eprintln!("mia goes on without the environment of {shell}: {error}");
+            Err(shell)
         }
     }
 }

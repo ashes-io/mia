@@ -24,6 +24,7 @@ ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
 # included. This compiles that level out.
 log = { version = "0.4", features = ["max_level_debug"] }
+notify-rust = "4.19"
 oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
 percent-encoding = "2"
 raw-window-handle = "0.6"

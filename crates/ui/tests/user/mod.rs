@@ -209,6 +209,13 @@ impl<'a> User<'a> {
         self.cx.run_until_parked();
     }
 
+    /// mia has something to say about itself.
+    pub fn warn(&mut self, warning: Warning) {
+        self.window
+            .update(self.cx, |window, cx| window.warn(warning, cx));
+        self.cx.run_until_parked();
+    }
+
     /// mia has news.
     pub fn show(&mut self, state: std::result::Result<Workbench, Trouble>) {
         if let Ok(workbench) = &state {

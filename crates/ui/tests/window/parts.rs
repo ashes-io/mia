@@ -664,6 +664,25 @@ async fn of_very_many_items_only_those_in_sight_are_drawn(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+async fn what_there_is_to_know_about_mia_is_said_one_after_the_other(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.warn(Warning::Crashed("/data/last-crash.txt".into()));
+    user.warn(Warning::SilentShell("/bin/zsh".into()));
+    let crash = "mia came upon a mistake of its own when it last ran. \
+                 The report about it contains nothing of your work.";
+    assert!(user.sees(crash));
+    assert!(user.sees("Open the report"));
+    user.click("Close");
+    assert!(!user.sees(crash));
+    assert!(
+        user.everything()
+            .contains("/bin/zsh did not get through its profile")
+    );
+    user.click("Close");
+    assert!(!user.sees("Close"));
+}
+
+#[gpui_kit::test]
 async fn what_mia_does_not_do_is_said_with_the_reason(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.backstage.refuses.replace(Some(Refused::Gone));
