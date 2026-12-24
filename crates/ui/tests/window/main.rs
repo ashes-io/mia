@@ -17,6 +17,7 @@ mod messages;
 mod modes;
 mod notices;
 mod overview;
+mod panes;
 mod parts;
 mod recorded;
 #[path = "../../../git/tests/common/mod.rs"]

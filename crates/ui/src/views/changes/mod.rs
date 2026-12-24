@@ -51,8 +51,7 @@ impl Changes {
     /// Follows the changes of the current session for as long as they are on screen.
     fn look(&mut self, cx: &mut Context<Self>) {
         let desk = self.desk.read(cx);
-        let open: Vec<_> = desk.tabs().map(|session| session.id).collect();
-        self.reviews.retain(|session, _| open.contains(session));
+        self.reviews.retain(|session, _| desk.is_open(*session));
         let current = desk.current().filter(|it| it.worktree.is_some());
         let current = current.map(|session| session.id);
         let is_on_screen =

@@ -1,5 +1,5 @@
-//! The line below the open sessions: where the current one works, with which agent and how
-//! freely, and what waits for it.
+//! The line below a session: where it works, with which agent and how freely, and what waits for
+//! it.
 
 use gpui_kit::{
     component::{
@@ -29,52 +29,34 @@ const FULL: f32 = 0.8;
 
 pub struct Status {
     desk: Entity<Desk>,
-    /// The current session, with what is known of its agent's context.
-    session: Option<(SessionId, Subscription)>,
+    session: SessionId,
+    /// How full its agent's context is.
     fill: Option<Fill>,
-    /// What the user is choosing for the current session. It is sent once they are done.
+    /// What the user is choosing for the session. It is sent once they are done.
     choosing: Option<Selection>,
 }
 
 impl Status {
-    pub fn new(desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
+    pub fn new(desk: &Entity<Desk>, session: SessionId, cx: &mut Context<Self>) -> Self {
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
-        cx.observe(desk, |status, _, cx| {
-            status.follow(cx);
-            cx.notify();
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        let closeup = desk.update(cx, |desk, cx| desk.closeup(session, cx));
+        // An agent at work has news a hundred times a second, and hardly ever about this.
+        cx.subscribe(&closeup, |status, closeup, _: &Change, cx| {
+            let fill = &closeup.read(cx).live().context;
+            if status.fill != *fill {
+                status.fill.clone_from(fill);
+                cx.notify();
+            }
         })
         .detach();
-        let mut status = Self {
+        Self {
             desk: desk.clone(),
-            session: None,
-            fill: None,
+            session,
+            fill: closeup.read(cx).live().context.clone(),
             choosing: None,
-        };
-        status.follow(cx);
-        status
-    }
-
-    /// Looks at the session that is the current one now.
-    fn follow(&mut self, cx: &mut Context<Self>) {
-        let current = self.desk.read(cx).current().map(|session| session.id);
-        if self.session.as_ref().map(|(session, _)| *session) == current {
-            return;
         }
-        self.choosing = None;
-        self.session = current.map(|session| {
-            let closeup = (self.desk).update(cx, |desk, cx| desk.closeup(session, cx));
-            self.fill = closeup.read(cx).live().context.clone();
-            // An agent at work has news a hundred times a second, and hardly ever about this.
-            let news = cx.subscribe(&closeup, |status, closeup, _: &Change, cx| {
-                let fill = &closeup.read(cx).live().context;
-                if status.fill != *fill {
-                    status.fill.clone_from(fill);
-                    cx.notify();
-                }
-            });
-            (session, news)
-        });
     }
 
     /// The models of the session's agent, as soon as they are known.
@@ -313,10 +295,10 @@ impl Render for Status {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let Some(session) = self.desk.read(cx).current().cloned() else {
+        let workbench = self.desk.read(cx).workbench().clone();
+        let Some(session) = workbench.session(self.session).cloned() else {
             return div().into_any_element();
         };
-        let workbench = self.desk.read(cx).workbench().clone();
         let part = || div().h_flex().h(pt(28.)).px(pt(6.)).gap(pt(6.));
         let place = |icon: Icon, text: SharedString| {
             let icon = icon.regular().flex_none();

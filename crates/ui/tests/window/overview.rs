@@ -1,9 +1,7 @@
 //! Everybody at once.
 
 use gpui_kit::{Role, TestAppContext, test::TestQueryExt as _};
-use mia_domain::{
-    Active, Entry, Event, ItemCommand, Live, Passage, SessionId, SessionState, Workbench,
-};
+use mia_domain::{Active, Entry, Event, ItemCommand, Live, Passage, SessionState, Workbench};
 use mia_ui::Language;
 
 use crate::{
@@ -114,10 +112,7 @@ async fn a_card_shows_what_the_agent_says_and_leads_to_its_session(cx: &mut Test
     assert!(says(&mut user, card, "Almost done."));
 
     user.click(card);
-    user.pause();
-    let kept = user.kept("window").expect("the window remembers its tabs");
-    let opened: SessionId = id(30);
-    assert_eq!(kept["tabs"], serde_json::json!([opened]));
+    assert!(user.names(Role::Group).contains(&card.into()));
 }
 
 #[gpui_kit::test]

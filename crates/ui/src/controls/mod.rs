@@ -31,7 +31,7 @@ pub use model::{model_choice, model_control};
 pub use options::{long_choice, option_control};
 pub use reply::{Replied, Reply};
 pub use row::{Row, section_label};
-pub use tabs::{SessionTab, choice, panel_tabs, session_tabs};
+pub use tabs::{choice, panel_tabs};
 pub use tag::{count_badge, pill, tag, work_tag};
 pub use text::{heading, note, small_heading, spoken};
 pub use tiles::{Tile, tiles};

@@ -10,6 +10,8 @@ mod leaving;
 mod news;
 mod notices;
 mod palette;
+pub mod pane;
+mod panes;
 mod rail;
 mod refusal;
 pub(crate) mod search;
@@ -36,6 +38,8 @@ use self::{
     column::Column,
     desk::{Covers, Desk, Frame, Page, Place, Steps, remembered_frame},
     divider::{Divider, GAP},
+    pane::Content,
+    panes::{Edge, PaneId, Panes, Room},
     side::Side,
     stage::Stage,
 };
@@ -51,10 +55,16 @@ actions!(
     [
         /// Opens the field that finds and does everything.
         Search,
-        /// Takes the current session off the stage.
-        CloseTab,
-        NextTab,
-        PreviousTab,
+        /// Closes the active pane. What it shows goes on.
+        ClosePane,
+        /// Goes to the pane that was active before, or to the one that was longest ago.
+        PaneBefore,
+        PaneLongAgo,
+        /// Divide the active pane.
+        DivideRight,
+        DivideDown,
+        /// Lets the active pane fill the content area, or go back to its place.
+        FillArea,
         ToggleSide,
         OpenSettings,
         /// Moves the keyboard to the next part of the window.
@@ -76,6 +86,16 @@ actions!(
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = mia, no_json)]
 struct GoTo(usize);
+
+/// Goes to the pane that lies there.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = mia, no_json)]
+struct ToPane(Edge);
+
+/// Moves the active pane there.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = mia, no_json)]
+struct PushPane(Edge);
 
 /// Below this width in points the side panel covers the stage.
 const WIDE: f32 = 1100.;
@@ -128,9 +148,8 @@ struct Parts {
     side: Entity<Side>,
     page: Option<(Page, AnyView)>,
     pages: Pages,
-    /// Where the keyboard goes when it enters the rail, the column, the tab row, the stage and the
-    /// panel. The tab row is a part of the stage.
-    focus: [FocusHandle; 5],
+    /// Where the keyboard goes when it enters the rail, the column, the stage and the panel.
+    focus: [FocusHandle; 4],
     /// The part that covers the stage. It has the keyboard until it is put away, so that nobody
     /// works with controls they cannot see.
     covering: Option<usize>,
@@ -138,9 +157,8 @@ struct Parts {
 
 const RAIL: usize = 0;
 const COLUMN: usize = 1;
-const HEAD: usize = 2;
-const STAGE: usize = 3;
-const SIDE: usize = 4;
+const STAGE: usize = 2;
+const SIDE: usize = 3;
 
 impl MainWindow {
     /// Opens mia's window the way it was left. `state` is what mia knows, or why it knows nothing;
@@ -283,10 +301,9 @@ impl Parts {
         let desk = cx.new(|cx| Desk::new(workbench, host, cx));
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
         let focus = std::array::from_fn(|_| cx.focus_handle());
-        let head = FocusHandle::clone(&focus[HEAD]);
         Self {
             column: cx.new(|cx| Column::new(&desk, cx)),
-            stage: cx.new(|cx| Stage::new(&desk, head, cx)),
+            stage: cx.new(|cx| Stage::new(&desk, cx)),
             side: cx.new(|cx| Side::new(&desk, cx)),
             page: None,
             pages: Pages::default(),
@@ -296,9 +313,12 @@ impl Parts {
         }
     }
 
-    /// Moves the keyboard to the first control of another part.
+    /// Moves the keyboard to the first control of another part. Each pane counts as one.
     fn walk(&self, step: isize, window: &mut Window, cx: &mut App) {
         let here = (self.focus.iter()).position(|part| part.contains_focused(window, cx));
+        if here == Some(STAGE) && self.stage.update(cx, |stage, cx| stage.step(step, cx)) {
+            return;
+        }
         let count = self.focus.len() as isize;
         let from = here.map_or(if step > 0 { -1 } else { count }, |here| here as isize);
         // Parts that are not on screen now cannot take the keyboard.
@@ -307,7 +327,9 @@ impl Parts {
             if nth == STAGE && !self.desk.read(cx).is_side_wide() {
                 self.desk.update(cx, Desk::put_column_away);
                 self.desk.update(cx, Desk::uncover_sessions);
-                if self.stage.update(cx, |stage, cx| stage.take_focus(cx)) {
+                let stage = self.stage.clone();
+                stage.update(cx, |stage, cx| stage.enter(step < 0, cx));
+                if stage.update(cx, |stage, cx| stage.take_focus(window, cx)) {
                     return;
                 }
             }
@@ -374,7 +396,7 @@ impl Parts {
             return side.into_any_element();
         }
         let covering = match state.current() {
-            None => None,
+            None if state.panes().is_alone() => None,
             _ if state.is_column_drawn() => Some(COLUMN),
             _ if covers.side && state.side().is_some() => Some(SIDE),
             _ => None,
@@ -409,7 +431,7 @@ impl Parts {
         let column = self.part(COLUMN).pane(cx).overflow_hidden();
         let column = column.child(self.column.clone());
         let main = div().relative().flex().size_full();
-        if covers.column && state.current().is_none() {
+        if covers.column && state.panes().is_alone() && state.current().is_none() {
             return main.child(column.w_full());
         }
 
@@ -418,8 +440,6 @@ impl Parts {
             .part(STAGE)
             .flex_1()
             .min_w_0()
-            .pane(cx)
-            .overflow_hidden()
             .child(self.stage.clone());
         let main = main
             .when(!covers.column, |main| {
@@ -571,6 +591,12 @@ impl Render for MainWindow {
             .text_color(p.ink)
             .list()
             .font_weight(PLAIN)
+            .capture_key_down(|event, window, cx| {
+                // Whatever is dragged goes back to where it was.
+                if event.keystroke.key == "escape" && cx.stop_active_drag(window) {
+                    cx.stop_propagation();
+                }
+            })
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if let Ok(parts) = &this.content
                     && event.keystroke.key == "escape"
@@ -583,20 +609,37 @@ impl Render for MainWindow {
                     palette::open(&parts.desk, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| {
-                this.at_desk(cx, |desk, cx| {
-                    if let Some(session) = desk.current().map(|session| session.id) {
-                        desk.close(session, cx);
-                    }
-                })
+            .on_action(cx.listener(|this, _: &ClosePane, _, cx| {
+                this.at_panes(cx, |panes, pane, _| panes.close(pane));
             }))
-            .on_action(
-                cx.listener(|this, _: &NextTab, _, cx| {
-                    this.at_desk(cx, |desk, cx| desk.turn(1, cx))
-                }),
-            )
-            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| {
-                this.at_desk(cx, |desk, cx| desk.turn(-1, cx))
+            .on_action(cx.listener(|this, _: &PaneBefore, _, cx| {
+                this.at_panes(cx, |panes, _, _| panes.go_back());
+            }))
+            .on_action(cx.listener(|this, _: &PaneLongAgo, _, cx| {
+                this.at_panes(cx, |panes, _, _| panes.go_far_back());
+            }))
+            .on_action(cx.listener(|this, _: &DivideRight, _, cx| {
+                this.at_panes(cx, |panes, pane, _| {
+                    panes.divide(pane, Edge::Right);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &DivideDown, _, cx| {
+                this.at_panes(cx, |panes, pane, _| {
+                    panes.divide(pane, Edge::Bottom);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &FillArea, _, cx| {
+                this.at_panes(cx, |panes, _, _| panes.toggle_filled());
+            }))
+            .on_action(cx.listener(|this, ToPane(edge): &ToPane, _, cx| {
+                this.at_panes(cx, |panes, pane, room| {
+                    if let Some(neighbour) = panes.neighbour(pane, *edge, room) {
+                        panes.activate(neighbour);
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, PushPane(edge): &PushPane, _, cx| {
+                this.at_panes(cx, |panes, pane, room| panes.push(pane, *edge, room));
             }))
             .on_action(cx.listener(|this, _: &ToggleSide, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.toggle_side(cx))
@@ -648,6 +691,20 @@ impl Render for MainWindow {
 }
 
 impl MainWindow {
+    /// Changes the arrangement of the panes, as long as they are on screen. `change` is told
+    /// which one is active.
+    fn at_panes(
+        &self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Panes<Content>, PaneId, &Room),
+    ) {
+        self.at_desk(cx, |desk, cx| {
+            if !matches!(desk.place(), Place::Page(_)) {
+                desk.arrange(|panes, room| change(panes, panes.active(), room), cx);
+            }
+        });
+    }
+
     fn at_desk(&self, cx: &mut Context<Self>, act: impl FnOnce(&mut Desk, &mut Context<Desk>)) {
         if let Ok(parts) = &self.content {
             parts.desk.update(cx, act);

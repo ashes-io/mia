@@ -11,8 +11,9 @@ use gpui_kit::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use super::{
-    CloseTab, GoTo, Larger, NextChange, NextPart, NextTab, OpenSettings, PreviousChange,
-    PreviousPart, PreviousTab, Quit, Search, Smaller, ToggleSide, UsualSize,
+    ClosePane, DivideDown, DivideRight, FillArea, GoTo, Larger, NextChange, NextPart, OpenSettings,
+    PaneBefore, PaneLongAgo, PreviousChange, PreviousPart, PushPane, Quit, Search, Smaller, ToPane,
+    ToggleSide, UsualSize, panes::Edge,
 };
 use crate::terminal::FindText;
 
@@ -24,6 +25,10 @@ pub const ALL_KEYS: &str = "MainWindow takes_keys";
 const KEYS_OUTSIDE_TERMINALS: &str = "MainWindow && !Terminal && !Page";
 /// Where those work that belong to the program unless the user wants otherwise.
 const SHORT_KEYS: &str = "MainWindow && !Page && (!Terminal || takes_keys)";
+/// Where those work that stand in for keys which belong to it.
+const KEYS_INSIDE: &str = "MainWindow > (Terminal || Page)";
+/// Where a text field would take them.
+const KEYS_IN_FIELDS: &str = "MainWindow > Input";
 
 /// Keys for the inbox and the first bots. They stay as they are, because their number says where
 /// they lead.
@@ -31,14 +36,43 @@ const PLACES: [&str; 9] = [
     "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
 ];
 
+/// Keys that go to the pane on this side, and keys that move the active pane there. Terminals and
+/// pages want them for themselves, so there each has a longer form. They stay as they are, because
+/// the arrow says where they lead.
+const TO_PANES: [(Edge, [&str; 2], [&str; 2]); 4] = [
+    (
+        Edge::Left,
+        ["alt-left", "ctrl-shift-left"],
+        ["alt-shift-left", "ctrl-alt-shift-left"],
+    ),
+    (
+        Edge::Right,
+        ["alt-right", "ctrl-shift-right"],
+        ["alt-shift-right", "ctrl-alt-shift-right"],
+    ),
+    (
+        Edge::Top,
+        ["alt-up", "ctrl-shift-up"],
+        ["alt-shift-up", "ctrl-alt-shift-up"],
+    ),
+    (
+        Edge::Bottom,
+        ["alt-down", "ctrl-shift-down"],
+        ["alt-shift-down", "ctrl-alt-shift-down"],
+    ),
+];
+
 /// Something that has keys of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Shortcut {
     Search,
     Find,
-    NextTab,
-    PreviousTab,
-    CloseTab,
+    PaneBefore,
+    PaneLongAgo,
+    ClosePane,
+    DivideRight,
+    DivideDown,
+    FillArea,
     SidePanel,
     NextPart,
     PreviousPart,
@@ -88,12 +122,15 @@ pub enum NoChord {
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Search,
         Self::Find,
-        Self::NextTab,
-        Self::PreviousTab,
-        Self::CloseTab,
+        Self::PaneBefore,
+        Self::PaneLongAgo,
+        Self::ClosePane,
+        Self::DivideRight,
+        Self::DivideDown,
+        Self::FillArea,
         Self::SidePanel,
         Self::NextPart,
         Self::PreviousPart,
@@ -111,9 +148,13 @@ impl Shortcut {
         let (short, anywhere) = match self {
             Self::Search => (Some("ctrl-k"), Some("ctrl-shift-k")),
             Self::Find => (Some("ctrl-f"), Some("ctrl-shift-f")),
-            Self::NextTab => (None, Some("ctrl-tab")),
-            Self::PreviousTab => (None, Some("ctrl-shift-tab")),
-            Self::CloseTab => (None, Some("ctrl-shift-w")),
+            Self::PaneBefore => (None, Some("ctrl-tab")),
+            Self::PaneLongAgo => (None, Some("ctrl-shift-tab")),
+            Self::ClosePane => (None, Some("ctrl-shift-w")),
+            // The second is the first with Shift, as it arrives.
+            Self::DivideRight => (Some("ctrl-\\"), Some("ctrl-|")),
+            Self::DivideDown => (Some("ctrl-|"), None),
+            Self::FillArea => (None, Some("ctrl-shift-enter")),
             Self::SidePanel => (None, Some("ctrl-shift-b")),
             Self::NextPart => (Some("f6"), Some("ctrl-f6")),
             Self::PreviousPart => (Some("shift-f6"), None),
@@ -173,9 +214,12 @@ impl Shortcut {
         match self {
             Self::Search => Box::new(Search),
             Self::Find => Box::new(FindText),
-            Self::NextTab => Box::new(NextTab),
-            Self::PreviousTab => Box::new(PreviousTab),
-            Self::CloseTab => Box::new(CloseTab),
+            Self::PaneBefore => Box::new(PaneBefore),
+            Self::PaneLongAgo => Box::new(PaneLongAgo),
+            Self::ClosePane => Box::new(ClosePane),
+            Self::DivideRight => Box::new(DivideRight),
+            Self::DivideDown => Box::new(DivideDown),
+            Self::FillArea => Box::new(FillArea),
             Self::SidePanel => Box::new(ToggleSide),
             Self::NextPart => Box::new(NextPart),
             Self::PreviousPart => Box::new(PreviousPart),
@@ -197,6 +241,9 @@ impl Shortcut {
                 &[KEYS_OUTSIDE_TERMINALS],
                 &[KEYS_OUTSIDE_TERMINALS, "Terminal"],
             ),
+            // What divides downwards elsewhere divides to the right in there.
+            Self::DivideRight => (&[SHORT_KEYS], &[KEYS_INSIDE]),
+            Self::DivideDown => (&[KEYS_OUTSIDE_TERMINALS], &[KEYS]),
             _ => (&[SHORT_KEYS], &[KEYS]),
         };
         for (chord, places) in [(&keys.short, short), (&keys.anywhere, anywhere)] {
@@ -215,6 +262,15 @@ pub fn init(cx: &mut App) {
     }
     let to_place = |(nth, keys)| KeyBinding::new(keys, GoTo(nth), Some(SHORT_KEYS));
     cx.bind_keys(PLACES.into_iter().enumerate().map(to_place));
+    for (edge, [go, go_inside], [push, push_inside]) in TO_PANES {
+        cx.bind_keys([
+            KeyBinding::new(go, ToPane(edge), Some(KEYS_OUTSIDE_TERMINALS)),
+            KeyBinding::new(go_inside, ToPane(edge), Some(KEYS_INSIDE)),
+            KeyBinding::new(push, PushPane(edge), Some(KEYS_OUTSIDE_TERMINALS)),
+            KeyBinding::new(push, PushPane(edge), Some(KEYS_IN_FIELDS)),
+            KeyBinding::new(push_inside, PushPane(edge), Some(KEYS_INSIDE)),
+        ]);
+    }
 }
 
 /// Lets the keys that the user has chosen now take the place of those that were in use before.
@@ -334,11 +390,12 @@ mod tests {
     impl Render for Shell {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let (window, program) = (self.heard.clone(), self.heard.clone());
-            let next = self.heard.clone();
+            let (next, pane) = (self.heard.clone(), self.heard.clone());
             div()
                 .key_context(self.keys)
                 .on_action(move |_: &Search, _, _| window.borrow_mut().push("search".into()))
                 .on_action(move |_: &NextPart, _, _| next.borrow_mut().push("next part".into()))
+                .on_action(move |_: &ToPane, _, _| pane.borrow_mut().push("to pane".into()))
                 .child(
                     div()
                         .key_context("Terminal")
@@ -375,6 +432,8 @@ mod tests {
             "escape",
             "ctrl-shift-k",
             "ctrl-f6",
+            "alt-left",
+            "ctrl-shift-left",
         ] {
             cx.update_window(window.into(), |_, window, cx| {
                 window.render_frame(cx);
@@ -402,13 +461,17 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let heard = press(KEYS, &[], cx);
-        assert_eq!(heard, ["k", "f", "f6", "escape", "search", "next part"]);
+        let program = ["k", "f", "f6", "escape"];
+        let mia = ["search", "next part", "left", "to pane"];
+        assert_eq!(heard, [program, mia].concat());
     }
 
     #[gpui_kit::test]
     async fn the_user_can_have_the_short_keys_work_in_a_terminal(cx: &mut TestAppContext) {
         let heard = press(ALL_KEYS, &[], cx);
-        let expected = ["search", "f", "next part", "escape", "search", "next part"];
+        let short = ["search", "f", "next part", "escape"];
+        let others = ["search", "next part", "left", "to pane"];
+        let expected = [short, others].concat();
         assert_eq!(heard, expected);
     }
 
@@ -421,7 +484,7 @@ mod tests {
         ]);
         let heard = press(ALL_KEYS, slice::from_ref(&exchanged), cx);
         let expected = ["next part", "f", "search", "escape", "k", "search"];
-        assert_eq!(heard, expected);
+        assert_eq!(heard[..6], expected);
     }
 
     #[gpui_kit::test]

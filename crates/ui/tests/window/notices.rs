@@ -10,7 +10,7 @@ use mia_domain::*;
 use mia_ui::{Language, Notices};
 
 use crate::{
-    sample::{self, CELIA, ago, decision, id, item, session},
+    sample::{self, CELIA, ago, decision, item, session},
     user::User,
 };
 
@@ -119,9 +119,8 @@ async fn a_notice_leads_to_what_it_is_about(cx: &mut TestAppContext) {
     });
     called.user.pause();
     let kept = called.user.kept("window");
-    let kept = kept.expect("the window remembers its tabs");
-    let opened: SessionId = id(201);
-    assert_eq!(kept["tabs"], serde_json::json!([opened]));
+    let kept = kept.expect("the window remembers its panes");
+    assert_eq!(kept["panes"]["root"], sample::panes(&[&[201]])["root"]);
 }
 
 #[gpui_kit::test]

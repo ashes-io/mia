@@ -52,4 +52,3 @@ has-to-be-between = Has to be between { NUMBER($least) } and { NUMBER($most) }
 goes-up-in-steps = Goes up from { NUMBER($least) } in steps of { NUMBER($step) }
 
 # Tabs.
-close-this = Close { $name }

@@ -276,9 +276,11 @@ async fn the_history_leads_to_the_sessions(cx: &mut TestAppContext) {
     let first = user.see(|window| window.find_all_by_label("Open the session")[0].clone());
     user.click_at(MouseButton::Left, first.bounds().center());
     user.pause();
-    let kept = user.kept("window").expect("the window remembers its tabs");
-    let home: SessionId = id(100 + ROWAN);
-    assert_eq!(kept["tabs"], serde_json::json!([home]));
+    let kept = user.kept("window").expect("the window remembers its panes");
+    assert_eq!(
+        kept["panes"]["root"],
+        sample::panes(&[&[100 + ROWAN]])["root"]
+    );
 }
 
 #[gpui_kit::test]

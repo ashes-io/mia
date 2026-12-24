@@ -35,16 +35,12 @@ async fn what_waits_is_answered_there_and_what_goes_on_is_below(cx: &mut TestApp
 #[gpui_kit::test]
 async fn a_piece_of_work_leads_to_its_session(cx: &mut TestAppContext) {
     let mut user = at_the_inbox(sample::workbench(Language::English), cx).await;
+    let session = "Test four-byte emoji";
     let work = user.names(Role::Button);
-    let work = work
-        .iter()
-        .find(|name| name.starts_with("Test four-byte emoji"));
+    let work = work.iter().find(|name| name.starts_with(session));
     let work = work.expect("the work is listed").clone();
     user.click(&work);
-    assert!(
-        user.names(Role::Tab)
-            .contains(&"Test four-byte emoji".into())
-    );
+    assert!(user.names(Role::Group).contains(&session.into()));
 }
 
 #[gpui_kit::test]

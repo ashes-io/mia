@@ -15,7 +15,7 @@ const FIELD: &str = "Message";
 
 impl User<'_> {
     /// What stands in the field.
-    fn draft(&mut self) -> String {
+    pub fn draft(&mut self) -> String {
         self.find(FIELD).value().unwrap_or_default().to_owned()
     }
 
@@ -209,12 +209,13 @@ async fn a_draft_stays_with_its_session(cx: &mut TestAppContext) {
     let other = session(21, Role::Direct, "Another", idle(), 1);
     workbench.sessions.push(other);
     user.show(Ok(workbench));
-    user.press("ctrl-k");
-    user.type_in("Another");
-    user.press("enter");
-    assert_eq!(user.draft(), "");
-    user.press("ctrl-tab");
-    assert_eq!(user.draft(), "Half a tho");
+    let first = user.workbench().sessions[0].title.clone();
+    for (title, draft) in [("Another", ""), (&first, "Half a tho")] {
+        user.press("ctrl-k");
+        user.type_in(title);
+        user.press("enter");
+        assert_eq!(user.draft(), draft);
+    }
 
     // Also when the window is opened again.
     user.pause();

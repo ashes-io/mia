@@ -2,7 +2,7 @@
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_browser::{Page, Refusal};
-use mia_domain::SessionId;
+use mia_domain::{PageId, SessionId};
 
 use super::PageView;
 use crate::{
@@ -11,7 +11,10 @@ use crate::{
     button, empty_state, icon_button,
     link::{can_open, open_link},
     main_button, pt, section_label, spoken,
-    window::desk::Desk,
+    window::{
+        desk::Desk,
+        pane::{Content, Ghost, Held},
+    },
 };
 
 pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
@@ -21,7 +24,7 @@ pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
 struct Pages {
     desk: Entity<Desk>,
     web: Entity<Web>,
-    /// The page in front.
+    /// The page in front of those that have no pane of their own.
     shown: Option<Entity<PageView>>,
     /// The user has asked for a new page, and gets the keyboard there once it is open.
     is_awaited: bool,
@@ -52,9 +55,18 @@ impl Pages {
             .update(cx, |web, cx| web.open(session, address, cx));
     }
 
+    /// The page to show here. No page is seen in two places, because it has one size.
+    fn front(&self, session: SessionId, cx: &App) -> Option<PageId> {
+        let panes = self.desk.read(cx).panes();
+        let web = self.web.read(cx);
+        let pages = web.front(session).into_iter().chain(web.pages(session));
+        let has_pane = |page| panes.pane_of(&Content::Page(session, page)).is_some();
+        pages.map(|page| page.id).find(|page| !has_pane(*page))
+    }
+
     /// Shows the page in front.
     fn follow(&mut self, session: SessionId, window: &mut Window, cx: &mut Context<Self>) {
-        let front = self.web.read(cx).front(session).map(|page| page.id);
+        let front = self.front(session, cx);
         let shown = self.shown.as_ref().map(|view| view.read(cx).page());
         if shown != front {
             let view = |page| cx.new(|cx| PageView::new(page, &self.desk, window, cx));
@@ -72,7 +84,7 @@ impl Pages {
         let l = cx.language();
         let web = self.web.read(cx);
         let pages = web.pages(session);
-        let front = web.front(session).map(|page| page.id);
+        let front = self.front(session, cx);
         let rows: Vec<_> = (pages.iter())
             .map(|page| self.row(session, page, Some(page.id) == front, cx))
             .collect();
@@ -113,20 +125,30 @@ impl Pages {
         let p = cx.palette();
         let id = page.id;
         let name = l.page_name(page);
-        let (show, close) = (self.web.clone(), self.web.clone());
+        let content = Content::Page(session, id);
+        let (web, desk, dragged) = (self.web.clone(), self.desk.clone(), self.desk.clone());
+        let has_pane = desk.read(cx).panes().pane_of(&content).is_some();
+        let front = web.clone();
         let color = if page.loading { p.blue.sign } else { p.faint };
-        let row = Row::new(("page", id.0), name.clone(), move |_, _, cx| {
-            show.update(cx, |web, cx| web.show(session, id, cx));
+        let row = Row::new(("page", id.0), name.clone(), move |event, _, cx| {
+            if has_pane || event.modifiers().secondary(cx) {
+                desk.update(cx, |desk, cx| desk.open_beside(content, cx));
+            } else {
+                front.update(cx, |web, cx| web.show(session, id, cx));
+            }
         })
         .icon(Icon::Browser.regular().text_color(color))
-        .selected(is_shown);
+        .selected(is_shown)
+        .on_drag(Held::Content(content), move |grip, _, cx| {
+            Ghost::new(&dragged, Some(content), None, grip.x, cx)
+        });
         div()
             .h_flex()
             .gap(pt(2.))
             .child(div().flex_1().min_w_0().child(row))
             .child(
                 icon_button(("close", id.0), Icon::Close, l.close_page(&name))
-                    .on_click(move |_, _, cx| close.read(cx).close(id)),
+                    .on_click(move |_, _, cx| web.read(cx).close(id)),
             )
     }
 
@@ -136,6 +158,10 @@ impl Pages {
         let web = self.web.read(cx);
         if web.is_opening(session) {
             let state = empty_state(l.page_opening(), l.page_opening_about(), cx);
+            return state.size_full().into_any_element();
+        }
+        if !web.pages(session).is_empty() {
+            let state = empty_state(l.pages_have_panes(), l.pages_have_panes_about(), cx);
             return state.size_full().into_any_element();
         }
         let found = self.desk.read(cx).browser_program().read(cx).found();
@@ -174,15 +200,12 @@ impl Pages {
         }));
         state.size_full().child(open.mt(pt(8.))).into_any_element()
     }
+}
 
-    /// Something that has happened beside the pages, until the user puts it away.
-    fn note(
-        &self,
-        nth: usize,
-        session: SessionId,
-        note: &Note,
-        cx: &App,
-    ) -> impl IntoElement + use<> {
+/// What has happened beside the pages of a session, until the user puts it away.
+pub fn notes(session: SessionId, web: &Entity<Web>, cx: &App) -> Vec<Stateful<Div>> {
+    let notes = web.read(cx).notes(session).take(3).enumerate();
+    let note = |(nth, note): (usize, &Note)| {
         let l = cx.language();
         let (icon, words, act) = match note {
             Note::Downloaded(file) => {
@@ -201,7 +224,7 @@ impl Pages {
                 (Icon::Open, l.address_leads_out(address), open)
             }
         };
-        let (web, note) = (self.web.clone(), note.clone());
+        let (web, note) = (web.clone(), note.clone());
         let dismiss =
             icon_button("dismiss", Icon::Close, l.dismiss_note()).on_click(move |_, _, cx| {
                 web.update(cx, |web, cx| web.dismiss(session, &note, cx));
@@ -218,7 +241,8 @@ impl Pages {
             .child(spoken(words).detail().flex_1().min_w_0().truncate())
             .children(act)
             .child(dismiss)
-    }
+    };
+    notes.map(note).collect()
 }
 
 impl Render for Pages {
@@ -228,18 +252,15 @@ impl Render for Pages {
             return panel;
         };
         self.follow(session, window, cx);
-        let list = self.shown.is_some().then(|| self.list(session, cx));
+        let has_pages = !self.web.read(cx).pages(session).is_empty();
+        let list = has_pages.then(|| self.list(session, cx));
         let content = match &self.shown {
             Some(view) => view.clone().into_any_element(),
             None => self.no_page(session, cx),
         };
-        let notes = self.web.read(cx).notes(session).take(3).enumerate();
-        let notes: Vec<_> = notes
-            .map(|(nth, note)| self.note(nth, session, note, cx))
-            .collect();
         panel
             .children(list)
             .child(div().flex_1().min_h_0().child(content))
-            .children(notes)
+            .children(notes(session, &self.web, cx))
     }
 }

@@ -24,6 +24,7 @@ waits-for-your-answer = Waits for your answer
 ready = Ready
 finished-its-turn = Finished its turn
 interrupted = Interrupted
+waits-for-first-word = Waits for your first word
 stopped = Stopped
 starting = Starting
 does-not-respond = Does not respond

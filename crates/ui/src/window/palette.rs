@@ -23,6 +23,7 @@ use super::{
     Quit,
     desk::{Desk, Page, Panel, Place, Spot},
     entries::{self, PICTURE, owner},
+    panes::Edge,
     search::fit,
     words::joined,
 };
@@ -87,8 +88,9 @@ impl Goal {
 pub enum Deed {
     ToggleSide,
     Panel(Panel),
-    ToggleGrid,
-    CloseTab,
+    Divide,
+    ClosePane,
+    Fill,
     SwitchMode(Mode),
     Appearance(Option<ThemeMode>),
     Speak(Option<Language>),
@@ -197,13 +199,21 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         Goal::Do(deed) => desk.update(cx, |desk, cx| match deed {
             Deed::ToggleSide => desk.toggle_side(cx),
             Deed::Panel(panel) => desk.open_side(panel, cx),
-            Deed::ToggleGrid => desk.toggle_grid(cx),
-            Deed::CloseTab => {
+            Deed::Divide => {
+                let pane = desk.panes().active();
+                desk.divide(pane, [Edge::Right, Edge::Bottom], cx);
+            }
+            Deed::ClosePane => {
+                desk.arrange(|panes, _| panes.close(panes.active()), cx);
+            }
+            Deed::Fill => {
+                desk.arrange(|panes, _| panes.toggle_filled(), cx);
+            }
+            Deed::SwitchMode(mode) => {
                 if let Some(session) = desk.current().map(|session| session.id) {
-                    desk.close(session, cx);
+                    desk.switch_mode(session, mode, cx);
                 }
             }
-            Deed::SwitchMode(mode) => desk.switch_mode(mode, cx),
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
@@ -509,11 +519,6 @@ impl Language {
             let also = "mode chat terminal 模式 聊天 终端";
             deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
             deeds.push(deed(
-                Deed::CloseTab,
-                self.pick("Close the tab", "关闭标签").into(),
-                "close tab 关闭 标签",
-            ));
-            deeds.push(deed(
                 Deed::ToggleSide,
                 self.pick("Show or hide the side panel", "显示或隐藏侧栏")
                     .into(),
@@ -524,15 +529,25 @@ impl Language {
                 deed(Deed::Panel(panel), self.panel(panel).into(), also)
             }));
         }
-        if desk.tabs().nth(1).is_some() {
+        deeds.push(deed(
+            Deed::Divide,
+            self.divide_the_pane().into(),
+            "split pane beside grid 分 格 并排 同时",
+        ));
+        if !desk.panes().is_alone() {
+            let fill = match desk.panes().is_filled() {
+                true => self.put_pane_back(),
+                false => self.let_pane_fill_the_area(),
+            };
             deeds.push(deed(
-                Deed::ToggleGrid,
-                match desk.is_grid() {
-                    true => self.pick("Watch one session", "只看一个会话"),
-                    false => self.pick("Watch up to four sessions at once", "同时看最多四个会话"),
-                }
-                .into(),
-                "grid split 同时",
+                Deed::Fill,
+                fill.into(),
+                "full maximize zoom 占满 放大",
+            ));
+            deeds.push(deed(
+                Deed::ClosePane,
+                self.close_pane().into(),
+                "close pane 关闭 格",
             ));
         }
         for (mode, name) in [
@@ -654,8 +669,9 @@ fn picture(goal: &Goal, desk: &Desk, cx: &App) -> AnyElement {
         Goal::Setting(_) => Icon::Settings,
         Goal::Do(deed) => match deed {
             Deed::ToggleSide | Deed::Panel(_) => Icon::SidePane,
-            Deed::ToggleGrid => Icon::Overview,
-            Deed::CloseTab => Icon::Close,
+            Deed::Divide => Icon::SplitRight,
+            Deed::ClosePane => Icon::Close,
+            Deed::Fill => Icon::Enlarge,
             Deed::SwitchMode(_) => Icon::Terminal,
             Deed::Appearance(_) => Icon::Appearance,
             Deed::Speak(_) => Icon::Language,

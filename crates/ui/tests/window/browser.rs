@@ -64,6 +64,12 @@ impl User<'_> {
         })
     }
 
+    /// Gives a page of the list a pane of its own.
+    fn beside(&mut self, page: &str) {
+        let row = self.place_in("pages", page);
+        self.click_at_holding(Modifiers::control(), row);
+    }
+
     fn address(&mut self) -> String {
         self.find("Address").value().unwrap_or_default().to_owned()
     }
@@ -172,6 +178,56 @@ async fn the_pages_of_a_session_are_listed(cx: &mut TestAppContext) {
     user.press("enter");
     let there = Did::Go(Go::To("news.example".into()));
     assert_eq!(user.browser().done(), [there]);
+}
+
+#[gpui_kit::test]
+async fn a_page_gets_a_pane_of_its_own(cx: &mut TestAppContext) {
+    let mut user = beside(cx, [docs(), page(2, "https://b.example/", "Second")]).await;
+    let size = |user: &mut User| user.browser().seen().unwrap().1;
+    let beside_its_session = size(&mut user);
+    user.beside("Second");
+    assert_eq!(user.browser().seen().unwrap().0, PageId(2));
+    assert!(size(&mut user).width > beside_its_session.width);
+
+    // The panel is still about its session, and shows what has no pane.
+    user.press("ctrl-shift-b");
+    assert_eq!(user.listed(), [row("The docs", true), row("Second", false)]);
+    user.beside("The docs");
+    assert!(user.sees("Its pages have panes of their own"));
+
+    // It comes back with its pane closed, and takes its pane with it when it is closed itself.
+    user.press("ctrl-shift-w");
+    assert_eq!(user.listed(), [row("The docs", true), row("Second", false)]);
+    user.click("Close Second");
+    assert_eq!(user.listed(), [row("The docs", true)]);
+    assert!(!user.sees("Close the pane"));
+}
+
+#[gpui_kit::test]
+async fn keys_lead_out_of_a_page_that_has_a_pane(cx: &mut TestAppContext) {
+    let mut user = beside(cx, [docs()]).await;
+    user.beside("The docs");
+    user.browser().done();
+    user.press("alt-left");
+    assert!(user.browser().done().contains(&Did::Go(Go::Back)));
+    user.press("ctrl-shift-left");
+    user.browser().done();
+    user.type_in("Look at the docs");
+    assert_eq!(user.browser().done(), []);
+    assert_eq!(user.draft(), "Look at the docs");
+}
+
+#[gpui_kit::test]
+async fn a_page_is_dragged_into_the_content_area(cx: &mut TestAppContext) {
+    let mut user = beside(cx, [docs()]).await;
+    let row = user.place_in("pages", "The docs");
+    let stage = user.see(|window| window.find("stage").bounds());
+    let right = stage.origin + point(stage.size.width * 0.9, stage.size.height * 0.5);
+    user.hold(row, right);
+    assert!(user.sees("Put it here"));
+    user.drop_at(right);
+    assert!(user.sees("Close the pane"));
+    assert_eq!(user.browser().seen().unwrap().0, PageId(1));
 }
 
 #[gpui_kit::test]

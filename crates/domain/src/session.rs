@@ -89,6 +89,12 @@ impl Session {
         }
     }
 
+    /// It is there for the user to talk with a bot, and nobody has said anything yet.
+    pub fn waits_for_first_word(&self) -> bool {
+        let rests = self.state == SessionState::Stopped { interrupted: false };
+        matches!(self.role, Role::Home(_)) && rests && self.native_id.is_none()
+    }
+
     /// Takes in what the agent has declared.
     pub fn hear(&mut self, signal: Signal, now: Timestamp) {
         self.enter(self.state.after(signal), now);

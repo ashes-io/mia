@@ -7,6 +7,7 @@ use crate::{
 };
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type MakeDraggable = Box<dyn FnOnce(base::Button) -> base::Button>;
 
 /// One entry of a list that can be opened: 27 points high, or 42 with a second line.
 #[derive(IntoElement)]
@@ -19,6 +20,7 @@ pub struct Row {
     sign: Option<Sign>,
     selected: bool,
     on_click: OnClick,
+    make_draggable: Option<MakeDraggable>,
 }
 
 impl Row {
@@ -36,7 +38,23 @@ impl Row {
             sign: None,
             selected: false,
             on_click: Box::new(on_click),
+            make_draggable: None,
         }
+    }
+
+    /// Lets the user drag what the row stands for. `ghost` is what floats under the pointer. It
+    /// is told where in the row the user has taken hold.
+    pub fn on_drag<T: 'static, W: Render>(
+        mut self,
+        value: T,
+        ghost: impl Fn(Point<Pixels>, &mut Window, &mut App) -> Entity<W> + 'static,
+    ) -> Self {
+        self.make_draggable = Some(Box::new(|row| {
+            row.on_drag(value, move |_: &T, grip, window, cx| {
+                ghost(grip, window, cx)
+            })
+        }));
+        self
     }
 
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
@@ -90,6 +108,7 @@ impl RenderOnce for Row {
             .accessibility_label(spoken)
             .aria_selected(self.selected)
             .on_click(self.on_click)
+            .when_some(self.make_draggable, |row, make| make(row))
             .keyboard_ring(cx)
             .w_full()
             .justify_start()

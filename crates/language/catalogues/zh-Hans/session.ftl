@@ -52,4 +52,3 @@ has-to-be-between = 要在{ $least }和{ $most }之间
 goes-up-in-steps = 从{ $least }开始，每次增加{ $step }
 
 # Tabs.
-close-this = 关闭{ $name }

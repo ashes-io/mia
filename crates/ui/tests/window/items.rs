@@ -148,7 +148,7 @@ async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut Test
     });
     assert_eq!(user.asked(), [tell.clone(), tell]);
     // The answer will come in the Home, so that is on the stage now.
-    assert!(user.names(gpui_kit::Role::Tab).contains(&"Celia".into()));
+    assert!(user.names(gpui_kit::Role::Group).contains(&"Celia".into()));
 }
 
 #[gpui_kit::test]
@@ -190,7 +190,7 @@ async fn a_session_of_ones_own_starts_with_the_chosen_agent(cx: &mut TestAppCont
     workbench.sessions.push(session);
     user.show(Ok(workbench));
     assert!(
-        user.names(gpui_kit::Role::Tab)
+        user.names(gpui_kit::Role::Group)
             .contains(&"Something new".into())
     );
 }

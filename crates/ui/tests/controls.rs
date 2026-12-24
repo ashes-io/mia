@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, Render,
-    Role, ScrollHandle, Styled as _, TestAppContext, VisualTestContext, Window, WindowHandle,
+    Role, Styled as _, TestAppContext, VisualTestContext, Window, WindowHandle,
     component::{Root, input::InputState},
     div, px,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
@@ -154,46 +154,6 @@ async fn a_choice_reports_the_option_picked_by_mouse_or_arrow_keys(cx: &mut Test
         window.press("enter", cx);
     });
     assert_eq!(*reports.borrow(), ["1", "0", "1"]);
-}
-
-#[gpui_kit::test]
-async fn session_tabs_report_the_session_to_show_or_to_close(cx: &mut TestAppContext) {
-    let (window, reports) = show(cx, |report, _, cx| {
-        let tab = |title: &'static str| SessionTab {
-            picture: Icon::Chat.regular().into_any_element(),
-            title: title.into(),
-        };
-        let tabs = [tab("Fix the decoder"), tab("Review PR 214")];
-        session_tabs(
-            "sessions",
-            tabs,
-            0,
-            {
-                let report = report.clone();
-                move |nth, _, _| report(format!("show {nth}"))
-            },
-            move |nth, _, _| report(format!("close {nth}")),
-            &ScrollHandle::new(),
-            cx,
-        )
-    });
-    act(window, cx, |window, cx| {
-        let tab = window.find_by_label("Review PR 214");
-        assert_eq!(tab.role(), Some(Role::Tab));
-        assert_eq!(tab.selected(), Some(false));
-        window.within("sessions").click(1usize, cx);
-        window.press("home", cx);
-        window.press("space", cx);
-        window.press("delete", cx);
-        window.within("sessions").hover(1usize, cx);
-        window.render_frame(cx);
-        assert!(window.find_by_label("Close Review PR 214").visible());
-        window.within("sessions").within(1usize).click("close", cx);
-    });
-    assert_eq!(
-        *reports.borrow(),
-        ["show 1", "show 0", "close 0", "close 1"]
-    );
 }
 
 fn answer(text: &str, detail: Option<&str>, recommended: bool) -> Answer {

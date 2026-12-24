@@ -123,7 +123,6 @@ impl Overview {
         let (title, who) = l.card(active, workbench);
         let seen = self.seen(id, cx);
         let (closeup, said) = (seen.closeup.clone(), seen.said.clone());
-        let desk = self.desk.clone();
         let (since, presence, foot) = match active {
             Active::NeedsYou { need, .. } => (need.since(), Presence::NeedsYou, None),
             Active::AtWork(_) => {
@@ -213,7 +212,7 @@ impl Overview {
             .tab_index(0)
             .keyboard_ring(cx)
             .cursor_pointer()
-            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(id, cx)))
+            .on_click(entries::opens(&self.desk, id))
             .child(head)
             .child(
                 div()

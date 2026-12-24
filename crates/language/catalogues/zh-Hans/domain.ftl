@@ -24,6 +24,7 @@ waits-for-your-answer = 等你回答
 ready = 待命
 finished-its-turn = 这一回合已完成
 interrupted = 已中断
+waits-for-first-word = 等你说第一句话
 stopped = 已停止
 starting = 正在启动
 does-not-respond = 没有反应

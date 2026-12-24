@@ -7,7 +7,6 @@ use mia_domain::*;
 use mia_git::Git;
 use mia_ui::*;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::{
     repository,
@@ -49,9 +48,9 @@ pub async fn opened<'a>(
     let mut sessions = workbench.sessions.iter_mut();
     let worker = sessions.find(|it| it.id == id(WORKER)).unwrap();
     sample::changes::leave(worker, review.changes.extent());
-    let open = [Uuid::from_u128(session)];
     let memory = json!({
-        "language": "English", "tabs": open, "recent": open, "panel": "Changes", "side_open": true,
+        "language": "English", "panes": sample::panes(&[&[session]]),
+        "panel": "Changes", "side_open": true,
     });
     workbench.settings.insert("window".into(), memory);
     workbench.settings.insert("reviews".into(), notes);

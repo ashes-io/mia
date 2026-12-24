@@ -12,6 +12,7 @@ mod talks;
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
 use mia_ui::Language;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub use self::{automations::*, backstage::*, browser::*, cast::*, exchanges::*, talks::*};
@@ -27,6 +28,33 @@ pub fn space(bot: u128) -> Space {
 
 pub fn ago(minutes: i64) -> Timestamp {
     Timestamp::now() - SignedDuration::from_mins(minutes)
+}
+
+/// Panes beside each other, in each of which these sessions lie below each other, as the window
+/// remembers them. The first session is where the user is.
+pub fn panes(columns: &[&[u128]]) -> Value {
+    let split = |axis: &str, parts: Vec<Value>| match &parts[..] {
+        [part] => part.clone(),
+        _ => {
+            let share = 1. / parts.len() as f32;
+            let parts = parts
+                .iter()
+                .map(|node| json!({ "share": share, "node": node }));
+            json!({ "Split": { "axis": axis, "parts": parts.collect::<Vec<_>>() } })
+        }
+    };
+    let mut count = 0;
+    let mut pane = |session: &u128| {
+        count += 1;
+        json!({ "Pane": { "id": count - 1, "shows": Uuid::from_u128(*session) } })
+    };
+    let mut column = |sessions: &&[u128]| {
+        let panes = sessions.iter().map(&mut pane).collect();
+        split("Vertical", panes)
+    };
+    let columns = columns.iter().map(&mut column).collect();
+    let root = split("Horizontal", columns);
+    json!({ "root": root, "recent": (0..count).collect::<Vec<_>>() })
 }
 
 pub const CELIA: u128 = 1;

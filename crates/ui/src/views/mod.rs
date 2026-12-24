@@ -21,6 +21,7 @@ mod session;
 pub mod settings;
 mod start;
 
+pub use browser::notes;
 pub use page::PageView;
 pub use session::SessionView;
 
