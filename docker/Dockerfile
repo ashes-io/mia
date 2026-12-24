@@ -62,6 +62,11 @@ RUN cd /usr/local/bin \
 RUN apt-get update && apt-get install -y --no-install-recommends sway \
     && rm -rf /var/lib/apt/lists/* && sway --version
 
+# Draws mia's icon in every size, and checks what a desktop and a software centre read about mia.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      librsvg2-bin desktop-file-utils appstream \
+    && rm -rf /var/lib/apt/lists/*
+
 # The browser that mia drives, as if it were installed, and the libraries it links or looks for.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       unzip libnss3 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libgtk-3-0t64 \

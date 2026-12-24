@@ -48,6 +48,7 @@ type Findings = (
 #[derive(Clone)]
 pub struct Backstage {
     pub sent: Rc<RefCell<Vec<Command>>>,
+    pub starts_at_login: Rc<Cell<bool>>,
     /// The user has decided to end mia.
     pub has_quit: Rc<Cell<bool>>,
     /// Why nothing is done that the user wants, unless it is.
@@ -80,6 +81,7 @@ impl Default for Backstage {
     fn default() -> Self {
         Self {
             sent: Rc::default(),
+            starts_at_login: Rc::default(),
             has_quit: Rc::default(),
             refuses: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
@@ -254,6 +256,15 @@ impl Host for Backstage {
 
     fn folder(&self) -> &Path {
         Path::new("/home/you/.local/share/mia")
+    }
+
+    fn starts_at_login(&self) -> Option<bool> {
+        Some(self.starts_at_login.get())
+    }
+
+    fn start_at_login(&self, starts: bool) -> Result<(), Refused> {
+        self.starts_at_login.set(starts);
+        self.refuses.borrow().clone().map_or(Ok(()), Err)
     }
 
     fn keep_picture(

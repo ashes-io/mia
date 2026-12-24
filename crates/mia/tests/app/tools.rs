@@ -24,7 +24,7 @@ pub struct Tools {
 
 impl Tools {
     pub fn on(desktop: &Desktop, arguments: &[&str]) -> Self {
-        let mut server = desktop.command(MIA);
+        let mut server = desktop.command(program());
         let mut server = server
             .args(arguments)
             .stdin(Stdio::piped())

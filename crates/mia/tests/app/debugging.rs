@@ -173,7 +173,7 @@ fn nobody_sees_into_a_mia_that_was_not_started_for_it() {
     assert!(refusal.contains("mia --debug --data"), "{refusal}");
 
     // It does not become one afterwards.
-    let mut late = desktop.command(env!("CARGO_BIN_EXE_mia"));
+    let mut late = desktop.command(program());
     let late = late.arg("--debug").stderr(Stdio::piped()).output().unwrap();
     assert!(!late.status.success());
     let words = String::from_utf8(late.stderr).unwrap();
@@ -258,7 +258,7 @@ fn a_program_that_mia_has_started_is_not_let_in() {
     let commands = format!(
         "echo '{call}' | env -u MIA_SOCKET '{mia}' mcp > '{said}.part'\n\
          mv '{said}.part' '{said}'",
-        mia = env!("CARGO_BIN_EXE_mia"),
+        mia = program(),
         said = text(&said),
     );
     script::write(&agent, &commands);
@@ -281,7 +281,7 @@ fn claude_code_gets_a_picture_of_mia() {
     mock.agent
         .push(Answer::new().call("mcp__mia__browser_screenshot", look));
     mock.agent.push(Answer::new().text("It looks fine."));
-    let server = json!({"command": env!("CARGO_BIN_EXE_mia"), "args": ["mcp"]});
+    let server = json!({"command": program(), "args": ["mcp"]});
     let servers = json!({"mcpServers": {"mia": server}}).to_string();
     let mut claude = desktop.command("claude");
     let claude = claude
@@ -307,7 +307,7 @@ fn codex_sees_the_window() {
     let _mia = desktop.start(&["--debug"]);
     desktop.sees_window();
     let run = desktop.run();
-    let mia = env!("CARGO_BIN_EXE_mia");
+    let mia = program();
     // It passes on only a few variables by itself.
     let mia = json!({"command": mia, "args": ["mcp"], "env": {"XDG_RUNTIME_DIR": run}});
     let mut codex = Codex::start(desktop.command("codex"), &desktop.home(), mia);

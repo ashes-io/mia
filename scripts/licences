@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Prints the licences of everything that becomes a part of the program: crates, fonts, icons, and
+# the definitions by which code is coloured.
+# Fails if one of them does not suit mia's own licence.
+# Meant for use inside the test image: scripts/box scripts/licences
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+suitable=' 0BSD Apache-2.0 BSD-2-Clause BSD-3-Clause BSL-1.0 CC0-1.0 CDLA-Permissive-2.0 ISC MIT
+    MIT-0 MPL-2.0 OFL-1.1 Unicode-3.0 Unlicense Zlib bzip2-1.0.6 '
+target=x86_64-unknown-linux-gnu
+
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+mkdir "$work/texts"
+
+# Whether an expression such as `(MIT OR Apache-2.0) AND ISC` can be met.
+suits() {
+    local word sum=
+    for word in $(sed -E 's/ WITH [^ )]+//g; s/\// OR /g; s/[()]/ & /g' <<< "$1"); do
+        case $word in
+            OR) sum+='||' ;;
+            AND) sum+='&&' ;;
+            '(' | ')') sum+=$word ;;
+            *) [[ $suitable == *[[:space:]]"$word"[[:space:]]* ]] && sum+=1 || sum+=0 ;;
+        esac
+    done
+    ((${sum:-0}))
+}
+
+# Notes who has this text. Many have the same.
+note() { # <who> <file>
+    local text
+    text=$work/texts/$(tr -d '\r' < "$2" | sha256sum | cut -c1-16)
+    [[ -e $text ]] || tr -d '\r' < "$2" > "$text"
+    echo "$1" >> "$text.who"
+}
+
+cargo tree --offline --locked --package mia --edges normal,no-proc-macro --target "$target" \
+    --prefix none --format '{p}' | awk '{ print $1 " " substr($2, 2) }' | sort -u > "$work/used"
+cargo metadata --offline --locked --format-version 1 --filter-platform "$target" |
+    jq -r '.packages[] | select(.source != null or (.manifest_path | contains("/vendor/")))
+        | [.name + " " + .version, .license // "", (.manifest_path | rtrimstr("/Cargo.toml")),
+           .license_file // "", .repository // "", (.authors | join(", "))]
+        | join("\u001f")' | sort > "$work/crates"
+
+failed=0
+while IFS=$'\x1f' read -r crate licence folder file repository authors; do
+    grep -qxF "$crate" "$work/used" || continue
+    if [[ -n $licence ]] && ! suits "$licence"; then
+        echo "$crate has the licence $licence, which does not suit mia's" >&2
+        failed=1
+    fi
+    printf '%s\n    %s\n' "$crate: ${licence:-see its text}" "$repository" >> "$work/list"
+    mapfile -t texts < <(find "$folder" -maxdepth 2 -type f \
+        \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \
+        -o -iname 'unlicense*' -o -path "$folder/${file:-LICENSE}" \) ! -name '*.rs' | sort)
+    if ((${#texts[@]} == 0)); then
+        [[ -n $licence ]] || { echo "$crate has no licence" >&2; failed=1; }
+        echo "    It brings no text of its licence. Its authors: ${authors:-not named}" >> "$work/list"
+    fi
+    for text in "${texts[@]}"; do note "$crate" "$text"; done
+done < "$work/crates"
+((failed == 0))
+
+# These are inside a crate, but others have written them. The crate knows who.
+CARGO_TARGET_DIR=/target/test cargo run --quiet --offline --locked --package mia-ui \
+    --example syntaxes -- "$work/syntaxes"
+for text in "$work"/syntaxes/*/*; do
+    licence=$(basename "$(dirname "$text")")
+    case $licence in
+        Mit | Bsd2Clause | Bsd2ClauseFreeBsd | Bsd3Clause | Apache2 | Sublime | Unlicense | Wtfpl) ;;
+        *) echo "$(basename "$text") has the licence $licence, which mia does not know" >&2; exit 1 ;;
+    esac
+    printf '%s\n    %s\n' "$(basename "$text"): $licence" 'For colouring code' >> "$work/list"
+    note "$(basename "$text")" "$text"
+done
+
+# Fonts and pictures from others lie beside their licence, `OFL-<name>.txt` or `LICENSE-<name>.txt`.
+while read -r text; do
+    file=$(basename "$text" .txt)
+    case $file in
+        OFL-*) licence=OFL-1.1 title='SIL OPEN FONT LICENSE' ;;
+        *) licence=MIT title='MIT License' ;;
+    esac
+    if ! grep -qi "$title" "$text"; then
+        echo "$text is not the licence $licence" >&2
+        exit 1
+    fi
+    printf '%s\n    %s\n' "${file#*-}: $licence" 'Fonts and pictures' >> "$work/list"
+    note "${file#*-}" "$text"
+done < <(find crates/ui/assets -name 'OFL-*.txt' -o -name 'LICENSE-*.txt' | sort)
+for font in crates/ui/assets/fonts/*.ttf; do
+    name=$(basename "$font"); name=${name%%[-.]*}
+    if [[ ! -e crates/ui/assets/fonts/OFL-$name.txt ]]; then
+        echo "The licence of the font $name is missing" >&2
+        exit 1
+    fi
+done
+
+cat << 'END'
+mia contains the works below, each under its own licence. The list comes first, then the texts,
+each with those it belongs to. A few crates have been changed for mia: what differs in them is in
+the folder `patches` of mia's source. Rust's own library says in `rust-library.html`, beside this
+file, what it contains.
+
+END
+cat "$work/list"
+for who in "$work"/texts/*.who; do
+    printf '\n%s\n' ------------------------------------------------------------------------------
+    sort -u "$who" | paste -sd, | sed 's/,/, /g' | fold -s -w 98
+    printf '\n'
+    cat "${who%.who}"
+done

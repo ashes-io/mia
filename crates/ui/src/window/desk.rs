@@ -73,6 +73,8 @@ pub enum Spot {
     Look,
     Notices,
     Keys,
+    /// When mia starts by itself, and which one it is.
+    Program,
     Providers,
     /// Where a provider is put together before it is added.
     NewProvider,
@@ -1384,6 +1386,15 @@ impl Desk {
         self.changed(cx);
     }
 
+    pub fn starts_at_login(&self) -> Option<bool> {
+        self.host.starts_at_login()
+    }
+
+    pub fn start_at_login(&mut self, starts: bool, cx: &mut Context<Self>) {
+        self.refused = self.host.start_at_login(starts).err();
+        cx.notify();
+    }
+
     /// The keys for a shortcut as the user has them.
     pub fn keys(&self, shortcut: Shortcut) -> Keys {
         shortcut.keys(&self.memory.keys)
@@ -1632,6 +1643,14 @@ mod tests {
 
         fn watch(&self, _: SessionId, _: WeakEntity<Closeup>, _: &mut App) -> Task<()> {
             Task::ready(())
+        }
+
+        fn starts_at_login(&self) -> Option<bool> {
+            None
+        }
+
+        fn start_at_login(&self, _: bool) -> Result<(), Refused> {
+            Ok(())
         }
 
         fn folder(&self) -> &Path {

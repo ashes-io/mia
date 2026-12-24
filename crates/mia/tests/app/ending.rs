@@ -139,7 +139,7 @@ fn mia_works_without_any_display() {
     let work = Work::on(&desktop);
     desktop.end_display();
     let run = |arguments: &[&str]| {
-        let mut mia = desktop.command(MIA);
+        let mut mia = desktop.command(program());
         mia.env_remove("DISPLAY").args(arguments);
         mia.stderr(Stdio::piped()).spawn().unwrap()
     };

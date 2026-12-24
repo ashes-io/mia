@@ -84,6 +84,12 @@ pub trait Host: 'static {
         false
     }
 
+    /// Whether mia's service starts when the user logs in to their desktop. The desktop decides
+    /// that, too. `None` if this mia is not the one that can.
+    fn starts_at_login(&self) -> Option<bool>;
+
+    fn start_at_login(&self, starts: bool) -> Result<(), Refused>;
+
     /// Every agent mia can run with these settings, whether the user has it or not.
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile>;
 

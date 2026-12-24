@@ -9,6 +9,7 @@
 - What all agents must do alike is written once, as scenarios in `crates/mia/tests/adapters` that go through the interface of `mia-agents`. A new adapter describes its CLI there and runs all of them; only what is peculiar to it gets tests of its own.
 - mia itself is tested as people start, close, kill and quit it in `crates/mia/tests/app`: the real program on desktops that the tests make, with a display, a window manager, a session bus, a tray, messages and a login of their own.
 - `git` and `gh` are the real programs too. Repositories are made in temporary folders, and `gh` talks to a server that the tests start (`crates/git/tests/common/github.rs`). Only the engine's own tests have a stand-in for `gh`, which plays what a test has written for it (`crates/engine/tests/stand-in`).
+- The package that users get is tested by `scripts/check-package`: installed, started from the menu, put through the same tests and removed, in the image of a computer that has nothing to build with and is about as old as mia allows. It is not a part of `scripts/check`, because the release build before it (`scripts/box scripts/package`) takes many minutes. Run it when `packaging/`, the release profile or a library of the system changes.
 
 ## Trying out a change
 

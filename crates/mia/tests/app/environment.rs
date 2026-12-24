@@ -79,9 +79,9 @@ fn in_a_terminal_the_shell_is_not_asked() {
     desktop.set("SHELL", text(&shell));
 
     // `script` runs it on a terminal.
-    let mia = MIA;
+    let mia = program();
     let mut terminal = desktop.command("script");
-    let mut terminal = terminal.args(["-qec", mia, "/dev/null"]).spawn().unwrap();
+    let mut terminal = terminal.args(["-qec", &mia, "/dev/null"]).spawn().unwrap();
     desktop.sees_window();
     assert!(!asked.exists());
     assert!(desktop.start(&["quit"]).ends().success());

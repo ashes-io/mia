@@ -76,6 +76,21 @@ pub fn all(
                     all.push(setting(Spot::You, name, within.clone(), also));
                 }
             }
+            Part::Program => {
+                for (name, also) in [
+                    (
+                        l.when_you_log_in(),
+                        "start login autostart background service 登录 启动 自启 后台 服务",
+                    ),
+                    (l.version(), "about version number 关于 版本 版本号"),
+                    (
+                        l.made_with(),
+                        "licence license open source fonts 许可证 开源 字体",
+                    ),
+                ] {
+                    all.push(setting(Spot::Program, name, within.clone(), also));
+                }
+            }
             Part::Notices => all.extend(Call::ALL.map(|call| {
                 let also = "notification notices desktop alert 通知 提醒 桌面";
                 setting(Spot::Notices, l.call(call).0, within.clone(), also)
@@ -230,6 +245,7 @@ impl Part {
             Self::Look => "appearance theme general 样子 主题 通用",
             Self::Notices => "notices alert desktop 提醒 桌面",
             Self::Keys => "keyboard terminal 键盘 按键 终端",
+            Self::Program => "start background about version 启动 后台 关于 版本",
             Self::Agents => "agent cli install mode permission environment 安装 模式 权限 环境变量",
             Self::Teams => "team duty mission agent model effort 团队 职责 任务 模型 思考 强度",
             Self::Browser => "browser chrome chromium web pages 浏览器 网页",
