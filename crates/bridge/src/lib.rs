@@ -9,6 +9,8 @@
 //! its session was written by an agent: it is data, never a command to run or a path to open.
 
 mod bridge;
+mod debugging;
+mod listener;
 mod mcp;
 mod pages;
 mod program;
@@ -17,8 +19,9 @@ mod tools;
 mod wire;
 
 pub use bridge::Bridge;
+pub use debugging::{Button, DebugCall, Debugging, MiaCall, Spot, Surface};
 pub use mia_domain::Until;
 pub use pages::{PageCall, PageNumber, Wait};
-pub use program::{hook, mcp};
+pub use program::{debug, hook, mcp};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
 pub use tools::{Call, ItemChange, ItemUpdate, NewAutomation, NewWake, SendKind, UserQuestion};

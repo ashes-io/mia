@@ -4655,9 +4655,11 @@ name = "mia"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64 0.22.1",
  "dirs 6.0.0",
  "gpui-fast-linux",
  "gpui-kit",
+ "image",
  "jiff 1.1.1",
  "ksni",
  "mia-agents",
@@ -4708,6 +4710,7 @@ dependencies = [
  "base64 0.22.1",
  "jiff 1.1.1",
  "mia-domain",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

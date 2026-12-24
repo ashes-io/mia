@@ -2,40 +2,70 @@
 
 use std::{
     env,
-    io::{self, BufRead, Read as _, Write},
+    io::{self, BufRead, BufReader, Read as _, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
+    path::PathBuf,
     process::ExitCode,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
     time::Duration,
 };
 
 use crate::{
     HookInput, HookOutput,
+    debugging::Debugger,
+    mcp::serve,
     wire::{Hello, Lines, Purpose, SOCKET, Sender, TOKEN, Welcome},
 };
 
 /// How long an agent is held up at most when mia does not answer.
 const LIMIT: Duration = Duration::from_secs(2);
 
-/// Runs `mia mcp`: an MCP server on standard input and output. The server itself is in mia;
-/// this only passes on what is said, until either side leaves.
-pub fn mcp() -> ExitCode {
+/// Runs `mia mcp`: an MCP server on standard input and output.
+///
+/// Started by an agent in a session of mia, it has the tools of that session. The server itself is
+/// in mia, and this only passes on what is said, until either side leaves. For anyone else it is
+/// as [`debug`] with these folders.
+pub fn mcp(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> ExitCode {
+    if env::var_os(SOCKET).is_none() {
+        return debug(folders);
+    }
     let Some(lines) = within(LIMIT, || say(Purpose::Mcp)).flatten() else {
         eprintln!("mia is not running, or this is not one of its sessions");
         return ExitCode::FAILURE;
     };
-    let from_mia = lines.into_rest();
-    let Ok(mut to_mia) = from_mia.get_ref().try_clone() else {
+    relay(lines.into_rest())
+}
+
+/// An MCP server on standard input and output, with the tools that show and operate the mia that
+/// can be debugged and listens in one of the folders.
+pub fn debug(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> ExitCode {
+    let Ok((client, server)) = UnixStream::pair() else {
         return ExitCode::FAILURE;
     };
     thread::spawn(move || {
-        let _ = pass_on(io::stdin().lock(), &mut to_mia);
-        // The agent has left. mia hangs up once it has said everything.
-        let _ = to_mia.shutdown(Shutdown::Write);
+        let debugger = Debugger::new(folders);
+        let sender = Arc::new(Sender::new(server.try_clone()?));
+        serve(&debugger, &sender, &mut Lines::new(server));
+        debugger.finish();
+        sender.close();
+        io::Result::Ok(())
     });
-    let _ = pass_on(from_mia, io::stdout().lock());
+    relay(BufReader::new(client))
+}
+
+/// Passes on what the client and the server say, until either of them leaves.
+fn relay(server: BufReader<UnixStream>) -> ExitCode {
+    let Ok(mut to_server) = server.get_ref().try_clone() else {
+        return ExitCode::FAILURE;
+    };
+    thread::spawn(move || {
+        let _ = pass_on(io::stdin().lock(), &mut to_server);
+        // The client has left. The server hangs up once it has said everything.
+        let _ = to_server.shutdown(Shutdown::Write);
+    });
+    let _ = pass_on(server, io::stdout().lock());
     ExitCode::SUCCESS
 }
 

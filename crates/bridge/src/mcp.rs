@@ -6,10 +6,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    Ask, Responder, ToolResult,
-    bridge::Connection,
+    Responder, ToolResult,
     request::Content,
-    tools,
     wire::{Lines, Sender},
 };
 
@@ -22,6 +20,23 @@ const INVALID_REQUEST: i32 = -32600;
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
 
+/// What a client is served.
+pub trait Server {
+    /// What a client is told about the tools as a whole.
+    fn instructions(&self) -> Option<&str> {
+        None
+    }
+
+    /// The tools there are now, as MCP describes them. `None` once this is over.
+    fn tools(&self) -> Option<Vec<&'static Value>>;
+
+    /// Has one of these tools do its work. This must not block.
+    fn call(&self, tool: &str, arguments: Value, answer: Responder<ToolResult>);
+
+    /// The client wants to be told when the tools change.
+    fn listen(&self) {}
+}
+
 /// A request, or a notification if it has no `id`.
 #[derive(Deserialize)]
 struct Incoming {
@@ -31,14 +46,18 @@ struct Incoming {
     params: Value,
 }
 
-/// Serves one client until it leaves or its session ends.
-pub fn serve(connection: &Connection, lines: &mut Lines) {
-    let calls = OpenCalls::default();
+/// Serves one client until it leaves or the server is over.
+pub fn serve(server: &impl Server, sender: &Arc<Sender>, lines: &mut Lines) {
+    let client = Client {
+        server,
+        sender,
+        calls: OpenCalls::default(),
+    };
     while let Some(line) = lines.next()
-        && let Some(tools) = connection.tools()
+        && let Some(tools) = server.tools()
     {
-        if let Some(answer) = receive(connection, &calls, &line, &tools) {
-            connection.sender.send(&answer);
+        if let Some(answer) = client.receive(&line, &tools) {
+            sender.send(&answer);
         }
     }
 }
@@ -48,75 +67,76 @@ pub fn tools_changed() -> Value {
     json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 }
 
-/// Deals with one message. Returns the answer, unless there is none or the engine will give it.
-fn receive(
-    connection: &Connection,
-    calls: &OpenCalls,
-    line: &[u8],
-    names: &[&'static str],
-) -> Option<Value> {
-    let message: Value = match serde_json::from_slice(line) {
-        Ok(message) => message,
-        Err(error) => return Some(failure(Value::Null, PARSE_ERROR, &error.to_string())),
-    };
-    let Ok(Incoming { method, id, params }) = Incoming::deserialize(message) else {
-        return Some(failure(Value::Null, INVALID_REQUEST, "this is no request"));
-    };
-    let Some(id) = id else {
-        match &*method {
-            "notifications/initialized" => connection.listen(),
-            "notifications/cancelled" => {
-                calls.close(&params["requestId"]);
-            }
-            _ => {}
-        }
-        return None;
-    };
-    Some(match &*method {
-        "initialize" => success(id, introduction(&params)),
-        "ping" => success(id, json!({})),
-        "tools/list" => success(id, json!({"tools": tools::definitions(names)})),
-        "tools/call" => return call(connection, calls, id, params, names),
-        _ => failure(id, METHOD_NOT_FOUND, &format!("unknown method: {method}")),
-    })
+struct Client<'a, S> {
+    server: &'a S,
+    sender: &'a Arc<Sender>,
+    calls: OpenCalls,
 }
 
-fn introduction(client: &Value) -> Value {
+impl<S: Server> Client<'_, S> {
+    /// Deals with one message. Returns the answer, unless there is none or the server will give
+    /// it.
+    fn receive(&self, line: &[u8], tools: &[&Value]) -> Option<Value> {
+        let message: Value = match serde_json::from_slice(line) {
+            Ok(message) => message,
+            Err(error) => return Some(failure(Value::Null, PARSE_ERROR, &error.to_string())),
+        };
+        let Ok(Incoming { method, id, params }) = Incoming::deserialize(message) else {
+            return Some(failure(Value::Null, INVALID_REQUEST, "this is no request"));
+        };
+        let Some(id) = id else {
+            match &*method {
+                "notifications/initialized" => self.server.listen(),
+                "notifications/cancelled" => {
+                    self.calls.close(&params["requestId"]);
+                }
+                _ => {}
+            }
+            return None;
+        };
+        Some(match &*method {
+            "initialize" => success(id, introduction(&params, self.server.instructions())),
+            "ping" => success(id, json!({})),
+            "tools/list" => success(id, json!({"tools": tools})),
+            "tools/call" => return self.call(id, params, tools),
+            _ => failure(id, METHOD_NOT_FOUND, &format!("unknown method: {method}")),
+        })
+    }
+
+    fn call(&self, id: Value, mut params: Value, tools: &[&Value]) -> Option<Value> {
+        let names: Vec<_> = tools
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        let name = params["name"].as_str().unwrap_or_default();
+        let Some(name) = names.iter().find(|known| **known == name) else {
+            let known = names.join(", ");
+            let problem = format!("unknown tool: {name}. There are these tools: {known}");
+            return Some(failure(id, INVALID_PARAMS, &problem));
+        };
+        let answer = self.calls.open(id, self.sender.clone());
+        self.server.call(name, params["arguments"].take(), answer);
+        None
+    }
+}
+
+fn introduction(client: &Value, instructions: Option<&str>) -> Value {
     let version = VERSIONS
         .into_iter()
         .find(|version| client["protocolVersion"] == *version)
         .unwrap_or(VERSIONS[0]);
-    json!({
+    let mut introduction = json!({
         "protocolVersion": version,
         "capabilities": {"tools": {"listChanged": true}},
         "serverInfo": {"name": "mia", "version": env!("CARGO_PKG_VERSION")},
-    })
-}
-
-fn call(
-    connection: &Connection,
-    calls: &OpenCalls,
-    id: Value,
-    mut params: Value,
-    names: &[&'static str],
-) -> Option<Value> {
-    let name = params["name"].as_str().unwrap_or_default();
-    let Some(name) = names.iter().find(|known| **known == name) else {
-        let known = names.join(", ");
-        let problem = format!("unknown tool: {name}. This session has these tools: {known}");
-        return Some(failure(id, INVALID_PARAMS, &problem));
-    };
-    match tools::parse(name, params["arguments"].take()) {
-        Ok(call) => {
-            let responder = calls.open(id, connection.sender.clone());
-            connection.ask(Ask::Call(call, responder));
-            None
-        }
-        Err(advice) => Some(success(id, content(&ToolResult::error(advice)))),
+    });
+    if let Some(instructions) = instructions {
+        introduction["instructions"] = instructions.into();
     }
+    introduction
 }
 
-/// The ids of the calls that the engine has not answered yet.
+/// The ids of the calls that have no answer yet.
 #[derive(Clone, Default)]
 struct OpenCalls(Arc<Mutex<Vec<Value>>>);
 

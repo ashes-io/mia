@@ -24,6 +24,8 @@ const PAGE: u32 = 100;
 /// Everything there is while mia runs. All of it belongs to the thread that draws.
 pub struct Mia {
     places: Places,
+    /// Whether other programs can look into this one.
+    is_debugged: bool,
     /// `None` while the data cannot be used.
     pub engine: RefCell<Option<Engine>>,
     /// What the engine last knew.
@@ -108,6 +110,10 @@ impl Host for Behind {
         &self.0.places.data
     }
 
+    fn is_debugged(&self) -> bool {
+        self.0.is_debugged
+    }
+
     fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
         let engine = self.0.engine.borrow();
         engine
@@ -164,9 +170,10 @@ async fn answer<T>(answer: Option<Answer<T>>) -> Result<T, Refused> {
 }
 
 impl Mia {
-    pub fn new(places: Places) -> Self {
+    pub fn new(places: Places, is_debugged: bool) -> Self {
         Self {
             places,
+            is_debugged,
             engine: RefCell::default(),
             known: RefCell::default(),
             window: RefCell::default(),

@@ -583,7 +583,7 @@ fn a_role_cannot_call_a_tool_it_does_not_have() {
         server.next()["error"],
         json!({
             "code": -32602,
-            "message": "unknown tool: start_worker. This session has these tools: report, message_bot, reply, read_sender, ask_user",
+            "message": "unknown tool: start_worker. There are these tools: report, message_bot, reply, read_sender, ask_user",
         })
     );
     assert!(mia.requests.try_recv().is_err());

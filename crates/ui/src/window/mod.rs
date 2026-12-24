@@ -547,7 +547,12 @@ impl Render for MainWindow {
             Err(trouble) => div()
                 .v_flex()
                 .size_full()
-                .child(TitleBar::new().h(height::HEAD).bg(p.ground))
+                .child(
+                    TitleBar::new()
+                        .h(height::HEAD)
+                        .bg(p.ground)
+                        .children(title_bar::debugged(&*self.host, cx)),
+                )
                 .child(div().flex_1().min_h_0().child(trouble::trouble(
                     trouble,
                     self.host.clone(),

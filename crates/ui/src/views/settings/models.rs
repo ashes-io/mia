@@ -82,7 +82,8 @@ impl Render for Models {
             let add = main_button("add-provider", l.add_a_provider()).on_click(move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::NewProvider, cx));
             });
-            return page.child(empty_state(title, hint, cx).child(add.mt(pt(12.))));
+            let add = div().pt(pt(12.)).child(add);
+            return page.child(empty_state(title, hint, cx).child(add));
         }
         let many = providers.iter().map(|it| it.models.len()).sum::<usize>() >= MANY;
         let query = self.search.read(cx).value();
