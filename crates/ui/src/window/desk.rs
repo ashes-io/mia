@@ -1231,7 +1231,7 @@ mod tests {
     use gpui_kit::{TestAppContext, WeakEntity};
     use mia_domain::{
         AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
-        PermissionMode, Portrait, Profile, Role, Run,
+        PermissionMode, Portrait, Profile, Role, Run, Written,
     };
     use mia_models::{Draft, Helper};
     use uuid::Uuid;
@@ -1353,7 +1353,11 @@ mod tests {
             unreachable!("there are no automations")
         }
 
-        fn files(&self, _: BotId, _: &mut App) -> Task<Result<BTreeMap<BotFile, String>, Refused>> {
+        fn files(
+            &self,
+            _: BotId,
+            _: &mut App,
+        ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
             Task::ready(Ok(BTreeMap::new()))
         }
 

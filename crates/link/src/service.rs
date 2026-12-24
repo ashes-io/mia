@@ -13,6 +13,7 @@ use mia_browser::{DownloadError, Fetched, NoBrowser, PageId, Program, Refusal, S
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, BotId, ChangedFile, Command, Event,
     Installation, Loss, ModelSpec, Profile, Refused, Review, Run, SessionId, Trouble, Workbench,
+    Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{Draft, Helper};
@@ -236,7 +237,7 @@ impl Service {
     }
 
     /// What is in the files of a bot now.
-    pub fn files(&self, bot: BotId) -> Answer<Vec<(BotFile, String)>> {
+    pub fn files(&self, bot: BotId) -> Answer<Vec<(BotFile, Written)>> {
         self.look(Ask::Files(bot))
     }
 

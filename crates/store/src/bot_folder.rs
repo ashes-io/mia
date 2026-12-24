@@ -7,7 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mia_domain::BotFile;
+use jiff::Timestamp;
+use mia_domain::{BotFile, Written};
 use tempfile::NamedTempFile;
 
 /// A bot's identity and memory as Markdown files: `IDENTITY.md`, `MEMORY.md` and
@@ -51,8 +52,8 @@ impl BotFolder {
         }
     }
 
-    /// The texts of all files there are.
-    pub fn files(&self) -> Result<BTreeMap<BotFile, String>, BotFileError> {
+    /// All files there are.
+    pub fn files(&self) -> Result<BTreeMap<BotFile, Written>, BotFileError> {
         let topics = self.topics()?.into_iter().map(BotFile::Topic);
         let mut files = BTreeMap::new();
         for file in [BotFile::Identity, BotFile::Memory]
@@ -60,7 +61,9 @@ impl BotFolder {
             .chain(topics)
         {
             if let Some(text) = self.read(&file)? {
-                files.insert(file, text);
+                let changed_at = self.locate(&file)?.metadata()?.modified().ok();
+                let changed_at = changed_at.and_then(|time| Timestamp::try_from(time).ok());
+                files.insert(file, Written { text, changed_at });
             }
         }
         Ok(files)

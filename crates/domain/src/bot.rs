@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{BotId, Portrait, ProjectId, Selection};
@@ -35,6 +36,14 @@ pub enum BotFile {
     Memory,
     /// What the bot has noted about one larger subject, by its name.
     Topic(String),
+}
+
+/// What one of these files holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Written {
+    pub text: String,
+    /// When it was last changed, by whomever. `None` if the disk does not say so.
+    pub changed_at: Option<Timestamp>,
 }
 
 /// Names an agent, whether mia ships its adapter or the user added it.

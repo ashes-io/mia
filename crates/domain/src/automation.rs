@@ -101,6 +101,15 @@ pub struct Run {
     /// What has woken the bot, unless it was the time or the user.
     #[serde(default)]
     pub events: Vec<GitHubEvent>,
+    /// When the bot was woken.
+    #[serde(default)]
+    pub started: Option<Timestamp>,
+    /// How long the bot was at it.
+    #[serde(default)]
+    pub took: Option<SignedDuration>,
+    /// How the last thing begins that the bot said in it.
+    #[serde(default)]
+    pub said: Option<String>,
     pub result: RunResult,
 }
 
@@ -259,10 +268,17 @@ impl Automation {
 
     /// The next time it is planned to run. Nobody knows that of one that waits for events.
     pub fn next_run(&self, zone: &TimeZone) -> Option<Timestamp> {
-        match &self.plan.wake {
-            Wake::At { schedule, .. } if !self.paused => schedule.next_after(self.settled, zone),
+        self.next_runs(zone).next()
+    }
+
+    /// The next time, the one after that, and so on.
+    pub fn next_runs(&self, zone: &TimeZone) -> impl Iterator<Item = Timestamp> {
+        let schedule = match &self.plan.wake {
+            Wake::At { schedule, .. } if !self.paused => Some(schedule),
             _ => None,
-        }
+        };
+        let next = move |after| schedule?.next_after(after, zone);
+        std::iter::successors(next(self.settled), move |run| next(*run))
     }
 
     /// Whether it has a run that is not over, or may begin one by itself.
@@ -379,7 +395,29 @@ impl Run {
             at,
             by_hand: false,
             events: Vec::new(),
+            started: None,
+            took: None,
+            said: None,
             result: RunResult::Checking,
+        }
+    }
+
+    /// The same run once this has come of it. Of one that was cut off, nobody knows for certain
+    /// when it ended.
+    pub fn turned(self, result: RunResult, now: Timestamp) -> Self {
+        let outcome = match &result {
+            RunResult::Ended { outcome, .. } => Some(outcome),
+            _ => None,
+        };
+        let is_known = outcome.is_some_and(|outcome| *outcome != Outcome::Interrupted);
+        Self {
+            started: match result {
+                RunResult::Started(_) => Some(now),
+                _ => self.started,
+            },
+            took: (self.started.filter(|_| is_known)).map(|started| now.duration_since(started)),
+            result,
+            ..self
         }
     }
 
@@ -557,6 +595,22 @@ mod tests {
     }
 
     #[test]
+    fn one_run_follows_another_for_as_long_as_it_is_not_paused() {
+        let mut automation = every(90);
+        let next = |automation: &Automation| -> Vec<_> {
+            automation.next_runs(&TimeZone::UTC).take(3).collect()
+        };
+        let first = automation.next_run(&TimeZone::UTC).unwrap();
+        let later = [90, 180].map(|minutes| first + SignedDuration::from_mins(minutes));
+        assert_eq!(next(&automation), [first, later[0], later[1]]);
+        automation.pause(true, at(1000));
+        assert_eq!(next(&automation), []);
+        automation.pause(false, at(1000));
+        automation.plan.wake = Wake::On(watch(&[IssueOpened]));
+        assert_eq!(next(&automation), []);
+    }
+
+    #[test]
     fn a_failing_automation_backs_off_and_remembers_since_when() {
         let mut automation = every(1);
         let mut pauses = Vec::new();
@@ -605,6 +659,24 @@ mod tests {
         automation.setback = None;
         automation.fail(Failure::SignedOut, None, at(1010));
         assert!(automation.complaint().is_some());
+    }
+
+    #[test]
+    fn a_run_takes_as_long_as_its_bot_is_at_it_unless_it_is_cut_off() {
+        let session = Uuid::from_u128(3).into();
+        // It was due before, and had to wait for its bot.
+        let waited = Run::new(Uuid::from_u128(1).into(), at(1000));
+        let started = waited
+            .turned(RunResult::Waiting(session), at(1001))
+            .turned(RunResult::Started(session), at(1005));
+        assert_eq!((started.started, started.took), (Some(at(1005)), None));
+        let ended = |outcome| {
+            let result = RunResult::Ended { session, outcome };
+            started.clone().turned(result, at(1012)).took
+        };
+        let took = at(1012).duration_since(at(1005));
+        assert_eq!(ended(Outcome::Completed), Some(took));
+        assert_eq!(ended(Outcome::Interrupted), None);
     }
 
     #[test]

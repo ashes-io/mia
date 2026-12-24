@@ -199,7 +199,10 @@ fn what_a_bot_has_noted_can_be_corrected_without_disturbing_it() {
         (BotFile::Identity, "Never push to main.".to_owned()),
         (topic, "On Fridays.".to_owned()),
     ];
-    assert_eq!(folder.files().unwrap(), expected.into());
+    let files = folder.files().unwrap();
+    assert!(files.values().all(|written| written.changed_at.is_some()));
+    let texts = files.into_iter().map(|(file, it)| (file, it.text));
+    assert_eq!(texts.collect::<Vec<_>>(), expected);
     a_while();
     assert!(agent.is_left_alone());
 
