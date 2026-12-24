@@ -404,7 +404,7 @@ impl Review {
                 p.ink
             })
             .map(|row| match is_selected {
-                true => row.bg(p.selected),
+                true => row.bg(p.quiet),
                 false => row.hover(|row| row.bg(p.hover)),
             })
             .when(is_selected && has_keyboard, |row| {

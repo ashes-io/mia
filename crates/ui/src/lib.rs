@@ -12,12 +12,13 @@ mod colors;
 mod composer;
 mod controls;
 mod conversation;
-mod face;
 mod host;
 mod icon;
 mod language;
 mod link;
 mod measure;
+mod picture;
+mod portrait;
 mod sign;
 mod standing;
 mod terminal;
@@ -33,11 +34,12 @@ pub use browser::{Browser, BrowserProgram, browser_setup};
 pub use closeup::{Closeup, Earlier, Excerpt, News};
 pub use colors::{Filled, Palette, Tone};
 pub use controls::*;
-pub use face::{BotFace, agent_tile, mark, project_tile, user_picture};
 pub use host::{Host, TellReview};
 pub use icon::Icon;
 pub use language::{ActiveLanguage, Language, choose_language};
 pub use measure::{Measures, Zoom, height, pt, radius};
+pub use picture::{agent_tile, mark, user_picture};
+pub use portrait::{Banner, Stands, Tones, banner_pill, bust, portrait};
 pub use sign::{Sign, sign};
 pub use terminal::{TerminalPane, TerminalPaneEvent, TerminalTheme};
 pub use theme::{
@@ -45,7 +47,7 @@ pub use theme::{
     choose_appearance, choose_zoom,
 };
 pub use window::{Goal, MainWindow, Notices, Warning};
-pub use work::{Work, icon_tile, work_icon};
+pub use work::{Work, work_icon};
 
 /// Prepares the component library and mia's look, both following the system until the user
 /// chooses otherwise. Call it once, before opening a window.

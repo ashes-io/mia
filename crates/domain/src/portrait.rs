@@ -140,6 +140,21 @@ impl Portrait {
         Self::Drawn(free.expect("there are characters"))
     }
 
+    /// Any character that nobody has, or any other than this one if there is none. `dice` is any
+    /// number.
+    pub fn another(self, dice: u128, taken: &[Self]) -> Self {
+        let others: Vec<_> = Character::all()
+            .map(Self::Drawn)
+            .filter(|other| *other != self)
+            .collect();
+        let free: Vec<_> = others.iter().filter(|it| !taken.contains(it)).collect();
+        let nth = |count: usize| (dice % count as u128) as usize;
+        match free.len() {
+            0 => others[nth(others.len())],
+            count => *free[nth(count)],
+        }
+    }
+
     /// Whose colours the bot has.
     pub fn tones(self) -> Character {
         match self {
@@ -197,6 +212,21 @@ mod tests {
         assert_eq!(first, Portrait::Drawn(fox));
         let second = Portrait::for_new_bot(Some(fox), &[first]);
         assert_eq!(second, joining(1)[0]);
+    }
+
+    #[test]
+    fn chance_picks_anybody_who_is_free_and_never_the_same_again() {
+        let mut taken = joining(3);
+        let mine = taken[0];
+        let picked = |taken: &[Portrait]| -> HashSet<_> {
+            (0..96).map(|dice| mine.another(dice, taken)).collect()
+        };
+        assert_eq!(picked(&taken).len(), 45);
+        assert!(taken.iter().all(|it| !picked(&taken).contains(it)));
+        // When everybody has a bot, somebody gets a second one.
+        taken = joining(48);
+        assert_eq!(picked(&taken).len(), 47);
+        assert!(!picked(&taken).contains(&mine));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use gpui_kit::{
 use serde_json::json;
 
 use crate::{
-    MONO, Palette, SANS, Zoom,
+    MONO, Measures as _, Palette, SANS, Zoom,
     measure::{HAIR, pt, radius},
 };
 
@@ -26,31 +26,51 @@ pub const STRONG: FontWeight = FontWeight(500.);
 /// The headings of places and pages. Nothing is heavier.
 pub const HEADING: FontWeight = FontWeight(600.);
 
-/// How far something is above what it lies on.
+/// How far something is above the ground. Whatever lies higher throws a deeper, softer shadow.
 #[derive(Clone, Copy)]
-enum Depth {
-    /// Has an edge and no more: a group of settings, the chosen one of several.
-    Flat,
-    /// A card, the field for messages.
-    Raised,
-    /// Menus and dialogs. Twice as deep.
+enum Layer {
+    Pane,
+    Card,
+    /// The card in which the user writes.
+    Field,
+    /// Menus, dialogs, what is dragged.
     Floating,
 }
 
-/// An edge as thin as a hair, and a neutral shadow below it.
-fn shadows(edge: Rgba, depth: Depth, cx: &App) -> Vec<BoxShadow> {
-    let deep = |times: f32| {
-        let (color, scale) = (cx.palette().shadow, cx.zoom().factor() * times);
-        BoxShadow::new(px(0.), px(10. * scale), color.into())
-            .blur_radius(px(24. * scale))
-            .spread_radius(px(-10. * scale))
-    };
-    let edge = BoxShadow::new(px(0.), px(0.), edge.into()).spread_radius(HAIR);
-    match depth {
-        Depth::Flat => vec![edge],
-        Depth::Raised => vec![edge, deep(1.)],
-        Depth::Floating => vec![edge, deep(1.), deep(2.)],
+/// How far down a shadow falls, how soft it is, how far it is drawn in, all in points, and how
+/// strong it is.
+type Shadow = [f32; 4];
+
+impl Layer {
+    /// How strong its edge is, and its shadows, the closest first.
+    fn depth(self, is_dark: bool) -> (f32, &'static [Shadow]) {
+        match (self, is_dark) {
+            (Self::Pane, false) => (0.03, &[[1., 2., 0., 0.03], [14., 34., 16., 0.16]]),
+            (Self::Card, false) => (0.045, &[[1., 1., 0., 0.03], [4., 10., 4., 0.1]]),
+            (Self::Field, false) => (0.05, &[[2., 4., 1., 0.05], [18., 40., 14., 0.22]]),
+            (Self::Floating, false) => (0.06, &[[8., 16., 4., 0.1], [36., 72., 16., 0.36]]),
+            (Self::Pane, true) => (0.045, &[[16., 40., 16., 0.9]]),
+            (Self::Card, true) => (0.05, &[[1., 2., 0., 0.3], [6., 14., 6., 0.6]]),
+            (Self::Field, true) => (0.075, &[[2., 6., 0., 0.35], [20., 44., 14., 0.95]]),
+            (Self::Floating, true) => (0.1, &[[10., 20., 4., 0.6], [40., 80., 16., 1.]]),
+        }
     }
+
+    /// An edge as thin as a breath, and what falls from it.
+    fn shadows(self, cx: &App) -> Vec<BoxShadow> {
+        let p = cx.palette();
+        let (edge, shadows) = self.depth(p.is_dark);
+        let edge = BoxShadow::new(px(0.), px(0.), p.rim.alpha(edge).into()).spread_radius(HAIR);
+        let shadows = shadows.iter().map(|shadow| falling(*shadow, cx));
+        std::iter::once(edge).chain(shadows).collect()
+    }
+}
+
+fn falling([down, soft, drawn_in, strength]: Shadow, cx: &App) -> BoxShadow {
+    let color = cx.palette().shadow.alpha(strength);
+    BoxShadow::new(px(0.), cx.pixels(pt(down)), color.into())
+        .blur_radius(cx.pixels(pt(soft)))
+        .spread_radius(cx.pixels(pt(-drawn_in)))
 }
 
 /// An edge that lies inside, so that nothing can cut it off.
@@ -66,53 +86,47 @@ pub trait Surfaces: Styled + Sized {
         let p = cx.palette();
         self.bg(p.pane)
             .rounded(radius::PANE)
-            .shadow(shadows(p.line, Depth::Flat, cx))
+            .shadow(Layer::Pane.shadows(cx))
     }
 
-    /// Stands for itself in a pane, or invites to write.
+    /// What is alive in a pane: what an agent did, a change, a question, a group of settings.
+    /// Also what is open in the side column. A card never lies in a card.
     fn card(self, cx: &App) -> Self {
         let p = cx.palette();
         self.bg(p.card)
             .rounded(radius::CARD)
-            .shadow(shadows(p.edge, Depth::Raised, cx))
+            .shadow(Layer::Card.shadows(cx))
     }
 
-    /// Asks the user for something.
-    fn asking_card(self, cx: &App) -> Self {
+    /// The card in which the user writes to somebody.
+    fn field_card(self, cx: &App) -> Self {
         let p = cx.palette();
         self.bg(p.card)
-            .rounded(radius::CARD)
-            .shadow(shadows(p.coral.sign, Depth::Raised, cx))
+            .rounded(radius::PANE)
+            .shadow(Layer::Field.shadows(cx))
     }
 
-    /// Holds rows that belong together. Also what is open in the list and the rail.
-    fn group_card(self, cx: &App) -> Self {
-        let p = cx.palette();
-        self.bg(p.card)
-            .rounded(radius::CARD)
-            .shadow(shadows(p.edge, Depth::Flat, cx))
-    }
-
-    /// Lies in a pane and holds what somebody else has written: code, output, a command.
+    /// What needs a place of its own in a card: a command, a branch, output.
     fn well(self, cx: &App) -> Self {
-        let p = cx.palette();
-        self.bg(p.well)
-            .rounded(radius::WELL)
-            .shadow(inner_edge(p.line, HAIR))
+        self.bg(cx.palette().well).rounded(radius::CONTROL)
     }
 
-    /// Lies over everything: a menu, a dialog.
+    /// Lies over everything: a menu, a dialog, what is dragged.
     fn floating(self, cx: &App) -> Self {
         let p = cx.palette();
         self.bg(p.card)
-            .rounded(radius::CARD)
-            .shadow(shadows(p.edge, Depth::Floating, cx))
+            .rounded(radius::PANE)
+            .shadow(Layer::Floating.shadows(cx))
     }
 
     /// The chosen one of several that lie in a groove.
     fn thumb(self, cx: &App) -> Self {
         let p = cx.palette();
-        self.bg(p.thumb).shadow(shadows(p.edge, Depth::Flat, cx))
+        let thumb = self.bg(p.thumb);
+        match p.is_dark {
+            true => thumb,
+            false => thumb.shadow(vec![falling([1., 2., 0., 0.12], cx)]),
+        }
     }
 }
 
@@ -202,13 +216,16 @@ fn component_theme(mode: ThemeMode, zoom: Zoom) -> ThemeConfig {
         ("background", p.card),
         ("foreground", p.ink),
         ("border", p.line),
-        ("input.border", p.strong_line),
+        ("input.border", p.quiet),
         ("ring", p.blue.text),
         ("caret", p.blue.text),
         ("link", p.blue.text),
         ("selection.background", p.blue.sign.alpha(0.25)),
-        ("overlay", p.shadow.alpha(0.45)),
-        ("accent.background", p.selected),
+        (
+            "overlay",
+            p.shadow.alpha(if p.is_dark { 0.42 } else { 0.1 }),
+        ),
+        ("accent.background", p.quiet),
         ("accent.foreground", p.ink),
         ("muted.background", p.well),
         ("muted.foreground", p.faint),
@@ -218,11 +235,11 @@ fn component_theme(mode: ThemeMode, zoom: Zoom) -> ThemeConfig {
         ("primary.foreground", p.main.on),
         // Also the icons of buttons without a frame.
         ("secondary.foreground", p.soft),
-        ("secondary.background", p.selected),
+        ("secondary.background", p.quiet),
         ("secondary.hover.background", p.pressed),
         ("secondary.active.background", p.strong_line),
-        ("button.background", p.card),
-        ("button.hover.background", p.selected),
+        ("button.background", p.quiet),
+        ("button.hover.background", p.pressed),
         ("button.active.background", p.pressed),
         ("danger.background", p.red.text),
         ("danger.foreground", p.pane),
@@ -232,11 +249,11 @@ fn component_theme(mode: ThemeMode, zoom: Zoom) -> ThemeConfig {
         ("success.foreground", p.pane),
         ("info.background", p.blue.text),
         ("info.foreground", p.pane),
-        ("progress.bar.background", p.blue.sign),
-        ("switch.background", p.strong_line),
+        ("progress.bar.background", p.main.ground),
+        ("switch.background", p.pressed),
         ("list.hover.background", p.hover),
-        ("list.active.background", p.selected),
-        ("list.active.border", p.selected),
+        ("list.active.background", p.quiet),
+        ("list.active.border", p.quiet),
         ("list.highlight.foreground", p.blue.text),
         ("drag.border", p.blue.sign),
         ("drop_target.background", p.blue.sign.alpha(0.2)),
@@ -246,7 +263,7 @@ fn component_theme(mode: ThemeMode, zoom: Zoom) -> ThemeConfig {
         ("tab.foreground", p.soft),
         ("tab.active.foreground", p.ink),
         ("tab_bar.background", p.pane),
-        ("tab_bar.segmented.background", p.selected),
+        ("tab_bar.segmented.background", p.quiet),
         ("title_bar.background", p.ground),
         ("title_bar.border", p.ground),
         ("base.red", p.red.text),
@@ -294,8 +311,8 @@ fn component_theme(mode: ThemeMode, zoom: Zoom) -> ThemeConfig {
         "mono_font.family": MONO,
         "font.size": zoom.rem(),
         "mono_font.size": 11.5 * zoom.factor(),
-        "radius": (6. * zoom.factor()).round() as usize,
-        "radius.lg": (9. * zoom.factor()).round() as usize,
+        "radius": (7. * zoom.factor()).round() as usize,
+        "radius.lg": (10. * zoom.factor()).round() as usize,
         "colors": colors,
         "highlight": code,
     });
@@ -336,30 +353,30 @@ impl<T: InteractiveElement> KeyboardRing for T {}
 pub trait TextSize: Styled + Sized {
     /// What the start says.
     fn greeting(self) -> Self {
-        sized(self, 22., 32.).font_weight(HEADING)
+        sized(self, 26., 34.).font_weight(HEADING)
     }
 
     /// The one heading of a page.
     fn heading(self) -> Self {
-        sized(self, 18., 28.).font_weight(HEADING)
+        sized(self, 18., 24.).font_weight(HEADING)
     }
 
-    /// The name of a place over its list, and of a bot on its panel.
-    fn place(self) -> Self {
-        sized(self, 15., 24.).font_weight(HEADING)
-    }
-
-    /// What somebody asks, and the title of a group of settings.
+    /// What somebody asks, and the name of a bot on its panel.
     fn title(self) -> Self {
-        sized(self, 14., 21.).font_weight(STRONG)
+        sized(self, 14., 21.).font_weight(HEADING)
     }
 
-    /// What is said. Keep it within 660 points.
+    /// What a pane shows.
+    fn pane_title(self) -> Self {
+        sized(self, 13.5, 20.).font_weight(HEADING)
+    }
+
+    /// What is said.
     fn reading(self) -> Self {
-        sized(self, 13., 21.)
+        sized(self, 13., 22.)
     }
 
-    /// Names, rows and tabs.
+    /// Names, rows, and the titles of groups.
     fn list(self) -> Self {
         sized(self, 12.5, 18.)
     }

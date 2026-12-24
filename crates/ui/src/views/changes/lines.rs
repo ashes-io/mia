@@ -18,9 +18,9 @@ use mia_domain::{ChangeKind, ChangedFile, Content, FileKind, Hurdle, Refused};
 use super::review::{Review, name};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Find, FindBar, Icon, Language, MONO, Measures as _,
-    STRONG, TextSize as _, button,
+    STRONG, TextSize as _,
     controls::{Needle, hit_colors},
-    icon_button, line_counts, pt, spoken,
+    icon_button, line_counts, pt, small_button, spoken,
 };
 
 /// From this width in points on both sides of a change can stand beside each other.
@@ -643,7 +643,7 @@ impl Review {
                 )
         });
         let is_seen = self.is_seen();
-        let see = button("see", l.pick("Seen", "已看"))
+        let see = small_button("see", l.pick("Seen", "已看"))
             .icon(Icon::Done.when_on(is_seen))
             .selected(is_seen)
             .tooltip(match is_seen {

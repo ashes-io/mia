@@ -33,7 +33,7 @@ pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> impl IntoEl
     let p = cx.palette();
     let mut code_block = StyleRefinement::default()
         .bg(p.well)
-        .rounded(radius::WELL)
+        .rounded(radius::CONTROL)
         .px(pt(10.))
         .py(pt(7.))
         .code();
@@ -54,7 +54,7 @@ pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> impl IntoEl
         .table(table)
         .table_head(StyleRefinement::default().bg(p.well))
         .inline_code(HighlightStyle {
-            background_color: Some(p.selected.into()),
+            background_color: Some(p.quiet.into()),
             ..Default::default()
         });
     let view = TextView::new(state)

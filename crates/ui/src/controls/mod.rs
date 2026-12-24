@@ -19,10 +19,7 @@ mod tag;
 mod text;
 mod tiles;
 
-pub use button::{
-    button, chip, coral_button, filled_button, icon_button, main_button, main_icon_button,
-    small_button,
-};
+pub use button::{button, chip, icon_button, main_button, main_icon_button, small_button};
 pub use decision::DecisionCard;
 pub use diff::{count_lines, diff, line_counts};
 pub use empty::empty_state;

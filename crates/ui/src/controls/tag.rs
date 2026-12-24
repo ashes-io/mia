@@ -1,6 +1,6 @@
 use gpui_kit::{component::StyledExt as _, *};
 
-use crate::{ActivePalette as _, HEADING, Icon, STRONG, Surfaces as _, TextSize as _, pt, radius};
+use crate::{ActivePalette as _, HEADING, Icon, STRONG, TextSize as _, pt, radius};
 
 /// Says in a word what somebody or something is.
 pub fn tag(word: impl Into<SharedString>, cx: &App) -> Div {
@@ -11,7 +11,7 @@ pub fn tag(word: impl Into<SharedString>, cx: &App) -> Div {
         .h(pt(16.))
         .px(pt(5.))
         .rounded(pt(4.))
-        .bg(p.selected)
+        .bg(p.quiet)
         .label()
         .font_weight(STRONG)
         .text_color(p.soft)
@@ -25,12 +25,12 @@ pub fn pill(picture: impl IntoElement, words: impl Into<SharedString>, cx: &App)
     div()
         .h_flex()
         .max_w_full()
-        .h(pt(21.))
-        .gap(pt(5.))
-        .pl(pt(5.))
-        .pr(pt(7.))
-        .well(cx)
+        .h(pt(22.))
+        .gap(pt(6.))
+        .pl(pt(7.))
+        .pr(pt(9.))
         .rounded(radius::CONTROL)
+        .bg(p.quiet)
         .detail()
         .text_color(p.ink)
         .child(div().flex_none().child(picture))
@@ -55,8 +55,8 @@ pub fn count_badge(count: usize, cx: &App) -> Div {
         .min_w(pt(14.))
         .px(pt(3.))
         .rounded(pt(7.))
-        .bg(p.answer.ground)
-        .text_color(p.answer.on)
+        .bg(p.waits.ground)
+        .text_color(p.waits.on)
         .text_size(pt(9.5))
         .line_height(pt(14.))
         .font_weight(HEADING)

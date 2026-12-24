@@ -86,7 +86,7 @@ impl Render for Paper {
                 .code()
                 .bg(p.card)
                 .p(pt(12.))
-                .rounded(radius::WELL)
+                .rounded(radius::CONTROL)
                 .into_any_element(),
             None => div()
                 .list()

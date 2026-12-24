@@ -4,7 +4,11 @@ use crate::Error;
 
 /// What turns an empty database into the current one, step by step. A step that has been
 /// released is never edited: a change of the format is a new step at the end.
-pub const STEPS: &[&str] = &[include_str!("schema/1.sql"), include_str!("schema/2.sql")];
+pub const STEPS: &[&str] = &[
+    include_str!("schema/1.sql"),
+    include_str!("schema/2.sql"),
+    include_str!("schema/3.sql"),
+];
 
 /// Applies the steps that `db` has not been through yet, all of them or none.
 pub fn migrate(db: &mut Connection, steps: &[&str]) -> Result<(), Error> {

@@ -1,21 +1,5 @@
 # A bot, what it is made of, and its files.
 
-# Its face.
-shape-of-the-ears = Ears
-pointed-ears = Pointed ears
-round-ears = Round ears
-tall-ears = Tall ears
-folded-ears = Folded ears
-colour = Colour
-celadon = Celadon
-amber = Amber
-periwinkle = Periwinkle
-lilac = Lilac
-moss = Moss
-lagoon = Lagoon
-sand = Sand
-pebble = Pebble
-
 # The files that the user and the bot both write.
 identity = Identity
 memory = Memory

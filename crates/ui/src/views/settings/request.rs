@@ -46,7 +46,7 @@ pub fn request_view(
                 .px(pt(10.))
                 .whitespace_nowrap();
             let row = match line.marked {
-                true => row.bg(p.selected).text_color(p.blue.text),
+                true => row.bg(p.quiet).text_color(p.blue.text),
                 false => row.text_color(p.soft),
             };
             row.child(line.text)

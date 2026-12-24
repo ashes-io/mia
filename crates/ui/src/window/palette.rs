@@ -22,14 +22,15 @@ use serde::Deserialize as _;
 use super::{
     Quit,
     desk::{Desk, Page, Panel, Place, Spot},
-    entries::{PICTURE, owner, portrait},
+    entries::{self, PICTURE, owner},
     search::fit,
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, height,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Sign, TextSize as _,
+    height,
     language::amid,
-    pt, radius,
+    pt, radius, sign,
     views::{messages::subject, new_item, new_session, settings::places},
 };
 
@@ -123,7 +124,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             .items(items)
             .filterable(false)
             .bordered(false)
-            .rounded(radius::WELL)
+            .rounded(radius::CONTROL)
             .max_h(pt(360.))
             .placeholder(hint(l))
             .aria_label(hint(l))
@@ -596,20 +597,29 @@ fn item(entry: Entry, desk: &Entity<Desk>) -> CommandItem {
                     .text_color(p.faint)
                     .child(entry.about.clone()),
             )
+            .children(state(&entry.goal, desk.read(cx).workbench()).map(|it| sign(it, pt(14.), cx)))
     })
+}
+
+/// How the bot or the session that an entry leads to is getting on.
+fn state(goal: &Goal, workbench: &Workbench) -> Option<Sign> {
+    let now = Timestamp::now();
+    let presence = match goal {
+        Goal::Go(Place::Bot(id)) => workbench.presence(workbench.bot(*id)?, now),
+        Goal::Session(id) => Presence::of(&workbench.session(*id)?.state, now),
+        _ => return None,
+    };
+    Sign::of(presence)
 }
 
 fn picture(goal: &Goal, workbench: &Workbench, cx: &App) -> AnyElement {
     let icon = match goal {
         Goal::Go(Place::Bot(id)) | Goal::Tell(id, _) => {
-            let presence = workbench.bot(*id).map_or(Presence::Idle, |bot| {
-                workbench.presence(bot, Timestamp::now())
-            });
-            return owner(*id, presence, workbench).into_any_element();
+            return owner(*id, workbench).into_any_element();
         }
         Goal::Session(id) => {
             return match workbench.session(*id) {
-                Some(session) => portrait(session, workbench, PICTURE, cx),
+                Some(session) => entries::picture(session, workbench, PICTURE, cx),
                 None => Empty.into_any_element(),
             };
         }

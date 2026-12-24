@@ -1,19 +1,19 @@
 use gpui_kit::{
     component::{
         Icon as Drawing, Sizable as _,
-        button::{Button, ButtonCustomVariant, ButtonVariants as _},
+        button::{Button, ButtonVariants as _},
     },
     *,
 };
 
-use crate::{ActivePalette as _, Filled, PLAIN, STRONG, TextSize as _, height, pt, radius};
+use crate::{ActivePalette as _, PLAIN, STRONG, TextSize as _, height, pt, radius};
 
 /// An ordinary button. Its label says what happens, as in "Merge into main".
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     let label = label.into();
     let words = div().min_w_0().truncate().child(label.clone());
     let button = shaped(Button::new(id).accessibility_label(label)).child(words.detail());
-    giving_way(button, height::CONTROL, 10.)
+    giving_way(button, height::CONTROL, 12.)
 }
 
 /// A button that stands inside a row, a card or a line of text.
@@ -21,7 +21,7 @@ pub fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>) ->
     let label = label.into();
     let words = div().min_w_0().truncate().child(label.clone());
     let button = shaped(Button::new(id).accessibility_label(label)).child(words.second());
-    giving_way(button.small(), height::SMALL, 9.)
+    giving_way(button.small(), height::SMALL, 10.)
 }
 
 /// Pressed, it gives way a little on every side. What is around it stays where it is. This takes the
@@ -49,9 +49,10 @@ pub(super) fn tall_button(id: impl Into<ElementId>, label: SharedString) -> Butt
 
 pub(super) fn shaped(button: Button) -> Button {
     round(button)
-        .px(pt(10.))
+        .px(pt(12.))
         // Every kind of button has an edge, because the focus ring colours it.
         .border_1()
+        .border_color(transparent_black())
         .font_weight(STRONG)
 }
 
@@ -63,24 +64,6 @@ fn round(button: Button) -> Button {
 /// The one button that stands for what a view is for.
 pub fn main_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     button(id, label).primary()
-}
-
-/// Gives the answer that is meant to be given. The only kind of button that is coral.
-pub fn coral_button(button: Button, cx: &App) -> Button {
-    filled_button(button, cx.palette().answer, cx)
-}
-
-/// The same button on a colour of its own.
-pub fn filled_button(button: Button, fill: Filled, cx: &App) -> Button {
-    let colors = ButtonCustomVariant::new(cx)
-        .foreground(fill.on.into())
-        .hover(fill.hover.into())
-        .active(fill.pressed.into());
-    button
-        .custom(colors)
-        .bg(fill.ground)
-        .border_color(transparent_black())
-        .text_color(fill.on)
 }
 
 /// A button that shows only an icon. Its name appears as a tooltip and is read out.

@@ -7,14 +7,15 @@ use gpui_kit::{
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Face, Plan, Presence, Refused};
+use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, Refused};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, FormLine, Icon, Language, Measures as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, Measures as _,
     Surfaces as _, TextSize as _, Tile,
-    bot::{Paper, Setup, TEMPLATES, Who, setup_lines},
-    button, form, form_name, heading, height, main_button, pt, radius, spoken, switch, tiles,
+    bot::{Paper, Setup, TEMPLATES, Who, free_portraits, setup_lines},
+    button, form, form_name, heading, height, main_button, portrait, pt, radius, spoken, switch,
+    tiles,
     window::{
         desk::{Desk, Page, Place},
         words::joined,
@@ -38,8 +39,8 @@ struct NewBot {
     /// What is wrong with the name.
     problem: Option<Refused>,
     creating: Option<Task<()>>,
-    /// `None` while the face goes with the template.
-    face: Option<Face>,
+    /// `None` while the portrait goes with the template.
+    portrait: Option<Portrait>,
     /// `None` while the user has chosen nothing.
     setup: Option<Setup>,
     /// The template the bot begins with, or none.
@@ -105,7 +106,7 @@ impl NewBot {
             name,
             problem: None,
             creating: None,
-            face: None,
+            portrait: None,
             setup: None,
             template: Some(0),
             drafts,
@@ -137,20 +138,10 @@ impl NewBot {
         &self.drafts[self.template.unwrap_or(TEMPLATES.len())]
     }
 
-    /// The faces that nobody has yet, one for each template and at last one for none.
-    fn free_faces(&self, cx: &App) -> Vec<Face> {
+    fn portrait(&self, cx: &App) -> Portrait {
         let bots = &self.desk.read(cx).workbench().bots;
-        let mut taken: Vec<_> = bots.iter().map(|bot| bot.face).collect();
-        let first = taken.len();
-        for _ in &self.drafts {
-            taken.push(Face::for_new_bot(&taken));
-        }
-        taken.split_off(first)
-    }
-
-    fn face(&self, cx: &App) -> Face {
-        let of_template = || self.free_faces(cx)[self.template.unwrap_or(TEMPLATES.len())];
-        self.face.unwrap_or_else(of_template)
+        let of_template = || free_portraits(bots)[self.template.unwrap_or(TEMPLATES.len())];
+        self.portrait.unwrap_or_else(of_template)
     }
 
     /// What the bot could do without being told, if there is an idea.
@@ -218,7 +209,7 @@ impl NewBot {
                 id: self.id,
                 name,
                 job: draft.job.read(cx).value().trim().to_owned(),
-                face: self.face(cx),
+                portrait: self.portrait(cx),
                 agent: setup.agent,
                 mode: setup.mode,
                 permission: setup.permission,
@@ -261,13 +252,7 @@ impl NewBot {
     fn who(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let face = self.face(cx);
         let name = self.name.read(cx).value();
-        // It wants a name, and rests once it has one.
-        let presence = match name.trim() {
-            "" => Presence::NeedsYou,
-            _ => Presence::Idle,
-        };
         let create = main_button("create", l.create(name.trim()))
             .w_full()
             .h(height::ROW)
@@ -280,8 +265,7 @@ impl NewBot {
         let hint = spoken(words).label().text_center().text_color(p.faint);
         let this = cx.weak_entity();
         let who = Who {
-            face,
-            presence,
+            portrait: self.portrait(cx),
             name: &self.name,
             problem: self.problem.as_ref(),
             job: &self.draft().job,
@@ -289,9 +273,9 @@ impl NewBot {
         who.show(
             [create.into_any_element(), hint.into_any_element()],
             wide,
-            move |face, _, cx| {
+            move |portrait, _, cx| {
                 this.update(cx, |this, cx| {
-                    this.face = Some(face);
+                    this.portrait = Some(portrait);
                     cx.notify();
                 })
                 .ok();
@@ -302,15 +286,12 @@ impl NewBot {
 
     fn templates(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let faces = self.free_faces(cx);
-        let known = TEMPLATES.iter().zip(faces).enumerate();
-        let known = known.map(|(nth, (template, face))| {
-            let id = ElementId::named_usize("template", nth);
-            Tile {
-                picture: Some(BotFace::new(id, face, Presence::Idle, pt(28.)).into_any_element()),
-                title: template.name(l).into(),
-                detail: template.job(l).into(),
-            }
+        let portraits = free_portraits(&self.desk.read(cx).workbench().bots);
+        let known = TEMPLATES.iter().zip(portraits);
+        let known = known.map(|(template, looks)| Tile {
+            picture: Some(portrait(looks, pt(28.)).into_any_element()),
+            title: template.name(l).into(),
+            detail: template.job(l).into(),
         });
         let nothing = Tile {
             picture: Some(Icon::Edit.regular().into_any_element()),
@@ -378,7 +359,7 @@ impl NewBot {
                 (true, _) => paper.into_any_element(),
                 (false, true) => div()
                     .p(pt(14.))
-                    .rounded(radius::WELL)
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(p.line)
                     .text_center()
@@ -395,7 +376,7 @@ impl NewBot {
                 (false, false) => div()
                     .px(pt(14.))
                     .py(pt(12.))
-                    .group_card(cx)
+                    .card(cx)
                     .child(paper)
                     .into_any_element(),
             })

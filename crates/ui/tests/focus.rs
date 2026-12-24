@@ -9,7 +9,7 @@ use gpui_kit::{
     div, platform, px, size,
     test::TestWindowExt as _,
 };
-use mia_domain::{Answer, Face, Presence};
+use mia_domain::Answer;
 use mia_ui::*;
 
 type Build = fn(&mut Window, &mut App) -> AnyElement;
@@ -33,8 +33,7 @@ const CONTROLS: [(&str, Build); 9] = [
     }),
     ("session tabs", |_, cx| {
         let tab = SessionTab {
-            picture: BotFace::new("face", Face::for_new_bot(&[]), Presence::Idle, pt(15.))
-                .into_any_element(),
+            picture: Icon::Chat.regular().into_any_element(),
             title: "Review".into(),
         };
         let scroll = ScrollHandle::new();

@@ -1,11 +1,9 @@
 //! What the user can do with a worker's changes, wherever mia asks them about it.
 
 use gpui_kit::*;
-use mia_domain::{
-    Answer, Deed, Extent, Item, ItemState, Landing, Presence, Session, SessionId, Verdict,
-};
+use mia_domain::{Answer, Deed, Extent, Item, ItemState, Landing, Session, SessionId, Verdict};
 
-use super::{desk::Desk, entries::owner, words::joined};
+use super::{desk::Desk, entries::asked_by, words::joined};
 use crate::{ActiveLanguage as _, DecisionCard, Language};
 
 /// What the user can choose without looking further.
@@ -24,10 +22,6 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
     let session = workbench.session(worker)?;
     let landing = session.landing.as_ref()?;
     let l = cx.language();
-    let bot = session.bot()?;
-    let name = workbench.bot(bot).filter(|_| state.bot().is_none());
-    let name = name.map(|bot| l.bot(bot));
-    let about = joined(name.into_iter().chain([l.session(session, workbench)]));
     let choices = choices(session);
     let answers = choices.iter().map(|choice| l.choice(*choice, session));
     let opened = desk.clone();
@@ -37,10 +31,9 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
         answers.collect(),
         decide(desk, session, landing, choices),
     );
-    let card = card
+    let card = asked_by(card, session.bot(), l.session(session, workbench), state, l)
         .detail(l.extent(&landing.extent))
         .since(landing.since)
-        .asker(owner(bot, Presence::NeedsYou, workbench), about)
         .on_open(move |_, cx| opened.update(cx, |desk, cx| desk.open(worker, cx)));
     Some(card)
 }

@@ -14,12 +14,12 @@ use gpui_kit::{
     *,
 };
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::Answer;
+use mia_domain::{Answer, Portrait};
 
-use super::{button, button::tall_button, coral_button, reply::Question, reply::Reply, spoken};
+use super::{button, button::tall_button, icon_button, reply::Question, reply::Reply, spoken};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, PLAIN, Surfaces as _,
-    TextSize as _, pt, radius, theme::MOVE,
+    ActiveLanguage as _, ActivePalette as _, Banner, Icon, KeyboardRing as _, PLAIN, Sign, Stands,
+    Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
 };
 
 /// What an answer would mean is told in so many characters where answers stand side by side.
@@ -28,13 +28,12 @@ const SHORT: usize = 40;
 type OnAnswer = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 type OnOpen = Box<dyn Fn(&mut Window, &mut App)>;
 
-/// Something the user has to decide, answered on the spot. The only place where coral is used
-/// for a button.
+/// Something the user has to decide, answered on the spot.
 #[derive(IntoElement)]
 pub struct DecisionCard {
     id: ElementId,
     matter: Matter,
-    asker: Option<(AnyElement, SharedString)>,
+    head: Option<Head>,
     on_open: Option<OnOpen>,
     command: Option<SharedString>,
     detail: Option<SharedString>,
@@ -43,6 +42,18 @@ pub struct DecisionCard {
     wide: bool,
     disabled: bool,
     slides_in: bool,
+}
+
+/// What stands above the question.
+enum Head {
+    /// Who asks and about what, in the colours of a bot if it is one.
+    Asker {
+        portrait: Option<Portrait>,
+        name: SharedString,
+        about: Option<SharedString>,
+    },
+    /// What it is about, where it is clear who asks.
+    About(SharedString),
 }
 
 enum Matter {
@@ -80,7 +91,7 @@ impl DecisionCard {
         Self {
             id: id.into(),
             matter,
-            asker: None,
+            head: None,
             on_open: None,
             command: None,
             detail: None,
@@ -92,14 +103,30 @@ impl DecisionCard {
         }
     }
 
-    /// Who asks, as a picture 26 points high, and about what. Left out where the card stands in
-    /// the asker's own session.
-    pub fn asker(mut self, picture: impl IntoElement, about: impl Into<SharedString>) -> Self {
-        self.asker = Some((picture.into_any_element(), about.into()));
+    /// Who asks and about what. A bot has its banner above the card and leans out over it. Left
+    /// out where the card stands in the asker's own session.
+    pub fn asker(
+        mut self,
+        portrait: Option<Portrait>,
+        name: impl Into<SharedString>,
+        about: Option<SharedString>,
+    ) -> Self {
+        let name = name.into();
+        self.head = Some(Head::Asker {
+            portrait,
+            name,
+            about,
+        });
         self
     }
 
-    /// Lets the user look at what the question is about, through the line that names the asker.
+    /// What it is about, where everything around belongs to the one who asks.
+    pub fn about(mut self, about: impl Into<SharedString>) -> Self {
+        self.head = Some(Head::About(about.into()));
+        self
+    }
+
+    /// Lets the user look at what the question is about, through what stands above it.
     pub fn on_open(mut self, on_open: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_open = Some(Box::new(on_open));
         self
@@ -167,67 +194,69 @@ impl RenderOnce for DecisionCard {
                 })
             }
         };
-        let asker = self
-            .asker
-            .map(|(picture, about)| asker(picture, about, self.on_open, cx));
-        let evidence = [
-            self.command.map(|it| spoken(it).code().into_any_element()),
-            self.detail
-                .map(|it| spoken(it).list().text_color(p.soft).into_any_element()),
-            self.evidence,
-        ];
-        let evidence = evidence.into_iter().flatten();
-
-        let card = div()
-            .id(id.clone())
-            .role(Role::Group)
-            .aria_label(first_question)
-            .test_support()
-            .relative()
+        let is_leaning = matches!(
+            self.head,
+            Some(Head::Asker {
+                portrait: Some(_),
+                ..
+            })
+        );
+        let head = self.head.map(|head| head.drawn(self.on_open, cx));
+        let detail = self
+            .detail
+            .map(|it| below(pt(2.)).child(spoken(it).list().text_color(p.soft)));
+        let command = self.command.map(|it| {
+            let command = div().well(cx).px(pt(11.)).py(pt(8.));
+            below(pt(10.)).child(command.child(spoken(it).code()))
+        });
+        let evidence = self.evidence.map(|it| below(pt(10.)).child(it));
+        let evidence = div()
             .v_flex()
-            .gap(pt(8.))
-            .p(pt(12.))
-            .asking_card(cx)
-            .text_color(p.ink)
-            .children(asker);
-        let card = match self.matter {
+            .children(detail)
+            .children(command)
+            .children(evidence);
+
+        let body = div().v_flex().px(pt(16.)).pt(pt(14.)).pb(pt(16.));
+        let body = match self.matter {
             Matter::Choice {
                 question,
                 answers,
                 on_answer,
-            } => card
-                .child(asked(question))
-                .children(evidence)
-                .child(quick_answers(
-                    &answers,
-                    None,
-                    self.wide,
-                    self.disabled,
-                    on_answer,
-                    cx,
-                )),
+            } => {
+                let answers =
+                    quick_answers(&answers, None, self.wide, self.disabled, on_answer, cx);
+                body.child(asked(question, cx))
+                    .child(evidence)
+                    .child(below(pt(12.)).child(answers))
+            }
             Matter::Questions(reply) => {
                 let count = reply.read(cx).questions().len();
-                let questions =
-                    (0..count).map(|nth| question(&reply, nth, self.wide, self.disabled, cx));
+                let mut evidence = Some(evidence);
+                let questions = (0..count).map(|nth| {
+                    let evidence = evidence.take();
+                    question(&reply, nth, evidence, self.wide, self.disabled, cx)
+                });
+                let questions: Vec<_> = questions.collect();
                 let send = (!reply.read(cx).is_quick()).then(|| {
                     let ready = reply.read(cx).answer(cx).is_some();
                     let give = reply.clone();
-                    let disabled = self.disabled || !ready;
-                    send_button(disabled, cx)
-                        .self_start()
-                        .on_click(move |_, _, cx| give.update(cx, |reply, cx| reply.give(cx)))
+                    let send = send_button(self.disabled || !ready, cx);
+                    let give = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        give.update(cx, |reply, cx| reply.give(cx));
+                    };
+                    below(pt(14.)).flex().child(send.on_click(give))
                 });
-                card.children(evidence).children(questions).children(send)
+                body.child(div().v_flex().gap(pt(16.)).children(questions))
+                    .children(send)
             }
         };
         let also = self.also.into_iter().enumerate();
-        let card = card.children(also.map(|(nth, (about, answers, on_answer))| {
-            div()
+        let body = body.children(also.map(|(nth, (about, answers, on_answer))| {
+            below(pt(12.))
                 .id(("also", nth))
                 .v_flex()
                 .gap(pt(8.))
-                .pt(pt(8.))
+                .mt(pt(14.))
                 .border_t_1()
                 .border_color(p.line)
                 .child(spoken(about).list().text_color(p.soft))
@@ -240,57 +269,146 @@ impl RenderOnce for DecisionCard {
                     cx,
                 ))
         }));
-        card.with_animation(
-            (id, "arrival"),
-            Animation::new(MOVE).with_easing(ease_out_cubic),
-            move |card, progress| match self.slides_in {
-                true => card.opacity(progress).top(pt(6. * (1. - progress))),
-                false => card,
-            },
-        )
+        div()
+            .id(id.clone())
+            .role(Role::Group)
+            .aria_label(first_question)
+            .test_support()
+            .relative()
+            .v_flex()
+            .card(cx)
+            .text_color(p.ink)
+            .when(is_leaning, |card| card.mt(LEANS))
+            .children(head)
+            .child(body)
+            .with_animation(
+                (id, "arrival"),
+                Animation::new(MOVE).with_easing(ease_out_cubic),
+                move |card, progress| match self.slides_in {
+                    true => card.opacity(progress).top(pt(6. * (1. - progress))),
+                    false => card,
+                },
+            )
     }
 }
 
-fn asker(
-    picture: AnyElement,
-    about: SharedString,
-    on_open: Option<OnOpen>,
-    cx: &App,
-) -> AnyElement {
-    let p = cx.palette();
-    let line = div()
-        .h_flex()
-        .min_w_0()
-        .gap(pt(6.))
-        .list()
-        .text_color(p.soft)
-        .child(picture)
-        .child(div().truncate().child(about.clone()));
-    let Some(on_open) = on_open else {
-        return line.into_any_element();
-    };
-    base::Button::new("open")
-        .accessibility_label(about)
-        .on_click(move |_, window, cx| on_open(window, cx))
-        .keyboard_ring(cx)
-        .w_full()
-        .justify_between()
-        .gap(pt(6.))
-        .rounded(radius::CONTROL)
-        .hover(|line| line.bg(p.hover))
-        .child(line)
-        .child(Icon::Arrow.regular().mr(pt(4.)).text_color(p.soft))
-        .into_any_element()
+/// So far leans a bot out over the banner of its card.
+const LEANS: Rems = pt(18.);
+
+impl Head {
+    fn drawn(self, on_open: Option<OnOpen>, cx: &App) -> AnyElement {
+        let p = cx.palette();
+        let opens = on_open.is_some();
+        let arrow = || opens.then(|| Icon::Open.regular().flex_none());
+        let (spoken, drawn) = match self {
+            Self::About(about) => {
+                let line = div()
+                    .h_flex()
+                    .justify_between()
+                    .gap(pt(8.))
+                    .pl(pt(16.))
+                    .pr(pt(12.))
+                    .pt(pt(10.))
+                    .second()
+                    .text_color(p.faint)
+                    .child(div().min_w_0().truncate().child(about.clone()))
+                    .children(arrow());
+                (about, line.into_any_element())
+            }
+            Self::Asker {
+                portrait,
+                name,
+                about,
+            } => {
+                let spoken = match &about {
+                    Some(about) => format!("{name}  ·  {about}").into(),
+                    None => name.clone(),
+                };
+                let words = |soft: Rgba| {
+                    let about = about.map(|about| {
+                        let about = div().min_w_0().truncate().detail().child(about);
+                        about.text_color(soft)
+                    });
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_flex()
+                        .gap(pt(8.))
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w_full()
+                                .truncate()
+                                .title()
+                                .child(name),
+                        )
+                        .children(about)
+                };
+                let drawn = match portrait {
+                    Some(portrait) => {
+                        let soft = Tones::of(portrait.tones(), p).soft_on_banner();
+                        Banner::new(portrait.tones(), pt(48.), Stands::Left)
+                            .tops_card()
+                            .child(words(soft))
+                            .children(arrow())
+                            .into_any_element()
+                    }
+                    None => div()
+                        .h_flex()
+                        .w_full()
+                        .h(pt(40.))
+                        .px(pt(16.))
+                        .gap(pt(8.))
+                        .rounded_t(radius::CARD)
+                        .bg(p.quiet)
+                        .child(Icon::Chat.regular().flex_none())
+                        .child(words(p.soft))
+                        .children(arrow())
+                        .into_any_element(),
+                };
+                (spoken, drawn)
+            }
+        };
+        let Some(on_open) = on_open else {
+            return div()
+                .id("head")
+                .role(Role::Label)
+                .aria_label(spoken)
+                .test_support()
+                .child(drawn)
+                .into_any_element();
+        };
+        base::Button::new("open")
+            .accessibility_label(spoken)
+            .on_click(move |_, window, cx| on_open(window, cx))
+            .keyboard_ring(cx)
+            .w_full()
+            .items_stretch()
+            .text_left()
+            .child(div().flex_1().min_w_0().child(drawn))
+            .into_any_element()
+    }
 }
 
-fn asked(question: SharedString) -> impl IntoElement {
-    spoken(question).title()
+fn asked(question: SharedString, cx: &App) -> impl IntoElement {
+    let needs_you = sign(Sign::NeedsYou, pt(15.), cx);
+    div()
+        .flex()
+        .gap(pt(8.))
+        .child(div().flex_none().pt(pt(3.)).child(needs_you))
+        .child(div().min_w_0().child(spoken(question).title()))
+}
+
+/// Something that belongs to a question, below its words and not below its sign.
+fn below(gap: Rems) -> Div {
+    div().pl(pt(23.)).pt(gap)
 }
 
 /// One of the questions, with its answers and room for the user's own.
 fn question(
     reply: &Entity<Reply>,
     nth: usize,
+    evidence: Option<Div>,
     wide: bool,
     disabled: bool,
     cx: &App,
@@ -311,13 +429,7 @@ fn question(
     let own_words = cx.language().in_your_own_words();
     let write = (!is_writing).then(|| {
         let reply = reply.clone();
-        // Its icon stands under the edge of what is above it.
-        button("write", own_words)
-            .icon(Icon::Edit.regular())
-            .ghost()
-            .px(pt(6.))
-            .mx(pt(-6.))
-            .font_weight(PLAIN)
+        icon_button("write", Icon::Chat, own_words)
             .disabled(disabled)
             .on_click(move |_, window, cx| {
                 reply.update(cx, |reply, cx| reply.start_writing(nth, window, cx));
@@ -365,10 +477,10 @@ fn question(
     div()
         .id(nth)
         .v_flex()
-        .gap(pt(8.))
-        .child(asked(decision.question.clone().into()))
-        .children(answers)
-        .children(field)
+        .child(asked(decision.question.clone().into(), cx))
+        .children(evidence)
+        .children(answers.map(|it| below(pt(12.)).child(it)))
+        .children(field.map(|it| below(pt(10.)).child(it)))
 }
 
 /// Answers of which one press picks one, side by side, or below each other where they have to be
@@ -390,7 +502,7 @@ fn quick_answers(
             (detail, true) => explained_button(nth, answer, detail.as_deref(), disabled, cx),
         };
         let button = match answer.recommended {
-            true if !disabled => coral_button(button, cx),
+            true if !disabled => button.primary(),
             _ => button,
         };
         let on_answer = on_answer.clone();
@@ -412,6 +524,10 @@ fn quick_answers(
     .children(buttons)
     .children(more.map(|more| more.self_start()))
 }
+
+/// The words beside a mark are made as wide as mark and words together. This keeps them within
+/// the card.
+const BESIDE_MARK: Rems = pt(24.);
 
 /// Answers that are picked now and given later.
 fn marked_answers(
@@ -439,6 +555,7 @@ fn marked_answers(
         let checked = picked.contains(&nth);
         match several {
             true => Checkbox::new(nth)
+                .pr(BESIDE_MARK)
                 .label(label)
                 .checked(checked)
                 .disabled(disabled)
@@ -446,6 +563,7 @@ fn marked_answers(
                 .children(detail)
                 .into_any_element(),
             false => Radio::new(nth)
+                .pr(BESIDE_MARK)
                 .label(label)
                 .checked(checked)
                 .disabled(disabled)
@@ -474,7 +592,7 @@ fn explained_button(
         None => text.clone(),
     };
     let color = match answer.recommended {
-        true if !disabled => cx.palette().answer.on,
+        true if !disabled => cx.palette().main.on,
         _ => cx.palette().soft,
     };
     let content = div()
@@ -496,11 +614,11 @@ fn explained_button(
         .justify_start()
 }
 
-/// Gives the answer. It is coral only when there is one to give.
+/// Gives the answer. It is the main button only when there is one to give.
 fn send_button(disabled: bool, cx: &App) -> Button {
     let button = button("send", cx.language().answer());
     match disabled {
         true => button.disabled(true),
-        false => coral_button(button, cx),
+        false => button.primary(),
     }
 }

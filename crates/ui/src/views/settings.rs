@@ -233,7 +233,7 @@ impl Settings {
                 .gap(pt(8.))
                 .rounded(radius::CONTROL)
                 .map(|tab| match selected {
-                    true => tab.bg(p.selected).text_color(p.ink).font_weight(STRONG),
+                    true => tab.bg(p.quiet).text_color(p.ink).font_weight(STRONG),
                     false => (tab.text_color(p.soft)).hover(|tab| tab.bg(p.hover)),
                 })
                 .child(part.icon().when_on(selected).flex_none())

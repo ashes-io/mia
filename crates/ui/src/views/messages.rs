@@ -12,17 +12,17 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     BotId, ChainCommand, ChainId, Conversation, Delivery, Message, MessageCommand, MessageId,
-    Party, Presence, Said, Word, Workbench,
+    Party, Said, Word, Workbench,
 };
 
 use super::{has_room_for_both, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, Language, Row, STRONG, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Row, STRONG, Sign, TextSize as _,
     button, choice,
     conversation::{Flow, frame, prose},
     empty_state, heading, height, icon_button,
     language::amid,
-    pt, radius, spoken,
+    portrait, pt, radius, spoken,
     window::{
         desk::{Desk, Shown},
         entries::{self, PICTURE},
@@ -154,10 +154,7 @@ fn row(
     let l = cx.language();
     let id = conversation.chain.id;
     let standing = Standing::of(conversation, workbench);
-    let presence = match standing {
-        Standing::Unconfirmed | Standing::AtLimit => Presence::NeedsYou,
-        _ => Presence::Idle,
-    };
+    let waits = matches!(standing, Standing::Unconfirmed | Standing::AtLimit);
     let details = [Some(l.bots_in(id, workbench)), l.conversation(standing)];
     let last = conversation.said.last().map(Said::at).unwrap_or_default();
     let desk = desk.clone();
@@ -166,26 +163,35 @@ fn row(
         subject(conversation),
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
     )
-    .icon(faces(&workbench.bots_in(id), presence, workbench))
+    .icon(portraits(&workbench.bots_in(id), workbench))
+    .sign(waits.then_some(Sign::NeedsYou))
     .detail(joined(details.into_iter().flatten()))
     .time(l.ago(last));
     (id, row)
 }
 
-/// The faces of those who talk. Two of them share the room of one.
-fn faces(bots: &[BotId], presence: Presence, workbench: &Workbench) -> impl IntoElement + use<> {
+/// The portraits of those who talk. Two of them share the room of one.
+fn portraits(bots: &[BotId], workbench: &Workbench) -> impl IntoElement + use<> {
     let known = bots.iter().filter_map(|bot| workbench.bot(*bot));
-    let faces: Vec<_> = known.map(|bot| bot.face).take(2).collect();
-    let size = if faces.len() > 1 { pt(14.) } else { PICTURE };
-    let faces = faces.into_iter().enumerate().map(move |(nth, face)| {
+    let portraits: Vec<_> = known.map(|bot| bot.portrait).take(2).collect();
+    let size = if portraits.len() > 1 {
+        pt(17.)
+    } else {
+        PICTURE
+    };
+    let portraits = portraits.into_iter().enumerate().map(move |(nth, it)| {
         let place = div().absolute();
         let place = match nth {
             0 => place.top_0().left_0(),
             _ => place.bottom_0().right_0(),
         };
-        place.child(BotFace::new(("face", nth), face, presence, size))
+        place.child(portrait(it, size))
     });
-    div().relative().flex_none().size(PICTURE).children(faces)
+    div()
+        .relative()
+        .flex_none()
+        .size(PICTURE)
+        .children(portraits)
 }
 
 /// Whether a conversation moves, and if not, why.
@@ -410,7 +416,7 @@ impl Talk {
         div()
             .h_flex()
             .flex_none()
-            .h(height::HEAD)
+            .h(height::HEADER)
             .gap(pt(6.))
             .px(pt(12.))
             .border_b_1()
@@ -476,13 +482,13 @@ impl Talk {
         let how = l.message(message);
         let party = |id: &'static str, party: Party, name: &str| {
             let bot = workbench.bot_of(party).and_then(|bot| workbench.bot(bot));
-            let face = bot.map(|bot| BotFace::new("face", bot.face, Presence::Idle, pt(16.)));
+            let picture = bot.map(|bot| portrait(bot.portrait, pt(17.)));
             div()
                 .id(id)
                 .h_flex()
                 .min_w_0()
                 .gap(pt(6.))
-                .children(face)
+                .children(picture)
                 .child(
                     div()
                         .min_w_0()
@@ -669,7 +675,7 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
                 .px(pt(12.))
                 .py(pt(6.))
                 .rounded(radius::CARD)
-                .bg(p.selected)
+                .bg(p.quiet)
                 .reading()
                 .child(word.text.clone()),
         )

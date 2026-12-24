@@ -239,7 +239,7 @@ impl Conversation {
             Told::Allowed(call) => {
                 let name = l.answered(&first_line(&call.title));
                 let title = div().min_w_0().truncate().child(name.clone());
-                let picture = Icon::Permission.filled().text_color(p.quiet.sign);
+                let picture = Icon::Permission.filled().text_color(p.plain.sign);
                 (name, picture, title, None)
             }
         };
@@ -275,7 +275,7 @@ impl Conversation {
         };
         let head = line("line", name, is_open, cx)
             .on_click(toggle)
-            .when(found.is_some(), |line| line.bg(p.selected))
+            .when(found.is_some(), |line| line.bg(p.quiet))
             .relative()
             .children(bring)
             .child(picture)

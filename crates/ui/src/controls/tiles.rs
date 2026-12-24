@@ -37,13 +37,14 @@ pub fn tiles(
             .gap(pt(8.))
             .px(pt(8.))
             .py(pt(6.))
-            .rounded(radius::WELL)
+            .rounded(radius::CONTROL)
             .border_1()
             .cursor_pointer()
             .map(|it| match is_chosen {
-                true => it.bg(p.selected).border_color(p.blue.sign),
-                false => (it.bg(p.card).border_color(p.strong_line))
-                    .hover(|it| it.bg(p.card.blend(p.hover))),
+                true => it.bg(p.quiet).border_color(p.blue.sign),
+                false => {
+                    (it.bg(p.well).border_color(transparent_black())).hover(|it| it.bg(p.quiet))
+                }
             })
             .children(tile.picture)
             .child(

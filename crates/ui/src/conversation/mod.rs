@@ -385,7 +385,7 @@ impl Render for Conversation {
                     this.composer.update(cx, |composer, cx| composer.stop(cx));
                 }
             }))
-            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().selected))
+            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().quiet))
             .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
                 this.composer
                     .update(cx, |composer, cx| composer.name_files(files, window, cx));

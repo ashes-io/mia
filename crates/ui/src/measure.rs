@@ -90,12 +90,9 @@ pub mod radius {
     use super::pt;
 
     /// Rows, tabs, buttons, fields of one line and tiles of icons.
-    pub const CONTROL: Rems = pt(6.);
-    /// Code, output, cards of work, and bots in the list.
-    pub const WELL: Rems = pt(8.);
-    /// Cards, the field for messages, places in the rail, and what floats.
-    pub const CARD: Rems = pt(9.);
-    /// Panes and bubbles.
+    pub const CONTROL: Rems = pt(7.);
+    pub const CARD: Rems = pt(8.);
+    /// Panes, the field for messages, bubbles and what floats.
     pub const PANE: Rems = pt(10.);
 }
 
@@ -105,19 +102,22 @@ pub mod height {
 
     use super::pt;
 
-    /// Tabs, small buttons and buttons with only an icon.
-    pub const SMALL: Rems = pt(24.);
-    /// Buttons, fields, and the sessions in the list.
-    pub const CONTROL: Rems = pt(26.);
+    /// Small buttons, choices, and buttons with only an icon.
+    pub const SMALL: Rems = pt(26.);
+    /// Buttons, and fields of one line.
+    pub const CONTROL: Rems = pt(28.);
+    /// A row of one line, such as a session in the side column.
     pub const ROW: Rems = pt(27.);
-    /// The row of tabs at the top of a pane.
-    pub const HEAD: Rems = pt(36.);
+    /// A row of two lines, such as a bot in the side column.
+    pub const DOUBLE: Rems = pt(44.);
     /// The bar at the top of the window.
     pub const BAR: Rems = pt(38.);
-    /// A row of two lines, such as a bot in the list.
-    pub const DOUBLE: Rems = pt(42.);
+    /// The header of a pane or of the side panel.
+    pub const HEADER: Rems = pt(44.);
+    /// The name of a page, and how things stand there.
+    pub const PAGE: Rems = pt(52.);
     /// The least height of a line of settings.
-    pub const SETTING: Rems = pt(50.);
+    pub const SETTING: Rems = pt(52.);
 }
 
 #[cfg(test)]

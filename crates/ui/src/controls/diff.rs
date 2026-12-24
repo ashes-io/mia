@@ -125,7 +125,7 @@ fn file(
         .v_flex()
         .w_full()
         .overflow_hidden()
-        .group_card(cx)
+        .card(cx)
         .child(
             div()
                 .h_flex()

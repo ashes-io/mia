@@ -1365,11 +1365,11 @@ fn nothing_yet(_: Language) -> State {
 }
 
 fn twelve_bots(mut workbench: Workbench) -> Workbench {
-    let faces = |bots: &[Bot]| bots.iter().map(|bot| bot.face).collect::<Vec<_>>();
+    let portraits = |bots: &[Bot]| bots.iter().map(|bot| bot.portrait).collect::<Vec<_>>();
     for n in workbench.bots.len()..12 {
         workbench.bots.push(Bot {
             id: id(500 + n as u128),
-            face: Face::for_new_bot(&faces(&workbench.bots)),
+            portrait: Portrait::for_new_bot(None, &portraits(&workbench.bots)),
             ..workbench.bots[n % 5].clone()
         });
     }

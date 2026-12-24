@@ -7,12 +7,13 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Mode, Profile, Session, SessionId, SessionState};
+use jiff::Timestamp;
+use mia_domain::{Mode, Presence, Profile, Session, SessionId, SessionState};
 
 use super::{desk::Desk, entries, status::Status};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, SessionTab, TextSize as _,
-    choice, empty_state, height, icon_button, pt, session_tabs,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, SessionTab, Sign,
+    TextSize as _, choice, empty_state, height, icon_button, pt, session_tabs, sign,
     views::{self, SessionView},
 };
 
@@ -96,7 +97,10 @@ impl Stage {
         let ids: Vec<_> = state.tabs().map(|session| session.id).collect();
         let selected = ids.iter().position(|id| state.is_current(*id));
         let tabs = state.tabs().map(|session| SessionTab {
-            picture: entries::portrait(session, workbench, pt(15.), cx),
+            picture: match Sign::of(Presence::of(&session.state, Timestamp::now())) {
+                Some(state) => sign(state, pt(14.), cx),
+                None => entries::picture(session, workbench, pt(17.), cx),
+            },
             title: l.session(session, workbench).into(),
         });
         let (select, close) = {
@@ -157,7 +161,7 @@ impl Stage {
             .track_focus(&self.head)
             .h_flex()
             .flex_none()
-            .h(height::HEAD)
+            .h(height::HEADER)
             .gap(pt(6.))
             .px(pt(8.))
             .border_b_1()

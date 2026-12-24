@@ -2,7 +2,8 @@ use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 
 use super::spoken;
 use crate::{
-    ActivePalette as _, KeyboardRing as _, PLAIN, STRONG, TextSize as _, height, pt, radius,
+    ActivePalette as _, KeyboardRing as _, PLAIN, STRONG, Sign, TextSize as _, height, pt, radius,
+    sign,
 };
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -15,6 +16,7 @@ pub struct Row {
     title: SharedString,
     detail: Option<SharedString>,
     time: Option<SharedString>,
+    sign: Option<Sign>,
     selected: bool,
     on_click: OnClick,
 }
@@ -31,6 +33,7 @@ impl Row {
             title: title.into(),
             detail: None,
             time: None,
+            sign: None,
             selected: false,
             on_click: Box::new(on_click),
         }
@@ -41,7 +44,7 @@ impl Row {
         self
     }
 
-    /// A face or an icon before the text.
+    /// A portrait or an icon before the text.
     pub fn icon(mut self, icon: impl IntoElement) -> Self {
         self.icon = Some(icon.into_any_element());
         self
@@ -56,6 +59,12 @@ impl Row {
     /// A time or count at the end.
     pub fn time(mut self, time: impl Into<SharedString>) -> Self {
         self.time = Some(time.into());
+        self
+    }
+
+    /// How it stands, at the very end.
+    pub fn sign(mut self, sign: Option<Sign>) -> Self {
+        self.sign = sign;
         self
     }
 
@@ -94,7 +103,7 @@ impl RenderOnce for Row {
             .rounded(radius::CONTROL)
             .text_color(p.ink)
             .map(|row| match self.selected {
-                true => row.bg(p.selected).font_weight(STRONG),
+                true => row.bg(p.quiet).font_weight(STRONG),
                 false => row.hover(|row| row.bg(p.hover)),
             })
             .children(self.icon)
@@ -116,6 +125,7 @@ impl RenderOnce for Row {
                 self.time
                     .map(|text| div().flex_none().label().text_color(p.faint).child(text)),
             )
+            .children(self.sign.map(|it| sign(it, pt(14.), cx)))
     }
 }
 

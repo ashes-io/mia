@@ -264,7 +264,7 @@ impl Render for Projects {
                         .child(l.problem(problem))
                 }))
                 .when(!workbench.projects.is_empty(), |page| {
-                    page.child(list.group_card(cx))
+                    page.child(list.card(cx))
                 }),
         )
     }

@@ -80,16 +80,20 @@ async fn an_agent_that_cannot_start_says_why(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppContext) {
     let mut user = User::of(sample::stuck(Language::English), cx).await;
+    user.resize(1240., 1600.);
     assert!(user.sees("Inbox, Five things need you"));
     assert!(user.sees("This has gone on for long without you. Go on?"));
     assert!(user.sees("Did Rowan get this message?"));
     assert!(user.sees("mia ended while 2 workers were at work"));
-    for answer in ["Continue", "Stop", "Send again", "Do not send"] {
+    for answer in [
+        "Continue",
+        "Stop",
+        "Send again",
+        "Do not send",
+        "Let them go on",
+    ] {
         user.click(answer);
     }
-    let list = user.find("Send again").bounds().center();
-    user.turn_wheel(list, -600.);
-    user.click("Let them go on");
     let mail = || vec![MessageId(11)];
     let commands: [Command; 6] = [
         ChainCommand::Continue(id(2)).into(),
@@ -313,6 +317,40 @@ async fn the_side_panel_opens_for_a_decision_and_closes(cx: &mut TestAppContext)
     assert!(!user.sees("Changes"));
     user.press("ctrl-shift-b");
     assert_eq!(chosen(&mut user, "panels").unwrap(), "Changes");
+}
+
+#[gpui_kit::test]
+async fn in_a_narrow_side_panel_no_tab_lies_below_a_button(cx: &mut TestAppContext) {
+    let session = english().sessions[0].id;
+    for (language, side, buttons) in [
+        (
+            "English",
+            "About the session",
+            ["Enlarge", "Close the side panel"],
+        ),
+        ("Chinese", "关于这个会话", ["放大", "关闭侧栏"]),
+    ] {
+        let memory = json!({
+            "language": language, "tabs": [session], "recent": [session],
+            "panel": "Changes", "side_open": true, "side_width": 300.,
+        });
+        let mut user = User::who_remembers(memory, english(), cx).await;
+        user.resize(1400., 900.);
+        let side = user.find(side).bounds();
+        assert_eq!(side.size.width, px(300.), "{language}");
+        let first = user.find(buttons[0]).bounds().left();
+        assert!(first < user.find(buttons[1]).bounds().left());
+        let tabs = user.see(|window| window.within("panels").find_all_by_role(Role::Tab));
+        assert_eq!(tabs.len(), 4);
+        for tab in tabs {
+            let name = tab.label().unwrap_or_default();
+            let tab = tab.bounds();
+            assert!(
+                tab.right() <= first,
+                "{name} in {language}: {tab:?}, {first:?}"
+            );
+        }
+    }
 }
 
 #[gpui_kit::test]

@@ -115,19 +115,15 @@ async fn everything_about_a_new_bot_can_be_chosen(cx: &mut TestAppContext) {
     let reviewer = "Reviewer, Reads every change before it goes in, and says what has to be \
                     different.";
     user.click(reviewer);
-    user.click("Folded ears");
-    user.click("Lagoon");
+    user.click("Fox");
     user.click("Codex, 0.180.0");
     user.click("Terminal");
     user.click("Edits files freely, Asks only before it runs a command");
     user.click("Create Rowan");
 
     let (bot, identity) = created(&user);
-    let folded_and_blue = Face {
-        shape: Shape::Folded,
-        hue: Hue::Lagoon,
-    };
-    assert_eq!(bot.face, folded_and_blue);
+    let fox = Portrait::Drawn(Character::Animal(Animal::Fox));
+    assert_eq!(bot.portrait, fox);
     assert_eq!(bot.agent.agent, AgentId("codex".into()));
     assert_eq!(bot.mode, Some(Mode::Terminal));
     assert_eq!(bot.permission, PermissionMode::AcceptEdits);
@@ -243,7 +239,7 @@ fn edited(user: &User) -> Vec<Bot> {
 async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
     user.act(|window, _| window.activate_window());
-    user.click("Tall ears");
+    user.click("Witch");
     user.click("Edits files freely, Asks only before it runs a command");
     user.click("Name");
     user.press("ctrl-a");
@@ -262,10 +258,7 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
     let expected = Bot {
         name: "Cecilia".into(),
         job: "Builds bridges.".into(),
-        face: Face {
-            shape: Shape::Tall,
-            ..before.face
-        },
+        portrait: Portrait::Drawn(Character::Person(Person::Witch)),
         permission: PermissionMode::AcceptEdits,
         ..before
     };

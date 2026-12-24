@@ -30,11 +30,28 @@ impl Render for Side {
         let desk = &self.desk;
         let open = || views::panel(panel, desk, window, cx);
         let view = self.views.entry(panel).or_insert_with(open).clone();
-        let (select, close, widen) = (self.desk.clone(), self.desk.clone(), self.desk.clone());
+        let tabs = {
+            let (desk, all) = (self.desk.clone(), Panel::ALL);
+            let shown = all.iter().position(|other| *other == panel);
+            panel_tabs(
+                "panels",
+                all.map(|panel| l.panel(panel)),
+                shown.unwrap_or_default(),
+                move |nth, _, cx| desk.update(cx, |desk, cx| desk.open_side(all[nth], cx)),
+                cx,
+            )
+        };
+        let act = |act: fn(&mut Desk, &mut Context<Desk>)| {
+            let desk = self.desk.clone();
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| desk.update(cx, act)
+        };
         let (icon, width) = match self.desk.read(cx).is_side_wide() {
             true => (Icon::Shrink, l.pick("Back to the side", "缩回侧边")),
             false => (Icon::Enlarge, l.pick("Enlarge", "放大")),
         };
+        let widen = icon_button("widen-side", icon, width).on_click(act(Desk::toggle_side_width));
+        let close = l.pick("Close the side panel", "关闭侧栏");
+        let close = icon_button("close-side", Icon::Close, close).on_click(act(Desk::toggle_side));
         div()
             .id("side")
             .role(Role::Region)
@@ -44,45 +61,18 @@ impl Render for Side {
             .size_full()
             .child(
                 div()
-                    .relative()
+                    .h_flex()
                     .flex_none()
-                    .child(
-                        panel_tabs(
-                            "panels",
-                            Panel::ALL.map(|panel| l.panel(panel)),
-                            Panel::ALL
-                                .iter()
-                                .position(|other| *other == panel)
-                                .unwrap_or_default(),
-                            move |nth, _, cx| {
-                                select.update(cx, |desk, cx| desk.open_side(Panel::ALL[nth], cx))
-                            },
-                            cx,
-                        )
-                        .pl(pt(8.))
-                        .pr(pt(54.)),
-                    )
+                    .pr(pt(6.))
                     .child(
                         div()
-                            .absolute()
-                            .top(pt(6.))
-                            .right(pt(6.))
-                            .flex()
-                            // In a narrow panel the tabs reach below them.
-                            .occlude()
-                            .bg(p.pane)
-                            .child(icon_button("widen-side", icon.regular(), width).on_click(
-                                move |_, _, cx| widen.update(cx, Desk::toggle_side_width),
-                            ))
-                            .child(
-                                icon_button(
-                                    "close-side",
-                                    Icon::Close.regular(),
-                                    l.pick("Close the side panel", "关闭侧栏"),
-                                )
-                                .on_click(move |_, _, cx| close.update(cx, Desk::toggle_side)),
-                            ),
-                    ),
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(tabs.pl(pt(6.))),
+                    )
+                    .child(widen)
+                    .child(close),
             )
             .child(div().flex_1().min_h_0().bg(p.pane).child(view))
     }

@@ -2,8 +2,8 @@
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use mia_domain::{
-    Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Presence,
-    Response, Subject, Verdict,
+    Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
+    Subject, Verdict,
 };
 
 use super::{
@@ -13,8 +13,8 @@ use super::{
     rows::Step,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, BotFace, Icon, Language, STRONG, TextSize as _,
-    button, closeup::Place, pt, radius, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
+    button, closeup::Place, portrait, pt, radius, spoken,
 };
 
 /// So much of what the user says is shown before they ask for the rest. They know it, and are
@@ -122,10 +122,10 @@ impl Conversation {
         let sender = workbench.bot_of(message.from);
         let sender = sender.and_then(|bot| workbench.bot(bot));
         let name = l.party(message.from, &workbench);
-        let face = sender.map(|bot| BotFace::new("sender", bot.face, Presence::Idle, pt(18.)));
+        let picture = sender.map(|bot| portrait(bot.portrait, pt(18.)));
         let how = l.message(message);
         let state = self.text(TextOf::Message(place, id), &message.text, cx);
-        framed(("message", id.0), face, name.into(), how, cx)
+        framed(("message", id.0), picture, name.into(), how, cx)
             .child(div().reading().child(prose(&state, Flow::Still, cx)))
             .into_any_element()
     }
@@ -240,9 +240,7 @@ pub fn frame<Id: Into<ElementId>>(
         .pt(pt(8.))
         .pb(pt(10.))
         .gap(pt(6.))
-        .rounded(radius::WELL)
-        .border_1()
-        .border_color(cx.palette().strong_line)
+        .card(cx)
 }
 
 /// A frame that begins with who says it and how.

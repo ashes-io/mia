@@ -119,7 +119,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::{AgentChoice, AgentId, Bot, Face, PermissionMode, Role, Session, Verdict};
+    use crate::{AgentChoice, AgentId, Bot, PermissionMode, Portrait, Role, Session, Verdict};
 
     const ADA: u128 = 1;
     const GRACE: u128 = 2;
@@ -145,7 +145,7 @@ mod tests {
             id: id(n),
             name: n.to_string(),
             job: String::new(),
-            face: Face::default(),
+            portrait: Portrait::for_new_bot(None, &[]),
             agent: agent(),
             mode: None,
             permission: PermissionMode::Ask,
