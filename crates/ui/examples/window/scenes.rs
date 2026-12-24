@@ -7,7 +7,7 @@ use gpui_kit::{
     MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, Window, point, px,
     test::{TestEventExt as _, TestWindowExt as _},
 };
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use mia_browser::{Fetched, NoBrowser};
 use mia_domain::*;
 use mia_models::{Draft, Helper};
@@ -137,7 +137,7 @@ pub const SCENES: &[Scene] = &[
             workbench: Ok(sample::browsing(l)),
             ..usual(l)
         },
-        memory: || opened(13),
+        memory: || json!({ "page": "Inbox" }),
         acts: &[],
     },
     Scene {
@@ -152,11 +152,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "bot",
         state: usual,
-        memory: || {
-            let mut memory = opened(101);
-            memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
-            memory
-        },
+        memory: || opened(101),
         acts: &[],
     },
     Scene {
@@ -190,13 +186,7 @@ pub const SCENES: &[Scene] = &[
         name: "drawer",
         state: usual,
         memory: || opened(13),
-        acts: &[|window, cx| window.press("ctrl-2", cx)],
-    },
-    Scene {
-        name: "menu",
-        state: usual,
-        memory: || opened(13),
-        acts: &[|window, cx| window.click("look", cx)],
+        acts: &[|window, cx| window.press("ctrl-b", cx)],
     },
     Scene {
         name: "news",
@@ -207,13 +197,13 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "projects",
         state: usual,
-        memory: || json!({ "place": { "Page": "Projects" } }),
+        memory: || json!({ "page": "Projects" }),
         acts: &[],
     },
     Scene {
         name: "removal",
         state: with_bots_in_a_project,
-        memory: || json!({ "place": { "Page": "Projects" } }),
+        memory: || json!({ "page": "Projects" }),
         acts: &[|window, cx| {
             let project = ElementId::Uuid(Uuid::from_u128(1));
             window
@@ -594,13 +584,13 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "messages",
         state: with_exchanges,
-        memory: || json!({ "place": { "Page": "Messages" } }),
+        memory: || json!({ "page": "Messages" }),
         acts: &[],
     },
     Scene {
         name: "messages-one",
         state: with_exchanges,
-        memory: || json!({ "place": { "Page": "Messages" } }),
+        memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
             let release = cx.language().pick("Get 0.9 ready", "把 0.9");
             open_row("conversations", release, window, cx)
@@ -609,7 +599,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "messages-limit",
         state: with_exchanges,
-        memory: || json!({ "place": { "Page": "Messages" } }),
+        memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
             let endless = cx.language().pick("Agree on one name", "给这些错误");
             open_row("conversations", endless, window, cx)
@@ -618,7 +608,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "messages-lost",
         state: with_exchanges,
-        memory: || json!({ "place": { "Page": "Messages" } }),
+        memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
             let lost = cx
                 .language()
@@ -629,7 +619,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "messages-stopped",
         state: with_exchanges,
-        memory: || json!({ "place": { "Page": "Messages" } }),
+        memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
             let stopped = cx.language().pick("Tidy up", "清理旧的");
             open_row("conversations", stopped, window, cx)
@@ -638,7 +628,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "no-messages",
         state: usual,
-        memory: || json!({ "place": { "Page": "Messages" } }),
+        memory: || json!({ "page": "Messages" }),
         acts: &[],
     },
     Scene {
@@ -657,19 +647,19 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "new-bot",
         state: usual,
-        memory: || json!({ "place": { "Page": "NewBot" } }),
+        memory: || json!({ "page": "NewBot" }),
         acts: &[],
     },
     Scene {
         name: "new-bot-named",
         state: usual,
-        memory: || json!({ "place": { "Page": "NewBot" } }),
+        memory: || json!({ "page": "NewBot" }),
         acts: &[|window, cx| window.input(cx.language().pick("Juniper", "小满"), cx)],
     },
     Scene {
         name: "new-bot-told",
         state: nothing_yet,
-        memory: || json!({ "place": { "Page": "NewBot" } }),
+        memory: || json!({ "page": "NewBot" }),
         acts: &[
             |window, cx| window.input(cx.language().pick("Juniper", "小满"), cx),
             // From here on it is about to be there.
@@ -684,7 +674,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "new-bot-missing",
         state: nothing_yet,
-        memory: || json!({ "place": { "Page": "NewBot" } }),
+        memory: || json!({ "page": "NewBot" }),
         acts: &[
             |window, cx| window.press("enter", cx),
             |window, cx| {
@@ -696,7 +686,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "new-bot-habit",
         state: usual,
-        memory: || json!({ "place": { "Page": "NewBot" } }),
+        memory: || json!({ "page": "NewBot" }),
         acts: &[
             |window, cx| {
                 let reviewer = cx.language().pick(
@@ -731,19 +721,19 @@ pub const SCENES: &[Scene] = &[
             state.workbench = state.workbench.map(twelve_bots);
             state
         },
-        memory: || json!({ "place": { "Page": "NewBot" } }),
+        memory: || json!({ "page": "NewBot" }),
         acts: &[],
     },
     Scene {
         name: "profile",
         state: at_home,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[],
     },
     Scene {
         name: "profile-looks",
         state: at_home,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[|window, cx| window.within("profile").click("change-looks", cx)],
     },
     Scene {
@@ -763,7 +753,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "profile-automations",
         state: with_automations,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(ROWAN) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(ROWAN) } }),
         acts: &[|window, cx| {
             let new = cx.language().new_automation();
             reveal("details", new, window, cx)
@@ -772,7 +762,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "profile-files",
         state: at_home,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[
             |window, cx| {
                 let topic = cx.language().pick("releases", "发版");
@@ -791,7 +781,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "profile-conflict",
         state: at_home,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[
             |window, cx| {
                 let edit = cx.language().pick("Change Memory", "修改记忆");
@@ -827,7 +817,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "profile-delete",
         state: at_home,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[|window, cx| {
             let delete = cx.language().delete_something();
             click("profile", delete, window, cx)
@@ -836,16 +826,16 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "profile-agent",
         state: at_home,
-        memory: || json!({ "place": { "Page": { "Profile": Uuid::from_u128(CELIA) } } }),
+        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[|window, cx| click("profile", "Codex, 0.180.0", window, cx)],
     },
     Scene {
-        name: "profile-panel",
+        name: "files",
         state: at_home,
         memory: || {
             let mut memory = opened(13);
             memory["side_open"] = json!(true);
-            memory["panel"] = json!("Profile");
+            memory["panel"] = json!("Files");
             memory
         },
         acts: &[],
@@ -867,7 +857,6 @@ pub const SCENES: &[Scene] = &[
         state: with_a_past,
         memory: || {
             let mut memory = opened(101);
-            memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
             memory["side_open"] = json!(true);
             memory["panel"] = json!("Items");
             memory
@@ -908,11 +897,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "new-item",
         state: usual,
-        memory: || {
-            let mut memory = opened(13);
-            memory["place"] = json!({ "Bot": Uuid::from_u128(CELIA) });
-            memory
-        },
+        memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| {
@@ -942,13 +927,13 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "automations",
         state: with_automations,
-        memory: || json!({ "place": { "Page": "Automations" } }),
+        memory: || json!({ "page": "Automations" }),
         acts: &[open_first],
     },
     Scene {
         name: "automation-history",
         state: with_automations,
-        memory: || json!({ "place": { "Page": "Automations" } }),
+        memory: || json!({ "page": "Automations" }),
         acts: &[open_morning, |window, cx| {
             let down = ScrollDelta::Pixels(point(px(0.), px(-9000.)));
             window.scroll("details", down, cx);
@@ -957,7 +942,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "automation-changed",
         state: with_automations,
-        memory: || json!({ "place": { "Page": "Automations" } }),
+        memory: || json!({ "page": "Automations" }),
         acts: &[
             open_morning,
             |window, cx| {
@@ -1013,7 +998,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "automation-delete",
         state: with_automations,
-        memory: || json!({ "place": { "Page": "Automations" } }),
+        memory: || json!({ "page": "Automations" }),
         acts: &[open_morning, |window, cx| {
             click("details", cx.language().delete_something(), window, cx)
         }],
@@ -1021,7 +1006,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "no-automations",
         state: usual,
-        memory: || json!({ "place": { "Page": "Automations" } }),
+        memory: || json!({ "page": "Automations" }),
         acts: &[],
     },
     Scene {
@@ -1364,8 +1349,18 @@ fn tell(cx: &mut App, act: impl FnOnce(&mut MainWindow, &mut gpui_kit::Context<M
 }
 
 pub fn usual(l: Language) -> State {
+    let mut workbench = sample::workbench(l);
+    let now = Timestamp::now().to_zoned_datetime(TimeZone::system());
+    for (session, thousands) in workbench.sessions.iter_mut().zip([310, 96, 188, 42, 74]) {
+        let usage = Usage {
+            input: thousands * 900,
+            output: thousands * 100,
+            ..Usage::default()
+        };
+        session.spent.add(now.date(), &usage);
+    }
     State {
-        workbench: Ok(sample::workbench(l)),
+        workbench: Ok(workbench),
         backstage: Backstage::with(sample::talks(l)),
     }
 }
@@ -1788,12 +1783,12 @@ fn opened(session: u128) -> Value {
 
 /// A window with this page open.
 fn at(page: &str) -> Value {
-    json!({ "place": { "Page": page } })
+    json!({ "page": page })
 }
 
 /// A window with this page of the settings open.
 fn set_at(spot: Value) -> Value {
-    json!({ "place": { "Page": "Settings" }, "settings": spot })
+    json!({ "page": "Settings", "settings": spot })
 }
 
 fn with_models(l: Language) -> State {

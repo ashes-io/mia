@@ -26,4 +26,3 @@ perhaps-got-it = 无法确认{ $to }是否收到
 awaits-answer-from = 等待{ $to }回复
 tell-something = 发送消息给{ $bot }…
 is-paused = { $bot }已暂停
-talk-with = 与{ $bot }对话

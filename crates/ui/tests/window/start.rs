@@ -105,7 +105,7 @@ async fn a_folder_has_to_be_there_and_trusted_first(cx: &mut TestAppContext) {
     workbench.projects.truncate(1);
     workbench.projects[0].trusted = false;
     user.show(Ok(workbench.clone()));
-    user.click("Inbox");
+    user.click("Back to the sessions");
     user.click("Begin");
     assert_eq!(user.asked(), []);
     user.click("Trust this project");
@@ -126,7 +126,7 @@ async fn a_template_leads_to_a_new_bot_that_begins_with_it(cx: &mut TestAppConte
     user.resize(1400., 1600.);
     // Another one was looked at before.
     user.click("New bot");
-    user.click("Inbox");
+    user.click("Back to the sessions");
     let reviewer = "Reviewer, Reads every change before it goes in, and says what has to be \
                     different., Weekdays at 09:00";
     user.click(reviewer);

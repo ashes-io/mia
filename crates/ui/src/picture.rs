@@ -1,24 +1,48 @@
 //! The pictures of everybody who is no bot: mia's mark, the tiles of agents and the user.
 
+use std::{future::Future, sync::Arc};
+
 use gpui_kit::{prelude::*, *};
 use mia_domain::{AgentTile, PictureId};
 
 use crate::{
-    ActivePalette as _, HEADING, STRONG,
-    colors::{MARK, agent_color},
-    portrait::own_picture,
+    ActivePalette as _, HEADING, Measures as _, STRONG, colors::agent_color, portrait::own_picture,
 };
 
-/// mia's own mark: an m of two arches that overlap.
-pub fn mark(size: Rems) -> Div {
-    let [left, right, both] = MARK;
-    div()
-        .flex_none()
-        .relative()
-        .size(size)
-        .child(layer("mark/left.svg", size, left))
-        .child(layer("mark/right.svg", size, right))
-        .child(layer("mark/both.svg", size, both))
+pub(crate) type Drawn = std::result::Result<Arc<RenderImage>, ImageCacheError>;
+
+/// A picture that is made once for each number of pixels it takes on the screen, and is drawn as
+/// it is: the graphics card would skip pixels of one that is much too large.
+pub(crate) fn sharp<A: Asset<Output = Drawn>>(
+    size: Rems,
+    of: impl Fn(u32) -> A::Source + 'static,
+) -> Img {
+    let picture = move |window: &mut Window, cx: &mut App| {
+        let side = f32::from(cx.pixels(size)) * window.scale_factor();
+        window.use_asset::<A>(&of(side.round().max(1.) as u32), cx)
+    };
+    img(picture).flex_none().size(size)
+}
+
+/// mia's own mark: three pieces that interlock to a hexagon.
+pub fn mark(size: Rems) -> Img {
+    sharp::<Mark>(size, |side| side)
+}
+
+struct Mark;
+
+impl Asset for Mark {
+    type Source = u32;
+    type Output = Drawn;
+
+    fn load(side: u32, cx: &mut App) -> impl Future<Output = Drawn> + Send + 'static {
+        let renderer = cx.svg_renderer();
+        async move {
+            let mark = renderer.parse_svg(include_bytes!("../assets/mark.svg"))?;
+            let side = DevicePixels(side as i32);
+            Ok(renderer.render_parsed(&mark, SvgSize::ExactSize(size(side, side)))?)
+        }
+    }
 }
 
 /// The letter of an agent on its colour.
@@ -59,14 +83,4 @@ fn centered(letter: String, height: Rems, size: Rems) -> Div {
         .line_height(relative(1.))
         .text_size(height)
         .child(letter)
-}
-
-fn layer(drawing: &'static str, size: Rems, color: impl Into<Hsla>) -> Svg {
-    svg()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size(size)
-        .path(drawing)
-        .text_color(color)
 }

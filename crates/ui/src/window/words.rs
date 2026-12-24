@@ -24,7 +24,7 @@ impl Language {
             Panel::Changes => self.changes(),
             Panel::Browser => self.browser(),
             Panel::Items => self.items(),
-            Panel::Profile => self.profile(),
+            Panel::Files => self.files_of_bot(),
         }
     }
 }

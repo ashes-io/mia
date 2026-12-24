@@ -48,11 +48,11 @@ use self::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
-    Measures as _, STRONG, Sign, Surfaces as _, TextSize as _, form, height, pt, radius, sign,
-    spoken, text_field,
+    STRONG, Sign, Surfaces as _, TextSize as _, form, height, pt, radius, sign, spoken, text_field,
     window::{
-        MEDIUM,
+        column_button,
         desk::{Desk, LedToSettings, Spot},
+        moves_window, window_buttons,
     },
 };
 
@@ -198,58 +198,63 @@ impl Settings {
         page.above([form(rows, cx)])
     }
 
-    /// What the user searches for, at the upper right corner of every page.
+    /// What the user searches for, beside the name of every page.
     fn search(&self, cx: &App) -> Div {
         let icon = Icon::Search.regular().text_color(cx.palette().faint);
         let name = cx.language().search_the_settings();
         let search = text_field(&self.search, name, cx)
             .prefix(icon)
             .cleanable(true);
-        div()
-            .absolute()
-            .top(pt(12.))
-            .right(pt(16.))
-            .w(pt(SEARCH_WIDTH))
-            .child(search)
+        div().flex_none().w(pt(SEARCH_WIDTH)).child(search)
     }
 }
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_narrow = cx.points(window.viewport_size().width) < MEDIUM;
         let page = match self.found(cx) {
             Some(found) => self.results(found, cx).into_any_element(),
             None => self.page(window, cx).into_any_element(),
         };
+        // Without a side column the parts stand above the page, and so at the top of the window.
+        let has_column = self.desk.read(cx).has_column();
+        let top = (!has_column).then(|| {
+            let top = div()
+                .h_flex()
+                .size_full()
+                .pl(pt(10.))
+                .children(column_button(&self.desk, cx))
+                .child(parts_in_a_row(&self.desk, &self.parts, cx))
+                .child(window_buttons(&self.desk));
+            moves_window(top, height::HEADER)
+        });
+        let beside_the_name = div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_flex()
+            .h(height::PAGE)
+            .child(self.search(cx))
+            .child(div().w(pt(16.)))
+            .children(has_column.then(|| window_buttons(&self.desk)));
         let page = div()
             .relative()
             .flex_1()
-            .min_w_0()
             .min_h_0()
             .track_focus(&self.focus)
+            .children(has_column.then(|| {
+                let top = div().absolute().top_0().left_0().w_full();
+                top.child(moves_window(div(), height::PAGE))
+            }))
             .child(page)
-            .child(self.search(cx));
-        let whole = div().size_full().flex();
-        match is_narrow {
-            true => whole
-                .flex_col()
-                .child(parts_in_a_row(&self.desk, &self.parts, cx)),
-            false => whole.child(
-                div()
-                    .flex_none()
-                    .w(pt(184.))
-                    .h_full()
-                    .px(pt(8.))
-                    .pt(pt(8.))
-                    .child(parts(&self.desk, cx)),
-            ),
-        }
-        .child(page)
+            .child(beside_the_name);
+        div().v_flex().size_full().children(top).child(page)
     }
 }
 
 /// How wide the field for the search is.
 const SEARCH_WIDTH: f32 = 180.;
+/// How much the buttons of the window take, where the desktop leaves them to mia.
+const WINDOW_BUTTONS_WIDTH: f32 = 102.;
 
 /// The parts of the settings in their groups, one below the other. They lead there from wherever
 /// they stand.
@@ -332,6 +337,11 @@ impl Part {
     fn tab(self, desk: &Entity<Desk>, cx: &App) -> base::Tab {
         let (p, name) = (cx.palette(), cx.language().part(self));
         let is_open = desk.read(cx).spot().part() == self;
+        // They lie on the ground there.
+        let hover = match desk.read(cx).has_column() {
+            true => p.ground_hover,
+            false => p.hover,
+        };
         let desk = desk.clone();
         base::Tab::new(name)
             .accessibility_label(name)
@@ -348,7 +358,7 @@ impl Part {
             .list()
             .map(|tab| match is_open {
                 true => tab.card(cx).text_color(p.ink).font_weight(STRONG),
-                false => tab.text_color(p.soft).hover(|tab| tab.bg(p.hover)),
+                false => tab.text_color(p.soft).hover(|tab| tab.bg(hover)),
             })
             .child(self.icon().when_on(is_open).flex_none())
             .child(div().truncate().child(name))

@@ -1,11 +1,14 @@
-//! The panel beside the stage, about the current session.
+//! The side panel: what belongs to the session in the active pane.
 
 use std::collections::HashMap;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
-use super::desk::{Desk, Panel};
-use crate::{ActiveLanguage as _, ActivePalette as _, Icon, icon_button, panel_tabs, pt, views};
+use super::{
+    desk::{Desk, Panel},
+    frame::{moves_window, window_buttons},
+};
+use crate::{ActiveLanguage as _, Icon, height, icon_button, panel_tabs, pt, views};
 
 pub struct Side {
     desk: Entity<Desk>,
@@ -20,60 +23,63 @@ impl Side {
             views: HashMap::new(),
         }
     }
+
+    /// What can be shown, and at the end the buttons of the window. Where the panel lies over the
+    /// panes, it is put away there instead.
+    fn header(&self, offered: &'static [Panel], shown: Panel, cx: &App) -> impl IntoElement {
+        let l = cx.language();
+        let state = self.desk.read(cx);
+        let desk = self.desk.clone();
+        let tabs = panel_tabs(
+            "panels",
+            offered.iter().map(|panel| l.panel(*panel)),
+            (offered.iter().position(|it| *it == shown)).unwrap_or_default(),
+            move |nth, _, cx| desk.update(cx, |desk, cx| desk.open_side(offered[nth], cx)),
+            cx,
+        );
+        let end = match state.is_side_covering() && !state.is_side_wide() {
+            true => {
+                let desk = self.desk.clone();
+                let close = icon_button("close-side", Icon::Close, l.close_side_panel());
+                let close = close.on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side));
+                div().pr(pt(8.)).child(close).into_any_element()
+            }
+            false => window_buttons(&self.desk).into_any_element(),
+        };
+        let content = div()
+            .h_flex()
+            .size_full()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(tabs.pl(pt(6.))),
+            )
+            .child(end);
+        moves_window(content, height::HEADER)
+    }
 }
 
 impl Render for Side {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let panel = self.desk.read(cx).side().unwrap_or_default();
+        let state = self.desk.read(cx);
+        let (Some(session), Some(panel)) = (state.current(), state.side()) else {
+            return div().into_any_element();
+        };
+        let offered = Panel::of(session);
         let desk = &self.desk;
         let open = || views::panel(panel, desk, window, cx);
         let view = self.views.entry(panel).or_insert_with(open).clone();
-        let tabs = {
-            let (desk, all) = (self.desk.clone(), Panel::ALL);
-            let shown = all.iter().position(|other| *other == panel);
-            panel_tabs(
-                "panels",
-                all.map(|panel| l.panel(panel)),
-                shown.unwrap_or_default(),
-                move |nth, _, cx| desk.update(cx, |desk, cx| desk.open_side(all[nth], cx)),
-                cx,
-            )
-        };
-        let act = |act: fn(&mut Desk, &mut Context<Desk>)| {
-            let desk = self.desk.clone();
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| desk.update(cx, act)
-        };
-        let (icon, width) = match self.desk.read(cx).is_side_wide() {
-            true => (Icon::Shrink, l.pick("Back to the side", "缩回侧边")),
-            false => (Icon::Enlarge, l.pick("Enlarge", "放大")),
-        };
-        let widen = icon_button("widen-side", icon, width).on_click(act(Desk::toggle_side_width));
-        let close = l.pick("Close the side panel", "关闭侧栏");
-        let close = icon_button("close-side", Icon::Close, close).on_click(act(Desk::toggle_side));
         div()
             .id("side")
             .role(Role::Region)
-            .aria_label(l.pick("About the session", "关于这个会话"))
+            .aria_label(cx.language().about_the_session())
             .test_support()
             .v_flex()
             .size_full()
-            .child(
-                div()
-                    .h_flex()
-                    .flex_none()
-                    .pr(pt(6.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(tabs.pl(pt(6.))),
-                    )
-                    .child(widen)
-                    .child(close),
-            )
-            .child(div().flex_1().min_h_0().bg(p.pane).child(view))
+            .child(self.header(offered, panel, cx))
+            .child(div().flex_1().min_h_0().child(view))
+            .into_any_element()
     }
 }

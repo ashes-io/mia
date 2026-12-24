@@ -117,7 +117,7 @@ async fn words_that_are_not_sent_wait_in_their_conversation(cx: &mut TestAppCont
     user.type_in("Wait until ");
     open(&mut user, "Tidy up");
     assert!(user.sees("Tell Celia something…"));
-    user.press("ctrl-1");
+    user.open("Overview");
     user.click("Messages");
     open(&mut user, "Get 0.9");
     user.click("Tell Iris something…");
@@ -212,4 +212,19 @@ async fn a_conversation_is_found_by_what_it_is_about(cx: &mut TestAppContext) {
     user.type_in("old parser");
     user.press("enter");
     assert!(user.sees("You to Celia: Tidy up the old parser"));
+}
+
+#[gpui_kit::test]
+async fn the_search_finds_what_was_said_and_leads_there(cx: &mut TestAppContext) {
+    let mut user = User::of(exchanges(Language::English), cx).await;
+    user.press("ctrl-k");
+    user.type_in("ready to go out");
+    let found = user.names(Role::ListBoxOption);
+    assert!(
+        found[0].starts_with("You, Get 0.9 ready to go out."),
+        "{found:?}"
+    );
+    user.press("enter");
+    assert!(user.names(Role::Heading).contains(&"Messages".into()));
+    assert!(user.names(Role::Region).contains(&"Conversation".into()));
 }

@@ -10,10 +10,6 @@ drop-it = 放弃
 no-items-yet = 暂无事项
 what-an-item-is = 事项是持续跟进直至完成的工作，bot和你都可以创建。
 new-item = 新建事项
-open-items = 未完成
-closed-items = 已结束
-no-item = 无事项
-session-has-no-item = 此会话不属于任何事项。
 waits-for-others = 等待外部
 canceled = 已取消
 noted-down = 已记录
@@ -31,3 +27,11 @@ still-at-it = { $workers ->
    *[other] 仍有{ $workers }个worker在处理，将被停止。已有改动保留在各自的worktree中。
 }
 new-item-for = 为{ $bot }新建事项
+
+items-in-progress = 进行中
+items-planned = 计划中
+items-closed = 已结束
+other-sessions = 其他会话
+
+close-side-panel = 关闭侧栏
+about-the-session = 关于此会话

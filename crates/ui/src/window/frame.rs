@@ -1,0 +1,146 @@
+//! What a window needs besides what it shows: something to move it by, its own buttons where the
+//! desktop leaves them to mia, and the way back to a side column that is not there.
+
+use gpui_kit::{
+    component::{StyledExt as _, TitleBar, tooltip::Tooltip},
+    prelude::*,
+    *,
+};
+
+use super::{desk::Desk, leaving};
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, TextSize as _, heading, height,
+    icon_button, pt, radius, spoken,
+};
+
+/// The window is moved by this part of it, and a double click makes it as large as the screen.
+pub fn moves_window(content: impl IntoElement, height: Rems) -> impl IntoElement {
+    let content = div().flex_1().min_w_0().h_full().child(content);
+    bare()
+        .window_controls(false)
+        .w_full()
+        .h(height)
+        .child(content)
+}
+
+/// The buttons of the window. They stand at its upper right corner, in whatever is there.
+pub fn window_buttons(desk: &Entity<Desk>) -> impl IntoElement {
+    let desk = desk.clone();
+    let close = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+        if leaving::may_close(&desk, window, cx) {
+            window.remove_window();
+        }
+    };
+    bare().on_close_window(close).h(height::HEADER)
+}
+
+/// A bar that looks like nothing.
+fn bare() -> TitleBar {
+    TitleBar::new().p_0().border_b_0().bg(transparent_black())
+}
+
+/// Says that other programs see and use this window too.
+pub fn debugged(host: &dyn Host, cx: &App) -> Option<impl IntoElement + use<>> {
+    let l = cx.language();
+    let p = cx.palette();
+    host.is_debugged().then(|| {
+        div()
+            .id("debugged")
+            .h_flex()
+            .flex_none()
+            .h(pt(20.))
+            .px(pt(7.))
+            .rounded(radius::CONTROL)
+            .bg(p.quiet)
+            .label()
+            .tooltip(move |window, cx| Tooltip::new(l.debugging_lets_others_in()).build(window, cx))
+            .child(spoken(l.debugging()))
+    })
+}
+
+/// Brings back the side column where it is not on screen, and says in its place what is said there.
+pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
+    if desk.read(cx).has_column() {
+        return None;
+    }
+    let debugged = debugged(&**desk.read(cx).host(), cx);
+    let desk = desk.clone();
+    let name = cx.language().side_column();
+    let show = icon_button("side-column", Icon::SideColumn, name)
+        .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
+    Some(
+        div()
+            .h_flex()
+            .flex_none()
+            .gap(pt(6.))
+            .child(show)
+            .children(debugged),
+    )
+}
+
+/// The top of a page: its name, how things stand, and what can be done there. The window is
+/// moved by it and has its buttons in it.
+#[derive(IntoElement)]
+pub struct PageHeader {
+    desk: Entity<Desk>,
+    title: Option<SharedString>,
+    about: Option<SharedString>,
+    buttons: Vec<AnyElement>,
+}
+
+impl PageHeader {
+    pub fn new(desk: &Entity<Desk>, title: impl Into<SharedString>) -> Self {
+        Self {
+            title: Some(title.into()),
+            ..Self::nameless(desk)
+        }
+    }
+
+    pub fn nameless(desk: &Entity<Desk>) -> Self {
+        Self {
+            desk: desk.clone(),
+            title: None,
+            about: None,
+            buttons: Vec::new(),
+        }
+    }
+
+    /// Says how things stand, faint beside the name.
+    pub fn about(mut self, about: impl Into<SharedString>) -> Self {
+        self.about = Some(about.into());
+        self
+    }
+}
+
+impl ParentElement for PageHeader {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.buttons.extend(elements);
+    }
+}
+
+impl RenderOnce for PageHeader {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let about = self.about.map(|about| {
+            spoken(about)
+                .min_w_0()
+                .truncate()
+                .list()
+                .text_color(cx.palette().faint)
+        });
+        let column = column_button(&self.desk, cx);
+        let content = div()
+            .h_flex()
+            .size_full()
+            .gap(pt(8.))
+            .pl(if column.is_some() { pt(10.) } else { pt(16.) })
+            .children(column)
+            .children(
+                self.title
+                    .map(|title| div().flex_none().child(heading(title))),
+            )
+            .child(div().h_flex().flex_1().min_w_0().pt(pt(3.)).children(about))
+            .children(self.buttons)
+            .child(window_buttons(&self.desk));
+        moves_window(content, height::PAGE)
+    }
+}

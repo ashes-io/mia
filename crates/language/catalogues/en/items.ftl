@@ -10,10 +10,6 @@ drop-it = Drop it
 no-items-yet = No items yet
 what-an-item-is = An item is work that is followed until it is done. Your bot creates them, and so can you.
 new-item = New item
-open-items = Open
-closed-items = Closed
-no-item = No item
-session-has-no-item = This session is not part of tracked work.
 waits-for-others = Waiting
 canceled = Canceled
 noted-down = Noted down
@@ -32,3 +28,11 @@ still-at-it = { $workers ->
    *[other] { $workers } workers are still at it and will be stopped. What they have changed so far stays in their worktrees.
 }
 new-item-for = New item for { $bot }
+
+items-in-progress = In progress
+items-planned = Planned
+items-closed = Closed
+other-sessions = Other sessions
+
+close-side-panel = Close the side panel
+about-the-session = About the session

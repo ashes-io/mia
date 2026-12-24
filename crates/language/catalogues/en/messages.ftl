@@ -26,4 +26,3 @@ perhaps-got-it = Nobody knows whether { $to } got it
 awaits-answer-from = Waits for an answer from { $to }
 tell-something = Tell { $bot } something…
 is-paused = { $bot } is paused
-talk-with = Talk with { $bot }

@@ -110,8 +110,6 @@ pub mod height {
     pub const ROW: Rems = pt(27.);
     /// A row of two lines, such as a bot in the side column.
     pub const DOUBLE: Rems = pt(44.);
-    /// The bar at the top of the window.
-    pub const BAR: Rems = pt(38.);
     /// The header of a pane or of the side panel.
     pub const HEADER: Rems = pt(44.);
     /// The name of a page, and how things stand there.

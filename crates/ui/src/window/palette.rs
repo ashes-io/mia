@@ -1,12 +1,12 @@
 //! Search and commands in one field: finds anything by name, does what the window can do, and
 //! passes a word on to a bot.
 
-use std::{cell::Cell, cmp::Reverse, rc::Rc};
+use std::{cell::Cell, cmp::Reverse, ops::Range, rc::Rc};
 
 use gpui_kit::{
     component::{
-        IndexPath, StyledExt as _, ThemeMode, WindowExt as _,
-        command::{Command as Palette, CommandItem, CommandState},
+        IndexPath, Sizable as _, StyledExt as _, ThemeMode, WindowExt as _,
+        command::{Command as Palette, CommandGroup, CommandItem, CommandState},
     },
     prelude::*,
     *,
@@ -14,36 +14,35 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter, Mode, Need,
-    PageId, Presence, SessionId, Space, Workbench,
+    PageId, Party, Presence, Said, SessionId, Space, Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
 
 use super::{
     Quit,
-    desk::{Desk, Page, Panel, Place, Spot},
+    desk::{Desk, Page, Panel, Spot},
     entries::{self, PICTURE, owner},
+    keys::Shortcut,
     panes::Edge,
-    search::fit,
+    search::{fit, found},
     words::joined,
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Sign, TextSize as _,
-    height, pt, radius, sign,
-    views::{messages::subject, new_item, new_session, settings::places},
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, STRONG, Sign,
+    TextSize as _, pt, radius, sign, user_picture,
+    views::{new_item, new_session, settings::places},
 };
 
 /// More than anyone reads through; typing another letter is quicker.
 const SHOWN: usize = 50;
 
-pub fn hint(l: Language) -> &'static str {
-    l.look_or_tell()
-}
-
 /// Something the palette or a notice leads to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Goal {
-    Go(Place),
+    Go(Page),
+    /// The Home of a bot.
+    Home(BotId),
     Setting(Spot),
     Session(SessionId),
     Page(SessionId, PageId),
@@ -84,6 +83,63 @@ pub enum Deed {
     Quit,
 }
 
+impl Goal {
+    /// The group in which it stands.
+    fn group(&self) -> Group {
+        match self {
+            Self::Home(_) | Self::Go(Page::Profile(_)) => Group::Bots,
+            Self::Session(_) | Self::Page(..) | Self::Item(_) | Self::Automation(_) => Group::Work,
+            Self::Chain(_) => Group::Said,
+            Self::Go(_) => Group::Places,
+            Self::Setting(_) => Group::Settings,
+            Self::Tell(..)
+            | Self::NewItem(_)
+            | Self::NewSession
+            | Self::NewAutomation
+            | Self::Do(_) => Group::Commands,
+        }
+    }
+
+    /// The keys that lead there without the palette.
+    fn shortcut(&self) -> Option<Shortcut> {
+        match self {
+            Self::Go(Page::Settings) => Some(Shortcut::Settings),
+            Self::Do(Deed::ToggleSide) => Some(Shortcut::SidePanel),
+            Self::Do(Deed::Divide) => Some(Shortcut::DivideRight),
+            Self::Do(Deed::ClosePane) => Some(Shortcut::ClosePane),
+            Self::Do(Deed::Fill) => Some(Shortcut::FillArea),
+            Self::Do(Deed::Quit) => Some(Shortcut::Quit),
+            _ => None,
+        }
+    }
+}
+
+/// What stands together under one heading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Group {
+    NeedsYou,
+    Bots,
+    Work,
+    Said,
+    Places,
+    Commands,
+    Settings,
+}
+
+impl Language {
+    fn heading_of(self, group: Group) -> &'static str {
+        match group {
+            Group::NeedsYou => self.waits_for_you(),
+            Group::Bots => self.bots(),
+            Group::Work => self.items_and_sessions(),
+            Group::Said => self.what_was_said(),
+            Group::Places => self.go_to(),
+            Group::Commands => self.commands(),
+            Group::Settings => self.page(Page::Settings),
+        }
+    }
+}
+
 /// A goal as it is found and shown.
 struct Entry {
     goal: Goal,
@@ -93,6 +149,31 @@ struct Entry {
     /// Words that lead to it without being shown, in both languages, because people type what
     /// comes to mind.
     also: &'static str,
+    /// Who said it, and when, if it is something that was said.
+    said: Option<(Speaker, Timestamp)>,
+}
+
+impl Entry {
+    fn new(goal: Goal, name: impl Into<SharedString>, about: impl Into<SharedString>) -> Self {
+        Self {
+            goal,
+            name: name.into(),
+            about: about.into(),
+            also: "",
+            said: None,
+        }
+    }
+
+    fn also(self, also: &'static str) -> Self {
+        Self { also, ..self }
+    }
+}
+
+/// Who has said something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Speaker {
+    User,
+    Agent(Party),
 }
 
 /// Opens the palette over the window, ready to type.
@@ -107,19 +188,27 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             state.update(cx, |state, cx| state.focus(window, cx));
         }
         let query = state.read(cx).query(cx);
-        let entries = entries(&query, &desk, cx);
-        let goals: Vec<_> = entries.iter().map(|entry| entry.goal.clone()).collect();
-        let items = entries.into_iter().map(|entry| item(entry, &desk));
         let l = cx.language();
+        let mut goals: Vec<Vec<_>> = Vec::new();
+        let groups = entries(&query, &desk, cx)
+            .into_iter()
+            .map(|(group, entries)| {
+                goals.push(entries.iter().map(|entry| entry.goal.clone()).collect());
+                let items = entries
+                    .into_iter()
+                    .map(|it| item(it, group, &query, &desk, l));
+                CommandGroup::new().label(l.heading_of(group)).items(items)
+            });
+        let palette = groups.fold(Palette::new(&state), Palette::group);
         let desk = desk.clone();
-        let palette = Palette::new(&state)
-            .items(items)
+        let palette = palette
+            .large()
             .filterable(false)
             .bordered(false)
             .rounded(radius::CONTROL)
-            .max_h(pt(360.))
-            .placeholder(hint(l))
-            .aria_label(hint(l))
+            .max_h(pt(400.))
+            .placeholder(l.search_or_tell())
+            .aria_label(l.search_or_tell())
             .on_query(|_, window, _| window.refresh())
             .on_select({
                 let (state, resting) = (state.clone(), resting.clone());
@@ -134,7 +223,10 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
             })
             .on_confirm(move |index, window, cx| {
                 window.close_dialog(cx);
-                if let Some(goal) = goals.get(index.row) {
+                let goal = goals
+                    .get(index.section)
+                    .and_then(|group| group.get(index.row));
+                if let Some(goal) = goal {
                     pursue(goal.clone(), &desk, window, cx);
                 }
             })
@@ -157,8 +249,8 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         .absolute();
         dialog
             .close_button(false)
-            .margin_top(cx.pixels(pt(48.)))
-            .w(cx.pixels(pt(500.)))
+            .margin_top(window.viewport_size().height * 0.12)
+            .w(cx.pixels(pt(622.)))
             .p_0()
             .child(wheel)
             .child(palette)
@@ -167,7 +259,8 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
 
 pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     match goal {
-        Goal::Go(place) => desk.update(cx, |desk, cx| desk.go(place, cx)),
+        Goal::Go(page) => desk.update(cx, |desk, cx| desk.go(page, cx)),
+        Goal::Home(bot) => desk.update(cx, |desk, cx| desk.pick(bot, false, cx)),
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
         Goal::Session(session) => desk.update(cx, |desk, cx| desk.open(session, cx)),
         Goal::Page(session, page) => {
@@ -209,14 +302,14 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
 }
 
 /// What there is to choose from, best first. Without a query, what needs the user comes first.
-fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
+fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>)> {
     let l = cx.language();
     let state = desk.read(cx);
     let workbench = state.workbench();
     let query = query.trim();
     if query.is_empty() {
         let needs = workbench.overview(None, Timestamp::now()).needs_you;
-        let mut entries: Vec<_> = needs
+        let needs: Vec<_> = needs
             .iter()
             .map(|need| match need {
                 Need::Decision { item, .. } => l.item_entry(item, workbench),
@@ -225,38 +318,30 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
                 }
                 | Need::Session(session) => l.session_entry(session, workbench),
                 Need::Automation { automation, .. } => l.automation_entry(automation, workbench),
-                Need::Chain { chain, .. } => Entry {
-                    goal: need.matter().into(),
-                    name: l.at_limit().into(),
-                    about: l.bots_in(chain.id, workbench).into(),
-                    also: "",
-                },
-                Need::Unconfirmed { to, messages } => Entry {
-                    goal: need.matter().into(),
-                    name: l
-                        .did_it_arrive(messages.len(), &l.party(*to, workbench))
-                        .into(),
-                    about: l.page(Page::Messages).into(),
-                    also: "",
-                },
-                Need::CutOff(workers) => Entry {
-                    goal: need.matter().into(),
-                    name: l.cut_off(workers.len(), &workers[0].title).into(),
-                    about: l.one_session().into(),
-                    also: "",
-                },
-                Need::Page { session, request } => Entry {
-                    goal: need.matter().into(),
-                    name: l.wish(&request.wish).into(),
-                    about: l.session(session, workbench).into(),
-                    also: "",
-                },
+                Need::Chain { chain, .. } => Entry::new(
+                    need.matter().into(),
+                    l.at_limit(),
+                    l.bots_in(chain.id, workbench),
+                ),
+                Need::Unconfirmed { to, messages } => {
+                    let question = l.did_it_arrive(messages.len(), &l.party(*to, workbench));
+                    Entry::new(need.matter().into(), question, l.page(Page::Messages))
+                }
+                Need::CutOff(workers) => {
+                    let name = l.cut_off(workers.len(), &workers[0].title);
+                    Entry::new(need.matter().into(), name, "")
+                }
+                Need::Page { session, request } => Entry::new(
+                    need.matter().into(),
+                    l.wish(&request.wish),
+                    l.session(session, workbench),
+                ),
             })
             .collect();
-        entries.extend(l.bot_entries(workbench));
-        entries.extend(l.place_entries());
-        entries.extend(l.deed_entries(state));
-        return entries;
+        let others = l.bot_entries(workbench).chain(l.place_entries());
+        let others = grouped(others.chain(l.deed_entries(state)));
+        let needs = (!needs.is_empty()).then_some((Group::NeedsYou, needs));
+        return needs.into_iter().chain(others).collect();
     }
 
     let mut entries: Vec<_> = l
@@ -285,13 +370,11 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
             workbench
                 .conversations()
                 .iter()
-                .map(|conversation| l.conversation_entry(conversation, workbench)),
+                .filter_map(|conversation| l.said_entry(query, conversation, workbench)),
         )
-        .chain(workbench.projects.iter().map(|project| Entry {
-            goal: Goal::Go(Place::Page(Page::Projects)),
-            name: project.name.clone().into(),
-            about: joined([l.project(), &project.path.display().to_string()]).into(),
-            also: "",
+        .chain(workbench.projects.iter().map(|project| {
+            let path = project.path.display().to_string();
+            Entry::new(Goal::Go(Page::Projects), project.name.clone(), path).also("project 项目")
         }))
         .chain(l.deed_entries(state))
         .chain(settings(state, l, cx))
@@ -314,7 +397,20 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<Entry> {
         Some((bot, text)) => entries.insert(0, l.tell_entry(bot, text)),
         None => entries.extend(workbench.bots.iter().map(|bot| l.tell_entry(bot, query))),
     }
-    entries
+    grouped(entries)
+}
+
+/// The group of the first entry comes first, so that the best one stays at the top.
+fn grouped(entries: impl IntoIterator<Item = Entry>) -> Vec<(Group, Vec<Entry>)> {
+    let mut groups: Vec<(Group, Vec<Entry>)> = Vec::new();
+    for entry in entries {
+        let group = entry.goal.group();
+        match groups.iter_mut().find(|(it, _)| *it == group) {
+            Some((_, entries)) => entries.push(entry),
+            None => groups.push((group, vec![entry])),
+        }
+    }
+    groups
 }
 
 /// Whatever can be set, each leading to its place in the settings.
@@ -323,12 +419,7 @@ fn settings(desk: &Desk, l: Language, cx: &App) -> impl Iterator<Item = Entry> {
     let models = models.and_then(Result::ok).unwrap_or_default();
     places::all(&models, desk.agents().read(cx).profiles(), l)
         .into_iter()
-        .map(|setting| Entry {
-            goal: Goal::Setting(setting.spot),
-            name: setting.name,
-            about: setting.about,
-            also: setting.also,
-        })
+        .map(|it| Entry::new(Goal::Setting(it.spot), it.name, it.about).also(it.also))
 }
 
 /// The bot whose name the query begins with, and what follows the name.
@@ -353,29 +444,22 @@ fn addressed<'a, 'q>(
 
 impl Language {
     fn bot_entries(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
-        workbench.bots.iter().map(move |bot| Entry {
-            goal: Goal::Go(Place::Bot(bot.id)),
-            name: self.bot(bot).into(),
-            about: joined(["Bot", &bot.job]).into(),
-            also: "",
-        })
+        let bots = workbench.bots.iter();
+        bots.map(move |bot| Entry::new(Goal::Home(bot.id), self.bot(bot), bot.job.clone()))
     }
 
     fn more_about_bots(self, workbench: &Workbench) -> impl Iterator<Item = Entry> {
         workbench.bots.iter().flat_map(move |bot| {
             let name = self.bot(bot);
-            let profile = Entry {
-                goal: Goal::Go(Place::Page(Page::Profile(bot.id))),
-                name: self.profile_of(&name).into(),
-                about: self.what_a_profile_holds().into(),
-                also: "change edit delete model face name 修改 删除 模型 名字",
-            };
-            let item = Entry {
-                goal: Goal::NewItem(bot.id),
-                name: self.new_item_for(&name).into(),
-                about: self.command().into(),
-                also: "create add task todo 新建 添加 事项 待办",
-            };
+            let about = self.what_a_profile_holds();
+            let profile = Entry::new(
+                Goal::Go(Page::Profile(bot.id)),
+                self.profile_of(&name),
+                about,
+            )
+            .also("change edit delete model face name 修改 删除 模型 名字");
+            let item = Entry::new(Goal::NewItem(bot.id), self.new_item_for(&name), "")
+                .also("create add task todo 新建 添加 事项 待办");
             [profile, item]
         })
     }
@@ -383,96 +467,81 @@ impl Language {
     fn item_entry(self, item: &mia_domain::Item, workbench: &Workbench) -> Entry {
         let number = format!("#{}", item.number);
         let owner = workbench.bot(item.owner.bot).map(|bot| self.bot(bot));
-        Entry {
-            goal: Goal::Item(item.id),
-            name: item.title.clone().into(),
-            about: joined([number].into_iter().chain(owner)).into(),
-            also: "",
-        }
+        let about = joined([number].into_iter().chain(owner));
+        Entry::new(Goal::Item(item.id), item.title.clone(), about)
     }
 
     fn session_entry(self, session: &mia_domain::Session, workbench: &Workbench) -> Entry {
         let bot = session.bot().and_then(|bot| workbench.bot(bot));
         let project = session.project.and_then(|id| workbench.project(id));
         let about = [
-            Some(self.one_session().into()),
             bot.map(|bot| self.bot(bot)),
             project.map(|project| project.name.clone()),
         ];
-        Entry {
-            goal: Goal::Session(session.id),
-            name: self.session(session, workbench).into(),
-            about: joined(about.into_iter().flatten()).into(),
-            also: "",
-        }
+        let about = joined(about.into_iter().flatten());
+        let name = self.session(session, workbench);
+        Entry::new(Goal::Session(session.id), name, about).also("session 会话")
     }
 
     fn automation_entry(self, automation: &Automation, workbench: &Workbench) -> Entry {
-        let bot = workbench.bot(automation.space.bot).map(|bot| self.bot(bot));
-        let what = self.one_automation().to_owned();
-        Entry {
-            goal: Goal::Automation(automation.id),
-            name: automation.plan.name.clone().into(),
-            about: joined([what].into_iter().chain(bot)).into(),
-            also: "",
-        }
+        let bot = workbench.bot(automation.space.bot);
+        let bot = bot.map(|bot| self.bot(bot)).unwrap_or_default();
+        let name = automation.plan.name.clone();
+        Entry::new(Goal::Automation(automation.id), name, bot).also("automation 自动化")
     }
 
-    fn conversation_entry(self, conversation: &Conversation, workbench: &Workbench) -> Entry {
-        let id = conversation.chain.id;
-        let what = self.messages().to_owned();
-        Entry {
-            goal: Goal::Chain(id),
-            name: subject(conversation),
-            about: joined([what, self.bots_in(id, workbench)]).into(),
-            also: "",
-        }
+    /// The last thing said in a conversation that has the words of the query in it.
+    fn said_entry(
+        self,
+        query: &str,
+        conversation: &Conversation,
+        workbench: &Workbench,
+    ) -> Option<Entry> {
+        let mut said = conversation.said.iter().rev();
+        let (said, about) = said.find_map(|said| {
+            let text = match said {
+                Said::Word(word) => &word.text,
+                Said::Message(message) => &message.text,
+            };
+            Some((said, around(query, text)?))
+        })?;
+        let (speaker, name) = match said {
+            Said::Word(_) => (Speaker::User, self.you().to_owned()),
+            Said::Message(it) => (Speaker::Agent(it.from), self.party(it.from, workbench)),
+        };
+        Some(Entry {
+            said: Some((speaker, said.at())),
+            ..Entry::new(Goal::Chain(conversation.chain.id), name, about)
+        })
     }
 
     fn place_entries(self) -> impl Iterator<Item = Entry> {
-        let page = move |page: Page, also| Entry {
-            goal: Goal::Go(Place::Page(page)),
-            name: self.page(page).into(),
-            about: self.go_to().into(),
-            also,
-        };
+        let page =
+            move |page: Page, also| Entry::new(Goal::Go(page), self.page(page), "").also(also);
         [
-            Entry {
-                goal: Goal::Go(Place::Inbox),
-                name: self.inbox().into(),
-                about: self.go_to().into(),
-                also: "inbox 收件箱",
-            },
-            Entry {
-                goal: Goal::NewSession,
-                name: self.new_session().into(),
-                about: self.command().into(),
-                also: "start open agent direct 开始 打开",
-            },
-            Entry {
-                goal: Goal::NewAutomation,
-                name: self.new_automation().into(),
-                about: self.command().into(),
-                also: "create schedule cron remind 新建 定时 提醒",
-            },
-            page(Page::Inbox, "inbox decisions questions 等你 决定 问题"),
-            page(Page::NewBot, "new create add bot 新建 添加"),
-            page(Page::Overview, "overview all busy work 总览 全部 正在工作"),
+            page(
+                Page::Inbox,
+                "inbox needs decisions questions 收件箱 等你 决定 问题",
+            ),
+            page(
+                Page::Overview,
+                "overview everybody grid all busy work 总览 全部 正在工作",
+            ),
             page(Page::Messages, "messages mail 消息"),
             page(Page::Automations, "automations schedule cron 自动化 定时"),
+            page(Page::NewBot, "new create add bot 新建 添加"),
             page(Page::Projects, "projects add folder 项目 添加 文件夹"),
             page(Page::Settings, "settings preferences options 设置 选项"),
+            Entry::new(Goal::NewSession, self.new_session(), "")
+                .also("start open agent direct 开始 打开"),
+            Entry::new(Goal::NewAutomation, self.new_automation(), "")
+                .also("create schedule cron remind 新建 定时 提醒"),
         ]
         .into_iter()
     }
 
     fn deed_entries(self, desk: &Desk) -> Vec<Entry> {
-        let deed = |deed, name: SharedString, also| Entry {
-            goal: Goal::Do(deed),
-            name,
-            about: self.command().into(),
-            also,
-        };
+        let deed = |deed, name: SharedString, also| Entry::new(Goal::Do(deed), name, "").also(also);
         let mut deeds = Vec::new();
         if let Some(bot) = desk.bot() {
             let name = self.bot(bot);
@@ -493,8 +562,9 @@ impl Language {
                 self.show_or_hide_side_panel().into(),
                 "side panel 侧栏",
             ));
-            deeds.extend(Panel::ALL.map(|panel| {
-                let also = "changes diff review browser items profile 改动 浏览器 事项 档案";
+            deeds.extend(Panel::of(session).iter().map(|&panel| {
+                let also =
+                    "changes diff review browser items files memory 改动 浏览器 事项 文件 记忆";
                 deed(Deed::Panel(panel), self.panel(panel).into(), also)
             }));
         }
@@ -551,60 +621,119 @@ impl Language {
 
     fn tell_entry(self, bot: &mia_domain::Bot, text: &str) -> Entry {
         let name = self.bot(bot);
-        Entry {
-            goal: Goal::Tell(bot.id, text.into()),
-            name: self.tell_named(&name, text).into(),
-            about: SharedString::default(),
-            also: "",
-        }
+        Entry::new(
+            Goal::Tell(bot.id, text.into()),
+            self.tell_named(&name, text),
+            "",
+        )
     }
 }
 
-fn item(entry: Entry, desk: &Entity<Desk>) -> CommandItem {
+/// The line of the text in which all words of the query stand. A long one begins shortly before
+/// them, so that they are seen.
+fn around(query: &str, text: &str) -> Option<String> {
+    const BEFORE: usize = 24;
+
+    let words = query.split_whitespace();
+    let has_all = |line: &&str| words.clone().all(|word| !found(word, line).is_empty());
+    let line = text.lines().find(has_all)?.trim();
+    let begin = found(query, line).first()?.start;
+    let before = line[..begin].char_indices().rev();
+    Some(match before.map(|(at, _)| at).nth(BEFORE) {
+        Some(at) => format!("…{}", &line[at..]),
+        None => line.to_owned(),
+    })
+}
+
+/// 35 high: the picture, the name, what tells it apart, and at the end when it was said, how it is
+/// getting on, or the keys that do the same.
+fn item(entry: Entry, group: Group, query: &str, desk: &Entity<Desk>, l: Language) -> CommandItem {
     let desk = desk.clone();
-    let label = match entry.about.is_empty() {
-        true => entry.name.clone(),
-        false => format!("{}, {}", entry.name, entry.about).into(),
+    let more = match entry.about.is_empty() {
+        true => l.heading_of(group),
+        false => &*entry.about,
     };
+    let label = format!("{}, {more}", entry.name);
+    let [in_name, in_about] = [&entry.name, &entry.about].map(|text| found(query, text));
     CommandItem::new().label(label).child(move |_, cx| {
         let p = cx.palette();
+        let state = desk.read(cx);
+        let now = Timestamp::now();
+        let time = entry.said.map(|(_, at)| l.elapsed(now.duration_since(at)));
+        let keys = entry.goal.shortcut().map(|shortcut| state.keys(shortcut));
+        let keys = keys.and_then(|keys| keys.first().map(ToString::to_string));
+        let sign_of = sign_of(&entry.goal, state.workbench());
         div()
             .h_flex()
             .w_full()
             .min_w_0()
-            .h(height::SMALL)
-            .gap(pt(8.))
-            .child(picture(&entry.goal, desk.read(cx), cx))
-            .child(div().list().truncate().child(entry.name.clone()))
-            .child(div().flex_1())
+            .h(pt(23.))
+            .gap(pt(10.))
+            .child(picture(&entry, state, cx))
             .child(
                 div()
-                    .label()
                     .flex_none()
-                    .max_w(relative(0.5))
+                    .max_w(relative(0.7))
                     .truncate()
-                    .text_color(p.faint)
-                    .child(entry.about.clone()),
+                    .list()
+                    .font_weight(STRONG)
+                    .child(marked(&entry.name, &in_name, cx)),
             )
-            .children(state(&entry.goal, desk.read(cx).workbench()).map(|it| sign(it, pt(14.), cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .list()
+                    .text_color(p.faint)
+                    .child(marked(&entry.about, &in_about, cx)),
+            )
+            .children(
+                time.or(keys)
+                    .map(|end| div().flex_none().label().text_color(p.faint).child(end)),
+            )
+            .children(sign_of.map(|it| sign(it, pt(14.), cx)))
     })
 }
 
+/// A text with those parts of it in colour that the user has typed.
+fn marked(text: &SharedString, parts: &[Range<usize>], cx: &App) -> StyledText {
+    let style = HighlightStyle {
+        color: Some(cx.palette().blue.text.into()),
+        ..HighlightStyle::default()
+    };
+    let parts = parts.iter().map(|part| (part.clone(), style));
+    StyledText::new(text.clone()).with_highlights(parts)
+}
+
 /// How the bot or the session that an entry leads to is getting on.
-fn state(goal: &Goal, workbench: &Workbench) -> Option<Sign> {
+fn sign_of(goal: &Goal, workbench: &Workbench) -> Option<Sign> {
     let now = Timestamp::now();
     let presence = match goal {
-        Goal::Go(Place::Bot(id)) => workbench.presence(workbench.bot(*id)?, now),
+        Goal::Home(id) => workbench.presence(workbench.bot(*id)?, now),
         Goal::Session(id) => Presence::of(&workbench.session(*id)?.state, now),
         _ => return None,
     };
     Sign::of(presence)
 }
 
-fn picture(goal: &Goal, desk: &Desk, cx: &App) -> AnyElement {
+fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
     let workbench = desk.workbench();
-    let icon = match goal {
-        Goal::Go(Place::Bot(id)) | Goal::Tell(id, _) => {
+    if let Some((speaker, _)) = entry.said {
+        let bot = match speaker {
+            Speaker::User => {
+                let user = desk.user();
+                let name = user.name.unwrap_or_else(|| cx.language().you().into());
+                return user_picture(&name, user.picture, PICTURE, cx).into_any_element();
+            }
+            Speaker::Agent(Party::Bot(space)) => Some(space.bot),
+            Speaker::Agent(Party::Worker(id)) => workbench.session(id).and_then(|it| it.bot()),
+        };
+        return owner(bot.and_then(|bot| workbench.bot(bot))).into_any_element();
+    }
+    let center = || div().flex().flex_none().items_center().justify_center();
+    let icon = match &entry.goal {
+        Goal::Home(id) | Goal::Tell(id, _) => {
             let bot = desk.bots_to_tell().find(|bot| bot.id == *id);
             return owner(bot).into_any_element();
         }
@@ -615,13 +744,16 @@ fn picture(goal: &Goal, desk: &Desk, cx: &App) -> AnyElement {
             };
         }
         Goal::Page(..) => Icon::Browser,
-        Goal::Item(_) => Icon::Item,
+        Goal::Item(id) => {
+            let item = workbench.item(*id);
+            let state = item.map(|item| sign(item.state(), pt(14.), cx));
+            return center().size(PICTURE).children(state).into_any_element();
+        }
         Goal::Chain(_) => Icon::Messages,
         Goal::NewItem(_) => Icon::Add,
         Goal::NewSession => Icon::NewSession,
         Goal::Automation(_) | Goal::NewAutomation => Icon::Automations,
-        Goal::Go(Place::Inbox) => Icon::Inbox,
-        Goal::Go(Place::Page(page)) => match page {
+        Goal::Go(page) => match page {
             Page::Inbox => Icon::Inbox,
             Page::NewBot => Icon::Add,
             Page::Overview => Icon::Overview,
@@ -645,11 +777,7 @@ fn picture(goal: &Goal, desk: &Desk, cx: &App) -> AnyElement {
             Deed::Quit => Icon::Quit,
         },
     };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
+    center()
         .size(PICTURE)
         .child(icon.regular().text_color(cx.palette().soft))
         .into_any_element()

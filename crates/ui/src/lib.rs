@@ -54,7 +54,7 @@ pub use theme::{
     ActivePalette, ActiveZoom, HEADING, KeyboardRing, PLAIN, STRONG, Surfaces, TextSize,
     choose_appearance, choose_zoom,
 };
-pub use window::{Away, MainWindow, Warning};
+pub use window::{Away, MainWindow, Page, Warning};
 pub use work::{Work, work_icon};
 
 /// Prepares the component library and mia's look, both following the system until the user

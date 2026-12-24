@@ -18,11 +18,11 @@ mod scenes;
 use std::{path::Path, sync::Arc, time::Duration};
 
 use gpui_kit::{component::ThemeMode, test::TestWindowExt as _, *};
-use mia_domain::{Entry, Live, Passage, Workbench};
+use mia_domain::{Entry, Live, Matter, Passage, SessionId, Workbench};
 use mia_ui::*;
 use sample::Backstage;
 use scenes::{SCENES, Scene};
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// What a scene changes behind the window's back.
 impl Global for Backstage {}
@@ -40,7 +40,7 @@ fn main() {
             let workbench = sample::workbench(cx.language());
             let backstage = Backstage::with(sample::talks(cx.language()));
             write(backstage.clone(), cx);
-            MainWindow::open(Ok(Arc::new(workbench)), backstage, cx).detach_and_log_err(cx);
+            MainWindow::open(Ok(Arc::new(workbench)), backstage, None, cx).detach_and_log_err(cx);
         }),
     }
 }
@@ -128,11 +128,15 @@ fn take_picture(
         Ok(workbench) => (workbench, None),
         Err(trouble) => (Workbench::default(), Some(trouble)),
     };
+    let page = memory.get("page").cloned();
+    // mia opens with what waits for the user, but the scene is about this.
+    let session = first_session(&memory).filter(|_| page.is_none());
     workbench.settings.insert("window".into(), memory);
     cx.update(|cx| {
         mia_ui::init(cx);
         cx.set_global(backstage.clone());
-        let opening = MainWindow::open(Ok(Arc::new(workbench)), backstage, cx);
+        let session = session.map(Matter::Session);
+        let opening = MainWindow::open(Ok(Arc::new(workbench)), backstage, session, cx);
         cx.spawn(async move |cx| {
             let window = opening.await.expect("the window opens");
             cx.update(|cx| cx.set_global(Shown(window.clone())));
@@ -144,6 +148,11 @@ fn take_picture(
     });
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows())[0];
+    if let Some(page) = page {
+        let page = serde_json::from_value(page).expect("there is such a page");
+        let shown = cx.update(|cx| cx.global::<Shown>().0.clone());
+        cx.update(|cx| shown.update(cx, |shown, cx| shown.go(page, cx)));
+    }
     settle(window, &mut cx);
     for act in scene.acts {
         cx.update_window(window, |_, window, cx| act(window, cx))
@@ -155,6 +164,16 @@ fn take_picture(
         .save(file)
         .expect("the picture is written");
     println!("{}", file.display());
+}
+
+/// The session in the first pane that this memory has.
+fn first_session(memory: &Value) -> Option<SessionId> {
+    let mut node = memory.pointer("/panes/root")?;
+    while let Some(first) = node.pointer("/Split/parts/0/node") {
+        node = first;
+    }
+    let shown = node.pointer("/Pane/shows")?;
+    serde_json::from_value(shown.clone()).ok()
 }
 
 /// Lets every movement come to its end.

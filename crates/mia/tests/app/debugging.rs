@@ -199,7 +199,7 @@ fn whoever_debugs_mia_sees_its_window_and_uses_it() {
     tools.clicks(r#"button "Settings""#);
     let group = tools.sees(r#"tab "Look and language""#);
     assert!(group.line.contains(" selected "), "{}", group.line);
-    let button = tools.sees(r#"button "Settings""#);
+    let button = tools.sees(r#"button "Leave the settings""#);
 
     let picture = tools.picture(json!({"page": "mia"}));
     let page = &tools.does("browser_tabs", json!({}))["pages"][0];
@@ -230,7 +230,7 @@ fn an_agent_gets_to_work_and_is_allowed_something() {
     let _mia = desktop.start(&["--debug"]);
     let mut tools = Tools::on(&desktop, &["mcp"]);
     tools.wait_for_window(&desktop);
-    tools.clicks(r#"tab "New bot""#);
+    tools.clicks(r#"button "New bot""#);
     tools.fills(r#"textbox "Name""#, "阿青");
     tools.clicks(r#"button "Create 阿青""#);
     tools.waits_for(r#"textbox "Message"#);

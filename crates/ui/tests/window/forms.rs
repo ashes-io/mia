@@ -294,10 +294,11 @@ async fn the_card_leads_to_the_changes_and_to_a_pull_request(cx: &mut TestAppCon
     let compare = move |file: &ChangedFile| Ok(lines[&file.path].clone());
     let mut user = opened(13, json!({}), review, compare, cx).await;
     assert!(user.names(Part::TreeItem).is_empty());
+    user.open("Waits for you");
     user.click("Show changes");
     assert!(user.sees("7 files  ·  +39 −9"));
-    user.click("Changes");
-    user.click_in("column", "Open a pull request");
+    user.open("Waits for you");
+    user.click_in("inbox", "Open a pull request");
     assert!(user.sees("Open a pull request to main"));
 }
 

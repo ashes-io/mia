@@ -16,7 +16,7 @@ mia takes Orca and Mira as its models. From Orca come the bones: bots in a list 
 8. **Layers that mean something.** The ground, on it the panes, in them the cards, above all what floats: whatever lies higher is lighter and throws a deeper, softer shadow. Only what is open, what is alive or what can be acted on is raised. The rest is text and space.
 9. **Of today.** Space and weight put things in order, not frames. No box lies in a box, no header is a bar of its own, no button has an outline, no line stands where space does the same.
 
-10. **The characters are what one remembers.** Every bot is somebody, with a face and a colour of their own. They lean out of their banners, and what the user says to them stands in their colour, so that it is seen at a glance who is who. Where one reads, everything around them is quiet.
+10. **The characters are what one remembers.** Every bot is somebody, with a face and a colour of their own. They stand on their banners, and what the user says to them stands in their colour, so that it is seen at a glance who is who. Where one reads, everything around them is quiet.
 
 Portraits are the only pictures of people and animals. No emoji stand as signs.
 

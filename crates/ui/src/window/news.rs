@@ -33,7 +33,7 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     };
     let (seen, shown) = (desk.clone(), desk.clone());
     let list = Popover::new("news")
-        .anchor(Anchor::TopRight)
+        .anchor(Anchor::BottomLeft)
         .trigger(icon_button("bell", Icon::News, name))
         .on_open_change(move |open, _, cx| {
             // What was marked stays marked until the user has had time to see it.
@@ -45,7 +45,7 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
         .content(move |_, _, cx| {
             let rows: Vec<_> = items
                 .iter()
-                .filter_map(|item| entries::item(&shown, *item, None, cx))
+                .filter_map(|item| entries::item_of_any(&shown, *item, cx))
                 .collect();
             let popover = cx.entity();
             div()

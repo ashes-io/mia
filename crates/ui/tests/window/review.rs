@@ -229,7 +229,7 @@ async fn nobody_looks_at_changes_that_are_not_on_screen(cx: &mut TestAppContext)
     assert!(!is_followed(&user));
     user.click("Changes");
     assert!(is_followed(&user));
-    user.click("Close the side panel");
+    user.click("Side panel");
     assert!(!is_followed(&user));
 }
 
@@ -254,8 +254,7 @@ async fn the_home_of_a_bot_leads_to_the_changes_of_its_workers(cx: &mut TestAppC
     let home = 100 + sample::CELIA;
     let mut user = opened(home, json!({}), review, compare, cx).await;
     assert!(user.sees("Changes of workers"));
-    let worker =
-        "Fix the stream decoder, Celia  ·  shop-web  ·  Done  ·  Changes wait for you, 12 min";
+    let worker = "Fix the stream decoder, shop-web  ·  Done  ·  Changes wait for you, 12 min";
     user.click_in("workers", worker);
     assert_eq!(user.selected(), "lib.rs, 14 added, 5 removed");
 }
@@ -336,7 +335,10 @@ async fn ten_thousand_files_and_fifty_thousand_lines_are_no_trouble(cx: &mut Tes
 #[gpui_kit::test]
 async fn the_changes_can_have_all_the_room(cx: &mut TestAppContext) {
     let mut user = open(cx).await.user;
-    assert!(user.sees("Inbox, Two things need you") && !user.sees("Before and after side by side"));
+    assert!(
+        user.sees("Waits for you, Two things need you")
+            && !user.sees("Before and after side by side")
+    );
     // The keyboard was in what is gone now, and leads back all the same.
     user.click("Enlarge");
     user.press("escape");
@@ -352,5 +354,5 @@ async fn the_changes_can_have_all_the_room(cx: &mut TestAppContext) {
     // Whoever goes somewhere else sees where they are.
     user.click("Enlarge");
     user.press("ctrl-2");
-    assert!(user.sees("Enlarge"));
+    assert!(!user.sees("Back to the side"));
 }

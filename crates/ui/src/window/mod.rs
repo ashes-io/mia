@@ -4,6 +4,7 @@ mod column;
 pub mod desk;
 mod divider;
 pub mod entries;
+mod frame;
 pub mod keys;
 pub mod landing;
 mod leaving;
@@ -11,13 +12,11 @@ mod news;
 mod palette;
 pub mod pane;
 mod panes;
-mod rail;
 mod refusal;
 pub(crate) mod search;
 mod side;
 mod stage;
 pub mod tell;
-mod title_bar;
 mod trouble;
 mod warning;
 pub mod words;
@@ -26,7 +25,7 @@ use std::{rc::Rc, sync::Arc};
 
 use gpui_kit::{
     base::FocusTrapElement as _,
-    component::{StyledExt as _, TitleBar, WindowExt as _, window_corner_radii},
+    component::{ActiveTheme as _, StyledExt as _, TitleBar, WindowExt as _, window_corner_radii},
     prelude::*,
     *,
 };
@@ -34,8 +33,8 @@ use mia_domain::{Matter, Trouble, Workbench};
 
 use self::{
     column::Column,
-    desk::{Covers, Desk, Frame, Page, Place, Steps, remembered_frame},
-    divider::{Divider, GAP},
+    desk::{Covers, Desk, Frame, Steps, remembered_frame},
+    divider::Divider,
     palette::Goal,
     pane::Content,
     panes::{Edge, PaneId, Panes, Room},
@@ -47,7 +46,12 @@ use crate::{
     TextSize as _, Zoom, find_pictures, height, pt, terminal::FindText, views::Pages,
 };
 
-pub use self::warning::{Away, Warning};
+pub(crate) use self::frame::{column_button, moves_window, window_buttons};
+pub use self::{
+    desk::Page,
+    frame::PageHeader,
+    warning::{Away, Warning},
+};
 
 actions!(
     mia,
@@ -64,6 +68,7 @@ actions!(
         DivideDown,
         /// Lets the active pane fill the content area, or go back to its place.
         FillArea,
+        ToggleColumn,
         ToggleSide,
         OpenSettings,
         /// Moves the keyboard to the next part of the window.
@@ -81,7 +86,7 @@ actions!(
     ]
 );
 
-/// Goes to the inbox (0) or to the nth bot.
+/// Goes to what waits for the user (0) or to the nth bot.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = mia, no_json)]
 struct GoTo(usize);
@@ -101,9 +106,11 @@ const WIDE: f32 = 1100.;
 /// Below this width the column covers it too, when it is asked for.
 pub(crate) const MEDIUM: f32 = 860.;
 
-const COLUMN_WIDTHS: divider::Widths = 190. ..=400.;
+const COLUMN_WIDTHS: divider::Widths = 200. ..=400.;
 const SIDE_WIDTHS: divider::Widths = 260. ..=600.;
 const STAGE_WIDTH: f32 = 400.;
+/// How far everything is from the edge of the window.
+const MARGIN: f32 = 8.;
 
 pub(crate) fn init(cx: &mut App) {
     crate::conversation::init(cx);
@@ -146,24 +153,25 @@ struct Parts {
     side: Entity<Side>,
     page: Option<(Page, AnyView)>,
     pages: Pages,
-    /// Where the keyboard goes when it enters the rail, the column, the stage and the panel.
-    focus: [FocusHandle; 4],
+    /// Where the keyboard goes when it enters the column, the stage and the panel.
+    focus: [FocusHandle; 3],
     /// The part that covers the stage. It has the keyboard until it is put away, so that nobody
     /// works with controls they cannot see.
     covering: Option<usize>,
 }
 
-const RAIL: usize = 0;
-const COLUMN: usize = 1;
-const STAGE: usize = 2;
-const SIDE: usize = 3;
+const COLUMN: usize = 0;
+const STAGE: usize = 1;
+const SIDE: usize = 2;
 
 impl MainWindow {
-    /// Opens mia's window the way it was left. `state` is what mia knows, or why it knows nothing;
-    /// whatever changes is shown with [`Self::show`].
+    /// Opens mia's window with what the user has `followed` a notice for, or else the way it was
+    /// left. `state` is what mia knows, or why it knows nothing; whatever changes is shown with
+    /// [`Self::show`].
     pub fn open(
         state: Result<Arc<Workbench>, Trouble>,
         host: impl Host,
+        followed: Option<Matter>,
         cx: &mut App,
     ) -> Task<Result<Entity<Self>>> {
         let frame = state.as_deref().ok().and_then(remembered_frame);
@@ -181,7 +189,14 @@ impl MainWindow {
             if frame.is_some_and(|frame| frame.maximized) && !window.is_maximized() {
                 window.zoom_window();
             }
-            cx.new(|cx| Self::new(state, host, window, cx))
+            cx.new(|cx| {
+                let this = Self::new(state, host, window, cx);
+                // It is there from the first frame on, so that keys go there.
+                if followed.is_some() {
+                    this.follow(followed, window, cx);
+                }
+                this
+            })
         });
         cx.activate(true);
         cx.spawn(async |_| Ok(opening.await?.1))
@@ -259,15 +274,15 @@ impl MainWindow {
         self.at_desk(cx, |desk, cx| desk.miss_service(away, cx));
     }
 
-    /// Shows the projects, such as after one was added from outside.
-    pub fn show_projects(&mut self, cx: &mut Context<Self>) {
-        self.at_desk(cx, |desk, cx| desk.go(Place::Page(Page::Projects), cx));
+    /// Shows a page, such as the projects after one was added from outside.
+    pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.at_desk(cx, |desk, cx| desk.go(page, cx));
     }
 
     /// Shows what the user has followed a notice for, or else everything that needs them.
     pub fn follow(&self, matter: Option<Matter>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(desk) = self.desk() {
-            let goal = matter.map_or(Goal::Go(Place::Inbox), Goal::from);
+            let goal = matter.map_or(Goal::Go(Page::Inbox), Goal::from);
             palette::pursue(goal, desk, window, cx);
         }
     }
@@ -376,8 +391,8 @@ impl Parts {
         }
     }
 
-    /// Everything beside the rail.
-    fn main(&mut self, window: &mut Window, cx: &mut Context<MainWindow>) -> AnyElement {
+    /// The column, a page or the panes, and the side panel, as far as there is room.
+    fn main(&mut self, window: &mut Window, cx: &mut Context<MainWindow>) -> Div {
         let room = cx.points(window.viewport_size().width);
         let covers = Covers {
             column: room < MEDIUM,
@@ -385,28 +400,55 @@ impl Parts {
         };
         self.desk.update(cx, |desk, cx| desk.set_covers(covers, cx));
         let state = self.desk.read(cx);
-        if let Place::Page(page) = state.place() {
-            self.cover(None, window, cx);
-            return self.page(page, window, cx).into_any_element();
-        }
-        self.page = None;
-        if state.is_new() {
-            let start = self.pages.start(&self.desk, window, cx);
-            return self.on_stage(start, cx).into_any_element();
-        }
-        if state.is_side_wide() {
-            self.cover(Some(SIDE), window, cx);
-            let side = self.part(SIDE).w_full().child(self.side.clone());
-            return side.into_any_element();
-        }
-        let covering = match state.current() {
-            None if state.panes().is_alone() => None,
-            _ if state.is_column_drawn() => Some(COLUMN),
-            _ if covers.side && state.side().is_some() => Some(SIDE),
-            _ => None,
+        let page = state.page();
+        let has_side = page.is_none() && state.current().is_some() && state.side().is_some();
+        let is_wide = has_side && state.is_side_wide();
+        let (has_column, is_new) = (state.has_column(), state.is_new());
+        let covering = match state.is_column_drawn() {
+            true => Some(COLUMN),
+            false if has_side && (covers.side || is_wide) => Some(SIDE),
+            false => None,
         };
         self.cover(covering, window, cx);
-        self.sessions(room, covers, cx).into_any_element()
+        let content = match page {
+            Some(page) => self.page(page, window, cx),
+            None => {
+                let comes_back = self.page.take().is_some();
+                match is_new {
+                    true => {
+                        let start = self.pages.start(&self.desk, window, cx);
+                        let top = PageHeader::nameless(&self.desk);
+                        let start = div().flex_1().min_h_0().child(start);
+                        self.on_stage(div().v_flex().size_full().child(top).child(start), cx)
+                    }
+                    false => {
+                        if comes_back {
+                            self.stage.update(cx, Stage::come_back);
+                        }
+                        div().size_full().child(self.stage.clone())
+                    }
+                }
+            }
+        };
+        let content = match is_wide {
+            true => (self.part(SIDE).pane(cx).overflow_hidden()).child(self.side.clone()),
+            false => self.part(STAGE).child(content),
+        };
+        let content = content.flex_1().min_w_0();
+        let main = div()
+            .relative()
+            .flex()
+            .size_full()
+            .p(pt(MARGIN))
+            .when(has_column, |main| main.children(self.column(cx)))
+            .child(content)
+            .when(has_side && !covers.side && !is_wide, |main| {
+                main.children(self.side(room, has_column, cx))
+            });
+        match covering {
+            Some(part) if !(is_wide && part == SIDE) => main.children(self.cover_with(part, cx)),
+            _ => main,
+        }
     }
 
     fn part(&self, nth: usize) -> Div {
@@ -422,109 +464,117 @@ impl Parts {
         self.on_stage(view, cx)
     }
 
-    fn on_stage(&self, view: AnyView, cx: &App) -> Div {
-        let stage = self.part(STAGE).w_full().pane(cx).overflow_hidden();
-        stage.child(view)
+    fn on_stage(&self, view: impl IntoElement, cx: &App) -> Div {
+        // The panes will have this place, and what is opened from here may get one of its own.
+        let desk = self.desk.clone();
+        let measure = canvas(
+            move |area, _, cx| {
+                let room = stage::room(area, cx);
+                desk.update(cx, |desk, _| desk.set_room(room));
+            },
+            |_, (), _, _| {},
+        );
+        div()
+            .relative()
+            .size_full()
+            .pane(cx)
+            .overflow_hidden()
+            .child(measure.absolute().size_full())
+            .child(view)
     }
 
-    /// The column, the open sessions and the side panel, as far as there is room.
-    fn sessions(&self, room: f32, covers: Covers, cx: &App) -> Div {
-        let l = cx.language();
+    /// The side column on the ground, and the gap by which its width is changed.
+    fn column(&self, cx: &App) -> [AnyElement; 2] {
+        let width = self.desk.read(cx).column_width();
+        let desk = self.desk.clone();
+        let edge = Divider {
+            id: "column-edge",
+            name: cx.language().side_column_width(),
+            width,
+            widths: COLUMN_WIDTHS,
+            usual: 232.,
+            before_part: false,
+        };
+        let edge = edge.on_resize(
+            move |width, cx| desk.update(cx, |desk, cx| desk.set_column_width(width, cx)),
+            cx,
+        );
+        let column = self.part(COLUMN).flex_none().w(pt(width));
+        [
+            column.child(self.column.clone()).into_any_element(),
+            edge.into_any_element(),
+        ]
+    }
+
+    fn side(&self, room: f32, has_column: bool, cx: &App) -> [AnyElement; 2] {
+        let state = self.desk.read(cx);
+        let wanted = state.side_width();
+        let column = if has_column {
+            state.column_width() + MARGIN
+        } else {
+            0.
+        };
+        let desk = self.desk.clone();
+        let edge = Divider {
+            id: "side-edge",
+            name: cx.language().side_panel_width(),
+            width: wanted,
+            widths: SIDE_WIDTHS,
+            usual: 300.,
+            before_part: true,
+        };
+        let edge = edge.on_resize(
+            move |width, cx| desk.update(cx, |desk, cx| desk.set_side_width(width, cx)),
+            cx,
+        );
+        // The panes keep their room; what is left is for the panel.
+        let left = room - 3. * MARGIN - column - STAGE_WIDTH;
+        let width = wanted.min(left.max(*SIDE_WIDTHS.start()));
+        let side = self.part(SIDE).flex_none().w(pt(width)).pane(cx);
+        [
+            edge.into_any_element(),
+            side.overflow_hidden()
+                .child(self.side.clone())
+                .into_any_element(),
+        ]
+    }
+
+    /// A part that has no room of its own lies over the others until it is put away.
+    fn cover_with(&self, part: usize, cx: &App) -> Vec<AnyElement> {
         let p = cx.palette();
         let state = self.desk.read(cx);
-        let column = self.part(COLUMN).pane(cx).overflow_hidden();
-        let column = column.child(self.column.clone());
-        let main = div().relative().flex().size_full();
-        if covers.column && state.panes().is_alone() && state.current().is_none() {
-            return main.child(column.w_full());
-        }
-
-        let column_width = state.column_width();
-        let stage = self
-            .part(STAGE)
-            .flex_1()
-            .min_w_0()
-            .child(self.stage.clone());
-        let main = main
-            .when(!covers.column, |main| {
-                let desk = self.desk.clone();
-                let edge = Divider {
-                    id: "column-edge",
-                    name: l.pick("Width of the column", "栏的宽度"),
-                    width: column_width,
-                    widths: COLUMN_WIDTHS,
-                    usual: 256.,
-                    before_part: false,
-                };
-                main.child(column.flex_none().w(pt(column_width)))
-                    .child(edge.on_resize(
-                        move |width, cx| {
-                            desk.update(cx, |desk, cx| desk.set_column_width(width, cx));
-                        },
-                        cx,
-                    ))
-            })
-            .child(stage);
-
-        let over = |part: usize, view: AnyView| {
+        let place = |width: f32, view: AnyView| {
             let content = div().size_full().child(view);
             div()
                 .absolute()
-                .top_0()
-                .bottom_0()
+                .top(pt(MARGIN))
+                .bottom(pt(MARGIN))
+                .w(pt(width))
                 .max_w_full()
                 .occlude()
                 .floating(cx)
-                .bg(p.pane)
                 .overflow_hidden()
                 .child(content.focus_trap("covering", &self.focus[part]))
         };
-        match self.covering {
-            Some(COLUMN) => {
-                let desk = self.desk.clone();
-                let curtain = div()
-                    .id("curtain")
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(p.ground.alpha(0.6))
-                    .on_click(move |_, _, cx| desk.update(cx, Desk::put_column_away));
-                let column = over(COLUMN, self.column.clone().into());
-                main.child(curtain)
-                    .child(column.left_0().w(pt(column_width)))
-            }
-            Some(_) => {
-                let side = over(SIDE, self.side.clone().into());
-                main.child(side.right_0().w(pt(state.side_width())))
-            }
-            None if state.current().is_some() && state.side().is_some() => {
-                let desk = self.desk.clone();
-                let edge = Divider {
-                    id: "side-edge",
-                    name: l.pick("Width of the side panel", "侧栏的宽度"),
-                    width: state.side_width(),
-                    widths: SIDE_WIDTHS,
-                    usual: 284.,
-                    before_part: true,
-                };
-                // The stage keeps its room; what is left is for the panel.
-                let left = room - rail::WIDTH - column_width - STAGE_WIDTH;
-                let width = state.side_width().min(left.max(*SIDE_WIDTHS.start()));
-                main.child(edge.on_resize(
-                    move |width, cx| desk.update(cx, |desk, cx| desk.set_side_width(width, cx)),
-                    cx,
-                ))
-                .child(
-                    self.part(SIDE)
-                        .flex_none()
-                        .w(pt(width))
-                        .pane(cx)
-                        .overflow_hidden()
-                        .child(self.side.clone()),
-                )
-            }
-            None => main,
+        if part == SIDE {
+            let side = place(state.side_width(), self.side.clone().into());
+            let side = side.right(pt(MARGIN)).bg(p.pane);
+            return vec![side.into_any_element()];
         }
+        let desk = self.desk.clone();
+        let curtain = div()
+            .id("curtain")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(cx.theme().overlay)
+            .on_click(move |_, _, cx| desk.update(cx, Desk::put_column_away));
+        let column = place(
+            state.column_width() + 2. * MARGIN,
+            self.column.clone().into(),
+        );
+        let column = column.left(pt(MARGIN)).bg(p.ground).p(pt(MARGIN));
+        vec![curtain.into_any_element(), column.into_any_element()]
     }
 }
 
@@ -540,7 +590,7 @@ impl Render for MainWindow {
                     TitleBar::new()
                         .h(height::HEADER)
                         .bg(p.ground)
-                        .children(title_bar::debugged(&*self.host, cx)),
+                        .children(frame::debugged(&*self.host, cx)),
                 )
                 .child(div().flex_1().min_h_0().child(trouble::trouble(
                     trouble,
@@ -548,8 +598,6 @@ impl Render for MainWindow {
                     cx,
                 ))),
             Ok(parts) => {
-                let title_bar = title_bar::title_bar(&parts.desk, window, cx).into_any_element();
-                let rail = rail::rail(&parts.desk, cx).into_any_element();
                 let main = parts.main(window, cx);
                 let warning = warning::warning(&parts.desk, cx);
                 let refusal = refusal::refusal(&parts.desk, cx);
@@ -557,24 +605,10 @@ impl Render for MainWindow {
                     .relative()
                     .v_flex()
                     .size_full()
-                    .child(title_bar)
-                    .children(warning)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .child(parts.part(RAIL).flex_none().child(rail))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h_full()
-                                    .pr(GAP)
-                                    .pb(GAP)
-                                    .child(main),
-                            ),
-                    );
+                    .children(
+                        warning.map(|warning| div().flex_none().pt(pt(MARGIN)).child(warning)),
+                    )
+                    .child(div().flex_1().min_h_0().child(main));
                 content.children(refusal)
             }
         };
@@ -645,6 +679,9 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, PushPane(edge): &PushPane, _, cx| {
                 this.at_panes(cx, |panes, pane, room| panes.push(pane, *edge, room));
             }))
+            .on_action(cx.listener(|this, _: &ToggleColumn, _, cx| {
+                this.at_desk(cx, |desk, cx| desk.toggle_column(cx))
+            }))
             .on_action(cx.listener(|this, _: &ToggleSide, _, cx| {
                 this.at_desk(cx, |desk, cx| desk.toggle_side(cx))
             }))
@@ -666,18 +703,16 @@ impl Render for MainWindow {
             }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-                this.at_desk(cx, |desk, cx| desk.go(Place::Page(Page::Settings), cx))
+                this.at_desk(cx, |desk, cx| desk.go(Page::Settings, cx))
             }))
             .on_action(cx.listener(|this, GoTo(nth): &GoTo, _, cx| {
                 this.at_desk(cx, |desk, cx| {
-                    let bots = &desk.workbench().bots;
-                    let bot = |nth: usize| bots.get(nth).map(|bot| Place::Bot(bot.id));
-                    let place = match nth.checked_sub(1) {
-                        None => Some(Place::Inbox),
-                        Some(nth) => bot(nth),
+                    let Some(nth) = nth.checked_sub(1) else {
+                        return desk.go(Page::Inbox, cx);
                     };
-                    if let Some(place) = place {
-                        desk.go(place, cx);
+                    let bot = desk.workbench().bots.get(nth);
+                    if let Some(bot) = bot.map(|bot| bot.id) {
+                        desk.pick(bot, false, cx);
                     }
                 })
             }))
@@ -703,7 +738,7 @@ impl MainWindow {
         change: impl FnOnce(&mut Panes<Content>, PaneId, &Room),
     ) {
         self.at_desk(cx, |desk, cx| {
-            if !matches!(desk.place(), Place::Page(_)) {
+            if desk.page().is_none() {
                 desk.arrange(|panes, room| change(panes, panes.active(), room), cx);
             }
         });

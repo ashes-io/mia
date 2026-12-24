@@ -1,7 +1,4 @@
-use std::collections::BTreeSet;
-
 use gpui_kit::{
-    base,
     component::{
         StyledExt as _, WindowExt as _,
         dialog::DialogButtonProps,
@@ -11,18 +8,17 @@ use gpui_kit::{
     *,
 };
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{Bot, BotCommand, BotFile, BotId, Refused, Space, Workbench};
+use mia_domain::{Bot, BotCommand, BotId, Refused, Space, Workbench};
 
-use super::{automations, head};
+use super::{automations, files::BotFiles, head};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Measures as _,
-    Surfaces as _, TextSize as _,
-    bot::{Files, Setup, Who, setup_lines},
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Surfaces as _,
+    TextSize as _,
+    bot::{Setup, Who, setup_lines},
     button,
     conversation::rounded,
-    empty_state, form, form_name, height, icon_button, main_button, problem_note, pt, radius,
-    spoken, switch,
-    window::desk::{Desk, Page, Place},
+    form, form_name, icon_button, main_button, pt, switch,
+    window::desk::{Desk, Page},
 };
 
 /// Below this width the page stands in one column.
@@ -30,45 +26,9 @@ const WIDE: f32 = 960.;
 /// Below this width tiles stand one below the other.
 const NARROW: f32 = 620.;
 
-/// Who the bot of the current session is, in the side panel.
-pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|cx| {
-        cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        Panel {
-            desk: desk.clone(),
-            profile: None,
-        }
-    })
-    .into()
-}
-
-/// The same with a page to itself.
+/// Who a bot is.
 pub fn page(bot: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|cx| Profile::new(bot, true, desk, window, cx))
-        .into()
-}
-
-struct Panel {
-    desk: Entity<Desk>,
-    profile: Option<Entity<Profile>>,
-}
-
-impl Render for Panel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let l = cx.language();
-        let current = self.desk.read(cx).current();
-        let Some(bot) = current.and_then(|session| session.bot()) else {
-            let title = l.no_bot();
-            let hint = l.no_bot_works_here();
-            return empty_state(title, hint, cx).size_full().into_any_element();
-        };
-        let known = self.profile.take();
-        let profile = known
-            .filter(|profile| profile.read(cx).bot == bot)
-            .unwrap_or_else(|| cx.new(|cx| Profile::new(bot, false, &self.desk, window, cx)));
-        self.profile = Some(profile.clone());
-        profile.into_any_element()
-    }
+    cx.new(|cx| Profile::new(bot, desk, window, cx)).into()
 }
 
 /// Everything about a bot that the user can change. A change is made at once, except to the text
@@ -76,26 +36,17 @@ impl Render for Panel {
 struct Profile {
     desk: Entity<Desk>,
     bot: BotId,
-    is_page: bool,
     /// The bot as the user has just left it, until mia has taken notice.
     wanted: Option<Bot>,
     name: Entity<InputState>,
     job: Entity<TextareaState>,
     /// What is wrong with the name.
     problem: Option<Refused>,
-    files: Entity<Files>,
-    /// The topics of the memory that are shown in full.
-    unfolded: BTreeSet<String>,
+    files: Entity<BotFiles>,
 }
 
 impl Profile {
-    fn new(
-        id: BotId,
-        is_page: bool,
-        desk: &Entity<Desk>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(id: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l = cx.language();
         let workbench = desk.read(cx).workbench().clone();
         let bot = workbench.bot(id);
@@ -126,28 +77,23 @@ impl Profile {
             }
         })
         .detach();
-        let files = desk.update(cx, |desk, cx| desk.files(id, cx));
-        files.update(cx, Files::look);
-        cx.observe(&files, |_, _, cx| cx.notify()).detach();
         cx.observe_in(desk, window, Self::follow).detach();
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         Self {
             desk: desk.clone(),
             bot: id,
-            is_page,
             wanted: None,
             name,
             job,
             problem: None,
-            files,
-            unfolded: BTreeSet::new(),
+            files: cx.new(|cx| BotFiles::new(Space::without_project(id), desk, cx)),
         }
     }
 
     /// Takes in what mia knows now, and what the bot has written meanwhile.
     fn follow(&mut self, desk: Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) {
-        self.files.update(cx, Files::look);
+        self.files.update(cx, BotFiles::look);
         let known = desk.read(cx).workbench().bot(self.bot).cloned();
         if self.wanted == known {
             self.wanted = None;
@@ -313,13 +259,13 @@ impl Profile {
             let desk = self.desk.clone();
             main_button("talk", l.talk_to_it())
                 .icon(Icon::Chat.filled())
-                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.pick(id, cx)))
+                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.pick(id, false, cx)))
         };
         let buttons = div()
             .h_flex()
             .flex_wrap()
             .gap(pt(6.))
-            .children(self.is_page.then_some(talk))
+            .child(talk)
             .child(pause)
             .child(delete);
         let this = cx.weak_entity();
@@ -398,45 +344,6 @@ impl Profile {
         FormLine::new(name, toggle).hint(l.bot_uses_browser_about())
     }
 
-    /// One of the two files that every bot has.
-    fn file(
-        &self,
-        file: &BotFile,
-        name: &'static str,
-        about: &'static str,
-        nothing: &'static str,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let holds = self.files.read(cx).holds(file, cx);
-        let (buttons, text) = self.files.update(cx, |files, cx| {
-            (files.buttons(file, cx), files.text(file, cx))
-        });
-        let is_shown = holds || text.is_none();
-        div()
-            .v_flex()
-            .gap(pt(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_end()
-                    .gap(pt(8.))
-                    .child(
-                        form_name(name, Some(about), cx)
-                            .flex_basis(pt(184.))
-                            .flex_grow(1.)
-                            .min_w_0(),
-                    )
-                    .children(buttons),
-            )
-            .children(text.map(|text| match is_shown {
-                true => sheet(text, cx),
-                false => {
-                    sheet(text, cx).child(spoken(nothing).list().text_color(cx.palette().faint))
-                }
-            }))
-    }
-
     /// What wakes the bot without the user.
     fn automations(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
@@ -476,77 +383,6 @@ impl Profile {
             )
             .children(list)
     }
-
-    /// What the bot has noted about larger subjects, folded.
-    fn topics(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let l = cx.language();
-        let p = cx.palette();
-        let topics: Vec<_> = self.files.read(cx).topics().map(str::to_owned).collect();
-        if topics.is_empty() {
-            return None;
-        }
-        let mut list = div().v_flex().card(cx);
-        for (nth, topic) in topics.into_iter().enumerate() {
-            if nth > 0 {
-                list = list.child(div().h(pt(1.)).bg(p.line));
-            }
-            let is_open = self.unfolded.contains(&topic);
-            let icon = match is_open {
-                true => Icon::Down,
-                false => Icon::Forward,
-            };
-            let file = BotFile::Topic(topic.clone());
-            let toggle = {
-                let topic = topic.clone();
-                cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if !this.unfolded.remove(&topic) {
-                        this.unfolded.insert(topic.clone());
-                    }
-                    cx.notify();
-                })
-            };
-            let (buttons, text) = match is_open {
-                true => self.files.update(cx, |files, cx| {
-                    (files.buttons(&file, cx), files.text(&file, cx))
-                }),
-                false => (None, None),
-            };
-            let head = base::Button::new(ElementId::Name(topic.clone().into()))
-                .accessibility_label(topic.clone())
-                .aria_expanded(is_open)
-                .keyboard_ring(cx)
-                .on_click(toggle)
-                .flex_1()
-                .min_w_0()
-                .justify_start()
-                .gap(pt(6.))
-                .h(height::SMALL)
-                .rounded(radius::CONTROL)
-                .child(icon.regular().text_color(p.faint))
-                .child(div().list().truncate().child(topic));
-            list = list.child(
-                div()
-                    .v_flex()
-                    .px(pt(12.))
-                    .py(pt(6.))
-                    .gap(pt(6.))
-                    .child(div().h_flex().gap(pt(6.)).child(head).children(buttons))
-                    .children(text.map(|text| text.pl(pt(18.)).pb(pt(6.)))),
-            );
-        }
-        let about = l.what_topics_are();
-        Some(
-            div()
-                .v_flex()
-                .gap(pt(8.))
-                .child(form_name(l.topics(), Some(about), cx))
-                .child(list),
-        )
-    }
-}
-
-fn sheet(text: Stateful<Div>, cx: &App) -> Stateful<Div> {
-    text.px(pt(14.)).py(pt(12.)).card(cx)
 }
 
 impl Render for Profile {
@@ -557,8 +393,8 @@ impl Render for Profile {
             return div().into_any_element();
         };
         let room = cx.points(window.viewport_size().width);
-        let wide = self.is_page && room >= WIDE;
-        let narrow = !self.is_page || room < NARROW;
+        let wide = room >= WIDE;
+        let narrow = room < NARROW;
         let lines = {
             let this = cx.weak_entity();
             setup_lines(
@@ -579,52 +415,18 @@ impl Render for Profile {
             true => (Some(who), None),
             false => (None, Some(who)),
         };
-        let identity = self.file(
-            &BotFile::Identity,
-            l.identity(),
-            l.what_an_identity_is(),
-            l.nothing_yet(),
-            cx,
-        );
-        let memory = self.file(
-            &BotFile::Memory,
-            l.memory(),
-            l.what_a_memory_is(),
-            l.nothing_noted_yet(),
-            cx,
-        );
-        let topics = self.topics(cx);
-        let problem = self.files.read(cx).problem().map(|it| l.refused(it));
-        let (desk, id) = (self.desk.clone(), self.bot);
-        let as_page = (!self.is_page).then(|| {
-            div().absolute().top(pt(18.)).right(pt(18.)).child(
-                icon_button("as-page", Icon::Enlarge.regular(), l.open_as_a_page()).on_click(
-                    move |_, _, cx| {
-                        desk.update(cx, |desk, cx| {
-                            desk.go(Place::Page(Page::Profile(id)), cx);
-                        });
-                    },
-                ),
-            )
-        });
         let content = div()
             .relative()
             .v_flex()
             .w_full()
             .gap(pt(12.))
-            .map(|it| match self.is_page {
-                true => it.px(pt(16.)).pb(pt(32.)),
-                false => it.p(pt(12.)),
-            })
+            .px(pt(16.))
+            .pb(pt(32.))
             .children(above)
-            .children(as_page)
             .child(form_name(l.how_it_works(), None, cx))
             .child(form(lines.into_iter().chain([browser]), cx))
             .child(self.automations(cx))
-            .children(problem.map(|problem| problem_note(problem, cx)))
-            .child(identity)
-            .child(memory)
-            .children(topics);
+            .child(self.files.clone());
         let profile = div()
             .id("profile")
             .flex()
@@ -641,14 +443,11 @@ impl Render for Profile {
                     .overflow_y_scroll()
                     .child(content),
             );
-        let head = self.is_page.then(|| {
-            let page = l.page(Page::Profile(self.bot));
-            head(page, l.changes_count_at_once(), cx)
-        });
+        let name = l.page(Page::Profile(self.bot));
         div()
             .v_flex()
             .size_full()
-            .children(head)
+            .child(head(name, l.changes_count_at_once(), &self.desk))
             .child(profile)
             .into_any_element()
     }

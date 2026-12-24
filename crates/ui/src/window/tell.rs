@@ -1,44 +1,19 @@
-//! Where the user says something to a bot or worker without looking for its session.
+//! Where the user says something to a bot or worker in a conversation among them.
 
 use gpui_kit::{
-    component::{
-        Sizable as _,
-        input::{InputEvent, Textarea, TextareaState},
-    },
+    component::input::{InputEvent, Textarea, TextareaState},
     prelude::*,
     *,
 };
-use mia_domain::{Bot, BotId, ChainCommand, ChainId, Party, Space, Workbench};
+use mia_domain::{ChainCommand, ChainId, Party};
 
 use super::desk::Desk;
-use crate::{ActiveLanguage as _, ActivePalette as _, TextSize as _, height};
-
-/// Where the words of the user go.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum To {
-    /// The Home of a bot without a project, which is opened then.
-    Home(BotId),
-    /// Someone who takes part in a conversation.
-    Chain(ChainId, Party),
-}
-
-impl To {
-    fn party(self) -> Party {
-        match self {
-            Self::Home(bot) => Party::Bot(Space::without_project(bot)),
-            Self::Chain(_, party) => party,
-        }
-    }
-
-    /// The bot that has to be at work for the words to be heard.
-    fn bot(self, workbench: &Workbench) -> Option<&Bot> {
-        workbench.bot(workbench.bot_of(self.party())?)
-    }
-}
+use crate::{ActiveLanguage as _, TextSize as _};
 
 pub struct Tell {
     desk: Entity<Desk>,
-    to: To,
+    chain: ChainId,
+    to: Party,
     words: Entity<TextareaState>,
     /// What the empty field says.
     hint: SharedString,
@@ -46,7 +21,13 @@ pub struct Tell {
 }
 
 impl Tell {
-    pub fn new(to: To, desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        chain: ChainId,
+        to: Party,
+        desk: &Entity<Desk>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe_in(desk, window, |tell, _, window, cx| tell.follow(window, cx))
             .detach();
         let words = cx.new(|cx| {
@@ -62,6 +43,7 @@ impl Tell {
         .detach();
         let mut tell = Self {
             desk: desk.clone(),
+            chain,
             to,
             words,
             hint: SharedString::default(),
@@ -72,7 +54,7 @@ impl Tell {
     }
 
     /// What has been written goes to someone else.
-    pub fn address(&mut self, to: To, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn address(&mut self, to: Party, window: &mut Window, cx: &mut Context<Self>) {
         self.to = to;
         self.follow(window, cx);
     }
@@ -86,11 +68,10 @@ impl Tell {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
         let workbench = self.desk.read(cx).workbench();
-        let hint: SharedString = match self.to.bot(workbench) {
+        let bot = workbench.bot_of(self.to).and_then(|bot| workbench.bot(bot));
+        let hint: SharedString = match bot {
             Some(bot) if bot.paused => l.is_paused(&l.bot(bot)).into(),
-            Some(_) => l
-                .tell_something(&l.party(self.to.party(), workbench))
-                .into(),
+            Some(_) => l.tell_something(&l.party(self.to, workbench)).into(),
             None => return,
         };
         if self.hint == hint {
@@ -108,14 +89,12 @@ impl Tell {
         if words.is_empty() || self.telling.is_some() {
             return;
         }
-        let to = self.to;
-        let told = self.desk.update(cx, |desk, cx| match to {
-            To::Home(bot) => desk.tell(bot, words, cx),
-            To::Chain(chain, to) => {
-                let text = words;
-                desk.order(ChainCommand::Say { chain, to, text }, cx)
-            }
-        });
+        let say = ChainCommand::Say {
+            chain: self.chain,
+            to: self.to,
+            text: words,
+        };
+        let told = self.desk.update(cx, |desk, cx| desk.order(say, cx));
         self.telling = Some(cx.spawn_in(window, async move |tell, cx| {
             let is_told = told.await;
             tell.update_in(cx, |tell, window, cx| {
@@ -132,18 +111,14 @@ impl Tell {
 
 impl Render for Tell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let bot = self.to.bot(self.desk.read(cx).workbench());
+        let workbench = self.desk.read(cx).workbench();
+        let bot = workbench.bot_of(self.to).and_then(|bot| workbench.bot(bot));
         let is_paused = bot.is_some_and(|it| it.paused);
-        let field = Textarea::new(&self.words)
+        // It lies in a card.
+        Textarea::new(&self.words)
             .aria_label(self.hint.clone())
-            .disabled(is_paused);
-        match self.to {
-            To::Home(_) => {
-                let field = field.small().min_h(height::SMALL).list();
-                field.bg(cx.palette().card)
-            }
-            // It lies in a card there.
-            To::Chain(..) => field.appearance(false).reading(),
-        }
+            .disabled(is_paused)
+            .appearance(false)
+            .reading()
     }
 }

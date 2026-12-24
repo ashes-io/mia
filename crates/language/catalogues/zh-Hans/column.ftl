@@ -1,0 +1,20 @@
+side-column = 左侧栏
+fold-side-column = 收起左侧栏
+back-to-sessions = 返回会话
+leave-settings = 离开设置
+places-bots-projects = 入口、bot和项目
+place-that-waits = { $place }，{ $needs }
+bots = Bot
+create-bot = 新建bot
+name-is-enough = 取名即可使用
+used-today = 今天{ $tokens }
+all-pause = 全部暂停
+all-go-on = 全部继续
+side-column-width = 左侧栏的宽度
+side-panel-width = 侧栏的宽度
+
+takes-a-break = 已暂停
+bot-ready = 待命
+changes-wait = 改动待决定：{ $worker }
+automation-keeps-failing = 多次失败：{ $automation }
+message-may-be-lost = 有消息可能未送达

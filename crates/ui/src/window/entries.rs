@@ -221,7 +221,7 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
     let first = workbench.bots_in(id).first().copied();
     let all = l.bots_in(id, workbench);
     let card = match first.and_then(|bot| workbench.bot(bot)) {
-        Some(bot) if state.bot().is_none() => card.asker(Some(bot.portrait), all, None),
+        Some(bot) if !state.is_about_one_bot() => card.asker(Some(bot.portrait), all, None),
         _ => card.about(all),
     };
     Some(card.on_open(to_chain(desk, id)))
@@ -376,7 +376,7 @@ pub fn asked_by(
     l: Language,
 ) -> DecisionCard {
     let about = about.into();
-    if desk.bot().is_some() {
+    if desk.is_about_one_bot() {
         return card.about(about);
     }
     match bot.and_then(|bot| desk.workbench().bot(bot)) {
@@ -390,11 +390,17 @@ pub fn asked_by(
     }
 }
 
-/// Begins a row with the portrait of its bot and ends it with how it stands. Where everything
-/// around belongs to one bot, how it stands takes the place of the portrait.
-fn pictured(row: Row, picture: AnyElement, state: Option<Sign>, desk: &Desk, cx: &App) -> Row {
+/// Begins a row with the portrait of its bot and ends it with how it stands. Where all rows
+/// belong to one bot, how it stands takes the place of the portrait.
+fn pictured(
+    row: Row,
+    picture: AnyElement,
+    state: Option<Sign>,
+    are_of_one_bot: bool,
+    cx: &App,
+) -> Row {
     match state {
-        Some(state) if desk.bot().is_some() => row.icon(before(sign(state, pt(14.), cx))),
+        Some(state) if are_of_one_bot => row.icon(before(sign(state, pt(14.), cx))),
         _ => row.icon(picture).sign(state),
     }
 }
@@ -423,14 +429,27 @@ fn answers(texts: &[&str]) -> Vec<Answer> {
 /// An item that goes on without the user, together with the one worker that is on it. The worker
 /// can be put into a pane like any other session.
 pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &App) -> Option<Row> {
+    item_among(desk, item, worker, desk.read(cx).is_about_one_bot(), cx)
+}
+
+/// An item among those of every bot, wherever the user is.
+pub fn item_of_any(desk: &Entity<Desk>, item: ItemId, cx: &App) -> Option<Row> {
+    item_among(desk, item, None, false, cx)
+}
+
+fn item_among(
+    desk: &Entity<Desk>,
+    item: ItemId,
+    worker: Option<SessionId>,
+    are_of_one_bot: bool,
+    cx: &App,
+) -> Option<Row> {
     let state = desk.read(cx);
     let workbench = state.workbench();
     let item = workbench.item(item)?;
     let worker = worker.and_then(|worker| workbench.session(worker));
     let l = cx.language();
-    let bot = workbench
-        .bot(item.owner.bot)
-        .filter(|_| state.bot().is_none());
+    let bot = workbench.bot(item.owner.bot).filter(|_| !are_of_one_bot);
     let news = match (item.state(), worker) {
         (ItemState::Waiting { on }, _) => Some(l.waiting_for(on)),
         (ItemState::InProgress, Some(worker)) if worker.state != SessionState::Working => {
@@ -469,7 +488,7 @@ pub fn item(desk: &Entity<Desk>, item: ItemId, worker: Option<SessionId>, cx: &A
     };
     let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
     Some(
-        pictured(row, picture, Some(stands), state, cx)
+        pictured(row, picture, Some(stands), are_of_one_bot, cx)
             .detail(joined(details.into_iter().flatten()))
             .time(l.elapsed(Timestamp::now().duration_since(item.since())))
             .selected(worker.is_some_and(|worker| state.is_current(worker.id))),
@@ -493,7 +512,8 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
             move |_, _, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx)),
         )
     };
-    pictured(row, picture, Some(Sign::Done), desk.read(cx), cx)
+    let are_of_one_bot = desk.read(cx).is_about_one_bot();
+    pictured(row, picture, Some(Sign::Done), are_of_one_bot, cx)
         .detail(joined(bot.into_iter().chain([answer])))
         .time(l.elapsed(Timestamp::now().duration_since(decided.at)))
 }
@@ -582,20 +602,11 @@ pub fn session_that(
     let picture = picture(session, workbench, PICTURE, cx);
     let stands = Sign::of(Presence::of(&session.state, Timestamp::now()));
     Some(
-        pictured(row, picture, stands, state, cx)
+        pictured(row, picture, stands, state.is_about_one_bot(), cx)
             .detail(joined(details.into_iter().flatten()))
             .time(l.elapsed(Timestamp::now().duration_since(session.since)))
             .selected(state.is_current(id)),
     )
-}
-
-/// The Home of a bot, below the name of that bot.
-pub fn home(desk: &Entity<Desk>, home: SessionId, cx: &App) -> Option<Row> {
-    let workbench = desk.read(cx).workbench();
-    let l = cx.language();
-    let known = workbench.session(home)?;
-    let title = l.talk_with(&l.session(known, workbench));
-    Some(session(desk, home, cx)?.title(title))
 }
 
 /// One of several workers on an item, below that item, which already says the rest.
@@ -609,7 +620,7 @@ pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
 fn bot_beside(title: &str, session: &Session, desk: &Desk, l: Language) -> Option<String> {
     let bot = desk.workbench().bot(session.bot()?)?;
     let name = l.bot(bot);
-    (desk.bot().is_none() && name != title).then_some(name)
+    (!desk.is_about_one_bot() && name != title).then_some(name)
 }
 
 /// The portrait of whoever owns something.

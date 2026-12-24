@@ -394,8 +394,9 @@ async fn a_card_leads_to_the_page_that_the_agent_asks_about(cx: &mut TestAppCont
     };
     workbench.sessions[0].page_requests.ask(wish, ago(1));
     user.show(Ok(workbench));
-    user.click("Close the side panel");
-    user.click_in("column", "Try out the new parser");
+    user.click("Side panel");
+    user.open("Waits for you");
+    user.click_in("inbox", "Try out the new parser");
     assert_eq!(user.listed()[1], row("Second", true));
 }
 
@@ -750,7 +751,7 @@ async fn a_page_draws_only_while_it_is_seen(cx: &mut TestAppContext) {
     let page = user.page().size;
     let (width, height) = (f32::from(page.width) as u32, f32::from(page.height) as u32);
     assert_eq!((there.width, there.height), (width, height));
-    user.click("Close the side panel");
+    user.click("Side panel");
     assert_eq!(user.browser().seen(), None);
 }
 

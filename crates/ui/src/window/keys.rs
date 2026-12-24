@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use super::{
     ClosePane, DivideDown, DivideRight, FillArea, GoTo, Larger, NextChange, NextPart, OpenSettings,
     PaneBefore, PaneLongAgo, PreviousChange, PreviousPart, PushPane, Quit, Search, Smaller, ToPane,
-    ToggleSide, UsualSize, panes::Edge,
+    ToggleColumn, ToggleSide, UsualSize, panes::Edge,
 };
 use crate::terminal::FindText;
 
@@ -73,6 +73,7 @@ pub enum Shortcut {
     DivideRight,
     DivideDown,
     FillArea,
+    SideColumn,
     SidePanel,
     NextPart,
     PreviousPart,
@@ -122,7 +123,7 @@ pub enum NoChord {
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Search,
         Self::Find,
         Self::PaneBefore,
@@ -131,6 +132,7 @@ impl Shortcut {
         Self::DivideRight,
         Self::DivideDown,
         Self::FillArea,
+        Self::SideColumn,
         Self::SidePanel,
         Self::NextPart,
         Self::PreviousPart,
@@ -155,6 +157,7 @@ impl Shortcut {
             Self::DivideRight => (Some("ctrl-\\"), Some("ctrl-|")),
             Self::DivideDown => (Some("ctrl-|"), None),
             Self::FillArea => (None, Some("ctrl-shift-enter")),
+            Self::SideColumn => (Some("ctrl-b"), None),
             Self::SidePanel => (None, Some("ctrl-shift-b")),
             Self::NextPart => (Some("f6"), Some("ctrl-f6")),
             Self::PreviousPart => (Some("shift-f6"), None),
@@ -220,6 +223,7 @@ impl Shortcut {
             Self::DivideRight => Box::new(DivideRight),
             Self::DivideDown => Box::new(DivideDown),
             Self::FillArea => Box::new(FillArea),
+            Self::SideColumn => Box::new(ToggleColumn),
             Self::SidePanel => Box::new(ToggleSide),
             Self::NextPart => Box::new(NextPart),
             Self::PreviousPart => Box::new(PreviousPart),

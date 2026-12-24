@@ -1,5 +1,7 @@
 //! Finds what the user means by the few letters they type.
 
+use std::ops::Range;
+
 use crate::language::is_cjk;
 
 /// How well `query` fits something called `name`, of which `about` is known besides. `None`
@@ -20,6 +22,38 @@ pub fn fit(query: &str, name: &str, about: &str) -> Option<u32> {
         _ => 0,
     };
     Some(words + as_typed)
+}
+
+/// Where the words of the query stand in a text, from its beginning to its end.
+pub fn found(query: &str, text: &str) -> Vec<Range<usize>> {
+    let begins = || text.char_indices().map(|(at, _)| at);
+    let words = query.split_whitespace().map(str::to_lowercase);
+    let mut found: Vec<_> = words
+        .filter_map(|word| begins().find_map(|at| Some(at..at + length(&word, &text[at..])?)))
+        .collect();
+    found.sort_by_key(|part| part.start);
+    found.dedup_by(|next, part| {
+        let overlaps = next.start <= part.end;
+        if overlaps {
+            part.end = part.end.max(next.end);
+        }
+        overlaps
+    });
+    found
+}
+
+/// How much of the text is this word in small letters, if it begins with it.
+fn length(word: &str, text: &str) -> Option<usize> {
+    let mut rest = word;
+    for (at, letter) in text.char_indices() {
+        for small in letter.to_lowercase() {
+            rest = rest.strip_prefix(small)?;
+        }
+        if rest.is_empty() {
+            return Some(at + letter.len_utf8());
+        }
+    }
+    None
 }
 
 fn in_name(word: &str, name: &str) -> Option<u32> {
@@ -112,6 +146,19 @@ mod tests {
                 "Delete every cache"
             ]
         );
+    }
+
+    #[test]
+    fn what_was_typed_is_found_in_a_text_in_capitals_too() {
+        let parts = |query: &str, text: &'static str| -> Vec<&str> {
+            let parts = super::found(query, text).into_iter();
+            parts.map(|part| &text[part]).collect()
+        };
+        assert_eq!(parts("dec FIX", "Fix the Decoder"), ["Fix", "Dec"]);
+        assert_eq!(parts("解码 流", "修复流式解码器"), ["流", "解码"]);
+        assert_eq!(parts("deco coder", "The decoder"), ["decoder"]);
+        assert_eq!(parts("fdec", "Fix the decoder"), [] as [&str; 0]);
+        assert_eq!(parts("", "Fix"), [] as [&str; 0]);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::{
     TextSize as _, Tones, button, empty_state, form_name, height, icon_button, main_button,
     problem_note, pt, section_label, sign, small_heading, spoken,
     window::{
-        desk::{Desk, Page, Place, Subject},
+        desk::{Desk, Page, Subject},
         entries,
         words::joined,
     },
@@ -128,7 +128,7 @@ impl Automations {
         let begin = begin.on_click(move |_, _, cx| {
             desk.update(cx, |desk, cx| match has_bots {
                 true => desk.begin_automation(None, cx),
-                false => desk.go(Place::Page(Page::NewBot), cx),
+                false => desk.go(Page::NewBot, cx),
             });
         });
         div()
@@ -175,7 +175,14 @@ impl Render for Automations {
         div()
             .v_flex()
             .size_full()
-            .child(head(l.page(Page::Automations), l.begin_by_themselves(begins), cx).child(new))
+            .child(
+                head(
+                    l.page(Page::Automations),
+                    l.begin_by_themselves(begins),
+                    &self.desk,
+                )
+                .child(new),
+            )
             .child(
                 div()
                     .flex_1()

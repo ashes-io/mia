@@ -218,7 +218,7 @@ impl Render for Projects {
             cx.listener(|projects, _: &ClickEvent, window, cx| projects.choose(window, cx));
         page(
             "projects",
-            head(l.page(Page::Projects), l.what_projects_are(), cx),
+            head(l.page(Page::Projects), l.what_projects_are(), &self.desk),
             div()
                 .gap(pt(12.))
                 .child(

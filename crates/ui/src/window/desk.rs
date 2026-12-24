@@ -47,24 +47,14 @@ const QUIET: Duration = Duration::from_millis(500);
 /// How far a time on screen, such as "4 min", may lag behind.
 const TIMES_LAG: Duration = Duration::from_secs(20);
 
-/// What the rail and the title bar lead to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Place {
-    /// Everything that goes on, beside the open sessions.
-    #[default]
-    Inbox,
-    /// What goes on with one bot, beside the open sessions.
-    Bot(BotId),
-    /// Something that takes the place of both.
-    Page(Page),
-}
-
+/// Something that takes the place of the panes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Page {
     /// Everything that waits for the user.
     Inbox,
-    NewBot,
+    /// Everybody at work, at the same time.
     Overview,
+    NewBot,
     Messages,
     Automations,
     Projects,
@@ -104,15 +94,23 @@ pub enum Spot {
 /// What the side panel can show about the current session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Panel {
+    /// What the bot of the session has to do.
     #[default]
-    Changes,
-    Browser,
     Items,
-    Profile,
+    Changes,
+    /// The texts that the bot keeps.
+    Files,
+    Browser,
 }
 
 impl Panel {
-    pub const ALL: [Self; 4] = [Self::Changes, Self::Browser, Self::Items, Self::Profile];
+    /// What there is to show about a session, which may be one without a bot.
+    pub fn of(session: &Session) -> &'static [Self] {
+        match session.bot() {
+            Some(_) => &[Self::Items, Self::Changes, Self::Files, Self::Browser],
+            None => &[Self::Changes, Self::Browser],
+        }
+    }
 }
 
 /// The place and size of the window on the screen, in pixels.
@@ -134,11 +132,12 @@ struct Memory {
     appearance: Option<ThemeMode>,
     language: Option<Language>,
     zoom: Zoom,
-    place: Place,
+    page: Option<Page>,
     settings: Spot,
     panes: Panes<Content>,
     panel: Panel,
     side_open: bool,
+    column_folded: bool,
     column_width: f32,
     side_width: f32,
     /// What finished before this moment is no news.
@@ -164,13 +163,14 @@ impl Default for Memory {
             appearance: None,
             language: None,
             zoom: Zoom::default(),
-            place: Place::default(),
+            page: None,
             settings: Spot::default(),
             panes: Panes::new(None),
             panel: Panel::default(),
             side_open: false,
-            column_width: 256.,
-            side_width: 284.,
+            column_folded: false,
+            column_width: 232.,
+            side_width: 300.,
             news_seen: Timestamp::UNIX_EPOCH,
             knows_mia_goes_on: false,
             knows_no_font_has_chinese: false,
@@ -195,10 +195,10 @@ impl Memory {
         let is_there = |content: &Content| workbench.session(content.session()).is_some();
         self.panes.retain(is_there);
         self.drafts.retain(|id, _| workbench.session(*id).is_some());
-        if let Place::Bot(id) | Place::Page(Page::Profile(id)) = self.place
+        if let Some(Page::Profile(id)) = self.page
             && workbench.bot(id).is_none()
         {
-            self.place = Place::Inbox;
+            self.page = None;
         }
     }
 }
@@ -261,10 +261,11 @@ pub struct Desk {
     agents: Entity<Agents>,
     browser_program: Entity<BrowserProgram>,
     web: Entity<Web>,
-    /// The files of the bots whose profiles were looked at.
-    files: HashMap<BotId, Entity<Files>>,
-    /// The item that the user has opened, and the session that they see it beside.
-    item: Option<(SessionId, ItemId)>,
+    /// The files of bots that were looked at, for each space.
+    files: HashMap<Space, Entity<Files>>,
+    /// The item that the user has opened beside a session, or that they have gone back there from
+    /// the one it is about to all of its bot.
+    item: Option<(SessionId, Option<ItemId>)>,
     subject: Option<Subject>,
     /// The template that the user has picked for a new bot, by its number.
     template: Option<usize>,
@@ -321,6 +322,13 @@ impl Desk {
     pub fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<Self>) -> Self {
         let mut memory = Memory::in_settings(&workbench);
         memory.forget_the_gone(&workbench);
+        if !workbench
+            .overview(None, Timestamp::now())
+            .needs_you
+            .is_empty()
+        {
+            memory.page = Some(Page::Inbox);
+        }
         keys::change(&Chosen::default(), &memory.keys, cx);
         choose_appearance(memory.appearance, cx);
         choose_language(memory.language, cx);
@@ -468,13 +476,13 @@ impl Desk {
 
     /// The files of a bot, with what the user is writing into them. That is kept while the user
     /// is elsewhere.
-    pub fn files(&mut self, bot: BotId, cx: &mut Context<Self>) -> Entity<Files> {
+    pub fn files(&mut self, space: Space, cx: &mut Context<Self>) -> Entity<Files> {
         self.files
-            .retain(|other, files| *other == bot || !files.read(cx).is_settled(cx));
+            .retain(|other, files| *other == space || !files.read(cx).is_settled(cx));
         let host = self.host.clone();
-        let files = self.files.entry(bot);
+        let files = self.files.entry(space);
         files
-            .or_insert_with(|| cx.new(|cx| Files::new(host, Space::without_project(bot), cx)))
+            .or_insert_with(|| cx.new(|cx| Files::new(host, space, cx)))
             .clone()
     }
 
@@ -786,7 +794,7 @@ impl Desk {
     pub fn open_settings(&mut self, spot: Spot, cx: &mut Context<Self>) {
         self.memory.settings = spot;
         cx.emit(LedToSettings);
-        self.go(Place::Page(Page::Settings), cx);
+        self.go(Page::Settings, cx);
     }
 
     /// What the user has chosen on the page of the automations, as long as it is there.
@@ -799,28 +807,18 @@ impl Desk {
 
     pub fn open_automation(&mut self, id: AutomationId, cx: &mut Context<Self>) {
         self.subject = Some(Subject::Automation(id));
-        self.go(Place::Page(Page::Automations), cx);
+        self.go(Page::Automations, cx);
     }
 
     pub fn begin_automation(&mut self, bot: Option<BotId>, cx: &mut Context<Self>) {
         self.subject = Some(Subject::NewAutomation(bot));
-        self.go(Place::Page(Page::Automations), cx);
-    }
-
-    /// Goes to a bot, with its Home open.
-    pub fn pick(&mut self, bot: BotId, cx: &mut Context<Self>) {
-        self.go(Place::Bot(bot), cx);
-        let homes = |space| self.workbench.home(space).map(|home| home.id);
-        let home = self.workbench.spaces_of(bot).find_map(homes);
-        if let Some(home) = home {
-            self.open(home, cx);
-        }
+        self.go(Page::Automations, cx);
     }
 
     /// Goes to where a bot is created, which begins with this template.
     pub fn begin_bot(&mut self, template: usize, cx: &mut Context<Self>) {
         self.template = Some(template);
-        self.go(Place::Page(Page::NewBot), cx);
+        self.go(Page::NewBot, cx);
     }
 
     /// The template that the user has picked, for the page of the new bot.
@@ -841,7 +839,7 @@ impl Desk {
 
     pub fn open_chain(&mut self, id: ChainId, cx: &mut Context<Self>) {
         self.chain = Some(id);
-        self.go(Place::Page(Page::Messages), cx);
+        self.go(Page::Messages, cx);
     }
 
     /// Goes back to the list.
@@ -852,25 +850,52 @@ impl Desk {
 
     // Where the user is
 
-    pub fn place(&self) -> Place {
-        self.memory.place
+    /// The page that is open, if one takes the place of the panes.
+    pub fn page(&self) -> Option<Page> {
+        self.memory.page
     }
 
-    /// The bot whose overview is on screen.
+    /// The bot whose sessions the side column has open: that of the session where the user is.
     pub fn bot(&self) -> Option<&Bot> {
-        match self.memory.place {
-            Place::Bot(id) => self.workbench.bot(id),
-            _ => None,
+        self.workbench.bot(self.space()?.bot)
+    }
+
+    /// The space of that bot in which the user is.
+    pub fn space(&self) -> Option<Space> {
+        self.current()?.space()
+    }
+
+    /// Whether everything around the panes belongs to the same bot, so that nobody has to say
+    /// whose it is.
+    pub fn is_about_one_bot(&self) -> bool {
+        self.memory.page.is_none() && self.bot().is_some()
+    }
+
+    pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.column_drawn = false;
+        self.side_is_wide = false;
+        self.memory.page = Some(page);
+        self.changed(cx);
+    }
+
+    /// Goes to a page, or from there back to the panes.
+    pub fn go_or_leave(&mut self, page: Page, cx: &mut Context<Self>) {
+        match self.memory.page == Some(page) {
+            true => self.show_panes(cx),
+            false => self.go(page, cx),
         }
     }
 
-    pub fn go(&mut self, place: Place, cx: &mut Context<Self>) {
-        // A second press on the same place puts a drawn column away again.
-        let again = self.column_drawn && self.memory.place == place;
-        self.column_drawn = self.covers.column && !again;
-        self.side_is_wide = false;
-        self.memory.place = place;
-        self.changed(cx);
+    /// Goes to the Home of a bot, or puts it into a pane beside the others.
+    pub fn pick(&mut self, bot: BotId, beside: bool, cx: &mut Context<Self>) {
+        let homes = |space| self.workbench.home(space).map(|home| home.id);
+        let Some(home) = self.workbench.spaces_of(bot).find_map(homes) else {
+            return self.go(Page::Profile(bot), cx);
+        };
+        match beside {
+            true => self.open_beside(home, cx),
+            false => self.open(home, cx),
+        }
     }
 
     /// Has parts that cover the sessions open only when the user asks for them.
@@ -884,6 +909,21 @@ impl Desk {
 
     pub fn is_column_drawn(&self) -> bool {
         self.column_drawn
+    }
+
+    /// Whether the side column has a room of its own now.
+    pub fn has_column(&self) -> bool {
+        !self.covers.column && !self.memory.column_folded
+    }
+
+    /// Folds the side column away or brings it back. Where there is no room for it, it lies over
+    /// the rest until something in it is picked.
+    pub fn toggle_column(&mut self, cx: &mut Context<Self>) {
+        match self.covers.column {
+            true => self.column_drawn = !self.column_drawn,
+            false => self.memory.column_folded = !self.memory.column_folded,
+        }
+        self.changed(cx);
     }
 
     pub fn put_column_away(&mut self, cx: &mut Context<Self>) {
@@ -970,10 +1010,9 @@ impl Desk {
         self.memory.panes.target(at, self.room.as_ref()?)
     }
 
-    fn show_panes(&mut self, cx: &mut Context<Self>) {
-        if let Place::Page(_) = self.memory.place {
-            self.memory.place = Place::Inbox;
-        }
+    /// Goes from a page back to the panes.
+    pub fn show_panes(&mut self, cx: &mut Context<Self>) {
+        self.memory.page = None;
         self.column_drawn = false;
         self.side_is_wide = false;
         self.changed(cx);
@@ -1010,11 +1049,14 @@ impl Desk {
             return;
         };
         let Some(session) = self.workbench.session_of(item) else {
-            return self.go(Place::Bot(item.owner.bot), cx);
+            return match self.workbench.home(item.owner).map(|home| home.id) {
+                Some(home) => self.open(home, cx),
+                None => self.go(Page::Profile(item.owner.bot), cx),
+            };
         };
         let (session, is_only_here) = (session.id, session.item() != Some(id));
         self.open(session, cx);
-        self.item = Some((session, id));
+        self.item = Some((session, Some(id)));
         // In the Home of its bot nothing else speaks of it.
         if is_only_here {
             self.open_side(Panel::Items, cx);
@@ -1026,13 +1068,13 @@ impl Desk {
     pub fn item(&self) -> Option<&Item> {
         let current = self.current()?;
         let opened = self.item.filter(|(session, _)| *session == current.id);
-        let item = opened.map(|(_, item)| item).or(current.item())?;
-        self.workbench.item(item)
+        let item = opened.map_or(current.item(), |(_, item)| item);
+        self.workbench.item(item?)
     }
 
     /// Goes back from one item to all of its bot.
     pub fn leave_item(&mut self, cx: &mut Context<Self>) {
-        self.item = None;
+        self.item = self.current().map(|session| (session.id, None));
         cx.notify();
     }
 
@@ -1122,10 +1164,12 @@ impl Desk {
 
     // The side panel
 
-    /// The open tab of the side panel, unless the panel is closed.
+    /// What the side panel shows, unless it is closed or there is no session.
     pub fn side(&self) -> Option<Panel> {
         let open = self.memory.side_open || self.side_opened_itself && !self.covers.side;
-        open.then_some(self.memory.panel)
+        let offered = Panel::of(self.current()?);
+        let last = offered.iter().find(|panel| **panel == self.memory.panel);
+        last.or(offered.first()).copied().filter(|_| open)
     }
 
     pub fn open_side(&mut self, panel: Panel, cx: &mut Context<Self>) {
@@ -1142,7 +1186,12 @@ impl Desk {
         self.changed(cx);
     }
 
-    /// Whether the side panel has all the room beside the rail.
+    /// Whether the side panel has no room of its own.
+    pub fn is_side_covering(&self) -> bool {
+        self.covers.side
+    }
+
+    /// Whether the side panel has all the room beside the side column.
     pub fn is_side_wide(&self) -> bool {
         self.side_is_wide && self.side().is_some() && self.current().is_some()
     }
@@ -1702,11 +1751,11 @@ mod tests {
 
             // Opened by the user, it stays as it is.
             desk.open(id::<SessionId>(1), cx);
-            desk.open_side(Panel::Profile, cx);
+            desk.open_side(Panel::Files, cx);
             desk.open(id::<SessionId>(7), cx);
-            assert_eq!(desk.side(), Some(Panel::Profile));
+            assert_eq!(desk.side(), Some(Panel::Files));
             desk.open(id::<SessionId>(1), cx);
-            assert_eq!(desk.side(), Some(Panel::Profile));
+            assert_eq!(desk.side(), Some(Panel::Files));
         });
     }
 
@@ -1798,7 +1847,7 @@ mod tests {
             for width in [320., 330., 340.] {
                 desk.set_column_width(width, cx);
             }
-            desk.go(Place::Bot(id(1)), cx);
+            desk.go(Page::Profile(id(1)), cx);
         });
         assert_eq!(*sent.borrow(), []);
         cx.executor().advance_clock(QUIET);
@@ -1810,6 +1859,16 @@ mod tests {
         let mut later = workbench();
         later.settings.insert(name.clone(), value.clone());
         later.sessions.remove(2);
+        let (opened, _) = desk(later.clone(), cx);
+        opened.read_with(cx, |desk, _| {
+            assert_eq!(
+                desk.page(),
+                Some(Page::Inbox),
+                "something waits for the user"
+            );
+        });
+
+        later.items.clear();
         let (second, _) = desk(later.clone(), cx);
         second.read_with(cx, |desk, _| {
             assert_eq!(numbers(desk.watched()), [1, 2]);
@@ -1818,12 +1877,12 @@ mod tests {
             assert_eq!(desk.language(), Some(Language::Chinese));
             assert_eq!(desk.zoom(), Zoom::default().larger());
             assert_eq!(desk.column_width(), 340.);
-            assert_eq!(desk.place(), Place::Bot(id(1)));
+            assert_eq!(desk.page(), Some(Page::Profile(id(1))));
         });
 
         later.bots.clear();
         let (third, _) = desk(later, cx);
-        third.read_with(cx, |desk, _| assert_eq!(desk.place(), Place::Inbox));
+        third.read_with(cx, |desk, _| assert_eq!(desk.page(), None));
     }
 
     #[gpui_kit::test]

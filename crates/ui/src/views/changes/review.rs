@@ -322,7 +322,14 @@ impl Review {
             .py(pt(10.))
             .border_b_1()
             .border_color(p.line)
-            .child(spoken(summary).list().font_weight(STRONG))
+            .child(
+                div()
+                    .h_flex()
+                    .justify_between()
+                    .gap(pt(8.))
+                    .child(spoken(summary).list().font_weight(STRONG))
+                    .child(self.widen(cx)),
+            )
             .children(standing.map(|text| spoken(text).label().text_color(p.soft)))
             .children(pull_request.map(|it| {
                 let url = it.url.clone();
@@ -335,6 +342,18 @@ impl Review {
                     .child(open.on_click(move |_, _, cx| open_link(&url, cx)))
             }))
             .children(left_out.map(|count| spoken(l.left_out(count)).label().text_color(p.faint)))
+    }
+
+    /// Gives the panel all the room, or puts it back to the side.
+    fn widen(&self, cx: &App) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let (icon, name) = match self.desk.read(cx).is_side_wide() {
+            true => (Icon::Shrink, l.pick("Back to the side", "缩回侧边")),
+            false => (Icon::Enlarge, l.pick("Enlarge", "放大")),
+        };
+        let desk = self.desk.clone();
+        icon_button("widen-side", icon, name)
+            .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side_width))
     }
 
     fn files(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + Styled + use<> {

@@ -1,8 +1,9 @@
-look-or-tell = 搜索，或向bot分派工作
+search-or-tell = 搜索或吩咐
 nothing-by-this-name = 无匹配结果
 go-to = 前往
-one-session = 会话
-one-automation = 自动化
+items-and-sessions = 事项和会话
+what-was-said = 说过的话
+commands = 命令
 what-a-profile-holds = 身份、记忆、agent
 profile-of = { $name }的档案
 show-or-hide-side-panel = 显示或隐藏侧栏
@@ -19,8 +20,8 @@ new-bot = 新建bot
 profile = 档案
 changes = 改动
 items = 事项
+files-of-bot = 文件
 projects = 项目
-inbox = 收件箱
 
 recently-finished = 最近完成
 recently-finished-with-news = 最近完成，有更新
