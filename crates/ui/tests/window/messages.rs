@@ -10,7 +10,7 @@ use crate::{
 };
 
 pub async fn at_the_page(cx: &mut TestAppContext) -> User<'_> {
-    let mut user = User::of(exchanges(Language::English), cx).await;
+    let mut user = User::of(exchanges(Language::EN), cx).await;
     user.resize(1400., 2000.);
     user.click("Messages");
     user
@@ -44,7 +44,7 @@ fn say(chain: u128, to: u128, text: &str) -> Command {
 
 /// The message of this conversation that has come so far.
 fn that_is(delivery: Delivery, chain: u128) -> MessageId {
-    let workbench = exchanges(Language::English);
+    let workbench = exchanges(Language::EN);
     let mut messages = workbench.messages.iter();
     let found = messages.find(|it| it.chain == id(chain) && it.delivery == delivery);
     found.expect("there is one").id
@@ -149,7 +149,7 @@ async fn the_user_decides_about_a_message_that_may_be_lost(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 async fn a_limit_is_lifted_where_it_stopped_the_conversation(cx: &mut TestAppContext) {
-    let mut user = User::of(exchanges(Language::English), cx).await;
+    let mut user = User::of(exchanges(Language::EN), cx).await;
     user.resize(1400., 2000.);
     // What needs the user leads there.
     user.click("Rowan  ·  Celia");
@@ -174,7 +174,7 @@ async fn a_conversation_is_stopped_once_the_user_knows_what_that_means(cx: &mut 
 #[gpui_kit::test]
 async fn a_new_message_appears_below_the_others(cx: &mut TestAppContext) {
     let mut user = at_the_page(cx).await;
-    let mut later = exchanges(Language::English);
+    let mut later = exchanges(Language::EN);
     let last = later.messages.last().unwrap().id;
     let last = later.messages.edit(|it| it.id == last).unwrap();
     last.delivery = Delivery::Delivered;
@@ -207,7 +207,7 @@ async fn a_narrow_window_shows_the_list_or_one_conversation(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 async fn a_conversation_is_found_by_what_it_is_about(cx: &mut TestAppContext) {
-    let mut user = User::of(exchanges(Language::English), cx).await;
+    let mut user = User::of(exchanges(Language::EN), cx).await;
     user.press("ctrl-k");
     user.type_in("old parser");
     user.press("enter");
@@ -216,7 +216,7 @@ async fn a_conversation_is_found_by_what_it_is_about(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn the_search_finds_what_was_said_and_leads_there(cx: &mut TestAppContext) {
-    let mut user = User::of(exchanges(Language::English), cx).await;
+    let mut user = User::of(exchanges(Language::EN), cx).await;
     user.press("ctrl-k");
     user.type_in("ready to go out");
     let found = user.names(Role::ListBoxOption);
@@ -231,7 +231,7 @@ async fn the_search_finds_what_was_said_and_leads_there(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 async fn work_that_others_judge_is_followed_until_it_is_joined(cx: &mut TestAppContext) {
-    let mut user = User::of(judged(Language::English), cx).await;
+    let mut user = User::of(judged(Language::EN), cx).await;
     user.resize(1400., 2000.);
     user.click("Messages");
     for words in [

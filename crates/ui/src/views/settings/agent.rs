@@ -24,7 +24,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, LiveText, Measures as _, TextSize as _,
     bot::{Setup, look_again, model_part, obstacle_note, way_lines},
-    button, form, height, problem_note, pt, spoken,
+    button, form, height, hint, problem_note, pt, spoken,
     window::{
         MEDIUM,
         desk::{Desk, Spot},
@@ -101,8 +101,10 @@ fn program(
             Ok(())
         }
     };
-    let looked_up = cx.language().found_by_its_name();
-    LiveText::new(path.unwrap_or_default(), looked_up, use_path, window, cx)
+    let field = LiveText::new(path.unwrap_or_default(), "", use_path, window, cx);
+    let input = field.read(cx).input().clone();
+    hint(&input, |l| l.found_by_its_name(), window, cx);
+    field
 }
 
 struct AgentPage {
@@ -125,12 +127,15 @@ enum Start {
 
 impl AgentPage {
     fn ask_to_remove(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let l = cx.language();
-        let page = cx.entity();
+        let (page, name) = (cx.entity(), name.to_owned());
         ask_once(
-            l.remove_from_mia(name),
-            l.it_is_still_in_use(),
-            l.remove_this(name),
+            move |l| {
+                (
+                    l.remove_from_mia(&name),
+                    l.it_is_still_in_use(),
+                    l.remove_this(&name),
+                )
+            },
             move |_, cx| page.update(cx, Self::remove),
             window,
             cx,

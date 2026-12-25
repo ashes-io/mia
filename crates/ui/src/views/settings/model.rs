@@ -226,11 +226,15 @@ impl ModelPage {
             let (this, label) = (cx.entity(), spec.label.clone());
             icon_button("remove", Icon::Close.regular(), l.remove_named(&spec.label)).on_click(
                 move |_, window, cx| {
-                    let this = this.clone();
+                    let (this, label) = (this.clone(), label.clone());
                     ask_once(
-                        l.remove_option_question(&label),
-                        l.what_goes_with_an_option(),
-                        l.remove_this(&label),
+                        move |l| {
+                            (
+                                l.remove_option_question(&label),
+                                l.what_goes_with_an_option(),
+                                l.remove_this(&label),
+                            )
+                        },
                         move |_, cx| this.update(cx, |page, cx| page.remove_option(nth, cx)),
                         window,
                         cx,
@@ -358,7 +362,7 @@ impl ModelPage {
         let this = cx.entity();
         button("add-option", l.add_an_option())
             .child(Icon::Down.regular().text_color(cx.palette().faint))
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(crate::live_menu(move |menu, l, _, _| {
                 let menu = known.iter().fold(menu, |menu, (name, option)| {
                     let (this, option) = (this.clone(), option.clone());
                     let item = PopupMenuItem::new(name.clone());
@@ -379,7 +383,7 @@ impl ModelPage {
                 menu.item(PopupMenuItem::new(other).on_click(move |_, window, cx| {
                     this.update(cx, |page, cx| page.edit(None, window, cx));
                 }))
-            })
+            }))
     }
 }
 
@@ -453,11 +457,15 @@ impl Render for ModelPage {
             );
             let name = model.name.clone();
             button("remove", l.remove_named(&name)).on_click(move |_, window, cx| {
-                let (desk, setup) = (desk.clone(), setup.clone());
+                let (desk, setup, name) = (desk.clone(), setup.clone(), name.clone());
                 ask_once(
-                    l.remove_from_mia(&name),
-                    l.what_goes_with_a_model(),
-                    l.remove_this(&name),
+                    move |l| {
+                        (
+                            l.remove_from_mia(&name),
+                            l.what_goes_with_a_model(),
+                            l.remove_this(&name),
+                        )
+                    },
                     move |_, cx| {
                         setup.update(cx, |setup, cx| setup.remove_model(at.0, at.1, cx));
                         desk.update(cx, |desk, cx| desk.open_settings(Spot::Provider(at.0), cx));

@@ -103,10 +103,10 @@ mod tests {
     #[test]
     fn the_position_of_a_bot_stands_in_brackets_behind_its_name() {
         for (language, name, position, called) in [
-            (Language::English, "Qing", "Engineer", "Qing (Engineer)"),
-            (Language::Chinese, "阿青", "工程师", "阿青（工程师）"),
-            (Language::English, "Qing", " ", "Qing"),
-            (Language::English, "", "Engineer", "Unnamed bot (Engineer)"),
+            (Language::EN, "Qing", "Engineer", "Qing (Engineer)"),
+            (Language::ZH_HANS, "阿青", "工程师", "阿青（工程师）"),
+            (Language::EN, "Qing", " ", "Qing"),
+            (Language::EN, "", "Engineer", "Unnamed bot (Engineer)"),
         ] {
             let bot = bot(name, position);
             assert_eq!(Called::bot(&bot, language).spoken(), called);

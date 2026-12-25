@@ -103,7 +103,6 @@ count-of-files = { $count ->
     [one] 1 file
    *[other] { $count } files
 }
-lines-added-and-removed = +{ NUMBER($added) } −{ NUMBER($removed) }
 enlarge = Enlarge
 back-to-the-side = Back to the side
 mission-is-done = The mission is done. What becomes of the changes?
@@ -121,3 +120,4 @@ part-stayed-open = Stayed open
 judged-by = { $duty } by { $who }: { $checked }
 same-agent = Same agent
 same-agent-and-model = Same agent and model
+lines-added-and-removed = +{ NUMBER($added) } −{ NUMBER($removed) }

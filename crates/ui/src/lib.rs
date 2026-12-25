@@ -48,6 +48,7 @@ pub use colors::{Filled, Palette, Tone};
 pub use controls::*;
 pub use host::{Host, TellReview};
 pub use icon::Icon;
+pub(crate) use language::live_menu;
 pub use language::{ActiveLanguage, Language, choose_language};
 pub use measure::{Measures, Zoom, height, pt, radius};
 pub use photograph::{NoPicture, read_picture};

@@ -101,7 +101,7 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 - **After an update** the mia from before works on until nobody is busy, and then the new one takes over, windows included. Whoever starts mia meanwhile gets a message of the desktop that says what they are waiting for.
 - **Quitting** (`Ctrl Q`, search, the tray, or the menu that a launcher has for mia's icon) asks only if it cuts something off, and names it. When the system or the desktop ends mia, nobody is asked.
 - **When no window can open**, because there is no desktop or no driver to draw with, mia says so where it was started: in the terminal, or else as a message of the desktop. It names what to install.
-- **What the user should know about mia itself** is said once, in a band below the top row that covers nothing: that it crashed the last time, with a button for the report; that the login shell did not get through its profile; and, in Chinese, that no font on the system has Chinese.
+- **What the user should know about mia itself** is said once, in a band below the top row that covers nothing: that it crashed the last time, with a button for the report; that the login shell did not get through its profile; and that no font on the system has the characters of the language.
 
 ## Conversation
 
@@ -247,7 +247,7 @@ A failure that needs the user is shown in coral like any other decision. A failu
 
 ## Type
 
-- **Figtree** for the interface and **JetBrains Mono** for code and terminals, both bundled. Chinese falls back to the system's Noto Sans CJK SC or its equivalent, also inside monospaced text. Code shows its characters as they are, without ligatures.
+- **Figtree** for the interface and **JetBrains Mono** for code and terminals, both bundled. Chinese and Japanese fall back to the system's Noto Sans CJK or its equivalent, also inside monospaced text, and each language names its own variant first, because they share characters and not their shapes. Code shows its characters as they are, without ligatures.
 - Sizes: 26 for the heading of the start, 18 for the name of a page, 14 for that of a bot on its panel and for a question, 13.5 for the title of a pane, 13 for what is said, 12.5 for names, rows and titles, 12 for buttons and details, 11 to 11.5 for labels, times, second lines and code. Nothing smaller except a number in a badge and a letter on a tile.
 - **The whole of mia** can be made larger or smaller, from 80 to 200 percent, with `Ctrl +`, `Ctrl -` and `Ctrl 0` and in the settings. Every size here goes through that one factor, type, icons, rows and gaps alike.
 - Weights: 400 as a rule, 500 for names, titles, buttons and what is selected, 600 for headings and the titles of panes. Nothing is heavier. Chinese is regular, medium and bold at the same places.

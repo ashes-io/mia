@@ -41,7 +41,7 @@ fn show<E: IntoElement>(
     control: impl Fn(Rc<dyn Fn(String)>, &mut Window, &mut App) -> E + 'static,
 ) -> (WindowHandle<Root>, Reports) {
     cx.update(mia_ui::init);
-    cx.update(|cx| choose_language(Some(Language::English), cx));
+    cx.update(|cx| choose_language(Some(Language::EN), cx));
     let reports = Reports::default();
     let report: Rc<dyn Fn(String)> = Rc::new({
         let reports = reports.clone();

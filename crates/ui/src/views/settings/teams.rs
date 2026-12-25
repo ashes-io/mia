@@ -166,16 +166,18 @@ impl Teams {
         let remove = {
             let (desk, name) = (self.desk.clone(), team.name.clone());
             small_button("remove", l.remove_named(&name)).on_click(move |_, window, cx| {
-                let desk = desk.clone();
+                let (desk, name) = (desk.clone(), name.clone());
                 let remove = move |_: &mut Window, cx: &mut App| {
                     change_teams(&desk, |teams| teams.remove(id), cx);
                 };
-                let l = cx.language();
-                let loss = l.what_removing_a_team_does();
                 ask_once(
-                    l.remove_from_mia(&name),
-                    loss,
-                    l.remove_this(&name),
+                    move |l| {
+                        (
+                            l.remove_from_mia(&name),
+                            l.what_removing_a_team_does(),
+                            l.remove_this(&name),
+                        )
+                    },
                     remove,
                     window,
                     cx,
@@ -256,31 +258,33 @@ impl Teams {
         let (desk, bots) = (self.desk.clone(), people.bots.clone());
         let is_usual = teams.usual == Some(id);
         let using: Vec<_> = using.iter().map(|bot| bot.id).collect();
-        Some(trigger.dropdown_menu(move |menu, _, cx| {
-            bots.iter()
-                .fold(menu.min_w(cx.pixels(pt(170.))), |menu, bot| {
-                    let name = SharedString::from(cx.language().bot(bot));
-                    let uses = using.contains(&bot.id);
-                    let item = {
-                        let (name, picture) = (name.clone(), bot.portrait);
-                        PopupMenuItem::element(move |_, _| {
-                            let row = div().h_flex().gap(pt(8.));
-                            row.child(portrait(picture, pt(17.))).child(name.clone())
-                        })
-                    };
-                    let (desk, bot) = (desk.clone(), bot.id);
-                    menu.item(
-                        item.accessibility_label(name)
-                            .checked(uses)
-                            // It can only change over to another team.
-                            .disabled(uses && is_usual)
-                            .on_click(move |_, _, cx| {
-                                let team = (!uses).then_some(id);
-                                change_teams(&desk, |teams| teams.choose(bot, team), cx);
-                            }),
-                    )
-                })
-        }))
+        Some(
+            trigger.dropdown_menu(crate::live_menu(move |menu, l, _, cx| {
+                bots.iter()
+                    .fold(menu.min_w(cx.pixels(pt(170.))), |menu, bot| {
+                        let name = SharedString::from(l.bot(bot));
+                        let uses = using.contains(&bot.id);
+                        let item = {
+                            let (name, picture) = (name.clone(), bot.portrait);
+                            PopupMenuItem::element(move |_, _| {
+                                let row = div().h_flex().gap(pt(8.));
+                                row.child(portrait(picture, pt(17.))).child(name.clone())
+                            })
+                        };
+                        let (desk, bot) = (desk.clone(), bot.id);
+                        menu.item(
+                            item.accessibility_label(name)
+                                .checked(uses)
+                                // It can only change over to another team.
+                                .disabled(uses && is_usual)
+                                .on_click(move |_, _, cx| {
+                                    let team = (!uses).then_some(id);
+                                    change_teams(&desk, |teams| teams.choose(bot, team), cx);
+                                }),
+                        )
+                    })
+            })),
+        )
     }
 
     fn leads_to(&self, spot: Spot) -> impl Fn(&ClickEvent, &mut Window, &mut App) + use<> {

@@ -101,7 +101,7 @@ impl Look {
     }
 
     fn language(&self, l: Language, cx: &App) -> FormLine {
-        let languages: Vec<_> = iter::once(None).chain(Language::ALL.map(Some)).collect();
+        let languages: Vec<_> = iter::once(None).chain(Language::all().map(Some)).collect();
         let names = languages.iter();
         let names = names.map(|it| it.map_or(l.like_the_system(), |it| it.language_name()));
         let chosen = self.desk.read(cx).language();

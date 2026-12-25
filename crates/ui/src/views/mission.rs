@@ -66,6 +66,11 @@ pub(crate) struct Scene<'a> {
 impl MissionView {
     pub fn new(mission: MissionId, desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        cx.observe_global::<crate::Language>(|view, cx| {
+            view.seen.clear();
+            cx.notify();
+        })
+        .detach();
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         let id = cx.entity_id();

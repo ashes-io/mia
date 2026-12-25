@@ -8,7 +8,7 @@ use gpui_kit::{
 use mia_domain::{Decision, Refused, Words};
 
 use crate::{
-    ActiveLanguage as _, Host,
+    Host,
     words_field::{WordsField, Wrote},
 };
 
@@ -50,8 +50,9 @@ impl Reply {
         cx: &mut Context<Self>,
     ) -> Self {
         let question = |(nth, decision): (usize, Decision)| {
-            let own_words = cx.language().in_your_own_words();
-            let words = cx.new(|cx| WordsField::empty(LINES, own_words, host, window, cx));
+            let words = cx.new(|cx| {
+                WordsField::with_hint(LINES, |l| l.in_your_own_words(), host, window, cx)
+            });
             let changes = cx.subscribe(&words, move |reply, _, event, cx| match event {
                 Wrote::Change => reply.write(nth, cx),
                 Wrote::Go { .. } => reply.give(cx),

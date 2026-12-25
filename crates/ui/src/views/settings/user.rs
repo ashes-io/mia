@@ -9,7 +9,7 @@ use super::{
     words::Problem,
 };
 use crate::{
-    ActiveLanguage as _, FormLine, LiveText, NoPicture, TextSize as _, button, form,
+    ActiveLanguage as _, FormLine, LiveText, NoPicture, TextSize as _, button, form, hint,
     photograph::choose_picture, pt, spoken, user_picture, window::desk::Desk,
 };
 
@@ -22,7 +22,10 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
             desk.update(cx, |desk, cx| desk.change_user(|user| user.name = name, cx));
             Ok(())
         };
-        LiveText::new(known, cx.language().you(), use_name, window, cx)
+        let name = LiveText::new(known, "", use_name, window, cx);
+        let input = name.read(cx).input().clone();
+        hint(&input, |l| l.you(), window, cx);
+        name
     };
     cx.new(|cx| {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();

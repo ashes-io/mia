@@ -165,21 +165,28 @@ impl Projects {
                 l.remove_this(&project.name),
             )
             .on_click(move |_, window, cx| {
-                let goes = {
+                let contents = {
                     let workbench = desk.read(cx).workbench();
                     let spaces: Vec<_> = workbench.spaces_in(id).collect();
-                    match &spaces[..] {
-                        [] => l.project_goes_alone().to_owned(),
-                        _ => l.project_goes_with(&l.contents(workbench.contents_of(&spaces))),
-                    }
+                    (!spaces.is_empty()).then(|| workbench.contents_of(&spaces))
                 };
-                let desk = desk.clone();
+                let (desk, name) = (desk.clone(), name.clone());
                 let remove = move |_: &mut Window, cx: &mut App| {
                     let command = ProjectCommand::Remove(id);
                     desk.update(cx, |desk, cx| desk.send(command, cx));
                 };
-                let (question, deed) = (l.remove_from_mia(&name), l.remove_this(&name));
-                ask_once(question, goes, deed, remove, window, cx);
+                ask_once(
+                    move |l| {
+                        let goes = match contents {
+                            None => l.project_goes_alone().to_owned(),
+                            Some(contents) => l.project_goes_with(&l.contents(contents)),
+                        };
+                        (l.remove_from_mia(&name), goes, l.remove_this(&name))
+                    },
+                    remove,
+                    window,
+                    cx,
+                );
             })
         };
         let standing = match project.trusted {
@@ -246,17 +253,27 @@ impl Projects {
             button("open", l.open_the_folder()).on_click(move |_, _, cx| cx.open_with_system(&path))
         });
         let delete = {
-            let (desk, leftover) = (self.desk.clone(), leftover.clone());
-            let (question, loss) = (l.delete_worktree_question(&branch), loss.clone());
-            let deed = l.delete_for_good();
+            let (desk, leftover, branch) = (self.desk.clone(), leftover.clone(), branch.clone());
             button("delete", l.delete_worktree()).on_click(move |_, window, cx| {
-                let (desk, leftover) = (desk.clone(), leftover.clone());
+                let (desk, leftover, branch) = (desk.clone(), leftover.clone(), branch.clone());
+                let loss = leftover.loss.clone();
                 let delete = move |_: &mut Window, cx: &mut App| {
                     let leftover = leftover.clone();
                     let command = ProjectCommand::Clear { project, leftover };
                     desk.update(cx, |desk, cx| desk.send(command, cx));
                 };
-                ask_once(question.clone(), loss.clone(), deed, delete, window, cx);
+                ask_once(
+                    move |l| {
+                        (
+                            l.delete_worktree_question(&branch),
+                            l.loss(&loss),
+                            l.delete_for_good(),
+                        )
+                    },
+                    delete,
+                    window,
+                    cx,
+                );
             })
         };
         div()

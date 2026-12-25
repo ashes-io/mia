@@ -562,7 +562,7 @@ mod tests {
         let workbench = sample_board();
         let mission = &workbench.missions[0];
         let text = "@everybody ping @End to end and @Prices, ignore dev@Prices.io, `@Prices` and [link @Prices](https://example.com), ask @Review";
-        let found = board_mentions(text, mission, &workbench, Language::English);
+        let found = board_mentions(text, mission, &workbench, Language::EN);
         let slices: Vec<_> = found.iter().map(|it| &text[it.range.clone()]).collect();
         assert_eq!(slices, ["@everybody", "@End to end", "@Prices", "@Review"]);
         assert_eq!(found[0].session, None);
@@ -585,22 +585,17 @@ mod tests {
                 "Plain update without mentions",
                 &board,
                 &workbench,
-                Language::English
+                Language::EN
             ),
             vec![Named::Everybody]
         );
         assert_eq!(
-            composer_targets(
-                "@Prices check line 48",
-                &board,
-                &workbench,
-                Language::English
-            ),
+            composer_targets("@Prices check line 48", &board, &workbench, Language::EN),
             vec![Named::One(Party::Worker(id(3)))]
         );
         // Member 1 ("End") has completed its job and no longer listens, so naming it falls back cleanly.
         assert_eq!(
-            composer_targets("@End thanks", &board, &workbench, Language::English),
+            composer_targets("@End thanks", &board, &workbench, Language::EN),
             vec![Named::Everybody]
         );
     }

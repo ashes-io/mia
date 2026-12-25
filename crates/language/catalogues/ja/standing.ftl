@@ -1,0 +1,16 @@
+is-writing = 返信中
+cannot-reach-model = モデルに接続できません：{ $reason }
+attempt = { $attempt }回目の試行
+attempt-of = { $last }回中{ $attempt }回目の試行
+in-seconds = { NUMBER($seconds) }秒後
+limit-lasts-until = 使用量の制限は{ $clock }までです。エージェントは{ $left }後に続けられます
+turn-has-failed = 前のターンは失敗しました
+cannot-start = エージェントを起動できません
+was-cut-off = エージェントの作業が中断されました
+does-not-run = エージェントは動いていません
+go-on = 続ける
+let-it-go-on = 再開
+begin-anew = 新しい会話を始める
+trust-project = このプロジェクトを信頼
+start-agent = 起動
+stop-agent = 停止

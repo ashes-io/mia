@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn every_character_has_a_name_of_its_own_in_every_language() {
-        for l in Language::ALL {
+        for l in Language::all() {
             let names = Character::all().map(|it| l.character(it.name()));
             let mut names: HashSet<_> = names.collect();
             names.insert(l.character("nobody"));

@@ -57,17 +57,21 @@ struct ProviderPage {
 
 impl ProviderPage {
     fn ask_to_remove(&self, window: &mut Window, cx: &mut App) {
-        let l = cx.language();
         let Some(provider) = self.setup.read(cx).provider(self.id).cloned() else {
             return;
         };
         let (desk, setup) = (self.desk.clone(), self.setup.clone());
+        let id = provider.id;
         ask_once(
-            l.remove_from_mia(&provider.name),
-            l.what_goes_with(&provider),
-            l.remove_this(&provider.name),
+            move |l| {
+                (
+                    l.remove_from_mia(&provider.name),
+                    l.what_goes_with(&provider),
+                    l.remove_this(&provider.name),
+                )
+            },
             move |_, cx| {
-                setup.update(cx, |setup, cx| setup.remove_provider(provider.id, cx));
+                setup.update(cx, |setup, cx| setup.remove_provider(id, cx));
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::Providers, cx));
             },
             window,

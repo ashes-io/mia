@@ -207,7 +207,7 @@ async fn a_picture_can_be_said_into_a_conversation_among_bots(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 async fn an_answer_can_be_a_picture(cx: &mut TestAppContext) {
-    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
     user.press("ctrl-k");
     user.type_in("Waits for you");
     user.press("enter");

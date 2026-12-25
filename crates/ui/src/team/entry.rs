@@ -19,7 +19,7 @@ use mia_domain::{AgentChoice, Selection, TeamEntry, Who, WhyNot};
 use super::People;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Effort, Icon, KeyboardRing as _, Language,
-    Measures as _, Sign, TextSize as _, agent_tile, bot::models_or_note, icon_button,
+    Measures as _, Sign, TextSize as _, agent_tile, bot::models_or_note, hint, icon_button,
     picture_button, portrait, pt, radius, sign, small_button, spoken, tall_model_control,
     text_field, under, window::desk::Desk,
 };
@@ -75,35 +75,37 @@ fn another(
 ) -> impl IntoElement + use<> {
     let (people, entries) = (people.clone(), entries.to_vec());
     let name = cx.language().add_another_entry();
-    icon_button("another", Icon::Add.regular(), name).dropdown_menu(move |menu, _, cx| {
-        let is_new = |who: &Who| match who {
-            // The same agent can be there with another model.
-            Who::Agent(_) => true,
-            Who::AsTheBot | Who::Bot(_) => entries.iter().all(|entry| entry.who != *who),
-        };
-        let all = candidates(&people).into_iter().filter(is_new);
-        all.fold(menu.min_w(cx.pixels(pt(170.))), |menu, who| {
-            let (people, look) = (people.clone(), who.clone());
-            let name = cx.language().somebody(&who, &people);
-            let item = PopupMenuItem::element({
-                let name = name.clone();
-                move |_, cx| {
-                    let picture = Look::of(&look, &people, cx).picture;
-                    div()
-                        .h_flex()
-                        .gap(pt(8.))
-                        .child(div().text_color(cx.palette().soft).child(picture))
-                        .child(name.clone())
-                }
-            });
-            let (mut entries, on_change) = (entries.clone(), on_change.clone());
-            entries.push(who.into());
-            menu.item(
-                item.accessibility_label(name)
-                    .on_click(move |_, window, cx| on_change(entries.clone(), window, cx)),
-            )
-        })
-    })
+    icon_button("another", Icon::Add.regular(), name).dropdown_menu(crate::live_menu(
+        move |menu, l, _, cx| {
+            let is_new = |who: &Who| match who {
+                // The same agent can be there with another model.
+                Who::Agent(_) => true,
+                Who::AsTheBot | Who::Bot(_) => entries.iter().all(|entry| entry.who != *who),
+            };
+            let all = candidates(&people).into_iter().filter(is_new);
+            all.fold(menu.min_w(cx.pixels(pt(170.))), |menu, who| {
+                let (people, look) = (people.clone(), who.clone());
+                let name = l.somebody(&who, &people);
+                let item = PopupMenuItem::element({
+                    let name = name.clone();
+                    move |_, cx| {
+                        let picture = Look::of(&look, &people, cx).picture;
+                        div()
+                            .h_flex()
+                            .gap(pt(8.))
+                            .child(div().text_color(cx.palette().soft).child(picture))
+                            .child(name.clone())
+                    }
+                });
+                let (mut entries, on_change) = (entries.clone(), on_change.clone());
+                entries.push(who.into());
+                menu.item(
+                    item.accessibility_label(name)
+                        .on_click(move |_, window, cx| on_change(entries.clone(), window, cx)),
+                )
+            })
+        },
+    ))
 }
 
 /// How somebody is shown.
@@ -468,12 +470,9 @@ struct GoodFor {
 
 impl GoodFor {
     fn new(chosen: &Chosen, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (example, text) = (cx.language().good_for_example(), &chosen.entry().good_for);
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(example)
-                .default_value(text)
-        });
+        let text = &chosen.entry().good_for;
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+        hint(&input, |l| l.good_for_example(), window, cx);
         let typing = cx.subscribe_in(&input, window, |field, input, event, window, cx| {
             let text = input.read(cx).value().trim().to_owned();
             if !matches!(event, InputEvent::Change) || field.text == text {

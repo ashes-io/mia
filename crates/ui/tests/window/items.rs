@@ -10,7 +10,7 @@ use crate::{
 };
 
 async fn user(cx: &mut TestAppContext) -> User<'_> {
-    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
     user.resize(1400., 1600.);
     user
 }
@@ -29,7 +29,7 @@ async fn the_way_of_an_item_from_a_question_to_its_end(cx: &mut TestAppContext) 
     assert!(user.sees("Asked you: All tests pass. Merge into main now?"));
 
     // mia has heard the answer, and the worker has reported.
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let item = workbench.items.iter_mut().find(|it| it.number == 12);
     let item = item.unwrap();
     item.decide("Merge", sample::ago(3)).unwrap();
@@ -176,7 +176,7 @@ async fn a_session_of_ones_own_starts_with_the_chosen_agent(cx: &mut TestAppCont
     assert_eq!(new.permission, PermissionMode::Ask);
 
     // It is on the stage as soon as it is there.
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let mut session = Session::new(new.id, Role::Direct, new.agent.clone(), sample::ago(0));
     session.title = "Something new".into();
     workbench.sessions.push(session);
@@ -190,7 +190,7 @@ async fn a_session_of_ones_own_starts_with_the_chosen_agent(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 async fn no_session_starts_in_a_project_that_is_not_trusted(cx: &mut TestAppContext) {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     for project in &mut workbench.projects {
         project.trusted = false;
     }

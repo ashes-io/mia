@@ -28,7 +28,6 @@ messages = 消息
 
 # Behind the field of a number.
 unit-seconds = 秒
-unit-minutes = 分钟
 unit-hours = 小时
 
 # On buttons, and next to fields.
@@ -58,3 +57,7 @@ try-again = 重试
 yesterday-at = 昨天{ $time }
 today-at = 今天{ $time }
 tomorrow-at = 明天{ $time }
+
+locale-of-the-components = zh-CN
+
+fonts = Noto Sans, Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC

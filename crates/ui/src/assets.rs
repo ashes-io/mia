@@ -2,9 +2,13 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::{assets::Assets as LibraryAssets, *};
+use gpui_kit::{
+    assets::Assets as LibraryAssets,
+    base::{Root, RootPlugin},
+    *,
+};
 
-use crate::{icon, portrait};
+use crate::{ActiveLanguage as _, icon, portrait};
 
 /// The font of the interface.
 pub const SANS: &str = "Figtree";
@@ -66,4 +70,25 @@ pub(crate) fn init(cx: &mut App) {
             "JetBrainsMono-Bold",
         ])
         .expect("the bundled fonts are valid");
+    Root::register_plugin(cx, |_, _| FontsOfTheLanguage);
+}
+
+/// Gives every window the fonts of the language it speaks. By itself the system would choose them,
+/// and it may speak another one.
+struct FontsOfTheLanguage;
+
+impl RootPlugin for FontsOfTheLanguage {
+    fn style(&self, surface: &mut Stateful<Div>, _: &mut Window, cx: &mut App) {
+        surface.text_style().font_fallbacks = Some(cx.language().fallbacks());
+    }
+
+    fn has_open_layers(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Render for FontsOfTheLanguage {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
 }

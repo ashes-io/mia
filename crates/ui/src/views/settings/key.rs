@@ -355,9 +355,13 @@ impl Key {
             .on_click(move |_, window, cx| {
                 let this = this.clone();
                 ask_once(
-                    l.delete_the_key_question(),
-                    l.key_cannot_be_brought_back(),
-                    l.delete_the_key(),
+                    |l| {
+                        (
+                            l.delete_the_key_question(),
+                            l.key_cannot_be_brought_back(),
+                            l.delete_the_key(),
+                        )
+                    },
                     move |_, cx| this.update(cx, Self::delete),
                     window,
                     cx,

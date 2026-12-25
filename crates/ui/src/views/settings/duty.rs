@@ -10,7 +10,8 @@ use super::{
     words::Problem,
 };
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveLines, LiveText, Tile, button, form, main_button,
+    ActiveLanguage as _, FormLine, Language, LiveLines, LiveText, Tile, button, form, hint,
+    main_button,
     mission::{change_missions, missions},
     team::change_teams,
     tiles,
@@ -96,18 +97,20 @@ struct OwnDuty {
 
 impl OwnDuty {
     fn ask_to_remove(&self, name: &str, window: &mut Window, cx: &mut App) {
-        let l = cx.language();
-        let (desk, id) = (self.desk.clone(), self.id);
+        let (desk, id, name) = (self.desk.clone(), self.id, name.to_owned());
         let remove = move |_: &mut Window, cx: &mut App| {
             back(&desk, cx);
             change_teams(&desk, |teams| teams.forget_duty(id), cx);
             change_missions(&desk, |it| it.duties.retain(|duty| duty.id != id), cx);
         };
-        let loss = l.what_removing_a_duty_does();
         ask_once(
-            l.remove_from_mia(name),
-            loss,
-            l.remove_this(name),
+            move |l| {
+                (
+                    l.remove_from_mia(&name),
+                    l.what_removing_a_duty_does(),
+                    l.remove_this(&name),
+                )
+            },
             remove,
             window,
             cx,
@@ -176,11 +179,10 @@ impl DutyForm {
                 change(&|duty| duty.text = text.into(), cx);
                 Ok(())
             };
-            let l = cx.language();
             let name = LiveText::new(duty.name.clone(), "", use_name, window, cx);
-            let example = l.text_of_a_duty_example();
-            let text =
-                LiveLines::with_lines(duty.text.clone(), example, 5..=16, use_text, window, cx);
+            let text = LiveLines::with_lines(duty.text.clone(), "", 5..=16, use_text, window, cx);
+            let input = text.read(cx).input().clone();
+            hint(&input, |l| l.text_of_a_duty_example(), window, cx);
             cx.observe(&name, |_, _, cx| cx.notify()).detach();
             cx.observe(&text, |_, _, cx| cx.notify()).detach();
             Self {

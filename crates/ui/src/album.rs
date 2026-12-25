@@ -180,13 +180,12 @@ impl Thing {
 
     /// The picture in it. This takes a moment.
     pub fn read(self, cx: &App) -> Task<Result<Picture, Refused>> {
-        let l = cx.language();
         cx.background_spawn(async move {
             let picture = match self {
                 Self::Image(bytes) => whole(bytes),
                 Self::File(path) => read_whole(&path),
             };
-            picture.map_err(|problem| Refused::Unreadable(l.no_picture(&problem).into()))
+            picture.map_err(Refused::Picture)
         })
     }
 }
@@ -226,10 +225,9 @@ pub fn shown_pictures(album: &Entity<Album>, words: &Words, cx: &mut App) -> Opt
         1 => ONE_PICTURE,
         _ => PICTURES,
     };
-    let l = cx.language();
     let mut pictures = Vec::new();
     for (nth, id) in (1..).zip(words.pictures.iter().copied()) {
-        pictures.push(small_picture(album, id, l.picture_number(nth), height, cx));
+        pictures.push(small_picture(album, id, nth, height, cx));
     }
     let row = div().h_flex().flex_wrap().gap(pt(6.)).py(pt(4.));
     Some(row.children(pictures))
@@ -239,10 +237,11 @@ pub fn shown_pictures(album: &Entity<Album>, words: &Words, cx: &mut App) -> Opt
 pub fn small_picture(
     album: &Entity<Album>,
     id: PictureId,
-    name: String,
+    nth: u32,
     height: Rems,
     cx: &mut App,
 ) -> Button {
+    let name = cx.language().picture_number(nth);
     let shown = album.update(cx, |album, cx| album.see(id, cx));
     let tile = |width| {
         let tile = Button::new(ElementId::Uuid(id.into())).ghost();
@@ -269,20 +268,21 @@ pub fn small_picture(
                 .rounded(radius::CONTROL)
                 .object_fit(ObjectFit::Cover);
             tile(height * ratio.clamp(NARROWEST, WIDEST))
-                .accessibility_label(name.clone())
+                .accessibility_label(name)
                 .child(small)
-                .on_click(move |_, window, cx| open(whole.clone(), name.clone(), window, cx))
+                .on_click(move |_, window, cx| open(whole.clone(), nth, window, cx))
         }
     }
 }
 
 /// Shows a picture over the window, as large as it is or as there is room.
-fn open(picture: Picture, name: String, window: &mut Window, cx: &mut App) {
+fn open(picture: Picture, nth: u32, window: &mut Window, cx: &mut App) {
     let drawn = cx.background_spawn(async move { drawing(&picture, u32::MAX) });
     let show = async move |cx: &mut AsyncWindowContext| {
         // It has been drawn small, so this goes well.
         let Ok(drawing) = drawn.await else { return };
-        let dialog = move |dialog: Dialog, window: &mut Window, _: &mut App| {
+        let dialog = move |dialog: Dialog, window: &mut Window, cx: &mut App| {
+            let name = cx.language().picture_number(nth);
             let size = drawing
                 .size(0)
                 .map(|side| side.0 as f32 / window.scale_factor());
@@ -294,7 +294,7 @@ fn open(picture: Picture, name: String, window: &mut Window, cx: &mut App) {
             let whole = div()
                 .id("whole picture")
                 .role(Role::Image)
-                .aria_label(name.clone())
+                .aria_label(name)
                 .test_support()
                 .w(size.width)
                 .h(size.height)

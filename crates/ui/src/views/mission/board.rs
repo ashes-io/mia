@@ -49,7 +49,6 @@ pub(super) struct BoardView {
     texts: HashMap<MessageId, PreparedBoardText>,
     albums: HashMap<Option<SessionId>, Entity<Album>>,
     words: Entity<WordsField>,
-    hint: SharedString,
     posting: Option<Task<()>>,
 }
 
@@ -84,8 +83,11 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe_in(desk, window, |board, _, window, cx| {
-            board.follow(window, cx)
+        cx.observe(desk, |board, _, cx| board.follow(cx)).detach();
+        cx.observe_global::<Language>(|board, cx| {
+            board.texts.clear();
+            board.list.remeasure();
+            cx.notify();
         })
         .detach();
         cx.observe_global::<Theme>(|board, cx| {
@@ -95,8 +97,8 @@ impl BoardView {
         })
         .detach();
         let host = desk.read(cx).host().clone();
-        let hint: SharedString = cx.language().write_on_the_board().into();
-        let words = cx.new(|cx| WordsField::empty(LINES, hint.clone(), &host, window, cx));
+        let words = cx
+            .new(|cx| WordsField::with_hint(LINES, |l| l.write_on_the_board(), &host, window, cx));
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&words, window, |board, _, event, window, cx| match event {
             Wrote::Go { .. } => board.post(window, cx),
@@ -116,10 +118,9 @@ impl BoardView {
             texts: HashMap::new(),
             albums: HashMap::new(),
             words,
-            hint,
             posting: None,
         };
-        board.follow(window, cx);
+        board.follow(cx);
         board
     }
 
@@ -130,14 +131,7 @@ impl BoardView {
         }
     }
 
-    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hint: SharedString = cx.language().write_on_the_board().into();
-        if self.hint != hint {
-            self.hint = hint.clone();
-            self.words
-                .update(cx, |words, cx| words.invite(hint, window, cx));
-            self.texts.clear();
-        }
+    fn follow(&mut self, cx: &mut Context<Self>) {
         let workbench = self.desk.read(cx).workbench().clone();
         let lines: Vec<_> = match workbench.board(self.mission) {
             Some(board) => board
@@ -669,7 +663,7 @@ impl BoardView {
 
         let pictures = WordsField::pictures(&self.words, cx);
         let field = WordsField::text(&self.words, cx)
-            .aria_label(self.hint.clone())
+            .aria_label(l.write_on_the_board())
             .appearance(false)
             .reading();
         let input = div()

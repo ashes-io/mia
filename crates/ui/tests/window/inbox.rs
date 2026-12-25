@@ -21,7 +21,7 @@ async fn at_the_inbox(workbench: Workbench, cx: &mut TestAppContext) -> User<'_>
 
 #[gpui_kit::test]
 async fn what_waits_is_answered_there_and_what_goes_on_is_below(cx: &mut TestAppContext) {
-    let mut user = at_the_inbox(sample::workbench(Language::English), cx).await;
+    let mut user = at_the_inbox(sample::workbench(Language::EN), cx).await;
     assert!(user.sees("Two things need you"));
     assert!(user.sees("May Docs use a tool?"));
     assert!(user.sees("In progress"));
@@ -36,8 +36,8 @@ async fn what_waits_is_answered_there_and_what_goes_on_is_below(cx: &mut TestApp
 
 #[gpui_kit::test]
 async fn work_in_progress_says_what_is_done_there_and_how_far_it_is(cx: &mut TestAppContext) {
-    let talk = sample::emoji(Language::English);
-    let workbench = sample::workbench(Language::English);
+    let talk = sample::emoji(Language::EN);
+    let workbench = sample::workbench(Language::EN);
     let backstage = Backstage::with([(id(13), talk)]);
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.press("ctrl-k");
@@ -51,7 +51,7 @@ async fn work_in_progress_says_what_is_done_there_and_how_far_it_is(cx: &mut Tes
 
 #[gpui_kit::test]
 async fn a_piece_of_work_leads_to_its_session(cx: &mut TestAppContext) {
-    let mut user = at_the_inbox(sample::workbench(Language::English), cx).await;
+    let mut user = at_the_inbox(sample::workbench(Language::EN), cx).await;
     let session = "Test four-byte emoji";
     let work = user.names(Role::Button);
     let work = work.iter().find(|name| name.starts_with(session));
@@ -62,7 +62,7 @@ async fn a_piece_of_work_leads_to_its_session(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn what_the_user_has_decided_today_can_be_looked_up(cx: &mut TestAppContext) {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let item = workbench.items.iter_mut().find(|item| item.number == 12);
     let decided = item.unwrap().decide("Merge", jiff::Timestamp::now());
     assert!(decided.is_ok());

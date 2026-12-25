@@ -18,6 +18,19 @@ pub enum PictureKind {
     Jpeg,
 }
 
+/// Why a file cannot be made into a picture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum NoPicture {
+    #[error("the file cannot be read: {0}")]
+    Unreadable(String),
+    /// It is of another kind, or damaged.
+    #[error("this is no image that mia knows")]
+    NoImage,
+    /// No agent would take it, not even smaller.
+    #[error("this image is too large")]
+    TooLarge,
+}
+
 impl Picture {
     /// How many bytes it has at most. The strictest provider takes 5 MiB of base64.
     pub const MOST_BYTES: usize = 5 * 1024 * 1024 / 4 * 3;

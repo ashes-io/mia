@@ -25,7 +25,7 @@ pub struct Open<'a> {
 
 /// The worker on the stream decoder is done, and the panel beside it is open.
 pub async fn open(cx: &mut TestAppContext) -> Open<'_> {
-    let (review, lines) = sample::changes::review(Language::English);
+    let (review, lines) = sample::changes::review(Language::EN);
     let compared = lines.clone();
     let compare = move |file: &ChangedFile| Ok(compared[&file.path].clone());
     let user = opened(WORKER, json!({}), review.clone(), compare, cx).await;
@@ -44,7 +44,7 @@ pub async fn opened<'a>(
     compare: impl Fn(&ChangedFile) -> std::result::Result<String, Refused> + 'static,
     cx: &'a mut TestAppContext,
 ) -> User<'a> {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let mut sessions = workbench.sessions.iter_mut();
     let worker = sessions.find(|it| it.id == id(WORKER)).unwrap();
     sample::changes::leave(worker, review.changes.extent());
@@ -168,7 +168,7 @@ async fn a_file_counts_as_seen_until_it_changes(cx: &mut TestAppContext) {
     assert!(user.sees("lossy.rs, deleted, 0 added, 3 removed, seen"));
 
     // It is known when mia is started again.
-    let (review, _) = sample::changes::review(Language::English);
+    let (review, _) = sample::changes::review(Language::EN);
     let compare = |_: &ChangedFile| Err(Hurdle::Changed.into());
     let cx = user.cx;
     let mut user = opened(WORKER, kept, review, compare, cx).await;
@@ -249,7 +249,7 @@ async fn what_mia_cannot_tell_is_said(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn the_home_of_a_bot_leads_to_the_changes_of_its_workers(cx: &mut TestAppContext) {
-    let (review, lines) = sample::changes::review(Language::English);
+    let (review, lines) = sample::changes::review(Language::EN);
     let compare = move |file: &ChangedFile| Ok(lines[&file.path].clone());
     let home = 100 + sample::CELIA;
     let mut user = opened(home, json!({}), review, compare, cx).await;

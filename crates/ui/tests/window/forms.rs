@@ -22,7 +22,7 @@ fn deed(deed: Deed) -> Command {
 
 /// The window with changes that stand like this towards the branch they are for.
 async fn standing(standing: Standing, uncommitted: bool, cx: &mut TestAppContext) -> User<'_> {
-    let (review, lines) = sample::changes::review(Language::English);
+    let (review, lines) = sample::changes::review(Language::EN);
     let mut changes = Changes::clone(&review.changes);
     if uncommitted {
         changes.uncommitted = vec!["README.md".into()];
@@ -40,7 +40,7 @@ const FITS: Standing = Standing::Clean {
 };
 
 fn seen() -> Snapshot {
-    sample::changes::review(Language::English)
+    sample::changes::review(Language::EN)
         .0
         .changes
         .snapshot
@@ -290,7 +290,7 @@ async fn a_comment_that_is_sent_while_it_is_changed_becomes_another(cx: &mut Tes
 
 #[gpui_kit::test]
 async fn the_card_leads_to_the_changes_and_to_a_pull_request(cx: &mut TestAppContext) {
-    let (review, lines) = sample::changes::review(Language::English);
+    let (review, lines) = sample::changes::review(Language::EN);
     let compare = move |file: &ChangedFile| Ok(lines[&file.path].clone());
     let mut user = opened(13, json!({}), review, compare, cx).await;
     assert!(user.names(Part::TreeItem).is_empty());
@@ -305,8 +305,8 @@ async fn the_card_leads_to_the_changes_and_to_a_pull_request(cx: &mut TestAppCon
 #[gpui_kit::test]
 async fn a_pull_request_says_how_it_is_doing(cx: &mut TestAppContext) {
     let mut user = standing(FITS, false, cx).await;
-    let mut workbench = sample::workbench(Language::English);
-    let (review, _) = sample::changes::review(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
+    let (review, _) = sample::changes::review(Language::EN);
     let mut sessions = workbench.sessions.iter_mut();
     let worker = sessions.find(|it| it.id == id(WORKER)).unwrap();
     sample::changes::leave(worker, review.changes.extent());

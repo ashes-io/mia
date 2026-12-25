@@ -20,8 +20,8 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Language, Sign,
-    TextSize as _, button, empty_state, form, height, main_button, problem_note, pt, radius, sign,
-    spoken, text_field,
+    TextSize as _, button, empty_state, form, height, hint, main_button, problem_note, pt, radius,
+    sign, spoken, text_field,
     window::{
         desk::{Desk, Spot},
         search::fit,
@@ -43,7 +43,7 @@ pub fn open(
 ) -> AnyView {
     cx.new(|cx| {
         cx.observe(setup, |_, _, cx| cx.notify()).detach();
-        let search = search_field(cx.language().search_the_models(), window, cx);
+        let search = search_field(|l| l.search_the_models(), window, cx);
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         Models {
             desk: desk.clone(),
@@ -54,8 +54,14 @@ pub fn open(
     .into()
 }
 
-fn search_field(hint: &'static str, window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    cx.new(|cx| InputState::new(window, cx).placeholder(hint))
+fn search_field(
+    example: fn(Language) -> &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<InputState> {
+    let field = cx.new(|cx| InputState::new(window, cx));
+    hint(&field, example, window, cx);
+    field
 }
 
 struct Models {
@@ -181,7 +187,7 @@ pub fn open_new(
     setup.update(cx, |setup, cx| setup.list_models(provider, cx));
     cx.new(|cx| {
         cx.observe(setup, |_, _, cx| cx.notify()).detach();
-        let search = search_field(cx.language().name_or_id(), window, cx);
+        let search = search_field(|l| l.name_or_id(), window, cx);
         search.update(cx, |search, cx| search.focus(window, cx));
         cx.subscribe(&search, |page: &mut AddModels, _, event, cx| {
             if let InputEvent::PressEnter { .. } = event {

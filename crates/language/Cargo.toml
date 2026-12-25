@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# English in other letters, for tests of the window.
+pseudo = []
+
 [dependencies]
 fluent-bundle.workspace = true
 icu_calendar.workspace = true
@@ -28,6 +32,7 @@ fluent-syntax.workspace = true
 
 [dev-dependencies]
 fluent-syntax.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

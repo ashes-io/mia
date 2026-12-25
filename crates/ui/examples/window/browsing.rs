@@ -11,8 +11,8 @@ use mia_browser::{
 use mia_ui::Language;
 use serde_json::{Value, json};
 
-use crate::{
-    sample::{self, Backstage, Scripted, id, page},
+use super::{
+    sample::{self, Backstage, Either as _, Scripted, id, page},
     scenes::{Scene, State, usual, without_browser},
 };
 
@@ -70,7 +70,7 @@ pub const SCENES: &[Scene] = &[
             });
             let session = id(SHOWN);
             let browser = &state.backstage.browser;
-            let file = l.pick("report.pdf", "季度报告.pdf");
+            let file = l.either("report.pdf", "季度报告.pdf");
             browser.tell(Event::Downloaded(session, file.into()));
             browser.tell(Event::LedOut(FIRST, "mailto:team@example.com".into()));
             state
@@ -81,7 +81,7 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "browser-asked",
         state: |l| {
-            let reason = l.pick(
+            let reason = l.either(
                 "The staging site wants a login. Please sign in; I go on from the dashboard.",
                 "预发布网站要登录。请你登录一下，我接着从仪表盘往下做。",
             );
@@ -100,7 +100,7 @@ pub const SCENES: &[Scene] = &[
             with(l, |page| {
                 page.dialog = Some(Dialog {
                     kind: DialogKind::Prompt,
-                    message: l.pick("Name of the new branch", "新分支的名字").into(),
+                    message: l.either("Name of the new branch", "新分支的名字").into(),
                     suggested: "fix/decoder".into(),
                 });
             })
@@ -230,9 +230,9 @@ fn with(l: Language, change: impl FnOnce(&mut Page)) -> State {
     let browser: &Scripted = &state.backstage.browser;
     browser.paints(a_page);
     let session = id(SHOWN);
-    let other = l.pick("Emoji in Unicode", "Unicode 里的表情符号");
+    let other = l.either("Emoji in Unicode", "Unicode 里的表情符号");
     browser.opens(session, page(2, "https://unicode.example/emoji", other));
-    let title = l.pick("How a stream is decoded", "流是怎么解码的");
+    let title = l.either("How a stream is decoded", "流是怎么解码的");
     let mut front = page(
         FIRST.0,
         "https://docs.example.com/guide/stream-decoder",

@@ -43,7 +43,7 @@ fn is_open(user: &mut User) -> bool {
 #[gpui_kit::test]
 async fn a_window_with_nothing_going_on_closes_at_once(cx: &mut TestAppContext) {
     let idle = [("Fix the parser", SessionState::Idle(None))];
-    let mut user = user(&idle, Language::English, cx).await;
+    let mut user = user(&idle, Language::EN, cx).await;
     assert!(close(&mut user));
 }
 
@@ -52,7 +52,7 @@ async fn whoever_closes_the_window_during_work_is_told_once_that_mia_goes_on(
     cx: &mut TestAppContext,
 ) {
     let working = [("Fix the parser", SessionState::Working)];
-    let mut first = user(&working, Language::English, cx).await;
+    let mut first = user(&working, Language::EN, cx).await;
     assert!(!close(&mut first));
     let told = "One session goes on without the window. To get the window back, start mia again.";
     assert!(says(&mut first, told));
@@ -67,7 +67,7 @@ async fn whoever_closes_the_window_during_work_is_told_once_that_mia_goes_on(
     first.pause();
     let memory = first.kept("window").unwrap();
 
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     workbench.sessions = vec![session(100, Role::Direct, "", SessionState::Working, 1)];
     let mut second = User::who_remembers(memory, workbench, cx).await;
     assert!(close(&mut second));
@@ -83,7 +83,7 @@ async fn quitting_names_what_it_cuts_off(cx: &mut TestAppContext) {
         ("文档", SessionState::Unknown),
         ("空闲", SessionState::Idle(None)),
     ];
-    let mut user = user(&sessions, Language::Chinese, cx).await;
+    let mut user = user(&sessions, Language::ZH_HANS, cx).await;
     user.press("ctrl-q");
     let question = "“解析器”、“发版说明”、“清理”和另外 1 个会话将中断，下次打开 mia 后可以继续。";
     assert!(says(&mut user, question));
@@ -99,7 +99,7 @@ async fn quitting_names_what_it_cuts_off(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_palette_quits_too_and_asks_only_if_something_is_at_work(cx: &mut TestAppContext) {
     let sessions = [("Fix the parser", SessionState::Working)];
-    let mut user = user(&sessions, Language::English, cx).await;
+    let mut user = user(&sessions, Language::EN, cx).await;
     user.press("ctrl-k");
     user.type_in("quit");
     user.press("enter");
@@ -107,7 +107,7 @@ async fn the_palette_quits_too_and_asks_only_if_something_is_at_work(cx: &mut Te
     assert!(says(&mut user, question));
     user.press("escape");
 
-    let mut idle = sample::workbench(Language::English);
+    let mut idle = sample::workbench(Language::EN);
     idle.sessions = vec![session(100, Role::Direct, "", SessionState::Idle(None), 1)];
     let hourly = Plan {
         name: "Every hour".into(),

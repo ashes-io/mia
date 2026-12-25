@@ -7,15 +7,16 @@ use std::{
     path::Path,
 };
 
-use gpui_kit::{App, AppContext as _, Entity, PathPromptOptions, SharedString, Task};
+use gpui_kit::{App, AppContext as _, Entity, PathPromptOptions, Task};
 use image::{
     DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, ImageResult,
     codecs::jpeg::JpegEncoder, imageops::FilterType, metadata::Orientation,
 };
+pub use mia_domain::NoPicture;
 use mia_domain::{Command, Picture, PictureId};
 use uuid::Uuid;
 
-use crate::{Language, window::desk::Desk};
+use crate::window::desk::Desk;
 
 /// No photograph is larger.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
@@ -29,16 +30,6 @@ const WHOLE_SIDE: u32 = 2000;
 
 /// Hardly anybody sees a difference to a better one, which would be far larger.
 const QUALITY: u8 = 85;
-
-/// Why a file cannot be made into a picture.
-#[derive(Clone, Debug, PartialEq)]
-pub enum NoPicture {
-    Unreadable(String),
-    /// It is of another kind, or damaged.
-    NoImage,
-    /// No agent would take it, not even smaller.
-    TooLarge,
-}
 
 /// Lets the user pick a file, and has mia keep the middle of the image in it. `None` if they have
 /// picked nothing, or if mia cannot keep it, which the desk says by itself.
@@ -146,16 +137,6 @@ fn small(bytes: &[u8]) -> ImageResult<Option<Picture>> {
     let side = image.width().min(image.height()).min(SIDE);
     let image = image.resize_to_fill(side, side, FilterType::Lanczos3);
     Ok(Picture::new(png(&image.into_rgba8().into())?))
-}
-
-impl Language {
-    pub fn no_picture(self, problem: &NoPicture) -> SharedString {
-        match problem {
-            NoPicture::Unreadable(reason) => self.picture_unreadable(reason).into(),
-            NoPicture::NoImage => self.picture_unknown().into(),
-            NoPicture::TooLarge => self.picture_too_large().into(),
-        }
-    }
 }
 
 #[cfg(test)]

@@ -141,8 +141,8 @@ mod tests {
             let grace = SignedDuration::ZERO;
             let wake = Wake::At { schedule, grace };
             let now = at("2026-12-23T04:00:00Z");
-            assert_eq!(Language::English.wake(&wake, now, &shanghai()), english);
-            assert_eq!(Language::Chinese.wake(&wake, now, &shanghai()), chinese);
+            assert_eq!(Language::EN.wake(&wake, now, &shanghai()), english);
+            assert_eq!(Language::ZH_HANS.wake(&wake, now, &shanghai()), chinese);
         }
     }
 
@@ -155,14 +155,14 @@ mod tests {
             number: None,
         };
         assert_eq!(
-            Language::English.watch(&watch),
+            Language::EN.watch(&watch),
             "Pull request opened, checks finished"
         );
-        assert_eq!(Language::Chinese.watch(&watch), "新的 PR、检查完成");
+        assert_eq!(Language::ZH_HANS.watch(&watch), "新的 PR、检查完成");
         watch.events = [EventKind::PullRequestCommented, EventKind::IssueCommented].into();
         (watch.number, watch.label) = (Some(7), Some("bug".into()));
-        assert_eq!(Language::English.watch(&watch), "New comment (#7, bug)");
-        assert_eq!(Language::Chinese.watch(&watch), "新评论（#7、bug）");
+        assert_eq!(Language::EN.watch(&watch), "New comment (#7, bug)");
+        assert_eq!(Language::ZH_HANS.watch(&watch), "新评论（#7、bug）");
     }
 
     #[test]
@@ -207,10 +207,10 @@ mod tests {
             ),
         ] {
             let (time, zone) = (at(time), shanghai());
-            assert_eq!(Language::English.moment(time, now, &zone), english);
-            assert_eq!(Language::Chinese.moment(time, now, &zone), chinese);
-            assert_eq!(Language::English.soon(time, now, &zone), soon_english);
-            assert_eq!(Language::Chinese.soon(time, now, &zone), soon_chinese);
+            assert_eq!(Language::EN.moment(time, now, &zone), english);
+            assert_eq!(Language::ZH_HANS.moment(time, now, &zone), chinese);
+            assert_eq!(Language::EN.soon(time, now, &zone), soon_english);
+            assert_eq!(Language::ZH_HANS.soon(time, now, &zone), soon_chinese);
         }
     }
 }

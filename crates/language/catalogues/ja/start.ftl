@@ -1,0 +1,14 @@
+what-to-do-today = 今日は何をしますか？
+how-to-begin = やりたいことを書いてエージェントを選べば、始まります。
+example-of-a-wish = 例：チェックアウトのページを2列にして、スマートフォンでは1列にする
+what-is-to-be-done = すること
+begin = 開始
+or-ask-a-bot = または、長く任せられるボットを作る
+when-told-to = あなたが指示したとき
+work-here = このコンピューターで作業する
+connect-to-another-computer = 別のコンピューターに接続
+enter-pairing-code-about = 接続先のコンピューターでmiaの設定またはターミナルに表示された1回限りのペアリングコードを貼り付けてください。
+name-of-this-device = この端末の名前
+pairing-code = ペアリングコード
+connect-device = 接続
+connecting-device = 接続中…

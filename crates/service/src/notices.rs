@@ -270,9 +270,7 @@ mod tests {
             let to = self.start + Duration::from_secs(self.seconds);
             let mut next = Some(from);
             while let Some(now) = next.filter(|now| *now < to) {
-                let notice = self
-                    .notices
-                    .look(workbench, is_seen, Language::English, now);
+                let notice = self.notices.look(workbench, is_seen, Language::EN, now);
                 self.told.extend(notice);
                 next = self.notices.due();
             }

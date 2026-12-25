@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use mia_domain::*;
 use mia_ui::Language;
 
-use super::{CELIA, Script, Talk, agent, ago, call, id, item, session, workbench};
+use super::{CELIA, Either as _, Script, Talk, agent, ago, call, id, item, session, workbench};
 
 /// The goal, and the mission that is there to reach it.
 pub const COUPONS: u128 = 40;
@@ -56,7 +56,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
 
     let mut goal = item(
         COUPONS,
-        l.pick("Coupons at the checkout", "结算页支持优惠券"),
+        l.either("Coupons at the checkout", "结算页支持优惠券"),
         CELIA,
     );
     goal.owner = in_shop();
@@ -86,31 +86,31 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
     };
     let mut table = part(
         41,
-        l.pick("Table of the coupons", "券的数据表"),
+        l.either("Table of the coupons", "券的数据表"),
         &[],
         "db/coupons",
     );
     table.finish(0, ago(25)).unwrap();
     let mut prices = part(
         42,
-        l.pick("Calculation of prices", "价格计算"),
+        l.either("Calculation of prices", "价格计算"),
         &[41],
         "src/price",
     );
     prices.proceed(ago(9)).unwrap();
-    let field = l.pick("Field at the checkout", "结算页的输入框");
+    let field = l.either("Field at the checkout", "结算页的输入框");
     let mut field = part(43, field, &[41], "src/checkout");
     field.proceed(ago(6)).unwrap();
     let mut give_out = part(
         44,
-        l.pick("Give out coupons", "后台发券"),
+        l.either("Give out coupons", "后台发券"),
         &[41],
         "src/admin",
     );
     give_out.finish(0, ago(14)).unwrap();
     let test = part(
         45,
-        l.pick("Test from end to end", "端到端测试"),
+        l.either("Test from end to end", "端到端测试"),
         &[42, 43],
         "tests",
     );
@@ -123,7 +123,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
     let mut members = vec![
         (
             FIELD,
-            l.pick("Field", "页面"),
+            l.either("Field", "页面"),
             Duty::Build,
             43,
             agent("codex", "gpt", "medium"),
@@ -132,7 +132,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         ),
         (
             PRICES,
-            l.pick("Prices", "接口"),
+            l.either("Prices", "接口"),
             Duty::Build,
             42,
             agent("claude", "sonnet", "high"),
@@ -141,7 +141,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         ),
         (
             JUDGE,
-            l.pick("Judge", "检验"),
+            l.either("Judge", "检验"),
             Duty::Review,
             42,
             agent("agy", "gemini neon", "high"),
@@ -150,7 +150,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         ),
         (
             CHECKOUT,
-            l.pick("End to end", "端到端"),
+            l.either("End to end", "端到端"),
             Duty::Build,
             45,
             agent("pi", "qwen-coder", "low"),
@@ -164,8 +164,8 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
             let runs = agent("claude", "opus", "high");
             (n, name, Duty::Lead, COUPONS, runs, state, minutes)
         };
-        let first = l.pick("Lead 1", "领队1号");
-        let second = l.pick("Lead 2", "领队2号");
+        let first = l.either("Lead 1", "领队1号");
+        let second = l.either("Lead 2", "领队2号");
         members.push(lead(FIRST_LEAD, first, reported(), 20));
         members.push(lead(LEAD, second, reported(), 4));
     }
@@ -245,7 +245,7 @@ fn hand_in(gate: &mut Gate, tree: &str, faults: Option<&[Fault]>, minutes: i64) 
 }
 
 fn wrong_sum(l: Language) -> Fault {
-    let text = l.pick(
+    let text = l.either(
         "With two coupons the discount comes off before the fixed amount.",
         "两张券同时使用时先折扣后满减，与要求相反。",
     );
@@ -273,7 +273,7 @@ pub fn at_it(l: Language) -> Vec<(SessionId, Talk)> {
         (id(n), Script::since(3).now(live))
     };
     let writing = Live {
-        writing: Some(Passage::Text(l.pick("The sum", "总价").into())),
+        writing: Some(Passage::Text(l.either("The sum", "总价").into())),
         ..Live::default()
     };
     vec![
@@ -287,7 +287,7 @@ pub fn at_it(l: Language) -> Vec<(SessionId, Talk)> {
 pub fn crowded_mission(l: Language, formation: Formation) -> Workbench {
     let mut workbench = mission(l, formation);
     for n in 0..24 {
-        let title = format!("{} {}", l.pick("Translate page", "翻译页面"), n + 1);
+        let title = format!("{} {}", l.either("Translate page", "翻译页面"), n + 1);
         let mut part = item(50 + n, &title, CELIA);
         part.owner = in_shop();
         if n < 14 {
@@ -305,7 +305,7 @@ pub fn crowded_mission(l: Language, formation: Formation) -> Workbench {
     }
     let mission = workbench.missions.last_mut().unwrap();
     for (n, worked_on) in [64, 65, 65, 66].into_iter().enumerate() {
-        let name = l.pick(
+        let name = l.either(
             ["Translator", "Second translator", "Proofreader", "Glossary"][n],
             ["译者", "第二译者", "校对", "术语"][n],
         );
@@ -339,47 +339,47 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let requirements = vec![
         Requirement {
             text: l
-                .pick(
+                .either(
                     "Every route responds identically to the old server",
                     "所有路由的响应与旧版一致",
                 )
                 .into(),
             check: l
-                .pick("Contract test suite passes", "契约测试全部通过")
+                .either("Contract test suite passes", "契约测试全部通过")
                 .into(),
         },
         Requirement {
             text: l
-                .pick(
+                .either(
                     "Refund and retry paths keep their exact behaviour",
                     "退款与重试行为保持一致",
                 )
                 .into(),
             check: l
-                .pick("Challenge finds no counterexample", "测试未发现反例")
+                .either("Challenge finds no counterexample", "测试未发现反例")
                 .into(),
         },
         Requirement {
             text: l
-                .pick("Throughput improves by at least 30%", "吞吐提升 30% 以上")
+                .either("Throughput improves by at least 30%", "吞吐提升 30% 以上")
                 .into(),
             check: l
-                .pick("bench/run.sh against baseline", "bench/run.sh 对比基准")
+                .either("bench/run.sh against baseline", "bench/run.sh 对比基准")
                 .into(),
         },
         Requirement {
             text: l
-                .pick("Strict TypeScript types throughout", "类型检查完整无误")
+                .either("Strict TypeScript types throughout", "类型检查完整无误")
                 .into(),
             check: "tsc --strict".into(),
         },
     ];
     let off_limits = vec![
-        l.pick("Relax or skip existing tests", "放宽或跳过已有的测试")
+        l.either("Relax or skip existing tests", "放宽或跳过已有的测试")
             .into(),
-        l.pick("Change the database schema", "改动数据库结构")
+        l.either("Change the database schema", "改动数据库结构")
             .into(),
-        l.pick("Publish a release", "自行发布版本").into(),
+        l.either("Publish a release", "自行发布版本").into(),
     ];
     let limits = MissionLimits {
         members: 6,
@@ -411,7 +411,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     };
     let mut mission = Mission::new(id(COUPONS), in_shop(), terms, worktree, ago(192));
     mission.change_lead(
-        l.pick(
+        l.either(
             "The refund path lacks a contract test; Challenge checks it next.",
             "退款路径缺少契约测试，已安排测试优先验证。",
         )
@@ -421,7 +421,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let whole_duties = || Formation::Teamwork.arrangement().goal_gate.iter().cloned();
     let mut goal = item(
         COUPONS,
-        l.pick(
+        l.either(
             "Migrate REST service to Fastify",
             "将 REST 服务迁移到 Fastify",
         ),
@@ -458,7 +458,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
 
     let mut m1 = milestone(
         81,
-        l.pick("Map existing routes", "梳理现状"),
+        l.either("Map existing routes", "梳理现状"),
         &[],
         vec![Duty::Review, Duty::Audit],
     );
@@ -474,7 +474,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
             id(JUDGE),
             Judgement {
                 checked: l
-                    .pick("Checked all 28 route signatures", "核对全部 28 条路由签名")
+                    .either("Checked all 28 route signatures", "核对全部 28 条路由签名")
                     .into(),
                 faults: Vec::new(),
                 requirements: Vec::new(),
@@ -492,7 +492,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
                     Finding {
                         is_met: true,
                         how: l
-                            .pick(
+                            .either(
                                 "Contract test suite audited independently",
                                 "契约测试已由审计独立复核",
                             )
@@ -501,7 +501,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
                     Finding {
                         is_met: false,
                         how: l
-                            .pick(
+                            .either(
                                 "Challenge still checking refund retries",
                                 "测试正在验证退款重试边界",
                             )
@@ -517,7 +517,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
 
     let mut m2 = milestone(
         82,
-        l.pick("Run new and old routes side by side", "新接口和旧接口并行"),
+        l.either("Run new and old routes side by side", "新接口和旧接口并行"),
         &[81],
         whole_duties().collect(),
     );
@@ -525,13 +525,13 @@ pub fn teamwork_mission(l: Language) -> Workbench {
 
     let m3 = milestone(
         83,
-        l.pick("Switch traffic", "切换流量"),
+        l.either("Switch traffic", "切换流量"),
         &[82],
         whole_duties().collect(),
     );
     let m4 = milestone(
         84,
-        l.pick("Remove old routes", "拆掉旧接口"),
+        l.either("Remove old routes", "拆掉旧接口"),
         &[83],
         whole_duties().collect(),
     );
@@ -557,7 +557,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let mut w1 = work_in(
         85,
         82,
-        l.pick("Contract tests for every route", "给每条路由补上契约测试"),
+        l.either("Contract tests for every route", "给每条路由补上契约测试"),
         "tests/contracts",
         Vec::new(),
     );
@@ -567,7 +567,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let mut w2 = work_in(
         86,
         82,
-        l.pick("User and login routes", "用户和登录的路由"),
+        l.either("User and login routes", "用户和登录的路由"),
         "src/routes/auth",
         Vec::new(),
     );
@@ -577,7 +577,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let mut w3 = work_in(
         87,
         82,
-        l.pick("Orders and payment routes", "订单和支付的路由"),
+        l.either("Orders and payment routes", "订单和支付的路由"),
         "src/routes/orders",
         vec![Duty::Challenge],
     );
@@ -606,7 +606,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let mut w4 = work_in(
         88,
         82,
-        l.pick("Uploads and downloads", "上传和下载"),
+        l.either("Uploads and downloads", "上传和下载"),
         "src/routes/files",
         Vec::new(),
     );
@@ -615,21 +615,21 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let w5 = work_in(
         89,
         83,
-        l.pick("Feature flag switch", "流量开关"),
+        l.either("Feature flag switch", "流量开关"),
         "src/proxy",
         Vec::new(),
     );
     let w6 = work_in(
         90,
         83,
-        l.pick("Shadow metrics", "双写指标对比"),
+        l.either("Shadow metrics", "双写指标对比"),
         "src/metrics",
         Vec::new(),
     );
     let w7 = work_in(
         91,
         84,
-        l.pick("Drop Express adapter", "移除 Express 适配层"),
+        l.either("Drop Express adapter", "移除 Express 适配层"),
         "src/legacy",
         Vec::new(),
     );
@@ -649,7 +649,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
     let members = [
         (
             FIRST_LEAD,
-            l.pick("Lead 1", "领队1号"),
+            l.either("Lead 1", "领队1号"),
             Duty::Lead,
             COUPONS,
             agent("claude", "opus", "high"),
@@ -659,7 +659,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         ),
         (
             LEAD,
-            l.pick("Lead 2", "领队2号"),
+            l.either("Lead 2", "领队2号"),
             Duty::Lead,
             COUPONS,
             agent("claude", "opus", "high"),
@@ -669,7 +669,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         ),
         (
             FIELD,
-            l.pick("Orders", "订单接口"),
+            l.either("Orders", "订单接口"),
             Duty::Build,
             87,
             agent("claude", "sonnet", "high"),
@@ -679,7 +679,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         ),
         (
             PRICES,
-            l.pick("Files", "文件接口"),
+            l.either("Files", "文件接口"),
             Duty::Build,
             88,
             agent("claude", "sonnet", "high"),
@@ -689,7 +689,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         ),
         (
             JUDGE,
-            l.pick("Reviewer", "审查员"),
+            l.either("Reviewer", "审查员"),
             Duty::Review,
             87,
             agent("agy", "gemini neon", "high"),
@@ -699,7 +699,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         ),
         (
             432,
-            l.pick("Challenger", "测试员"),
+            l.either("Challenger", "测试员"),
             Duty::Challenge,
             87,
             agent("claude", "opus", "high"),
@@ -709,7 +709,7 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         ),
         (
             431,
-            l.pick("Auditor", "审计员"),
+            l.either("Auditor", "审计员"),
             Duty::Audit,
             81,
             agent("codex", "gpt", "high"),
@@ -785,16 +785,16 @@ pub fn workflow_mission(l: Language) -> Workbench {
            parallel(todo, lambda it: agent(it, duty=\"build\"))\n\n\
          phase(\"{recheck}\")\n\
          parallel(files, lambda f: agent(\"{recheck_prefix}\" + f, name=f, duty=\"review\"))\n",
-        find = l.pick("Find files", "找出文件"),
-        list_prompt = l.pick(
+        find = l.either("Find files", "找出文件"),
+        list_prompt = l.either(
             "List files changed against main",
             "列出相对 main 改过的文件"
         ),
-        review = l.pick("Review each file", "逐个审查"),
-        check_prefix = l.pick("Review ", "审查 "),
-        fix = l.pick("Fix issues", "逐个修复"),
-        recheck = l.pick("Recheck", "复审"),
-        recheck_prefix = l.pick("Recheck ", "复审 "),
+        review = l.either("Review each file", "逐个审查"),
+        check_prefix = l.either("Review ", "审查 "),
+        fix = l.either("Fix issues", "逐个修复"),
+        recheck = l.either("Recheck", "复审"),
+        recheck_prefix = l.either("Recheck ", "复审 "),
     );
     let limits = MissionLimits {
         members: 3,
@@ -823,7 +823,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
     let mut mission = Mission::new(id(COUPONS), in_shop(), terms, worktree, ago(6));
     let mut goal = item(
         COUPONS,
-        l.pick("Review changed files one by one", "逐文件审查"),
+        l.either("Review changed files one by one", "逐文件审查"),
         CELIA,
     );
     goal.owner = in_shop();
@@ -835,7 +835,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
     let members = [
         (
             441,
-            l.pick("Scout", "探索"),
+            l.either("Scout", "探索"),
             Duty::Explore,
             agent("pi", "qwen-coder", "low"),
             reported(),
@@ -903,8 +903,8 @@ pub fn workflow_mission(l: Language) -> Workbench {
     let home = session(CELIAS_HOME, Role::Home(in_shop()), "", reported(), 6);
     workbench.sessions.push(home);
 
-    let find_phase = l.pick("Find files", "找出文件").to_owned();
-    let review_phase = l.pick("Review each file", "逐个审查").to_owned();
+    let find_phase = l.either("Find files", "找出文件").to_owned();
+    let review_phase = l.either("Review each file", "逐个审查").to_owned();
     let call = |place: &str,
                 line: usize,
                 phase: &str,
@@ -926,7 +926,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
         call
     };
     let ok = |words: &str| CallState::Over(Ok(serde_json::Value::String(words.into())));
-    let clean = l.pick("No issues found", "没有问题");
+    let clean = l.either("No issues found", "没有问题");
     let calls = vec![
         call(
             "1",
@@ -935,7 +935,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
             "explore",
             "git diff main",
             Some(441),
-            ok(l.pick("8 files", "8 个文件")),
+            ok(l.either("8 files", "8 个文件")),
         ),
         call(
             "2.1.1",
@@ -953,7 +953,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
             "review",
             "src/cart/coupon.ts",
             Some(JUDGE),
-            ok(l.pick("2 issues: expired coupon unhandled", "2 处问题：未处理过期")),
+            ok(l.either("2 issues: expired coupon unhandled", "2 处问题：未处理过期")),
         ),
         call(
             "2.3.1",
@@ -962,7 +962,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
             "review",
             "src/api/orders.ts",
             Some(PRICES),
-            ok(l.pick("1 issue: error swallowed", "1 处问题：错误被吞掉")),
+            ok(l.either("1 issue: error swallowed", "1 处问题：错误被吞掉")),
         ),
         call(
             "2.4.1",
@@ -1016,12 +1016,12 @@ pub fn workflow_mission(l: Language) -> Workbench {
     workflow.log = vec![
         ScriptLine {
             phase: Some(find_phase),
-            text: l.pick("8 files to review", "8 个文件待审").into(),
+            text: l.either("8 files to review", "8 个文件待审").into(),
         },
         ScriptLine {
             phase: Some(review_phase.clone()),
             text: l
-                .pick(
+                .either(
                     "coupon.ts: expired coupon unhandled",
                     "coupon.ts：未处理过期",
                 )
@@ -1030,7 +1030,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
         ScriptLine {
             phase: Some(review_phase),
             text: l
-                .pick("orders.ts: error swallowed", "orders.ts：错误被吞掉")
+                .either("orders.ts: error swallowed", "orders.ts：错误被吞掉")
                 .into(),
         },
     ];
@@ -1099,7 +1099,7 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
         lead,
         prices,
         Kind::Job,
-        l.pick(
+        l.either(
             "@everybody Goal: coupons at the checkout. @Prices takes the table and price calculation, @Field takes the field and admin page, and @End to end tests after #42 and #43. Every change goes through @Judge.",
             "@全体 目标：结算页支持优惠券。@接口 负责数据表与价格计算，@页面 负责输入框与后台，@端到端 在 #42、#43 之后做端到端测试。每项改动都由 @检验 审查后合入。",
         ),
@@ -1109,9 +1109,9 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
 
     for nth in 0..extra_posts {
         let speaker = Speaker::Party([prices, field, judge][nth % 3]);
-        let note = match l {
-            Language::English => format!("Note {} on coupon edge cases.", nth + 1),
-            Language::Chinese => format!("关于优惠券边界情况的第 {} 条记录。", nth + 1),
+        let note = match l.tag().starts_with("zh") {
+            false => format!("Note {} on coupon edge cases.", nth + 1),
+            true => format!("关于优惠券边界情况的第 {} 条记录。", nth + 1),
         };
         post(speaker, Vec::new(), &note, None, 20);
     }
@@ -1120,7 +1120,7 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
         prices,
         field,
         Kind::Question,
-        l.pick(
+        l.either(
             "@Field Let `price(cart, coupon?)` return `Expired` instead of throwing when a coupon is past its date. Does that fit the field?",
             "@页面 价格接口定为 `price(cart, coupon?)`，过期的券返回 `Expired`，不抛异常。这样可以吗？",
         ),
@@ -1130,7 +1130,7 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
     post(
         Speaker::Party(field),
         vec![prices],
-        l.pick(
+        l.either(
             "@Prices Yes — I will show “Expired” right below the input.",
             "@接口 可以。“已过期”会显示在输入框下方。",
         ),
@@ -1141,7 +1141,7 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
         judge,
         prices,
         Kind::Judgement { passed: false },
-        l.pick(
+        l.either(
             "With two coupons the discount comes off before the fixed amount.",
             "两张券同时使用时先折扣后满减，与要求相反。",
         ),
@@ -1151,7 +1151,7 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
     post(
         Speaker::User,
         vec![lead, field, prices, judge, checkout],
-        l.pick(
+        l.either(
             "Percentage coupons are once per customer a day.",
             "折扣券每人每天限用一次。",
         ),
@@ -1162,7 +1162,7 @@ pub fn fill_board(workbench: &mut Workbench, l: Language, extra_posts: usize) {
         prices,
         lead,
         Kind::HandedIn,
-        l.pick(
+        l.either(
             "@Judge Order fixed and the daily limit is covered; ready for another look.",
             "@检验 顺序已改正，每日限用一次也已加上，请复审。",
         ),

@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn what_differs_only_in_a_name_is_told_in_one_sentence() {
-        let l = Language::English;
+        let l = Language::EN;
         let started = |name| sentence(l, vec![named(name)], |l, at| l.did_start(at[0]));
         let mut line = started("The test");
         assert!(line.join(&started("The names")));
@@ -430,10 +430,7 @@ mod tests {
             });
             pieces.collect::<Vec<_>>()
         };
-        assert_eq!(
-            pieces(Language::English),
-            ["Handed", "[#1]", "over to", "[Ada]"]
-        );
-        assert_eq!(pieces(Language::Chinese), ["将", "[#1]", "转交给", "[Ada]"]);
+        assert_eq!(pieces(Language::EN), ["Handed", "[#1]", "over to", "[Ada]"]);
+        assert_eq!(pieces(Language::ZH_HANS), ["将", "[#1]", "转交给", "[Ada]"]);
     }
 }

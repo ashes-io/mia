@@ -23,7 +23,7 @@ use crate::{
 };
 
 fn english() -> Workbench {
-    sample::workbench(Language::English)
+    sample::workbench(Language::EN)
 }
 
 /// The names of the open sessions.
@@ -118,7 +118,7 @@ async fn an_agent_that_does_not_respond_leads_the_user_to_it(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppContext) {
-    let mut user = User::of(sample::stuck(Language::English), cx).await;
+    let mut user = User::of(sample::stuck(Language::EN), cx).await;
     user.resize(1240., 1600.);
     assert!(user.sees("Waits for you, Five things need you"));
     assert!(user.sees("This has gone on for long without you. Go on?"));
@@ -147,7 +147,7 @@ async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 async fn a_mission_that_has_stopped_goes_on_or_ends_as_the_user_says(cx: &mut TestAppContext) {
-    let mut workbench = sample::halted(Language::English);
+    let mut workbench = sample::halted(Language::EN);
     workbench.missions.truncate(1);
     let mut user = User::of(workbench, cx).await;
     user.resize(1240., 1600.);
@@ -166,7 +166,7 @@ async fn a_mission_that_has_stopped_goes_on_or_ends_as_the_user_says(cx: &mut Te
 async fn the_user_hears_what_to_do_when_the_work_in_a_mission_cannot_be_joined(
     cx: &mut TestAppContext,
 ) {
-    let mut workbench = sample::halted(Language::English);
+    let mut workbench = sample::halted(Language::EN);
     let mission = workbench.missions.pop().unwrap();
     let again = MissionCommand::Continue(mission.id);
     workbench.missions = vec![mission];
@@ -182,7 +182,7 @@ async fn the_user_hears_what_to_do_when_the_work_in_a_mission_cannot_be_joined(
 
 #[gpui_kit::test]
 async fn a_mission_begins_or_not_as_the_user_says(cx: &mut TestAppContext) {
-    let workbench = sample::proposed(Language::English);
+    let workbench = sample::proposed(Language::EN);
     let terms = workbench.proposals[0].terms.clone();
     let mut user = User::of(workbench, cx).await;
     user.resize(1240., 1600.);
@@ -216,7 +216,7 @@ async fn a_mission_begins_or_not_as_the_user_says(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn the_user_allows_what_agents_may_do_in_the_browser(cx: &mut TestAppContext) {
-    let mut workbench = sample::browsing(Language::English);
+    let mut workbench = sample::browsing(Language::EN);
     let mut user = User::of(workbench.clone(), cx).await;
     assert!(user.sees("Waits for you, Five things need you"));
     let list = user.find("Merge").bounds().center();
@@ -253,7 +253,7 @@ async fn the_user_allows_what_agents_may_do_in_the_browser(cx: &mut TestAppConte
     user.click("Do not allow");
     assert_eq!(user.asked().last(), Some(&command(0, false)));
 
-    let mut only_photo = sample::browsing(Language::English);
+    let mut only_photo = sample::browsing(Language::EN);
     let mut sessions = only_photo.sessions.iter_mut();
     let asker = sessions.find(|it| it.id == session).unwrap();
     asker.page_requests.decide(&permits[0], false);
@@ -635,13 +635,17 @@ async fn whatever_is_over_is_folded_until_it_is_asked_for(cx: &mut TestAppContex
 #[gpui_kit::test]
 async fn the_palette_finds_a_session_by_a_part_of_its_chinese_name(cx: &mut TestAppContext) {
     let memory = json!({ "language": "Chinese" });
-    let workbench = sample::workbench(Language::Chinese);
+    let workbench = sample::workbench(Language::ZH_HANS);
     let mut user = User::who_remembers(memory, workbench, cx).await;
     user.press("ctrl-k");
     user.type_in("字节");
     user.press("enter");
     assert_eq!(open(&mut user), ["补四字节表情的测试"]);
     assert!(!user.sees("搜索，或向 bot 分派工作, 补四"));
+    user.open("总览");
+    assert_eq!(place(&mut user).unwrap(), "总览");
+    user.open("inbox");
+    assert_eq!(place(&mut user).unwrap(), "等你，2 件事等你决定");
 }
 
 #[gpui_kit::test]
@@ -667,7 +671,7 @@ async fn the_palette_goes_everywhere_and_does_what_the_window_can(cx: &mut TestA
     user.press("enter");
     assert!(user.sees("The folders your bots may work in"));
 
-    user.open("总览");
+    user.open("everybody");
     assert_eq!(place(&mut user).unwrap(), "Overview");
 
     // One that is not the first that fits.
@@ -1236,8 +1240,7 @@ async fn the_column_and_the_panel_follow_changes_while_kept_between_words(cx: &m
 
     // Live language switching updates labels in both cached subtrees without User::see.
     let current = user.cx.read(|cx| cx.language());
-    let other = Language::ALL
-        .into_iter()
+    let other = Language::all()
         .find(|&it| it != current)
         .expect("another language");
     let (column_before, side_before) = user.as_drawn(|window| {

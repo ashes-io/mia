@@ -18,14 +18,14 @@ use crate::{
 const GOAL: &str = "Coupons at the checkout";
 
 fn swarm() -> Workbench {
-    sample::mission(Language::English, Formation::Swarm)
+    sample::mission(Language::EN, Formation::Swarm)
 }
 
 /// Someone who has the pane of the mission in front of them.
 async fn at_the_mission(mut workbench: Workbench, cx: &mut TestAppContext) -> User<'_> {
     let memory = json!({ "language": "English", "panes": sample::mission_pane(COUPONS) });
     workbench.settings.insert("window".into(), memory);
-    let backstage = Backstage::with(at_it(Language::English));
+    let backstage = Backstage::with(at_it(Language::EN));
     User::with(Ok(Arc::new(workbench)), backstage, cx).await
 }
 
@@ -109,7 +109,7 @@ async fn its_header_says_what_it_is_and_how_far_it_has_come(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 async fn eight_members_with_dozens_of_items_are_all_there(cx: &mut TestAppContext) {
-    let workbench = sample::crowded_mission(Language::English, Formation::Orchestrator);
+    let workbench = sample::crowded_mission(Language::EN, Formation::Orchestrator);
     let mut user = at_the_mission(workbench, cx).await;
     assert!(user.sees("7 at work"));
     assert!(user.sees("16 of 29 done"));
@@ -161,7 +161,7 @@ async fn an_item_says_how_its_work_stands_at_the_gate(cx: &mut TestAppContext) {
     user.click(twice);
     assert!(!user.sees(fault));
 
-    let orchestrator = sample::mission(Language::English, Formation::Orchestrator);
+    let orchestrator = sample::mission(Language::EN, Formation::Orchestrator);
     let mut user = at_the_mission(orchestrator, cx).await;
     assert!(beginning(&mut user, "Review ").is_empty());
 }
@@ -289,7 +289,7 @@ async fn how_they_work_together_follows_from_the_formation(cx: &mut TestAppConte
             &[],
         ),
     ] {
-        let workbench = sample::mission(Language::English, formation);
+        let workbench = sample::mission(Language::EN, formation);
         let mut user = at_the_mission(workbench, cx).await;
         assert!(user.sees(how), "{formation:?}");
         let rows = names(&mut user, Role::Button);
@@ -352,7 +352,7 @@ async fn a_member_that_needs_the_user_has_a_card_and_asks_in_its_own_name(cx: &m
     let mut sessions = workbench.sessions.iter_mut();
     let field = sessions.find(|it| it.id == id(FIELD)).unwrap();
     field.state = SessionState::Asking(Dialog::Approval);
-    let backstage = Backstage::with([(id(FIELD), sample::publish(Language::English))]);
+    let backstage = Backstage::with([(id(FIELD), sample::publish(Language::EN))]);
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.press("ctrl-k");
     user.type_in("Overview");
@@ -411,7 +411,7 @@ async fn a_mission_that_is_gone_leaves_its_pane(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn teamwork_shows_the_lead_each_milestone_and_how_the_brief_stands(cx: &mut TestAppContext) {
-    let mut user = at_the_mission(sample::teamwork_mission(Language::English), cx).await;
+    let mut user = at_the_mission(sample::teamwork_mission(Language::EN), cx).await;
     user.resize(1400., 900.);
     assert!(user.sees("Opus  ·  high  ·  Took over from Lead 1"));
     assert!(user.sees("The refund path lacks a contract test; Challenge checks it next."));
@@ -436,7 +436,7 @@ async fn teamwork_shows_the_lead_each_milestone_and_how_the_brief_stands(cx: &mu
 
 #[gpui_kit::test]
 async fn a_workflow_shows_its_phases_its_running_script_lines_and_its_log(cx: &mut TestAppContext) {
-    let mut user = at_the_mission(sample::workflow_mission(Language::English), cx).await;
+    let mut user = at_the_mission(sample::workflow_mission(Language::EN), cx).await;
     user.resize(1400., 900.);
     assert!(user.sees("6 of 9 done"));
     assert!(user.sees("Find files"));
@@ -544,7 +544,7 @@ async fn the_user_steers_a_mission_its_limits_and_its_members(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 async fn a_mission_fits_into_a_narrow_pane(cx: &mut TestAppContext) {
-    let mut user = at_the_mission(sample::teamwork_mission(Language::English), cx).await;
+    let mut user = at_the_mission(sample::teamwork_mission(Language::EN), cx).await;
     user.resize(360., 1100.);
     assert!(user.sees("2  Run new and old routes side by side"));
     user.click("Side panel");
@@ -556,7 +556,7 @@ async fn a_mission_fits_into_a_narrow_pane(cx: &mut TestAppContext) {
 async fn the_board_of_a_swarm_holds_hundreds_of_posts_and_lets_the_user_speak(
     cx: &mut TestAppContext,
 ) {
-    let mut user = at_the_mission(sample::swarm_with_board(Language::English, 320), cx).await;
+    let mut user = at_the_mission(sample::swarm_with_board(Language::EN, 320), cx).await;
     user.resize(1400., 900.);
 
     // Even with hundreds of posts above, the newest exchange at the bottom is on screen at once.

@@ -16,6 +16,7 @@ use gpui_kit::{
 use mia_terminal::{Command, Palette, Size, Terminal};
 
 use super::{TerminalPane, TerminalPaneEvent, TerminalTheme};
+use crate::ActiveLanguage as _;
 
 /// How wide and high a cell is.
 const CELL: (f32, f32) = (7., 18.);
@@ -57,8 +58,14 @@ async fn show(terminal: &Arc<Terminal>, cx: &mut TestAppContext) -> Shown {
     let shown = terminal.clone();
     let opening = cx.update(|cx| {
         cx.open_window(WindowOptions::default(), |window, cx| {
-            let pane = cx
-                .new(|cx| TerminalPane::new(shown, TerminalTheme::of(ThemeMode::Dark), window, cx));
+            let pane = cx.new(|cx| {
+                TerminalPane::new(
+                    shown,
+                    TerminalTheme::of(ThemeMode::Dark, cx.language()),
+                    window,
+                    cx,
+                )
+            });
             window.focus(&pane.focus_handle(cx), cx);
             pane
         })

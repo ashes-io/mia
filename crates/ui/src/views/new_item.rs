@@ -10,28 +10,29 @@ use mia_domain::{ItemCommand, NewItem, Space};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Measures as _, TextSize as _, button, height,
+    ActiveLanguage as _, ActivePalette as _, Measures as _, TextSize as _, button, height, hint,
     main_button, pt, text_field, window::desk::Desk,
 };
 
 /// Lets the user write down some work for a bot, and have it begun now or later.
 pub fn open(space: Space, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
-    let l = cx.language();
     let workbench = desk.read(cx).workbench().clone();
-    let Some(known) = workbench.bot(space.bot) else {
+    let Some(known) = workbench.bot(space.bot).cloned() else {
         return;
     };
-    let name = l.bot(known);
-    let title = match workbench.project_name(space.project) {
-        Some(project) => l.new_item_in(&name, &project),
-        None => l.new_item_for(&name),
-    };
+    let project = workbench.project_name(space.project);
     let paused = workbench.is_paused(space);
     let form = cx.new(|cx| Form::new(space, paused, desk, window, cx));
     window.open_dialog(cx, move |dialog, _, cx| {
+        let l = cx.language();
+        let name = l.bot(&known);
+        let title = match &project {
+            Some(project) => l.new_item_in(&name, project),
+            None => l.new_item_for(&name),
+        };
         dialog
             .w(cx.pixels(pt(380.)))
-            .title(title.clone())
+            .title(title)
             .child(form.clone())
     });
 }
@@ -53,13 +54,10 @@ impl Form {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let l = cx.language();
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder(l.example_of_an_item()));
-        let done_means = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(2, 8)
-                .placeholder(l.example_of_done())
-        });
+        let title = cx.new(|cx| InputState::new(window, cx));
+        hint(&title, |l| l.example_of_an_item(), window, cx);
+        let done_means = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8));
+        hint(&done_means, |l| l.example_of_done(), window, cx);
         cx.subscribe_in(&title, window, |form, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } => form.create(!form.paused, window, cx),
             InputEvent::Change => cx.notify(),

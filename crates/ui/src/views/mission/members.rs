@@ -172,8 +172,7 @@ impl MissionView {
             return row.into_any_element();
         }
         let desk = self.desk.clone();
-        row.context_menu(move |mut menu, _, cx| {
-            let l = cx.language();
+        row.context_menu(crate::live_menu(move |mut menu, l, _, _| {
             if can_stop {
                 let desk = desk.clone();
                 menu = menu.item(PopupMenuItem::new(l.stop_the_member()).on_click(
@@ -198,7 +197,7 @@ impl MissionView {
                 }
             }
             menu
-        })
+        }))
         .into_any_element()
     }
 

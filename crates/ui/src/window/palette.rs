@@ -406,7 +406,8 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
         )
         .chain(workbench.projects.iter().map(|project| {
             let path = project.path.display().to_string();
-            Entry::new(Goal::Go(Page::Projects), project.name.clone(), path).also("project 项目")
+            Entry::new(Goal::Go(Page::Projects), project.name.clone(), path)
+                .also(l.to_find_a_project())
         }))
         .chain(l.deed_entries(state))
         .chain(settings(state, l, cx))
@@ -495,9 +496,9 @@ impl Language {
                 self.profile_of(&name),
                 about,
             )
-            .also("change edit delete model face name 修改 删除 模型 名字");
+            .also(self.to_find_a_profile());
             let item = Entry::new(Goal::NewItem(bot.id), self.new_item_for(&name), "")
-                .also("create add task todo 新建 添加 事项 待办");
+                .also(self.to_find_a_new_item());
             [profile, item]
         })
     }
@@ -526,14 +527,14 @@ impl Language {
         ];
         let about = joined(about.into_iter().flatten());
         let name = Called::session(session, workbench, self).spoken();
-        Entry::new(Goal::Session(session.id), name, about).also("session 会话")
+        Entry::new(Goal::Session(session.id), name, about).also(self.to_find_a_session())
     }
 
     fn automation_entry(self, automation: &Automation, workbench: &Workbench) -> Entry {
         let bot = workbench.bot(automation.space.bot);
         let bot = bot.map(|bot| self.bot(bot)).unwrap_or_default();
         let name = automation.plan.name.clone();
-        Entry::new(Goal::Automation(automation.id), name, bot).also("automation 自动化")
+        Entry::new(Goal::Automation(automation.id), name, bot).also(self.to_find_an_automation())
     }
 
     /// The last thing said in a conversation that has the words of the query in it.
@@ -565,23 +566,16 @@ impl Language {
         let page =
             move |page: Page, also| Entry::new(Goal::Go(page), self.page(page), "").also(also);
         [
-            page(
-                Page::Inbox,
-                "inbox needs decisions questions 收件箱 等你 决定 问题",
-            ),
-            page(
-                Page::Overview,
-                "overview everybody grid all busy work 总览 全部 正在工作",
-            ),
-            page(Page::Messages, "messages mail 消息"),
-            page(Page::Automations, "automations schedule cron 自动化 定时"),
-            page(Page::NewBot, "new create add bot 新建 添加"),
-            page(Page::Projects, "projects add folder 项目 添加 文件夹"),
-            page(Page::Settings, "settings preferences options 设置 选项"),
-            Entry::new(Goal::NewSession, self.new_session(), "")
-                .also("start open agent direct 开始 打开"),
+            page(Page::Inbox, self.to_find_the_inbox()),
+            page(Page::Overview, self.to_find_the_overview()),
+            page(Page::Messages, self.to_find_messages()),
+            page(Page::Automations, self.to_find_automations()),
+            page(Page::NewBot, self.to_find_a_new_bot()),
+            page(Page::Projects, self.to_find_projects()),
+            page(Page::Settings, self.to_find_the_settings()),
+            Entry::new(Goal::NewSession, self.new_session(), "").also(self.to_find_a_new_session()),
             Entry::new(Goal::NewAutomation, self.new_automation(), "")
-                .also("create schedule cron remind 新建 定时 提醒"),
+                .also(self.to_find_a_new_automation()),
         ]
         .into_iter()
     }
@@ -595,13 +589,13 @@ impl Language {
                 false => self.pause_named(&name),
                 true => self.let_named_go_on(&name),
             };
-            let also = "pause resume stop continue 暂停 继续";
+            let also = self.to_find_a_pause();
             deeds.push(deed(Deed::Pause(bot.id, !bot.paused), name.into(), also));
         }
         if let Some(session) = desk.current() {
             let other = session.mode.other();
             let name = self.switch_to(self.mode(other));
-            let also = "mode chat terminal 模式 聊天 终端";
+            let also = self.to_find_the_mode();
             deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
         }
         let offered_panels = desk.offered_panels();
@@ -609,10 +603,10 @@ impl Language {
             deeds.push(deed(
                 Deed::ToggleSide,
                 self.show_or_hide_side_panel().into(),
-                "side panel 侧栏",
+                self.to_find_the_side_panel(),
             ));
             deeds.extend(offered_panels.iter().map(|&panel| {
-                let also = "changes diff review browser items files memory brief script 改动 浏览器 事项 文件 记忆 任务书 脚本";
+                let also = self.to_find_a_panel();
                 deed(Deed::Panel(panel), self.panel(panel).into(), also)
             }));
         }
@@ -627,7 +621,7 @@ impl Language {
                 true => self.pause_the_mission(),
                 false => self.let_the_mission_go_on(),
             };
-            let also = "pause resume stop continue mission 暂停 继续 任务";
+            let also = self.to_find_steering_a_mission();
             deeds.push(deed(
                 Deed::SteerMission(mission.id, pause),
                 label.into(),
@@ -637,7 +631,7 @@ impl Language {
         deeds.push(deed(
             Deed::Divide,
             self.divide_the_pane().into(),
-            "split pane beside grid 分 格 并排 同时",
+            self.to_find_dividing(),
         ));
         if !desk.panes().is_alone() {
             let fill = match desk.panes().is_filled() {
@@ -647,12 +641,12 @@ impl Language {
             deeds.push(deed(
                 Deed::Fill,
                 fill.into(),
-                "full maximize zoom 占满 放大",
+                self.to_find_filling_the_area(),
             ));
             deeds.push(deed(
                 Deed::ClosePane,
                 self.close_pane().into(),
-                "close pane 关闭 格",
+                self.to_find_closing_a_pane(),
             ));
         }
         for (mode, name) in [
@@ -663,22 +657,22 @@ impl Language {
             deeds.push(deed(
                 Deed::Appearance(mode),
                 name.into(),
-                "theme appearance light dark 主题 浅色 深色",
+                self.to_find_a_theme(),
             ));
         }
-        let languages = Language::ALL.map(|it| (Some(it), it.language_name()));
+        let languages = Language::all().map(|it| (Some(it), it.language_name()));
         let system = (None, self.language_as_the_system());
-        for (language, name) in languages.into_iter().chain([system]) {
+        for (language, name) in languages.chain([system]) {
             deeds.push(deed(
                 Deed::Speak(language),
                 name.into(),
-                "language chinese english 语言",
+                self.to_find_a_language(),
             ));
         }
         deeds.push(deed(
             Deed::Quit,
             self.quit_mia().into(),
-            "quit exit end leave 退出 结束",
+            self.to_find_quitting(),
         ));
         deeds
     }

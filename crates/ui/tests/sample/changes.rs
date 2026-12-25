@@ -5,7 +5,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use mia_domain::*;
 use mia_ui::Language;
 
-use super::ago;
+use super::{Either as _, ago};
 
 /// The worktree of a worker, and the changes it has left there for the user to decide on.
 pub fn leave(worker: &mut Session, extent: Extent) {
@@ -27,11 +27,11 @@ pub fn leave(worker: &mut Session, extent: Extent) {
 
 /// The files with their lines, as far as they have any.
 pub fn review(l: Language) -> (Review, HashMap<PathBuf, String>) {
-    let whole = l.pick(
+    let whole = l.either(
         "/// Decodes a stream that can be cut anywhere, also within a character.",
         "/// 解码可以在任意位置切断的流，哪怕切在一个字符中间。",
     );
-    let tail = l.pick(
+    let tail = l.either(
         "/// The first bytes of a character whose end has yet to come.",
         "/// 一个字符开头的几个字节，后半截还没到。",
     );

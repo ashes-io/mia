@@ -1,5 +1,7 @@
 //! What keeps bots from talking forever and from doing too much at once.
 
+use std::collections::HashMap;
+
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::SignedDuration;
 use mia_domain::{Limits, MissionLimits};
@@ -10,6 +12,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
+    hint,
     mission::{MissionBounds, change_missions, missions},
     pt, spoken, text_field,
     window::desk::Desk,
@@ -42,8 +45,10 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
                 Ok(())
             };
             let now = limits.tokens_per_day.map(|it| it.to_string());
-            let no_limit = cx.language().no_limit();
-            LiveText::new(now.unwrap_or_default(), no_limit, use_text, window, cx)
+            let field = LiveText::new(now.unwrap_or_default(), "", use_text, window, cx);
+            let input = field.read(cx).input().clone();
+            hint(&input, |l| l.no_limit(), window, cx);
+            field
         };
         cx.observe(&tokens, |_, _, cx| cx.notify()).detach();
         let of_missions = {
@@ -177,16 +182,14 @@ impl Page {
 
     /// How many messages within how much time.
     fn pair(&self, l: Language, cx: &App) -> FormLine {
-        let (name, unit, hint) = l.bound(Bound::PerPair);
-        let (minutes, minute, _) = l.bound(Bound::PairMinutes);
-        let fields = div()
-            .h_flex()
-            .flex_wrap()
-            .gap(pt(6.))
-            .child(self.number(Bound::PerPair, name, cx))
-            .child(words(unit, cx))
-            .child(self.number(Bound::PairMinutes, minutes, cx))
-            .child(words(minute, cx));
+        let (name, _, hint) = l.bound(Bound::PerPair);
+        let (minutes, ..) = l.bound(Bound::PairMinutes);
+        let fields = around_fields(
+            |messages, minutes| l.messages_within_minutes(messages, minutes),
+            self.number(Bound::PerPair, name, cx),
+            self.number(Bound::PairMinutes, minutes, cx),
+            cx,
+        );
         let problem = self.problem(Bound::PerPair, l, cx);
         FormLine::new(name, fields)
             .small()
@@ -215,8 +218,35 @@ impl Page {
     }
 }
 
-fn words(words: &'static str, cx: &App) -> Div {
-    div().list().text_color(cx.palette().soft).child(words)
+/// A sentence around two fields, in the order in which the language has them.
+fn around_fields(say: impl Fn(&str, &str) -> String, one: Div, other: Div, cx: &App) -> Div {
+    // Marks that no text has in it.
+    const FIELDS: [char; 2] = ['\u{E000}', '\u{E001}'];
+    let [first, second] = FIELDS.map(String::from);
+    let mut fields = FIELDS
+        .into_iter()
+        .zip([one, other])
+        .collect::<HashMap<_, _>>();
+    let mut line = div().h_flex().flex_wrap().gap(pt(6.));
+    for part in say(&first, &second).split_inclusive(FIELDS) {
+        let before = part.trim_end_matches(FIELDS).trim();
+        if !before.is_empty() {
+            line = line.child(words(before.to_owned(), cx));
+        }
+        let field = part
+            .chars()
+            .next_back()
+            .and_then(|mark| fields.remove(&mark));
+        line = line.children(field);
+    }
+    line
+}
+
+fn words(words: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .list()
+        .text_color(cx.palette().soft)
+        .child(words.into())
 }
 
 impl Render for Page {
@@ -251,7 +281,7 @@ impl Language {
         self.what_a_bot_uses()
     }
 
-    /// What a bound is called, what stands after its number, and what it is for.
+    /// What a bound is called, what stands after its number if that is all, and what it is for.
     pub(super) fn bound(self, bound: Bound) -> (&'static str, &'static str, &'static str) {
         match bound {
             Bound::Sessions => (
@@ -276,10 +306,10 @@ impl Language {
             ),
             Bound::PerPair => (
                 self.between_the_same_two(),
-                self.messages_within(),
+                "",
                 self.messages_among_agents(),
             ),
-            Bound::PairMinutes => (self.label_minutes(), self.unit_minutes(), ""),
+            Bound::PairMinutes => (self.label_minutes(), "", ""),
             Bound::RepeatSeconds => (
                 self.the_same_words_again(),
                 self.unit_seconds(),
