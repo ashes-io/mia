@@ -76,6 +76,9 @@ fn a_picture_goes_to_the_agent_with_the_words_and_stays_with_the_session() {
 fn an_agent_that_takes_no_pictures_is_told_where_they_are() {
     let bench = Bench::new();
     let (session, chat) = bench.session();
+    bench.say(session, "Hello");
+    chat.does();
+    bench.sees_state(session, &SessionState::Idle(Some(Outcome::Completed)));
     bench.does(SessionCommand::SwitchMode {
         session,
         mode: Mode::Terminal,

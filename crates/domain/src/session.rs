@@ -47,6 +47,9 @@ pub struct Session {
     /// How the user wants what they said last to be worked on.
     #[serde(default)]
     pub wish: Option<WishedMission>,
+    /// When the usage limit ends that its agent has reached with the last turn here.
+    #[serde(default)]
+    pub limited_until: Option<Timestamp>,
 }
 
 /// The tokens an agent has used on the last day on which it used any, without what came from a
@@ -90,6 +93,7 @@ impl Session {
             spent: Spent::default(),
             page_requests: PageRequests::default(),
             wish: None,
+            limited_until: None,
         }
     }
 
@@ -101,6 +105,12 @@ impl Session {
 
     /// Takes in what the agent has declared.
     pub fn hear(&mut self, signal: Signal, now: Timestamp) {
+        if let Signal::Ended(outcome) = &signal {
+            self.limited_until = match outcome {
+                Outcome::Failed { retry_at, .. } => *retry_at,
+                Outcome::Completed | Outcome::Interrupted => None,
+            };
+        }
         self.enter(self.state.after(signal), now);
     }
 

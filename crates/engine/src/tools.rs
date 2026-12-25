@@ -26,6 +26,10 @@ impl Core {
         match call {
             Call::BeginMission(new) => self.begin_mission(session, new, answer),
             Call::EndMission { reached } => self.end_mission(session, reached, answer),
+            Call::AddMember(new) => self.add_member(session, new, answer),
+            Call::ReplaceMember { member, who, task } => {
+                self.replace_member(session, member, who, task, answer);
+            }
             call => {
                 let told = self.carry_out(session, call);
                 self.answer_call(session, told, answer);
@@ -63,10 +67,6 @@ impl Core {
             Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
             Call::UpdateItem(update) => self.update_item(space, update),
             Call::AddPart(new) => self.add_part(space, new),
-            Call::AddMember(new) => self.add_member(session, space, new),
-            Call::ReplaceMember { member, task } => {
-                self.replace_member(session, space, &member, task)
-            }
             Call::AskUser(question) => self.ask_user(session, question),
             Call::SendMessage {
                 to,
@@ -80,7 +80,11 @@ impl Core {
             Call::HandOver { item, to, text } => self.hand_over(session, space, item, &to, text),
             Call::SetAutomation(new) => self.set_automation(space, new),
             Call::DeleteAutomation { name } => self.drop_automation(space, &name),
-            Call::BeginMission(_) | Call::EndMission { .. } | Call::Page(_) => {
+            Call::BeginMission(_)
+            | Call::EndMission { .. }
+            | Call::AddMember(_)
+            | Call::ReplaceMember { .. }
+            | Call::Page(_) => {
                 unreachable!("these are not answered at once")
             }
         }
@@ -142,8 +146,15 @@ impl Core {
 
         let mut text = String::new();
         if let Some(mission) = workbench.mission_in(space) {
+            let team = self.describe_team(mission);
             let mission = std::iter::once(self.describe_mission(mission));
             section(&mut text, "The mission that you lead", mission);
+            let team = team.into_iter();
+            section(
+                &mut text,
+                "Who can do which duty in it, the first one first",
+                team,
+            );
         }
         section(&mut text, "Your workers", workers);
         section(&mut text, "Your open items", items);

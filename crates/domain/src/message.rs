@@ -73,6 +73,8 @@ pub enum NoReport {
     NotStarted,
     /// Its program ended by itself.
     ProgramEnded,
+    /// Its agent has reached a usage limit, and somebody else goes on.
+    AtLimit,
     StoppedByBot,
     StoppedByUser,
     /// The user no longer trusts the project.

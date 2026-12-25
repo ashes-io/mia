@@ -1637,10 +1637,11 @@ async fn an_agent_at_its_limit_says_when_it_can_go_on(cx: &mut TestAppContext) {
         sample::session(9, role, "Exports", SessionState::Working, 1)
     };
     limited.agent.agent = AgentId("codex".into());
-    limited.state = SessionState::Idle(Some(Outcome::Failed {
+    let outcome = Outcome::Failed {
         reason: "Usage limit reached".into(),
         retry_at: Some(sample::ago(-60)),
-    }));
+    };
+    limited.hear(Signal::Ended(outcome), sample::ago(1));
     workbench.sessions = vec![limited];
     user.show(Ok(workbench));
     let everything = user.everything();

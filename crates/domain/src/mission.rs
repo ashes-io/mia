@@ -4,8 +4,9 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Brief, CustomDuty, Duty, Formation, Item, ItemId, Manner, Message, MissionId, NeedsApproval,
-    Party, Portrait, Role, Session, SessionId, Space, Team, Usage, Workbench, Worktree,
+    Appointment, Brief, CustomDuty, Duty, Formation, Item, ItemId, Manner, Message, MissionId,
+    NeedsApproval, Party, Portrait, Role, Session, SessionId, Space, Team, Usage, Workbench,
+    Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -46,7 +47,7 @@ pub struct Terms {
 }
 
 /// A worker that takes part in a mission. Its name is the title of its session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Member {
     pub session: SessionId,
     pub duty: Duty,
@@ -54,6 +55,8 @@ pub struct Member {
     pub portrait: Portrait,
     /// The member whose worktree it has got, to go on with what is there.
     pub takes_over: Option<SessionId>,
+    #[serde(default)]
+    pub appointment: Appointment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -511,6 +514,7 @@ mod tests {
             duty: Duty::Build,
             portrait: Portrait::for_new_bot(None, &[]),
             takes_over: None,
+            appointment: Appointment::default(),
         };
         first.members = vec![member(11), member(12)];
         let mut workbench = Workbench {
@@ -597,6 +601,7 @@ mod tests {
             duty: Duty::Review,
             portrait: Portrait::for_new_bot(None, &[]),
             takes_over: None,
+            appointment: Appointment::default(),
         });
         let workbench = Workbench {
             missions: vec![mission],

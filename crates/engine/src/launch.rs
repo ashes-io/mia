@@ -164,6 +164,12 @@ impl Core {
         let Some(bot) = workbench.bot(space.bot) else {
             return Ok(None);
         };
+        // A bot of the user that takes part in the mission of another one does so as itself.
+        let mission = workbench.mission_of(session.id);
+        let member = mission.and_then(|mission| mission.member(session.id));
+        let own = member.and_then(|member| workbench.bot(member.appointment.bot?));
+        let bot = own.unwrap_or(bot);
+        let space = space.of(bot.id);
         let project = space.project.and_then(|project| workbench.project(project));
         let project = project.map(|project| {
             let everywhere = self.ledger.space_folder(Space::without_project(bot.id))?;

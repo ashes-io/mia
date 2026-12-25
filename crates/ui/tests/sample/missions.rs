@@ -175,6 +175,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
             duty,
             portrait: Portrait::for_new_bot(None, &taken),
             takes_over: (n == LEAD).then(|| id(FIRST_LEAD)),
+            appointment: Appointment::default(),
         });
     }
     let home = session(CELIAS_HOME, Role::Home(in_shop()), "", reported(), 4);
@@ -264,6 +265,7 @@ pub fn crowded_mission(l: Language, formation: Formation) -> Workbench {
             duty: if n == 2 { Duty::Audit } else { Duty::Build },
             portrait: Portrait::for_new_bot(None, &taken),
             takes_over: None,
+            appointment: Appointment::default(),
         });
     }
     workbench
