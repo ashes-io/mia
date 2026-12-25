@@ -305,10 +305,13 @@ impl Teller<'_> {
                 let names = vec![self.item(item), receiver];
                 self.say(names, |l, at| l.did_hand_over(at[0], at[1]))
             }
-            (Kind::Report(_), _) => self.say(vec![receiver], |l, at| l.did_report(at[0])),
-            (Kind::Handoff | Kind::Note | Kind::Landing(_) | Kind::SentBack, _) => {
-                self.say(vec![receiver], |l, at| l.did_tell(at[0]))
+            (Kind::Report(_) | Kind::HandedIn, _) => {
+                self.say(vec![receiver], |l, at| l.did_report(at[0]))
             }
+            (Kind::Judgement { .. }, Some(item)) => {
+                self.say(vec![self.item(item)], |l, at| l.did_judge(at[0]))
+            }
+            _ => self.say(vec![receiver], |l, at| l.did_tell(at[0])),
         }
     }
 

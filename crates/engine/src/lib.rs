@@ -52,6 +52,7 @@ mod follower;
 mod github;
 mod instructions;
 mod items;
+mod judging;
 mod landing;
 mod launch;
 mod ledger;

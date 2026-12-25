@@ -13,6 +13,7 @@ mod desktop;
 mod drafts;
 mod github;
 mod items;
+mod judging;
 mod landing;
 mod leftovers;
 mod messages;

@@ -1,7 +1,7 @@
 use mia_domain::*;
 use mia_ui::Language;
 
-use super::{CELIA, DOCS, IRIS, ROWAN, ago, id, space, workbench};
+use super::{CELIA, DOCS, IRIS, ROWAN, ago, id, session, space, workbench};
 
 /// Four take part, and one message is not read yet.
 pub const RELEASE: u128 = 301;
@@ -13,6 +13,8 @@ pub const LOST: u128 = 303;
 pub const STOPPED: u128 = 304;
 /// An automation began it, and a question in it is still open.
 pub const WOKEN: u128 = 305;
+/// In a mission, others judge the work of a member.
+pub const JUDGED: u128 = 306;
 
 fn bot(n: u128) -> Party {
     Party::Bot(space(n))
@@ -195,6 +197,98 @@ pub fn exchanges(l: Language) -> Workbench {
     Workbench {
         chains: chains.into(),
         messages: messages.into(),
+        ..workbench
+    }
+}
+
+/// A workbench in which the work of a member was sent back once before it was joined.
+pub fn judged(l: Language) -> Workbench {
+    let goal = l.pick("Make the decoder twice as fast", "让解码器快一倍");
+    let role = Role::Worker {
+        space: space(CELIA),
+        item: None,
+    };
+    let review = session(40, role, "review", SessionState::Idle(None), 20);
+    let (lead, builder, judge) = (bot(CELIA), Party::Worker(id(12)), Party::Worker(review.id));
+    let fault = l.pick(
+        "I ran the tests and a stream of 3 GB.\n\nThis is wrong:\n\n- `src/table.rs:41`: the last \
+         block is lost if it is shorter than the table.",
+        "跑了全部测试，并解码了一个3GB的流。\n\n有误：\n\n- `src/table.rs:41`：最后一块短于表长时会丢失。",
+    );
+    let said = [
+        (
+            lead,
+            builder,
+            Kind::Job,
+            l.pick(
+                "Look the lengths up in a table in place of counting bits.",
+                "用查表代替逐位计算长度。",
+            ),
+        ),
+        (
+            builder,
+            lead,
+            Kind::HandedIn,
+            l.pick(
+                "The table is in, and all tests pass.",
+                "查表已完成，测试全部通过。",
+            ),
+        ),
+        (judge, lead, Kind::Judgement { passed: false }, fault),
+        (
+            lead,
+            builder,
+            Kind::SentBack,
+            l.pick(
+                "- `src/table.rs:41`: the last block is lost if it is shorter than the table.",
+                "- `src/table.rs:41`：最后一块短于表长时会丢失。",
+            ),
+        ),
+        (
+            builder,
+            lead,
+            Kind::HandedIn,
+            l.pick(
+                "Short blocks are padded now. A test covers it.",
+                "短块现已补齐，并新增一个测试。",
+            ),
+        ),
+        (
+            judge,
+            lead,
+            Kind::Judgement { passed: true },
+            l.pick(
+                "The stream comes out whole, and twice as fast as before.",
+                "流完整解出，速度为原先的两倍。",
+            ),
+        ),
+        (
+            builder,
+            lead,
+            Kind::Joined,
+            l.pick(
+                "#12 is done, and its work is on the branch of the mission.",
+                "#12已完成，成果已在任务分支上。",
+            ),
+        ),
+    ];
+    let messages = (0..).zip(said).map(|(n, (from, to, kind, text))| Message {
+        id: MessageId(400 + n),
+        chain: id(JUDGED),
+        hop: 1,
+        from,
+        to,
+        kind,
+        text: text.into(),
+        item: Some(id(12)),
+        sent_at: ago(90 - 12 * n as i64),
+        delivery: Delivery::Delivered,
+    });
+    let mut workbench = workbench(l);
+    workbench.sessions.push(review);
+    Workbench {
+        chains: vec![chain(JUDGED, &[(CELIA, goal, 95)])].into(),
+        messages: messages.collect::<Vec<_>>().into(),
         ..workbench
     }
 }

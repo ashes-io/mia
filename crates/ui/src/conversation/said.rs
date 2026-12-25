@@ -456,6 +456,11 @@ impl Language {
                 Fate::Discarded => self.changes_were_discarded(),
             },
             Kind::SentBack => self.sent_back_to_work(),
+            Kind::HandedIn => self.hands_in_its_work(),
+            Kind::Judgement { passed: true } => self.finds_the_work_good(),
+            Kind::Judgement { passed: false } => self.finds_faults(),
+            Kind::Joined => self.work_was_joined(),
+            Kind::Undecided => self.sent_back_too_often(),
             Kind::Note => self.mentions_you(),
         }
     }

@@ -8,6 +8,7 @@ did-ask = Asked { $who }
 did-answer = Answered { $who }
 did-hand-over = Handed { $item } over to { $who }
 did-report = Reported to { $who }
+did-judge = Judged the work on { $item }
 did-tell = Told { $who } something
 did-stop = Stopped { $worker }
 did-propose-mission = Proposed a mission for { $item }

@@ -19,7 +19,7 @@ use crate::{
 pub struct Led {
     pub home: Actor,
     /// The user's own folder.
-    project: PathBuf,
+    pub project: PathBuf,
 }
 
 impl Bench {
@@ -41,7 +41,7 @@ impl Bench {
     }
 
     /// Whoever has begun a mission or whose mission is over is started again after its turn.
-    fn renewed(&self, home: Actor) -> Actor {
+    pub fn renewed(&self, home: Actor) -> Actor {
         home.ends(Outcome::Completed);
         home.leaves();
         self.stage.enter()
@@ -52,25 +52,25 @@ impl Bench {
     }
 
     #[track_caller]
-    fn sees_mission_as(&self, state: MissionState) {
+    pub fn sees_mission_as(&self, state: MissionState) {
         self.sees(|workbench| workbench.missions.iter().any(|it| it.state() == state));
     }
 
-    fn item(&self, number: u32) -> Item {
+    pub fn item(&self, number: u32) -> Item {
         let workbench = self.now();
         let item = workbench.items.iter().find(|item| item.number == number);
         item.unwrap().clone()
     }
 
     #[track_caller]
-    fn sees_done(&self, number: u32) {
+    pub fn sees_done(&self, number: u32) {
         let is_done =
             |item: &Item| item.number == number && matches!(item.state(), ItemState::Done);
         self.sees(|workbench| workbench.items.iter().any(is_done));
     }
 
     /// Changes the limits of the missions that begin from now on.
-    fn limit(&self, limits: Value) {
+    pub fn limit(&self, limits: Value) {
         let name = MissionSettings::NAME.into();
         let value = json!({ "limits": limits });
         self.does(Command::Set { name, value });
@@ -92,7 +92,7 @@ impl Bench {
         (actor, folder)
     }
 
-    fn asks_about(&self) -> Vec<String> {
+    pub fn asks_about(&self) -> Vec<String> {
         let workbench = self.now();
         let overview = workbench.overview(None, Timestamp::now());
         let needs = overview.needs_you.iter().map(|need| match need {
@@ -126,7 +126,7 @@ impl Led {
         self.home.calls("add_member", member)
     }
 
-    fn passes(&self, item: u32) -> Result<String, String> {
+    pub fn passes(&self, item: u32) -> Result<String, String> {
         let done = json!({"item": item, "state": "done"});
         self.home.calls("update_item", done)
     }
@@ -138,7 +138,7 @@ impl Led {
         self.home.begins()
     }
 
-    fn branch(&self, bench: &Bench) -> String {
+    pub fn branch(&self, bench: &Bench) -> String {
         bench.mission().worktree.branch
     }
 }
@@ -153,7 +153,7 @@ impl Actor {
     }
 }
 
-fn files(project: &Path, commit: &str) -> Vec<String> {
+pub fn files(project: &Path, commit: &str) -> Vec<String> {
     let files = git(project, &["ls-tree", "-r", "--name-only", commit]);
     files.lines().map(Into::into).collect()
 }
@@ -578,10 +578,16 @@ fn what_waits_for_the_user_is_joined_as_soon_as_they_say_so_or_start_mia_again()
     let lock = led.project.join(format!(".git/refs/heads/{branch}.lock"));
     fs::write(&lock, "").unwrap();
     led.passes(2).unwrap();
-    bench.sees_hurdle(&Hurdle::Locked(lock.clone()));
+    let first = bench.sees_hurdle(&Hurdle::Locked(lock.clone()));
     let again = MissionCommand::Continue(bench.mission().id);
     bench.does(again.clone());
-    bench.sees_hurdle(&Hurdle::Locked(lock.clone()));
+    bench.sees(|it| {
+        matches!(
+            it.missions[0].standstill(),
+            Some(Standstill::Hurdle { hurdle, since })
+                if *hurdle == Hurdle::Locked(lock.clone()) && since > first
+        )
+    });
     let later = bench.after_power_cut();
     later.sees_hurdle(&Hurdle::Locked(lock.clone()));
 

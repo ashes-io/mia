@@ -142,17 +142,22 @@ impl Core {
 
     /// The worktree of a worker whose job is over, if nobody is at work in it.
     pub fn free_worktree(&self, worker: SessionId) -> Result<Worktree, Refused> {
-        let session = self.known(worker)?;
         let worktree = self.worktree_of(worker)?;
-        let program = self.programs.get(&worker);
-        let is_in_use = self.deeds.contains_key(&worker)
-            || session.has_open_job()
-            || session.state.is_running()
-            || program.is_some_and(|it| it.is_sent_something() || it.is_ending());
-        if is_in_use {
-            return Err(Refused::AtWork);
+        match self.is_at_rest(worker) {
+            true => Ok(worktree),
+            false => Err(Refused::AtWork),
         }
-        Ok(worktree)
+    }
+
+    /// Whether the job of a worker is over and nobody does anything there.
+    pub fn is_at_rest(&self, worker: SessionId) -> bool {
+        let program = self.programs.get(&worker);
+        self.known(worker).is_ok_and(|session| {
+            !session.has_open_job()
+                && !session.state.is_running()
+                && !self.deeds.contains_key(&worker)
+                && !program.is_some_and(|it| it.is_sent_something() || it.is_done || it.is_ending())
+        })
     }
 
     /// Nobody needs the worktree of a worker any more, so its program ends, too.
@@ -213,10 +218,13 @@ impl Core {
             return;
         }
         if let Some(mission) = self.ledger.workbench().mission_of(worker) {
-            let member = mission.member(worker);
-            let changes = member.map(|member| mission.manner(member)) == Some(Manner::Changes);
+            let manner = mission.member(worker).map(|member| mission.manner(member));
+            let changes = manner == Some(Manner::Changes);
+            // They may get more to look at, and what they have built there saves time then.
+            let is_kept = manner == Some(Manner::Judges) && !mission.is_over();
             if !changes
                 && is_spare
+                && !is_kept
                 && let Ok(worktree) = self.free_worktree(worker)
             {
                 // What it has written was only for itself.
@@ -447,6 +455,9 @@ impl Core {
             return Err(Refused::AtWork);
         }
         self.say(worker, text.into(), false)?;
+        if let Some(item) = self.known(worker)?.item() {
+            self.withdraw_work(item);
+        }
         if self.reopen_job(worker) {
             let text = "The user has looked at these changes and sent the worker back to its \
                         job, with words of their own. Another report will come.";
@@ -469,14 +480,11 @@ impl Core {
             program.is_done = false;
             program.is_reminded = false;
         }
-        if let Some(item) = item.and_then(|item| self.ledger.edit::<Item>(item)) {
-            if let Some(part) = &mut item.part {
-                part.is_passed = false;
-            }
-            if !matches!(item.state(), ItemState::NeedsYou(_)) {
-                item.reopen(now);
-                let _ = item.proceed(now);
-            }
+        if let Some(item) = item.and_then(|item| self.ledger.edit::<Item>(item))
+            && !matches!(item.state(), ItemState::NeedsYou(_))
+        {
+            item.reopen(now);
+            let _ = item.proceed(now);
         }
         true
     }

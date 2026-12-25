@@ -273,3 +273,92 @@ fn a_branch_that_is_there_stays_as_it_is() {
     user.mia().ensure_branch(&mission).unwrap();
     assert_eq!(user.commit(&user.project, &mission.branch), joined);
 }
+
+#[test]
+fn a_judge_gets_the_work_as_one_commit_on_top_of_all_that_is_joined() {
+    let user = User::new();
+    let mission = mission(&user);
+    let [first, second, judge] =
+        [(1, "Codec"), (2, "Tests"), (3, "Review")].map(|(n, job)| member(&user, &mission, n, job));
+    write(&second.path, "tests/codec.rs", "// draft\n");
+    user.commit_all(&second.path, "Draft");
+    write(&second.path, "tests/codec.rs", "// tests\n");
+    let work = user.commit_all(&second.path, "Tests");
+    write(&first.path, "src/codec.rs", "// codec\n");
+    let joined = join(&user, &first).unwrap();
+
+    let git = user.mia().unattended();
+    let shown = git
+        .show(&judge, &second, &work, "Tests for the codec")
+        .unwrap();
+    assert_eq!(user.commit(&judge.path, "HEAD"), shown);
+    assert_eq!(user.commit(&judge.path, "HEAD~1"), joined);
+    let changed = user.git(&judge.path, &["show", "--format=%s", "--name-only"]);
+    assert_eq!(changed, "Tests for the codec\n\ntests/codec.rs");
+    assert_eq!(read(&judge.path, "tests/codec.rs"), "// tests\n");
+    assert_eq!(read(&judge.path, "src/codec.rs"), "// codec\n");
+
+    // Work that is joined already, or changes nothing, does not look like that of somebody else.
+    join(&user, &second).unwrap();
+    git.show(&judge, &second, &work, "Once more").unwrap();
+    let changed = user.git(&judge.path, &["show", "--format=%s", "--name-only"]);
+    assert_eq!(changed, "Once more");
+    assert_eq!(
+        user.commit(&user.project, &mission.branch),
+        user.commit(&judge.path, "HEAD~1")
+    );
+}
+
+#[test]
+fn what_a_judge_has_done_is_gone_before_the_next_work_and_moves_no_branch() {
+    let user = User::new();
+    write(&user.project, ".gitignore", "target\n");
+    user.commit_all(&user.project, "Ignore what is built");
+    user.git(&user.project, &["branch", "theirs"]);
+    let mission = mission(&user);
+    let (builder, judge) = (
+        member(&user, &mission, 1, "Codec"),
+        member(&user, &mission, 2, "Review"),
+    );
+    write(&builder.path, "a", "");
+    let work = user.commit_all(&builder.path, "A");
+
+    user.git(&judge.path, &["switch", "--quiet", "theirs"]);
+    write(&judge.path, "README.md", "# Mine\n");
+    user.git(&judge.path, &["add", "--all"]);
+    write(&judge.path, "README.md", "# Mine again\n");
+    write(&judge.path, "notes/today.md", "");
+    user.git(&judge.path, &["init", "--quiet", "clone"]);
+    write(&judge.path, "target/codec", "built");
+    let theirs = user.commit(&user.project, "theirs");
+
+    let git = user.mia().unattended();
+    git.show(&judge, &builder, &work, "A").unwrap();
+    let status = user.git(&judge.path, &["status", "--porcelain", "--branch"]);
+    assert_eq!(status, format!("## {}", judge.branch));
+    assert_eq!(read(&judge.path, "README.md"), "# Decoder\n");
+    assert!(!judge.path.join("notes").exists() && !judge.path.join("clone").exists());
+    assert_eq!(read(&judge.path, "target/codec"), "built");
+    assert_eq!(user.commit(&user.project, "theirs"), theirs);
+    assert_eq!(user.commit(&user.project, &mission.branch), mission.start);
+}
+
+#[test]
+fn work_that_conflicts_with_what_is_joined_comes_before_no_judge() {
+    let user = User::new();
+    let mission = mission(&user);
+    let [first, second, judge] =
+        [(1, "Title"), (2, "Name"), (3, "Review")].map(|(n, job)| member(&user, &mission, n, job));
+    write(&first.path, "README.md", "# Fast decoder\n");
+    join(&user, &first).unwrap();
+    write(&second.path, "README.md", "# Decoder 2\n");
+    let work = user.commit_all(&second.path, "Name");
+    write(&judge.path, "notes.md", "");
+
+    let git = user.mia().unattended();
+    let refused = git.show(&judge, &second, &work, "Name").unwrap_err();
+    let is_expected = matches!(&refused, Error::Conflicts(files) if *files == paths(["README.md"]));
+    assert!(is_expected, "{refused:?}");
+    assert!(judge.path.join("notes.md").exists());
+    assert_eq!(user.commit(&judge.path, "HEAD"), judge.start);
+}

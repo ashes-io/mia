@@ -19,7 +19,7 @@
 //! | --- | --- |
 //! | [`Git::repository`], [`Git::checkouts`], [`GitHub::pull_request`], [`GitHub::events`] | nothing: safe before the user trusts the project |
 //! | [`Git::plan_member`], [`Git::ensure_branch`], [`Git::require_author`], [`Git::cause`] | nothing |
-//! | [`Git::ensure`], [`Git::changes`], [`Git::compare`], [`Git::standing`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
+//! | [`Git::ensure`], [`Git::changes`], [`Git::compare`], [`Git::standing`], [`Git::show`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
 //! | [`Git::merge`] | the same, and the program that signs |
 //! | [`Git::commit`], [`Git::commit_and_merge`] | the same, the program that signs, and all hooks |
 //! | [`Git::push`], [`GitHub::open`] | the same, all hooks, and what connects to the remote |
@@ -54,6 +54,7 @@ mod error;
 mod events;
 mod git;
 mod github;
+mod judging;
 mod landing;
 mod loss;
 mod program;

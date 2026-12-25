@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// What would become of the target.
-enum Outcome {
+pub(crate) enum Outcome {
     Contained,
     /// The files of both together, as git names them.
     Merged(String),
@@ -184,7 +184,7 @@ impl Git {
     }
 
     /// Tries the merge without touching any branch or file.
-    fn outcome(
+    pub(crate) fn outcome(
         &self,
         worktree: &Worktree,
         contents: &Contents,

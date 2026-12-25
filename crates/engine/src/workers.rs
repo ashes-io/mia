@@ -86,6 +86,13 @@ impl Core {
         let session = self.known(worker).map_err(|error| error.to_string())?;
         let to = self.ledger.workbench().superior(session);
         let to = to.ok_or("Only a worker has a job to report on.")?;
+        if let Some(item) = self.item_before(worker) {
+            return Err(format!(
+                "Nothing was sent. Others wait for what you say about the work on #{}: say it with \
+                 `judge`.",
+                item.number
+            ));
+        }
         // A report that comes after mia has given up on it is still worth more than none.
         if matches!(session.verdict, Some(Verdict::Succeeded | Verdict::Failed)) {
             return Err(
@@ -93,6 +100,9 @@ impl Core {
                         was sent. End your turn."
                     .into(),
             );
+        }
+        if succeeded && let Some(item) = self.judged_item(session) {
+            return self.hand_in(worker, item, text);
         }
         let verdict = if succeeded {
             Verdict::Succeeded
@@ -103,10 +113,7 @@ impl Core {
         let posted = self
             .post(worker, to, Kind::Report(verdict), text, item)
             .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;
-        self.set_verdict(worker, verdict);
-        if let Some(program) = self.programs.get_mut(&worker) {
-            program.is_done = true;
-        }
+        self.close_job(worker, verdict);
         let told = "Your bot has the report, and the job is over. End your turn now.";
         Ok((Act::Sent(posted.id), told.into()))
     }
@@ -114,6 +121,9 @@ impl Core {
     /// Ends the job of a worker that will not report any more, so that its bot does not wait for
     /// ever. `why` is for the bot to read.
     pub fn give_up(&mut self, worker: SessionId, reason: NoReport, why: &str) {
+        if self.excuse_judge(worker, reason) {
+            return;
+        }
         let Ok(session) = self.known(worker) else {
             return;
         };
@@ -135,6 +145,14 @@ impl Core {
             // The bot knows. It is told all the same, so that every job ends with a report.
             self.advance(&[message], Delivery::HandedOver);
             self.advance(&[message], Delivery::Delivered);
+        }
+    }
+
+    /// The job of a worker is over, and so is its program after this turn.
+    pub fn close_job(&mut self, worker: SessionId, verdict: Verdict) {
+        self.set_verdict(worker, verdict);
+        if let Some(program) = self.programs.get_mut(&worker) {
+            program.is_done = true;
         }
     }
 

@@ -14,15 +14,3 @@ Work on your own to the end. When something is unclear, look for the answer in t
 Both return at once. Go on with what does not depend on the answer, or end your turn. The answer arrives by itself as a new message. Never wait, sleep or keep looking for it.
 
 The bot may ask you something, too. When a message has `kind="question"`, answer it with `reply` and the `id` from its tag, and go on with the job.
-
-Check your work the way the project does, with its tests and its linters. Commit what belongs to the job, in the style of the project's history.
-
-## Your report
-
-The job ends with `report`, and only with it. Call it exactly once, as the last thing you do, also when you have failed. The bot sees nothing of what you did except this report, so say
-
-- what you changed, and where
-- how you checked it, and what came out
-- what is missing, what you had to assume and what you noticed on the way
-
-`succeeded` means that everything the job asked for is done and checked. If a part is missing, it is `false`: a true "no" helps more than a hopeful "yes".

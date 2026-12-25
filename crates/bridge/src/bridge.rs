@@ -14,7 +14,8 @@ use uuid::Uuid;
 use crate::{
     Ask, HookOutput, Request, Responder, ToolResult,
     listener::Listener,
-    mcp, tools,
+    mcp,
+    tools::{self, InMission},
     wire::{Hello, Lines, Purpose, SOCKET, Sender, TOKEN, Welcome},
 };
 
@@ -37,8 +38,8 @@ struct Entry {
     role: Role,
     /// Whether it has the tools of the browser too.
     browser: bool,
-    /// Whether it has those for leading a mission.
-    leads: bool,
+    /// What it does in a mission, if that takes tools of its own.
+    mission: Option<InMission>,
     connections: Vec<Arc<Sender>>,
     /// Those of the connections that want to know when the tools change.
     listeners: Vec<Arc<Sender>>,
@@ -79,7 +80,7 @@ impl Bridge {
             token: token.clone(),
             role,
             browser: false,
-            leads: false,
+            mission: None,
             connections: Vec::new(),
             listeners: Vec::new(),
         };
@@ -97,15 +98,15 @@ impl Bridge {
         self.change_tools(session, |entry| entry.browser = offered);
     }
 
-    /// Lets a session lead a mission, and tells its agent.
-    pub fn offer_lead(&self, session: SessionId) {
-        self.change_tools(session, |entry| entry.leads = true);
+    /// Gives a session the tools for what it does in a mission, and tells its agent.
+    pub fn offer_mission(&self, session: SessionId, does: InMission) {
+        self.change_tools(session, |entry| entry.mission = Some(does));
     }
 
     fn change_tools(&self, session: SessionId, change: impl FnOnce(&mut Entry)) {
         let listeners = match self.shared.sessions().get_mut(&session) {
             Some(entry) => {
-                let tools = |entry: &Entry| tools::names(entry.role, entry.browser, entry.leads);
+                let tools = |entry: &Entry| tools::names(entry.role, entry.browser, entry.mission);
                 let before = tools(entry);
                 change(entry);
                 if before == tools(entry) {
@@ -202,7 +203,7 @@ impl mcp::Server for Connection<'_> {
     fn tools(&self) -> Option<Vec<&'static Value>> {
         let sessions = self.shared.sessions();
         let entry = sessions.get(&self.session)?;
-        let names = tools::names(entry.role, entry.browser, entry.leads);
+        let names = tools::names(entry.role, entry.browser, entry.mission);
         Some(tools::definitions(&names))
     }
 

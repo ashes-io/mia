@@ -186,6 +186,10 @@ _Avoid_: Check, verification, sign-off
 What one **Member** says at a **Gate** about work that is not its own: passed, or sent back with what is wrong. It holds for exactly the **Changes** it has seen.
 _Avoid_: Verdict, approval, review
 
+**Round**:
+What happens at a **Gate** with work that was handed in once: each **Duty** of the gate has a **Judgement** on it, and all that is wrong goes back together. After three rounds that ended so the **Lead** decides how it goes on.
+_Avoid_: Iteration, attempt, cycle
+
 **Brief**:
 What a **Mission** is to reach, how one can tell for each part, and what it must not do. In Teamwork the user approves it before anything begins.
 _Avoid_: Spec, prompt, plan

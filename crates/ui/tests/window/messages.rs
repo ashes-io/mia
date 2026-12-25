@@ -5,7 +5,7 @@ use mia_domain::*;
 use mia_ui::Language;
 
 use crate::{
-    sample::{self, CELIA, ENDLESS, IRIS, LOST, RELEASE, ago, exchanges, id},
+    sample::{self, CELIA, ENDLESS, IRIS, LOST, RELEASE, ago, exchanges, id, judged},
     user::User,
 };
 
@@ -227,4 +227,20 @@ async fn the_search_finds_what_was_said_and_leads_there(cx: &mut TestAppContext)
     user.press("enter");
     assert!(user.names(Role::Heading).contains(&"Messages".into()));
     assert!(user.names(Role::Region).contains(&"Conversation".into()));
+}
+
+#[gpui_kit::test]
+async fn work_that_others_judge_is_followed_until_it_is_joined(cx: &mut TestAppContext) {
+    let mut user = User::of(judged(Language::English), cx).await;
+    user.resize(1400., 2000.);
+    user.click("Messages");
+    for words in [
+        "Fix the stream decoder to Celia, hands in its work",
+        "review to Celia, finds something wrong",
+        "Celia to Fix the stream decoder, sent back to work",
+        "review to Celia, finds the work good",
+        "Fix the stream decoder to Celia, work joined",
+    ] {
+        assert!(user.sees(words), "{words}");
+    }
 }

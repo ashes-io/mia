@@ -40,6 +40,13 @@ impl Core {
                         worker.title
                     ));
                 }
+                if kind == SendKind::Question
+                    && !worker.has_open_job()
+                    && let Some(item) = self.judged_item(worker)
+                {
+                    let worker = worker.id;
+                    return self.send_on(sender, worker, item, text);
+                }
                 Party::Worker(worker.id)
             }
         };

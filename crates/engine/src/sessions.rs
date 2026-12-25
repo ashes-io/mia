@@ -250,6 +250,7 @@ impl Core {
     pub fn delete_session(&mut self, id: SessionId) {
         self.drop_runs(id);
         self.give_up(id, NoReport::StoppedByUser, "The user deleted it.");
+        self.lose_work(id);
         let session = self.ledger.workbench().session(id);
         let worktree = session.and_then(|session| self.trusted_worktree(session));
         self.ledger.delete_session(id);
@@ -317,6 +318,7 @@ impl Core {
             return;
         }
         self.mind_the_mail();
+        self.see_to_gates();
         self.join_what_has_passed();
         self.begin_what_can();
         self.ask_about_changes();

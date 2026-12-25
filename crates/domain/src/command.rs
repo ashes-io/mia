@@ -414,6 +414,8 @@ pub enum Refused {
     /// Whoever leads the mission decides on it, until that is over.
     #[error("it belongs to a mission that goes on")]
     InMission,
+    #[error("others have to judge the work first")]
+    NotJudged,
     #[error("this time never comes")]
     NeverDue,
     #[error("the message is delivered already")]

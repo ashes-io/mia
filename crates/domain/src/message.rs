@@ -50,6 +50,15 @@ pub enum Kind {
     /// The work of a member did not get through, and is its job again. Written by mia, for
     /// whoever leads the mission.
     SentBack,
+    /// Ends the job of a member whose work others judge now. It never wakes whoever leads.
+    HandedIn,
+    /// What a judge says about the work of a member. It never wakes whoever leads.
+    Judgement { passed: bool },
+    /// The work of a member has passed and is on the branch of the mission. Written by mia.
+    Joined,
+    /// Judges have found something wrong in the work of a member too often, so whoever leads has
+    /// to say how it goes on. Written by mia.
+    Undecided,
     /// Informs, and never wakes its receiver.
     Note,
 }
@@ -87,7 +96,10 @@ impl Kind {
     pub fn wakes(self) -> bool {
         !matches!(
             self,
-            Self::Note | Self::Landing(Fate::PutOff | Fate::SentBack)
+            Self::Note
+                | Self::HandedIn
+                | Self::Judgement { .. }
+                | Self::Landing(Fate::PutOff | Fate::SentBack)
         )
     }
 
@@ -102,20 +114,27 @@ impl Kind {
             } | Self::Report(Verdict::Missing(_))
                 | Self::Landing(_)
                 | Self::SentBack
+                | Self::Joined
+                | Self::Undecided
         )
     }
 
     /// Whether `from` may send this kind of message to `to`.
     pub fn is_allowed(self, from: Party, to: Party) -> bool {
         use Kind::*;
+        let is_about_work = matches!(
+            self,
+            Report(_) | Landing(_) | HandedIn | Judgement { .. } | Joined | Undecided
+        );
         match (from, to) {
             (Party::Bot(from), Party::Bot(to)) => {
                 // Only the user carries something from one project to another.
                 from.bot != to.bot
                     && from.project == to.project
-                    && !matches!(self, Job | Report(_) | Landing(_) | SentBack)
+                    && !is_about_work
+                    && !matches!(self, Job | SentBack)
             }
-            (Party::Bot(_), Party::Worker(_)) => !matches!(self, Handoff | Report(_) | Landing(_)),
+            (Party::Bot(_), Party::Worker(_)) => !is_about_work && self != Handoff,
             (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff | SentBack),
             (Party::Worker(_), Party::Worker(_)) => false,
         }
@@ -199,6 +218,10 @@ impl Message {
                 format!("kind=\"landing\" changes=\"{changes}\"")
             }
             Kind::SentBack => "kind=\"sent_back\"".into(),
+            Kind::HandedIn => "kind=\"handed_in\"".into(),
+            Kind::Judgement { passed } => format!("kind=\"judgement\" passed=\"{passed}\""),
+            Kind::Joined => "kind=\"joined\"".into(),
+            Kind::Undecided => "kind=\"undecided\"".into(),
             Kind::Note => "kind=\"note\"".into(),
         };
         let item = item
@@ -234,6 +257,7 @@ mod tests {
     };
     const REPORT: Kind = Kind::Report(Verdict::Succeeded);
     const MERGED: Kind = Kind::Landing(Fate::Merged);
+    const JUDGEMENT: Kind = Kind::Judgement { passed: true };
 
     fn bot(n: u128) -> Party {
         Party::Bot(Space::without_project(Uuid::from_u128(n).into()))
@@ -276,12 +300,16 @@ mod tests {
             Kind::Handoff,
             REPORT,
             Kind::SentBack,
+            Kind::Joined,
+            Kind::Undecided,
         ];
         let landed = [Fate::Proposed, Fate::Merged, Fate::Discarded].map(landing);
         for kind in kinds.into_iter().chain(landed) {
             assert!(kind.wakes(), "{kind:?}");
         }
-        for kind in [Kind::Note, landing(Fate::PutOff), landing(Fate::SentBack)] {
+        let put_off = [Fate::PutOff, Fate::SentBack].map(landing);
+        let informs = [Kind::Note, Kind::HandedIn, JUDGEMENT];
+        for kind in informs.into_iter().chain(put_off) {
             assert!(!kind.wakes(), "{kind:?}");
         }
     }
@@ -325,6 +353,20 @@ mod tests {
                     allowed,
                     "{kind:?} {from:?} -> {to:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_member_tells_whoever_leads_how_its_work_stands() {
+        for kind in [Kind::HandedIn, JUDGEMENT, Kind::Joined, Kind::Undecided] {
+            assert!(kind.is_allowed(worker(1), bot(1)), "{kind:?}");
+            for (from, to) in [
+                (bot(1), worker(1)),
+                (bot(1), bot(2)),
+                (worker(1), worker(2)),
+            ] {
+                assert!(!kind.is_allowed(from, to), "{kind:?} {from:?} -> {to:?}");
             }
         }
     }
@@ -393,6 +435,10 @@ mod tests {
             (Kind::Handoff, "kind=\"handoff\""),
             (MERGED, "kind=\"landing\" changes=\"merged\""),
             (Kind::SentBack, "kind=\"sent_back\""),
+            (Kind::HandedIn, "kind=\"handed_in\""),
+            (JUDGEMENT, "kind=\"judgement\" passed=\"true\""),
+            (Kind::Joined, "kind=\"joined\""),
+            (Kind::Undecided, "kind=\"undecided\""),
             (Kind::Note, "kind=\"note\""),
         ];
         for (kind, attributes) in cases {

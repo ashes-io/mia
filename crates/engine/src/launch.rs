@@ -84,8 +84,8 @@ impl Launch {
         mia_store::create_folder(&self.private).map_err(failed)?;
         let access = self.bridge.grant(self.session, self.role);
         self.bridge.offer_browser(self.session, self.browser);
-        if self.who.as_ref().is_some_and(|who| who.leads) {
-            self.bridge.offer_lead(self.session);
+        if let Some(does) = self.who.as_ref().and_then(Who::in_mission) {
+            self.bridge.offer_mission(self.session, does);
         }
         let setup = Setup {
             instructions: instructions::of(
