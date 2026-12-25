@@ -3,7 +3,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -119,6 +119,16 @@ impl Browser for Linked {
     fn check(&self, cx: &mut App) -> Task<Result<Option<String>, DownloadError>> {
         let newer = self.link.service.newer_browser();
         cx.spawn(async move |_| newer.get().await.map_err(unreachable)?)
+    }
+
+    fn read_download(
+        &self,
+        session: SessionId,
+        path: &Path,
+        cx: &mut App,
+    ) -> Task<Result<Vec<u8>, Refused>> {
+        let read = self.link.service.read_download(session, path);
+        cx.spawn(async move |_| read.get().await)
     }
 }
 

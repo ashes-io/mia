@@ -3,6 +3,7 @@
 mod complaint;
 mod debug;
 mod login;
+mod remote;
 mod startup;
 mod window;
 
@@ -106,6 +107,9 @@ fn main() -> ExitCode {
         // Whatever is at work is cut off.
         ["quit", "--now"] => told(mia().and_then(|mia| Ok(mia_link::end(&mia.run, End::Now)?))),
         ["service"] => told(mia().and_then(|mia| Err(mia_service::become_service(&mia).into()))),
+        ["devices", ..] => explained(mia().and_then(|mia| remote::devices(&mia, &words[1..]))),
+        ["connect", ..] => explained(mia().and_then(|mia| remote::connect(&mia, &words[1..]))),
+        ["disconnect"] => explained(mia().and_then(|mia| remote::disconnect(&mia))),
         ["mcp"] => mcp(options),
         ["hook", event] if !event.starts_with('-') => mia_bridge::hook(event, false),
         ["hook", "--wait", event] => mia_bridge::hook(event, true),
@@ -183,6 +187,22 @@ fn mcp(options: Options) -> ExitCode {
 
 /// Has the service do what the user wants, and opens a window if it takes one.
 fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
+    if remote::load_target(&mia.data)?.is_some() {
+        return match wish {
+            Wish::Show { .. } | Wish::Follow(_) => {
+                let call = Call {
+                    wish,
+                    desktop: Desktop::here(),
+                };
+                window::open(mia.clone(), call)
+            }
+            Wish::Quit => {
+                let _ = mia_link::end(&mia.run, End::WhenIdle);
+                Ok(())
+            }
+            Wish::RemoteStatus | Wish::ChangeRemote(_) => Ok(()),
+        };
+    }
     let build = Build::of_this_program()?;
     let desktop = Desktop::here();
     let call = Call { wish, desktop };
@@ -194,7 +214,10 @@ fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
             Called::Other(_) if call.wish == Wish::Quit => {
                 return Ok(mia_link::end(&mia.run, End::WhenIdle)?);
             }
-            Called::Nobody | Called::Other(_) if !call.desktop.has_display() => {
+            Called::Nobody | Called::Other(_)
+                if !call.desktop.has_display()
+                    && !matches!(call.wish, Wish::RemoteStatus | Wish::ChangeRemote(_)) =>
+            {
                 return Err(Complaint::NoDesktop);
             }
             Called::Nobody | Called::Other(_) => reach(mia, &build)?,
@@ -207,6 +230,8 @@ fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
         let Ok(reaction) = reaction else { continue };
         return match serde_json::from_value(reaction)? {
             Reaction::Done => Ok(()),
+            Reaction::Remote(Ok(_)) => Ok(()),
+            Reaction::Remote(Err(reason)) => Err(Complaint::Other(reason)),
             Reaction::OpenWindow(wish) => {
                 let call = Call { wish, ..call };
                 let mut window = mia.command();

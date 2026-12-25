@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Verifies remote pairing, pre-authentication defences, proxy mode, and recovery across a slow,
+# lossy, broken network between two separate offline containers connected only by an internal bridge.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/target/test}"
+
+scripts/box cargo build --offline --locked -p mia --bin mia
+app_bin=$(
+    scripts/box cargo test --offline --locked -p mia --test app --no-run --message-format=json \
+        | grep '"name":"app"' \
+        | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' \
+        | tail -n 1
+)
+if [[ -z "$app_bin" ]]; then
+    echo "could not find compiled app test binary" >&2
+    exit 1
+fi
+
+net="mia-remote-$$"
+svc="mia-remote-svc-$$"
+dev="mia-remote-dev-$$"
+shared=$(mktemp -d)
+chmod 0777 "$shared"
+
+cleanup() {
+    touch "$shared/done" 2> /dev/null || true
+    docker rm -f "$svc" "$dev" > /dev/null 2>&1 || true
+    docker network rm "$net" > /dev/null 2>&1 || true
+    rm -rf "$shared"
+}
+trap cleanup EXIT INT TERM
+
+image=$(scripts/image dev)
+target_vol="$(basename "$PWD")-target"
+
+subnet_args=()
+if [[ -n "${MIA_DOCKER_SUBNET:-}" ]]; then
+    subnet_args=(--subnet "$MIA_DOCKER_SUBNET")
+fi
+docker network create --internal "${subnet_args[@]}" "$net" > /dev/null
+
+docker run --detach --name "$svc" --init --pull never \
+    --network "$net" \
+    --security-opt seccomp=docker/seccomp.json \
+    --tmpfs /tmp:exec,mode=1777 --shm-size 512m \
+    --volume "$PWD:/mia" \
+    --volume mia-cargo:/usr/local/cargo/registry \
+    --volume "$target_vol:/target" \
+    --volume "$shared:/shared" \
+    --env CARGO_TARGET_DIR \
+    --env MIA_PROGRAM="/target/test/debug/mia" \
+    --env MIA_REMOTE_SHARED="/shared" \
+    "$image" \
+    "$app_bin" remote::serve_remote_container --exact --ignored --nocapture > /dev/null
+
+svc_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$svc")
+if [[ -z "$svc_ip" ]]; then
+    echo "could not determine service container address" >&2
+    exit 1
+fi
+printf '%s' "$svc_ip" > "$shared/.svc-ip"
+mv "$shared/.svc-ip" "$shared/svc-ip"
+
+if ! docker run --rm --name "$dev" --init --pull never \
+    --network "$net" \
+    --security-opt seccomp=docker/seccomp.json \
+    --tmpfs /tmp:exec,mode=1777 --shm-size 512m \
+    --volume "$PWD:/mia" \
+    --volume mia-cargo:/usr/local/cargo/registry \
+    --volume "$target_vol:/target" \
+    --volume "$shared:/shared" \
+    --env CARGO_TARGET_DIR \
+    --env MIA_PROGRAM="/target/test/debug/mia" \
+    --env MIA_REMOTE_SHARED="/shared" \
+    --env MIA_REMOTE_SVC_IP="$svc_ip" \
+    "$image" \
+    "$app_bin" remote::verify_from_another_container --exact --ignored --nocapture; then
+    echo "--- service container logs ---" >&2
+    docker logs "$svc" >&2 || true
+    exit 1
+fi
+
+echo "ok      two-container-remote"

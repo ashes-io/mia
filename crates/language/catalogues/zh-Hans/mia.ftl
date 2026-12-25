@@ -20,6 +20,10 @@ usage =
            mia [OPTIONS] quit        结束mia，有工作进行时先询问
            mia [OPTIONS] quit --now  结束mia，中断正在进行的工作
            mia [OPTIONS] service     不开窗口运行，直到没有事情可做
+           mia [OPTIONS] devices     查看或更改其他电脑的访问（on、off、pair、turn-away）
+           mia [OPTIONS] connect CODE [--name NAME]
+                                     与另一台电脑上的mia配对
+           mia [OPTIONS] disconnect  忘记已配对的电脑，改在本机工作
            mia [OPTIONS] mcp         供MCP客户端查看和操作以--debug运行的mia
            mia --version
 

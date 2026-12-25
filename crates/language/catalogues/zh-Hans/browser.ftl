@@ -47,6 +47,11 @@ open-page-again = 重新打开页面
 
 file-downloaded = { $file }已下载
 show-in-folder = 在文件夹中显示
+save-download = 保存…
+choose-on-service = 在服务所在电脑上选择
+up-one-folder = 上一级
+choose-this-folder = 选择此文件夹
+empty-folder = 空文件夹
 address-leads-out = { $address }需由其他程序打开
 open-outside = 打开
 dismiss-note = 知道了

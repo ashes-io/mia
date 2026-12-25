@@ -477,7 +477,7 @@ fn composed_text_reaches_the_page_and_the_candidates_its_caret(cx: &mut TestAppC
         }),
         ..Screen::default()
     });
-    let web = cx.new(|cx| Web::new(Rc::new(browser.clone()), cx));
+    let web = cx.new(|cx| Web::new(Rc::new(browser.clone()), true, cx));
     cx.run_until_parked();
     let (pane, cx) = cx.add_window_view(|window, cx| {
         let pane = cx.new(|cx| PageCanvas::new(&web, PageId(1), window, cx));

@@ -52,6 +52,11 @@ open-page-again = Open the page again
 # What has happened beside a page.
 file-downloaded = { $file } has been downloaded
 show-in-folder = Show in folder
+save-download = Save…
+choose-on-service = Choose on the service’s computer
+up-one-folder = Up
+choose-this-folder = Choose this folder
+empty-folder = Empty folder
 address-leads-out = { $address } needs another program
 open-outside = Open
 dismiss-note = Dismiss

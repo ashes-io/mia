@@ -11,10 +11,14 @@ use std::{
 
 use serde::Serialize;
 use tungstenite::{
-    Bytes, Error, HandshakeError, Message, WebSocket, accept_with_config,
+    Bytes, Error, HandshakeError, Message, WebSocket, accept_hdr_with_config,
     client::client_with_config,
     error::ProtocolError,
-    handshake::HandshakeRole,
+    handshake::{
+        HandshakeRole,
+        server::{ErrorResponse, Request, Response},
+    },
+    http::StatusCode,
     protocol::{Role, WebSocketConfig},
 };
 
@@ -99,7 +103,21 @@ pub fn open(carrier: Arc<dyn Carrier>, role: Role) -> io::Result<(Arc<Voice>, Fr
         Role::Client => client_with_config("ws://mia", ear, Some(config))
             .map(|(ear, _)| ear)
             .map_err(not_met)?,
-        Role::Server => accept_with_config(ear, Some(config)).map_err(not_met)?,
+        Role::Server => accept_hdr_with_config(
+            ear,
+            |request: &Request, mut response: Response| {
+                // No page in a browser may open a connection to mia.
+                if request.headers().contains_key("Origin") {
+                    let mut forbidden = ErrorResponse::new(None);
+                    *forbidden.status_mut() = StatusCode::FORBIDDEN;
+                    return Err(forbidden);
+                }
+                response.headers_mut().remove("Server");
+                Ok(response)
+            },
+            Some(config),
+        )
+        .map_err(not_met)?,
     };
     let frames = Frames {
         ear: Box::new(ear),

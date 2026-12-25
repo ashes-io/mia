@@ -57,6 +57,13 @@ impl Events {
         Some(event)
     }
 
+    /// An event that is waiting already, without waiting for a new one.
+    pub fn try_next(&self) -> Option<Event> {
+        let event = self.receiver.try_recv().ok()?;
+        self.received(&event);
+        Some(event)
+    }
+
     fn received(&self, event: &Event) {
         lock(&self.waiting).retain(|waiting| waiting != event);
     }

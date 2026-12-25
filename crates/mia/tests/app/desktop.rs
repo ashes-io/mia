@@ -90,6 +90,49 @@ impl Desktop {
         self.variables.push((name.into(), value.into()));
     }
 
+    /// Starts an unlocked system keyring on this desktop's session bus.
+    pub fn unlock_keyring(&mut self) {
+        use std::io::Write as _;
+        let mut keyring = self.command("gnome-keyring-daemon");
+        let mut keyring = keyring
+            .args(["--foreground", "--unlock", "--components=secrets"])
+            .env("XDG_DATA_HOME", self.home().join(".local/share"))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        keyring
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"password")
+            .unwrap();
+        self.session.push(keyring);
+        self.wait_until("the keyring", |desktop| {
+            desktop
+                .command("dbus-send")
+                .args(["--session", "--print-reply", "--dest=org.freedesktop.DBus"])
+                .args(["/", "org.freedesktop.DBus.GetNameOwner"])
+                .arg("string:org.freedesktop.secrets")
+                .output()
+                .unwrap()
+                .status
+                .success()
+        });
+    }
+
+    /// Runs mia in a terminal with no display and returns what it printed.
+    pub fn run_headless(&self, arguments: &[&str]) -> Output {
+        let mut command = self.command(program());
+        command
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .args(arguments)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap()
+    }
+
     pub fn home(&self) -> PathBuf {
         self.root.path().join("home")
     }

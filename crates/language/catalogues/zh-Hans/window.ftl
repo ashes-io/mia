@@ -19,3 +19,9 @@ agent-does-not-respond = agent无响应
 it-may-be-asking = 可能正在自带的界面中等待你回答
 have-a-look = 查看
 not-done = 操作未完成：{ $reason }
+
+remote-connected = 正在显示{ $name }（{ $address }）
+remote-reconnecting = 与{ $name }的连接已断开，正在重新连接…
+remote-reconnecting-waiting = 与{ $name }的连接已断开，正在重新连接（{ $count }项待发）…
+remote-lost = 无法连接{ $name }：{ $reason }
+remote-badge-waiting = { $name } · { $count }

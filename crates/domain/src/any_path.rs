@@ -58,3 +58,22 @@ pub mod list {
         Ok(paths.into_iter().map(Into::into).collect())
     }
 }
+
+/// The same when there may be none.
+pub mod option {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(
+        path: &Option<PathBuf>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        path.as_deref().map(Written::from).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<PathBuf>, D::Error> {
+        let path = Option::<Written>::deserialize(deserializer)?;
+        Ok(path.map(Into::into))
+    }
+}

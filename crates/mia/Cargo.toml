@@ -14,10 +14,12 @@ gpui-fast-linux.workspace = true
 # With what tells a test what is in a window. It changes nothing in what the window does.
 gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true
+jiff.workspace = true
 mia-bridge.workspace = true
 mia-browser.workspace = true
 mia-domain.workspace = true
 mia-engine.workspace = true
+mia-keyring.workspace = true
 mia-language.workspace = true
 mia-link.workspace = true
 mia-models.workspace = true
@@ -33,7 +35,6 @@ x11rb.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
-jiff.workspace = true
 mia-agents.workspace = true
 mia-terminal.workspace = true
 mock-api.workspace = true

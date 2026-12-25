@@ -1,12 +1,20 @@
 //! The folders the user has added.
 
-use std::{fs, path::Path};
-
-use mia_domain::{
-    NoReport, Obstacle, Project, ProjectCommand, ProjectId, Refused, Session, SessionState,
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt as _,
+    path::{Path, PathBuf},
 };
 
-use crate::core::{Core, new_id};
+use mia_domain::{
+    FolderEntry, FolderListing, NoReport, Obstacle, Project, ProjectCommand, ProjectId, Refused,
+    Session, SessionState,
+};
+
+use crate::{
+    core::{Core, new_id},
+    launch::Sender,
+};
 
 impl Core {
     pub fn project_command(&mut self, command: ProjectCommand) -> Result<(), Refused> {
@@ -47,7 +55,8 @@ impl Core {
 
     /// A folder that is already there stays as it is.
     fn add_project(&mut self, path: &Path) -> Result<(), Refused> {
-        let path = fs::canonicalize(path).map_err(|_| Refused::NotAFolder)?;
+        let expanded = self.expand_home(path);
+        let path = fs::canonicalize(&expanded).map_err(|_| Refused::NotAFolder)?;
         if !path.is_dir() {
             return Err(Refused::NotAFolder);
         }
@@ -99,4 +108,85 @@ impl Core {
             }
         }
     }
+
+    pub fn home_folder(&self) -> Option<PathBuf> {
+        let from_env = self
+            .environment
+            .iter()
+            .rfind(|(k, _)| k.to_str() == Some("HOME"))
+            .map(|(_, v)| PathBuf::from(v));
+        from_env.or_else(std::env::home_dir)
+    }
+
+    pub fn expand_home(&self, path: &Path) -> PathBuf {
+        let Some(text) = path.to_str() else {
+            return path.to_path_buf();
+        };
+        if text == "~"
+            && let Some(home) = self.home_folder()
+        {
+            return home;
+        }
+        if let Some(rest) = text.strip_prefix("~/")
+            && let Some(home) = self.home_folder()
+        {
+            return home.join(rest);
+        }
+        path.to_path_buf()
+    }
+
+    pub fn list_folder(&mut self, path: Option<PathBuf>, answer: Sender<FolderListing>) {
+        let target = match path {
+            Some(given) if !given.as_os_str().is_empty() => self.expand_home(&given),
+            _ => self.home_folder().unwrap_or_else(|| PathBuf::from("/")),
+        };
+        self.in_background(
+            move || read_folder(&target),
+            move |_, listed| {
+                let _ = answer.try_send(listed);
+            },
+        );
+    }
+}
+
+fn read_folder(target: &Path) -> Result<FolderListing, Refused> {
+    let path = fs::canonicalize(target).map_err(|_| Refused::NotAFolder)?;
+    if !path.is_dir() {
+        return Err(Refused::NotAFolder);
+    }
+    let read = fs::read_dir(&path).map_err(|e| Refused::Unreadable(e.to_string()))?;
+    let mut entries = Vec::new();
+    for entry in read.flatten() {
+        if entries.len() >= 4096 {
+            break;
+        }
+        let entry_path = entry.path();
+        let Ok(meta) = fs::metadata(&entry_path) else {
+            continue;
+        };
+        let is_dir = meta.is_dir();
+        let is_executable = meta.is_file() && (meta.permissions().mode() & 0o111 != 0);
+        if !is_dir && !is_executable {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        entries.push(FolderEntry {
+            name,
+            path: entry_path,
+            is_dir,
+            is_executable,
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.starts_with('.').cmp(&b.name.starts_with('.')))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    let parent = path.parent().filter(|p| *p != path).map(Path::to_owned);
+    Ok(FolderListing {
+        path,
+        parent,
+        entries,
+    })
 }

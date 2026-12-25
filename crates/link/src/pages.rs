@@ -9,7 +9,7 @@
 //! A service that waits leaves out what is no longer to be seen.
 
 use std::{
-    fs::File,
+    fs::{self, File},
     io, mem,
     os::{fd::AsRawFd as _, unix::fs::FileExt as _},
     path::PathBuf,
@@ -49,6 +49,7 @@ enum Said {
         text: Option<String>,
     },
     GiveFiles(#[serde(with = "any_path::list")] Vec<PathBuf>),
+    UploadFiles(Vec<(String, Vec<u8>)>),
     /// It has a screen, and the memory in which that was is free.
     Copied,
 }
@@ -77,8 +78,10 @@ enum Main {
 #[derive(Serialize, Deserialize)]
 struct Place {
     at: u64,
+    length: u64,
     width: u32,
     height: u32,
+    compressed: bool,
 }
 
 /// How many screens may be under way. Each has a piece of memory, and they are used in turns.
@@ -140,16 +143,17 @@ pub fn show(
         move |answer| errands.pass_on(answer)
     });
     let view = Arc::new(view);
-    let (free, freed) = async_channel::bounded(PIECES);
-    for _ in 0..PIECES {
-        let _ = free.try_send(());
-    }
     let memory = memory.filter(|_| voice.may_share());
     let easel = Easel {
         memory: memory.and_then(|it| it.open()),
         turn: 0,
         last: None,
     };
+    let in_flight = if easel.memory.is_some() { PIECES } else { 1 };
+    let (free, freed) = async_channel::bounded(in_flight);
+    for _ in 0..in_flight {
+        let _ = free.try_send(());
+    }
     let task = tell(page, view.clone(), events, easel, voice, freed);
     errands.begin(0, Box::pin(task));
 
@@ -164,6 +168,15 @@ pub fn show(
             Said::TakeControl => view.take_control(),
             Said::Answer { accept, text } => view.answer(accept, text),
             Said::GiveFiles(files) => view.give_files(&files),
+            Said::UploadFiles(files) => {
+                let mut paths = Vec::with_capacity(files.len());
+                for (name, bytes) in files {
+                    if let Ok(path) = view.keep_upload(&name, &bytes) {
+                        paths.push(path);
+                    }
+                }
+                view.give_files(&paths);
+            }
             Said::Copied => drop(free.try_send(())),
         }
     }
@@ -180,6 +193,12 @@ async fn tell(
     free: Receiver<()>,
 ) {
     while free.recv().await.is_ok() {
+        // Leave out frames that were drawn while the last one was still on its way.
+        while let Some(event) = events.try_next() {
+            if matches!(event, Event::Died) {
+                return voice.hang_up();
+            }
+        }
         match easel.show(&view.screen()) {
             Ok(frame) => voice.send(&frame),
             Err(_) => break,
@@ -212,12 +231,31 @@ impl Easel {
         let mut end = 0;
         let mut put = |picture: &Picture| {
             let (at, width, height) = (end, picture.width, picture.height);
-            match piece {
-                Some(piece) => piece.write_all_at(&picture.pixels, START + at)?,
-                None => following.extend(&picture.pixels),
-            }
-            end += picture.pixels.len() as u64;
-            io::Result::Ok(Place { at, width, height })
+            let (length, compressed) = match piece {
+                Some(piece) => {
+                    piece.write_all_at(&picture.pixels, START + at)?;
+                    (picture.pixels.len() as u64, false)
+                }
+                None => match qoi::encode_to_vec(&picture.pixels, width, height) {
+                    Ok(encoded) => {
+                        let len = encoded.len() as u64;
+                        following.extend(encoded);
+                        (len, true)
+                    }
+                    Err(_) => {
+                        following.extend(&picture.pixels);
+                        (picture.pixels.len() as u64, false)
+                    }
+                },
+            };
+            end += length;
+            io::Result::Ok(Place {
+                at,
+                length,
+                width,
+                height,
+                compressed,
+            })
         };
         let picture = match &screen.picture {
             None => Main::None,
@@ -244,7 +282,10 @@ impl Easel {
 /// One page in front of the user. It draws while this lives and its screens are followed.
 ///
 /// Its methods do what those of [`mia_browser::View`] do.
-pub struct PageView(Arc<Mutex<Way>>);
+pub struct PageView {
+    way: Arc<Mutex<Way>>,
+    may_share: bool,
+}
 
 /// The way to the page.
 enum Way {
@@ -259,11 +300,15 @@ impl PageView {
     pub(crate) fn open(
         page: PageId,
         size: Size,
+        may_share: bool,
         call: impl FnOnce() -> io::Result<Caller> + Send + 'static,
     ) -> (Self, Follower<Screen>) {
         let (feed, follower) = Feed::new();
         let way = Arc::new(Mutex::new(Way::Sought(Vec::new())));
-        let view = Self(way.clone());
+        let view = Self {
+            way: way.clone(),
+            may_share,
+        };
         // Without the thread there is no page, and the follower is told so.
         let _ = thread::Builder::new().name("page".into()).spawn(move || {
             // It ends with the page or with the view, and nobody has to know which.
@@ -283,37 +328,50 @@ impl PageView {
     }
 
     pub fn resize(&self, size: Size) {
-        say(&self.0, &Said::Resize(size));
+        say(&self.way, &Said::Resize(size));
     }
 
     pub fn input(&self, input: Input) {
-        say(&self.0, &Said::Input(input));
+        say(&self.way, &Said::Input(input));
     }
 
     pub fn offer(&self, text: String) {
-        say(&self.0, &Said::Offer(text));
+        say(&self.way, &Said::Offer(text));
     }
 
     pub fn go(&self, to: Go) {
-        say(&self.0, &Said::Go(to));
+        say(&self.way, &Said::Go(to));
     }
 
     pub fn take_control(&self) {
-        say(&self.0, &Said::TakeControl);
+        say(&self.way, &Said::TakeControl);
     }
 
     pub fn answer(&self, accept: bool, text: Option<String>) {
-        say(&self.0, &Said::Answer { accept, text });
+        say(&self.way, &Said::Answer { accept, text });
     }
 
     pub fn give_files(&self, files: Vec<PathBuf>) {
-        say(&self.0, &Said::GiveFiles(files));
+        if self.may_share || files.is_empty() {
+            return say(&self.way, &Said::GiveFiles(files));
+        }
+        let mut uploaded = Vec::with_capacity(files.len());
+        for path in files {
+            if let Ok(bytes) = fs::read(&path) {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "file".into());
+                uploaded.push((name, bytes));
+            }
+        }
+        say(&self.way, &Said::UploadFiles(uploaded));
     }
 }
 
 impl Drop for PageView {
     fn drop(&mut self) {
-        leave(&self.0);
+        leave(&self.way);
     }
 }
 
@@ -396,17 +454,33 @@ enum Pictures<'a> {
 impl Pictures<'_> {
     fn at(&self, place: &Place) -> io::Result<Arc<Picture>> {
         let (width, height) = (place.width, place.height);
-        let length = width as usize * height as usize * 4;
+        let raw_length = width as usize * height as usize * 4;
         let pixels = match self {
             Self::Shared(memory) => {
-                let mut pixels = vec![0; length];
+                let mut pixels = vec![0; raw_length];
                 memory.read_exact_at(&mut pixels, START + place.at)?;
                 pixels
             }
             Self::Following(all) => {
                 let begun = all.get(place.at as usize..);
-                let pixels = begun.and_then(|it| it.get(..length));
-                pixels.ok_or(io::ErrorKind::UnexpectedEof)?.to_vec()
+                let slice = begun
+                    .and_then(|it| it.get(..place.length as usize))
+                    .ok_or(io::ErrorKind::UnexpectedEof)?;
+                if place.compressed {
+                    let (header, decoded) = qoi::decode_to_vec(slice)
+                        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+                    if (header.width, header.height) != (width, height)
+                        || decoded.len() != raw_length
+                    {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    decoded
+                } else {
+                    if slice.len() != raw_length {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    slice.to_vec()
+                }
             }
         };
         Ok(Arc::new(Picture {

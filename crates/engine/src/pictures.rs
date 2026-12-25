@@ -1,11 +1,16 @@
 //! Pictures of the user: those that they give an agent, each a file among those of its session that
 //! goes with them, and those of the user's own.
 
-use std::{collections::HashSet, fs, path::PathBuf};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use mia_agents::{Author, Input};
 use mia_domain::{Picture, PictureId, Prompt, Refused, Session, SessionId, Words};
 use mia_store::find_picture;
+use uuid::Uuid;
 
 use crate::{core::Core, launch::Sender};
 
@@ -25,6 +30,39 @@ impl Core {
         self.in_background(
             move || mia_store::keep_picture(&folder, id, &picture),
             move |_, kept| {
+                let kept = kept.map_err(|error| Refused::NotWritten(error.to_string()));
+                let _ = answer.try_send(kept);
+            },
+        );
+    }
+
+    pub fn keep_file(
+        &mut self,
+        session: Option<SessionId>,
+        name: String,
+        content: Vec<u8>,
+        answer: Sender<PathBuf>,
+    ) {
+        if let Some(session) = session
+            && let Err(refused) = self.known(session)
+        {
+            let _ = answer.try_send(Err(refused));
+            return;
+        }
+        let base = match session {
+            Some(session) => self.private.join(session.to_string()).join("files"),
+            None => self.private.join("files"),
+        };
+        let folder = base.join(Uuid::now_v7().to_string());
+        let clean = safe_file_name(&name);
+        self.in_background(
+            move || {
+                fs::create_dir_all(&folder)?;
+                let path = folder.join(clean);
+                fs::write(&path, content)?;
+                Ok(path)
+            },
+            move |_, kept: std::io::Result<PathBuf>| {
                 let kept = kept.map_err(|error| Refused::NotWritten(error.to_string()));
                 let _ = answer.try_send(kept);
             },
@@ -97,5 +135,23 @@ impl Core {
 
     fn pictures(&self, session: SessionId) -> PathBuf {
         self.private.join(session.to_string()).join("pictures")
+    }
+}
+
+fn safe_file_name(name: &str) -> String {
+    let base = Path::new(name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let clean: String = base
+        .chars()
+        .map(|c| if c == '/' || c.is_control() { '_' } else { c })
+        .take(120)
+        .collect();
+    let trimmed = clean.trim_matches([' ', '.']);
+    if trimmed.is_empty() {
+        "file".into()
+    } else {
+        trimmed.to_owned()
     }
 }

@@ -70,16 +70,19 @@ impl Page {
     /// Where everything is that mia keeps.
     fn folder(&self, cx: &App) -> FormLine {
         let l = cx.language();
+        let is_here = self.desk.read(cx).host().is_here();
         let folder = self.desk.read(cx).folder().to_owned();
         let path = spoken(folder.display().to_string()).code().min_w_0();
-        let open = button("open-folder", l.open_the_folder())
-            .on_click(move |_, _, cx| cx.open_with_system(&folder));
+        let open = is_here.then(|| {
+            button("open-folder", l.open_the_folder())
+                .on_click(move |_, _, cx| cx.open_with_system(&folder))
+        });
         let control = div()
             .v_flex()
             .items_end()
             .gap(pt(6.))
             .child(path)
-            .child(open);
+            .children(open);
         FormLine::new(l.folder(), control).hint(l.what_the_folder_of_mia_holds())
     }
 }

@@ -15,6 +15,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -23,16 +24,21 @@ use gpui_kit::{
     App, AppContext as _, AsyncApp, Entity, GraphicalEnvironment, QuitMode, Task, WeakEntity,
     Window, WindowingRequest,
 };
-use mia_bridge::{Debugging, ToolResult};
+use jiff::SignedDuration;
+use mia_bridge::{DebugCall, DebugQuestion, Debugging, Responder, ToolResult};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, DataError, Event,
-    Installation, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId, Profile, Refused,
-    Run, Secret, SessionId, Space, Trouble, Written,
+    FolderListing, Installation, Loss, Matter, ModelSpec, Obstacle, OptionValue, Picture,
+    PictureId, Profile, Refused, RemoteChange, RemoteLine, RemoteStatus, Run, Secret, SessionId,
+    Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Position};
-use mia_link::{Build, Presence, Reply, Service};
+use mia_keyring::SystemKeyring;
+use mia_link::{
+    Build, Called, End, Presence, Reply, Service, StoredTarget, open_remote_window, pair_device,
+};
 use mia_models::{CallError, Draft, Helper, Model, Provider};
-use mia_service::{Call, Desktop, Mia, Request, Wish, Word};
+use mia_service::{Call, Desktop, Mia, Notice, Noticeboard, Request, Wish, Word};
 use mia_ui::{
     Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News, Page, TellReview, Warning,
 };
@@ -40,7 +46,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
 use self::browser::Linked;
-use crate::{complaint::Complaint, debug::Desk, login::Login, reach, startup};
+use crate::{complaint::Complaint, debug::Desk, login::Login, reach, remote, startup};
 
 /// How many entries of a transcript are fetched with each step back.
 const PAGE: u32 = 100;
@@ -54,13 +60,17 @@ pub fn open(mia: Mia, call: Call) -> Result<(), Complaint> {
     if !call.desktop.has_display() {
         return Err(match call.wish {
             Wish::Quit => Complaint::AtWork,
-            Wish::Show { .. } | Wish::Follow(_) => Complaint::NoDesktop,
+            Wish::Show { .. } | Wish::Follow(_) | Wish::RemoteStatus | Wish::ChangeRemote(_) => {
+                Complaint::NoDesktop
+            }
         });
     }
     let build = Build::of_this_program()?;
     mia_service::watch_for_crashes(&mia.data);
     let outcome = Rc::new(RefCell::new(Ok(After::Nothing)));
-    let (told, itself) = (outcome.clone(), mia.clone());
+    let restart = Rc::new(Cell::new(false));
+    let (told, want_restart, itself, check_build) =
+        (outcome.clone(), restart.clone(), mia.clone(), build.clone());
     gpui_kit::application()
         .with_assets(Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -69,7 +79,7 @@ pub fn open(mia: Mia, call: Call) -> Result<(), Complaint> {
         .run(move |cx| {
             mia_ui::init(cx);
             cx.spawn(async move |cx| {
-                let after = match show(mia, build, call, cx).await {
+                let after = match show(mia, build, call, want_restart, cx).await {
                     Ok(link) => link.last(cx).await,
                     Err(complaint) => Err(complaint),
                 };
@@ -78,9 +88,24 @@ pub fn open(mia: Mia, call: Call) -> Result<(), Complaint> {
             })
             .detach();
         });
-    match outcome.replace(Ok(After::Nothing))? {
-        After::Nothing => Ok(()),
-        After::StartAgain => Err(itself.command().exec().into()),
+    let after = outcome.replace(Ok(After::Nothing))?;
+    if restart.get() || matches!(after, After::StartAgain) {
+        if remote::load_target(&itself.data)?.is_some() {
+            stop_local_service(&itself, &check_build);
+        }
+        return Err(itself.command().exec().into());
+    }
+    Ok(())
+}
+
+fn stop_local_service(mia: &Mia, build: &Build) {
+    let _ = mia_link::end(&mia.run, End::Now);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if matches!(mia_link::call(&mia.run, build), Ok(Called::Nobody)) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(25));
     }
 }
 
@@ -96,6 +121,7 @@ async fn show(
     mia: Mia,
     build: Build,
     call: Call,
+    restart: Rc<Cell<bool>>,
     cx: &mut AsyncApp,
 ) -> Result<Rc<Link>, Complaint> {
     let environment = GraphicalEnvironment {
@@ -106,11 +132,37 @@ async fn show(
     let reached = cx.update(|cx| cx.request_windowing(request)).await;
     reached.map_err(quoted(Complaint::ClosedDesktop))?;
 
+    let remote_target = remote::load_target(&mia.data)?;
     let (say, words) = async_channel::unbounded();
+    let (debug_tx, debug_rx) = async_channel::unbounded();
+    let (notice_tx, notice_rx) = async_channel::unbounded();
     let stops_again = Arc::new(AtomicBool::new(false));
     let is_again = stops_again.clone();
+    let target_for_dial = remote_target.clone();
+    let build_for_dial = build.clone();
     let service = cx.background_spawn(async move {
-        let caller = reach(&mia, &build)?;
+        let hear = move |word, reply| {
+            if let Ok(word) = serde_json::from_value(word) {
+                let _ = say.try_send((word, reply));
+            }
+        };
+        if let Some(target) = target_for_dial {
+            let debugging = if mia.is_debugged {
+                Some(Debugging::open(&mia.run, &mia.data, move |q, a| {
+                    let _ = debug_tx.try_send((q, a));
+                })?)
+            } else {
+                None
+            };
+            let noticeboard = Noticeboard::new(move |about, token| {
+                let _ = notice_tx.try_send((about, token));
+            })
+            .ok();
+            let service = open_remote_window(target, Arc::new(SystemKeyring), build_for_dial, hear)
+                .map_err(|e| Complaint::other(e.to_string()))?;
+            return Ok::<_, Complaint>((service, mia, debugging, noticeboard));
+        }
+        let caller = reach(&mia, &build_for_dial)?;
         // It is that also for a window that somebody else has opened, and if it has to start again.
         let is_debugged = Debugging::is_open(&mia.run);
         let mia = Mia { is_debugged, ..mia };
@@ -125,29 +177,34 @@ async fn show(
             revived.set(Some(Instant::now()));
             mia_service::start(&itself)
         };
-        let hear = move |word, reply| {
-            if let Ok(word) = serde_json::from_value(word) {
-                let _ = say.try_send((word, reply));
-            }
-        };
-        Ok::<_, Complaint>((caller.open_window(revive, hear)?, mia))
+        Ok::<_, Complaint>((caller.open_window(revive, hear)?, mia, None, None))
     });
-    let (service, mia) = service.await?;
-    let state = service.workbench().next().await;
-    let state = state.ok_or_else(|| {
-        Complaint::other(mia_language::Language::of_system().mia_has_just_ended())
-    })?;
+    let (service, mia, debugging, noticeboard) = service.await?;
+    let state = if matches!(service.current_presence(), Presence::Here) {
+        service.workbench().next().await.ok_or_else(|| {
+            Complaint::other(mia_language::Language::of_system().mia_has_just_ended())
+        })?
+    } else {
+        Ok(Arc::new(Workbench::default()))
+    };
 
     let link = Rc::new(Link {
         service,
         mia,
+        build,
+        remote_target,
+        waiting: Cell::new(0),
+        debug_busy: Cell::new(0),
+        restart,
+        _debugging: debugging,
+        noticeboard,
         is_lost: Cell::new(false),
         stops_again,
         window: RefCell::default(),
     });
     let followed = match call.wish {
         Wish::Follow(matter) => matter,
-        Wish::Show { .. } | Wish::Quit => None,
+        Wish::Show { .. } | Wish::Quit | Wish::RemoteStatus | Wish::ChangeRemote(_) => None,
     };
     let opening = cx.update(|cx| MainWindow::open(state, Behind(link.clone()), followed, cx));
     let window = opening.await.map_err(quoted(Complaint::NoGraphics))?;
@@ -157,7 +214,7 @@ async fn show(
         link.see_to(call.wish, cx);
     }
     link.tell_of_a_crash(cx);
-    link.follow(words, cx);
+    link.follow(words, debug_rx, notice_rx, cx);
     Ok(link)
 }
 
@@ -165,6 +222,13 @@ async fn show(
 struct Link {
     service: Service,
     mia: Mia,
+    build: Build,
+    remote_target: Option<StoredTarget>,
+    waiting: Cell<usize>,
+    debug_busy: Cell<usize>,
+    restart: Rc<Cell<bool>>,
+    _debugging: Option<Debugging>,
+    noticeboard: Option<Noticeboard>,
     /// The service is gone and could not be started again.
     is_lost: Cell<bool>,
     /// That was not even tried, because it has been started again just before.
@@ -174,7 +238,13 @@ struct Link {
 
 impl Link {
     /// Keeps the window up to date and does there what the service says.
-    fn follow(self: &Rc<Self>, words: Receiver<(Word, Reply)>, cx: &mut AsyncApp) {
+    fn follow(
+        self: &Rc<Self>,
+        words: Receiver<(Word, Reply)>,
+        debug_rx: Receiver<(DebugQuestion, Responder<ToolResult>)>,
+        notice_rx: Receiver<(Option<Matter>, Option<String>)>,
+        cx: &mut AsyncApp,
+    ) {
         self.tell_who_looks(cx);
         if let Some(window) = self.window() {
             let link = self.clone();
@@ -191,6 +261,52 @@ impl Link {
         cx.spawn(async move |cx| {
             while let Some(state) = news.next().await {
                 link.with_window(cx, |window, cx| window.show(state, cx));
+            }
+        })
+        .detach();
+        let (link, mut waiting) = (self.clone(), self.service.waiting());
+        cx.spawn(async move |cx| {
+            while let Some(count) = waiting.next().await {
+                link.waiting.set(count);
+                link.with_window(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+        let link = self.clone();
+        cx.spawn(async move |cx| {
+            while let Ok((about, token)) = notice_rx.recv().await {
+                if let Some(window) = link.window() {
+                    let desktop = Desktop::here().with_token(token);
+                    come_to_front(&window, &desktop, false, cx);
+                }
+                link.see_to(Wish::Follow(about), cx);
+            }
+        })
+        .detach();
+        let link = self.clone();
+        let mut local_desk = None;
+        cx.spawn(async move |cx| {
+            while let Ok((question, answer)) = debug_rx.recv().await {
+                if matches!(question.clone().read(), Ok(DebugCall::Mia(_))) {
+                    let _ =
+                        answer.send(ToolResult::error("mia's service runs on another computer"));
+                    continue;
+                }
+                let Some(window) = link.window() else {
+                    let _ = answer.send(ToolResult::error("the window has closed meanwhile"));
+                    continue;
+                };
+                let handle = window.read_with(cx, |window, _| window.handle());
+                let desk = local_desk.get_or_insert_with(|| Rc::new(Desk::new(handle)));
+                let desk = desk.clone();
+                let busy = link.clone();
+                busy.debug_busy.set(busy.debug_busy.get() + 1);
+                cx.spawn(async move |cx| {
+                    let result = desk.answer(question, cx).await;
+                    let _ = answer.send(result.unwrap_or_else(ToolResult::error));
+                    busy.debug_busy.set(busy.debug_busy.get().saturating_sub(1));
+                })
+                .detach();
             }
         })
         .detach();
@@ -214,6 +330,13 @@ impl Link {
                         let warning = Warning::SilentShell(shell);
                         link.with_window(cx, |window, cx| window.warn(warning, cx));
                     }
+                    Word::Notice { title, body, about } => {
+                        if let Some(board) = &link.noticeboard {
+                            board.show(Notice { title, body, about });
+                        } else {
+                            let _ = mia_service::show_notice(&title, &body);
+                        }
+                    }
                     Word::Debug(question) => {
                         let Some(window) = link.window() else {
                             continue;
@@ -221,6 +344,8 @@ impl Link {
                         let handle = window.read_with(cx, |window, _| window.handle());
                         let desk = debugged.get_or_insert_with(|| Rc::new(Desk::new(handle)));
                         let desk = desk.clone();
+                        let busy = link.clone();
+                        busy.debug_busy.set(busy.debug_busy.get() + 1);
                         // One may wait for what another one does.
                         cx.spawn(async move |cx| {
                             let result = desk.answer(question, cx).await;
@@ -228,6 +353,7 @@ impl Link {
                             reply.send(
                                 serde_json::to_value(result).expect("a result is plain data"),
                             );
+                            busy.debug_busy.set(busy.debug_busy.get().saturating_sub(1));
                         })
                         .detach();
                     }
@@ -258,8 +384,14 @@ impl Link {
                     was_gone = true;
                     Some(Away::Returning)
                 }
-                Presence::Failed(_) if self.stops_again.load(Relaxed) => Some(Away::Again),
-                Presence::Failed(reason) => Some(Away::Lost(reason)),
+                Presence::Failed(_) if self.stops_again.load(Relaxed) => {
+                    was_gone = true;
+                    Some(Away::Again)
+                }
+                Presence::Failed(reason) => {
+                    was_gone = true;
+                    Some(Away::Lost(reason))
+                }
                 Presence::Replaced(_) => return Ok(After::StartAgain),
                 Presence::Ended => break,
             };
@@ -268,15 +400,30 @@ impl Link {
         Ok(After::Nothing)
     }
 
-    /// Whether there was a crash that the user has not heard of.
-    fn tell_of_a_crash(&self, cx: &mut AsyncApp) -> bool {
-        let report = mia_service::left_behind(&self.mia.data);
-        let is_news = report.is_some();
-        if let Some(report) = report {
+    /// Whether there was a crash that the user has not heard of, either of this window or of the
+    /// service behind it.
+    fn tell_of_a_crash(self: &Rc<Self>, cx: &mut AsyncApp) -> bool {
+        if let Some(report) = mia_service::left_behind(&self.mia.data) {
             let warning = Warning::Crashed(report);
             self.with_window(cx, |window, cx| window.warn(warning, cx));
+            return true;
         }
-        is_news
+        let asked = self.ask(Request::TakeCrashReport);
+        let link = self.clone();
+        cx.spawn(async move |cx| {
+            let Ok(value) = asked.get().await else { return };
+            let Ok(Some(text)) = serde_json::from_value::<Option<String>>(value) else {
+                return;
+            };
+            let _ = mia_store::create_folder(&link.mia.data);
+            let local_report = link.mia.data.join("service-crash.txt");
+            if std::fs::write(&local_report, text).is_ok() {
+                let warning = Warning::Crashed(local_report);
+                link.with_window(cx, |window, cx| window.warn(warning, cx));
+            }
+        })
+        .detach();
+        false
     }
 
     fn ask(&self, request: Request) -> Answer<Value> {
@@ -309,11 +456,37 @@ impl Link {
             Wish::Quit => in_window(&window, cx, |shown, cx| {
                 window.update(cx, |window, cx| window.quit(shown, cx));
             }),
+            Wish::RemoteStatus | Wish::ChangeRemote(_) => {}
         }
+    }
+
+    /// Closes the window and leaves the loop once any debug reply in flight has gone out.
+    async fn restart_window(self: Rc<Self>, cx: &mut AsyncApp) {
+        self.restart.set(true);
+        while self.debug_busy.get() > 0 {
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(30))
+            .await;
+        if let Some(window) = self.window() {
+            in_window(&window, cx, |window, _| window.remove_window());
+        }
+        cx.update(|cx| cx.quit());
     }
 
     fn window(&self) -> Option<Entity<MainWindow>> {
         self.window.borrow().as_ref()?.upgrade()
+    }
+
+    /// The data folder that the window's settings and trouble screens describe: the service's own.
+    fn service_folder(&self) -> &Path {
+        self.remote_target
+            .as_ref()
+            .and_then(|t| t.data_folder.as_deref())
+            .unwrap_or(&self.mia.data)
     }
 
     /// Does nothing if the user has closed the window in the meantime.
@@ -364,7 +537,7 @@ impl Host for Behind {
             Err(Refused::NotSaved(reason)) => {
                 let trouble = Trouble {
                     cause: DataError::Unreachable(reason),
-                    folder: link.mia.data.clone(),
+                    folder: link.service_folder().to_path_buf(),
                 };
                 link.with_window(cx, |window, cx| window.show(Err(trouble), cx));
                 Ok(())
@@ -374,6 +547,10 @@ impl Host for Behind {
     }
 
     fn quit(&self, cx: &mut App) {
+        if !self.is_here() {
+            cx.quit();
+            return;
+        }
         let heard = self.0.ask(Request::Quit);
         cx.spawn(async move |cx| {
             // If nobody hears it, there is no service left to end.
@@ -437,7 +614,7 @@ impl Host for Behind {
     }
 
     fn folder(&self) -> &Path {
-        &self.0.mia.data
+        self.0.service_folder()
     }
 
     fn keep_picture(
@@ -465,7 +642,116 @@ impl Host for Behind {
         self.0.mia.is_debugged
     }
 
+    fn is_here(&self) -> bool {
+        self.0.remote_target.is_none()
+    }
+
+    fn clock_offset(&self) -> SignedDuration {
+        self.0.service.clock_offset()
+    }
+
+    fn remote_line(&self) -> Option<RemoteLine> {
+        let target = self.0.remote_target.as_ref()?;
+        Some(RemoteLine {
+            device_id: target.device_id,
+            service_name: target.service_name.clone(),
+            address: target.address.clone(),
+        })
+    }
+
+    fn waiting_to_send(&self) -> usize {
+        self.0.waiting.get()
+    }
+
+    fn remote_status(&self, cx: &mut App) -> Task<Result<RemoteStatus, Refused>> {
+        let asked = self.0.ask(Request::RemoteStatus);
+        cx.spawn(async move |_| {
+            let value = asked.get().await?;
+            serde_json::from_value(value).map_err(|e| Refused::Unreadable(e.to_string()))
+        })
+    }
+
+    fn change_remote(
+        &self,
+        change: RemoteChange,
+        cx: &mut App,
+    ) -> Task<Result<RemoteStatus, Refused>> {
+        let asked = self.0.ask(Request::ChangeRemote(change));
+        cx.spawn(async move |_| {
+            let value = asked.get().await?;
+            serde_json::from_value(value).map_err(|e| Refused::Unreadable(e.to_string()))?
+        })
+    }
+
+    fn connect_device(
+        &self,
+        device_name: &str,
+        code: &str,
+        cx: &mut App,
+    ) -> Task<Result<RemoteLine, String>> {
+        let name = if device_name.trim().is_empty() {
+            remote::default_device_name()
+        } else {
+            device_name.trim().to_owned()
+        };
+        let code = code.trim().to_owned();
+        let data = self.0.mia.data.clone();
+        let build = self.0.build.clone();
+        let link = self.0.clone();
+        let paired = cx.background_spawn(async move {
+            let (target, _caller) =
+                pair_device(&code, &name, &SystemKeyring, &build).map_err(|e| e.to_string())?;
+            remote::save_target(&data, &target).map_err(|e| e.to_string())?;
+            Ok::<_, String>(RemoteLine {
+                device_id: target.device_id,
+                service_name: target.service_name,
+                address: target.address,
+            })
+        });
+        cx.spawn(async move |cx| {
+            let line = paired.await?;
+            link.restart_window(cx).await;
+            Ok(line)
+        })
+    }
+
+    fn disconnect_device(&self, cx: &mut App) -> Task<Result<(), Refused>> {
+        let data = self.0.mia.data.clone();
+        let link = self.0.clone();
+        let removed = cx.background_spawn(async move {
+            remote::remove_target(&data).map_err(|e| Refused::NotWritten(e.to_string()))
+        });
+        cx.spawn(async move |cx| {
+            removed.await?;
+            link.restart_window(cx).await;
+            Ok(())
+        })
+    }
+
+    fn list_folder(
+        &self,
+        path: Option<PathBuf>,
+        cx: &mut App,
+    ) -> Task<Result<FolderListing, Refused>> {
+        let listed = self.0.service.list_folder(path);
+        cx.spawn(async move |_| listed.get().await)
+    }
+
+    fn keep_file(
+        &self,
+        session: Option<SessionId>,
+        name: String,
+        content: Vec<u8>,
+        cx: &mut App,
+    ) -> Task<Result<PathBuf, Refused>> {
+        let kept = self.0.service.keep_file(session, name, content);
+        cx.spawn(async move |_| kept.get().await)
+    }
+
     fn starts_at_login(&self) -> Option<bool> {
+        if !self.is_here() {
+            return None;
+        }
         let login = (!self.0.mia.is_apart).then(Login::of_the_user)?.ok()?;
         Some(login.starts_mia())
     }

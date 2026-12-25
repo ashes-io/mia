@@ -8,10 +8,11 @@ use std::{
 };
 
 use gpui_kit::{App, Task, WeakEntity};
+use jiff::SignedDuration;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, Installation,
-    Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId, Profile, Refused, Review, Run,
-    Secret, SessionId, Space, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, FolderListing,
+    Installation, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId, Profile, Refused,
+    RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId, Space, Written,
 };
 use mia_models::{CallError, Draft, Helper, Model, Provider};
 
@@ -83,6 +84,81 @@ pub trait Host: 'static {
     /// Whether other programs can see and use the window, which it then says.
     fn is_debugged(&self) -> bool {
         false
+    }
+
+    /// Whether the service runs on the same machine as this window.
+    fn is_here(&self) -> bool {
+        true
+    }
+
+    /// How far ahead of this window's clock the service's clock is.
+    fn clock_offset(&self) -> SignedDuration {
+        SignedDuration::ZERO
+    }
+
+    /// Which other computer this window shows, if it is not on the same machine.
+    fn remote_line(&self) -> Option<RemoteLine> {
+        None
+    }
+
+    /// How many things from the user wait for a lost connection to come back.
+    fn waiting_to_send(&self) -> usize {
+        0
+    }
+
+    /// How access from other computers stands on the service right now.
+    fn remote_status(&self, _cx: &mut App) -> Task<Result<RemoteStatus, Refused>> {
+        Task::ready(Ok(RemoteStatus::default()))
+    }
+
+    /// Changes access from other computers on the service.
+    fn change_remote(
+        &self,
+        _change: RemoteChange,
+        _cx: &mut App,
+    ) -> Task<Result<RemoteStatus, Refused>> {
+        Task::ready(Err(Refused::OutOfReach))
+    }
+
+    /// Pairs this computer with another computer's service and switches the window to it.
+    fn connect_device(
+        &self,
+        _device_name: &str,
+        _code: &str,
+        _cx: &mut App,
+    ) -> Task<Result<RemoteLine, String>> {
+        Task::ready(Err("not supported here".into()))
+    }
+
+    /// Forgets the paired service on this computer and goes back to working locally.
+    fn disconnect_device(&self, _cx: &mut App) -> Task<Result<(), Refused>> {
+        Task::ready(Ok(()))
+    }
+
+    /// Lists folders and executable programs on the service's machine (`~` = service home).
+    fn list_folder(
+        &self,
+        path: Option<PathBuf>,
+        _cx: &mut App,
+    ) -> Task<Result<FolderListing, Refused>> {
+        let dir = path.unwrap_or_else(|| PathBuf::from("/"));
+        Task::ready(Ok(FolderListing {
+            parent: dir.parent().filter(|p| *p != dir).map(Path::to_owned),
+            path: dir,
+            entries: Vec::new(),
+        }))
+    }
+
+    /// Uploads a file from another computer to `session` (or the shared staging folder when
+    /// `None`) on the service and returns its path there.
+    fn keep_file(
+        &self,
+        _session: Option<SessionId>,
+        _name: String,
+        _content: Vec<u8>,
+        _cx: &mut App,
+    ) -> Task<Result<PathBuf, Refused>> {
+        Task::ready(Err(Refused::OutOfReach))
     }
 
     /// Whether mia's service starts when the user logs in to their desktop. The desktop decides

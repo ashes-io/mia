@@ -20,10 +20,8 @@ mod tray;
 use std::path::PathBuf;
 
 use mia_bridge::DebugQuestion;
-use mia_domain::Matter;
+use mia_domain::{Matter, RemoteChange, RemoteStatus};
 use serde::{Deserialize, Serialize};
-
-use self::notices::Notice;
 
 pub use self::{
     crash::{left_behind, watch as watch_for_crashes},
@@ -31,7 +29,8 @@ pub use self::{
     desktop::{Desktop, forget_tokens},
     life::run,
     mia::Mia,
-    noticeboard::show_notice,
+    noticeboard::{Noticeboard, show_notice},
+    notices::Notice,
     shell::{become_shell, tell},
     start::{become_service, launch, start},
 };
@@ -45,6 +44,10 @@ pub enum Wish {
     Follow(Option<Matter>),
     /// To have it end.
     Quit,
+    /// To see how access from other computers stands.
+    RemoteStatus,
+    /// To change access from other computers without opening a window.
+    ChangeRemote(RemoteChange),
 }
 
 /// What a program says to the service that has no window of mia.
@@ -62,6 +65,8 @@ pub enum Reaction {
     /// It takes a window, and none is open. The caller opens one and sees to this wish there. It
     /// may be another one than theirs, if the service had them start.
     OpenWindow(Wish),
+    /// How access from other computers stands now, or why that could not be changed.
+    Remote(Result<RemoteStatus, String>),
 }
 
 /// What the service says to a window.
@@ -76,13 +81,26 @@ pub enum Word {
     /// Whoever debugs mia wants something of its window. The window replies with a
     /// [`ToolResult`](mia_bridge::ToolResult).
     Debug(DebugQuestion),
+    /// Something has begun to need the user, so a window on another computer shows it on its own
+    /// desktop.
+    Notice {
+        title: String,
+        body: String,
+        about: Option<Matter>,
+    },
 }
 
 /// What a window says to the service, beside what the user wants of the engine.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
     /// The user has decided that mia ends.
     Quit,
     /// Whether the user looks at the window from now on.
     IsSeen(bool),
+    /// How access from other computers stands right now.
+    RemoteStatus,
+    /// Changes access from other computers and returns how it stands now.
+    ChangeRemote(RemoteChange),
+    /// Takes the text of the service's last crash report, if there is one not yet told.
+    TakeCrashReport,
 }

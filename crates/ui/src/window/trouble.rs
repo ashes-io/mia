@@ -15,6 +15,7 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
     let p = cx.palette();
     let (what, reason, advice) = l.trouble(&trouble.cause);
     let folder = trouble.folder.clone();
+    let is_here = host.is_here();
     let quits = host.clone();
     div()
         .id("trouble")
@@ -55,10 +56,10 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
                             main_button("retry", l.try_again())
                                 .on_click(move |_, _, cx| host.send(Command::Retry, cx).detach()),
                         )
-                        .child(
+                        .children(is_here.then(|| {
                             button("folder", l.open_the_folder())
-                                .on_click(move |_, _, cx| cx.open_with_system(&folder)),
-                        )
+                                .on_click(move |_, _, cx| cx.open_with_system(&folder))
+                        }))
                         .child(button("quit", l.quit()).on_click(move |_, _, cx| quits.quit(cx))),
                 ),
         )

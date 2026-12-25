@@ -33,6 +33,8 @@ ids! {
     BotId,
     /// Everything that follows from one word of the user or one automation run.
     ChainId,
+    /// A paired computer that may open windows of this service.
+    DeviceId,
     /// A duty that the user has added.
     DutyId,
     /// Something given to an agent to work on.

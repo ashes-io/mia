@@ -47,7 +47,37 @@ impl Downloads {
     pub fn prepare(&self) -> io::Result<()> {
         // There may be none.
         let _ = fs::remove_dir_all(self.incoming());
+        let _ = fs::remove_dir_all(self.uploads());
         fs::create_dir_all(self.incoming())
+    }
+
+    fn uploads(&self) -> PathBuf {
+        self.folder.join("uploads")
+    }
+
+    /// Keeps a file that a window on another computer has chosen for a page, under its own name.
+    pub fn keep_upload(&self, name: &str, content: &[u8]) -> io::Result<PathBuf> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = self.uploads().join(n.to_string());
+        fs::create_dir_all(&folder)?;
+        let path = folder.join(safe(name));
+        fs::write(&path, content)?;
+        Ok(path)
+    }
+
+    /// Reads a completed download of `session`, refusing anything else.
+    pub fn read_completed(&self, session: SessionId, path: &Path) -> io::Result<Vec<u8>> {
+        let is_known = lock(&self.all).iter().any(|download| {
+            download.owner == session
+                && download.progress == Progress::Completed
+                && download.path.as_deref() == Some(path)
+        });
+        if !is_known {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        fs::read(path)
     }
 
     pub fn began(&self, owner: SessionId, guid: String, address: String, name: String) {

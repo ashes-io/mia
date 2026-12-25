@@ -83,7 +83,7 @@ pub fn is(screen: &Screen, size: Size, [red, green, blue]: [u8; 3]) -> bool {
 }
 
 pub const BLUE: [u8; 3] = [0x10, 0x20, 0x30];
-const GREEN: [u8; 3] = [0x20, 0x80, 0x40];
+pub const GREEN: [u8; 3] = [0x20, 0x80, 0x40];
 
 #[test]
 fn a_page_is_seen_and_used_in_a_window() {

@@ -134,3 +134,88 @@ async fn a_template_leads_to_a_new_bot_that_begins_with_it(cx: &mut TestAppConte
     assert!(user.sees("Create Rowan"));
     assert!(user.sees("Open pull requests"));
 }
+
+#[gpui_kit::test]
+async fn first_start_lets_the_user_connect_to_another_computer_or_work_here(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.backstage
+        .expected_pairing_code
+        .replace(Some("mia1-valid-code".into()));
+    assert!(user.sees("Work on this computer"));
+    assert!(user.sees("Connect to another computer"));
+
+    user.click("Connect to another computer");
+    user.type_in("mia1-wrong");
+    user.click("Connect");
+    assert_eq!(
+        user.names(Role::Alert),
+        ["the pairing code was rejected, expired, or used already"]
+    );
+
+    user.fill("Pairing code", "mia1-valid-code");
+    user.click("Connect");
+    assert_eq!(
+        user.backstage
+            .remote_line
+            .borrow()
+            .as_ref()
+            .map(|l| l.service_name.as_str()),
+        Some("studio.example")
+    );
+}
+
+#[gpui_kit::test]
+async fn remote_window_shows_whose_machine_it_is_what_waits_and_browses_service_folders(
+    cx: &mut TestAppContext,
+) {
+    use mia_domain::{FolderEntry, RemoteLine};
+    use mia_ui::Away;
+    use std::path::PathBuf;
+
+    let mut user = User::of(fresh(), cx).await;
+    user.backstage.remote_line.replace(Some(RemoteLine {
+        device_id: uuid::Uuid::from_u128(77).into(),
+        service_name: "studio.example".into(),
+        address: "198.51.100.12:7443".into(),
+    }));
+    user.backstage.remote_folders.borrow_mut().insert(
+        PathBuf::from("/srv/projects"),
+        vec![FolderEntry {
+            name: "orbit".into(),
+            path: PathBuf::from("/srv/projects/orbit"),
+            is_dir: true,
+            is_executable: false,
+        }],
+    );
+    user.backstage
+        .remote_folders
+        .borrow_mut()
+        .insert(PathBuf::from("/srv/projects/orbit"), Vec::new());
+
+    user.show(Ok(fresh()));
+    assert!(user.everything().contains("studio.example"));
+
+    // Losing the line shows whose machine is out of reach and how many items wait.
+    user.backstage.waiting.set(2);
+    user.miss_service(Some(Away::Returning));
+    assert!(
+        user.everything()
+            .contains("Connection to studio.example lost — reconnecting (2 waiting)…")
+    );
+
+    user.backstage.waiting.set(0);
+    user.miss_service(None);
+
+    // Choosing a project folder browses folders on the service's computer.
+    user.click("shop-web");
+    user.click("Choose…");
+    assert!(user.everything().contains("orbit"));
+    user.click("orbit");
+    user.click("Choose this folder");
+    assert_eq!(
+        user.asked(),
+        [ProjectCommand::Add(PathBuf::from("/srv/projects/orbit")).into()]
+    );
+}

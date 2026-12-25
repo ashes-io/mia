@@ -19,7 +19,7 @@ use mia_domain::{
 use super::{
     desk::{Desk, Page},
     entries,
-    frame::{debugged, moves_window},
+    frame::{debugged, moves_window, remote_badge},
     keys::Shortcut,
     news::news,
     palette,
@@ -88,9 +88,10 @@ impl Column {
         let head = div()
             .h_flex()
             .size_full()
-            .gap(pt(9.))
+            .gap(pt(6.))
             .pl(pt(8.))
             .child(name)
+            .children(remote_badge(&self.desk, cx))
             .children(debugged(&**self.desk.read(cx).host(), cx))
             .child(div().flex_1())
             .child(fold);
@@ -143,7 +144,7 @@ impl Column {
         let l = cx.language();
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        let now = Timestamp::now();
+        let now = state.now();
         let needs = workbench.overview(None, now).needs_you.len();
         let active = overview::count(workbench, now);
         let automations = workbench.automations.iter().filter(|it| !it.paused).count();
@@ -211,7 +212,7 @@ impl Column {
     fn bots(&self, cx: &App) -> Vec<AnyElement> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        let now = Timestamp::now();
+        let now = state.now();
         let needs = workbench.overview(None, now).needs_you;
         let open = state.bot().map(|bot| bot.id);
         let mut rows = Vec::new();
@@ -267,7 +268,7 @@ impl Column {
         let p = cx.palette();
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        let now = Timestamp::now();
+        let now = state.now();
         let presence = workbench.presence(bot, now);
         let need = needs.iter().find(|need| need.concerns(bot.id, workbench));
         let (line, since) = l.what_it_is_at(bot, need, workbench, now);

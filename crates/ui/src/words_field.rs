@@ -192,15 +192,25 @@ impl WordsField {
     }
 
     /// Adds pictures to what is written, and the paths of other files. An agent can read them
-    /// there.
+    /// there; when the service runs on another computer, their content goes over first.
     pub fn add(&mut self, things: Vec<Thing>, window: &mut Window, cx: &mut Context<Self>) {
+        let is_here = self.album.read(cx).is_here();
         let mut names = String::new();
+        let mut remote_files = Vec::new();
         for thing in things {
             match thing.other_file() {
-                Some(file) => names += &in_words(file),
+                Some(file) if is_here => names += &in_words(file),
+                Some(file) => remote_files.push(file.to_path_buf()),
                 None => self.show(thing, cx),
             }
         }
+        self.insert_names(names, window, cx);
+        for file in remote_files {
+            self.upload_file(file, window, cx);
+        }
+    }
+
+    fn insert_names(&self, mut names: String, window: &mut Window, cx: &mut Context<Self>) {
         self.text.update(cx, |text, cx| {
             text.focus(window, cx);
             if names.is_empty() {
@@ -212,6 +222,37 @@ impl WordsField {
             }
             text.replace(names, window, cx);
         });
+    }
+
+    fn upload_file(&self, file: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let album = self.album.clone();
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let read = cx.background_spawn(async move { std::fs::read(&file) });
+        cx.spawn_in(window, async move |this, cx| {
+            let bytes = match read.await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    this.update(cx, |_, cx| {
+                        cx.emit(Wrote::Refused(Refused::Unreadable(error.to_string())));
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            let uploaded =
+                cx.update(|_, cx| album.update(cx, |album, cx| album.keep_file(name, bytes, cx)));
+            let Ok(uploaded) = uploaded else { return };
+            let outcome = uploaded.await;
+            this.update_in(cx, |this, window, cx| match outcome {
+                Ok(remote_path) => this.insert_names(in_words(&remote_path), window, cx),
+                Err(refused) => cx.emit(Wrote::Refused(refused)),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Lets the user choose files to add.

@@ -68,6 +68,8 @@ impl Keys for Secrets {
     }
 }
 
+pub type UploadedFile = (Option<SessionId>, String, Vec<u8>);
+
 /// Tells the window what goes on in the sessions, and notes what the user wants done.
 #[derive(Clone)]
 pub struct Backstage {
@@ -95,6 +97,12 @@ pub struct Backstage {
     pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
     /// What was kept, in the order in which it came.
     pub pictures: Rc<RefCell<Vec<(PictureId, Picture)>>>,
+    pub uploaded_files: Rc<RefCell<Vec<UploadedFile>>>,
+    pub remote: Rc<RefCell<RemoteStatus>>,
+    pub remote_line: Rc<RefCell<Option<RemoteLine>>>,
+    pub waiting: Rc<Cell<usize>>,
+    pub remote_folders: Rc<RefCell<HashMap<PathBuf, Vec<FolderEntry>>>>,
+    pub expected_pairing_code: Rc<RefCell<Option<String>>>,
     pub browser: Scripted,
     /// Is there in place of the scripted one.
     pub real_browser: Option<Rc<dyn Browser>>,
@@ -126,6 +134,23 @@ impl Default for Backstage {
             files: Rc::default(),
             runs: Rc::default(),
             pictures: Rc::default(),
+            uploaded_files: Rc::default(),
+            remote: Rc::new(RefCell::new(RemoteStatus {
+                enabled: false,
+                service_name: "studio.example".into(),
+                tls: RemoteTls::Own,
+                port: 7443,
+                public_address: None,
+                addresses: vec!["198.51.100.12:7443".into()],
+                fingerprint: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                    .into(),
+                pairing: None,
+                devices: Vec::new(),
+            })),
+            remote_line: Rc::default(),
+            waiting: Rc::default(),
+            remote_folders: Rc::default(),
+            expected_pairing_code: Rc::default(),
             browser: Scripted::default(),
             real_browser: None,
             talks: Rc::default(),
@@ -303,8 +328,156 @@ impl Host for Backstage {
         Path::new("/home/you/.local/share/mia")
     }
 
+    fn is_here(&self) -> bool {
+        self.remote_line.borrow().is_none()
+    }
+
+    fn remote_line(&self) -> Option<RemoteLine> {
+        self.remote_line.borrow().clone()
+    }
+
+    fn waiting_to_send(&self) -> usize {
+        self.waiting.get()
+    }
+
+    fn remote_status(&self, _: &mut App) -> Task<Result<RemoteStatus, Refused>> {
+        Task::ready(Ok(self.remote.borrow().clone()))
+    }
+
+    fn change_remote(
+        &self,
+        change: RemoteChange,
+        _: &mut App,
+    ) -> Task<Result<RemoteStatus, Refused>> {
+        let mut status = self.remote.borrow_mut();
+        match change {
+            RemoteChange::SetEnabled(enabled) => {
+                status.enabled = enabled;
+                if !enabled {
+                    status.pairing = None;
+                }
+            }
+            RemoteChange::SetTls(tls) => {
+                status.tls = tls;
+                status.pairing = None;
+                status.addresses = match tls {
+                    RemoteTls::Own => vec![format!("198.51.100.12:{}", status.port)],
+                    RemoteTls::Proxy => vec![format!("127.0.0.1:{}", status.port)],
+                };
+            }
+            RemoteChange::SetPort(port) => {
+                status.port = port;
+                status.addresses = match status.tls {
+                    RemoteTls::Own => vec![format!("198.51.100.12:{port}")],
+                    RemoteTls::Proxy => vec![format!("127.0.0.1:{port}")],
+                };
+            }
+            RemoteChange::SetPublicAddress(addr) => {
+                status.public_address = addr;
+            }
+            RemoteChange::SetServiceName(name) => {
+                status.service_name = name;
+            }
+            RemoteChange::PairDevice { .. } => {
+                status.pairing = Some(PairingOffer {
+                    code: "mia1-test-one-time-code".into(),
+                    expires_at: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(10),
+                });
+            }
+            RemoteChange::CancelPairing => {
+                status.pairing = None;
+            }
+            RemoteChange::TurnAway(id) => {
+                status.devices.retain(|d| d.id != id);
+            }
+        }
+        Task::ready(Ok(status.clone()))
+    }
+
+    fn connect_device(
+        &self,
+        _device_name: &str,
+        code: &str,
+        _: &mut App,
+    ) -> Task<Result<RemoteLine, String>> {
+        let expected = self.expected_pairing_code.borrow().clone();
+        if expected.as_deref() == Some(code) {
+            let line = RemoteLine {
+                device_id: uuid::Uuid::from_u128(99).into(),
+                service_name: "studio.example".into(),
+                address: "198.51.100.12:7443".into(),
+            };
+            *self.remote_line.borrow_mut() = Some(line.clone());
+            Task::ready(Ok(line))
+        } else {
+            Task::ready(Err(
+                "the pairing code was rejected, expired, or used already".into(),
+            ))
+        }
+    }
+
+    fn disconnect_device(&self, _: &mut App) -> Task<Result<(), Refused>> {
+        *self.remote_line.borrow_mut() = None;
+        Task::ready(Ok(()))
+    }
+
+    fn list_folder(
+        &self,
+        path: Option<PathBuf>,
+        _: &mut App,
+    ) -> Task<Result<FolderListing, Refused>> {
+        let folders = self.remote_folders.borrow();
+        if !folders.is_empty() {
+            let target = path.unwrap_or_else(|| PathBuf::from("/srv/projects"));
+            let target = if target == Path::new("~") {
+                PathBuf::from("/srv/projects")
+            } else {
+                target
+            };
+            let Some(entries) = folders.get(&target) else {
+                return Task::ready(Err(Refused::NotAFolder));
+            };
+            let parent = target.parent().filter(|p| *p != target).map(Path::to_owned);
+            return Task::ready(Ok(FolderListing {
+                path: target,
+                parent,
+                entries: entries.clone(),
+            }));
+        }
+        let given = match path {
+            Some(p) => match p.to_str().and_then(|s| s.strip_prefix('~')) {
+                Some(rest) => std::env::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("/"))
+                    .join(rest.trim_start_matches('/')),
+                None => p,
+            },
+            None => std::env::home_dir().unwrap_or_else(|| PathBuf::from("/")),
+        };
+        if !given.is_absolute() || !given.is_dir() {
+            return Task::ready(Err(Refused::NotAFolder));
+        }
+        Task::ready(Ok(FolderListing {
+            parent: given.parent().filter(|p| *p != given).map(Path::to_owned),
+            path: given,
+            entries: Vec::new(),
+        }))
+    }
+
+    fn keep_file(
+        &self,
+        session: Option<SessionId>,
+        name: String,
+        content: Vec<u8>,
+        _: &mut App,
+    ) -> Task<Result<PathBuf, Refused>> {
+        self.uploaded_files
+            .borrow_mut()
+            .push((session, name.clone(), content));
+        Task::ready(Ok(PathBuf::from(format!("/srv/uploads/{name}"))))
+    }
+
     fn starts_at_login(&self) -> Option<bool> {
-        Some(self.starts_at_login.get())
+        self.is_here().then(|| self.starts_at_login.get())
     }
 
     fn start_at_login(&self, starts: bool) -> Result<(), Refused> {

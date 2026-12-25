@@ -58,6 +58,7 @@ mod hearing;
 mod meeting;
 mod pages;
 mod questions;
+pub mod remote;
 mod reply;
 mod service;
 mod windows;
@@ -65,6 +66,10 @@ mod windows;
 pub use carrier::Carrier;
 pub use meeting::{Build, Called, Caller, End, call, call_over, end};
 pub use pages::PageView;
+pub use remote::{
+    Certificate, ConnectError, RemoteDoor, StoredTarget, call_remote, open_remote_window,
+    pair_device,
+};
 pub use reply::Reply;
 pub use service::{Browsing, Presence, Service};
-pub use windows::{Heard, WindowId, Windows};
+pub use windows::{Doorway, Heard, WindowId, Windows};

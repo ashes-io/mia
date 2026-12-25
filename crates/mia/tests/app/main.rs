@@ -12,6 +12,7 @@ mod failing;
 mod login;
 mod notices;
 mod panes;
+mod remote;
 #[path = "../../../git/tests/common/script.rs"]
 mod script;
 mod starting;

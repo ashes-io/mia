@@ -75,6 +75,19 @@ impl Album {
         }
     }
 
+    pub fn is_here(&self) -> bool {
+        self.host.is_here()
+    }
+
+    pub fn keep_file(
+        &self,
+        name: String,
+        content: Vec<u8>,
+        cx: &mut App,
+    ) -> Task<Result<PathBuf, Refused>> {
+        self.host.keep_file(self.session, name, content, cx)
+    }
+
     /// Keeps a picture for the next words of the user, and can show it as soon as it is read.
     pub fn add(
         &mut self,

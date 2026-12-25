@@ -1787,3 +1787,49 @@ async fn a_duty_of_the_users_own_is_there_in_every_team(cx: &mut TestAppContext)
     assert_eq!(kept_teams(&user), teams);
     assert!(user.sees("Rather on another agent"));
 }
+
+#[gpui_kit::test]
+async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    user.backstage
+        .remote
+        .borrow_mut()
+        .devices
+        .push(PairedDevice {
+            id: uuid::Uuid::from_u128(42).into(),
+            name: "Laptop".into(),
+            paired_at: jiff::Timestamp::now(),
+            last_seen: Some(jiff::Timestamp::now()),
+            connected: true,
+        });
+    user.click("Settings");
+    user.click("Other computers");
+
+    let text = user.everything();
+    assert!(
+        text.contains("Whoever has a paired device can do with this machine whatever you can"),
+        "{text}"
+    );
+    assert!(text.contains("Turn on access above before pairing a device."));
+
+    user.click("Allow paired devices");
+    assert!(user.backstage.remote.borrow().enabled);
+    assert!(user.everything().contains("198.51.100.12:7443"));
+
+    user.click("Your own proxy on this machine");
+    assert_eq!(user.backstage.remote.borrow().tls, RemoteTls::Proxy);
+    assert!(user.everything().contains("127.0.0.1:7443"));
+
+    user.click("mia’s own certificate");
+    assert_eq!(user.backstage.remote.borrow().tls, RemoteTls::Own);
+
+    user.click("Pair a device");
+    assert!(user.everything().contains("mia1-test-one-time-code"));
+
+    assert!(user.everything().contains("Laptop"));
+    user.click("Turn away");
+    assert!(user.backstage.remote.borrow().devices.is_empty());
+    assert!(user.everything().contains("No device is paired yet."));
+}
