@@ -14,5 +14,5 @@ pub use self::{
     setup::{Setup, look_again, model_part, models_or_note, obstacle_note, setup_lines, way_lines},
     spaces::{join, pause_in, spaces},
     templates::{TEMPLATES, free_portraits},
-    who::Who,
+    who::{Who, one_line},
 };

@@ -39,7 +39,7 @@ usage =
              mia keep PROGRAM ...      このプログラムになり、miaが終わるときに一緒に終わる
              mia ask SHELL             このシェルになり、その環境を言わせる
              mia tell                  環境を言う
-           mia workflow              エージェントが必要になるまでワークフローのスクリプトを実行
+             mia workflow              エージェントが必要になるまでワークフローのスクリプトを実行
              mia start                 サービスを起動し、接続できるようになったら戻る
              mia serve [SHELL]         今ある環境でサービスとして動く
              mia window CALL           この呼び出しのためにウィンドウを開く

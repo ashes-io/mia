@@ -47,7 +47,8 @@ where
     let mut code_block = StyleRefinement::default()
         .bg(p.well)
         .rounded(radius::CONTROL)
-        .px(pt(10.))
+        .pl(pt(10.))
+        .pr(pt(36.))
         .py(pt(7.))
         .code();
     // Lines of code are not broken. What is too wide is scrolled.

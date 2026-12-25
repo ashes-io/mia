@@ -650,6 +650,69 @@ async fn what_a_bot_asks_about_an_item_stands_at_its_field_once_it_has_stopped(
 }
 
 #[gpui_kit::test]
+async fn words_in_the_field_answer_what_is_asked(cx: &mut TestAppContext) {
+    let live = Live {
+        inquiries: vec![sample::questions(Language::EN)],
+        ..Live::default()
+    };
+    let talk = Script::since(9).after(0, user("Fix it")).now(live);
+    let mut user = looking_at(SessionState::Asking(Dialog::Question), talk, cx).await;
+    assert!(!user.see(|window| {
+        !window
+            .within("conversation")
+            .find_all_by_label("In your own words")
+            .is_empty()
+    }));
+
+    user.click("Message");
+    user.type_in("Keep the bytes");
+    assert!(user.sees("Answers the question") && !user.sees("Say it now"));
+    user.press("enter");
+    assert_eq!(user.asked(), []);
+    assert!(user.sees("Keep the bytes"));
+
+    user.click_in("question", "Take back");
+    assert!(!user.sees("Keep the bytes"));
+
+    user.click("Message");
+    user.type_in("Drop invalid bytes");
+    user.press("enter");
+    assert_eq!(user.asked(), []);
+
+    // When sending the final answer is refused, the words come back into the field.
+    user.backstage.refuses.replace(Some(Refused::Gone));
+    user.type_in("0.9");
+    user.press("enter");
+    assert_eq!(user.find("Message").value(), Some("0.9"));
+
+    user.backstage.refuses.replace(None);
+    user.backstage.sent.borrow_mut().clear();
+    user.press("enter");
+    let answers = vec![vec!["Drop invalid bytes".into()], vec!["0.9".into()]];
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("questions".into()),
+        response: Response::Answers(answers),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+
+    // A tool approval still queues words for the end of the turn.
+    user.backstage.sent.borrow_mut().clear();
+    user.turn(|session| session.state = SessionState::Asking(Dialog::Approval));
+    user.tell(Vec::new(), sample::publish(Language::EN).live);
+    user.click("Message");
+    user.type_in("Check the tag afterwards");
+    assert!(user.sees("Waits for the end of this turn") && user.sees("Say it now"));
+    user.press("enter");
+    let say = SessionCommand::Say {
+        session: id(SESSION),
+        words: "Check the tag afterwards".into(),
+        steer: false,
+    };
+    assert_eq!(user.asked(), [say.into()]);
+}
+
+#[gpui_kit::test]
 async fn messages_stand_under_the_name_of_their_sender(cx: &mut TestAppContext) {
     let talk = Script::since(9)
         .after(0, Entry::Messages(vec![MessageId(2)]))
@@ -975,4 +1038,64 @@ async fn an_address_in_the_words_of_the_user_can_be_opened(cx: &mut TestAppConte
     user.click_at(gpui_kit::MouseButton::Left, bubble);
     let opened = user.cx.opened_url();
     assert_eq!(opened.as_deref(), Some("https://example.com/decoder"));
+}
+
+#[gpui_kit::test]
+async fn a_name_after_at_opens_whoever_is_meant(cx: &mut TestAppContext) {
+    let home = id(100 + sample::CELIA);
+    let talk = Script::since(9)
+        .after(0, user("@Review pull request 214"))
+        .after(1, says("@Rowan"));
+    let mut workbench = sample::workbench(Language::EN);
+    let panes = sample::panes(&[&[100 + sample::CELIA]]);
+    let memory = json!({ "language": "English", "panes": panes });
+    workbench.settings.insert("window".into(), memory);
+    let backstage = Backstage::with([(home, talk.over())]);
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.resize(1400., 1200.);
+
+    let bubble = user.see(|window| window.find("links").bounds().center());
+    user.click_at_holding(gpui_kit::Modifiers::control(), bubble);
+    assert!(
+        user.names(Role::Group)
+            .contains(&"Review pull request 214".into())
+    );
+
+    let mention = user.see(|window| {
+        let bounds = window.find("prose").bounds();
+        point(bounds.left() + px(18.), bounds.center().y)
+    });
+    user.click_at(gpui_kit::MouseButton::Left, mention);
+    assert!(user.names(Role::Group).contains(&"Rowan (Reviewer)".into()));
+}
+
+#[gpui_kit::test]
+async fn long_instructions_of_an_automation_are_cut_until_the_user_asks_for_the_rest(
+    cx: &mut TestAppContext,
+) {
+    let lines: Vec<_> = (1..=20).map(|n| format!("Instruction {n}")).collect();
+    let woken = Entry::Woken {
+        automation: "Morning".into(),
+        instructions: lines.join("\n\n"),
+        events: Vec::new(),
+    };
+    let talk = Script::since(9).after(0, woken).after(1, says("On it."));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    let prose_has = |user: &mut User, needle: &str| {
+        user.see(|window| {
+            window
+                .find_all("prose")
+                .iter()
+                .any(|it| it.label().is_some_and(|label| label.contains(needle)))
+        })
+    };
+    assert!(prose_has(&mut user, "Instruction 1") && !prose_has(&mut user, "Instruction 10"));
+    user.click("Show all");
+    assert!(prose_has(&mut user, "Instruction 20"));
+    user.click("Show less");
+    assert!(!prose_has(&mut user, "Instruction 10"));
+
+    user.press("ctrl-f");
+    user.type_in("Instruction 18");
+    assert!(user.sees("1 of 1") && prose_has(&mut user, "Instruction 18"));
 }

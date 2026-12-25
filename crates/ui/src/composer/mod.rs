@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, Entry, Prompt, Role, Session, SessionCommand, SessionId, SessionState, WishedMission,
-    Words,
+    Bot, Entry, Prompt, Role, Session, SessionCommand, SessionId, SessionState, Subject,
+    WishedMission, Words,
 };
 
 pub use self::queue::queue;
@@ -128,6 +128,21 @@ impl Composer {
 
     /// Gives the agent what is written and shown. `at_once` does not wait for the end of its turn.
     fn say(&mut self, at_once: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(asked) = self.answers_question(cx) {
+            let words = self.words.read(cx).said(cx);
+            self.write(Words::default(), window, cx);
+            let answered = self.desk.update(cx, |desk, cx| {
+                desk.answer_in_words(&asked, words.clone(), window, cx)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                if !answered.await {
+                    this.update_in(cx, |this, window, cx| this.put_back(words, window, cx))
+                        .ok();
+                }
+            })
+            .detach();
+            return;
+        }
         let words = Words {
             wish: self.wish,
             ..self.words.read(cx).words(cx)
@@ -270,6 +285,18 @@ impl Composer {
         Some(pictures.px(pt(13.)).pt(pt(12.)))
     }
 
+    /// The question standing above the field that takes what is written here as its answer.
+    fn answers_question(&self, cx: &App) -> Option<Asked> {
+        let asked = self.desk.read(cx).question(self.session, cx)?;
+        match &asked {
+            Asked::ByItem(_) => Some(asked),
+            Asked::BySession(_, id) => {
+                let inquiry = self.closeup.read(cx).inquiry(id)?;
+                matches!(inquiry.subject, Subject::Decisions(_)).then_some(asked)
+            }
+        }
+    }
+
     /// What the agent has stopped for, because the user can answer it or write something else.
     fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let desk = &self.desk;
@@ -291,7 +318,7 @@ impl Composer {
             .px(pt(13.))
             .pt(pt(12.))
             .pb(pt(4.))
-            .child(card.bare().numbered());
+            .child(card.bare().numbered().above_field());
         Some(question.into_any_element())
     }
 
@@ -300,6 +327,8 @@ impl Composer {
         let l = cx.language();
         let hint = if self.is_empty(cx) {
             return None;
+        } else if self.answers_question(cx).is_some() {
+            l.answers_the_question()
         } else if in_turn(session) {
             l.waits_for_the_end_of_the_turn()
         } else if is_limited(session) {
@@ -319,6 +348,7 @@ impl Composer {
     fn foot(&self, session: &Session, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let (is_empty, in_turn) = (self.is_empty(cx), in_turn(session));
+        let answers_question = self.answers_question(cx).is_some();
         let stop = in_turn.then(|| {
             let (icon, name) = (Icon::Stop.filled(), l.stop_with_escape());
             // Beside another main button it steps back.
@@ -330,7 +360,7 @@ impl Composer {
                 .accessibility_label(l.stop_the_turn())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
-        let now = (!is_empty && (in_turn || is_limited(session))).then(|| {
+        let now = (!is_empty && !answers_question && (in_turn || is_limited(session))).then(|| {
             small_button("now", l.say_it_now())
                 .tooltip("Ctrl Enter")
                 .on_click(cx.listener(|this, _, _, cx| this.go(true, cx)))
@@ -397,14 +427,18 @@ impl Composer {
     /// Says to whom the user speaks here.
     fn name_the_reader(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
+        let answers = self.answers_question(cx);
         let desk = self.desk.read(cx);
         let who = desk.who(session, cx);
         let is_member = desk.workbench().mission_of(session.id).is_some();
-        let invitation = SharedString::from(match desk.question(session.id, cx) {
-            Some(Asked::ByItem(_)) => l.or_say_what_you_think().to_owned(),
+        let invitation = SharedString::from(match answers {
+            Some(asked) if desk.reply_has_choices(&asked, cx) => {
+                l.or_say_what_you_think().to_owned()
+            }
+            Some(_) => l.in_your_own_words().to_owned(),
             // What is said to a worker does not reach the bot itself.
-            _ if session.is_worker() && !is_member => l.write_to_a_worker_of(&who),
-            _ => l.write_to(&who),
+            None if session.is_worker() && !is_member => l.write_to_a_worker_of(&who),
+            None => l.write_to(&who),
         });
         if self.invitation != invitation {
             self.invitation = invitation.clone();
@@ -460,13 +494,13 @@ impl Render for Composer {
         let Some(session) = session.cloned() else {
             return div();
         };
-        self.name_the_reader(&session, window, cx);
         let on_change = cx.listener(|this, prompt: &Prompt, window, cx| {
             this.change(prompt, window, cx);
         });
         let queue = queue(&self.desk, &session, Some(Rc::new(on_change)), cx);
         let queue = queue.map(|queue| div().border_b_1().border_color(p.line).child(queue));
         let question = self.question(window, cx);
+        self.name_the_reader(&session, window, cx);
         let place = self.setup.read(cx).place(&session, cx);
         let card = div()
             .v_flex()

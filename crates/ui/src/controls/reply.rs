@@ -104,6 +104,69 @@ impl Reply {
         }
     }
 
+    /// Whether the question that takes the user's next words also offers choices of its own.
+    pub fn has_choices(&self, cx: &App) -> bool {
+        let Some(nth) = self.target(cx) else {
+            return false;
+        };
+        let decision = &self.questions[nth].decision;
+        !decision.answers.is_empty() || decision.changes_of.is_some()
+    }
+
+    fn has_answer(question: &Question, cx: &App) -> bool {
+        !question.picked.is_empty()
+            || (question.is_writing && !question.words.read(cx).is_empty(cx))
+    }
+
+    fn target(&self, cx: &App) -> Option<usize> {
+        if self.questions.is_empty() {
+            return None;
+        }
+        Some(
+            self.questions
+                .iter()
+                .position(|question| !Self::has_answer(question, cx))
+                .unwrap_or(self.questions.len() - 1),
+        )
+    }
+
+    /// Gives `words` to the first unanswered question, or to the last when every question has an
+    /// answer already, and returns the complete answers once nothing is missing.
+    pub fn say(
+        &mut self,
+        words: Words,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(usize, Option<Vec<Vec<Words>>>)> {
+        let nth = self.target(cx)?;
+        let question = &mut self.questions[nth];
+        if !question.decision.several {
+            question.picked.clear();
+        }
+        question.is_writing = true;
+        question
+            .words
+            .update(cx, |field, cx| field.write(words, window, cx));
+        cx.notify();
+        let answers = match self.answer(cx) {
+            Some(Replied::Answers(answers)) => Some(answers),
+            _ => None,
+        };
+        Some((nth, answers))
+    }
+
+    /// Takes back what was written for `nth`.
+    pub fn clear_written(&mut self, nth: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(question) = self.questions.get_mut(nth) {
+            question.is_writing =
+                question.decision.answers.is_empty() && question.decision.changes_of.is_none();
+            question
+                .words
+                .update(cx, |field, cx| field.write(Words::default(), window, cx));
+            cx.notify();
+        }
+    }
+
     /// Picks an answer by its number, which goes on from one question to the next.
     pub fn pick_by_number(&mut self, mut number: usize, cx: &mut Context<Self>) {
         for question in 0..self.questions.len() {

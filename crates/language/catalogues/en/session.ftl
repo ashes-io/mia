@@ -20,6 +20,7 @@ words-and-pictures = { $words } ({ $count ->
 })
 waits-for-the-end-of-the-turn = Waits for the end of this turn
 waits-for-the-end-of-the-limit = Waits for the end of the limit
+answers-the-question = Answers the question
 waiting-to-be-read = Waiting to be read
 send-the-first-one = Send the first one
 take-back = Take back

@@ -11,6 +11,7 @@ pictures = 画像{ $count }枚
 words-and-pictures = { $words }（画像{ $count }枚）
 waits-for-the-end-of-the-turn = このターンの終了後に送信
 waits-for-the-end-of-the-limit = 制限の終了後に送信
+answers-the-question = 質問への回答として送信
 waiting-to-be-read = 未読のメッセージ
 send-the-first-one = 最初のメッセージを送信
 take-back = 取り消す

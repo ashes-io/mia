@@ -41,6 +41,7 @@ pub struct DecisionCard {
     also: Vec<(SharedString, Vec<Answer>, OnAnswer)>,
     wide: bool,
     bare: bool,
+    above_field: bool,
     numbered: bool,
     disabled: bool,
     slides_in: bool,
@@ -101,6 +102,7 @@ impl DecisionCard {
             also: Vec::new(),
             wide: false,
             bare: false,
+            above_field: false,
             numbered: false,
             disabled: false,
             slides_in: false,
@@ -134,6 +136,12 @@ impl DecisionCard {
     pub fn bare(mut self) -> Self {
         self.bare = true;
         self.head = None;
+        self
+    }
+
+    /// Stands right above the field of the conversation, which takes the user's own words.
+    pub fn above_field(mut self) -> Self {
+        self.above_field = true;
         self
     }
 
@@ -261,7 +269,13 @@ impl RenderOnce for DecisionCard {
                     let first = number;
                     let count = reply.read(cx).questions()[nth].decision.answers.len();
                     number = first.map(|first| first + count);
-                    question(&reply, nth, first, evidence, self.wide, self.disabled, cx)
+                    let place = QuestionPlace {
+                        first,
+                        wide: self.wide,
+                        above_field: self.above_field,
+                        disabled: self.disabled,
+                    };
+                    question(&reply, nth, evidence, place, cx)
                 });
                 let questions: Vec<_> = questions.collect();
                 let send = (!reply.read(cx).is_quick()).then(|| {
@@ -419,17 +433,28 @@ fn below(gap: Rems) -> Div {
     div().v_flex().pl(pt(23.)).pt(gap)
 }
 
-/// One of the questions, with its answers and room for the user's own. `first` is the number of the
-/// first answer, if they carry numbers.
+#[derive(Clone, Copy)]
+struct QuestionPlace {
+    first: Option<usize>,
+    wide: bool,
+    above_field: bool,
+    disabled: bool,
+}
+
+/// One of the questions, with its answers and room for the user's own.
 fn question(
     reply: &Entity<Reply>,
     nth: usize,
-    first: Option<usize>,
     evidence: Option<Div>,
-    wide: bool,
-    disabled: bool,
+    place: QuestionPlace,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
+    let QuestionPlace {
+        first,
+        wide,
+        above_field,
+        disabled,
+    } = place;
     let words = reply.read(cx).questions()[nth].words.clone();
     let pictures = WordsField::pictures(&words, cx);
     let state = reply.read(cx);
@@ -445,7 +470,7 @@ fn question(
         Rc::new(move |answer, _, cx| reply.update(cx, |reply, cx| reply.pick(nth, answer, cx)))
     };
     let own_words = cx.language().in_your_own_words();
-    let write = (!is_writing).then(|| {
+    let write = (!above_field && !is_writing).then(|| {
         let reply = reply.clone();
         icon_button("write", Icon::Chat, own_words)
             .disabled(disabled)
@@ -468,26 +493,51 @@ fn question(
             decision, first, picked, write, disabled, on_answer, cx,
         )),
     };
-    let field = is_writing.then(|| {
-        let field = WordsField::text(&words, cx)
-            .aria_label(own_words)
-            .disabled(disabled)
-            .bg(cx.palette().card)
-            .list();
-        let has_words = !words.read(cx).is_empty(cx);
-        let send = (quick && has_words).then(|| {
+    let field = if above_field {
+        let said = words.read(cx).said(cx);
+        (*is_writing && !said.is_empty()).then(|| {
+            let l = cx.language();
             let reply = reply.clone();
-            send_button(disabled, cx)
-                .on_click(move |_, _, cx| reply.update(cx, |reply, cx| reply.give(cx)))
-        });
-        let row = div()
-            .flex()
-            .items_end()
-            .gap(pt(6.))
-            .child(div().flex_1().min_w_0().child(field))
-            .children(send);
-        div().v_flex().gap(pt(8.)).children(pictures).child(row)
-    });
+            let take_back = icon_button("take-back", Icon::Close, l.take_back())
+                .disabled(disabled)
+                .on_click(move |_, window, cx| {
+                    reply.update(cx, |reply, cx| reply.clear_written(nth, window, cx));
+                });
+            div()
+                .h_flex()
+                .max_w_full()
+                .gap(pt(4.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .list()
+                        .child(spoken(l.words(&said))),
+                )
+                .child(take_back.flex_none())
+        })
+    } else {
+        is_writing.then(|| {
+            let field = WordsField::text(&words, cx)
+                .aria_label(own_words)
+                .disabled(disabled)
+                .bg(cx.palette().card)
+                .list();
+            let has_words = !words.read(cx).is_empty(cx);
+            let send = (quick && has_words).then(|| {
+                let reply = reply.clone();
+                send_button(disabled, cx)
+                    .on_click(move |_, _, cx| reply.update(cx, |reply, cx| reply.give(cx)))
+            });
+            let row = div()
+                .flex()
+                .items_end()
+                .gap(pt(6.))
+                .child(div().flex_1().min_w_0().child(field))
+                .children(send);
+            div().v_flex().gap(pt(8.)).children(pictures).child(row)
+        })
+    };
     div()
         .id(nth)
         .v_flex()

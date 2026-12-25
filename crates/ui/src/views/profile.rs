@@ -4,7 +4,7 @@ use gpui_kit::{
     component::{
         StyledExt as _, WindowExt as _,
         dialog::DialogButtonProps,
-        input::{InputEvent, InputState, TextareaState},
+        input::{InputEvent, TextareaState},
     },
     prelude::*,
     *,
@@ -16,7 +16,7 @@ use super::{automations, files::BotFiles, head, section};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, Surfaces as _,
     TextSize as _,
-    bot::{Setup, Who, setup_lines},
+    bot::{Setup, Who, one_line, setup_lines},
     button,
     conversation::rounded,
     form, form_name, hint, icon_button, main_button, pt, switch,
@@ -41,8 +41,8 @@ struct Profile {
     bot: BotId,
     /// The bot as the user has just left it, until mia has taken notice.
     wanted: Option<Bot>,
-    name: Entity<InputState>,
-    position: Entity<InputState>,
+    name: Entity<TextareaState>,
+    position: Entity<TextareaState>,
     job: Entity<TextareaState>,
     /// What is wrong with the name.
     problem: Option<Refused>,
@@ -54,11 +54,15 @@ impl Profile {
         let workbench = desk.read(cx).workbench().clone();
         let bot = workbench.bot(id);
         let name = cx.new(|cx| {
-            InputState::new(window, cx)
+            TextareaState::new(window, cx)
+                .auto_grow(1, 3)
+                .submit_on_enter(true)
                 .default_value(bot.map(|bot| bot.name.clone()).unwrap_or_default())
         });
         let position = cx.new(|cx| {
-            InputState::new(window, cx)
+            TextareaState::new(window, cx)
+                .auto_grow(1, 3)
+                .submit_on_enter(true)
                 .default_value(bot.map(|bot| bot.position.clone()).unwrap_or_default())
         });
         hint(&position, |l| l.example_of_a_position(), window, cx);
@@ -69,24 +73,38 @@ impl Profile {
                 .default_value(bot.map(|bot| bot.job.clone()).unwrap_or_default())
         });
         hint(&job, |l| l.what_for_in_a_sentence(), window, cx);
-        cx.subscribe(&name, |this, _, event, cx| match event {
+        cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
             InputEvent::Change => {
                 this.problem = None;
                 cx.notify();
             }
-            InputEvent::PressEnter { .. } | InputEvent::Blur => this.rename(cx),
-            InputEvent::Focus => {}
+            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur => {
+                this.rename(window, cx);
+            }
+            _ => {}
         })
         .detach();
-        cx.subscribe(&position, |this, position, event, cx| {
-            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                let position = position.read(cx).value().trim().to_owned();
-                this.change(cx, |bot| bot.position = position);
+        cx.subscribe_in(&position, window, |this, position, event, window, cx| {
+            if matches!(
+                event,
+                InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur
+            ) {
+                let raw = position.read(cx).value();
+                let collapsed = one_line(&raw);
+                if raw != collapsed {
+                    position.update(cx, |state, cx| {
+                        state.set_value(collapsed.clone(), window, cx)
+                    });
+                }
+                this.change(cx, |bot| bot.position = collapsed);
             }
         })
         .detach();
         cx.subscribe(&job, |this, job, event, cx| {
-            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+            if matches!(
+                event,
+                InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur
+            ) {
                 let job = job.read(cx).value().trim().to_owned();
                 this.change(cx, |bot| bot.job = job);
             }
@@ -151,11 +169,16 @@ impl Profile {
         self.wanted.as_ref().or_else(|| workbench.bot(self.bot))
     }
 
-    fn rename(&mut self, cx: &mut Context<Self>) {
-        let name = self.name.read(cx).value().trim().to_owned();
+    fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.name.read(cx).value();
+        let name = one_line(&raw);
         if name.is_empty() {
             self.problem = Some(Refused::Empty);
             return cx.notify();
+        }
+        if raw != name {
+            self.name
+                .update(cx, |state, cx| state.set_value(name.clone(), window, cx));
         }
         self.change(cx, |bot| bot.name = name);
     }

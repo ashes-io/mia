@@ -238,6 +238,8 @@ fn component_theme(mode: ThemeMode, zoom: Zoom) -> ThemeConfig {
         ("secondary.background", p.quiet),
         ("secondary.hover.background", p.pressed),
         ("secondary.active.background", p.strong_line),
+        ("button.secondary.foreground", p.ink),
+        ("button.secondary.active.background", p.pressed),
         ("button.background", p.quiet),
         ("button.hover.background", p.pressed),
         ("button.active.background", p.pressed),
@@ -450,6 +452,8 @@ mod tests {
                     (theme.border, p.line),
                     (theme.ring, p.blue.text),
                     (theme.primary, p.main.ground),
+                    (theme.button_secondary_foreground, p.ink),
+                    (theme.button_secondary_active, p.pressed),
                     (theme.muted_foreground, p.faint),
                     (theme.title_bar, p.ground),
                 ] {

@@ -158,6 +158,26 @@ async fn a_limit_is_lifted_where_it_stopped_the_conversation(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+async fn a_name_after_at_in_words_to_a_bot_opens_whoever_is_meant(cx: &mut TestAppContext) {
+    let mut workbench = exchanges(Language::EN);
+    let chain = workbench
+        .chains
+        .edit(|chain| chain.id == id(RELEASE))
+        .unwrap();
+    chain.user_spoke(Word {
+        to: Party::Bot(sample::space(IRIS)),
+        words: "@Rowan".into(),
+        at: ago(0),
+    });
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 2000.);
+    user.click("Messages");
+    let bubble = user.see(|window| window.find("links").bounds().center());
+    user.click_at(gpui_kit::MouseButton::Left, bubble);
+    assert!(user.names(Role::Group).contains(&"Rowan (Reviewer)".into()));
+}
+
+#[gpui_kit::test]
 async fn a_conversation_is_stopped_once_the_user_knows_what_that_means(cx: &mut TestAppContext) {
     let mut user = at_the_page(cx).await;
     user.click("Stop all of it…");
