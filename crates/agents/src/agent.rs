@@ -68,6 +68,12 @@ pub trait Connection: Send + Sync {
     /// Passes on what one of the agent's hooks told the bridge, whether it waits or not. The
     /// adapter has set these hooks up, so it knows them apart and what each is to be answered.
     fn hook(&self, input: HookInput, responder: Responder<HookOutput>);
+
+    /// Whether the adapter marks calls to mia's own tools by [`ToolKind::Mia`](mia_domain::ToolKind::Mia).
+    /// Plain ACP does not say from which server a tool comes.
+    fn marks_own_tools(&self) -> bool {
+        true
+    }
 }
 
 /// What an agent starts with. An agent that resumes needs all of it again.

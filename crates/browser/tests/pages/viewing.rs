@@ -264,7 +264,13 @@ fn the_wheel_scrolls_without_taking_control() {
 #[test]
 fn text_is_copied_out_and_pasted_in() {
     let seen = Seen::open("chinese");
+    seen.script("area.focus(); 0");
+    seen.view.offer("初".into());
+    seen.key("Control+v");
+    seen.becomes("area.value", "初");
+
     seen.press(seen.middle("line"));
+    seen.until(|screen| screen.caret);
     seen.view.input(Input::Text("复制 this".into()));
     seen.key("Control+a");
     seen.key("Control+c");

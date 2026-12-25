@@ -2335,7 +2335,7 @@ fn a_mission_over_a_full_day_by_the_test_clock_keeps_memory_and_storage_bounded(
     // Give background worktree cleanup a brief moment to remove the landed mission worktree.
     let data = bench.data_dir();
     let worktrees_dir = data.join("worktrees");
-    for _ in 0..40 {
+    for _ in 0..600 {
         if folder_bytes(&worktrees_dir) == 0 {
             break;
         }

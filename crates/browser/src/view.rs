@@ -141,6 +141,7 @@ impl View {
 
     /// Puts the user's clipboard at the page's disposal, for when they paste.
     pub fn offer(&self, text: String) {
+        self.run.display.focus(self.window);
         self.run.display.offer(text);
     }
 
@@ -241,6 +242,7 @@ impl View {
     /// Passes on what the user types. It takes another way than the mouse and the clipboard, and
     /// must not overtake them.
     fn type_in(&self, method: &'static str, params: Value) {
+        self.run.display.focus(self.window);
         let (run, link) = (Arc::downgrade(&self.run), self.link.clone());
         self.run.display.then(self.window, move || {
             if let Some(run) = run.upgrade() {

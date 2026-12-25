@@ -259,6 +259,61 @@ fn an_answer_in_words_gives_the_bot_the_word_again() {
 }
 
 #[test]
+fn a_bot_that_has_words_waiting_in_its_queue_keeps_the_first_word() {
+    let bench = Bench::new();
+    let done = bench.finished_worker(&[("a", "1\n")]);
+    done.home.reads();
+    bench.sees_landing(done.worker, UNDECIDED);
+    let home_id = bench.home(bench.now().bots[0].id);
+    bench.does(SessionCommand::SwitchMode {
+        session: home_id,
+        mode: Mode::Terminal,
+    });
+    bench
+        .tries_with(done.worker, Deed::Discuss("Merge it?".into()))
+        .unwrap();
+    assert_eq!(
+        bench
+            .now()
+            .session(done.worker)
+            .unwrap()
+            .landing
+            .as_ref()
+            .unwrap()
+            .state,
+        LandingState::WithBot
+    );
+    assert_eq!(bench.needs(), [""; 0]);
+
+    done.home.leaves();
+    assert_eq!(bench.stage.enter().does(), "Merge it?");
+    bench.sees_landing(done.worker, UNDECIDED);
+}
+
+#[test]
+fn sending_a_worker_back_while_its_reporting_turn_still_runs_keeps_its_program() {
+    let bench = Bench::new();
+    let (_home, worker) = bench.bot_with_worker("Fix the parser");
+    let id = bench.worker("Fix the parser");
+    let folder = worker.setup.folder.path().to_owned();
+    write(&folder, &[("a", "1\n")]);
+    worker
+        .calls("report", json!({"succeeded": true, "text": "It parses."}))
+        .unwrap();
+    bench
+        .tries_with(id, Deed::SendBack("Add b as well.".into()))
+        .unwrap();
+    worker.ends(Outcome::Completed);
+    assert_eq!(worker.begins(), "Add b as well.");
+    write(&folder, &[("b", "2\n")]);
+    worker.ends(Outcome::Completed);
+    assert!(worker.begins().contains("report"));
+    worker.reports();
+    let landing = bench.sees_landing_as(id, |landing| landing.extent.files == 2);
+    assert_eq!(landing.state, LandingState::WithBot);
+}
+
+#[test]
 fn a_bot_can_ask_only_about_changes_that_are_there_to_decide_on() {
     let bench = Bench::new();
     let (home, _worker) = bench.bot_with_worker("Fix the parser");
@@ -467,6 +522,7 @@ fn what_a_worker_changes_after_its_job_is_looked_at_again() {
 #[test]
 fn changes_that_the_user_merges_without_mia_are_done_with() {
     let bench = Bench::new();
+    bench.at("2026-10-05T09:00:00Z");
     let done = bench.finished_worker(&[("a", "1\n")]);
     done.home.reads();
     bench.sees_landing(done.worker, UNDECIDED);
@@ -474,10 +530,10 @@ fn changes_that_the_user_merges_without_mia_are_done_with() {
     git(&done.folder, &["commit", "--quiet", "-m", "By hand"]);
     let branch = git(&done.folder, &["branch", "--show-current"]);
     git(&done.project, &["merge", "--quiet", &branch]);
-    drop(done.home);
-    let bench = bench.restart();
+    bench.at("2026-10-05T09:01:00Z");
     bench.sees_landing(done.worker, decided(Fate::Merged));
     wait_until(|| !done.folder.exists());
+    assert!(done.home.reads().contains("changes=\"merged\""));
 }
 
 #[test]
@@ -494,6 +550,7 @@ fn the_changes_of_a_worker_that_was_given_up_need_the_user_too() {
 #[test]
 fn whoever_follows_a_review_sees_the_worker_at_work() {
     let bench = Bench::new();
+    bench.at("2026-10-05T09:00:00Z");
     let (_home, worker) = bench.bot_with_worker("Fix the parser");
     let id = bench.worker("Fix the parser");
     let folder = worker.setup.folder.path().to_owned();
@@ -505,6 +562,7 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
 
     write(&folder, &[("README.md", "# Parser\n")]);
     worker.says("Renamed.");
+    bench.at("2026-10-05T09:00:02Z");
     let review = next();
     let clean = Standing::Clean {
         target_has_moved: false,
@@ -515,7 +573,7 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
     };
     let compared = bench.engine.compare(id, file.clone()).wait().unwrap();
     assert_eq!(compared, "@@ -1 +1 @@\n-# Decoder\n+# Parser\n");
-    // Nobody has to decide anything while it is at work.
+    // Nobody has to decide anything while it is at work, even between two turns of its job.
     assert_eq!(bench.now().session(id).unwrap().landing, None);
 
     // The target moves on, about which no agent says anything.
@@ -523,8 +581,17 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
         &bench.folder.path().join("decoder"),
         &[("README.md", "# Encoder\n")],
     );
+    bench.at("2026-10-05T09:00:08Z");
     let conflict = Standing::Conflicts(vec!["README.md".into()]);
     assert_eq!(next().standing, conflict);
+
+    worker.ends(Outcome::Completed);
+    let reminder = worker.is_sent();
+    write(&folder, &[("a", "1\n")]);
+    bench.at("2026-10-05T09:00:10Z");
+    assert_eq!(next().changes.files.len(), 2);
+    assert_eq!(bench.now().session(id).unwrap().landing, None);
+    worker.takes(&reminder);
 }
 
 #[test]
@@ -641,15 +708,33 @@ fn changes_are_cleared_away_once_their_pull_request_is_merged() {
 
 #[test]
 fn what_no_pull_request_has_held_stays() {
-    let bench = Bench::new();
-    bench.at("2026-10-05T09:00:00Z");
-    let done = bench.finished_worker(&[("a", "1\n")]);
-    let head = bench.proposes(&done);
-    write(&done.folder, &[("b", "")]);
-    bench.has_pull_request("MERGED", &head);
-    bench.at("2026-10-05T09:03:00Z");
-    bench.sees_landing(done.worker, LandingState::WithBot);
-    assert!(done.folder.join("b").exists());
+    for extra in [
+        // An untracked file changes the snapshot tree.
+        |folder: &Path| write(folder, &[("b", "")]),
+        // A nested repository leaves the outer snapshot tree unchanged.
+        |folder: &Path| {
+            git(folder, &["init", "--quiet", "nested"]);
+        },
+        // A staged edit whose working file is back as proposed keeps the same snapshot tree.
+        |folder: &Path| {
+            write(folder, &[("a", "2\n")]);
+            git(folder, &["add", "a"]);
+            write(folder, &[("a", "1\n")]);
+        },
+    ] {
+        let bench = Bench::new();
+        bench.at("2026-10-05T09:00:00Z");
+        let done = bench.finished_worker(&[("a", "1\n")]);
+        let head = bench.proposes(&done);
+        extra(&done.folder);
+        bench.has_pull_request("MERGED", &head);
+        bench.at("2026-10-05T09:03:00Z");
+        let settled =
+            |it: &Landing| it.state == LandingState::WithBot || it.state == decided(Fate::Merged);
+        bench.sees_landing_as(done.worker, settled);
+        a_while();
+        assert!(done.folder.exists());
+    }
 }
 
 #[test]
@@ -663,6 +748,11 @@ fn the_user_is_asked_again_if_a_pull_request_is_closed() {
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     let closed = landing.pull_request.unwrap().state;
     assert_eq!(closed, PullRequestState::Closed);
+
+    fs::remove_file(bench.folder.path().join("viewed")).unwrap();
+    bench.at("2026-10-05T09:06:00Z");
+    a_while();
+    assert!(!bench.folder.path().join("viewed").exists());
 }
 
 #[test]
@@ -685,6 +775,8 @@ fn a_merge_is_completed_even_if_the_bot_is_deleted_meanwhile() {
     wait_until(|| private.join("began").exists());
     let deleted = bench.tries(SessionCommand::Delete(worker));
     assert_eq!(deleted, Err(Refused::AtWork));
+    let sent_back = bench.tries_with(worker, Deed::SendBack("Wait.".into()));
+    assert_eq!(sent_back, Err(Refused::AtWork));
     let bot = bench.now().bots[0].id;
     bench.does(BotCommand::Delete(bot));
     a_while();
@@ -694,4 +786,47 @@ fn a_merge_is_completed_even_if_the_bot_is_deleted_meanwhile() {
     merged.wait().unwrap();
     assert_eq!(read(done.project.join("a")), "1\n");
     wait_until(|| !done.folder.exists());
+}
+
+#[test]
+fn a_deed_in_a_worktree_finishes_before_mia_ends() {
+    let bench = Bench::new();
+    let done = bench.finished_worker(&[("a", "1\n")]);
+    let remote = bench.folder.path().join("remote");
+    git(
+        bench.folder.path(),
+        &["init", "--quiet", "--bare", "remote"],
+    );
+    git(
+        &done.project,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    done.home.reads();
+    let landing = bench.sees_landing(done.worker, UNDECIDED);
+    let home_id = bench.home(bench.now().bots[0].id);
+    bench.does(SessionCommand::Stop(home_id));
+    done.home.leaves();
+
+    bench.gh(
+        "trap '' TERM\n\
+         case \"$1 $2\" in\n\
+         'pr list') echo '[]';;\n\
+         'pr create') touch \"$STAGE/began\"; until [ -e \"$STAGE/go\" ]; do sleep 0.01; done; exit 1;;\n\
+         esac\n",
+    );
+    let deed = Deed::Propose {
+        seen: landing.extent.snapshot,
+        message: "Fix it".into(),
+        title: "Fix".into(),
+        text: "Body".into(),
+    };
+    let _proposed = bench.engine.send(Command::Changes {
+        worker: done.worker,
+        deed,
+    });
+    wait_until(|| bench.folder.path().join("began").exists());
+    assert!(!bench.engine.quit(std::time::Duration::from_millis(100)));
+
+    fs::write(bench.folder.path().join("go"), "").unwrap();
+    assert!(bench.engine.quit(PATIENCE));
 }

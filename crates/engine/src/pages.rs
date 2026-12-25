@@ -71,7 +71,16 @@ impl Core {
             Err(_) => None,
         };
         let now = self.now();
-        if outcome.is_ok() && self.known(id).is_ok() {
+        if let Ok(answer) = &outcome
+            && self.known(id).is_ok()
+        {
+            let text = match answer {
+                Answer::Text(text) => Some(text.as_str()),
+                Answer::Picture(_) => None,
+            };
+            if let Some(program) = self.programs.get_mut(&id) {
+                program.note_act(text);
+            }
             self.record(id, Event::new(now, Entry::Act(Act::Page(act))));
         }
         if let Some(wish) = wish

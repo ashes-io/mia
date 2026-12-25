@@ -240,6 +240,10 @@ impl Connection for Chat {
 
     /// The protocol has no hooks.
     fn hook(&self, _: HookInput, _: Responder<HookOutput>) {}
+
+    fn marks_own_tools(&self) -> bool {
+        false
+    }
 }
 
 impl Shared {
