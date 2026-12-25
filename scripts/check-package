@@ -4,7 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-app=$(CARGO_TARGET_DIR=/target/test scripts/box \
-    cargo test --offline --locked --package mia --test app --no-run --message-format json |
-    jq -r 'select(.executable and .target.name == "app").executable')
+app=$(CARGO_TARGET_DIR=/target/user-test scripts/box bash -euo pipefail -c '
+    cc -c packaging/older-glibc.s -o /tmp/older-glibc.o
+    CFLAGS="-D_GNU_SOURCE -include $PWD/packaging/older-glibc.h" \
+        cargo rustc --offline --locked --package mia --test app --message-format json -- \
+        -Clink-arg=/tmp/older-glibc.o
+' | jq -r 'select(.executable and .target.name == "app").executable')
 scripts/box --user packaging/try.sh "$app"

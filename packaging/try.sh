@@ -40,9 +40,10 @@ sleep 3
 while pgrep -f "^$mia"; do sleep 0.1; done
 
 say 'All that the program does'
-# This computer has no Wayland, and Claude Code is its only agent.
+# This computer has no Wayland or keyring, and Claude Code is its only agent.
 failed=0
-MIA_PROGRAM=$mia "$1" --test-threads 4 --skip wayland --skip codex --skip panes || failed=1
+MIA_PROGRAM=$mia "$1" --test-threads 4 \
+    --skip wayland --skip codex --skip panes --skip missions --skip remote || failed=1
 
 say 'Remove'
 sh ~/.local/share/mia/uninstall.sh
