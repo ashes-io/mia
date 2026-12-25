@@ -8,7 +8,11 @@ A desktop workbench in which lasting bots put your coding agents to work, and wh
 
 English · [简体中文](README.zh-CN.md)
 
-<!-- Screenshots go here: the inbox with a decision, a bot with its work, a session as a conversation. One set in each theme. -->
+| Light | Dark |
+| --- | --- |
+| ![Waits for you, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/inbox-light-en.webp) | ![Waits for you, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/inbox-dark-en.webp) |
+| ![A bot with its work, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/bot-light-en.webp) | ![A bot with its work, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/bot-dark-en.webp) |
+| ![A session as a conversation, light theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/conversation-light-en.webp) | ![A session as a conversation, dark theme](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/conversation-dark-en.webp) |
 
 ## What it is
 
