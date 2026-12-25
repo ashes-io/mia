@@ -1,12 +1,13 @@
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{BotId, Portrait, ProjectId, Selection};
+use crate::{BotId, Leftover, Portrait, ProjectId, Selection};
 
 /// A lasting teammate. Its identity and memory are files beside this record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -123,6 +124,9 @@ pub struct Project {
     /// projects share it.
     #[serde(default)]
     pub lasting_logins: bool,
+    /// What deleted workers have left, as far as mia may look. It is looked up at every start.
+    #[serde(default)]
+    pub leftovers: Vec<Arc<Leftover>>,
 }
 
 impl Project {
@@ -161,6 +165,7 @@ mod tests {
             path: "/work/decoder".into(),
             trusted: false,
             lasting_logins: false,
+            leftovers: Vec::new(),
         };
         assert_eq!(project.folder(), None);
         project.trusted = true;

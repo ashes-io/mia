@@ -842,6 +842,43 @@ async fn what_bots_have_in_a_project_is_said_before_it_is_removed(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn what_a_deleted_worker_has_left_goes_only_once_the_user_knows_what_is_lost(
+    cx: &mut TestAppContext,
+) {
+    let leftovers = sample::leftovers();
+    let mut workbench = english();
+    workbench.projects[0].leftovers = leftovers.clone();
+    let mut user = User::of(workbench, cx).await;
+    user.click("shop-web");
+    assert!(
+        user.sees(
+            "Left by a deleted worker. Changes to cart.ts and cart.test.ts are in no commit."
+        )
+    );
+    let delete = |user: &mut User| {
+        user.act(|window, cx| {
+            let project = gpui_kit::ElementId::Uuid(uuid::Uuid::from_u128(1));
+            window
+                .within("projects")
+                .within(project)
+                .within("mia/try-a-faster-search-07c2b9")
+                .click("delete", cx);
+        });
+        assert!(user.sees("Delete mia/try-a-faster-search-07c2b9 with its folder?"));
+    };
+    delete(&mut user);
+    user.click("Keep it");
+    assert_eq!(user.asked(), []);
+    delete(&mut user);
+    user.press("tab enter");
+    let clear = ProjectCommand::Clear {
+        project: id(1),
+        leftover: leftovers[1].clone(),
+    };
+    assert_eq!(user.asked(), [clear.into()]);
+}
+
+#[gpui_kit::test]
 async fn a_first_start_leads_to_a_project_and_then_to_a_bot(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     assert!(user.sees("What is there to do today?"));

@@ -5,7 +5,7 @@ use std::{path::PathBuf, sync::Arc};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ChangeKind, CommitId, PullRequest, any_path};
+use crate::{ChangeKind, CommitId, PullRequest, Worktree, any_path};
 
 /// All that a worker did, committed or not, as it was at one moment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +116,14 @@ pub struct Loss {
     pub ignored: Vec<PathBuf>,
     /// The content of all files, as git names it.
     pub tree: Option<String>,
+}
+
+/// A worktree that belongs to no session any more, with work in it that is nowhere else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Leftover {
+    pub worktree: Worktree,
+    /// Never empty: what loses nothing goes by itself.
+    pub loss: Loss,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

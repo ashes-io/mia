@@ -96,6 +96,7 @@ fn side_by_side(desktop: &Desktop, mock: &MockApi) {
         path: folder,
         trusted: true,
         lasting_logins: false,
+        leftovers: Vec::new(),
     };
     let sessions = AGENTS.map(|(agent, mode)| {
         let agent = AgentChoice {

@@ -1,13 +1,13 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party, PermissionMode, Permit,
-    Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Team,
-    Terms, Words,
+    ItemId, Leftover, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party, PermissionMode,
+    Permit, Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space,
+    Team, Terms, Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -299,6 +299,11 @@ pub enum ProjectCommand {
     },
     /// Forgets a project, which all bots leave first. Its folder stays as it is.
     Remove(ProjectId),
+    /// Removes what a deleted worker has left, if no more is lost than the user has seen.
+    Clear {
+        project: ProjectId,
+        leftover: Arc<Leftover>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

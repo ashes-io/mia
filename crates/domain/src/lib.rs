@@ -92,7 +92,7 @@ pub use proposal::{Proposal, WishedMission};
 pub use queue::{Prompt, PromptState, Queue};
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,
-    Loss, Review, Snapshot, Standing,
+    Leftover, Loss, Review, Snapshot, Standing,
 };
 pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};

@@ -52,6 +52,7 @@ fn project() -> Project {
         path: "/work/decoder".into(),
         trusted: true,
         lasting_logins: false,
+        leftovers: Default::default(),
     }
 }
 

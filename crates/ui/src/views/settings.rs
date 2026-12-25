@@ -465,7 +465,7 @@ fn well(text: impl Into<SharedString>, cx: &App) -> Div {
 }
 
 /// Has the user confirm something that cannot be undone. The words say what will be lost.
-fn ask_once(
+pub fn ask_once(
     question: impl Into<SharedString>,
     loss: impl Into<SharedString>,
     deed: impl Into<SharedString>,

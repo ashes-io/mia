@@ -497,6 +497,7 @@ impl Core {
             }
         }
         self.recover_runs();
+        self.look_for_leftovers();
         self.stirred = true;
         self.ledger.commit().map(drop)
     }

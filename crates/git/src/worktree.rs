@@ -1,6 +1,7 @@
 use std::{
     fmt::Display,
     fs::{self, DirBuilder},
+    io,
     os::unix::{ffi::OsStrExt as _, fs::DirBuilderExt as _},
     path::{Path, PathBuf},
 };
@@ -8,12 +9,16 @@ use std::{
 use mia_domain::{CommitId, TrustedFolder, Worktree};
 
 use crate::{
-    Error, Git, Repository,
+    Checkout, Error, Git, Repository,
     git::{Place, line, private_dir, reference},
 };
 
 /// How many characters of a job go into the name of its branch.
 const NAME: usize = 40;
+
+/// How the names of mia's branches begin. Git cannot have a branch `mia/…` beside one called
+/// `mia`, so there is another way.
+const PREFIXES: [&str; 2] = ["mia/", "mia-"];
 
 impl Git {
     /// Chooses the folder, the branch and the first commit for a worker or a mission, and leaves
@@ -42,8 +47,7 @@ impl Git {
         let start = commit.ok_or(Error::NoCommits)?;
 
         DirBuilder::new().recursive(true).mode(0o700).create(root)?;
-        let name = project.path().file_name().unwrap_or("project".as_ref());
-        let group = root.canonicalize()?.join(name);
+        let group = group(project, root)?;
         let (path, branch) = self.unused_name(&repository, &group, id, job)?;
         // It can be a repository without files, which has no status.
         let user = self.status(Place::Folder(project.path()));
@@ -96,10 +100,10 @@ impl Git {
         id: impl Display,
         job: &str,
     ) -> Result<(PathBuf, String), Error> {
-        // Git cannot have a branch `mia/…` beside one called `mia`.
+        let [usual, other] = PREFIXES;
         let prefix = match self.tip(repository, "mia")? {
-            None => "mia/",
-            Some(_) => "mia-",
+            None => usual,
+            Some(_) => other,
         };
         let id = id.to_string().replace('-', "");
         let (mut path, mut branch) = Default::default();
@@ -132,6 +136,41 @@ impl Git {
             folder.extend(inside);
         }
         Ok(folder)
+    }
+
+    /// The worktrees that mia has made for a project below `root`, whoever they were for, as far
+    /// as [`loss`](Self::loss) and [`remove`](Self::remove) need to know them.
+    pub fn worktrees(&self, project: &TrustedFolder, root: &Path) -> Result<Vec<Worktree>, Error> {
+        let Repository {
+            path: repository,
+            commit,
+            ..
+        } = self.repository(project.path())?;
+        let (Some(start), Ok(group)) = (commit, group(project, root)) else {
+            return Ok(Vec::new());
+        };
+        let mut worktrees = Vec::new();
+        for Checkout { path, .. } in self.checkouts(&repository)? {
+            // The agent may have checked out another branch, so the name tells which one is mia's.
+            let name = path.strip_prefix(&group).ok().and_then(Path::to_str);
+            let Some(name) = name.filter(|name| !name.is_empty()) else {
+                continue;
+            };
+            let [mut branch, other] = PREFIXES.map(|prefix| format!("{prefix}{name}"));
+            if self.tip(&repository, &branch)?.is_none() {
+                branch = other;
+            }
+            worktrees.push(Worktree {
+                repository: repository.clone(),
+                folder: path.clone(),
+                path,
+                branch,
+                start: start.clone(),
+                target: None,
+                left_out: 0,
+            });
+        }
+        Ok(worktrees)
     }
 
     /// Whether `folder` is an ordinary folder in the files of `commit`. It may be missing
@@ -220,6 +259,12 @@ impl Git {
             .output()
             .map(drop)
     }
+}
+
+/// Where the worktrees of a project are, inside the folder for all of them.
+fn group(project: &TrustedFolder, root: &Path) -> io::Result<PathBuf> {
+    let name = project.path().file_name().unwrap_or("project".as_ref());
+    Ok(root.canonicalize()?.join(name))
 }
 
 /// Turns a job into a part of a branch name: letters and digits of any script, and hyphens.
