@@ -364,6 +364,38 @@ mod tests {
     }
 
     #[test]
+    fn what_mia_writes_by_itself_is_automatic() {
+        let automatic = [
+            Kind::Reply {
+                to: MessageId(1),
+                automatic: true,
+            },
+            Kind::Report(Verdict::Missing(NoReport::Withheld)),
+            MERGED,
+            Kind::SentBack,
+            Kind::Joined,
+            Kind::Undecided,
+        ];
+        for kind in automatic {
+            assert!(kind.is_automatic(), "{kind:?}");
+        }
+        let own = [
+            Kind::Job,
+            Kind::Question,
+            REPLY,
+            Kind::Handoff,
+            REPORT,
+            Kind::HandedIn,
+            JUDGEMENT,
+            Kind::Note,
+            POST,
+        ];
+        for kind in own {
+            assert!(!kind.is_automatic(), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn who_may_send_what() {
         let kinds = [
             Kind::Job,

@@ -17,10 +17,12 @@ use mia_models::{Draft, Helper};
 
 use crate::{core::Core, follower::Feed, launch::Sender};
 
-/// How long after a look the next one begins if the worker has done something, and if not: others
-/// can change files and branches, too. After a long look both are longer.
+/// How long after a look the next one begins if the worker has done something, if somebody
+/// follows the changes, and if nobody follows them while a landing is still open: others can
+/// change files and branches, too. After a long look all of them are longer.
 const SOON: SignedDuration = SignedDuration::from_secs(1);
 const LATER: SignedDuration = SignedDuration::from_secs(5);
+const UNSEEN: SignedDuration = SignedDuration::from_secs(15);
 
 /// What is known of the changes of each worker that somebody looks at.
 #[derive(Default)]
@@ -46,7 +48,7 @@ struct Watched {
 
 impl Watched {
     /// When to look again. `None` while nobody has to.
-    fn due(&self) -> Option<Timestamp> {
+    fn due(&self, awaits_landing: bool) -> Option<Timestamp> {
         let (end, took) = match self.last {
             _ if self.is_held || self.under_way.is_some() => return None,
             None => return Some(Timestamp::MIN),
@@ -54,10 +56,12 @@ impl Watched {
         };
         if self.is_stale {
             Some(end + SOON.max(took * 3))
-        } else if self.feeds.is_empty() {
-            None
-        } else {
+        } else if !self.feeds.is_empty() {
             Some(end + LATER.max(took * 10))
+        } else if awaits_landing {
+            Some(end + UNSEEN.max(took * 20))
+        } else {
+            None
         }
     }
 }
@@ -71,10 +75,6 @@ impl Reviews {
     pub fn cancel(&self) {
         let looks = self.0.values().filter_map(|it| it.under_way.as_ref());
         looks.for_each(Cancel::cancel);
-    }
-
-    fn next(&self) -> Option<Timestamp> {
-        self.0.values().filter_map(Watched::due).min()
     }
 
     /// The worker has done something, so its changes may be others now.
@@ -115,13 +115,41 @@ impl Core {
         watched.is_stale = true;
     }
 
+    /// Whether a worker's changes still wait to be settled, so that a merge by hand has to be
+    /// noticed even while nobody has opened them.
+    fn awaits_landing(&self, worker: SessionId) -> bool {
+        self.known(worker).is_ok_and(|session| {
+            session.worktree.is_some()
+                && !session.has_open_job()
+                && !session.state.is_running()
+                && session
+                    .landing
+                    .as_ref()
+                    .is_some_and(|landing| !landing.is_over())
+        })
+    }
+
     /// When mia will look at changes or a pull request again.
     pub fn next_review(&self) -> Option<Timestamp> {
         if self.quitting {
             return None;
         }
-        let looks = self.reviews.next().into_iter();
-        looks.chain(self.next_look_at_pull_requests()).min()
+        let unseen = self
+            .ledger
+            .workbench()
+            .sessions
+            .iter()
+            .any(|it| self.awaits_landing(it.id) && !self.reviews.0.contains_key(&it.id))
+            .then_some(Timestamp::MIN);
+        let looks = self
+            .reviews
+            .0
+            .iter()
+            .filter_map(|(worker, watched)| watched.due(self.awaits_landing(*worker)));
+        looks
+            .chain(unseen)
+            .chain(self.next_look_at_pull_requests())
+            .min()
     }
 
     /// Looks again at the changes whose turn it is.
@@ -130,12 +158,27 @@ impl Core {
             return;
         }
         let now = self.now();
-        self.reviews.0.retain(|_, watched| {
+        let open: Vec<_> = self
+            .ledger
+            .workbench()
+            .sessions
+            .iter()
+            .map(|session| session.id)
+            .filter(|worker| self.awaits_landing(*worker))
+            .collect();
+        for worker in &open {
+            self.reviews.0.entry(*worker).or_default();
+        }
+        self.reviews.0.retain(|worker, watched| {
             watched.feeds.retain(Feed::is_followed);
-            watched.under_way.is_some() || watched.is_stale || !watched.feeds.is_empty()
+            watched.under_way.is_some()
+                || watched.is_stale
+                || !watched.feeds.is_empty()
+                || open.contains(worker)
         });
         let watched = self.reviews.0.iter();
-        let due = watched.filter(|(_, it)| it.due().is_some_and(|due| due <= now));
+        let due =
+            watched.filter(|(id, it)| it.due(open.contains(id)).is_some_and(|due| due <= now));
         for worker in due.map(|(worker, _)| *worker).collect::<Vec<_>>() {
             self.look(worker);
         }

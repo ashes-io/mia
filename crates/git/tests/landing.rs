@@ -85,6 +85,20 @@ fn what_nobody_has_seen_is_not_committed() {
     fs::remove_file(worktree.path.join("b")).unwrap();
     git.commit(&worktree, &changes.snapshot, "Work").unwrap();
     refuse();
+
+    // A merge checks whether everything was seen before it looks for conflicts or stages anything.
+    let changes = git.changes(&worktree).unwrap();
+    write(&user.project, "README.md", "theirs\n");
+    user.commit_all(&user.project, "Theirs");
+    write(&worktree.path, "README.md", "not seen\n");
+    let refused = git
+        .commit_and_merge(&worktree, &changes.snapshot, "Work")
+        .unwrap_err();
+    assert!(matches!(refused, Error::Changed), "{refused:?}");
+    assert_eq!(
+        user.git(&worktree.path, &["status", "--porcelain"]),
+        " M README.md"
+    );
 }
 
 #[test]

@@ -7,8 +7,8 @@ use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
     Cancel, Cause, Crash, Delivery, Entry, Event, InputId, Loss, MessageId, NoReport, Notice,
-    Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, Update, Word,
-    Worktree,
+    Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, ToolEnd, ToolKind,
+    Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
 
@@ -67,6 +67,8 @@ pub struct Program {
     cancel: Cancel,
     /// Where a worker did its job whose session was deleted meanwhile.
     pub orphan: Option<Worktree>,
+    /// Outputs of mia's own tools in this turn, when the adapter cannot mark those calls itself.
+    unmarked_acts: Vec<Option<String>>,
 }
 
 enum ProgramState {
@@ -133,6 +135,42 @@ impl Program {
         matches!(self.state, ProgramState::Ending { .. })
     }
 
+    /// Notes that mia has carried out a tool call of its own, if the adapter cannot mark it.
+    pub fn note_act(&mut self, output: Option<&str>) {
+        if let ProgramState::Open(connection) = &self.state
+            && !connection.marks_own_tools()
+        {
+            let output = output.map(|text| text.replace("\r\n", "\n").trim_end().to_owned());
+            self.unmarked_acts.push(output);
+        }
+    }
+
+    /// Drops the act that this tool entry repeats, if it is one of mia's own.
+    fn take_unmarked_act(&mut self, entry: &Entry) -> bool {
+        let Entry::Tool { call, end, output } = entry else {
+            return false;
+        };
+        if *end != ToolEnd::Succeeded || call.kind != ToolKind::Other || !call.changes.is_empty() {
+            return false;
+        }
+        let matches = |expected: &Option<String>| {
+            output.is_empty()
+                || expected.as_deref().is_some_and(|expected| {
+                    output == expected
+                        || (!expected.is_empty()
+                            && (output.contains(expected)
+                                || serde_json::to_string(expected).ok().is_some_and(|escaped| {
+                                    output.contains(&escaped[1..escaped.len() - 1])
+                                })))
+                })
+        };
+        let Some(index) = self.unmarked_acts.iter().position(matches) else {
+            return false;
+        };
+        self.unmarked_acts.remove(index);
+        true
+    }
+
     /// What a program that has ended by itself had to say, or left on its terminal.
     fn last_words(&self) -> Crash {
         match (&self.crash, &self.terminal) {
@@ -190,6 +228,7 @@ impl Core {
             said: None,
             cancel,
             orphan: None,
+            unmarked_acts: Vec::new(),
         };
         self.programs.insert(id, program);
         if let Some(session) = self.ledger.edit::<Session>(id) {
@@ -387,6 +426,13 @@ impl Core {
                 }
                 let watch = self.programs.get_mut(&id).map(|it| &mut it.stopwatch);
                 let took = watch.and_then(|watch| watch.read(&entry, now));
+                if self
+                    .programs
+                    .get_mut(&id)
+                    .is_some_and(|program| program.take_unmarked_act(&entry))
+                {
+                    return;
+                }
                 let event = Event {
                     took,
                     ..Event::new(now, entry)
@@ -495,6 +541,9 @@ impl Core {
     }
 
     fn turn_ended(&mut self, id: SessionId, outcome: &Outcome) {
+        if let Some(program) = self.programs.get_mut(&id) {
+            program.unmarked_acts.clear();
+        }
         // An agent that is interrupted drops what it had not begun with.
         if *outcome == Outcome::Interrupted {
             self.take_back_mail(id, Delivery::Waiting);

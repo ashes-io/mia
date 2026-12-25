@@ -103,3 +103,108 @@ fn what_mia_refuses_was_not_done() {
     let done = bench.reads(bench.home(bot), |entries| !acts(entries).is_empty());
     assert_eq!(acts(&done), [Act::LookedAround]);
 }
+
+#[test]
+fn an_agent_over_plain_acp_does_not_leave_its_acts_twice() {
+    let bench = Bench::new();
+    let script = bench.folder.path().join("plain_acp.py");
+    std::fs::write(
+        &script,
+        r#"import json, socket, sys
+
+env = {}
+def say(msg):
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+def call_mia(name, arguments):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(env["MIA_SOCKET"])
+    f = s.makefile("rw")
+    f.write(json.dumps({"token": env["MIA_TOKEN"], "purpose": "Mcp"}) + "\n")
+    f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}) + "\n")
+    f.flush()
+    f.readline()
+    res = json.loads(f.readline())["result"]
+    s.close()
+    return res["content"][0]["text"], res["isError"]
+
+def update(u):
+    say({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": u}})
+
+while line := sys.stdin.readline():
+    req = json.loads(line)
+    method = req.get("method")
+    if method == "initialize":
+        say({"jsonrpc": "2.0", "id": req["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+    elif method == "session/new":
+        for item in req["params"]["mcpServers"][0]["env"]:
+            env[item["name"]] = item["value"]
+        say({"jsonrpc": "2.0", "id": req["id"], "result": {"sessionId": "s1"}})
+    elif method == "session/prompt":
+        args = {"title": "Parser", "done_means": "It parses."}
+        update({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "create_item", "status": "in_progress", "rawInput": args})
+        text, _ = call_mia("create_item", args)
+        update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": text}}]})
+
+        bad = {"to": "Grace", "kind": "note", "text": "Hello"}
+        update({"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "send_message", "status": "in_progress", "rawInput": bad})
+        err, _ = call_mia("send_message", bad)
+        update({"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "failed", "content": [{"type": "content", "content": {"type": "text", "text": err}}]})
+
+        update({"sessionUpdate": "tool_call", "toolCallId": "t3", "title": "other_tool", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "From elsewhere."}}]})
+        say({"jsonrpc": "2.0", "id": req["id"], "result": {"stopReason": "end_turn"}})
+"#,
+    )
+    .unwrap();
+
+    let id = AgentId(uuid::Uuid::new_v4().to_string());
+    let settings = AgentSettings {
+        custom: vec![CustomAgent {
+            id: id.clone(),
+            name: "Plain".into(),
+            program: "python3".into(),
+            arguments: vec![script.to_string_lossy().into_owned()],
+            mode: Mode::Chat,
+        }],
+        ..AgentSettings::default()
+    };
+    bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!(settings),
+    });
+    let mut bot = new_bot("Ada");
+    let bot_id = bot.id;
+    bot.agent = AgentChoice {
+        agent: id,
+        selection: Selection::default(),
+    };
+    bench.does(BotCommand::Create {
+        bot,
+        identity: String::new(),
+    });
+    bench.tell(bot_id, "Track it");
+    let home = bench.home(bot_id);
+
+    let entries = bench.reads(home, |entries| {
+        entries
+            .iter()
+            .any(|entry| matches!(entry, Entry::Ended { .. }))
+    });
+    let item = bench.now().items[0].id;
+    assert_eq!(acts(&entries), [Act::Created(item)]);
+    let tools: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Tool { call, end, .. } => Some((&*call.title, *end)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        tools,
+        [
+            ("send_message", ToolEnd::Failed),
+            ("other_tool", ToolEnd::Succeeded),
+        ]
+    );
+}

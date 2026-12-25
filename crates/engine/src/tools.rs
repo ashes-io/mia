@@ -45,6 +45,9 @@ impl Core {
     pub fn answer_call(&mut self, session: SessionId, told: Told, answer: Responder<ToolResult>) {
         let result = match told {
             Ok((act, text)) => {
+                if let Some(program) = self.programs.get_mut(&session) {
+                    program.note_act(Some(&text));
+                }
                 self.record(session, Event::new(self.now(), Entry::Act(act)));
                 ToolResult::ok(text)
             }
