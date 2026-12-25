@@ -18,6 +18,7 @@ fn a_picture_is_found_under_its_id_and_never_replaced() {
     for (id, content, ending) in [(first, &png, "png"), (second, &jpeg, "jpg")] {
         let picture = Picture::new(content.clone()).unwrap();
         let file = keep_picture(&folder, id, &picture).unwrap();
+        assert_eq!(keep_picture(&folder, id, &picture).unwrap(), file);
         assert_eq!(file.extension().unwrap(), ending);
         assert_eq!(find_picture(&folder, id), Some(file));
     }
