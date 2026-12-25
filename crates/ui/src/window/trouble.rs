@@ -52,17 +52,14 @@ pub fn trouble(trouble: &Trouble, host: Rc<dyn Host>, cx: &App) -> impl IntoElem
                         .gap(pt(6.))
                         .mt(pt(16.))
                         .child(
-                            main_button("retry", l.pick("Try again", "再试一次"))
+                            main_button("retry", l.try_again())
                                 .on_click(move |_, _, cx| host.send(Command::Retry, cx).detach()),
                         )
                         .child(
-                            button("folder", l.pick("Open the folder", "打开文件夹"))
+                            button("folder", l.open_the_folder())
                                 .on_click(move |_, _, cx| cx.open_with_system(&folder)),
                         )
-                        .child(
-                            button("quit", l.pick("Quit", "退出"))
-                                .on_click(move |_, _, cx| quits.quit(cx)),
-                        ),
+                        .child(button("quit", l.quit()).on_click(move |_, _, cx| quits.quit(cx))),
                 ),
         )
         .child(div().flex_1())
@@ -73,41 +70,20 @@ impl Language {
     fn trouble(self, cause: &DataError) -> (&'static str, Option<String>, &'static str) {
         match cause {
             DataError::InUse => (
-                self.pick("mia is already running", "mia 已经在运行"),
+                self.mia_is_already_running(),
                 None,
-                self.pick(
-                    "Go on in the window that is open. If there is none, end the other mia and \
-                     try again.",
-                    "请在已经打开的窗口里继续。如果没有窗口，先结束另一个 mia，再试一次。",
-                ),
+                self.how_to_use_the_running_one(),
             ),
-            DataError::Newer => (
-                self.pick("This mia is too old for its data", "这个 mia 比它的数据旧"),
-                None,
-                self.pick(
-                    "A newer mia has been at work here. Install the latest version to go on. \
-                     Nothing has been changed.",
-                    "这里的数据由更新的 mia 写成。请安装最新版本再打开。数据没有被改动。",
-                ),
-            ),
+            DataError::Newer => (self.mia_is_too_old(), None, self.what_to_do_when_too_old()),
             DataError::Damaged(reason) => (
-                self.pick("mia's data is damaged", "mia 的数据损坏了"),
+                self.mias_data_is_damaged(),
                 Some(reason.clone()),
-                self.pick(
-                    "Put a backup of mia.db into the folder and try again, or move the file away \
-                     to start anew. Nothing has been changed.",
-                    "可以把 mia.db 的备份放回文件夹后再试一次，或者移走这个文件重新开始。\
-                     数据没有被改动。",
-                ),
+                self.what_to_do_when_damaged(),
             ),
             DataError::Unreachable(reason) => (
-                self.pick("mia cannot reach its data", "mia 读写不了自己的数据"),
+                self.mia_cannot_reach_its_data(),
                 Some(reason.clone()),
-                self.pick(
-                    "Make sure that the disk has room and that the folder belongs to you, then \
-                     try again.",
-                    "请确认磁盘还有空间、文件夹属于你，然后再试一次。",
-                ),
+                self.what_to_do_when_unreachable(),
             ),
         }
     }

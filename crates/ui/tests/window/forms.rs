@@ -122,7 +122,7 @@ async fn a_pull_request_gets_a_title_and_a_text(cx: &mut TestAppContext) {
 async fn conflicts_are_for_the_worker_to_resolve(cx: &mut TestAppContext) {
     let files = vec!["README.md".into(), "crates/decoder/src/lib.rs".into()];
     let mut user = standing(Standing::Conflicts(files), false, cx).await;
-    assert!(user.sees("Conflicts with main in README.md, lib.rs"));
+    assert!(user.sees("Conflicts with main in README.md and lib.rs"));
     user.click("Have the worker resolve it");
     let asked = user.asked();
     let [

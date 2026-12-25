@@ -139,6 +139,6 @@ impl<'a> Scene<'a> {
             false => right_before,
         };
         let numbers: Vec<_> = shown.iter().map(|it| format!("#{}", it.number)).collect();
-        (!numbers.is_empty()).then(|| l.row(&numbers))
+        (!numbers.is_empty()).then(|| l.list(&numbers))
     }
 }

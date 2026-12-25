@@ -620,7 +620,7 @@ impl Review {
                     icon_button(
                         "whole",
                         Icon::Read.when_on(lines.is_whole),
-                        l.pick("The whole file", "整个文件"),
+                        l.the_whole_file(),
                     )
                     .selected(lines.is_whole)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -632,7 +632,7 @@ impl Review {
                     icon_button(
                         "side-by-side",
                         Icon::TwoPanes.when_on(!lines.is_joined),
-                        l.pick("Before and after side by side", "前后并排"),
+                        l.side_by_side(),
                     )
                     .selected(!lines.is_joined)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -642,24 +642,17 @@ impl Review {
                     }))
                 }))
                 .child(
-                    icon_button(
-                        "find",
-                        Icon::Search,
-                        l.pick("Find in the file (Ctrl F)", "在文件里查找（Ctrl F）"),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.open_find(window, cx))),
+                    icon_button("find", Icon::Search, l.find_in_the_file())
+                        .on_click(cx.listener(|this, _, window, cx| this.open_find(window, cx))),
                 )
         });
         let is_seen = self.is_seen();
-        let see = small_button("see", l.pick("Seen", "已看"))
+        let see = small_button("see", l.file_is_seen())
             .icon(Icon::Done.when_on(is_seen))
             .selected(is_seen)
             .tooltip(match is_seen {
-                false => l.pick(
-                    "Mark as seen until it changes, and go on (Space)",
-                    "标为已看，直到它再改动，并看下一个（空格）",
-                ),
-                true => l.pick("Not seen yet (Space)", "标为未看（空格）"),
+                false => l.mark_as_seen(),
+                true => l.mark_as_not_seen(),
             })
             .on_click(cx.listener(|this, _, _, cx| this.see(cx)));
         div()
@@ -686,32 +679,18 @@ impl Language {
             _ => format!("{} \u{2192} {}", size(before), size(after)),
         };
         let words = match (file.content, &file.kind) {
-            (Content::Binary { before, after }, _) => match self {
-                Self::English => format!("Not a text: {}", sizes(before, after)),
-                Self::Chinese => format!("不是文本：{}", sizes(before, after)),
-            },
-            (Content::TooLarge { before, after }, _) => match self {
-                Self::English => format!("Too large to be shown: {}", sizes(before, after)),
-                Self::Chinese => format!("太大，无法显示：{}", sizes(before, after)),
-            },
-            (Content::Repository, _) => self
-                .pick(
-                    "The submodule is at another commit.",
-                    "子模块换到了另一个提交。",
-                )
-                .into(),
+            (Content::Binary { before, after }, _) => self.is_not_text(&sizes(before, after)),
+            (Content::TooLarge { before, after }, _) => {
+                self.too_large_to_be_shown(&sizes(before, after))
+            }
+            (Content::Repository, _) => self.submodule_is_at_another_commit().into(),
             (Content::Text { .. }, ChangeKind::Created | ChangeKind::Deleted) => {
-                self.pick("The file is empty.", "文件是空的。").into()
+                self.the_file_is_empty().into()
             }
             (Content::Text { .. }, _) => match file.file {
-                FileKind::Executable if file.was.is_some() => {
-                    self.pick("It can be run as a program now.", "现在可以作为程序运行。")
-                }
-                _ if file.was == Some(FileKind::Executable) => self.pick(
-                    "It can no longer be run as a program.",
-                    "不再能作为程序运行。",
-                ),
-                _ => self.pick("Its lines are the same.", "内容没有变。"),
+                FileKind::Executable if file.was.is_some() => self.file_can_be_run_now(),
+                _ if file.was == Some(FileKind::Executable) => self.file_can_no_longer_be_run(),
+                _ => self.lines_are_the_same(),
             }
             .into(),
         };

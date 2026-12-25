@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     BotId, ChainCommand, ChainId, Conversation, Delivery, Message, MessageCommand, MessageId,
     Party, Said, Word, Workbench,
@@ -20,9 +20,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Row, STRONG, Sign,
     Surfaces as _, TextSize as _, Tones, button, choice, circle,
     conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
-    empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken,
-    standing::clock,
-    tag,
+    empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken, tag,
     window::{
         desk::{Desk, Page, Shown},
         entries::{self, PICTURE},
@@ -499,7 +497,9 @@ impl Talk {
         };
         let called = |party| Called::party(party, workbench, l).drawn(p.soft);
         let arrow = Icon::Arrow.regular().size(pt(12.)).flex_none();
-        let clock = clock(message.sent_at, Timestamp::now());
+        let clock = cx
+            .language()
+            .said_at(message.sent_at, Timestamp::now(), &TimeZone::system());
         let head = div()
             .child(called(message.from).font_weight(STRONG))
             .child(arrow.text_color(p.faint))
@@ -663,7 +663,9 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
     let hearer = workbench.bot_of(word.to);
     let hearer = hearer.and_then(|bot| workbench.bot(bot));
     let hearer = hearer.map(|bot| Tones::of(bot.portrait.tones(), p));
-    let clock = clock(word.at, Timestamp::now());
+    let clock = cx
+        .language()
+        .said_at(word.at, Timestamp::now(), &TimeZone::system());
     div()
         .id(("word", nth))
         .role(Role::Group)

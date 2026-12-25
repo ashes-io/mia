@@ -129,7 +129,7 @@ async fn a_new_bot_can_have_the_habit_of_its_template(cx: &mut TestAppContext) {
     user.click("New bot");
     user.type_in("Paige");
     let keeper = "Docs keeper, Keeps the documentation true, whatever changes in the code., \
-                  Mondays at 09:00";
+                  Every Mon at 09:00";
     user.click(keeper);
     user.click("Check the documentation");
     user.click("Create Paige");

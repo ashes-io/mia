@@ -162,9 +162,9 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
         (
             Language::Chinese,
             [
-                "用时 1 分 12 秒 · 读了 3 个文件，改了 1 个文件，运行了 2 条命令，1 次失败",
+                "用时 1 分 12 秒 · 读取了 3 个文件，修改了 1 个文件，运行了 2 条命令，1 次失败",
                 "正在运行 cargo test --test emoji",
-                "读了 2 个文件，改了 1 个文件，运行了 1 条命令",
+                "读取了 2 个文件，修改了 1 个文件，运行了 1 条命令",
                 "检查 PR 214 报告：已完成",
             ],
         ),
@@ -694,7 +694,7 @@ async fn a_usage_limit_says_when_it_ends_and_needs_nobody(cx: &mut TestAppContex
         names.map(str::to_owned).collect::<Vec<_>>()
     });
     let says = |it: &String| {
-        it.starts_with("The limit ends at ") && it.ends_with("The agent can go on in 39 min")
+        it.starts_with("The limit lasts until ") && it.ends_with("The agent can go on in 39 min")
     };
     assert!(labels.iter().any(says), "{labels:?}");
     assert!(!user.sees("The last turn failed"));

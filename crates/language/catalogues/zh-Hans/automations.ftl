@@ -81,23 +81,6 @@ this-time-is-over = 此时间已过
 choose-what-it-waits-for = 请选择触发事件
 a-number-is-like = 编号的格式如214
 every-hour = 每小时
-monday = 周一
-tuesday = 周二
-wednesday = 周三
-thursday = 周四
-friday = 周五
-saturday = 周六
-sunday = 周日
-mo = 一
-tu = 二
-we = 三
-th = 四
-fr = 五
-sa = 六
-su = 日
-yesterday = 昨天
-today = 今天
-tomorrow = 明天
 the-precheck-is-running = 正在执行前置检查
 waits-until-the-bot-is-free = 等待bot空闲
 is-at-work = 运行中
@@ -116,3 +99,7 @@ failed-and-tries-again = { $times ->
     [1] 失败1次，{ $again }后重试
    *[other] 连续失败{ $times }次，{ $again }后重试
 }
+days-at = 每{ $days } { $clock }
+expression = Cron { $expression }
+events-about = { $events }（{ $about }）
+name-and-time = { $name }：{ $time }

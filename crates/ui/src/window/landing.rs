@@ -107,12 +107,11 @@ impl Language {
     fn choice(self, choice: Choice, worker: &Session) -> Answer {
         let target = worker.worktree.as_ref().and_then(|it| it.target.as_deref());
         let target = target.unwrap_or_default();
-        let text = match (choice, self) {
-            (Choice::Merge, Self::English) => format!("Merge into {target}"),
-            (Choice::Merge, Self::Chinese) => format!("合并到 {target}"),
-            (Choice::Show, _) => self.pick("Show changes", "看看改动").into(),
-            (Choice::Propose, _) => self.pick("Open a pull request", "提 PR").into(),
-            (Choice::PutOff, _) => self.pick("Not yet", "先放着").into(),
+        let text = match choice {
+            Choice::Merge => self.merge_into(target),
+            Choice::Show => self.show_changes().into(),
+            Choice::Propose => self.open_a_pull_request().into(),
+            Choice::PutOff => self.put_the_changes_off().into(),
         };
         let is_done = worker.verdict == Some(Verdict::Succeeded);
         Answer {
@@ -130,11 +129,9 @@ impl Language {
             removed,
             ..
         } = extent;
-        let files = match (self, files) {
-            (Self::English, 1) => "1 file".into(),
-            (Self::English, _) => format!("{files} files"),
-            (Self::Chinese, _) => format!("{files} 个文件"),
-        };
-        joined([files, format!("+{added} \u{2212}{removed}")])
+        joined([
+            self.count_of_files(*files),
+            self.lines_added_and_removed(*added, *removed),
+        ])
     }
 }

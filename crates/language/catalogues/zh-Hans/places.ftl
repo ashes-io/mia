@@ -6,4 +6,4 @@ begin-by-themselves = { $count ->
 what-projects-are = bot的工作目录
 what-a-bot-is = 长期负责一类工作，拥有独立的职责与记忆
 changes-count-at-once = 修改即时生效
-what-bots-say = bot之间以及对你说的话
+what-bots-say = bot之间的消息，以及发给你的消息

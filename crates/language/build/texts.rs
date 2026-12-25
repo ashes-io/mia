@@ -206,6 +206,8 @@ fn write(
     )?;
     for (id, Text { arguments, outline }) in texts {
         let method = id.replace('-', "_");
+        // In quotation marks, because a text can be a mere space.
+        let outline = format!("{outline:?}");
         writeln!(code, "#[doc = {outline:?}]")?;
         if arguments.is_empty() {
             writeln!(

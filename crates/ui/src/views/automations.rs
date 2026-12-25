@@ -424,7 +424,7 @@ impl Detail {
                 let time = div()
                     .id(("time", nth))
                     .role(gpui_kit::Role::Label)
-                    .aria_label(format!("{name}: {}", l.moment(at, now, &zone)))
+                    .aria_label(l.name_and_time(name, &l.moment(at, now, &zone)))
                     .test_support()
                     .flex_1()
                     .min_w(pt(120.))

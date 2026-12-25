@@ -13,11 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::{
-    SignedDuration, Timestamp,
-    civil::{Time, Weekday},
-    tz::TimeZone,
-};
+use jiff::{SignedDuration, Timestamp, civil::Time, tz::TimeZone};
 use mia_domain::{CronError, EventKind, ProjectId, Schedule, Wake, Watch, Weekly};
 
 use crate::{
@@ -160,7 +156,7 @@ impl When {
         let date = cx.new(|cx| {
             let mut picker = DatePickerState::new(window, cx)
                 .date_format(l.format_of_a_day())
-                .first_day_of_week(Weekday::Monday);
+                .first_day_of_week(l.week()[0].weekday);
             if let Some(date) = date {
                 picker.set_date(date, window, cx);
             }
@@ -320,11 +316,12 @@ impl When {
 
     fn on_days(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = cx.palette();
-        let days = cx.language().week().into_iter().enumerate();
-        let days = days.map(|(nth, (name, short))| {
+        let days = cx.language().week().iter().map(|day| {
+            // They are kept from Monday on.
+            let nth = day.weekday.to_monday_zero_offset() as usize;
             let is_chosen = self.days[nth];
             base::Toggle::new(("day", nth))
-                .accessibility_label(name)
+                .accessibility_label(&*day.full)
                 .pressed(is_chosen)
                 .on_change({
                     let this = cx.weak_entity();
@@ -349,7 +346,7 @@ impl When {
                     true => it.bg(p.quiet).border_color(p.blue.sign),
                     false => it.bg(p.card).border_color(p.strong_line).text_color(p.soft),
                 })
-                .child(short)
+                .child(&*day.heading)
         });
         let days: Vec<_> = days.collect();
         div()
@@ -513,7 +510,9 @@ impl Language {
         let (now, zone) = (Timestamp::now(), TimeZone::system());
         let next = |after: &Timestamp| schedule.next_after(*after, &zone);
         let times = std::iter::successors(next(&now), next).take(3);
-        let times: Vec<_> = times.map(|at| self.moment(at, now, &zone)).collect();
+        // A line ends between two of them, and not within one.
+        let times = times.map(|at| self.moment(at, now, &zone).replace(' ', "\u{a0}"));
+        let times: Vec<_> = times.collect();
         if times.is_empty() {
             return None;
         }

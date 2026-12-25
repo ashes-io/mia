@@ -183,7 +183,7 @@ async fn the_list_begins_with_what_fails_and_ends_with_what_is_paused(cx: &mut T
     };
     let order = [
         "Watch the release branch, The precheck took too long",
-        "Go through the pages, Mondays at 09:00",
+        "Go through the pages, Every Mon at 09:00",
         "Reviews, Reviewed, checks finished",
         "Every fifth minute, Cron */5 9-17 * * *",
     ];

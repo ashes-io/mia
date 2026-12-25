@@ -74,7 +74,7 @@ async fn everybody_is_shown_with_their_duty_what_they_run_on_and_what_they_are_a
         // Until both are done, there is nothing to test from end to end.
         (
             "End to end",
-            "End to end, Build, qwen-coder, Waits for #42, #43, 6 min",
+            "End to end, Build, qwen-coder, Waits for #42 and #43, 6 min",
         ),
         ("Celia", "Celia, Lead, Opus  ·  high, On standby, 4 min"),
     ];
@@ -112,7 +112,7 @@ async fn items_say_what_they_come_after_and_who_works_on_them(cx: &mut TestAppCo
     for item in [
         // The judge has it before them too, but does not do the work.
         "#42 Calculation of prices, Prices, 9 min",
-        "#45 Test from end to end, After #42, #43, End to end, just now",
+        "#45 Test from end to end, After #42 and #43, End to end, now",
         "#41 Table of the coupons, 25 min",
     ] {
         let number = item.split_once(' ').unwrap().0;

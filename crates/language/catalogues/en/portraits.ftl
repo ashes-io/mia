@@ -59,4 +59,3 @@ anybody = Anybody
 people = People
 animals = Animals
 your-own-picture = Your own
-close = Close

@@ -59,7 +59,7 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
     };
     let close = state.away().is_none().then(|| {
         let desk = desk.clone();
-        icon_button("close", Icon::Close.regular(), l.pick("Close", "关闭"))
+        icon_button("close", Icon::Close.regular(), l.close())
             .flex_none()
             .on_click(move |_, _, cx| desk.update(cx, Desk::dismiss_warning))
     });
@@ -88,7 +88,7 @@ fn open_report(report: PathBuf, l: Language) -> Button {
 
 fn try_again(desk: &Entity<Desk>, l: Language) -> Button {
     let desk = desk.clone();
-    button("again", l.pick("Try again", "再试一次"))
+    button("again", l.try_again())
         .flex_none()
         .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.send(Command::Retry, cx)))
 }

@@ -427,6 +427,6 @@ mod tests {
             pieces(Language::English),
             ["Handed", "[#1]", "over to", "[Ada]"]
         );
-        assert_eq!(pieces(Language::Chinese), ["把", "[#1]", "转交给", "[Ada]"]);
+        assert_eq!(pieces(Language::Chinese), ["将", "[#1]", "转交给", "[Ada]"]);
     }
 }

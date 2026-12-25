@@ -27,6 +27,8 @@ days = { NUMBER($count) } d
 
 # Between things that stand in a row.
 between-things = ,{" "}
+# Between whole sentences.
+between-sentences = {" "}
 
 milliseconds = { NUMBER($count) } ms
 
@@ -39,13 +41,39 @@ between-clauses = ,{" "}
 larger-and-smaller = { $larger } { $smaller }
 count-of-tokens = { $count } tokens
 
+# What pages and places are called.
+messages = Messages
+
+# Behind the field of a number.
+unit-seconds = seconds
+unit-minutes = minutes
+unit-hours = hours
+
 # On buttons, and next to fields.
+allow = Allow
 cancel = Cancel
+change-this = Change
+choose-something = Choose…
+close = Close
 default = Default
+delete-something = Delete…
+discard = Discard
+do-not-allow = Do not allow
+keep-it = Keep it
 look-again = Look again
 looking-for-it = Looking for it…
 name = Name
 not-installed = Not installed
 off = Off
+open-the-folder = Open the folder
+project = Project
+save = Save
+search = Search
 shown-as = Shown as
+stop = Stop
 try-again = Try again
+
+# A day and a time on it.
+yesterday-at = Yesterday, { $time }
+today-at = Today, { $time }
+tomorrow-at = Tomorrow, { $time }

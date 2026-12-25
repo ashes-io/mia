@@ -9,8 +9,6 @@ upload = Upload { $files } to { $site }?
 upload-allowed = You have allowed the agent to upload { $files } to { $site }
 upload-refused = You have not allowed the agent to upload { $files } to { $site }
 
-allow = Allow
-do-not-allow = Do not allow
 
 page-wanted-back = The page that you took over is needed again
 page-in-your-hands = You have control of the page. Nothing goes on there until you give it back.

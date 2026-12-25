@@ -339,7 +339,7 @@ impl PageView {
         let l = cx.language();
         let (yes, no) = match dialog.kind {
             DialogKind::Alert => (l.page_ok(), None),
-            DialogKind::Confirm | DialogKind::Prompt => (l.page_ok(), Some(l.page_cancel())),
+            DialogKind::Confirm | DialogKind::Prompt => (l.page_ok(), Some(l.cancel())),
             DialogKind::BeforeUnload => (l.leave(), Some(l.stay())),
         };
         let message: SharedString = match dialog.kind {
@@ -378,7 +378,7 @@ impl PageView {
         };
         let none = button("none", l.give_no_files())
             .on_click(cx.listener(|this, _, _, cx| this.give_files(&[], cx)));
-        let choose = main_button("choose", l.choose_files()).on_click(cx.listener(
+        let choose = main_button("choose", l.choose_something()).on_click(cx.listener(
             move |this, _, window, cx| {
                 this.choose_files(wants, window, cx);
             },

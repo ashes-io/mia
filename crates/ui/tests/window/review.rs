@@ -319,11 +319,11 @@ async fn ten_thousand_files_and_fifty_thousand_lines_are_no_trouble(cx: &mut Tes
     let (review, look) = look(&git, &worktree);
     let compare = move |file: &ChangedFile| Ok(git.compare(&look, file).unwrap());
     let mut user = opened(WORKER, json!({}), review, compare, cx).await;
-    assert!(user.sees("10001 files  ·  +60000 −0"));
+    assert!(user.sees("10,001 files  ·  +60,000 −0"));
     // Only what is on screen is drawn.
     assert!(user.names(Part::TreeItem).len() < 100);
     user.click("many");
-    user.click("large.rs, new, 50000 added, 0 removed");
+    user.click("large.rs, new, 50,000 added, 0 removed");
     assert!(user.reads("let x0 = 0;"));
     assert!(user.lines().len() < 100);
     user.press("ctrl-f");

@@ -7,4 +7,11 @@ starts-again-with-this = The agent starts again with this as soon as it is idle.
 context-is-full = Context { NUMBER($percent) }% full
 
 or-say-what-you-think = Or say what you think
-
+messages-wait = { $count ->
+    [one] 1 message waits
+   *[other] { $count } messages wait
+}
+messages-wait-for-the-turn = { $count ->
+    [one] 1 message waits for this turn to end
+   *[other] { $count } messages wait for this turn to end
+}

@@ -17,7 +17,7 @@ only-this-mode = { $agent }仅有此模式
 no-switch-without-signal = agent未报告状态，可能正在工作，结束后方可切换
 no-switch-at-work = agent正在工作，完成后方可切换
 
-put-it-here = 放在这里
+put-it-here = 放在此处
 border-between-panes = 窗格之间的边界
 
 divide-the-pane = 拆分当前窗格

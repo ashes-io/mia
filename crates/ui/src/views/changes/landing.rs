@@ -77,8 +77,7 @@ impl Review {
         let text = cx.new(|cx| {
             let text = TextareaState::new(window, cx).auto_grow(3, 12);
             match is_proposal {
-                true => text
-                    .placeholder(l.pick("What the change does, and why", "这次改了什么，为什么")),
+                true => text.placeholder(l.what_to_write_about_changes()),
                 false => text.default_value(name),
             }
         });
@@ -177,7 +176,7 @@ impl Review {
         };
         let text = draft.text.trim();
         if let Some(fallback) = &draft.fallback {
-            form.note = Some(l.not_written(&fallback.error.to_string()));
+            form.note = Some(l.writer_failed(&fallback.error.to_string()).into());
         } else if text.is_empty() {
             form.note = Some(l.no_writer());
         }
@@ -293,7 +292,7 @@ impl Review {
         let foot = div()
             .id("landing")
             .role(Role::Group)
-            .aria_label(l.pick("What becomes of the changes", "怎么处理这些改动"))
+            .aria_label(l.what_becomes_of_the_changes())
             .test_support()
             .v_flex()
             .flex_none()
@@ -369,10 +368,7 @@ impl Review {
             }
             Standing::Conflicts(files) => {
                 let text = l.resolve_conflicts(&target, files);
-                let resolve = main_button(
-                    "resolve",
-                    l.pick("Have the worker resolve it", "让 worker 解决冲突"),
-                );
+                let resolve = main_button("resolve", l.have_the_worker_resolve_it());
                 Some(
                     resolve
                         .disabled(is_busy)
@@ -382,7 +378,7 @@ impl Review {
                 )
             }
             Standing::NoTarget if !is_committed => {
-                let commit = main_button("commit", l.pick("Commit", "提交")).disabled(is_busy);
+                let commit = main_button("commit", l.commit_the_changes()).disabled(is_busy);
                 Some(commit.on_click(open(Goal::Commit)))
             }
             Standing::NoTarget | Standing::Nothing | Standing::Contained => None,
@@ -391,14 +387,15 @@ impl Review {
         let pull_request = landing.pull_request.as_ref().filter(|_| proposed);
         let propose = match pull_request {
             None => Some(
-                button("propose", l.pick("Open a pull request", "提 PR"))
+                button("propose", l.open_a_pull_request())
                     .disabled(is_busy)
                     .on_click(open(Goal::Propose)),
             ),
             Some(it) if landing.extent.snapshot != seen => {
                 let (seen, number) = (seen.clone(), it.number);
                 let message = session.title.clone();
-                let update = button("update", l.update_pull_request(number)).disabled(is_busy);
+                let update =
+                    button("update", l.update_pull_request(&number.to_string())).disabled(is_busy);
                 Some(update.on_click(cx.listener(move |this, _, _, cx| {
                     let deed = Deed::Propose {
                         seen: seen.clone(),
@@ -428,7 +425,7 @@ impl Review {
         let this = cx.weak_entity();
         let seen = seen.clone();
         let is_open = !matches!(state, LandingState::Decided(_));
-        let menu = icon_button("more", Icon::More, l.pick("More", "更多"));
+        let menu = icon_button("more", Icon::More, l.more_choices());
         menu.disabled(self.is_busy()).dropdown_menu_with_anchor(
             Anchor::BottomRight,
             move |menu, _, cx| {
@@ -443,7 +440,7 @@ impl Review {
                 };
                 let later = {
                     let this = this.clone();
-                    PopupMenuItem::new(l.pick("Not yet", "先放着")).on_click(move |_, _, cx| {
+                    PopupMenuItem::new(l.put_the_changes_off()).on_click(move |_, _, cx| {
                         this.update(cx, |this, cx| this.act(Deed::PutOff, |_| {}, cx))
                             .ok();
                     })
@@ -451,10 +448,10 @@ impl Review {
                 let menu = menu.min_w(cx.pixels(pt(140.)));
                 let menu = match is_committed {
                     true => menu,
-                    false => menu.item(item(l.pick("Commit only", "只提交"), Goal::Commit)),
+                    false => menu.item(item(l.commit_only(), Goal::Commit)),
                 };
                 let menu = if is_open { menu.item(later) } else { menu };
-                menu.item(item(l.pick("Discard…", "丢弃…"), Goal::Discard(None)))
+                menu.item(item(l.discard_the_changes_and_ask(), Goal::Discard(None)))
             },
         )
     }
@@ -467,14 +464,12 @@ impl Review {
         let target = target.unwrap_or_default();
         let (label, about) = match &form.goal {
             Goal::Merge => (l.merge_into(&target), None),
-            Goal::Commit => (l.pick("Commit", "提交").into(), None),
+            Goal::Commit => (l.commit_the_changes().into(), None),
             Goal::Propose => (l.open_pull_request_to(&target), None),
             Goal::Discard(loss) => (
-                l.pick("Discard", "丢弃").into(),
+                l.discard_the_changes().into(),
                 Some(match loss {
-                    None => l
-                        .pick("Looking at what would be lost", "正在查看会失去什么")
-                        .into(),
+                    None => l.looking_at_what_is_lost().into(),
                     Some(loss) => l.what_is_lost(loss),
                 }),
             ),
@@ -484,20 +479,20 @@ impl Review {
             Goal::Propose => !form.title.read(cx).value().trim().is_empty(),
             Goal::Discard(ref loss) => loss.is_some(),
         };
-        let name = l.pick("Title", "标题");
+        let name = l.title_of_the_pull_request();
         let title = (form.goal == Goal::Propose).then(|| text_field(&form.title, name, cx));
         let text = (!matches!(form.goal, Goal::Discard(_))).then(|| {
             let name = match form.goal {
-                Goal::Propose => l.pick("Text", "正文"),
-                _ => l.pick("Commit message", "提交说明"),
+                Goal::Propose => l.text_of_the_pull_request(),
+                _ => l.commit_message(),
             };
             Textarea::new(&form.text).aria_label(name).bg(p.card).list()
         });
         let write = text.is_some().then(|| {
             let is_writing = form.writing.is_some();
             let label = match is_writing {
-                true => l.pick("Being written", "正在写"),
-                false => l.pick("Have it written", "代写"),
+                true => l.being_written(),
+                false => l.have_it_written(),
             };
             button("draft", label)
                 .disabled(is_busy || is_writing)
@@ -530,7 +525,7 @@ impl Review {
                     )
                     .children(write)
                     .child(
-                        button("back", l.pick("Cancel", "取消"))
+                        button("back", l.cancel())
                             .on_click(cx.listener(|this, _, _, cx| this.close_form(cx))),
                     ),
             )
@@ -539,153 +534,57 @@ impl Review {
 }
 
 impl Language {
-    fn merge_into(self, target: &str) -> SharedString {
-        match self {
-            Self::English => format!("Merge into {target}"),
-            Self::Chinese => format!("合并到 {target}"),
-        }
-        .into()
-    }
-
-    fn open_pull_request_to(self, target: &str) -> SharedString {
-        match self {
-            Self::English => format!("Open a pull request to {target}"),
-            Self::Chinese => format!("向 {target} 提 PR"),
-        }
-        .into()
-    }
-
-    fn update_pull_request(self, number: u64) -> SharedString {
-        match self {
-            Self::English => format!("Push it to pull request #{number}"),
-            Self::Chinese => format!("推送到 PR #{number}"),
-        }
-        .into()
-    }
-
-    fn send_comments(self, count: usize) -> SharedString {
-        match (self, count) {
-            (Self::English, 1) => "Send 1 comment to the worker".into(),
-            (Self::English, _) => format!("Send {count} comments to the worker").into(),
-            (Self::Chinese, _) => format!("把 {count} 条评论发给 worker").into(),
-        }
-    }
-
-    fn discuss_with(self, bot: &str) -> SharedString {
-        match self {
-            Self::English => format!("Send to {bot}"),
-            Self::Chinese => format!("发给{bot}"),
-        }
-        .into()
-    }
-
     /// What the worker is told about conflicts.
     fn resolve_conflicts(self, target: &str, files: &[std::path::PathBuf]) -> String {
         let files: Vec<_> = files
             .iter()
             .map(|it| format!("- `{}`", it.display()))
             .collect();
-        let files = files.join("\n");
-        match self {
-            Self::English => format!(
-                "`{target}` has moved on, and both it and your branch have changed the same places \
-                 in these files:\n\n{files}\n\nMerge `{target}` into your branch, resolve the \
-                 conflicts so that both sides keep their meaning, test the result, commit it, and \
-                 report again."
-            ),
-            Self::Chinese => format!(
-                "`{target}` 有了新的提交，和你的分支改到了下面这些文件的同一处：\n\n{files}\n\n\
-                 请把 `{target}` 合并到你的分支，解决冲突并保留双方的意图，测试通过后提交，再报告一次。"
-            ),
-        }
+        self.please_resolve_conflicts(&files.join("\n"), target)
     }
 
     /// What nobody can bring back once the changes are discarded.
-    fn what_is_lost(self, loss: &Loss) -> SharedString {
-        let count = |count: usize, one: &str, many: &str, chinese: &str| match (self, count) {
-            (_, 0) => None,
-            (Self::English, 1) => Some(one.to_owned()),
-            (Self::English, _) => Some(format!("{count} {many}")),
-            (Self::Chinese, _) => Some(format!("{count} {chinese}")),
-        };
+    fn what_is_lost(self, loss: &Loss) -> String {
+        let (files, commits) = (loss.files.len(), loss.commits.len());
+        let repositories = loss.repositories.len();
         let lost = [
-            count(
-                loss.files.len(),
-                "1 file that is not committed",
-                "files that are not committed",
-                "个没提交的文件",
-            ),
-            count(
-                loss.commits.len(),
-                "1 commit that exists only here",
-                "commits that exist only here",
-                "个只在这里有的提交",
-            ),
-            count(
-                loss.repositories.len(),
-                "1 folder with a repository of its own",
-                "folders with repositories of their own",
-                "个自带仓库的文件夹",
-            ),
+            (files > 0).then(|| self.files_without_a_commit(files)),
+            (commits > 0).then(|| self.commits_only_here(commits)),
+            (repositories > 0).then(|| self.folders_with_a_repository(repositories)),
         ];
         let lost: Vec<_> = lost.into_iter().flatten().collect();
-        let lost = lost.join(self.pick(", ", "、"));
-        match (self, lost.is_empty()) {
-            (_, true) => self
-                .pick(
-                    "All of it is also somewhere else, so nothing is lost.",
-                    "这些内容别处都有，不会失去什么。",
-                )
-                .into(),
-            (Self::English, false) => format!("This is lost for good: {lost}.").into(),
-            (Self::Chinese, false) => format!("以下内容将彻底丢失：{lost}。").into(),
+        match lost.is_empty() {
+            true => self.nothing_is_lost().into(),
+            false => self.lost_for_good(&self.row(&lost)),
         }
-    }
-
-    fn not_written(self, error: &str) -> SharedString {
-        match self {
-            Self::English => format!("Nobody could write it: {error}"),
-            Self::Chinese => format!("没能代写：{error}"),
-        }
-        .into()
     }
 
     fn no_writer(self) -> SharedString {
-        self.pick(
-            "Nobody is set up to write this. You can choose who does in the settings, under Helpers.",
-            "还没有设置由谁来写。可以在设置的“代写”里选择。",
-        )
-        .into()
+        self.no_writer_is_chosen().into()
     }
 
     /// How a pull request is doing.
-    pub(super) fn pull_request(self, it: &PullRequest) -> SharedString {
+    pub(super) fn pull_request(self, it: &PullRequest) -> String {
         let state = match it.state {
-            PullRequestState::Draft => self.pick("a draft", "草稿"),
-            PullRequestState::Open => self.pick("open", "进行中"),
-            PullRequestState::Merged => self.pick("merged", "已合并"),
-            PullRequestState::Closed => self.pick("closed", "已关闭"),
+            PullRequestState::Draft => self.pull_request_is_a_draft(),
+            PullRequestState::Open => self.pull_request_is_open(),
+            PullRequestState::Merged => self.was_merged(),
+            PullRequestState::Closed => self.pull_request_is_closed(),
         };
         let checks = match &it.checks {
             Checks::None => None,
-            Checks::Running => Some(self.pick("checks running", "检查进行中").to_owned()),
-            Checks::Passing => Some(self.pick("checks passed", "检查通过").to_owned()),
-            Checks::Failing(names) => Some(match self {
-                Self::English => format!("failed: {}", names.join(", ")),
-                Self::Chinese => format!("没通过：{}", names.join("、")),
-            }),
+            Checks::Running => Some(self.checks_running().to_owned()),
+            Checks::Passing => Some(self.checks_have_passed().to_owned()),
+            Checks::Failing(names) => Some(self.checks_failed(&self.row(names))),
         };
         let review = match it.review {
             Reviewed::NotAsked => None,
-            Reviewed::Wanted => Some(self.pick("waits for a review", "等待审查")),
-            Reviewed::Approved => Some(self.pick("approved", "已批准")),
-            Reviewed::ChangesRequested => Some(self.pick("changes requested", "要求修改")),
+            Reviewed::Wanted => Some(self.waits_for_a_review()),
+            Reviewed::Approved => Some(self.changes_are_approved()),
+            Reviewed::ChangesRequested => Some(self.changes_requested()),
         };
-        let state = match self {
-            Self::English => format!("Pull request #{}: {state}", it.number),
-            Self::Chinese => format!("PR #{}：{state}", it.number),
-        };
+        let state = self.pull_request_is(&it.number.to_string(), state);
         let parts = [Some(state), checks, review.map(str::to_owned)];
-        joined(parts.into_iter().flatten()).into()
+        joined(parts.into_iter().flatten())
     }
 }

@@ -5,8 +5,13 @@ use std::{collections::HashMap, sync::LazyLock};
 use fluent_bundle::{
     FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle, types::FluentNumber,
 };
+use unic_langid::LanguageIdentifier;
 
-use super::{Language, spacing};
+use super::{
+    Language,
+    region::{self, Formats},
+    spacing,
+};
 
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 
@@ -16,14 +21,17 @@ struct Catalogue {
     is_spaced: bool,
     /// The texts without variables.
     fixed: HashMap<&'static str, String>,
+    formats: Formats,
 }
 
 impl Catalogue {
     fn read(tag: &str, files: &[&str]) -> Self {
-        let tag = tag
-            .parse()
-            .expect("a catalogue is named after its language");
-        let mut bundle = FluentBundle::new_concurrent(vec![tag]);
+        let tag = tag.parse::<LanguageIdentifier>();
+        let mut language = tag.expect("a catalogue is named after its language");
+        language.region = Some(*region::HERE);
+        let formats = Formats::new(&language);
+        let mut bundle = FluentBundle::new_concurrent(vec![language]);
+        bundle.set_formatter(Some(region::numbers));
         bundle.add_builtins().expect("nothing is there yet");
         let is_spaced = bundle.locales[0].language.as_str() == "zh";
         if is_spaced {
@@ -38,6 +46,7 @@ impl Catalogue {
             bundle,
             is_spaced,
             fixed: HashMap::new(),
+            formats,
         };
         let nothing = FluentArgs::new();
         let fixed = NAMES
@@ -52,10 +61,15 @@ impl Catalogue {
         let words = self.bundle.get_message(name)?.value()?;
         let mut mistakes = Vec::new();
         let said = (self.bundle).format_pattern(words, Some(variables), &mut mistakes);
-        mistakes.is_empty().then(|| match self.is_spaced {
-            true => spacing::around(&said),
+        mistakes.is_empty().then(|| self.put_together(&said))
+    }
+
+    /// A sentence without the marks around what stands for its variables.
+    fn put_together(&self, said: &str) -> String {
+        match self.is_spaced {
+            true => spacing::around(said),
             false => said.replace(spacing::MARKS, ""),
-        })
+        }
     }
 }
 
@@ -63,6 +77,22 @@ impl Language {
     fn catalogue(self) -> &'static Catalogue {
         let catalogue = CATALOGUES.iter().find(|(tag, _)| *tag == self.tag());
         &catalogue.expect("each language has a catalogue").1
+    }
+
+    pub(crate) fn put_together(self, said: &str) -> String {
+        self.catalogue().put_together(said)
+    }
+
+    /// What a formatter has written, with spaces where this language has them.
+    pub(crate) fn spaced(self, written: &str) -> String {
+        match self.catalogue().is_spaced {
+            true => spacing::within(written).into_owned(),
+            false => written.to_owned(),
+        }
+    }
+
+    pub(crate) fn formats(self) -> &'static Formats {
+        &self.catalogue().formats
     }
 
     /// A text without variables.

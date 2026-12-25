@@ -25,13 +25,11 @@ paste-text = Paste
 # What a page asks while it stands still.
 page-says = { $site } says
 page-ok = OK
-page-cancel = Cancel
 leave-page = Leave this page? What you have entered may be lost.
 leave = Leave
 stay = Stay
 page-wants-a-file = The page wants a file
 page-wants-files = The page wants files
-choose-files = Choose…
 give-no-files = Give it none
 
 # What there is to see in place of a page.

@@ -315,7 +315,7 @@ impl Setup {
         let mail = workbench.waiting_mail(session);
         let mail = (mail > 0).then(|| {
             let words = cx.language().waiting_mail(mail, &session.state);
-            part(Icon::Mail, words)
+            part(Icon::Mail, words.into())
         });
         let mut parts = [project, branch, mail].into_iter().flatten().peekable();
         parts.peek()?;
@@ -403,22 +403,10 @@ fn words_of(selection: &Selection, in_use: Option<&String>, models: &[ModelSpec]
 }
 
 impl Language {
-    fn waiting_mail(self, count: usize, state: &SessionState) -> SharedString {
-        let turn = *state == SessionState::Working;
-        match self {
-            Self::Chinese if turn => format!("{count} 条消息等这一回合结束"),
-            Self::Chinese => format!("{count} 条消息在等"),
-            Self::English => {
-                let messages = match count {
-                    1 => "1 message waits".into(),
-                    _ => format!("{count} messages wait"),
-                };
-                match turn {
-                    true => format!("{messages} for this turn to end"),
-                    false => messages,
-                }
-            }
+    fn waiting_mail(self, count: usize, state: &SessionState) -> String {
+        match state {
+            SessionState::Working => self.messages_wait_for_the_turn(count),
+            _ => self.messages_wait(count),
         }
-        .into()
     }
 }

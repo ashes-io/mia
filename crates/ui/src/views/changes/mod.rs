@@ -75,11 +75,8 @@ impl Changes {
             _ => None,
         });
         let Some(space) = home else {
-            let title = l.pick("Nothing to look through", "没有可以查看的改动");
-            let hint = l.pick(
-                "This session works right in the folder of the project. What it changes is there.",
-                "这个会话直接在项目文件夹里工作，改动就在那里。",
-            );
+            let title = l.nothing_to_look_through();
+            let hint = l.session_works_in_the_project();
             return empty_state(title, hint, cx).size_full().into_any_element();
         };
         let workers = workbench.sessions.iter().filter(|session| {
@@ -87,11 +84,8 @@ impl Changes {
         });
         let workers: Vec<_> = workers.map(|worker| worker.id).collect();
         if workers.is_empty() {
-            let title = l.pick("No changes", "没有改动");
-            let hint = l.pick(
-                "What the workers of this bot change can be looked through here.",
-                "这个 bot 的 worker 改了什么，都可以在这里查看。",
-            );
+            let title = l.no_changes();
+            let hint = l.where_changes_of_workers_are();
             return empty_state(title, hint, cx).size_full().into_any_element();
         }
         div()
@@ -100,11 +94,7 @@ impl Changes {
             .overflow_y_scroll()
             .v_flex()
             .px(pt(4.))
-            .child(section_label(
-                l.pick("Changes of workers", "worker 的改动"),
-                workers.len(),
-                cx,
-            ))
+            .child(section_label(l.changes_of_workers(), workers.len(), cx))
             .children(
                 workers
                     .into_iter()

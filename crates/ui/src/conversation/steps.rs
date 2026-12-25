@@ -916,7 +916,7 @@ mod tests {
         );
         assert_eq!(
             Language::Chinese.work(steps()),
-            "读了 2 个文件，改了 1 个文件，运行了 2 条命令，1 次失败"
+            "读取了 2 个文件，修改了 1 个文件，运行了 2 条命令，1 次失败"
         );
         let few = |steps: Vec<Counted>| Language::English.work(steps.into_iter());
         assert_eq!(few(vec![Counted::Thought]), "thought about it");
