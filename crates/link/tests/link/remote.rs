@@ -861,3 +861,41 @@ fn pre_auth_rejects_large_http_headers_and_reveals_no_banner_or_version() {
         }
     }
 }
+
+#[test]
+fn rapid_sub_connections_advance_last_seen_without_rewriting_remote_json_each_time() {
+    let house = House::new();
+    let (folder, door, port) = setup_door(&house);
+    let code = door
+        .change(RemoteChange::PairDevice {
+            address: Some(format!("127.0.0.1:{port}")),
+        })
+        .unwrap()
+        .pairing
+        .unwrap()
+        .code;
+
+    let keyring = MemoryKeyring::new();
+    let (target, first) = pair_device(&code, "Laptop", &keyring, &build()).unwrap();
+    drop(first);
+
+    let paired_seen = door.status().devices[0].last_seen.unwrap();
+    let config = folder.path().join("remote.json");
+    let written_at_pair = std::fs::read(&config).unwrap();
+
+    thread::sleep(Duration::from_millis(20));
+    let sub = call_remote(&target, &keyring, &build()).unwrap();
+    drop(sub);
+
+    let latest_seen = door.status().devices[0].last_seen.unwrap();
+    assert!(latest_seen > paired_seen);
+    assert_eq!(
+        std::fs::read(&config).unwrap(),
+        written_at_pair,
+        "rapid sub-connections must not rewrite remote.json on every dial"
+    );
+
+    drop(door);
+    let flushed = std::fs::read_to_string(&config).unwrap();
+    assert!(flushed.contains(&latest_seen.to_string()), "{flushed}");
+}

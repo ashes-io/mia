@@ -39,14 +39,32 @@ pub fn share_pictures(files: HashSet<PathBuf>, folder: &Path) -> io::Result<()> 
         return Ok(());
     }
     create_folder(folder)?;
+    let mut added = false;
     for file in files {
         let name = file.file_name().unwrap_or_default();
         let shared = folder.join(name);
-        // Not every disk can have a file under two names.
-        fs::hard_link(&file, &shared).or_else(|_| fs::copy(&file, &shared).map(drop))?;
+        // Not every disk can have a file under two names, and copying onto a hard link of the
+        // same file would empty it.
+        match fs::hard_link(&file, &shared) {
+            Ok(()) => added = true,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => {
+                let mut copy = NamedTempFile::new_in(folder)?;
+                copy.write_all(&fs::read(&file)?)?;
+                copy.as_file().sync_all()?;
+                match copy.persist_noclobber(&shared) {
+                    Ok(_) => added = true,
+                    Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(error.error),
+                }
+            }
+        }
     }
     // Their new names are on the disk only once the folder is.
-    File::open(folder)?.sync_all()
+    if added {
+        File::open(folder)?.sync_all()?;
+    }
+    Ok(())
 }
 
 fn file(folder: &Path, id: PictureId, kind: PictureKind) -> PathBuf {

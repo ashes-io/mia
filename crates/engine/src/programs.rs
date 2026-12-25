@@ -150,7 +150,11 @@ impl Program {
         let Entry::Tool { call, end, output } = entry else {
             return false;
         };
-        if *end != ToolEnd::Succeeded || call.kind != ToolKind::Other || !call.changes.is_empty() {
+        if *end != ToolEnd::Succeeded
+            || call.kind != ToolKind::Other
+            || !call.changes.is_empty()
+            || !mia_bridge::may_be_mias(&call.title)
+        {
             return false;
         }
         let matches = |expected: &Option<String>| {

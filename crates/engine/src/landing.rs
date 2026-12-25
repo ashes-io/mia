@@ -138,6 +138,7 @@ impl Core {
 
     pub fn release_worktree(&mut self, worker: SessionId) {
         self.deeds.remove(&worker);
+        self.reviews.release(worker);
         self.stirred = true;
     }
 
@@ -202,9 +203,11 @@ impl Core {
     pub fn tidy_up(&mut self, worker: SessionId) {
         let session = self.known(worker);
         let is_over = session.is_ok_and(|it| it.verdict.is_some() && it.worktree.is_some());
-        if is_over && !self.quitting && !self.deeds.contains_key(&worker) {
+        if is_over && !self.quitting {
             self.reviews.spare(worker);
-            self.look(worker);
+            if !self.deeds.contains_key(&worker) {
+                self.look(worker);
+            }
         }
     }
 

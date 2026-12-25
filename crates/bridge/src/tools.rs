@@ -763,6 +763,20 @@ pub fn definitions(names: &[&str]) -> Vec<&'static Value> {
         .collect()
 }
 
+/// Whether the title of a tool call could stand for one of mia's own tools.
+pub fn may_be_mias(title: &str) -> bool {
+    let title = title.trim();
+    title.is_empty()
+        || ALL.own.iter().chain(&ALL.pages).any(|tool| {
+            tool["name"].as_str().is_some_and(|name| {
+                title == name
+                    || title
+                        .strip_suffix(name)
+                        .is_some_and(|prefix| prefix.ends_with(['_', '/', ':', '.', ' ']))
+            })
+        })
+}
+
 /// The descriptions of all tools.
 static ALL: LazyLock<Tools> = LazyLock::new(|| Tools {
     own: describe::<Call>(),
