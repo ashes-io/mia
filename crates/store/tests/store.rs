@@ -218,6 +218,7 @@ fn mission(n: u128) -> Mission {
     mission.fall_silent(began);
     mission.has_read(Party::Worker(id(1)), MessageId(8));
     mission.stop(at("2026-12-23T10:05:00Z"));
+    mission.landing = Some(id(1));
     mission
 }
 
@@ -405,8 +406,10 @@ fn everything_saved_is_there_after_a_restart() {
     asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
     asking.asker = Some(id(1));
     let mut planned = item(2, 2);
-    let part = Part::new(id(1), vec![id(1)], ["src/解码".into()], judged());
-    planned.part = Some(part.unwrap());
+    let mut part = Part::new(id(1), vec![id(1)], ["src/解码".into()], judged()).unwrap();
+    part.note_joined(id(1), vec!["src/解码/lib.rs".into()]);
+    part.left_open = true;
+    planned.part = Some(part);
     let mut chain = Chain::new(id(1));
     let mut sent = message(8);
     sent.kind = Kind::Question;

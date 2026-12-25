@@ -22,15 +22,30 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
     let session = workbench.session(worker)?;
     let landing = session.landing.as_ref()?;
     let l = cx.language();
+    let landed_mission = workbench.landed_mission(worker);
+    let question = match landed_mission {
+        Some(mission) => l.what_becomes_of_mission(mission, workbench),
+        None => l.what_becomes(session),
+    };
+    let message = match landed_mission {
+        Some(mission) => l.mission_commit_message(mission, workbench),
+        None => session.title.clone(),
+    };
     let choices = choices(session);
     let answers = choices.iter().map(|choice| l.choice(*choice, session));
     let opened = desk.clone();
+    let mission_id = landed_mission.map(|mission| mission.id);
     let card = DecisionCard::choice(
         ElementId::Uuid(worker.into()),
-        l.what_becomes(session),
+        question,
         answers.collect(),
-        decide(desk, session, landing, choices),
+        decide(desk, session.id, landing, message, choices),
     );
+    let card =
+        match landed_mission.and_then(|mission| crate::mission::report(mission, workbench, cx)) {
+            Some(summary) => card.evidence(summary),
+            None => card,
+        };
     let card = asked_by(
         card,
         session.space(),
@@ -40,7 +55,12 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
     )
     .detail(l.extent(&landing.extent))
     .since(landing.since)
-    .on_open(move |_, cx| opened.update(cx, |desk, cx| desk.open(worker, cx)));
+    .on_open(move |_, cx| {
+        opened.update(cx, |desk, cx| match mission_id {
+            Some(mission) => desk.open(mission, cx),
+            None => desk.open(worker, cx),
+        })
+    });
     Some(card)
 }
 
@@ -57,12 +77,14 @@ pub fn with_changes(
         ItemState::NeedsYou(decision) => decision.answers.iter().any(|it| it.recommended),
         _ => false,
     };
-    let workers = desk.read(cx).workbench().workers(item.id);
+    let workbench = desk.read(cx).workbench().clone();
+    let workers = workbench.workers(item.id);
     let undecided = workers.filter(|worker| worker.is_undecided());
     undecided.fold(card, |card, worker| {
         let Some(landing) = &worker.landing else {
             return card;
         };
+        let landed_mission = workbench.landed_mission(worker.id);
         let choices = choices(worker);
         let answers = choices.iter().map(|choice| {
             let answer = l.choice(*choice, worker);
@@ -71,8 +93,18 @@ pub fn with_changes(
                 ..answer
             }
         });
+        let message = match landed_mission {
+            Some(mission) => l.mission_commit_message(mission, &workbench),
+            None => worker.title.clone(),
+        };
+        let card = match landed_mission
+            .and_then(|mission| crate::mission::report(mission, &workbench, cx))
+        {
+            Some(summary) => card.evidence(summary),
+            None => card,
+        };
         let about = joined([worker.title.clone(), l.extent(&landing.extent)]);
-        let decide = decide(desk, worker, landing, choices.clone());
+        let decide = decide(desk, worker.id, landing, message, choices.clone());
         card.also(about, answers.collect(), decide)
     })
 }
@@ -86,12 +118,13 @@ fn choices(worker: &Session) -> Vec<Choice> {
 
 fn decide(
     desk: &Entity<Desk>,
-    worker: &Session,
+    id: SessionId,
     landing: &Landing,
+    message: String,
     choices: Vec<Choice>,
 ) -> impl Fn(usize, &mut Window, &mut App) + 'static {
-    let (desk, id) = (desk.clone(), worker.id);
-    let (seen, message) = (landing.extent.snapshot.clone(), worker.title.clone());
+    let desk = desk.clone();
+    let seen = landing.extent.snapshot.clone();
     move |nth, _, cx| {
         let (seen, message) = (seen.clone(), message.clone());
         desk.update(cx, |desk, cx| match choices[nth] {

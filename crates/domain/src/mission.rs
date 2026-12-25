@@ -44,6 +44,9 @@ pub struct Mission {
     /// How many of those that led it have gone one after the other without having come to an end.
     #[serde(default)]
     lost_leads: u32,
+    /// The session through which what was joined on its branch waits to be landed, once it is over.
+    #[serde(default)]
+    pub landing: Option<SessionId>,
 }
 
 /// What a mission is to reach, how, and how far it may go before it asks the user.
@@ -175,6 +178,7 @@ impl Mission {
             read: Vec::new(),
             left_behind: String::new(),
             lost_leads: 0,
+            landing: None,
         }
     }
 
@@ -406,6 +410,12 @@ impl Workbench {
     pub fn mission_of(&self, session: SessionId) -> Option<&Mission> {
         let mut missions = self.missions.iter();
         missions.find(|mission| mission.member(session).is_some())
+    }
+
+    /// The mission whose branch is landed through this session.
+    pub fn landed_mission(&self, session: SessionId) -> Option<&Mission> {
+        let mut missions = self.missions.iter();
+        missions.find(|mission| mission.landing == Some(session))
     }
 
     /// The mission that a message is about, as long as that is not over: one of its members has

@@ -48,11 +48,13 @@ impl Changes {
         this
     }
 
-    /// Follows the changes of the current session for as long as they are on screen.
+    /// Follows the changes of the current session or mission for as long as they are on screen.
     fn look(&mut self, cx: &mut Context<Self>) {
         let desk = self.desk.read(cx);
-        self.reviews.retain(|session, _| desk.is_open(*session));
-        let current = desk.current().filter(|it| it.worktree.is_some());
+        let active = desk.changes_session().map(|session| session.id);
+        self.reviews
+            .retain(|session, _| desk.is_open(*session) || active == Some(*session));
+        let current = desk.changes_session().filter(|it| it.worktree.is_some());
         let current = current.map(|session| session.id);
         let is_on_screen = desk.side() == Some(Panel::Changes) && desk.page().is_none();
         let shown = current.filter(|_| is_on_screen);
@@ -106,7 +108,7 @@ impl Changes {
 
 impl Render for Changes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let session = self.desk.read(cx).current().cloned();
+        let session = self.desk.read(cx).changes_session().cloned();
         let review = session.as_ref().and_then(|it| self.reviews.get(&it.id));
         match review {
             Some(review) => review.clone().into_any_element(),

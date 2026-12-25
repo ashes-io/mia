@@ -70,15 +70,32 @@ impl Review {
         cx: &mut Context<Self>,
     ) {
         let l = cx.language();
-        let name = self.session(cx).map(|session| session.title.clone());
-        let name = name.unwrap_or_default();
+        let (default_title, default_body, default_commit) = {
+            let workbench = self.desk.read(cx).workbench();
+            match workbench.landed_mission(self.session) {
+                Some(mission) => {
+                    let (title, body) = l.mission_draft(mission, workbench);
+                    let commit = l.mission_commit_message(mission, workbench);
+                    (title, Some(body), commit)
+                }
+                None => {
+                    let name = self
+                        .session(cx)
+                        .map_or_else(String::new, |session| session.title.clone());
+                    (name.clone(), None, name)
+                }
+            }
+        };
         let is_proposal = goal == Goal::Propose;
-        let title = cx.new(|cx| InputState::new(window, cx).default_value(name.clone()));
+        let title = cx.new(|cx| InputState::new(window, cx).default_value(default_title));
         let text = cx.new(|cx| {
             let text = TextareaState::new(window, cx).auto_grow(3, 12);
-            match is_proposal {
-                true => text.placeholder(l.what_to_write_about_changes()),
-                false => text.default_value(name),
+            match (is_proposal, default_body) {
+                (true, Some(body)) if !body.is_empty() => text
+                    .placeholder(l.what_to_write_about_changes())
+                    .default_value(body),
+                (true, _) => text.placeholder(l.what_to_write_about_changes()),
+                (false, _) => text.default_value(default_commit),
             }
         });
         match goal {
@@ -260,13 +277,21 @@ impl Review {
         cx.notify();
     }
 
-    /// Sends all comments as one message, to the worker or to its bot.
+    /// Sends all comments: by file to a mission's builders (or lead), or as one message to a
+    /// worker or its bot.
     fn send_comments(&mut self, to_bot: bool, cx: &mut Context<Self>) {
         let sent = self.notes.comments.clone();
-        let text = comments::message(&sent, cx.language());
-        let deed = match to_bot {
-            true => Deed::Discuss(text),
-            false => Deed::SendBack(text),
+        let l = cx.language();
+        let is_mission = self
+            .desk
+            .read(cx)
+            .workbench()
+            .landed_mission(self.session)
+            .is_some();
+        let deed = match (to_bot, is_mission) {
+            (true, _) => Deed::Discuss(comments::message(&sent, l)),
+            (false, true) => Deed::Revise(comments::notes(&sent, l)),
+            (false, false) => Deed::SendBack(comments::message(&sent, l)),
         };
         let forget = move |this: &mut Self| this.notes.comments.retain(|it| !sent.contains(it));
         self.act(deed, forget, cx);
@@ -319,13 +344,18 @@ impl Review {
         let l = cx.language();
         let is_busy = self.is_busy();
         let row = div().flex().flex_wrap().items_center().gap(pt(8.));
+        let workbench = self.desk.read(cx).workbench().clone();
+        let landed_mission = workbench.landed_mission(session.id);
         if !self.notes.comments.is_empty() {
-            let workbench = self.desk.read(cx).workbench();
             let bot = session.bot().and_then(|bot| workbench.bot(bot));
             let bot = bot.map(|bot| l.bot(bot));
+            let label = match landed_mission.is_some() {
+                true => l.send_comments_to_mission(self.notes.comments.len()),
+                false => l.send_comments(self.notes.comments.len()),
+            };
             let row = row
                 .child(
-                    main_button("send-back", l.send_comments(self.notes.comments.len()))
+                    main_button("send-back", label)
                         .disabled(is_busy)
                         .on_click(cx.listener(|this, _, _, cx| this.send_comments(false, cx))),
                 )
@@ -344,6 +374,10 @@ impl Review {
         let target = target.unwrap_or_default();
         let seen = review.changes.snapshot.clone();
         let is_committed = review.changes.uncommitted.is_empty();
+        let default_message = match landed_mission {
+            Some(mission) => l.mission_commit_message(mission, &workbench),
+            None => session.title.clone(),
+        };
         let open = |goal: Goal| {
             let seen = seen.clone();
             cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
@@ -359,7 +393,7 @@ impl Review {
                     merge.on_click(open(Goal::Merge))
                 } else {
                     let seen = seen.clone();
-                    let message = session.title.clone();
+                    let message = default_message.clone();
                     merge.on_click(cx.listener(move |this, _, _, cx| {
                         let (seen, message) = (seen.clone(), message.clone());
                         this.act(Deed::Merge { seen, message }, |_| {}, cx);
@@ -368,7 +402,11 @@ impl Review {
             }
             Standing::Conflicts(files) => {
                 let text = l.resolve_conflicts(&target, files);
-                let resolve = main_button("resolve", l.have_the_worker_resolve_it());
+                let label = match landed_mission.is_some() {
+                    true => l.have_the_mission_resolve_it(),
+                    false => l.have_the_worker_resolve_it(),
+                };
+                let resolve = main_button("resolve", label);
                 Some(
                     resolve
                         .disabled(is_busy)

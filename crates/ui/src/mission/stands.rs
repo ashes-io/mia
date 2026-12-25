@@ -13,8 +13,13 @@ pub struct MissionStands {
 
 impl MissionStands {
     pub fn of(mission: &Mission, workbench: &Workbench, l: Language) -> Self {
+        let awaits_landing = mission
+            .landing
+            .and_then(|id| workbench.session(id))
+            .is_some_and(mia_domain::Session::is_undecided);
         let (sign, words) = match mission.state() {
             _ if mission.standstill().is_some() => (Sign::NeedsYou, l.needs_you_now()),
+            _ if awaits_landing => (Sign::NeedsYou, l.changes_wait_for_you()),
             MissionState::AtWork => return Self::at_work(mission, workbench, l),
             MissionState::Stopped(_) => (Sign::Stopped, l.mission_is_paused()),
             MissionState::Over(Ending::Reached) => (Sign::Done, l.goal_is_reached()),

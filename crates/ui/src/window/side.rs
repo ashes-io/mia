@@ -64,10 +64,13 @@ impl Side {
 impl Render for Side {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.desk.read(cx);
-        let (Some(session), Some(panel)) = (state.current(), state.side()) else {
+        let Some(panel) = state.side() else {
             return div().into_any_element();
         };
-        let offered = Panel::of(session);
+        let offered = state.offered_panels();
+        if offered.is_empty() {
+            return div().into_any_element();
+        }
         let desk = &self.desk;
         let open = || views::panel(panel, desk, window, cx);
         let view = self.views.entry(panel).or_insert_with(open).clone();

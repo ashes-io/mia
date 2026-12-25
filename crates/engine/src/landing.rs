@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 
 use mia_domain::{
-    Cancel, Cause, CommitId, Deed, Fate, Item, ItemId, ItemState, Kind, Landing, LandingState,
-    Loss, MailStep, Manner, Party, PullRequest, Refused, Review, Session, SessionId, SessionState,
-    Snapshot, Standing, Worktree,
+    CallState, Cancel, Cause, CommitId, Deed, Fate, FileNote, Item, ItemId, ItemState, Kind,
+    Landing, LandingState, Leads, Loss, MailStep, Manner, Mission, Party, PullRequest, Refused,
+    Review, Scope, Session, SessionId, SessionState, Snapshot, Standing, Worktree,
 };
 use mia_git::{Error, Git, GitHub};
 
@@ -32,6 +32,7 @@ impl Core {
         let outcome = match deed {
             Deed::PutOff => self.put_off(worker),
             Deed::SendBack(text) => self.send_back(worker, text),
+            Deed::Revise(notes) => self.resume_mission(worker, notes, None),
             Deed::Discuss(text) => self.discuss(worker, text),
             Deed::Commit { seen, message } => {
                 return self.change_worktree(
@@ -220,19 +221,50 @@ impl Core {
         if let Some(mission) = self.ledger.workbench().mission_of(worker) {
             let manner = mission.member(worker).map(|member| mission.manner(member));
             let changes = manner == Some(Manner::Changes);
+            let mission_is_over = mission.is_over();
             // They may get more to look at, and what they have built there saves time then.
-            let is_kept = manner == Some(Manner::Judges) && !mission.is_over();
+            let is_kept = manner == Some(Manner::Judges) && !mission_is_over;
             if !changes
                 && is_spare
                 && !is_kept
                 && let Ok(worktree) = self.free_worktree(worker)
             {
+                if let Ok(session) = self.existing(worker) {
+                    session.worktree = None;
+                }
                 // What it has written was only for itself.
                 let tree = worktree.clone();
                 self.clear_away(worker, worktree, move |git| git.loss(&tree));
                 return;
             }
-            if !changes || !mission.is_over() {
+            let awaits_gate = !mission_is_over
+                && session
+                    .item()
+                    .and_then(|id| self.ledger.workbench().item(id))
+                    .and_then(|item| item.part.as_ref())
+                    .is_some_and(|part| part.gate.waits_for_mia() || part.gate.is_passed());
+            if changes
+                && is_spare
+                && !awaits_gate
+                && matches!(review.standing, Standing::Contained | Standing::Nothing)
+                && let Ok(worktree) = self.free_worktree(worker)
+            {
+                if let Some(item) = session.item()
+                    && let Some(part) = self
+                        .ledger
+                        .edit::<Item>(item)
+                        .and_then(|item| item.part.as_mut())
+                    && part.built_by.is_none()
+                {
+                    part.built_by = Some(worker);
+                }
+                if let Ok(session) = self.existing(worker) {
+                    session.worktree = None;
+                }
+                self.clear_away(worker, worktree, |_| Ok(Loss::default()));
+                return;
+            }
+            if !changes || !mission_is_over {
                 return;
             }
         }
@@ -345,9 +377,7 @@ impl Core {
         }
     }
 
-    /// The user has decided what becomes of a worker's changes. That answers what its bot has
-    /// asked about them, and the bot hears of it.
-    fn decide(&mut self, worker: SessionId, fate: Fate, text: String) {
+    fn settle_landing(&mut self, worker: SessionId, fate: Fate) {
         self.enter_landing(worker, LandingState::Decided(fate));
         let now = self.now();
         let items = self.ledger.workbench().items.iter();
@@ -358,6 +388,12 @@ impl Core {
                 let _ = item.proceed(now);
             }
         }
+    }
+
+    /// The user has decided what becomes of a worker's changes. That answers what its bot has
+    /// asked about them, and the bot hears of it.
+    fn decide(&mut self, worker: SessionId, fate: Fate, text: String) {
+        self.settle_landing(worker, fate);
         let workbench = self.ledger.workbench();
         let session = workbench.session(worker);
         if let Some((to, item)) = session.and_then(|it| Some((workbench.superior(it)?, it.item())))
@@ -448,6 +484,9 @@ impl Core {
     /// The user has more for the worker to do. If its job was over, it is open again and ends
     /// with another report.
     fn send_back(&mut self, worker: SessionId, text: String) -> Result<(), Refused> {
+        if self.ledger.workbench().landed_mission(worker).is_some() {
+            return self.resume_mission(worker, Vec::new(), Some(text));
+        }
         if !self.known(worker)?.is_worker() {
             return Err(Refused::Gone);
         }
@@ -463,6 +502,198 @@ impl Core {
                         job, with words of their own. Another report will come.";
             self.decide(worker, Fate::SentBack, text.into());
         }
+        Ok(())
+    }
+
+    /// Sends comments on the changes of a finished mission back to whoever built each part, or to
+    /// whoever leads if that member is gone, and lets the mission go on from its branch.
+    fn resume_mission(
+        &mut self,
+        worker: SessionId,
+        notes: Vec<FileNote>,
+        general: Option<String>,
+    ) -> Result<(), Refused> {
+        let notes: Vec<FileNote> = notes
+            .into_iter()
+            .filter(|note| !note.text.trim().is_empty())
+            .collect();
+        let general = general.filter(|text| !text.trim().is_empty());
+        if notes.is_empty() && general.is_none() {
+            return Err(Refused::Empty);
+        }
+        if self.deeds.contains_key(&worker) {
+            return Err(Refused::AtWork);
+        }
+        let session = self.known(worker)?;
+        let is_settled = session.landing.as_ref().is_some_and(|landing| {
+            matches!(
+                landing.state,
+                LandingState::Decided(Fate::Merged | Fate::Discarded)
+            )
+        });
+        if is_settled {
+            return Err(Refused::Gone);
+        }
+        let _ = self.worktree_of(worker)?;
+        self.require_active_bot(worker)?;
+        let Some(mission) = self.ledger.workbench().landed_mission(worker).cloned() else {
+            return Err(Refused::Gone);
+        };
+        if !mission.is_over() || self.ledger.workbench().mission_in(mission.space).is_some() {
+            return Err(Refused::InMission);
+        }
+
+        let mut builder_notes: Vec<(SessionId, ItemId, Vec<String>)> = Vec::new();
+        let mut items_to_reopen: Vec<ItemId> = Vec::new();
+        let mut lead_notes: Vec<String> = Vec::new();
+        {
+            let workbench = self.ledger.workbench();
+            for note in &notes {
+                match workbench.part_for_file(&mission, &note.file) {
+                    Some((item, Some(builder))) => {
+                        if !items_to_reopen.contains(&item.id) {
+                            items_to_reopen.push(item.id);
+                        }
+                        let line = format!("`{}`:\n{}", note.file.display(), note.text.trim());
+                        if let Some(entry) =
+                            builder_notes.iter_mut().find(|(id, _, _)| *id == builder)
+                        {
+                            entry.2.push(line);
+                        } else {
+                            builder_notes.push((builder, item.id, vec![line]));
+                        }
+                    }
+                    Some((item, None)) => {
+                        if !items_to_reopen.contains(&item.id) {
+                            items_to_reopen.push(item.id);
+                        }
+                        lead_notes.push(format!(
+                            "For #{} ({}), `{}`:\n{}",
+                            item.number,
+                            item.title.trim(),
+                            note.file.display(),
+                            note.text.trim()
+                        ));
+                    }
+                    None => {
+                        lead_notes.push(format!(
+                            "`{}`:\n{}",
+                            note.file.display(),
+                            note.text.trim()
+                        ));
+                    }
+                }
+            }
+            for item in workbench.parts_of(mission.id) {
+                if item.part.as_ref().is_some_and(|part| part.left_open)
+                    && !items_to_reopen.contains(&item.id)
+                {
+                    items_to_reopen.push(item.id);
+                }
+            }
+        }
+        if let Some(text) = general {
+            lead_notes.push(text.trim().to_owned());
+        }
+
+        let now = self.now();
+        if let Some(edited) = self.ledger.edit::<Mission>(mission.id) {
+            edited.go_on(now);
+            if let Some(workflow) = &mut edited.workflow {
+                workflow.output = None;
+                for (builder, _, _) in &builder_notes {
+                    if let Some(call) = workflow
+                        .calls
+                        .iter_mut()
+                        .rfind(|call| call.member == Some(*builder))
+                    {
+                        call.state = CallState::Open;
+                    }
+                }
+                workflow.has_run(workflow.results());
+            }
+        }
+        self.joins_due.remove(&mission.id);
+
+        if let Some(goal) = self.ledger.edit::<Item>(mission.terms.goal) {
+            goal.reopen(now);
+            let _ = goal.proceed(now);
+            if let Some(part) = &mut goal.part {
+                part.gate.begin_anew();
+            }
+        }
+        let mut milestones_to_reopen: Vec<ItemId> = Vec::new();
+        for item_id in items_to_reopen {
+            if let Some(item) = self.ledger.edit::<Item>(item_id) {
+                item.reopen(now);
+                let _ = item.proceed(now);
+                if let Some(part) = &mut item.part {
+                    part.left_open = false;
+                    part.gate.begin_anew();
+                    if let Scope::Work {
+                        milestone: Some(ms),
+                    } = part.scope
+                        && !milestones_to_reopen.contains(&ms)
+                    {
+                        milestones_to_reopen.push(ms);
+                    }
+                }
+            }
+        }
+        for ms in milestones_to_reopen {
+            if let Some(milestone) = self.ledger.edit::<Item>(ms) {
+                milestone.reopen(now);
+                let _ = milestone.proceed(now);
+                if let Some(part) = &mut milestone.part {
+                    part.gate.begin_anew();
+                }
+            }
+        }
+
+        for (builder, item_id, lines) in builder_notes {
+            self.withdraw_work(item_id);
+            self.reopen_job(builder);
+            let needs_worktree = self
+                .known(builder)
+                .is_ok_and(|session| session.worktree.is_none());
+            if needs_worktree && let Some(program) = self.programs.get_mut(&builder) {
+                program.outdated = true;
+            }
+            let _ = self.add_prompt(builder, lines.join("\n\n").into(), None);
+        }
+
+        if !lead_notes.is_empty() {
+            let lead_prompt = lead_notes.join("\n\n");
+            match mission.terms.formation.arrangement().lead {
+                Leads::Bot | Leads::Script => {
+                    let home = self.home(mission.space)?;
+                    let _ = self.add_prompt(home, lead_prompt.into(), None);
+                }
+                Leads::Member => {
+                    let live_lead = mission
+                        .lead()
+                        .map(|lead| lead.session)
+                        .filter(|id| self.known(*id).is_ok_and(Session::has_open_job));
+                    if let Some(lead) = live_lead {
+                        let _ = self.add_prompt(lead, lead_prompt.into(), None);
+                    } else if let Some(edited) = self.ledger.edit::<Mission>(mission.id) {
+                        if !edited.left_behind.trim().is_empty() {
+                            edited.left_behind += "\n\n";
+                        }
+                        edited.left_behind += &format!(
+                            "The user has looked at the changes of the mission and asks for \
+                             this:\n\n{lead_prompt}"
+                        );
+                    }
+                }
+            }
+        }
+
+        if let Ok(landing_session) = self.existing(worker) {
+            landing_session.worktree = None;
+        }
+        self.settle_landing(worker, Fate::SentBack);
+        self.renew_lead(&mission);
         Ok(())
     }
 

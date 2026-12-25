@@ -307,6 +307,18 @@ impl Review {
         let landing = session.and_then(|session| session.landing.as_ref());
         let pull_request = landing.and_then(|landing| landing.pull_request.as_ref());
         let left_out = worktree.map(|it| it.left_out).filter(|count| *count > 0);
+        let summary_room = (self.size.height * 0.42).max(cx.pixels(pt(180.)));
+        let mission_summary = workbench
+            .landed_mission(self.session)
+            .and_then(|mission| crate::mission::report(mission, workbench, cx))
+            .map(|summary| {
+                div()
+                    .id("mission-summary")
+                    .mt(pt(6.))
+                    .max_h(summary_room)
+                    .overflow_y_scroll()
+                    .child(summary)
+            });
         div()
             .v_flex()
             .flex_none()
@@ -337,6 +349,7 @@ impl Review {
             .children(
                 left_out.map(|count| spoken(l.files_left_out(count)).label().text_color(p.faint)),
             )
+            .children(mission_summary)
     }
 
     /// Gives the panel all the room, or puts it back to the side.

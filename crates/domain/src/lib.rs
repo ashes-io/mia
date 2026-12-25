@@ -26,6 +26,7 @@ mod mailbox;
 mod message;
 mod milestone;
 mod mission;
+mod mission_landing;
 mod model;
 mod notices;
 mod outline;
@@ -66,8 +67,9 @@ pub use brief::{Brief, Requirement};
 pub use cancel::Cancel;
 pub use chain::{Admission, Cause, Chain, Limit, Limits, Refusal, Word};
 pub use command::{
-    AutomationCommand, BotCommand, ChainCommand, Command, Deed, ItemCommand, MessageCommand,
-    MissionCommand, NewItem, NewSession, ProjectCommand, ProposalCommand, Refused, SessionCommand,
+    AutomationCommand, BotCommand, ChainCommand, Command, Deed, FileNote, ItemCommand,
+    MessageCommand, MissionCommand, NewItem, NewSession, ProjectCommand, ProposalCommand, Refused,
+    SessionCommand,
 };
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
@@ -91,6 +93,7 @@ pub use mission::{
     Ending, Halt, Member, Mission, MissionLimit, MissionLimits, MissionSettings, MissionState,
     Standstill, Terms, Used,
 };
+pub use mission_landing::{JudgedBy, MissionReport, PartOutcome, PartStanding, RequirementOutcome};
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};

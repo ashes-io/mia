@@ -106,3 +106,18 @@ count-of-files = { $count ->
 lines-added-and-removed = +{ NUMBER($added) } −{ NUMBER($removed) }
 enlarge = Enlarge
 back-to-the-side = Back to the side
+mission-is-done = The mission is done. What becomes of the changes?
+mission-ended-early = The mission ended before all was done. What becomes of the changes?
+have-the-mission-resolve-it = Have the team resolve it
+send-comments-to-mission = { $count ->
+    [one] Send 1 comment to the team
+   *[other] Send { $count } comments to the team
+}
+parts-of-the-mission = Items
+not-audited-yet = Not audited yet
+built-by = Built by { $who }
+part-put-off = Put off
+part-stayed-open = Stayed open
+judged-by = { $duty } by { $who }: { $checked }
+same-agent = Same agent
+same-agent-and-model = Same agent and model

@@ -2,7 +2,7 @@
 //! hands out the parts. mia keeps the order in which they begin, joins what is through, and sees to it
 //! that it goes on until the goal is reached or the user is asked.
 
-use std::iter;
+use std::{iter, path::PathBuf};
 
 use jiff::SignedDuration;
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
@@ -790,12 +790,18 @@ impl Core {
             move || {
                 let join = || {
                     git.ensure(&place)?;
-                    let seen = git.changes(&place)?.snapshot.clone();
+                    let look = git.changes(&place)?;
+                    let changed: Vec<_> = look.files.iter().map(|file| file.path.clone()).collect();
+                    let seen = &look.snapshot;
                     match &judged {
                         Some(judged) if judged.tree != seen.tree => Err(Error::Changed),
                         // What was judged, and not whatever has the same files.
-                        Some(judged) => git.merge(&place, &judged.commit, &message),
-                        None => git.commit_and_merge(&place, &seen, &message),
+                        Some(judged) => {
+                            git.merge(&place, &judged.commit, &message).map(|_| changed)
+                        }
+                        None => git
+                            .commit_and_merge(&place, seen, &message)
+                            .map(|_| changed),
                     }
                 };
                 join().map_err(|error| git.cause(&place, error))
@@ -803,7 +809,7 @@ impl Core {
             move |core, joined| {
                 core.release_worktree(worker);
                 match joined {
-                    Ok(_) => core.is_joined(worker, worktree),
+                    Ok(changed) => core.is_joined(item, worker, worktree, changed),
                     // It goes on with this when it starts again.
                     Err(_) if core.quitting => {}
                     Err(Error::Changed) if is_judged => core.judge_anew(item),
@@ -815,7 +821,20 @@ impl Core {
 
     /// All that a member has done is on the branch of the mission. Should there be more for it to
     /// do, it begins from there.
-    fn is_joined(&mut self, worker: SessionId, worktree: Worktree) {
+    fn is_joined(
+        &mut self,
+        item: ItemId,
+        worker: SessionId,
+        worktree: Worktree,
+        changed: Vec<PathBuf>,
+    ) {
+        if let Some(part) = self
+            .ledger
+            .edit::<Item>(item)
+            .and_then(|item| item.part.as_mut())
+        {
+            part.note_joined(worker, changed);
+        }
         if let Ok(session) = self.existing(worker) {
             session.worktree = None;
         }
@@ -975,7 +994,12 @@ impl Core {
         }
         let parts = self.ledger.workbench().parts_of(id);
         for item in parts.map(|item| item.id).collect::<Vec<_>>() {
-            if let Some(item) = self.ledger.edit::<Item>(item) {
+            if let Some(item) = self.ledger.edit::<Item>(item)
+                && !item.is_closed()
+            {
+                if let Some(part) = &mut item.part {
+                    part.left_open = true;
+                }
                 let _ = item.cancel(0, now);
             }
         }
@@ -985,21 +1009,42 @@ impl Core {
             return None;
         }
         let (space, goal) = (mission.space, mission.terms.goal);
-        let title = self.ledger.workbench().item(goal)?.title.clone();
-        let worker = self.new_worker(space, space.project?, &title, Some(goal));
         let verdict = report.as_ref().map_or(Verdict::Succeeded, |it| it.0);
-        let worker = Session {
-            verdict: Some(verdict),
-            worktree: has_changes.then_some(mission.worktree),
-            ..worker.ok()?
+        let existing = mission
+            .landing
+            .filter(|landing| self.known(*landing).is_ok());
+        let (landing_id, name) = match existing {
+            Some(landing_id) => {
+                let name = self
+                    .known(landing_id)
+                    .map_or_else(|_| String::new(), |session| session.title.clone());
+                if let Ok(session) = self.existing(landing_id) {
+                    session.verdict = Some(verdict);
+                    session.worktree = has_changes.then_some(mission.worktree);
+                }
+                (landing_id, name)
+            }
+            None => {
+                let title = self.ledger.workbench().item(goal)?.title.clone();
+                let worker = self.new_worker(space, space.project?, &title, Some(goal));
+                let worker = Session {
+                    verdict: Some(verdict),
+                    worktree: has_changes.then_some(mission.worktree),
+                    ..worker.ok()?
+                };
+                let (landing_id, name) = (worker.id, worker.title.clone());
+                self.ledger.add(worker);
+                if let Some(mission) = self.ledger.edit::<Mission>(id) {
+                    mission.landing = Some(landing_id);
+                }
+                (landing_id, name)
+            }
         };
-        let (id, name) = (worker.id, worker.title.clone());
-        self.ledger.add(worker);
         if let Some((verdict, text)) = report {
             let to = Party::Bot(space);
-            let _ = self.post(id, to, Kind::Report(verdict), text, Some(goal));
+            let _ = self.post(landing_id, to, Kind::Report(verdict), text, Some(goal));
         }
-        self.tidy_up(id);
+        self.tidy_up(landing_id);
         has_changes.then_some(name)
     }
 

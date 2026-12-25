@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Gate, Item, ItemId, MissionId, Scope, Workbench, any_path};
+use crate::{Gate, Item, ItemId, MissionId, Scope, SessionId, Workbench, any_path};
 
 /// What an item is in the plan of a mission.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +23,15 @@ pub struct Part {
     pub gate: Gate,
     #[serde(default)]
     pub scope: Scope,
+    /// The member whose work for it was last joined to the branch of the mission.
+    #[serde(default)]
+    pub built_by: Option<SessionId>,
+    /// The files that were changed when its work was last joined.
+    #[serde(default, with = "any_path::list")]
+    pub changed: Vec<PathBuf>,
+    /// Whether it was still open when the mission ended.
+    #[serde(default)]
+    pub left_open: bool,
 }
 
 /// Why an item cannot be what somebody wants it to be in a mission.
@@ -66,6 +75,9 @@ impl Part {
             owns,
             gate,
             scope: Scope::default(),
+            built_by: None,
+            changed: Vec::new(),
+            left_open: false,
         })
     }
 
@@ -77,7 +89,18 @@ impl Part {
             owns: Vec::new(),
             gate,
             scope,
+            built_by: None,
+            changed: Vec::new(),
+            left_open: false,
         }
+    }
+
+    /// Records who built what was just joined to the branch of the mission, and which files it
+    /// touched.
+    pub fn note_joined(&mut self, worker: SessionId, changed: Vec<PathBuf>) {
+        self.built_by = Some(worker);
+        self.changed = changed;
+        self.left_open = false;
     }
 
     pub fn after(&self) -> &[ItemId] {

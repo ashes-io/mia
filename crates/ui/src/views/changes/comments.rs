@@ -267,18 +267,35 @@ pub fn message(comments: &[Comment], l: Language) -> String {
     let mut message = String::from(l.please_see_to_these());
     for comment in comments {
         message += "\n\n";
-        message += &l.place(comment);
-        message += "\n\n";
-        for line in comment.lines.lines().take(QUOTED) {
-            message += &format!("> {line}\n");
-        }
-        if comment.lines.lines().count() > QUOTED {
-            message += "> …\n";
-        }
-        message += "\n";
-        message += &comment.text;
+        message += &describe_comment(comment, l);
     }
     message
+}
+
+/// Each comment paired with the file it is on, so that a mission can hand each file back to
+/// whoever built that part.
+pub fn notes(comments: &[Comment], l: Language) -> Vec<mia_domain::FileNote> {
+    comments
+        .iter()
+        .map(|comment| mia_domain::FileNote {
+            file: comment.path.clone().into(),
+            text: describe_comment(comment, l),
+        })
+        .collect()
+}
+
+fn describe_comment(comment: &Comment, l: Language) -> String {
+    let mut out = l.place(comment);
+    out += "\n\n";
+    for line in comment.lines.lines().take(QUOTED) {
+        out += &format!("> {line}\n");
+    }
+    if comment.lines.lines().count() > QUOTED {
+        out += "> …\n";
+    }
+    out += "\n";
+    out += &comment.text;
+    out
 }
 
 impl Language {
