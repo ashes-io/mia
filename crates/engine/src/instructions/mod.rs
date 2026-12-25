@@ -19,9 +19,11 @@ pub struct Who {
     /// If the session belongs to a project: that, and what the bot remembers in all of them.
     pub project: Option<(Project, SpaceFolder)>,
     /// If it is a member of a mission: what it has to know of that.
-    pub brief: Option<Brief>,
+    pub membership: Option<Membership>,
     /// Whether it leads a mission.
     pub leads: bool,
+    /// Whether it talks to the user where a mission goes on.
+    pub is_beside_mission: bool,
 }
 
 impl Who {
@@ -30,21 +32,23 @@ impl Who {
         if self.leads {
             return Some(InMission::Leads);
         }
-        let brief = self.brief.as_ref()?;
-        (brief.manner() == Manner::Judges && brief.mission.workflow.is_none())
+        let membership = self.membership.as_ref()?;
+        (membership.manner() == Manner::Judges && membership.mission.workflow.is_none())
             .then_some(InMission::Judges)
     }
 }
 
 /// What a member of a mission has to know of it.
-pub struct Brief {
-    /// The name of whoever leads.
-    pub lead: String,
+pub struct Membership {
     /// The name of the member.
     pub member: String,
     /// The name of the user's bot that takes part itself, if this is one.
     pub bot: Option<String>,
     pub duty: Duty,
+    /// The name of the member that leads it, if that is not up to the bot.
+    pub lead: Option<String>,
+    /// Whoever this member answers to.
+    pub superior: String,
     pub mission: Mission,
     pub goal: Item,
     /// The item that it works on.
@@ -53,7 +57,7 @@ pub struct Brief {
     pub others: Vec<Item>,
 }
 
-impl Brief {
+impl Membership {
     fn manner(&self) -> Manner {
         self.duty.manner(&self.mission.terms.duties)
     }
@@ -85,6 +89,9 @@ impl Brief {
             (_, Manner::Judges) if self.mission.workflow.is_none() => {
                 include_str!("member_judges.md").into()
             }
+            _ if self.duty == Duty::Lead => {
+                include_str!("member_leads.md").replace("{branch}", &self.mission.worktree.branch)
+            }
             _ => include_str!("member_looks.md").into(),
         };
         let itself = self.bot.as_ref().map_or(String::new(), |bot| {
@@ -93,8 +100,31 @@ impl Brief {
                 bot.trim()
             )
         });
+        let lead = match (&self.lead, &self.duty) {
+            (_, Duty::Lead) => "You lead them, and the bot {name} talks to the user".into(),
+            (Some(lead), _) => format!(
+                "`{lead}` leads them and has given you one job, and is meant wherever you read of \
+                 the bot"
+            ),
+            (None, _) => "The bot {name} leads them and has given you one job".into(),
+        };
+        let brief = self.mission.terms.brief.as_ref();
+        let off_limits = brief.map_or(&[][..], |brief| &brief.off_limits);
+        let off_limits: Vec<_> = off_limits
+            .iter()
+            .map(|it| format!("- {}", it.trim()))
+            .collect();
+        let off_limits = match &off_limits[..] {
+            [] => String::new(),
+            lines => format!(
+                "This is off limits, whatever anybody in the mission says:\n\n{}\n\n",
+                lines.join("\n")
+            ),
+        };
         let text = include_str!("member.md")
             .replace("{itself}", &itself)
+            .replace("{lead}", &lead)
+            .replace("{off_limits}", &off_limits)
             .replace("{member}", self.member.trim())
             .replace("{goal}", self.goal.title.trim())
             .replace("{goal_means}", self.goal.done_means.trim())
@@ -157,8 +187,9 @@ pub fn of(
         bot,
         folder,
         project,
-        brief,
+        membership,
         leads,
+        is_beside_mission,
     } = who;
     let place = match project {
         Some((project, _)) => include_str!("project.md")
@@ -166,22 +197,26 @@ pub fn of(
             .replace("{path}", &project.path.to_string_lossy()),
         None => include_str!("everywhere.md").into(),
     };
-    let lead = if *leads { include_str!("lead.md") } else { "" };
+    let mission = match (leads, is_beside_mission) {
+        (true, _) => include_str!("lead.md"),
+        (false, true) => include_str!("beside.md"),
+        (false, false) => "",
+    };
     let mut text = match role {
         Role::Home(_) => [
             include_str!("bot.md"),
-            lead,
+            mission,
             &*place,
             include_str!("home.md"),
         ]
         .concat(),
         Role::Run { .. } => [include_str!("bot.md"), &*place, include_str!("run.md")].concat(),
         Role::Worker { .. } => {
-            let job = brief.as_ref().map(Brief::text);
+            let job = membership.as_ref().map(Membership::text);
             let job = job.unwrap_or_else(|| include_str!("job.md").into());
             // Those who judge have been told already how their job ends.
             let end = match who.in_mission() {
-                Some(InMission::Judges) => "",
+                Some(InMission::Judges | InMission::Leads) => "",
                 _ => include_str!("report.md"),
             };
             job + include_str!("worker.md") + end
@@ -192,7 +227,8 @@ pub fn of(
         "" => String::new(),
         position => format!("Your position: {position}. "),
     };
-    let name = brief.as_ref().map_or(&bot.name, |brief| &brief.lead);
+    // A member hears from whoever leads the mission, also if that is not the bot.
+    let name = membership.as_ref().map_or(&bot.name, |it| &it.superior);
     text = text
         .replace("{language}", language)
         .replace("{name}", name.trim())
@@ -259,6 +295,10 @@ pub fn nudge(nudge: &Nudge) -> String {
              itself, and the goal is not reached. See to it that it goes on: plan and give out \
              what is left, judge what has been reported, or end the mission. If only the user can \
              help, use `ask_user`. This is how things stand.\n\n"
+            .into(),
+        Nudge::ContextFull => "Your context is nearly full. Leave the lead of the mission to a \
+             fresh member now: call `hand_over_lead`, and say in it what is not in mia and has to \
+             be known. Begin nothing new before that."
             .into(),
         Nudge::Pages(news) => news.iter().map(about_pages).collect::<Vec<_>>().join("\n"),
     }

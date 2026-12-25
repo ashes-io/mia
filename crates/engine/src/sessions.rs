@@ -317,6 +317,7 @@ impl Core {
         if self.quitting {
             return;
         }
+        self.see_to_leads();
         self.mind_the_mail();
         self.see_to_gates();
         self.join_what_has_passed();
@@ -442,6 +443,9 @@ impl Core {
                 None => Step::Start,
             });
         }
+        if program.is_some_and(|it| !it.knows_it_is_full) && self.should_hand_over(session) {
+            return at_once(Step::Nudge(Nudge::ContextFull));
+        }
         let is_held = self.is_held(session);
         if let Some(run) = self.waiting_run(id)
             && !self.receiver(session).is_typed_to()
@@ -485,7 +489,12 @@ impl Core {
         if program.is_done {
             return at_once(Step::End { restart: false });
         }
-        if !session.has_open_job() || !has_ended_its_turn || self.is_awaiting_something(session) {
+        let leads = self.ledger.workbench().mission_led_from(session).is_some();
+        if !session.has_open_job()
+            || !has_ended_its_turn
+            || leads
+            || self.is_awaiting_something(session)
+        {
             None
         } else if program.is_reminded {
             at_once(Step::GiveUp)

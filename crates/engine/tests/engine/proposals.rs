@@ -75,7 +75,7 @@ impl Asked {
 }
 
 /// The user agrees without a change.
-fn as_proposed(proposal: &Proposal) -> ProposalCommand {
+pub fn as_proposed(proposal: &Proposal) -> ProposalCommand {
     ProposalCommand::Begin {
         proposal: proposal.id,
         title: "Fast decoder".into(),
@@ -224,7 +224,8 @@ fn a_brief_waits_for_the_user_also_if_the_bot_has_chosen_the_formation() {
     let brief = changed.terms.brief.as_mut().unwrap();
     brief.requirements[0].check = "`bench` says 5 ms.".into();
     bench.agrees_to(&changed).unwrap();
-    let (home, _) = asked.leads(&bench);
+    let (_, _) = bench.next_lead();
+    let home = bench.renewed(asked.home);
     let told = home.calls("overview", json!({})).unwrap();
     assert!(told.contains("`bench` says 5 ms."), "{told}");
     assert!(told.contains("off limits: The API"), "{told}");
@@ -347,5 +348,8 @@ fn nothing_is_proposed_for_what_is_closed_or_while_a_mission_goes_on() {
     asked.home.calls("begin_mission", second.clone()).unwrap();
     bench.agrees_to(&bench.proposal()).unwrap();
     let refused = asked.home.calls("begin_mission", second).unwrap_err();
-    assert!(refused.contains("you lead the mission for #2"), "{refused}");
+    assert!(
+        refused.contains("the mission for #2 goes on here"),
+        "{refused}"
+    );
 }

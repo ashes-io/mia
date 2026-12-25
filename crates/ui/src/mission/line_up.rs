@@ -72,10 +72,11 @@ impl LineUp<'_> {
     /// Those that a mission of this formation has work for.
     fn duties(&self) -> Vec<Duty> {
         let rules = self.formation.arrangement();
+        let judges = rules.judges();
         let has_work = |duty: &Duty| match duty {
             Duty::Lead => rules.lead != Leads::Script,
             duty if duty.manner(self.own) == Manner::Judges => {
-                rules.gate.is_empty() || rules.gate.contains(duty)
+                judges.is_empty() || judges.contains(duty)
             }
             _ => true,
         };

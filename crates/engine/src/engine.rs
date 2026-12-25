@@ -161,6 +161,7 @@ impl Engine {
             drafts: Drafts::default(),
             reviews: Default::default(),
             deeds: Default::default(),
+            leads_coming: Vec::new(),
             scripts: Default::default(),
             appointing: Default::default(),
             judges_coming: Vec::new(),

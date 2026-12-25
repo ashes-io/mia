@@ -10,8 +10,8 @@ use std::{
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
     Ask, Call, Fault, FormationName, Gone, InMission, ItemChange, ItemUpdate, NewAutomation,
-    NewJudgement, NewMember, NewMission, NewPart, NewRequirement, NewWake, PageCall, Report,
-    Responder, SendKind, ToolResult, UserQuestion,
+    NewFinding, NewJudgement, NewMember, NewMission, NewPart, NewRequirement, NewWake, PageCall,
+    Report, Responder, SendKind, ToolResult, UserQuestion,
 };
 use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule, Space};
 use serde_json::{Value, json};
@@ -692,6 +692,42 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
 }
 
 #[test]
+fn a_member_that_leads_has_the_tools_for_it_beside_those_of_a_worker() {
+    let mia = Mia::start();
+    let mut server = Server::ready(&mia.bridge.grant(session(1), worker()));
+    let own = server.tools().len();
+    mia.bridge.offer_mission(session(1), InMission::Leads);
+    server.next();
+    let tools = server.tools();
+    let tools = &names(&tools)[own..];
+    assert!(
+        tools.starts_with(&["overview", "send_message"]),
+        "{tools:?}"
+    );
+    assert!(tools.contains(&"add_part") && !tools.contains(&"end_mission"));
+    let milestone = json!({"title": "Table", "done_means": "It is there."});
+    let calls = [
+        Call::AddMilestone {
+            title: "Table".into(),
+            done_means: "It is there.".into(),
+        },
+        Call::HandOverLead {
+            text: "Mind the endianness.".into(),
+        },
+    ];
+    let arguments = [milestone, json!({"text": "Mind the endianness."})];
+    let named = ["add_milestone", "hand_over_lead"];
+    for ((tool, arguments), expected) in named.into_iter().zip(arguments).zip(calls) {
+        assert!(tools.contains(&tool), "{tools:?}");
+        server.call(1, tool, arguments);
+        let (call, responder) = called(&mia);
+        assert_eq!(call, expected);
+        responder.send(ToolResult::ok("done")).unwrap();
+        server.next();
+    }
+}
+
+#[test]
 fn a_member_that_judges_the_work_of_others_says_what_is_wrong_and_where() {
     let mia = Mia::start();
     let access = mia.bridge.grant(session(1), worker());
@@ -704,6 +740,7 @@ fn a_member_that_judges_the_work_of_others_says_what_is_wrong_and_where() {
         "passed": false,
         "checked": "I ran the tests.",
         "faults": [fault, {"text": "The manual is missing."}],
+        "requirements": [{"number": 1, "met": false, "how": "`bench` says 20 ms."}],
     });
     server.call(1, "judge", judgement);
     let (call, _) = called(&mia);
@@ -723,6 +760,11 @@ fn a_member_that_judges_the_work_of_others_says_what_is_wrong_and_where() {
                 line: None,
             },
         ],
+        requirements: vec![NewFinding {
+            number: 1,
+            met: false,
+            how: "`bench` says 20 ms.".into(),
+        }],
     };
     assert_eq!(call, Call::Judge(expected));
 }

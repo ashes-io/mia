@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Gate, Item, ItemId, MissionId, Workbench, any_path};
+use crate::{Gate, Item, ItemId, MissionId, Scope, Workbench, any_path};
 
 /// What an item is in the plan of a mission.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +21,8 @@ pub struct Part {
     /// that were stored before there were gates have none.
     #[serde(default)]
     pub gate: Gate,
+    #[serde(default)]
+    pub scope: Scope,
 }
 
 /// Why an item cannot be what somebody wants it to be in a mission.
@@ -63,7 +65,19 @@ impl Part {
             after,
             owns,
             gate,
+            scope: Scope::default(),
         })
+    }
+
+    /// A milestone of a mission, or its goal. Nobody works on that itself, so it owns nothing.
+    pub fn whole(mission: MissionId, scope: Scope, after: Vec<ItemId>, gate: Gate) -> Self {
+        Self {
+            mission,
+            after,
+            owns: Vec::new(),
+            gate,
+            scope,
+        }
     }
 
     pub fn after(&self) -> &[ItemId] {
@@ -146,7 +160,7 @@ impl Workbench {
     pub fn parts_of(&self, mission: MissionId) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(move |item| {
             let part = item.part.as_ref();
-            part.is_some_and(|part| part.mission == mission)
+            part.is_some_and(|part| part.mission == mission && part.scope != Scope::Goal)
         })
     }
 

@@ -22,8 +22,29 @@ pub struct Arrangement {
     /// The duties that have to pass every item before it is joined. If there are none, whoever
     /// leads says whether the work is good.
     pub gate: &'static [Duty],
+    /// The duties that have to pass everything there is at the end of each milestone. If there are
+    /// none, the goal is not divided into milestones.
+    pub milestone_gate: &'static [Duty],
+    /// The duties that hold everything against the brief before the goal counts as reached.
+    pub goal_gate: &'static [Duty],
     /// The items that one judge has to do with at the same time. For more there is another judge.
     pub items_per_judge: usize,
+}
+
+impl Arrangement {
+    /// Every duty that this formation asks for at any gate, each once.
+    pub fn judges(&self) -> Vec<Duty> {
+        let mut duties = Vec::new();
+        for duty in [self.gate, self.milestone_gate, self.goal_gate]
+            .into_iter()
+            .flatten()
+        {
+            if !duties.contains(duty) {
+                duties.push(duty.clone());
+            }
+        }
+        duties
+    }
 }
 
 /// Who divides the goal and hands out the parts.
@@ -80,6 +101,8 @@ impl Formation {
                 talks_with: TalksWith::Lead,
                 needs_approval: None,
                 gate: &[],
+                milestone_gate: &[],
+                goal_gate: &[],
                 items_per_judge: 3,
             },
             Self::Swarm => Arrangement {
@@ -87,13 +110,17 @@ impl Formation {
                 talks_with: TalksWith::Everybody,
                 needs_approval: None,
                 gate: &[Duty::Review],
+                milestone_gate: &[],
+                goal_gate: &[],
                 items_per_judge: 4,
             },
             Self::Teamwork => Arrangement {
                 lead: Leads::Member,
                 talks_with: TalksWith::Lead,
                 needs_approval: Some(NeedsApproval::Brief),
-                gate: &[Duty::Review, Duty::Challenge, Duty::Audit],
+                gate: &[Duty::Review],
+                milestone_gate: &[Duty::Review, Duty::Challenge, Duty::Audit],
+                goal_gate: &[Duty::Audit],
                 items_per_judge: 2,
             },
             Self::Workflow => Arrangement {
@@ -101,6 +128,8 @@ impl Formation {
                 talks_with: TalksWith::Nobody,
                 needs_approval: Some(NeedsApproval::Script),
                 gate: &[],
+                milestone_gate: &[],
+                goal_gate: &[],
                 items_per_judge: 1,
             },
         }

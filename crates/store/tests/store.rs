@@ -251,6 +251,10 @@ fn judged() -> Gate {
     let judgement = Judgement {
         checked: "Ran the tests".into(),
         faults: vec![fault],
+        requirements: vec![Finding {
+            is_met: false,
+            how: "`bench`".into(),
+        }],
         at: now,
     };
     let mut gate = Gate::new([Duty::Review]);

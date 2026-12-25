@@ -1,5 +1,5 @@
-//! Missions: several agents that work at one goal, on a branch of its own. A bot leads and hands
-//! out the parts. mia keeps the order in which they begin, joins what is through, and sees to it
+//! Missions: several agents that work at one goal, on a branch of its own. One of them leads and
+//! hands out the parts. mia keeps the order in which they begin, joins what is through, and sees to it
 //! that it goes on until the goal is reached or the user is asked.
 
 use std::iter;
@@ -7,17 +7,18 @@ use std::iter;
 use jiff::SignedDuration;
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
-    Act, AgentChoice, Appointment, Cancel, Delivery, Duty, Ending, Hurdle, Item, ItemId, ItemState,
-    Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId, MissionState,
-    NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait, Refused, Role, Session,
-    SessionId, SessionState, Space, Standstill, Terms, Usage, Verdict, Worktree,
+    Act, AgentChoice, Appointment, Cancel, Course, Delivery, Duty, Ending, Gate, Hurdle, Item,
+    ItemId, ItemState, Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand,
+    MissionId, MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait,
+    Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill, Terms, Usage,
+    Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
 use crate::{
     bots::is_same_name,
     core::{Core, Receipt, new_id},
-    instructions::Brief,
+    instructions::Membership,
     messages::held,
     proposals::describe_brief,
     staff::Found,
@@ -104,10 +105,8 @@ impl Core {
     /// whatever has kept it from that.
     pub fn user_spoke_to_lead(&mut self, lead: Party) {
         let workbench = self.ledger.workbench();
-        let mission = match lead {
-            Party::Bot(space) => workbench.mission_led_in(space),
-            Party::Worker(_) => None,
-        };
+        let session = self.reader(lead).and_then(|id| workbench.session(id));
+        let mission = session.and_then(|session| workbench.mission_led_from(session));
         match mission.map(|mission| (mission.id, mission.is_at_work())) {
             Some((id, false)) => self.let_mission_go_on(id),
             Some((id, true)) => {
@@ -128,12 +127,27 @@ impl Core {
         let members = mission.members.clone();
         self.joins_due.remove(&id);
         self.stirred = true;
-        let parts = self.ledger.workbench().parts_of(id);
-        for part in parts.map(|item| item.id).collect::<Vec<_>>() {
-            if let Some(item) = self.ledger.edit::<Item>(part)
+        let judged: Vec<_> = self
+            .ledger
+            .workbench()
+            .mission(id)
+            .into_iter()
+            .flat_map(|mission| self.ledger.workbench().judged_in(mission))
+            .map(|item| item.id)
+            .collect();
+        for item in judged {
+            let is_whole = self
+                .ledger
+                .workbench()
+                .item(item)
+                .is_some_and(Item::is_whole);
+            if let Some(item) = self.ledger.edit::<Item>(item)
                 && let Some(part) = &mut item.part
             {
                 part.gate.ask_again();
+                if is_whole && part.gate.stage() == Stage::Undecided {
+                    part.gate.begin_anew();
+                }
             }
         }
         let was_interrupted = |session: &Session| {
@@ -163,8 +177,8 @@ impl Core {
             )
         } else {
             format!(
-                "Nothing was begun: you lead the mission for #{goal} here. End it with \
-                 `end_mission` before you begin another."
+                "Nothing was begun: the mission for #{goal} goes on here, and another one can only \
+                 begin when that is over."
             )
         })
     }
@@ -183,12 +197,11 @@ impl Core {
         }
     }
 
-    /// The mission that is led from this space.
-    pub fn led_mission(&self, space: Space) -> Result<&Mission, String> {
-        let mission = self.ledger.workbench().mission_led_in(space);
-        mission.ok_or_else(|| {
-            "Nothing was done: you lead no mission here. `begin_mission` begins one.".into()
-        })
+    /// The mission that is led from this session.
+    pub fn led_mission(&self, lead: SessionId) -> Result<&Mission, String> {
+        let session = self.known(lead).map_err(|error| error.to_string())?;
+        let mission = self.ledger.workbench().mission_led_from(session);
+        mission.ok_or_else(|| "Nothing was done: you lead no mission here.".into())
     }
 
     pub fn add_member(&mut self, lead: SessionId, new: NewMember, answer: Responder<ToolResult>) {
@@ -213,9 +226,7 @@ impl Core {
         answer: Responder<ToolResult>,
     ) {
         let place = move |core: &Self| {
-            let space = core.known(lead).ok().and_then(Session::space);
-            let space = space.ok_or("This session has no bot.")?;
-            core.led_mission(space)?;
+            let space = core.led_mission(lead)?.space;
             let old = worker_named(core.ledger.workbench(), space, &name)?;
             core.place_of(old.id, NoReport::StoppedByBot)
         };
@@ -322,9 +333,8 @@ impl Core {
         duty: &str,
         item: Option<u32>,
     ) -> Result<Place, String> {
-        let space = self.known(lead).ok().and_then(Session::space);
-        let space = space.ok_or("This session has no bot.")?;
-        let mission = self.led_mission(space)?;
+        let mission = self.led_mission(lead)?;
+        let space = mission.space;
         let duty = duty_named(mission, duty)?;
         let item = item.map(|number| self.open_item(space, number));
         let item = item.transpose()?;
@@ -454,6 +464,7 @@ impl Core {
             after,
         } = place;
         let takes_over = after.map(|(old, _)| old);
+        let is_lead = duty == Duty::Lead;
         let (worker, member) = self.draft_member(id, &name, duty, item, takes_over, found)?;
 
         let mission = self.ledger.edit::<Mission>(id);
@@ -493,6 +504,9 @@ impl Core {
         if let Some((old, reason)) = after {
             if let Some(item) = item {
                 self.withdraw_work(item);
+            }
+            if is_lead {
+                self.redirect_mail(Party::Worker(old), to);
             }
             self.give_up(old, reason, &format!("Its work was given to `{name}`."));
             self.end_program(old, false);
@@ -618,8 +632,20 @@ impl Core {
         })
     }
 
-    pub fn add_part(&mut self, space: Space, new: NewPart) -> Told {
-        let mission = self.led_mission(space)?;
+    pub fn add_part(&mut self, lead: SessionId, new: NewPart) -> Told {
+        let mission = self.led_mission(lead)?;
+        let milestone = match self.ledger.workbench().course(mission) {
+            None => None,
+            Some(Course::Milestone(milestone)) => Some(milestone.id),
+            Some(_) => {
+                return Err(
+                    "Nothing was created: every item belongs to a milestone, and there is none \
+                     that is open. Add one with `add_milestone`."
+                        .into(),
+                );
+            }
+        };
+        let space = mission.space;
         let judges = new.judges.iter().map(|name| duty_named(mission, name));
         let judges = judges.collect::<Result<_, _>>()?;
         let gate = mission.gate(judges);
@@ -628,19 +654,32 @@ impl Core {
         let after = after.collect::<Result<_, _>>()?;
         let id = new_id();
         let part = gate.and_then(|gate| Part::new(mission, after, new.owns, gate));
-        let part = part.and_then(|part| {
+        let part = part.and_then(|mut part| {
+            part.scope = Scope::Work { milestone };
             self.ledger.workbench().check_part(id, &part)?;
             Ok(part)
         });
         let part = part.map_err(|error| format!("Nothing was created: {error}."))?;
-        let number = self.add_item(id, space, new.title, new.done_means).number;
+        Ok(self.add_to_mission(id, space, new.title, new.done_means, part))
+    }
+
+    pub fn add_to_mission(
+        &mut self,
+        id: ItemId,
+        space: Space,
+        title: String,
+        done_means: String,
+        part: Part,
+    ) -> (Act, String) {
+        let number = self.add_item(id, space, title, done_means).number;
+        let mission = part.mission;
         if let Some(item) = self.ledger.edit::<Item>(id) {
             item.part = Some(part);
         }
         if let Some(mission) = self.ledger.edit::<Mission>(mission) {
             mission.stir();
         }
-        Ok((Act::Created(id), format!("This is item #{number}.")))
+        (Act::Created(id), format!("This is item #{number}."))
     }
 
     /// Joins what has passed to the branches of the missions, for each one after the other,
@@ -650,16 +689,15 @@ impl Core {
         let is_busy = |member: &Member| self.deeds.contains_key(&member.session);
         let missions = workbench.missions.iter();
         let ready = missions.filter(|it| self.may_join(it) && !it.members.iter().any(is_busy));
+        fn gate(item: &Item) -> Option<&Gate> {
+            item.part.as_ref().map(|part| &part.gate)
+        }
         let next = ready.map(|mission| {
-            let parts = || {
-                let open = workbench
-                    .parts_of(mission.id)
-                    .filter(|item| !item.is_closed());
-                open.filter_map(|item| Some((item.id, &item.part.as_ref()?.gate)))
-            };
-            let passed = parts().find(|(_, gate)| gate.is_passed());
-            let is_waiting = parts().any(|(_, gate)| gate.waits_for_mia());
-            (mission.id, passed.map(|(item, _)| item), is_waiting)
+            let mut parts = workbench.parts_of(mission.id).filter(|it| !it.is_closed());
+            let passed = parts.find(|item| gate(item).is_some_and(Gate::is_passed));
+            let mut open = workbench.judged_in(mission).filter(|it| !it.is_closed());
+            let is_waiting = open.any(|item| gate(item).is_some_and(Gate::waits_for_mia));
+            (mission.id, passed.map(|item| item.id), is_waiting)
         });
         for (mission, passed, is_waiting) in next.collect::<Vec<_>>() {
             let Some(item) = passed else {
@@ -691,11 +729,14 @@ impl Core {
         };
         let _ = item.finish(0, now);
         let number = item.number;
+        let mission = item.part.as_ref().map(|part| (part.mission, part.scope));
         let judged = item.part.as_mut().and_then(|part| {
             let by = part.gate.rounds().last().map(|round| round.by);
             // Should somebody open it again, that has to be judged, too.
             part.gate.begin_anew();
-            by.filter(|_| !part.gate.duties().is_empty())
+            by.filter(|_| {
+                !part.gate.duties().is_empty() && matches!(part.scope, Scope::Work { .. })
+            })
         });
         if let Some(worker) = judged {
             let what = format!(
@@ -703,6 +744,9 @@ impl Core {
                  on the branch of the mission."
             );
             self.tell_lead(worker, Kind::Joined, what, Some(id));
+        }
+        if let Some((mission, Scope::Milestone)) = mission {
+            self.milestone_has_passed(mission);
         }
         self.go_on_with_joined(id);
     }
@@ -797,7 +841,7 @@ impl Core {
 
     /// Asks the user to mend what keeps the work of a member from being joined. mia looks by itself
     /// whether they have.
-    fn wait_for_user(&mut self, member: SessionId, hurdle: Hurdle) {
+    pub fn wait_for_user(&mut self, member: SessionId, hurdle: Hurdle) {
         let now = self.now();
         let mission = self.ledger.workbench().mission_of(member).map(|it| it.id);
         if let Some(mission) = mission.and_then(|it| self.ledger.edit::<Mission>(it)) {
@@ -851,8 +895,7 @@ impl Core {
     }
 
     fn may_end(&self, lead: SessionId, reached: bool) -> Result<MissionId, String> {
-        let space = self.known(lead).ok().and_then(Session::space);
-        let mission = self.led_mission(space.ok_or("This session has no bot.")?)?;
+        let mission = self.led_mission(lead)?;
         let parts = self.ledger.workbench().parts_of(mission.id);
         let open = parts.filter(|item| !item.is_closed());
         let open: Vec<_> = open.map(|item| format!("#{}", item.number)).collect();
@@ -878,7 +921,7 @@ impl Core {
         &mut self,
         id: MissionId,
         ending: Ending,
-        then: impl FnOnce(&mut Self, Result<Option<String>, String>) + Send + 'static,
+        then: impl FnOnce(&mut Self, Result<Option<String>, Hurdle>) + Send + 'static,
     ) {
         let workbench = self.ledger.workbench();
         let mission = workbench.mission(id);
@@ -889,10 +932,10 @@ impl Core {
         };
         let (git, worktree) = (self.git(Cancel::new()), mission.worktree.clone());
         self.in_background(
-            move || has_changes(&git, &worktree),
+            move || has_changes(&git, &worktree).map_err(|error| git.cause(&worktree, error)),
             move |core, has_changes| {
                 let ended = match has_changes {
-                    Err(error) if ending == Ending::Reached => Err(error.to_string()),
+                    Err(error) if ending == Ending::Reached => Err(error.into()),
                     has_changes => {
                         Ok(core.is_over_with(id, ending, has_changes.unwrap_or_default()))
                     }
@@ -915,6 +958,7 @@ impl Core {
         mission.end(ending, now);
         let mission = mission.clone();
         self.renew_lead(&mission);
+        self.forget_proposals(|proposal| proposal.id == id);
         let (reason, why) = match ending {
             Ending::Canceled => (
                 NoReport::StoppedByUser,
@@ -959,23 +1003,23 @@ impl Core {
         has_changes.then_some(name)
     }
 
-    /// The mission in which whoever is at home here has to be woken, because everybody is silent
-    /// and nothing is to come by itself.
-    pub fn silent_mission(&self, home: &Session) -> Option<MissionId> {
-        let Role::Home(space) = home.role else {
+    /// The mission in which whoever leads it from this session has to be woken, because everybody
+    /// is silent and nothing is to come by itself.
+    pub fn silent_mission(&self, lead: &Session) -> Option<MissionId> {
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission_led_from(lead)?;
+        if !mission.is_at_work() || lead.is_worker() && !lead.has_open_job() {
             return None;
-        };
+        }
         let is_at_rest = matches!(
-            home.state,
+            lead.state,
             SessionState::Stopped { interrupted: false }
                 | SessionState::Idle(None | Some(Outcome::Completed))
         );
-        if !is_at_rest || self.receiver(home).is_typed_to() {
+        if !is_at_rest || self.receiver(lead).is_typed_to() {
             return None;
         }
-        let workbench = self.ledger.workbench();
-        let mission = workbench.mission_led_in(space);
-        let mission = mission.filter(|it| it.is_at_work())?;
+        let space = mission.space;
         let is_member = |party| matches!(party, Party::Worker(it) if mission.member(it).is_some());
         let mut workers = workers_in(workbench, space);
         let mut items = workbench.items.iter().filter(|item| item.owner == space);
@@ -983,22 +1027,20 @@ impl Core {
         let mut questions = workbench.open_questions().into_iter();
         let mut deeds = self.deeds.keys();
         let is_anything_to_come = workers
-            .any(|worker| worker.has_open_job() && !self.has_others_before(worker))
+            .any(|it| it.id != lead.id && it.has_open_job() && !self.has_others_before(it))
             || items.any(|item| {
                 let part = item.part.as_ref();
                 let goes_on = part.is_some_and(|part| part.gate.waits_for_mia());
                 goes_on && !item.is_closed() || matches!(item.state(), ItemState::NeedsYou(_))
             })
             || messages.any(|message| {
-                let is_on_its_way =
-                    !matches!(message.delivery, Delivery::Delivered | Delivery::Canceled);
-                is_on_its_way
-                    && message.kind.wakes()
+                message.kind.wakes()
+                    && !matches!(message.delivery, Delivery::Delivered | Delivery::Canceled)
                     && (is_member(message.from) || is_member(message.to))
             })
-            || questions.any(|question| question.from == Party::Bot(space))
+            || questions.any(|question| Some(question.from) == lead.speaks_for())
             || deeds.any(|worker| mission.member(*worker).is_some())
-            || !home.page_requests.open().is_empty();
+            || !lead.page_requests.open().is_empty();
         (!is_anything_to_come).then_some(mission.id)
     }
 
@@ -1039,7 +1081,8 @@ impl Core {
             .map(|it| it.name(&mission.terms.duties))
             .collect();
         let brief = mission.terms.brief.as_ref();
-        let brief = brief.map_or(String::new(), describe_brief);
+        let brief = brief.map(|brief| describe_brief(brief).trim_end().replace('\n', "\n  "));
+        let brief = brief.map_or(String::new(), |brief| format!(". {brief}"));
         format!(
             "{goal}{state}, in the formation `{}`, on the branch `{}`, after {} of {} turns. Its \
              members can have these duties: {}{brief}",
@@ -1081,20 +1124,23 @@ impl Core {
     }
 
     /// What a member has to know of its mission.
-    pub fn brief(&self, session: &Session) -> Option<Brief> {
+    pub fn membership(&self, session: &Session) -> Option<Membership> {
         let workbench = self.ledger.workbench();
         let mission = workbench.mission_of(session.id)?;
         let part = session.item().and_then(|item| workbench.item(item));
         let others = workbench.parts_of(mission.id);
         let others = others.filter(|item| !item.is_closed() && Some(item.id) != session.item());
-        let lead = workbench.superior(session)?;
+        let superior = workbench.superior(session)?;
         let member = mission.member(session.id)?;
         let bot = member.appointment.bot.and_then(|bot| workbench.bot(bot));
-        Some(Brief {
-            lead: self.name_of(lead),
+        Some(Membership {
             member: session.title.clone(),
             bot: bot.map(|bot| bot.name.clone()),
             duty: member.duty.clone(),
+            lead: mission
+                .lead()
+                .map(|lead| self.name_of(Party::Worker(lead.session))),
+            superior: self.name_of(superior),
             goal: workbench.item(mission.terms.goal)?.clone(),
             part: part.cloned(),
             others: others.cloned().collect(),

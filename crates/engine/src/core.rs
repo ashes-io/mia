@@ -70,6 +70,8 @@ pub struct Core {
     pub reviews: Reviews,
     /// Worktrees that are being changed or removed. Nobody else may do anything there.
     pub deeds: HashMap<SessionId, Cancel>,
+    /// Missions for which a fresh lead member is being chosen in the background.
+    pub leads_coming: Vec<MissionId>,
     /// The missions whose scripts run just now, or have come to their end.
     pub scripts: HashSet<MissionId>,
     /// Calls of scripts for which mia is just finding somebody in the team.
@@ -173,6 +175,10 @@ impl Core {
             && self.drafts.open.is_empty()
             && self.reviews.is_empty()
             && self.deeds.is_empty()
+            && self.scripts.is_empty()
+            && self.appointing.is_empty()
+            && self.leads_coming.is_empty()
+            && self.judges_coming.is_empty()
     }
 
     /// How long to wait for the next task at most. `None` is as long as it takes.

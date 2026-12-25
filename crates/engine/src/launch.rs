@@ -52,8 +52,8 @@ pub struct Launch {
 impl Launch {
     /// Chooses a worktree for a worker with this job.
     pub fn plan(mut self, job: &str) -> Result<(Self, Worktree), Obstacle> {
-        let mission = self.who.as_ref().and_then(|who| who.brief.as_ref());
-        let planned = match mission.map(|brief| &brief.mission.worktree) {
+        let mission = self.who.as_ref().and_then(|who| who.membership.as_ref());
+        let planned = match mission.map(|member| &member.mission.worktree) {
             Some(mission) => {
                 let made = self.git.ensure_branch(mission);
                 made.and_then(|()| self.git.plan_member(mission, self.session, job))
@@ -179,8 +179,12 @@ impl Core {
             bot: bot.clone(),
             folder: self.ledger.space_folder(space)?,
             project: project.transpose()?,
-            brief: self.brief(session),
-            leads: session.role == Role::Home(space) && workbench.mission_led_in(space).is_some(),
+            membership: self.membership(session),
+            leads: workbench.mission_led_from(session).is_some(),
+            is_beside_mission: session.role == Role::Home(space)
+                && workbench
+                    .mission_in(space)
+                    .is_some_and(|mission| mission.workflow.is_none()),
         }))
     }
 

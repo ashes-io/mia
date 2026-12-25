@@ -4,15 +4,16 @@
 
 use mia_bridge::{FormationName, NewMission, Responder, ToolResult};
 use mia_domain::{
-    Act, Brief, Cancel, Formation, Hurdle, Item, ItemId, Leads, Mission, MissionId,
-    MissionSettings, NeedsApproval, Project, Proposal, ProposalCommand, Refused, Requirement,
-    ScriptError, Session, SessionId, Space, TeamSettings, Terms, TrustedFolder, WishedMission,
-    Words, Worktree,
+    Act, Brief, Cancel, Formation, Gate, Hurdle, Item, ItemId, Kind, Leads, Mission, MissionId,
+    MissionSettings, NeedsApproval, Part, Project, Proposal, ProposalCommand, Refused, Requirement,
+    Scope, ScriptError, Session, SessionId, Space, TeamSettings, Terms, TrustedFolder,
+    WishedMission, Words, Worktree,
 };
 use mia_workflow::Answers;
 
 use crate::{
     core::{Core, Receipt, new_id},
+    tools::Told,
     workflows,
 };
 
@@ -70,6 +71,9 @@ impl Core {
                     }
                 },
             );
+        }
+        if let Some(told) = self.propose_change(session, &new) {
+            return self.answer_call(session, told, answer);
         }
         let terms = match self.wanted(session, &new) {
             Ok(wanted) => wanted.terms,
@@ -173,6 +177,73 @@ impl Core {
         (Act::Proposed(id, goal.id), told)
     }
 
+    /// A bot has worked out with the user that something else is to be true at the end of the
+    /// mission that goes on for this item. `None` if there is none that the user has agreed to.
+    fn propose_change(&mut self, session: SessionId, new: &NewMission) -> Option<Told> {
+        let workbench = self.ledger.workbench();
+        let space = workbench.session(session)?.space()?;
+        let mission = workbench.mission_in(space)?;
+        let goal = workbench.item(mission.terms.goal)?;
+        if goal.number != new.item || mission.terms.brief.is_none() {
+            return None;
+        }
+        let terms = Terms {
+            brief: Some(brief(new)),
+            ..mission.terms.clone()
+        };
+        if !terms.are_complete() {
+            return Some(Err(format!("Nothing was proposed. Say {NO_BRIEF}.")));
+        }
+        let (id, goal) = (mission.id, goal.id);
+        self.forget_proposals(|other| other.space == space);
+        self.ledger.add(Proposal {
+            id,
+            space,
+            session,
+            terms,
+            hurdle: None,
+            since: self.now(),
+        });
+        let told = "The user now sees what is to change and decides on it. Until then the mission \
+                    goes on as before. End your turn: you hear from them what they want instead, \
+                    if they do not agree.";
+        Some(Ok((Act::Proposed(id, goal), told.into())))
+    }
+
+    /// The user agrees to what is to change in a mission that goes on.
+    fn change_mission(
+        &mut self,
+        id: MissionId,
+        title: String,
+        done_means: String,
+        terms: Terms,
+    ) -> Result<(), Refused> {
+        self.may_begin(id, &terms)?;
+        let mission = self.ledger.edit::<Mission>(id).ok_or(Refused::Gone)?;
+        (mission.terms.brief, mission.terms.limits) = (terms.brief, terms.limits);
+        let lead = mission.lead().map(|lead| lead.session);
+        let changed = mission.terms.brief.as_ref().map(describe_brief);
+        if let Some(goal) = self.ledger.edit::<Item>(terms.goal) {
+            goal.title = title.trim().into();
+            goal.done_means = done_means;
+        }
+        self.forget_proposals(|proposal| proposal.id == id);
+        // Whatever was said about the whole was about something else.
+        self.withdraw_work(terms.goal);
+        let is_leading = |lead: &SessionId| self.known(*lead).is_ok_and(Session::has_open_job);
+        if let Some(lead) = lead.filter(is_leading) {
+            let text = format!(
+                "The user has changed what is to be true at the end. This takes the place of what \
+                 you were told before:\n\n{}See what it means for the milestones and for whoever \
+                 is at work, and tell them.",
+                changed.unwrap_or_default()
+            );
+            self.tell_member(lead, Kind::Job, text, None, None);
+        }
+        self.stirred = true;
+        Ok(())
+    }
+
     fn wanted(&self, session: SessionId, new: &NewMission) -> Result<Wanted, String> {
         let workbench = self.ledger.workbench();
         let known = self.known(session).map_err(|error| error.to_string())?;
@@ -194,17 +265,13 @@ impl Core {
         let wished = known.wish.and_then(|wish| wish.team);
         let wished = wished.and_then(|id| teams.teams.iter().find(|team| team.id == id));
         let needs = formation.arrangement().needs_approval;
-        let brief = || Brief {
-            requirements: new.requirements.iter().cloned().map(Into::into).collect(),
-            off_limits: new.off_limits.clone(),
-        };
         let terms = Terms {
             goal: goal.id,
             formation,
             limits,
             duties,
             team: wished.or_else(|| teams.team(space.bot)).cloned(),
-            brief: (needs == Some(NeedsApproval::Brief)).then(brief),
+            brief: (needs == Some(NeedsApproval::Brief)).then(|| brief(new)),
             script: (new.script.clone()).filter(|_| needs == Some(NeedsApproval::Script)),
             args: new.args.clone(),
         };
@@ -213,10 +280,7 @@ impl Core {
                 Some(NeedsApproval::Script) => {
                     "the script. Give it as `script`, or the name of a kept one as `kept_script`"
                 }
-                _ => {
-                    "what must be true at the end. Give that as `requirements`, each with a \
-                     `check` that says how anybody can tell"
-                }
+                _ => NO_BRIEF,
             };
             return Err(format!(
                 "Nothing was proposed: in the formation `{}` the user first approves {missing}.",
@@ -254,8 +318,13 @@ impl Core {
 
     fn add_mission(&mut self, id: MissionId, space: Space, terms: Terms, worktree: Worktree) {
         let now = self.now();
+        let duties = terms.formation.arrangement().goal_gate;
         if let Some(goal) = self.ledger.edit::<Item>(terms.goal) {
             let _ = goal.proceed(now);
+            goal.part = (!duties.is_empty()).then(|| {
+                let gate = Gate::new(duties.iter().cloned());
+                Part::whole(id, Scope::Goal, Vec::new(), gate)
+            });
         }
         self.forget_proposals(|proposal| proposal.space == space);
         let mission = Mission::new(id, space, terms, worktree, now);
@@ -274,6 +343,11 @@ impl Core {
         if title.trim().is_empty() {
             return self.acknowledge(Err(Refused::Empty), receipt);
         }
+        let mission = self.ledger.workbench().mission(id);
+        if mission.is_some_and(|mission| !mission.is_over()) {
+            let changed = self.change_mission(id, title, done_means, terms);
+            return self.acknowledge(changed, receipt);
+        }
         let folder = match self.may_begin(id, &terms) {
             Ok((_, project)) => project.folder(),
             Err(why) => return self.acknowledge(Err(why), receipt),
@@ -290,8 +364,9 @@ impl Core {
                 let lead = terms.formation.arrangement().lead;
                 core.add_mission(id, space, terms, worktree);
                 match lead {
-                    Leads::Bot | Leads::Member => core.begin_item(goal),
-                    Leads::Script => Ok(()),
+                    Leads::Bot => core.begin_item(goal),
+                    // Neither the bot nor a script begins the item on its own.
+                    Leads::Member | Leads::Script => Ok(()),
                 }
             });
             core.acknowledge(begun, receipt);
@@ -362,6 +437,17 @@ impl Core {
     }
 }
 
+/// What a mission lacks that the user has to agree to.
+const NO_BRIEF: &str = "what must be true at the end. Give that as `requirements`, each with a \
+                        `check` that says how anybody can tell";
+
+fn brief(new: &NewMission) -> Brief {
+    Brief {
+        requirements: new.requirements.iter().cloned().map(Into::into).collect(),
+        off_limits: new.off_limits.clone(),
+    }
+}
+
 /// How a mission is arranged that the bot wants like this, and the user like that.
 fn formation(wanted: Option<Formation>, wish: Option<WishedMission>) -> Result<Formation, String> {
     match (wanted, wish.map(|wish| wish.formation)) {
@@ -374,14 +460,15 @@ fn formation(wanted: Option<Formation>, wish: Option<WishedMission>) -> Result<F
     }
 }
 
-/// What the user has agreed to, to be added to what is said about the mission.
+/// What the user has agreed to, for an agent to read.
 pub fn describe_brief(brief: &Brief) -> String {
-    let mut text = String::from(". The user has agreed to this:");
-    for Requirement { text: what, check } in &brief.requirements {
-        text += &format!("\n  - must be true: {what} How to tell: {check}");
-    }
-    for what in &brief.off_limits {
-        text += &format!("\n  - off limits: {what}");
-    }
-    text
+    let requirements = brief.requirements.iter().zip(1..);
+    let requirements = requirements.map(|(Requirement { text, check }, number)| {
+        let (text, check) = (text.trim(), check.trim());
+        format!("{number}. {text} To be checked like this: {check}")
+    });
+    let off_limits = brief.off_limits.iter();
+    let off_limits = off_limits.map(|it| format!("- off limits: {}", it.trim()));
+    let lines: Vec<_> = requirements.chain(off_limits).collect();
+    format!("The user has agreed to this:\n\n{}\n\n", lines.join("\n"))
 }

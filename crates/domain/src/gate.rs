@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitId, Duty, Item, Mission, Session, SessionId, Verdict, Workbench, any_path};
+use crate::{
+    CommitId, Duty, Item, Mission, Scope, Session, SessionId, Verdict, Workbench, any_path,
+};
 
 /// How often work is sent back before whoever leads has to say what becomes of it.
 const ROUNDS: usize = 3;
@@ -66,7 +68,19 @@ pub struct Judgement {
     pub checked: String,
     /// What is wrong. The work has passed if there is nothing.
     pub faults: Vec<Fault>,
+    /// What was found out about each requirement of the brief, in its order, if all of the mission
+    /// was judged.
+    #[serde(default)]
+    pub requirements: Vec<Finding>,
     pub at: Timestamp,
+}
+
+/// How it stands with a requirement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Finding {
+    pub is_met: bool,
+    /// How the judge knows.
+    pub how: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +358,11 @@ impl Workbench {
     /// somebody who has judged it before, because they know what was wrong.
     pub fn next_judge(&self, mission: &Mission, item: &Item, duty: &Duty) -> NextJudge {
         let open = self.parts_of(mission.id).filter(|item| !item.is_closed());
+        let open = open.chain(
+            [item]
+                .into_iter()
+                .filter(|it| it.scope() == Some(Scope::Goal)),
+        );
         let open: Vec<_> = open
             .filter_map(|item| Some((item.id, &item.part.as_ref()?.gate)))
             .collect();
@@ -365,7 +384,11 @@ impl Workbench {
             let is_new = !known.contains(&item.id);
             (is_new, *is_busy, known.len())
         });
-        let most = mission.terms.formation.arrangement().items_per_judge;
+        // Whoever holds all of it against the brief has not seen any of it before.
+        let most = match item.scope() {
+            Some(Scope::Goal) => 0,
+            _ => mission.terms.formation.arrangement().items_per_judge,
+        };
         let mut fit = able
             .into_iter()
             .filter(|(_, _, known)| known.contains(&item.id) || known.len() < most);
@@ -378,6 +401,11 @@ impl Workbench {
 }
 
 impl Round {
+    /// What was handed in, once that is known.
+    pub fn work(&self) -> Option<&HandedIn> {
+        self.work.as_ref()
+    }
+
     pub fn judges(&self) -> &[Judge] {
         &self.judges
     }
@@ -454,6 +482,7 @@ mod tests {
         let judgement = Judgement {
             checked: "ran the tests".into(),
             faults: faults.collect(),
+            requirements: Vec::new(),
             at: NOW,
         };
         gate.judge(session(judge), judgement)
