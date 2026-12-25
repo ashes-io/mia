@@ -1,7 +1,10 @@
 //! mia goes on without its window while there is something to do, and ends cleanly however it is
 //! told to.
 
-use std::process::Stdio;
+use std::{
+    process::Stdio,
+    time::{Duration, Instant},
+};
 
 use mia_domain::SessionState;
 use mia_store::Store;
@@ -17,8 +20,10 @@ fn closing_the_window_ends_a_mia_with_nothing_to_do() {
     let (mut mia, window) = desktop.open();
     let service = desktop.sees_service();
     desktop.close(&window);
+    let closed = Instant::now();
     assert!(mia.ends().success());
     service.ends();
+    assert!(closed.elapsed() < Duration::from_secs(10));
     let (_, workbench) = Store::open(&desktop.data()).unwrap();
     assert!(
         workbench.settings.contains_key("window"),

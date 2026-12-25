@@ -217,6 +217,15 @@ impl Desktop {
         self.asks("xdotool", &["getactivewindow"]) == window
     }
 
+    #[track_caller]
+    pub fn bring_to_front(&self, window: &str) {
+        self.wait_until("the window in front", |desktop| {
+            desktop.asks("xdotool", &["windowactivate", window]);
+            thread::sleep(Duration::from_millis(50));
+            desktop.is_in_front(window)
+        });
+    }
+
     /// Opens the window of another program, which then is in front.
     pub fn open_another(&mut self) {
         let another = self.command("xev").args(["-name", "another"]).spawn();
@@ -230,9 +239,19 @@ impl Desktop {
     /// Closes a window as its button does, and waits until it is gone.
     #[track_caller]
     pub fn close(&self, window: &str) {
+        let is_gone = |desktop: &Self| !desktop.windows().iter().any(|it| it == window);
         self.wait_until("the window to close", |desktop| {
-            desktop.press(window, &["alt+F4"]);
-            !desktop.windows().iter().any(|it| it == window)
+            desktop.asks("xdotool", &["windowactivate", window]);
+            thread::sleep(Duration::from_millis(100));
+            if desktop.is_in_front(window) {
+                desktop.keys(&["alt+F4"]);
+            }
+            (0..200).any(|_| {
+                is_gone(desktop) || {
+                    thread::sleep(Duration::from_millis(50));
+                    false
+                }
+            })
         });
     }
 

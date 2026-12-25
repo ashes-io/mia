@@ -4,6 +4,7 @@ use std::{
     env,
     fs::{self, File},
     io::{self, IsTerminal as _},
+    mem,
     os::unix::process::CommandExt as _,
     path::PathBuf,
     process::Stdio,
@@ -44,25 +45,35 @@ pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
     // Whoever starts mia in a terminal has the environment of the shell already.
     let in_terminal = io::stdin().is_terminal() || io::stdout().is_terminal();
     let words = log(mia);
-    let mut service = mia.command();
-    forget_tokens(&mut service);
-    let mut service = service
-        .arg(if in_terminal { "serve" } else { "service" })
-        .current_dir(env::home_dir().unwrap_or_else(|| "/".into()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(File::create(&words)?)
-        .spawn()?;
+    let spawn = || {
+        let mut service = mia.command();
+        forget_tokens(&mut service);
+        service
+            .arg(if in_terminal { "serve" } else { "service" })
+            .current_dir(env::home_dir().unwrap_or_else(|| "/".into()))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(File::create(&words)?)
+            .spawn()
+    };
+    let mut service = spawn()?;
+    let mut tried_again = false;
     let end = Instant::now() + PATIENCE;
     loop {
         if !matches!(mia_link::call(&mia.run, build)?, Called::Nobody) {
             return Ok(());
         }
-        // One that finds another service ends too, and that is the one to wait for.
-        if let Some(status) = service.try_wait()?
-            && !status.success()
-        {
-            return Err(io::Error::other(last_line(&fs::read(&words)?)));
+        if let Some(status) = service.try_wait()? {
+            if !status.success() {
+                return Err(io::Error::other(last_line(&fs::read(&words)?)));
+            }
+            if !matches!(mia_link::call(&mia.run, build)?, Called::Nobody) {
+                return Ok(());
+            }
+            // The service it has found has ended in the meantime.
+            if !mem::replace(&mut tried_again, true) {
+                service = spawn()?;
+            }
         }
         if Instant::now() > end {
             let words = "mia's service does not answer";

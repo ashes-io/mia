@@ -249,7 +249,10 @@ impl Life {
     fn hear(&mut self, heard: Heard) -> ControlFlow<Reason> {
         match heard {
             Heard::Opened(window) => {
-                self.stays = Instant::now();
+                // Others that were open before a crash may still be on their way back.
+                if self.opening.is_some() {
+                    self.stays = Instant::now();
+                }
                 if let Some(word) = self.unsaid.take() {
                     self.windows.ask(window, value(&word));
                 }

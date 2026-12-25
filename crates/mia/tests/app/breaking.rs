@@ -1,6 +1,6 @@
 //! The service breaks, or is another one than before.
 
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, path::PathBuf, process::Command, thread, time::Duration};
 
 use mia_domain::SessionState;
 
@@ -40,17 +40,30 @@ fn two_windows_have_the_same_service() {
     desktop.wait_until("two windows", |desktop| desktop.windows().len() == 2);
     assert_eq!(desktop.sees_service(), broken);
 
-    // Both want a new one, and there is one of that, too.
+    // Both want a new one, and there is one of that, too, even if the first window is closed
+    // before the second one has found its way back.
+    desktop.bring_to_front(&first);
+    two.signal("STOP");
     broken.signal("KILL");
     broken.ends();
-    one.goes_on();
-    two.goes_on();
     let service = desktop.sees_service();
+    let socket = text(&desktop.run().join("mia/window.sock")).to_owned();
+    desktop.wait_until("the first window to be back", |_| {
+        let sockets = fs::read_to_string("/proc/net/unix").unwrap();
+        sockets
+            .lines()
+            .filter(|line| line.ends_with(&socket))
+            .count()
+            >= 2
+    });
+    thread::sleep(Duration::from_millis(200));
 
     desktop.close(&first);
     one.ends();
+    two.signal("CONT");
     service.goes_on();
-    assert!(two.is_running());
+    two.goes_on();
+    assert_eq!(desktop.sees_service(), service);
     assert!(desktop.start(&["quit"]).ends().success());
     service.ends();
     assert!(two.ends().success());
@@ -113,4 +126,29 @@ fn a_service_that_breaks_again_and_again_waits_for_the_user() {
     assert!(!desktop.has_service());
     desktop.close(&window);
     assert!(mia.ends().success());
+}
+
+#[test]
+fn a_start_whose_service_found_one_that_just_ended_starts_another() {
+    let desktop = Desktop::new();
+    let run = desktop.run().join("mia");
+    fs::create_dir_all(&run).unwrap();
+    let lock = fs::File::create(run.join("mia.lock")).unwrap();
+    lock.try_lock().unwrap();
+
+    let mut starting = desktop.start(&["start"]);
+    desktop.wait_until("the first service", Desktop::has_service);
+    starting.signal("STOP");
+    let fleeting = mia_link::Build::from("fleeting".to_owned());
+    let windows = mia_link::Windows::admit(&run, fleeting, |_| {}).unwrap();
+    desktop.wait_until("the first service to leave", |desktop| {
+        !desktop.has_service()
+    });
+    drop((windows, lock));
+    starting.signal("CONT");
+
+    assert!(starting.ends().success());
+    let service = desktop.sees_service();
+    assert!(desktop.start(&["quit"]).ends().success());
+    service.ends();
 }
