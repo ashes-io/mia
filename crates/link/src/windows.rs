@@ -17,7 +17,7 @@ use std::{
 };
 
 use mia_browser::{Browser, Event, Events, PageId, Size, View};
-use mia_domain::{Command, Refused, Trouble, Workbench};
+use mia_domain::{Cancel, Command, Refused, Secret, Trouble, Workbench};
 use mia_engine::{Answer, Engine, Follower, News};
 use mia_terminal::{Relay, Terminal};
 use serde::Serialize;
@@ -34,7 +34,9 @@ use crate::{
     frames::{Frame, Frames, Number, Voice},
     meeting::{Purpose, greet, hear, socket},
     pages::{self, SharedMemory},
-    questions::{Ask, Browsed, Question, Remark, Seen, SessionNews, TerminalNews},
+    questions::{
+        Ask, Browsed, GiveSecret, Question, Remark, SecretFrame, Seen, SessionNews, TerminalNews,
+    },
 };
 
 /// The windows of the service, and whoever else speaks to it. Dropping this hangs up on them.
@@ -139,6 +141,11 @@ impl Windows {
         Ok(Self(shared))
     }
 
+    /// Lets in a connection that has come from elsewhere.
+    pub fn let_in(&self, carrier: Arc<dyn Carrier>) -> io::Result<()> {
+        self.0.let_in(carrier).map(drop)
+    }
+
     /// What windows see from now on. Until the first time they wait. When this returns, nothing
     /// here has the engine that was shown before.
     pub fn show(&self, shown: Result<Arc<Engine>, Trouble>) {
@@ -239,29 +246,11 @@ impl Shared {
 
     fn accept(self: Arc<Self>, listener: &UnixListener) {
         for stream in listener.incoming() {
-            let id = self.next.fetch_add(1, Ordering::Relaxed);
             let served = stream.and_then(|stream| {
                 let Ok(carrier) = of_this_user(stream) else {
                     return Ok(true);
                 };
-                let mut callers = self.callers();
-                if callers.closed {
-                    return Ok(false);
-                }
-                callers.carriers.insert(id, carrier.clone());
-                drop(callers);
-                let shared = self.clone();
-                let thread = thread::Builder::new().name("caller".into());
-                let spawned = thread.spawn(move || {
-                    // Whatever was wrong, there is nobody left to tell.
-                    let _ = shared.serve(id, carrier);
-                    shared.callers().carriers.remove(&id);
-                    shared.left.notify_all();
-                });
-                if spawned.is_err() {
-                    self.callers().carriers.remove(&id);
-                }
-                spawned.map(|_| true)
+                self.let_in(carrier)
             });
             match served {
                 Ok(true) => {}
@@ -270,6 +259,28 @@ impl Shared {
                 Err(_) => thread::sleep(Duration::from_millis(100)),
             }
         }
+    }
+
+    fn let_in(self: &Arc<Self>, carrier: Arc<dyn Carrier>) -> io::Result<bool> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut callers = self.callers();
+        if callers.closed {
+            return Ok(false);
+        }
+        callers.carriers.insert(id, carrier.clone());
+        drop(callers);
+        let shared = self.clone();
+        let thread = thread::Builder::new().name("caller".into());
+        let spawned = thread.spawn(move || {
+            // Whatever was wrong, there is nobody left to tell.
+            let _ = shared.serve(id, carrier);
+            shared.callers().carriers.remove(&id);
+            shared.left.notify_all();
+        });
+        if spawned.is_err() {
+            self.callers().carriers.remove(&id);
+        }
+        spawned.map(|_| true)
     }
 
     fn serve(&self, id: u64, carrier: Arc<dyn Carrier>) -> io::Result<()> {
@@ -312,10 +323,15 @@ impl Shared {
             let caller = caller.clone();
             move |answer| caller.errands.pass_on(answer)
         });
-        while let Ok((number, said)) = frames.next()
-            && let Ok(question) = serde_json::from_slice(&said)
-        {
-            self.answer(&caller, window, number, question);
+        while let Ok((number, said)) = frames.next() {
+            match SecretFrame::read(&said) {
+                Some(Ok((give, secret))) => self.answer_secret(&caller, number, give, secret),
+                Some(Err(())) => break,
+                None => match serde_json::from_slice(&said) {
+                    Ok(question) => self.answer(&caller, window, number, question),
+                    Err(_) => break,
+                },
+            }
         }
 
         caller.voice.hang_up();
@@ -350,6 +366,33 @@ impl Shared {
             Some(view) => pages::show(page, view, events, memory, voice, frames),
             None => Ok(()),
         }
+    }
+
+    fn answer_secret(
+        &self,
+        caller: &Arc<Caller>,
+        number: Number,
+        give: GiveSecret,
+        secret: Secret,
+    ) {
+        if !caller.voice.may_carry_secrets() {
+            let refused = Err::<(), _>(Refused::NotEncrypted);
+            return caller.errands.say(frame(number, &refused));
+        }
+        let shown = self.shown();
+        let Some(Ok(engine)) = &*shown else {
+            let refused = Err::<(), _>(Refused::OutOfReach);
+            return caller.errands.say(frame(number, &refused));
+        };
+        let errand = match give {
+            GiveSecret::ProviderKey(provider) => {
+                caller.once(number, engine.store_key(provider, secret))
+            }
+            GiveSecret::Variable { agent, name } => {
+                caller.once(number, engine.store_variable(agent, name, secret))
+            }
+        };
+        caller.errands.begin(number, errand);
     }
 
     fn answer(
@@ -395,6 +438,7 @@ impl Shared {
                 caller.follow_workbench(number, shown.as_ref());
             }
             Question::Engine(ask) => {
+                let ask = *ask;
                 let shown = self.shown();
                 match &*shown {
                     Some(Ok(engine)) => {
@@ -520,6 +564,21 @@ impl Caller {
             }
             Ask::Models(agent) => self.once(number, engine.models(agent)),
             Ask::Find(agent) => self.once(number, engine.find(agent)),
+            Ask::DeleteVariable { agent, name } => {
+                self.once(number, engine.delete_variable(agent, name))
+            }
+            Ask::DeleteKey(provider) => self.once(number, engine.delete_key(provider)),
+            Ask::CheckKey(provider) => self.once(number, engine.check_key(provider)),
+            Ask::ListModels(provider) => {
+                self.cancellable(number, |cancel| engine.list_models(provider, cancel))
+            }
+            Ask::TestModel {
+                provider,
+                model,
+                options,
+            } => self.cancellable(number, |cancel| {
+                engine.test_model(provider, model, options, cancel)
+            }),
             Ask::Draft { helper, material } => self.once(number, engine.draft(helper, material)),
             Ask::DraftAboutChanges { worker, helper } => {
                 self.once(number, engine.draft_about_changes(worker, helper))
@@ -530,6 +589,27 @@ impl Caller {
     fn once<T: Serialize + Send + 'static>(&self, number: Number, it: Answer<T>) -> Errand {
         let voice = self.voice.clone();
         Box::pin(async move { voice.send(&answer(number, &it.get().await)) })
+    }
+
+    fn cancellable<T: Serialize + Send + 'static>(
+        &self,
+        number: Number,
+        ask: impl FnOnce(Cancel) -> Answer<T>,
+    ) -> Errand {
+        struct CancelOnDrop(Cancel);
+        impl Drop for CancelOnDrop {
+            fn drop(&mut self) {
+                self.0.cancel();
+            }
+        }
+        let cancel = Cancel::new();
+        let guard = CancelOnDrop(cancel.clone());
+        let it = ask(cancel);
+        let voice = self.voice.clone();
+        Box::pin(async move {
+            let _guard = guard;
+            voice.send(&answer(number, &it.get().await));
+        })
     }
 
     fn follow<T: Serialize + Send + 'static>(

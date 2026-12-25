@@ -36,6 +36,7 @@ mod proposal;
 mod queue;
 mod review;
 mod schedule;
+mod secret;
 mod session;
 mod settings;
 mod shared_list;
@@ -100,6 +101,7 @@ pub use review::{
     Leftover, Loss, Review, Snapshot, Standing,
 };
 pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
+pub use secret::{KeyringError, Secret};
 pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;

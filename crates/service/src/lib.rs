@@ -27,6 +27,7 @@ use self::notices::Notice;
 
 pub use self::{
     crash::{left_behind, watch as watch_for_crashes},
+    debug::Witness,
     desktop::{Desktop, forget_tokens},
     life::run,
     mia::Mia,

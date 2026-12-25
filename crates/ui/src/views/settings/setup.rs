@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, rc::Rc, time::Duration};
 
 use gpui_kit::{prelude::*, *};
 use mia_domain::ProviderId;
@@ -7,7 +7,7 @@ use serde::Deserialize as _;
 use serde_json::Value;
 
 use super::words::Problem;
-use crate::{thread::on_a_thread, window::desk::Desk};
+use crate::{Host, window::desk::Desk};
 
 /// The providers and models as all pages of the settings see and change them.
 pub struct Setup {
@@ -96,6 +96,10 @@ impl Setup {
         &self.settings
     }
 
+    pub fn host(&self, cx: &App) -> Rc<dyn Host> {
+        self.desk.read(cx).host().clone()
+    }
+
     pub fn providers(&self) -> &[Provider] {
         &self.settings.providers
     }
@@ -179,9 +183,9 @@ impl Setup {
             return;
         }
         let name = provider.name.clone().into();
-        let delete = on_a_thread(move || provider.delete_key());
+        let delete = self.host(cx).delete_key(&provider, cx);
         cx.spawn(async move |setup, cx| {
-            if let Some(Err(error)) = delete.await {
+            if let Err(error) = delete.await {
                 let tell = |setup: &mut Self, cx: &mut Context<Self>| {
                     setup.left_behind = Some((name, error));
                     cx.notify();
@@ -286,7 +290,7 @@ impl Setup {
     pub fn list_models(&mut self, provider: ProviderId, cx: &mut Context<Self>) {
         self.listing = self.call(
             provider,
-            Provider::list_models,
+            |host, provider, cancel, cx| host.list_models(provider, cancel, cx),
             |setup| setup.listing.as_mut(),
             cx,
         );
@@ -304,8 +308,8 @@ impl Setup {
             return;
         };
         let model = model.clone();
-        let test = move |provider: &Provider, cancel: &Cancel| {
-            provider.test(&model, &BTreeMap::new(), cancel)
+        let test = move |host: &dyn Host, provider: &Provider, cancel: Cancel, cx: &mut App| {
+            host.test_model(provider, &model, &BTreeMap::new(), cancel, cx)
         };
         fn place(setup: &mut Setup) -> Option<&mut Call<Duration>> {
             setup.trial.as_mut().map(|(_, call)| call)
@@ -332,11 +336,11 @@ impl Setup {
         cx.notify();
     }
 
-    /// Calls the provider on a thread of its own. `place` is where the call is kept.
-    fn call<T: Send + 'static>(
+    /// Calls the provider through the service. `place` is where the call is kept.
+    fn call<T: 'static>(
         &mut self,
         provider: ProviderId,
-        work: impl FnOnce(&Provider, &Cancel) -> Result<T, CallError> + Send + 'static,
+        work: impl FnOnce(&dyn Host, &Provider, Cancel, &mut App) -> Task<Result<T, CallError>>,
         place: fn(&mut Self) -> Option<&mut Call<T>>,
         cx: &mut Context<Self>,
     ) -> Option<Call<T>> {
@@ -347,18 +351,16 @@ impl Setup {
             outcome: None,
             cancel: cancel.clone(),
         };
-        let work = {
-            let cancel = cancel.clone();
-            on_a_thread(move || work(&known, &cancel))
-        };
+        let host = self.host(cx);
+        let task = work(&*host, &known, cancel.clone(), cx);
         cx.spawn(async move |setup, cx| {
-            let outcome = work.await;
+            let outcome = task.await;
             let tell = |setup: &mut Self, cx: &mut Context<Self>| {
                 // Another call may have taken its place.
                 if !cancel.is_canceled()
                     && let Some(call) = place(setup)
                 {
-                    call.outcome = outcome;
+                    call.outcome = Some(outcome);
                     cx.notify();
                 }
             };

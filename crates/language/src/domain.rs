@@ -306,11 +306,13 @@ impl Language {
             Refused::Item(ItemError::NothingToDecide) => self.nothing_is_left_to_decide(),
             Refused::Item(ItemError::WorkersRunning(_)) => self.workers_are_still_on_it(),
             Refused::InMission => self.belongs_to_a_mission(),
+            Refused::NotEncrypted => self.secrets_need_an_encrypted_line(),
             Refused::NotJudged => self.others_have_to_judge_it_first(),
             Refused::Quitting => self.mia_is_about_to_end(),
             Refused::OutOfReach => self.service_out_of_reach(),
             Refused::Unknown => self.service_ended_meanwhile(),
             Refused::Agent(obstacle) => return self.obstacle(obstacle),
+            Refused::Keyring(error) => return error.0.clone(),
             Refused::Landing(hurdle) => return self.hurdle(hurdle),
             Refused::Script(error) => return self.script_error(error),
             Refused::WrongSetting(reason)

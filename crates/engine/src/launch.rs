@@ -12,7 +12,7 @@ use mia_domain::{
     Refused, Role, Session, SessionId, Space, TrustedFolder, Variable, Worktree,
 };
 use mia_git::Git;
-use mia_keyring::Secret;
+use mia_keyring::{Keyring, Place};
 use mia_terminal::{Palette, Size, Terminal};
 
 use crate::{
@@ -29,6 +29,7 @@ pub struct Launch {
     git: Git,
     agent: Arc<dyn Agent>,
     installation: AgentPreferences,
+    keyring: Arc<dyn Keyring>,
     folder: TrustedFolder,
     /// A worker's own copy of `folder`, once it is planned.
     worktree: Option<Worktree>,
@@ -77,7 +78,7 @@ impl Launch {
             }
             None => self.folder,
         };
-        let cli = find(&*self.agent, self.installation)?;
+        let cli = find(&*self.agent, self.installation, &*self.keyring)?;
         if self.leash.cancel.is_canceled() {
             return Err(Obstacle::Failed("nobody wants it any more".into()));
         }
@@ -140,6 +141,7 @@ impl Core {
             worktrees: self.worktrees.clone(),
             agent,
             installation: agents.agents.remove(id).unwrap_or_default(),
+            keyring: self.keyring.clone(),
             folder: self.folder(session)?,
             who: self.who(session).map_err(failed)?,
             session: session.id,
@@ -247,7 +249,8 @@ impl Core {
         };
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
         let installation = agents.agents.remove(id).unwrap_or_default();
-        let work = move || work(&*agent, find(&*agent, installation)?);
+        let keyring = self.keyring.clone();
+        let work = move || work(&*agent, find(&*agent, installation, &*keyring)?);
         self.in_background(work, move |_, outcome| {
             let _ = answer.try_send(outcome.map_err(Refused::Agent));
         });
@@ -267,7 +270,11 @@ pub fn obstacle(error: OpenError) -> Obstacle {
 
 /// Finds the user's installation of an agent. This runs its program, after the system may have
 /// asked the user to unlock the keyring.
-pub fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Obstacle> {
+pub fn find(
+    agent: &dyn Agent,
+    installation: AgentPreferences,
+    keyring: &dyn Keyring,
+) -> Result<Cli, Obstacle> {
     let AgentPreferences {
         program,
         environment,
@@ -277,11 +284,10 @@ pub fn find(agent: &dyn Agent, installation: AgentPreferences) -> Result<Cli, Ob
     let value = |(name, variable): (String, Variable)| match variable {
         Variable::Text(text) => Ok((name, text)),
         Variable::Secret => {
-            let secret = Secret::variable(&profile.id, &name).find();
-            let secret = secret.map_err(|error| Obstacle::NoKeyring(error.to_string()))?;
-            let text = secret.and_then(|secret| String::from_utf8(secret).ok());
-            match text {
-                Some(text) => Ok((name, text)),
+            let secret = keyring.find(&Place::variable(&profile.id, &name));
+            let secret = secret.map_err(|error| Obstacle::NoKeyring(error.0))?;
+            match secret {
+                Some(secret) => Ok((name, secret.expose().to_owned())),
                 None => Err(Obstacle::NoSecret(name)),
             }
         }

@@ -7,9 +7,6 @@ mod automations;
 mod bench;
 mod bots;
 mod browser;
-#[path = "../../../models/tests/common/desktop.rs"]
-#[allow(dead_code, reason = "each test program uses a part of this")]
-mod desktop;
 mod drafts;
 mod github;
 mod items;

@@ -1539,7 +1539,7 @@ mod tests {
         AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
         PermissionMode, Picture, PictureId, Portrait, Profile, Role, Run, Written,
     };
-    use mia_models::{Draft, Helper};
+    use mia_models::{CallError, Draft, Helper, Model, Provider};
     use uuid::Uuid;
 
     use super::*;
@@ -1703,6 +1703,57 @@ mod tests {
 
         fn models(&self, _: &AgentId, _: &mut App) -> Task<Result<Vec<ModelSpec>, Refused>> {
             unreachable!("there are no agents")
+        }
+
+        fn store_variable(
+            &self,
+            _: &AgentId,
+            _: &str,
+            _: mia_domain::Secret,
+            _: &mut App,
+        ) -> Task<Result<(), Refused>> {
+            unreachable!("there are no secrets")
+        }
+
+        fn delete_variable(&self, _: &AgentId, _: &str, _: &mut App) -> Task<Result<(), Refused>> {
+            unreachable!("there are no secrets")
+        }
+
+        fn store_key(
+            &self,
+            _: &Provider,
+            _: mia_domain::Secret,
+            _: &mut App,
+        ) -> Task<Result<(), CallError>> {
+            unreachable!("there are no providers")
+        }
+
+        fn delete_key(&self, _: &Provider, _: &mut App) -> Task<Result<(), CallError>> {
+            unreachable!("there are no providers")
+        }
+
+        fn check_key(&self, _: &Provider, _: &mut App) -> Task<Result<(), CallError>> {
+            unreachable!("there are no providers")
+        }
+
+        fn list_models(
+            &self,
+            _: &Provider,
+            _: mia_domain::Cancel,
+            _: &mut App,
+        ) -> Task<Result<Vec<Model>, CallError>> {
+            unreachable!("there are no providers")
+        }
+
+        fn test_model(
+            &self,
+            _: &Provider,
+            _: &Model,
+            _: &BTreeMap<String, mia_domain::OptionValue>,
+            _: mia_domain::Cancel,
+            _: &mut App,
+        ) -> Task<Result<Duration, CallError>> {
+            unreachable!("there are no providers")
         }
 
         fn follow_review(&self, _: SessionId, _: TellReview, _: &mut App) -> Task<()> {

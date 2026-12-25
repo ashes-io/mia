@@ -12,5 +12,9 @@ mia-domain.workspace = true
 oo7.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+uuid.workspace = true
+
 [lints]
 workspace = true

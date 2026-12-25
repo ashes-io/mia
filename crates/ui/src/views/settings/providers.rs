@@ -1,7 +1,5 @@
 //! All providers, and how another one is added.
 
-use std::env;
-
 use gpui_kit::{
     component::{Disableable as _, StyledExt as _, spinner::Spinner},
     prelude::*,
@@ -184,11 +182,14 @@ impl NewProvider {
             },
         };
         // Started from the desktop, mia sees few variables. The keyring works for everyone.
-        if let KeySource::Environment(name) = &draft.key
-            && env::var_os(name).is_none()
-        {
-            draft.key = KeySource::Keyring;
-        }
+        let variable_probe = match &draft.key {
+            KeySource::Environment(_) => {
+                let probe = draft.clone();
+                draft.key = KeySource::Keyring;
+                Some(probe)
+            }
+            _ => None,
+        };
         let setup = self.setup.read(cx);
         let free = |name: &String| !setup.is_taken(name, id);
         let name = draft.name.clone();
@@ -202,6 +203,37 @@ impl NewProvider {
             .update(cx, |setup, cx| setup.set_draft(Some(draft), cx));
         self.chosen = Some(nth);
         self.show_form(id, window, cx);
+        if let Some(probe) = variable_probe {
+            let host = self.desk.read(cx).host().clone();
+            let checked = host.check_key(&probe, cx);
+            cx.spawn_in(window, async move |page, cx| {
+                if checked.await.is_ok() {
+                    page.update_in(cx, |page, window, cx| {
+                        let unchanged = page
+                            .setup
+                            .read(cx)
+                            .draft()
+                            .is_some_and(|it| it.id == id && it.key == KeySource::Keyring);
+                        if unchanged {
+                            page.setup.update(cx, |setup, cx| {
+                                setup
+                                    .change_provider(
+                                        id,
+                                        None,
+                                        |provider| provider.key = probe.key,
+                                        cx,
+                                    )
+                                    .ok();
+                            });
+                            page.show_form(id, window, cx);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        }
     }
 
     fn show_form(&mut self, draft: ProviderId, window: &mut Window, cx: &mut Context<Self>) {

@@ -15,6 +15,7 @@ use mia_domain::{
     AgentChoice, AgentSettings, Cancel, Entry, InputId, Outcome, Passage, PermissionMode, Refused,
     Role, Selection, SessionId, Signal, TrustedFolder, Update,
 };
+use mia_keyring::Keyring;
 use mia_models::{Draft, Helper, Helpers, Job};
 
 use crate::{
@@ -34,7 +35,7 @@ pub const DRAFTS: &str = "drafts";
 /// What is being written, and by whom.
 #[derive(Default)]
 pub struct Drafts {
-    helpers: Arc<Helpers>,
+    pub helpers: Arc<Helpers>,
     /// Stops each text that is being written.
     pub open: HashMap<InputId, Cancel>,
 }
@@ -56,13 +57,14 @@ impl Core {
         let writer = Writer {
             agents: all_agents(&self.agents, &agents),
             settings: agents,
+            keyring: self.keyring.clone(),
             folder: self.private.join(DRAFTS).join(id.to_string()),
             bridge: self.bridge.clone(),
             program: self.program.clone(),
         };
         let cancel = Cancel::new();
         self.drafts.open.insert(id, cancel.clone());
-        let (helpers, now) = (self.drafts.helpers.clone(), self.now());
+        let (helpers, keys, now) = (self.drafts.helpers.clone(), self.keys(), self.now());
         let language = self.language();
         let write = move || {
             let job = Job {
@@ -73,7 +75,7 @@ impl Core {
             let agent = |choice: Option<&AgentChoice>, prompt: &str, cancel: &Cancel| {
                 writer.write(choice, prompt, cancel)
             };
-            helpers.run(&job, &settings, &agent, &cancel, now)
+            helpers.run(&job, &settings, &keys, &agent, &cancel, now)
         };
         self.in_background(write, move |core, draft| {
             core.drafts.open.remove(&id);
@@ -86,6 +88,7 @@ impl Core {
 struct Writer {
     agents: Vec<Arc<dyn Agent>>,
     settings: AgentSettings,
+    keyring: Arc<dyn Keyring>,
     /// For this one text only.
     folder: PathBuf,
     bridge: Arc<Bridge>,
@@ -120,7 +123,7 @@ impl Writer {
                 continue;
             };
             let installation = self.settings.agents.get(&choice.agent).cloned();
-            match find(&**agent, installation.unwrap_or_default()) {
+            match find(&**agent, installation.unwrap_or_default(), &*self.keyring) {
                 Ok(cli) => {
                     let written = self.run(&**agent, &cli, &choice, prompt, cancel);
                     let _ = fs::remove_dir_all(&self.folder);

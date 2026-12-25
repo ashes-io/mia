@@ -67,7 +67,7 @@ pub enum KeySource {
     None,
     /// The environment variable with this name, as mia itself sees it.
     Environment(String),
-    /// The system's keyring, where [`Provider::store_key`] puts it.
+    /// The system's keyring.
     Keyring,
 }
 

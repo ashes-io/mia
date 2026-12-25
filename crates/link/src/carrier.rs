@@ -31,6 +31,11 @@ pub trait Carrier: Send + Sync {
 
     /// Both ends are on one machine for certain, so they may share memory.
     fn is_here(&self) -> bool;
+
+    /// Nobody else can listen in, and the other end has proved who it is.
+    fn is_paired_and_encrypted(&self) -> bool {
+        false
+    }
 }
 
 impl Carrier for UnixStream {

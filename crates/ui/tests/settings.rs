@@ -2,9 +2,6 @@
 
 extern crate gpui_kit as gpui;
 
-#[path = "../../models/tests/common/desktop.rs"]
-#[allow(dead_code, reason = "each test program uses a part of this")]
-mod desktop;
 #[allow(
     dead_code,
     unused_imports,
@@ -15,9 +12,8 @@ mod sample;
 mod server;
 mod user;
 
-use std::{collections::BTreeMap, fs, net::TcpListener, thread, time::Duration};
+use std::{collections::BTreeMap, fs, net::TcpListener};
 
-use desktop::Desktop;
 use gpui_kit::{
     Role, TestAppContext,
     component::{ActiveTheme as _, ThemeMode},
@@ -26,7 +22,6 @@ use gpui_kit::{
 use jiff::SignedDuration;
 use mia_browser::{DownloadError, Fetched, NoBrowser, Program};
 use mia_domain::*;
-use mia_keyring::Secret;
 use mia_models::{
     CallError, Cancel, Helper, KeySource, Model, ModelOption, Protocol, Provider, Proxy, Runner,
     Settings, presets,
@@ -353,16 +348,8 @@ fn reveals_the_key(text: &str) -> bool {
     text.contains("QZQZ")
 }
 
-#[test]
-fn a_key_goes_to_the_keyring_and_can_be_seen_nowhere() {
-    let desktop = Desktop::start();
-    let printed = desktop.run("enter_a_key");
-    assert!(!reveals_the_key(&printed), "{printed}");
-}
-
 #[gpui_kit::test]
-#[ignore = "started by another test"]
-async fn enter_a_key(cx: &mut TestAppContext) {
+async fn a_key_goes_to_the_keyring_and_can_be_seen_nowhere(cx: &mut TestAppContext) {
     let mock = MockApi::start();
     mock.offer([mock_api::Model::new("m-1")]);
     let mut home = provider(1, "Home");
@@ -385,7 +372,8 @@ async fn enter_a_key(cx: &mut TestAppContext) {
     // The key works, and it is nowhere among what mia keeps.
     let kept = kept(&user).remove(0);
     assert_eq!(kept.key, KeySource::Keyring);
-    kept.list_models(&Cancel::new()).unwrap();
+    let secrets = user.backstage.secrets.borrow().clone();
+    kept.list_models(&secrets, &Cancel::new()).unwrap();
     assert!(!reveals_the_key(&format!(
         "{:?}",
         user.backstage.sent.borrow()
@@ -424,21 +412,14 @@ async fn enter_a_key(cx: &mut TestAppContext) {
 
     user.click("Remove Home…");
     user.click("Remove Home");
-    user.wait(|_| {
-        // The keyring may refuse to delete a key while somebody else asks for it.
-        thread::sleep(Duration::from_millis(500));
-        kept.check_key() == Err(CallError::MissingKey)
+    user.wait(|user| {
+        let secrets = user.backstage.secrets.borrow().clone();
+        kept.check_key(&secrets) == Err(CallError::MissingKey)
     });
 }
 
-#[test]
-fn a_new_provider_comes_with_its_key() {
-    Desktop::start().run("add_a_provider_with_a_key");
-}
-
 #[gpui_kit::test]
-#[ignore = "started by another test"]
-async fn add_a_provider_with_a_key(cx: &mut TestAppContext) {
+async fn a_new_provider_comes_with_its_key(cx: &mut TestAppContext) {
     let mock = MockApi::start();
     let mut user = in_settings("Providers", Settings::default(), cx).await;
     user.click("Add a provider");
@@ -452,21 +433,17 @@ async fn add_a_provider_with_a_key(cx: &mut TestAppContext) {
     user.fill("Key", KEY);
     user.click("Add the provider");
     user.wait_to_see("How mia reaches this provider");
-    assert_eq!(kept(&user)[0].check_key(), Ok(()));
+    let secrets = user.backstage.secrets.borrow().clone();
+    assert_eq!(kept(&user)[0].check_key(&secrets), Ok(()));
     user.wait_to_see("Stored in the system keyring");
 }
 
-#[test]
-fn a_keyring_that_does_not_open_is_reported_at_the_key() {
-    Desktop::locked().run("miss_the_keyring");
-}
-
 #[gpui_kit::test]
-#[ignore = "started by another test"]
-async fn miss_the_keyring(cx: &mut TestAppContext) {
+async fn a_keyring_that_does_not_open_is_reported_at_the_key(cx: &mut TestAppContext) {
     let mut home = provider(1, "Home");
     home.key = KeySource::Keyring;
     let mut user = in_settings("Providers", with_providers([home]), cx).await;
+    user.backstage.secrets.borrow_mut().broken = Some("it is locked and was not unlocked".into());
     user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
     let complains = |user: &mut User| {
         let alerts = user.names(Role::Alert);
@@ -1223,15 +1200,10 @@ async fn an_added_agent_that_does_not_answer_says_so_and_can_be_removed(cx: &mut
     assert!(!user.sees("Mine, /usr/bin/mine, Ready"));
 }
 
-#[test]
-fn a_secret_variable_goes_to_the_keyring_and_a_plain_one_to_the_settings() {
-    let printed = Desktop::start().run("add_variables");
-    assert!(!reveals_the_key(&printed), "{printed}");
-}
-
 #[gpui_kit::test]
-#[ignore = "started by another test"]
-async fn add_variables(cx: &mut TestAppContext) {
+async fn a_secret_variable_goes_to_the_keyring_and_a_plain_one_to_the_settings(
+    cx: &mut TestAppContext,
+) {
     let mut user = in_settings("Agents", Settings::default(), cx).await;
     user.click(CLAUDE);
     user.fill("Variable", "2 fast");
@@ -1248,8 +1220,15 @@ async fn add_variables(cx: &mut TestAppContext) {
     user.wait_to_see("In the system keyring");
     assert!(!reveals_the_key(&user.everything()));
     assert_eq!(environment(&user)["TOKEN"], Variable::Secret);
-    let secret = Secret::variable(&claude, "TOKEN");
-    assert_eq!(secret.find().unwrap().as_deref(), Some(KEY.as_bytes()));
+    let stored = |user: &User| {
+        user.backstage
+            .secrets
+            .borrow()
+            .variables
+            .get(&(claude.clone(), "TOKEN".into()))
+            .cloned()
+    };
+    assert_eq!(stored(&user).as_deref(), Some(KEY));
 
     user.click("Keep the value secret");
     user.fill("Variable", "PLACE");
@@ -1261,11 +1240,49 @@ async fn add_variables(cx: &mut TestAppContext) {
 
     user.click("Remove TOKEN");
     assert!(!environment(&user).contains_key("TOKEN"));
-    user.wait(|_| {
-        // The keyring may refuse to delete a secret while somebody else asks for it.
-        thread::sleep(Duration::from_millis(500));
-        secret.find() == Ok(None)
-    });
+    user.wait(|user| stored(user).is_none());
+}
+
+#[gpui_kit::test]
+async fn entering_a_secret_variable_again_under_the_same_name_makes_the_agent_ready_at_once(
+    cx: &mut TestAppContext,
+) {
+    let claude = AgentId("claude".into());
+    let mut agents = AgentSettings::default();
+    let mut preferences = AgentPreferences::default();
+    preferences
+        .environment
+        .insert("TOKEN".into(), Variable::Secret);
+    agents.agents.insert(claude.clone(), preferences);
+    let mut workbench = Workbench::default();
+    workbench
+        .settings
+        .insert("window".into(), json!({ "language": "English" }));
+    workbench.settings.insert(
+        AgentSettings::NAME.into(),
+        serde_json::to_value(agents).unwrap(),
+    );
+
+    let backstage = sample::Backstage::default();
+    backstage
+        .secrets
+        .borrow_mut()
+        .needed_variables
+        .insert(claude, vec!["TOKEN".into()]);
+    let mut user = User::with(Ok(std::sync::Arc::new(workbench)), backstage, cx).await;
+    user.resize(1400., 4000.);
+    user.press("ctrl-,");
+    user.click("Agents");
+    user.click("Claude Code, The value of TOKEN is no longer in the keyring, Cannot be used");
+    assert!(user.sees("The value of TOKEN is no longer in the keyring"));
+
+    // Entering TOKEN again under the same name refreshes the agent without pressing "Look again".
+    user.fill("Variable", "TOKEN");
+    user.fill("Value", KEY);
+    user.click("Add the variable");
+    user.wait_to_see("2.1.357  ·  /usr/bin/claude");
+    assert!(!user.sees("The value of TOKEN is no longer in the keyring"));
+    assert!(!reveals_the_key(&user.everything()));
 }
 
 // The browser

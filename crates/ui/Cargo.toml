@@ -14,7 +14,6 @@ image = { workspace = true, features = ["jpeg", "webp"] }
 jiff.workspace = true
 mia-browser.workspace = true
 mia-domain.workspace = true
-mia-keyring.workspace = true
 mia-language.workspace = true
 mia-models.workspace = true
 mia-terminal.workspace = true

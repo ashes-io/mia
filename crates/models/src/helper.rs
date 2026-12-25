@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use mia_domain::{AgentChoice, OptionValue, ProviderId};
 use serde::{Deserialize, Serialize};
 
-use crate::{CallError, Cancel, Prompt, Settings};
+use crate::{CallError, Cancel, Keys, Prompt, Settings};
 
 /// A small text job mia does for the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -144,6 +144,7 @@ impl Helpers {
         &self,
         job: &Job,
         settings: &Settings,
+        keys: &dyn Keys,
         agent: &AgentRunner,
         cancel: &Cancel,
         now: Timestamp,
@@ -163,7 +164,7 @@ impl Helpers {
         {
             return by_rule(Some(pause.fallback()));
         }
-        match job.write(&runner, settings, agent, cancel) {
+        match job.write(&runner, settings, keys, agent, cancel) {
             Ok(text) => {
                 self.resume(job.helper);
                 Draft {
@@ -247,6 +248,7 @@ impl Job<'_> {
         &self,
         runner: &Runner,
         settings: &Settings,
+        keys: &dyn Keys,
         agent: &AgentRunner,
         cancel: &Cancel,
     ) -> Result<String, HelperError> {
@@ -272,7 +274,7 @@ impl Job<'_> {
                     instructions: &instructions,
                     input: &self.material(limit),
                 };
-                let answer = provider.ask(model, options, &prompt, cancel);
+                let answer = provider.ask(model, options, &prompt, keys, cancel);
                 answer.map_err(HelperError::Call)?.text
             }
         };

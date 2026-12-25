@@ -5,11 +5,11 @@ use std::{
 };
 
 use jiff::{Timestamp, fmt::rfc2822};
-use mia_domain::OptionValue;
+use mia_domain::{OptionValue, Secret};
 use serde_json::Value;
 
 use crate::{
-    CallError, Cancel, Model, Provider,
+    CallError, Cancel, Keys, Model, Provider,
     http::{Connection, Reply},
     model::{Piece, merge},
     protocol::{self, Api, End, Refusal},
@@ -72,9 +72,10 @@ impl Provider {
         model: &Model,
         chosen: &BTreeMap<String, OptionValue>,
         prompt: &Prompt,
+        keys: &dyn Keys,
         cancel: &Cancel,
     ) -> Result<Completion, CallError> {
-        Call::new(self, cancel)?.ask(model, chosen, prompt, self.retries)
+        Call::new(self, keys, cancel)?.ask(model, chosen, prompt, self.retries)
     }
 
     /// Makes one short call to find out whether it works, and says how long the answer took.
@@ -83,9 +84,10 @@ impl Provider {
         &self,
         model: &Model,
         chosen: &BTreeMap<String, OptionValue>,
+        keys: &dyn Keys,
         cancel: &Cancel,
     ) -> Result<Duration, CallError> {
-        let call = Call::new(self, cancel)?;
+        let call = Call::new(self, keys, cancel)?;
         let prompt = Prompt {
             instructions: "",
             input: "Reply with the word ok.",
@@ -96,8 +98,8 @@ impl Provider {
     }
 
     /// The models the provider says it has, with all it says about them.
-    pub fn list_models(&self, cancel: &Cancel) -> Result<Vec<Model>, CallError> {
-        let call = Call::new(self, cancel)?;
+    pub fn list_models(&self, keys: &dyn Keys, cancel: &Cancel) -> Result<Vec<Model>, CallError> {
+        let call = Call::new(self, keys, cancel)?;
         let mut models = Vec::new();
         let mut page = None;
         loop {
@@ -116,21 +118,21 @@ impl Provider {
 struct Call<'a> {
     api: &'static dyn Api,
     connection: Connection,
-    key: Option<String>,
+    key: Option<Secret>,
     /// The longest a server can ask us to wait.
     patience: Duration,
     cancel: &'a Cancel,
 }
 
 impl<'a> Call<'a> {
-    fn new(provider: &Provider, cancel: &'a Cancel) -> Result<Self, CallError> {
+    fn new(provider: &Provider, keys: &dyn Keys, cancel: &'a Cancel) -> Result<Self, CallError> {
         if let Some(problem) = provider.problems().into_iter().next() {
             return Err(problem);
         }
         let api = protocol::api(provider.protocol);
-        let key = provider.find_key()?;
+        let key = provider.find_key(keys)?;
         Ok(Self {
-            connection: Connection::new(provider, api, key.as_deref(), cancel)?,
+            connection: Connection::new(provider, api, key.as_ref().map(Secret::expose), cancel)?,
             api,
             key,
             patience: Duration::from_secs(provider.timeout.get().into()),
@@ -261,7 +263,7 @@ impl<'a> Call<'a> {
     /// Some servers repeat the key in what they say.
     fn without_key(&self, text: &str) -> String {
         match &self.key {
-            Some(key) => text.replace(key, "…"),
+            Some(key) => text.replace(key.expose(), "…"),
             None => text.into(),
         }
     }

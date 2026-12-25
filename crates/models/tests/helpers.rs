@@ -8,8 +8,8 @@ use common::{chosen, id, option, provider, text};
 use jiff::Timestamp;
 use mia_domain::{AgentChoice, AgentId, OptionKind, Selection};
 use mia_models::{
-    CallError, Cancel, Draft, Fallback, Helper, HelperError, Helpers, Job, Model, Protocol, Runner,
-    Settings, VALUE,
+    CallError, Cancel, Draft, Fallback, Helper, HelperError, Helpers, Job, Model,
+    ProcessEnvironment, Protocol, Runner, Settings, VALUE,
 };
 use mock_api::{Answer, Failure, Message, MockApi};
 use serde_json::json;
@@ -86,6 +86,7 @@ fn with_nothing_configured_every_helper_still_gives_a_draft() {
         let draft = helpers.run(
             &job(helper),
             &Settings::default(),
+            &ProcessEnvironment,
             &no_agent,
             &Cancel::new(),
             at(0),
@@ -107,7 +108,14 @@ fn the_rule_asks_nobody() {
     for helper in HELPERS {
         settings.helpers.set(helper, Runner::Rule);
         let nobody = |_: Option<&AgentChoice>, _: &str, _: &Cancel| panic!("an agent was started");
-        let draft = Helpers::default().run(&job(helper), &settings, &nobody, &Cancel::new(), at(0));
+        let draft = Helpers::default().run(
+            &job(helper),
+            &settings,
+            &ProcessEnvironment,
+            &nobody,
+            &Cancel::new(),
+            at(0),
+        );
         assert_eq!(draft, plain(rule(helper)));
     }
 }
@@ -132,8 +140,14 @@ fn an_agent_gets_the_job_in_one_prompt() {
                     .push((choice.cloned(), prompt.to_owned()));
                 Ok("\nMend the login\n\nIt looped.\n".into())
             };
-            let draft =
-                Helpers::default().run(&job(helper), &settings, &agent, &Cancel::new(), at(0));
+            let draft = Helpers::default().run(
+                &job(helper),
+                &settings,
+                &ProcessEnvironment,
+                &agent,
+                &Cancel::new(),
+                at(0),
+            );
 
             // A title has one line. All others are taken as they are.
             let expected = match helper {
@@ -157,8 +171,14 @@ fn a_model_gets_the_job_with_the_options_chosen_for_it() {
     let mut instructions = Vec::new();
     for helper in HELPERS {
         mock.plain.push(Answer::new().text("Mend the login\n"));
-        let draft =
-            Helpers::default().run(&job(helper), &settings, &no_agent, &Cancel::new(), at(0));
+        let draft = Helpers::default().run(
+            &job(helper),
+            &settings,
+            &ProcessEnvironment,
+            &no_agent,
+            &Cancel::new(),
+            at(0),
+        );
         assert_eq!(draft, plain("Mend the login"));
 
         let request = mock.plain.requests().pop().unwrap();
@@ -186,6 +206,7 @@ fn a_failed_helper_pauses_longer_each_time_and_says_why() {
         helpers.run(
             &job(Helper::Title),
             &settings,
+            &ProcessEnvironment,
             &no_agent,
             &Cancel::new(),
             at(now),
@@ -214,7 +235,14 @@ fn a_failed_helper_pauses_longer_each_time_and_says_why() {
     // The others are not affected.
     mock.plain.always(Answer::new().text("Mend the login"));
     let other = job(Helper::CommitMessage);
-    let draft = helpers.run(&other, &settings, &no_agent, &Cancel::new(), at(1951));
+    let draft = helpers.run(
+        &other,
+        &settings,
+        &ProcessEnvironment,
+        &no_agent,
+        &Cancel::new(),
+        at(1951),
+    );
     assert_eq!(draft, plain("Mend the login"));
 
     // A success ends the count.
@@ -232,6 +260,7 @@ fn a_paused_helper_works_again_when_the_user_wants_it_to() {
         helpers.run(
             &job(Helper::Title),
             &settings,
+            &ProcessEnvironment,
             &no_agent,
             &Cancel::new(),
             at(now),
@@ -252,6 +281,7 @@ fn a_helper_pauses_for_as_long_as_the_provider_asks() {
     let draft = Helpers::default().run(
         &job(Helper::Title),
         &settings,
+        &ProcessEnvironment,
         &no_agent,
         &Cancel::new(),
         at(0),
@@ -266,7 +296,14 @@ fn a_model_that_has_been_removed_is_reported() {
     settings.providers[0].models.clear();
     let run = |settings: &Settings| {
         let job = job(Helper::Title);
-        let draft = Helpers::default().run(&job, settings, &no_agent, &Cancel::new(), at(0));
+        let draft = Helpers::default().run(
+            &job,
+            settings,
+            &ProcessEnvironment,
+            &no_agent,
+            &Cancel::new(),
+            at(0),
+        );
         draft.fallback.unwrap().error
     };
     assert_eq!(run(&settings), HelperError::ModelRemoved);
@@ -282,6 +319,7 @@ fn an_empty_reply_counts_as_a_failure() {
     let draft = Helpers::default().run(
         &job(Helper::Title),
         &settings,
+        &ProcessEnvironment,
         &silent,
         &Cancel::new(),
         at(0),
@@ -297,7 +335,14 @@ fn a_cancelled_job_is_no_failure() {
     let settings = with_model(&mock);
     let cancel = Cancel::new();
     cancel.cancel();
-    let draft = helpers.run(&job(Helper::Title), &settings, &no_agent, &cancel, at(0));
+    let draft = helpers.run(
+        &job(Helper::Title),
+        &settings,
+        &ProcessEnvironment,
+        &no_agent,
+        &cancel,
+        at(0),
+    );
     let expected = Fallback {
         error: HelperError::Call(CallError::Cancelled),
         paused_until: None,
@@ -306,6 +351,7 @@ fn a_cancelled_job_is_no_failure() {
     let draft = helpers.run(
         &job(Helper::Title),
         &settings,
+        &ProcessEnvironment,
         &no_agent,
         &Cancel::new(),
         at(1),
@@ -322,7 +368,14 @@ fn without_material_there_is_nothing_to_ask() {
             material: " \n",
             ..job(helper)
         };
-        let draft = Helpers::default().run(&empty, &settings, &no_agent, &Cancel::new(), at(0));
+        let draft = Helpers::default().run(
+            &empty,
+            &settings,
+            &ProcessEnvironment,
+            &no_agent,
+            &Cancel::new(),
+            at(0),
+        );
         assert_eq!(draft, plain(""));
     }
     assert!(mock.plain.requests().is_empty());
@@ -338,7 +391,14 @@ fn material_is_cut_to_what_the_model_can_read() {
         ..job(Helper::CommitMessage)
     };
     let given = |settings: &Settings| {
-        Helpers::default().run(&long, settings, &no_agent, &Cancel::new(), at(0));
+        Helpers::default().run(
+            &long,
+            settings,
+            &ProcessEnvironment,
+            &no_agent,
+            &Cancel::new(),
+            at(0),
+        );
         let request = mock.plain.requests().pop().unwrap();
         request.http.body["messages"][1]["content"]
             .as_str()
@@ -363,8 +423,14 @@ fn a_hanging_job_ends_when_it_is_cancelled() {
             cancel.cancel();
         });
         let start = std::time::Instant::now();
-        let draft =
-            Helpers::default().run(&job(Helper::Title), &settings, &no_agent, &cancel, at(0));
+        let draft = Helpers::default().run(
+            &job(Helper::Title),
+            &settings,
+            &ProcessEnvironment,
+            &no_agent,
+            &cancel,
+            at(0),
+        );
         assert_eq!(draft.fallback.unwrap().paused_until, None);
         assert!(start.elapsed() < Duration::from_secs(20));
     });

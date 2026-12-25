@@ -62,6 +62,7 @@ others-have-to-judge-it-first = 此成果须先通过其他成员的裁定
 nothing-is-left-to-decide = 已无需决定
 workers-are-still-on-it = 仍有worker在处理此事项
 mia-is-about-to-end = mia正在退出
+secrets-need-an-encrypted-line = 机密仅通过已配对且加密的连接传往另一台电脑
 work-is-done = 工作已完成，如何处理这些改动？
 work-ended-early = 工作提前结束，如何处理已有改动？
 chat = 聊天

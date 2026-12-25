@@ -113,6 +113,15 @@ impl Agents {
         cx.notify();
     }
 
+    /// Finds out anew about one agent at once, because a secret variable of its own was entered or
+    /// removed.
+    pub fn refresh(&mut self, agent: &AgentId, cx: &mut Context<Self>) {
+        self.installations.remove(agent);
+        self.models.remove(agent);
+        self.changed.remove(agent);
+        cx.notify();
+    }
+
     /// What is known, or `None` after the question has been asked for the first time.
     fn ask<T: 'static>(
         &mut self,

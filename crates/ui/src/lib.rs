@@ -31,7 +31,6 @@ mod standing;
 mod team;
 mod terminal;
 mod theme;
-mod thread;
 mod views;
 mod window;
 mod work;

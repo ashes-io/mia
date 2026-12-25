@@ -333,6 +333,7 @@ variable-is-not-set = mia无法读取环境变量{ $name }。如刚刚设置，�
 no-key-for-this-address = 密钥环中没有此地址的密钥
 key-cannot-be-sent = 密钥包含无法发送的字符
 keyring-does-not-work = 系统密钥环无法使用：{ $reason }
+key-needs-an-encrypted-line = 密钥仅通过已配对且加密的连接传往另一台电脑
 cannot-reach = 无法连接{ $host }：{ $reason }
 proxy-makes-no-connection = 代理{ $proxy }无法连接：{ $reason }
 no-answer-within = { $seconds }秒内未收到回答

@@ -8,13 +8,12 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{AgentId, Variable};
-use mia_keyring::{KeyringError, Secret};
+use mia_domain::{AgentId, Refused, Secret, Variable};
 
 use super::{agents, well, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, TextSize as _, button, form,
-    icon_button, pt, spoken, switch, text_field, thread::on_a_thread, window::desk::Desk,
+    icon_button, pt, spoken, switch, text_field, window::desk::Desk,
 };
 
 pub struct Environment {
@@ -31,9 +30,9 @@ pub struct Environment {
 /// Why a variable was not added or removed.
 enum Trouble {
     Value(Problem),
-    Keyring(KeyringError),
+    Keyring(Refused),
     /// It is gone from the settings, but this was in the way of deleting its value.
-    LeftBehind(KeyringError),
+    LeftBehind(Refused),
 }
 
 impl Environment {
@@ -93,15 +92,17 @@ impl Environment {
             self.added(name, Variable::Text(value), window, cx);
             return;
         }
-        let secret = Secret::variable(&self.agent, &name);
+        let host = self.desk.read(cx).host().clone();
+        let agent = self.agent.clone();
+        let secret = Secret::new(value);
+        let stored = host.store_variable(&agent, &name, secret, cx);
         self.storing = Some(cx.spawn_in(window, async move |this, cx| {
-            let stored = on_a_thread(move || secret.store(&value)).await;
+            let stored = stored.await;
             this.update_in(cx, |this, window, cx| {
                 this.storing = None;
                 match stored {
-                    Some(Ok(())) => this.added(name, Variable::Secret, window, cx),
-                    Some(Err(error)) => this.trouble = Some(Trouble::Keyring(error)),
-                    None => {}
+                    Ok(()) => this.added(name, Variable::Secret, window, cx),
+                    Err(error) => this.trouble = Some(Trouble::Keyring(error)),
                 }
                 cx.notify();
             })
@@ -125,10 +126,17 @@ impl Environment {
             },
             cx,
         );
+        self.refresh_agent(cx);
         for field in [&self.name, &self.value] {
             field.update(cx, |field, cx| field.set_value("", window, cx));
         }
         cx.notify();
+    }
+
+    fn refresh_agent(&self, cx: &mut App) {
+        let agents = self.desk.read(cx).agents().clone();
+        let agent = self.agent.clone();
+        agents.update(cx, |agents, cx| agents.refresh(&agent, cx));
     }
 
     fn remove(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -141,17 +149,21 @@ impl Environment {
             cx,
         );
         if known != Some(Variable::Secret) {
+            self.refresh_agent(cx);
             return;
         }
-        let secret = Secret::variable(&self.agent, name);
+        let host = self.desk.read(cx).host().clone();
+        let delete = host.delete_variable(&self.agent, name, cx);
         cx.spawn(async move |this, cx| {
-            if let Some(Err(error)) = on_a_thread(move || secret.delete()).await {
-                this.update(cx, |this, cx| {
+            let deleted = delete.await;
+            this.update(cx, |this, cx| {
+                this.refresh_agent(cx);
+                if let Err(error) = deleted {
                     this.trouble = Some(Trouble::LeftBehind(error));
-                    cx.notify();
-                })
-                .ok();
-            }
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -253,12 +265,14 @@ impl Render for Environment {
 
 impl Language {
     fn trouble_with_variable(self, trouble: &Trouble) -> SharedString {
+        let reason = |refused: &Refused| match refused {
+            Refused::Keyring(error) => error.0.clone(),
+            other => self.refused(other),
+        };
         match trouble {
             Trouble::Value(problem) => self.complaint(problem),
-            Trouble::Keyring(error) => self.keyring_did_not_take_it(&error.to_string()).into(),
-            Trouble::LeftBehind(error) => {
-                self.value_still_in_the_keyring(&error.to_string()).into()
-            }
+            Trouble::Keyring(error) => self.keyring_did_not_take_it(&reason(error)).into(),
+            Trouble::LeftBehind(error) => self.value_still_in_the_keyring(&reason(error)).into(),
         }
     }
 }

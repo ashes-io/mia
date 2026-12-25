@@ -62,7 +62,8 @@ mod reply;
 mod service;
 mod windows;
 
-pub use meeting::{Build, Called, Caller, End, call, end};
+pub use carrier::Carrier;
+pub use meeting::{Build, Called, Caller, End, call, call_over, end};
 pub use pages::PageView;
 pub use reply::Reply;
 pub use service::{Browsing, Presence, Service};

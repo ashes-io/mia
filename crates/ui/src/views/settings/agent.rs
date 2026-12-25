@@ -11,7 +11,6 @@ use mia_domain::{
     AgentChoice, AgentId, AgentPreferences, AgentSettings, CustomAgent, Installation, ModelSpec,
     Obstacle, Profile, Refused, Variable,
 };
-use mia_keyring::{KeyringError, Secret};
 
 use super::{
     agents, ask_once,
@@ -26,7 +25,6 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, LiveText, Measures as _, TextSize as _,
     bot::{Setup, look_again, model_part, obstacle_note, way_lines},
     button, form, height, problem_note, pt, spoken,
-    thread::on_a_thread,
     window::{
         MEDIUM,
         desk::{Desk, Spot},
@@ -114,7 +112,7 @@ struct AgentPage {
     environment: Entity<Environment>,
     leaving: Option<Task<()>>,
     /// Why the agent could not be removed.
-    kept_back: Option<KeyringError>,
+    kept_back: Option<Refused>,
 }
 
 /// What the user can say about how an agent is started.
@@ -142,19 +140,30 @@ impl AgentPage {
     /// Removes an agent that the user has added, with its secrets. It stays if they do.
     fn remove(&mut self, cx: &mut Context<Self>) {
         let environment = agents::preferences(&self.desk, &self.agent, cx).environment;
-        let secrets: Vec<_> = environment
+        let names: Vec<_> = environment
             .into_iter()
             .filter(|(_, variable)| *variable == Variable::Secret)
-            .map(|(name, _)| Secret::variable(&self.agent, &name))
+            .map(|(name, _)| name)
             .collect();
+        let host = self.desk.read(cx).host().clone();
+        let agent = self.agent.clone();
         self.kept_back = None;
         self.leaving = Some(cx.spawn(async move |page, cx| {
-            let deleted = on_a_thread(move || secrets.iter().try_for_each(Secret::delete)).await;
+            let mut failed = None;
+            for name in names {
+                let deleted = cx
+                    .update(|cx| host.delete_variable(&agent, &name, cx))
+                    .await;
+                if let Err(error) = deleted {
+                    failed = Some(error);
+                    break;
+                }
+            }
             page.update(cx, |page, cx| {
                 page.leaving = None;
-                match deleted {
-                    Some(Err(error)) => page.kept_back = Some(error),
-                    _ => page.forget(cx),
+                match failed {
+                    Some(error) => page.kept_back = Some(error),
+                    None => page.forget(cx),
                 }
                 cx.notify();
             })
@@ -308,7 +317,11 @@ impl Render for AgentPage {
                 }))
         });
         let kept_back = (self.kept_back.as_ref()).map(|error| {
-            problem_note(l.stays_for_its_secrets(&error.to_string()), cx).into_any_element()
+            let reason = match error {
+                Refused::Keyring(error) => error.0.clone(),
+                other => l.refused(other),
+            };
+            problem_note(l.stays_for_its_secrets(&reason), cx).into_any_element()
         });
         let state = self.state(&profile, found.as_ref(), models.as_ref(), cx);
         let usual = group(

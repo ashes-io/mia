@@ -17,6 +17,7 @@ use mia_domain::{
     MissionId, MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
     SessionState, TeamSettings, UserSettings, Workbench,
 };
+use mia_keyring::Keyring;
 use mia_language::Language;
 use mia_store::Position;
 use mia_terminal::Terminal;
@@ -53,6 +54,7 @@ pub struct Core {
     pub private: PathBuf,
     /// For the user's own programs.
     pub environment: Vec<(OsString, OsString)>,
+    pub keyring: Arc<dyn Keyring>,
     /// Where the workers have their worktrees.
     pub worktrees: PathBuf,
     /// Where the scripts of workflows are that are kept for all projects.
@@ -320,9 +322,13 @@ impl Core {
             _ => {}
         }
         let is_for_the_browser = name == BrowserSettings::NAME;
+        let is_for_helpers = name == mia_models::Settings::NAME || name == AgentSettings::NAME;
         self.ledger.set(name, value);
         if is_for_the_browser {
             self.set_up_browser();
+        }
+        if is_for_helpers {
+            self.resume_helpers();
         }
         self.stirred = true;
         Ok(())

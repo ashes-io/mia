@@ -85,7 +85,7 @@ pub enum Called {
 
 /// Somebody who has reached the service and has not said what for.
 pub struct Caller {
-    pub(crate) run: PathBuf,
+    pub(crate) run: Option<PathBuf>,
     pub(crate) build: Build,
     /// Pictures of pages may take the way through shared memory.
     pub(crate) may_share: bool,
@@ -95,14 +95,28 @@ pub struct Caller {
 
 /// Calls the service that listens in the folder `run`.
 pub fn call(run: &Path, build: &Build) -> io::Result<Called> {
-    let Some((service, voice, frames)) = reach(run, build)? else {
+    let Some(carrier) = connect_here(run)? else {
+        return Ok(Called::Nobody);
+    };
+    match call_over(carrier, build)? {
+        Called::Service(mut caller) => {
+            caller.run = Some(run.to_owned());
+            Ok(Called::Service(caller))
+        }
+        other => Ok(other),
+    }
+}
+
+/// Calls the service at the other end of `carrier`.
+pub fn call_over(carrier: Arc<dyn Carrier>, build: &Build) -> io::Result<Called> {
+    let Some((service, voice, frames)) = meet(carrier, build)? else {
         return Ok(Called::Nobody);
     };
     if service != *build {
         return Ok(Called::Other(service));
     }
     Ok(Called::Service(Caller {
-        run: run.to_owned(),
+        run: None,
         build: service,
         may_share: voice.may_share(),
         voice,
@@ -114,7 +128,10 @@ pub fn call(run: &Path, build: &Build) -> io::Result<Called> {
 /// nobody has to be there.
 pub fn end(run: &Path, when: End) -> io::Result<()> {
     let build = Build::of_this_program()?;
-    let Some((_, voice, mut frames)) = reach(run, &build)? else {
+    let Some(carrier) = connect_here(run)? else {
+        return Ok(());
+    };
+    let Some((_, voice, mut frames)) = meet(carrier, &build)? else {
         return Ok(());
     };
     say(&voice, &Purpose::End(when))?;
@@ -125,11 +142,22 @@ pub fn end(run: &Path, when: End) -> io::Result<()> {
     }
 }
 
-/// Says hello to whoever listens there.
-fn reach(run: &Path, build: &Build) -> io::Result<Option<(Build, Arc<Voice>, Frames)>> {
+fn connect_here(run: &Path) -> io::Result<Option<Arc<dyn Carrier>>> {
+    use io::ErrorKind::{ConnectionRefused, NotFound};
+    match UnixStream::connect(socket(run)) {
+        Ok(stream) => of_this_user(stream).map(Some),
+        Err(error) if matches!(error.kind(), ConnectionRefused | NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Says hello to whoever is at the other end.
+fn meet(
+    carrier: Arc<dyn Carrier>,
+    build: &Build,
+) -> io::Result<Option<(Build, Arc<Voice>, Frames)>> {
     use io::ErrorKind::{BrokenPipe, ConnectionRefused, ConnectionReset, NotFound, UnexpectedEof};
-    let carrier = UnixStream::connect(socket(run)).and_then(of_this_user);
-    match carrier.and_then(|carrier| greet(carrier, Role::Client, build)) {
+    match greet(carrier, Role::Client, build) {
         Ok(greeted) => Ok(Some(greeted)),
         // Whoever hangs up without a word is about to end.
         Err(error) => match error.kind() {

@@ -16,7 +16,7 @@ use std::{
 use jiff::{SignedDuration, Timestamp};
 use mia_browser::Browser;
 use mia_domain::*;
-use mia_engine::{Engine, Follower, News, World};
+use mia_engine::{Engine, Follower, MemoryKeyring, News, World};
 use mia_terminal::Terminal;
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -32,6 +32,7 @@ pub struct Bench {
     pub engine: Arc<Engine>,
     workbench: Mutex<Watched>,
     pub folder: Arc<TempDir>,
+    pub keyring: Arc<MemoryKeyring>,
     /// mia's own folder, in memory: so many small tests would keep a disk busy.
     pub data: Arc<TempDir>,
     /// What time it is for the engine. `None` follows the real clock.
@@ -69,7 +70,8 @@ pub fn follow<T: Send + 'static>(mut follower: Follower<T>) -> Receiver<T> {
 impl Bench {
     pub fn new() -> Self {
         let folder = Arc::new(tempfile::tempdir().unwrap());
-        let bench = Self::open(folder, in_memory(), Arc::default());
+        let keyring = Arc::new(MemoryKeyring::new());
+        let bench = Self::open(folder, in_memory(), keyring, Arc::default());
         bench.has_author(true);
         bench
     }
@@ -84,7 +86,12 @@ impl Bench {
         fs::write(self.folder.path().join(AUTHOR), config).unwrap();
     }
 
-    fn open(folder: Arc<TempDir>, data: Arc<TempDir>, time: Arc<Mutex<Option<Timestamp>>>) -> Self {
+    fn open(
+        folder: Arc<TempDir>,
+        data: Arc<TempDir>,
+        keyring: Arc<MemoryKeyring>,
+        time: Arc<Mutex<Option<Timestamp>>>,
+    ) -> Self {
         let clock = time.clone();
         let (agents, stage) = agents();
         let engine = Engine::start(World {
@@ -94,6 +101,7 @@ impl Bench {
             agents,
             browser: Arc::new(Browser::new(data.path().join("browser"))),
             environment: environment(folder.path()),
+            keyring: keyring.clone(),
             listens_in: false,
             clock: Box::new(move || clock.lock().unwrap().unwrap_or_else(Timestamp::now)),
         });
@@ -105,6 +113,7 @@ impl Bench {
             engine,
             workbench: Mutex::new(Watched { news, latest }),
             folder,
+            keyring,
             data,
             time,
         }
@@ -121,12 +130,13 @@ impl Bench {
         let Self {
             engine,
             folder,
+            keyring,
             data,
             time,
             ..
         } = self;
         drop(engine);
-        Self::open(folder, data, time)
+        Self::open(folder, data, keyring, time)
     }
 
     /// Quits mia, and starts it again at this time.
@@ -145,7 +155,12 @@ impl Bench {
     pub fn after_power_cut_until(&self, time: Option<Timestamp>) -> Self {
         let data = in_memory();
         copy(self.data.path(), data.path());
-        Self::open(self.folder.clone(), data, Arc::new(Mutex::new(time)))
+        Self::open(
+            self.folder.clone(),
+            data,
+            self.keyring.clone(),
+            Arc::new(Mutex::new(time)),
+        )
     }
 
     /// Whether this text is in any of mia's own files.
