@@ -1,19 +1,19 @@
 //! Pages of the browser in front of windows. Each page that a window shows has a connection of its
 //! own, so that its large pictures hold nothing else up.
 //!
-//! A picture does not go through the socket. The service writes it into memory that both ends
-//! have, and says that it is there; the window copies it and says that the memory is free again.
-//! There are two pieces of memory, so one can be filled while the other is read.
+//! A picture goes over behind what is said about it. On one machine there is a shorter way: the
+//! window has made two pieces of memory and offers them when it opens the page. The service writes
+//! a picture into one of them and says that it is there, and the window copies it.
+//!
+//! Either way the window says when it has a picture, and there are never more than two under way.
+//! A service that waits leaves out what is no longer to be seen.
 
 use std::{
     fs::File,
-    io,
-    net::Shutdown,
-    os::{
-        fd::OwnedFd,
-        unix::{fs::FileExt as _, net::UnixStream},
-    },
+    io, mem,
+    os::{fd::AsRawFd as _, unix::fs::FileExt as _},
     path::PathBuf,
+    process,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
 };
@@ -27,10 +27,13 @@ use mia_domain::any_path;
 use mia_engine::{Feed, Follower};
 use rustix::fs::{MemfdFlags, memfd_create};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::{
-    errands::{Errands, Voice},
-    frames::{Frame, Frames, WithFiles},
+    Caller,
+    errands::Errands,
+    frames::{Frame, Frames, Voice},
+    meeting::Purpose,
 };
 
 /// What a window says to a page.
@@ -46,13 +49,15 @@ enum Said {
         text: Option<String>,
     },
     GiveFiles(#[serde(with = "any_path::list")] Vec<PathBuf>),
-    /// It has copied a screen, and the memory in which that was is free.
+    /// It has a screen, and the memory in which that was is free.
     Copied,
 }
 
 /// What the service says of a [`Screen`].
 #[derive(Serialize, Deserialize)]
 struct Shown {
+    /// The pictures are in memory, and do not follow.
+    is_shared: bool,
     picture: Main,
     popups: Vec<(Point, Place)>,
     cursor: String,
@@ -68,7 +73,7 @@ enum Main {
     New(Place),
 }
 
-/// Where a picture is in the memory.
+/// Where a picture is among all those of a screen.
 #[derive(Serialize, Deserialize)]
 struct Place {
     at: u64,
@@ -76,26 +81,76 @@ struct Place {
     height: u32,
 }
 
-/// How many pieces of memory there are. They are used in turns.
+/// How many screens may be under way. Each has a piece of memory, and they are used in turns.
 const PIECES: usize = 2;
+
+/// Where the service finds the memory of a window, if it is on the same machine.
+#[derive(Serialize, Deserialize)]
+pub struct SharedMemory {
+    pieces: [String; PIECES],
+    /// Stands at the beginning of each. If it does, they are the ones that are meant.
+    sign: Uuid,
+}
+
+/// Where the first picture begins, behind the sign.
+const START: u64 = size_of::<Uuid>() as u64;
+
+impl SharedMemory {
+    fn make() -> io::Result<(Self, [File; PIECES])> {
+        let sign = Uuid::new_v4();
+        let piece = || {
+            let piece = File::from(memfd_create("mia page", MemfdFlags::CLOEXEC)?);
+            piece.write_all_at(sign.as_bytes(), 0)?;
+            io::Result::Ok(piece)
+        };
+        let made = [piece()?, piece()?];
+        // Memory has no name of its own, but every process of this user can open what another
+        // one has open.
+        let name = |piece: &File| format!("/proc/{}/fd/{}", process::id(), piece.as_raw_fd());
+        let pieces = made.each_ref().map(name);
+        Ok((Self { pieces, sign }, made))
+    }
+
+    /// `None` if it is not to be found here.
+    fn open(&self) -> Option<[File; PIECES]> {
+        let open = |name: &String| {
+            let piece = File::options().read(true).write(true).open(name).ok()?;
+            let mut sign = [0; size_of::<Uuid>()];
+            piece.read_exact_at(&mut sign, 0).ok()?;
+            (sign == *self.sign.as_bytes()).then_some(piece)
+        };
+        let [one, other] = &self.pieces;
+        Some([open(one)?, open(other)?])
+    }
+}
 
 /// Shows a page to a window until that has enough. This is the service's end.
 pub fn show(
     page: PageId,
     view: View,
     events: Events,
-    stream: UnixStream,
+    memory: Option<SharedMemory>,
+    voice: Arc<Voice>,
     mut frames: Frames,
 ) -> io::Result<()> {
-    let voice = Arc::new(Voice::new(stream));
-    let errands = Errands::new(voice.clone())?;
+    frames.settle()?;
+    let errands = Arc::new(Errands::new(voice.clone())?);
+    frames.answer_through({
+        let errands = errands.clone();
+        move |answer| errands.pass_on(answer)
+    });
     let view = Arc::new(view);
     let (free, freed) = async_channel::bounded(PIECES);
     for _ in 0..PIECES {
         let _ = free.try_send(());
     }
-    let memory = Memory::new()?;
-    let task = tell(page, view.clone(), events, memory, voice, freed);
+    let memory = memory.filter(|_| voice.may_share());
+    let easel = Easel {
+        memory: memory.and_then(|it| it.open()),
+        turn: 0,
+        last: None,
+    };
+    let task = tell(page, view.clone(), events, easel, voice, freed);
     errands.begin(0, Box::pin(task));
 
     while let Ok((_, said)) = frames.next()
@@ -115,18 +170,19 @@ pub fn show(
     Ok(())
 }
 
-/// Tells how the page looks whenever that has changed and there is memory for it.
+/// Tells how the page looks whenever that has changed and the window is ready for it.
 async fn tell(
     page: PageId,
     view: Arc<View>,
     events: Events,
-    mut memory: Memory,
+    mut easel: Easel,
     voice: Arc<Voice>,
     free: Receiver<()>,
 ) {
     while free.recv().await.is_ok() {
-        if memory.show(&view.screen(), &voice).is_err() {
-            break;
+        match easel.show(&view.screen()) {
+            Ok(frame) => voice.send(&frame),
+            Err(_) => break,
         }
         loop {
             match events.next().await {
@@ -139,31 +195,27 @@ async fn tell(
     voice.hang_up();
 }
 
-/// The memory from the side that writes.
-struct Memory {
-    pieces: [File; PIECES],
+/// Where the service puts its pictures for the window.
+struct Easel {
+    /// The memory of the window, if it can be used.
+    memory: Option<[File; PIECES]>,
     /// How many screens there have been.
     turn: usize,
     /// The last picture of the page.
     last: Option<Arc<Picture>>,
 }
 
-impl Memory {
-    fn new() -> io::Result<Self> {
-        let piece = || io::Result::Ok(memfd_create("mia page", MemfdFlags::CLOEXEC)?.into());
-        Ok(Self {
-            pieces: [piece()?, piece()?],
-            turn: 0,
-            last: None,
-        })
-    }
-
-    fn show(&mut self, screen: &Screen, voice: &Voice) -> io::Result<()> {
-        let piece = &self.pieces[self.turn % PIECES];
+impl Easel {
+    fn show(&mut self, screen: &Screen) -> io::Result<Frame> {
+        let piece = self.memory.as_ref().map(|it| &it[self.turn % PIECES]);
+        let mut following = Vec::new();
         let mut end = 0;
         let mut put = |picture: &Picture| {
             let (at, width, height) = (end, picture.width, picture.height);
-            piece.write_all_at(&picture.pixels, at)?;
+            match piece {
+                Some(piece) => piece.write_all_at(&picture.pixels, START + at)?,
+                None => following.extend(&picture.pixels),
+            }
             end += picture.pixels.len() as u64;
             io::Result::Ok(Place { at, width, height })
         };
@@ -175,20 +227,17 @@ impl Memory {
         let popups = screen.popups.iter();
         let popups = popups.map(|popup| Ok((popup.at, put(&popup.picture)?)));
         let shown = Shown {
+            is_shared: piece.is_some(),
             picture,
             popups: popups.collect::<io::Result<_>>()?,
             cursor: screen.cursor.into(),
             caret: screen.caret,
         };
-        let frame = Frame::new(0, &shown).expect("this is plain data");
-        if self.turn < PIECES {
-            voice.send_with(&piece.try_clone()?.into(), &frame);
-        } else {
-            voice.send(&frame);
-        }
         self.last.clone_from(&screen.picture);
         self.turn += 1;
-        Ok(())
+        let shown = serde_json::to_vec(&shown)?;
+        let length = (shown.len() as u64).to_le_bytes();
+        Ok(Frame::of(0, &[&length, &shown, &following]))
     }
 }
 
@@ -201,26 +250,33 @@ pub struct PageView(Arc<Mutex<Way>>);
 enum Way {
     /// It is not found yet. This has been said meanwhile.
     Sought(Vec<Frame>),
-    Found(UnixStream),
+    Found(Arc<Voice>),
     Gone,
 }
 
 impl PageView {
-    /// `find` reaches the service and says which page is wanted.
+    /// `call` reaches the service.
     pub(crate) fn open(
-        find: impl FnOnce() -> io::Result<(UnixStream, Frames)> + Send + 'static,
+        page: PageId,
+        size: Size,
+        call: impl FnOnce() -> io::Result<Caller> + Send + 'static,
     ) -> (Self, Follower<Screen>) {
         let (feed, follower) = Feed::new();
         let way = Arc::new(Mutex::new(Way::Sought(Vec::new())));
         let view = Self(way.clone());
         // Without the thread there is no page, and the follower is told so.
         let _ = thread::Builder::new().name("page".into()).spawn(move || {
-            if let Ok((stream, frames)) = find()
-                && begin(&way, stream)
-            {
-                // It ends with the page or with the view, and nobody has to know which.
-                let _ = follow(&way, &feed, frames.with_files());
-            }
+            // It ends with the page or with the view, and nobody has to know which.
+            let _ = call().and_then(|caller| {
+                // Without memory the pictures take the longer way.
+                let shared = caller.may_share.then(SharedMemory::make);
+                let (shared, memory) = shared.and_then(Result::ok).unzip();
+                let (voice, frames) = caller.begin(&Purpose::Page(page, size, shared))?;
+                match begin(&way, voice) {
+                    true => follow(&way, &feed, frames, memory.as_ref()),
+                    false => Ok(()),
+                }
+            });
             leave(&way);
         });
         (view, follower)
@@ -262,55 +318,59 @@ impl Drop for PageView {
 }
 
 /// Says what has waited until now. False if the view is gone already.
-fn begin(way: &Mutex<Way>, stream: UnixStream) -> bool {
+fn begin(way: &Mutex<Way>, voice: Arc<Voice>) -> bool {
     let mut way = lock(way);
     let Way::Sought(waiting) = &*way else {
+        voice.hang_up();
         return false;
     };
-    let is_there = waiting.iter().all(|frame| frame.send(&stream).is_ok());
-    *way = Way::Found(stream);
-    is_there
+    waiting.iter().for_each(|frame| voice.send(frame));
+    *way = Way::Found(voice);
+    true
 }
 
 fn say(way: &Mutex<Way>, said: &Said) {
     let frame = Frame::new(0, said).expect("this is plain data");
     match &mut *lock(way) {
         Way::Sought(waiting) => waiting.push(frame),
-        Way::Found(stream) => {
-            if frame.send(stream).is_err() {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        }
+        Way::Found(voice) => voice.send(&frame),
         Way::Gone => {}
     }
 }
 
 fn leave(way: &Mutex<Way>) {
-    if let Way::Found(stream) = std::mem::replace(&mut *lock(way), Way::Gone) {
-        let _ = stream.shutdown(Shutdown::Both);
+    if let Way::Found(voice) = mem::replace(&mut *lock(way), Way::Gone) {
+        voice.hang_up();
     }
 }
 
 /// Takes in all screens until there are no more or nobody follows them.
-fn follow(way: &Mutex<Way>, feed: &Feed<Screen>, mut frames: Frames<WithFiles>) -> io::Result<()> {
-    let mut pieces = Vec::<File>::new();
+fn follow(
+    way: &Mutex<Way>,
+    feed: &Feed<Screen>,
+    mut frames: Frames,
+    memory: Option<&[File; PIECES]>,
+) -> io::Result<()> {
     let mut last = None;
     for turn in 0.. {
-        let (_, shown) = frames.next()?;
-        if turn < PIECES {
-            let piece: Option<OwnedFd> = frames.file();
-            pieces.push(piece.ok_or(io::ErrorKind::InvalidData)?.into());
-        }
-        let shown: Shown = serde_json::from_slice(&shown)?;
-        let piece = &pieces[turn % PIECES];
+        let (_, said) = frames.next()?;
+        let (length, said) = said.split_first_chunk().ok_or(io::ErrorKind::InvalidData)?;
+        let length = u64::from_le_bytes(*length) as usize;
+        let parts = said.split_at_checked(length);
+        let (shown, following) = parts.ok_or(io::ErrorKind::InvalidData)?;
+        let shown: Shown = serde_json::from_slice(shown)?;
+        let pictures = match memory.filter(|_| shown.is_shared) {
+            Some(memory) => Pictures::Shared(&memory[turn % PIECES]),
+            None => Pictures::Following(following),
+        };
         last = match shown.picture {
             Main::None => None,
             Main::Same => last,
-            Main::New(place) => Some(place.read(piece)?),
+            Main::New(place) => Some(pictures.at(&place)?),
         };
         let popups = shown.popups.into_iter();
         let popups = popups.map(|(at, place)| {
-            let picture = place.read(piece)?;
+            let picture = pictures.at(&place)?;
             Ok(Popup { at, picture })
         });
         let screen = Screen {
@@ -327,11 +387,28 @@ fn follow(way: &Mutex<Way>, feed: &Feed<Screen>, mut frames: Frames<WithFiles>) 
     Ok(())
 }
 
-impl Place {
-    fn read(&self, piece: &File) -> io::Result<Arc<Picture>> {
-        let (width, height) = (self.width, self.height);
-        let mut pixels = vec![0; width as usize * height as usize * 4];
-        piece.read_exact_at(&mut pixels, self.at)?;
+/// Where the window finds the pictures of a screen.
+enum Pictures<'a> {
+    Shared(&'a File),
+    Following(&'a [u8]),
+}
+
+impl Pictures<'_> {
+    fn at(&self, place: &Place) -> io::Result<Arc<Picture>> {
+        let (width, height) = (place.width, place.height);
+        let length = width as usize * height as usize * 4;
+        let pixels = match self {
+            Self::Shared(memory) => {
+                let mut pixels = vec![0; length];
+                memory.read_exact_at(&mut pixels, START + place.at)?;
+                pixels
+            }
+            Self::Following(all) => {
+                let begun = all.get(place.at as usize..);
+                let pixels = begun.and_then(|it| it.get(..length));
+                pixels.ok_or(io::ErrorKind::UnexpectedEof)?.to_vec()
+            }
+        };
         Ok(Arc::new(Picture {
             width,
             height,
@@ -342,4 +419,27 @@ impl Place {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_is_shared_only_if_it_is_the_one_that_is_meant() {
+        let (shared, made) = SharedMemory::make().unwrap();
+        let [_, other] = shared.open().unwrap();
+        other.write_all_at(b"blue", START).unwrap();
+        let mut seen = [0; 4];
+        made[1].read_exact_at(&mut seen, START).unwrap();
+        assert_eq!(&seen, b"blue");
+
+        let foreign = SharedMemory {
+            sign: Uuid::new_v4(),
+            ..shared
+        };
+        assert!(foreign.open().is_none());
+        let gone = SharedMemory::make().map(|(shared, _)| shared).unwrap();
+        assert!(gone.open().is_none());
+    }
 }

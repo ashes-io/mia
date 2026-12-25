@@ -1,7 +1,7 @@
 //! Service and window lose each other, and find each other again or not.
 
 use std::{
-    io::{self, BufRead as _, BufReader, Write as _},
+    io::{self, Write as _},
     os::unix::net::UnixListener,
     path::Path,
     sync::mpsc,
@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::{
     agent::PATIENCE,
     bench::{entries, new_id, text},
-    house::{House, Sees, admit, build, reach},
+    house::{House, Sees, admit, build, frame, reach},
 };
 
 /// Something that nobody knows, so the engine says no.
@@ -110,19 +110,17 @@ fn a_goodbye_is_the_end() {
 fn breaks_off(run: &Path) -> thread::JoinHandle<()> {
     let listener = UnixListener::bind(run.join("window.sock")).unwrap();
     thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let build = serde_json::to_string(&build()).unwrap();
-        writeln!(stream, "{{\"mia\":{build}}}").unwrap();
-        let mut lines = BufReader::new(stream.try_clone().unwrap());
-        for _ in 0..2 {
-            lines.read_line(&mut String::new()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        let hello = json!({ "mia": build() }).to_string();
+        socket.send(frame(0, hello.as_bytes())).unwrap();
+        // Which build it is, what it wants to be, and its question.
+        for _ in 0..3 {
+            socket.read().unwrap();
         }
-        lines.fill_buf().unwrap();
-        // Ten bytes are promised under the number 1, and three come.
-        stream
-            .write_all(&[10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
-            .unwrap();
-        stream.write_all(b"{\"O").unwrap();
+        // Eighteen bytes are promised, and eleven come: the number 1 and the beginning of an answer.
+        let broken = [&[0x82, 18, 1, 0, 0, 0, 0, 0, 0, 0][..], b"{\"O"].concat();
+        socket.get_mut().write_all(&broken).unwrap();
     })
 }
 

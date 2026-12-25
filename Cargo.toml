@@ -42,6 +42,7 @@ starlark = "=0.14.3"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
+tungstenite = "0.30"
 # The one that gpui-kit colours code with.
 two-face = { version = "0.4.5", default-features = false }
 unic-langid = { version = "0.9", features = ["likelysubtags"] }

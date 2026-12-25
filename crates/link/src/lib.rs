@@ -29,22 +29,27 @@
 //!
 //! # What goes over
 //!
-//! Everything goes over a socket in the folder that mia has for the time it runs. Both ends first
-//! say in one line of JSON which [`Build`] they are, and the caller says in a second one what it
-//! wants. That and [`End`] are all that different builds understand of each other.
+//! The two ends speak WebSocket, over a socket in the folder that mia has for the time it runs.
+//! Each message is a frame: the number of a question, and what is said about it. First both ends
+//! say which [`Build`] they are, and the caller says what it wants. That and [`End`] are all that
+//! different builds understand of each other.
 //!
-//! After that both ends send frames: a length, the number of a question, and what is said about
-//! it. The window asks with a number of its own and the service answers under that number, once or
-//! again and again. One thread for each window waits for all that it has asked and writes it. If
-//! the window does not read, that thread stands still, and what is new comes together in the
-//! engine's followers, so it goes over in one piece later.
+//! After that the window asks with a number of its own and the service answers under that number,
+//! once or again and again. One thread for each window waits for all that it has asked and writes
+//! it. If the window does not read, that thread stands still, and what is new comes together in
+//! the engine's followers, so it goes over in one piece later. The service itself always reads, so
+//! the two never wait for each other.
 //!
-//! A page of the browser has a connection of its own for each window that shows it, on which its
-//! pictures are handed over as shared memory.
+//! A page of the browser has a connection of its own for each window that shows it, so its
+//! pictures hold nothing else up.
+//!
+//! Neither end counts on the other one being on the same machine. Only the module that carries the
+//! bytes knows it, and the pictures of a page have a shorter way if it is.
 //!
 //! The workbench goes over as the entries that are others than before. The link finds those by
 //! comparing: the engine shares what it has not changed.
 
+mod carrier;
 mod download;
 mod edits;
 mod errands;

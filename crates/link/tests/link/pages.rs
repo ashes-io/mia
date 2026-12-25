@@ -21,14 +21,14 @@ use crate::{
     house::{House, Sees, admit},
 };
 
-const SIZE: Size = Size {
+pub const SIZE: Size = Size {
     width: 400,
     height: 300,
     scale: 1.0,
 };
 
 /// A page that is blue until somebody presses it, and one that never stands still.
-fn site() -> String {
+pub fn site() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     thread::spawn(move || {
@@ -62,13 +62,13 @@ fn serve(mut stream: &TcpStream) -> io::Result<()> {
 }
 
 #[track_caller]
-fn open(window: &Service, session: SessionId, address: &str) -> PageId {
+pub fn open(window: &Service, session: SessionId, address: &str) -> PageId {
     let opened = window.open_page(session, Some(address.into())).wait();
     opened.unwrap().unwrap()
 }
 
 /// Whether all of the page has this size and color, which is given as red, green and blue.
-fn is(screen: &Screen, size: Size, [red, green, blue]: [u8; 3]) -> bool {
+pub fn is(screen: &Screen, size: Size, [red, green, blue]: [u8; 3]) -> bool {
     screen.picture.as_ref().is_some_and(|picture| {
         let scaled = |length: u32| (f64::from(length) * size.scale) as u32;
         (picture.width, picture.height) == (scaled(size.width), scaled(size.height))
@@ -82,7 +82,7 @@ fn is(screen: &Screen, size: Size, [red, green, blue]: [u8; 3]) -> bool {
     })
 }
 
-const BLUE: [u8; 3] = [0x10, 0x20, 0x30];
+pub const BLUE: [u8; 3] = [0x10, 0x20, 0x30];
 const GREEN: [u8; 3] = [0x20, 0x80, 0x40];
 
 #[test]
@@ -263,17 +263,22 @@ fn a_large_page_moves_in_a_window_about_as_fast_as_in_the_service() {
     view.resize(size);
     while !is_large_and_whole(screens.next_blocking()) {}
 
+    // Both in the same time, so that whatever else the machine does slows down both.
     let events = house.bench.engine.browser().subscribe();
-    let second = Duration::from_secs(1);
-    let begun = Instant::now();
-    let (mut there, mut drawn) = (0, 0);
-    while begun.elapsed() < second * 3 {
+    let end = Instant::now() + Duration::from_secs(3);
+    let counts = thread::spawn(move || {
+        let mut drawn = 0;
+        while Instant::now() < end {
+            drawn += u32::from(events.next_blocking() == Some(Event::Drawn(page)));
+        }
+        drawn
+    });
+    let mut there = 0;
+    while Instant::now() < end {
         assert!(is_large_and_whole(screens.next_blocking()));
         there += 1;
     }
-    while begun.elapsed() < second * 6 {
-        drawn += u32::from(events.next_blocking() == Some(Event::Drawn(page)));
-    }
+    let drawn = counts.join().unwrap();
     println!(
         "{} pictures a second in the window, {} drawn",
         there / 3,

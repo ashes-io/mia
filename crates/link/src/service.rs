@@ -1,8 +1,6 @@
 use std::{
     collections::BTreeMap,
     io, mem,
-    net::Shutdown,
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
@@ -26,9 +24,9 @@ use uuid::Uuid;
 
 use crate::{
     Build, Called, Caller, PageView, Reply, call,
-    frames::{Frame, Frames, Number},
+    frames::{Frame, Frames, MEETING, Number, Voice},
     hearing::{Again, Hearing, Once},
-    meeting::{PATIENCE, Purpose},
+    meeting::Purpose,
     questions::{Ask, Browsed, Pages, Question, Remark, Seen, SessionNews, TerminalNews},
 };
 
@@ -67,6 +65,7 @@ pub struct Browsing {
 struct Line {
     run: PathBuf,
     build: Build,
+    may_share: bool,
     talk: Mutex<Talk>,
     presence: Mutex<(Presence, Vec<Feed<Presence>>)>,
     /// Rings when `wish` has changed.
@@ -75,7 +74,7 @@ struct Line {
 
 struct Talk {
     /// `None` while nobody is there.
-    stream: Option<UnixStream>,
+    voice: Option<Arc<Voice>>,
     asked: BTreeMap<Number, Asked>,
     last: Number,
     wish: Wish,
@@ -106,12 +105,14 @@ impl Service {
         hear: impl Fn(Value, Reply) + Send + 'static,
     ) -> io::Result<Self> {
         let (run, build) = (caller.run.clone(), caller.build.clone());
-        let (stream, frames) = caller.begin(&Purpose::Window)?;
+        let may_share = caller.may_share;
+        let (voice, frames) = caller.begin(&Purpose::Window)?;
         let line = Arc::new(Line {
             run,
             build,
+            may_share,
             talk: Mutex::new(Talk {
-                stream: Some(stream),
+                voice: Some(voice),
                 asked: BTreeMap::new(),
                 last: 0,
                 wish: Wish::None,
@@ -323,9 +324,10 @@ impl Service {
     /// Puts a page in front of the user. Its screens end when either end is gone, and at once if
     /// there is no such page.
     pub fn view(&self, page: PageId, size: Size) -> (PageView, Follower<Screen>) {
-        let (run, build) = (self.0.run.clone(), self.0.build.clone());
-        PageView::open(move || match call(&run, &build)? {
-            Called::Service(caller) => caller.begin(&Purpose::Page(page, size)),
+        let line = self.0.clone();
+        PageView::open(page, size, move || match call(&line.run, &line.build)? {
+            Called::Service(caller) if line.may_share => Ok(caller),
+            Called::Service(caller) => Ok(caller.as_from_afar()),
             Called::Nobody | Called::Other(_) => Err(io::ErrorKind::NotFound.into()),
         })
     }
@@ -387,8 +389,8 @@ fn last<T: DeserializeOwned>(said: &[u8], feed: &Feed<T>) -> bool {
 impl Drop for Service {
     fn drop(&mut self) {
         self.0.wish(Wish::Close);
-        if let Some(stream) = &lock(&self.0.talk).stream {
-            let _ = stream.shutdown(Shutdown::Both);
+        if let Some(voice) = &lock(&self.0.talk).voice {
+            voice.hang_up();
         }
     }
 }
@@ -463,7 +465,7 @@ impl Line {
     /// The service is gone, and with it the answers it owes.
     fn lose(&self) {
         let mut talk = lock(&self.talk);
-        talk.stream = None;
+        talk.voice = None;
         let asked = mem::take(&mut talk.asked).into_iter();
         let (stay, mut lost): (BTreeMap<_, _>, BTreeMap<_, _>) =
             asked.partition(|(_, asked)| asked.question.is_some());
@@ -480,9 +482,9 @@ impl Line {
     }
 
     /// The service is back, and is asked again what is still of interest.
-    fn resume(&self, stream: UnixStream) {
+    fn resume(&self, voice: Arc<Voice>) {
         let mut talk = lock(&self.talk);
-        talk.stream = Some(stream);
+        talk.voice = Some(voice);
         talk.asked.retain(|_, asked| asked.hearing.is_wanted());
         for (number, asked) in &talk.asked {
             if let Some(question) = &asked.question {
@@ -505,13 +507,9 @@ impl Talk {
 
     /// Fails with what is to be said to whoever asks this.
     fn send(&self, number: Number, question: &Question) -> Result<(), Refused> {
-        let stream = self.stream.as_ref().ok_or(Refused::OutOfReach)?;
+        let voice = self.voice.as_ref().ok_or(Refused::OutOfReach)?;
         let frame = Frame::new(number, question).map_err(|_| Refused::NameNotText)?;
-        frame.send(stream).map_err(|_| {
-            // Part of it may have gone out, so nothing sensible can follow.
-            let _ = stream.shutdown(Shutdown::Both);
-            Refused::OutOfReach
-        })
+        voice.try_send(&frame).map_err(|_| Refused::OutOfReach)
     }
 }
 
@@ -589,8 +587,8 @@ impl Listener {
         loop {
             match self.call() {
                 Ok(Called::Service(caller)) => {
-                    if let Ok((stream, frames)) = caller.begin(&Purpose::Window) {
-                        self.line.resume(stream);
+                    if let Ok((voice, frames)) = caller.begin(&Purpose::Window) {
+                        self.line.resume(voice);
                         return Some(frames);
                     }
                 }
@@ -615,7 +613,7 @@ impl Listener {
         let begun = Instant::now();
         loop {
             match call(&self.line.run, &self.line.build)? {
-                Called::Nobody if begun.elapsed() < PATIENCE && !self.is_to_close() => {
+                Called::Nobody if begun.elapsed() < MEETING && !self.is_to_close() => {
                     thread::sleep(PAUSE);
                 }
                 called => return Ok(called),

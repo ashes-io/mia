@@ -1,7 +1,11 @@
 //! The terminals of sessions, as windows see and use them.
 
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        mpsc::{self, Receiver},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -37,15 +41,29 @@ fn terminal(window: &Service, session: SessionId) -> (Arc<Terminal>, Sees<mia_en
     (terminal, talk)
 }
 
+/// Rings whenever something happens in a terminal.
+fn bell(terminal: &Terminal) -> Receiver<()> {
+    let events = terminal.subscribe();
+    let (ring, bell) = mpsc::channel();
+    thread::spawn(move || while events.next_blocking().is_some() && ring.send(()).is_ok() {});
+    bell
+}
+
 /// Waits until the last line is this one.
 #[track_caller]
 fn ends_with(terminal: &Terminal, line: &str) {
-    let begun = Instant::now();
-    let events = terminal.subscribe();
-    while terminal.screen().text().lines().last() != Some(line) {
-        let text = terminal.screen().text();
-        assert!(begun.elapsed() < PATIENCE, "it is {text:?}");
-        events.next_blocking();
+    comes_to(terminal, &bell(terminal), line);
+}
+
+#[track_caller]
+fn comes_to(terminal: &Terminal, bell: &Receiver<()>, line: &str) {
+    let end = Instant::now() + PATIENCE;
+    let text = || terminal.screen().text();
+    while text().lines().last() != Some(line) {
+        let left = end.saturating_duration_since(Instant::now());
+        if bell.recv_timeout(left).is_err() {
+            assert_eq!(text().lines().last(), Some(line), "nothing happens");
+        }
     }
 }
 
@@ -109,13 +127,14 @@ fn a_key_is_echoed_in_a_window_about_as_fast_as_in_the_service() {
     ends_with(&over_the_link, "ready");
     let here = house.bench.terminal(session);
     let median = |terminal: &Terminal| {
+        let bell = bell(terminal);
         let mut line = terminal.screen().text().lines().last().unwrap().to_owned();
         let mut times: Vec<_> = ('a'..='u')
             .map(|letter| {
                 line.push(letter);
                 let begun = Instant::now();
                 terminal.type_text(&letter.to_string());
-                ends_with(terminal, &line);
+                comes_to(terminal, &bell, &line);
                 begun.elapsed()
             })
             .collect();
