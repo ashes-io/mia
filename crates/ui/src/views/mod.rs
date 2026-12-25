@@ -13,6 +13,7 @@ mod inbox;
 mod items;
 pub mod messages;
 mod mission;
+mod mission_panel;
 mod new_bot;
 pub mod new_item;
 pub mod new_session;
@@ -114,6 +115,7 @@ pub fn session(
 pub fn panel(panel: Panel, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     match panel {
         Panel::Items => items::open(desk, window, cx),
+        Panel::Brief | Panel::Script => mission_panel::open(desk, window, cx),
         Panel::Changes => changes::open(desk, window, cx),
         Panel::Files => files::open(desk, window, cx),
         Panel::Browser => browser::open(desk, window, cx),

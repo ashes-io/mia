@@ -31,6 +31,14 @@ items-canceled = Canceled
 goal-is-not-divided = The goal has not been divided yet
 comes-after = After { $items }
 
+round = round { NUMBER($nth) }
+passed-the-gate = passed
+sent-back = sent back
+being-judged = is being judged
+to-be-judged = still to be judged
+lead-decides = The lead decides how it goes on
+conflicts-with-the-branch = Could not be joined to the branch of the mission
+
 what-it-has-used = Usage
 usage-by-agent = By agent
 usage-by-duty = By duty
@@ -40,3 +48,27 @@ how-it-is-arranged = How they work together
 the-board = Board
 who-judges = Judged by
 and-more-members = +{ NUMBER($count) }
+
+stop-the-member = Stop the member
+hand-over-work = Hand over to another agent
+hand-over-to = Hand over to { $agent }
+took-over-from = Took over from { $who }
+items-in-milestone = { $count ->
+    [one] { NUMBER($count) } item
+   *[other] { NUMBER($count) } items
+}
+whole-milestone-gate = Whole milestone: { $duties }
+waits-for-a-place = Waits for a place
+joining-to-the-branch = Joining to the branch
+running-line = Running line { NUMBER($line) }
+running-lines = Running lines { NUMBER($first) }–{ NUMBER($last) }
+script-log = Log
+script-output = Output
+board-is-quiet = Nobody has written on the board yet
+write-on-the-board = Write to everybody, or mention someone with @…
+to-everybody = To everybody
+to-named = To { $names }
+you-to-everybody = You to everybody
+board-judgement = Judgement
+judgement-passed = Passed
+judgement-sent-back = Sent back

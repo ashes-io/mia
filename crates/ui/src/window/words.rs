@@ -21,9 +21,11 @@ impl Language {
 
     pub fn panel(self, panel: Panel) -> &'static str {
         match panel {
+            Panel::Items => self.items(),
+            Panel::Brief => self.brief(),
+            Panel::Script => self.script(),
             Panel::Changes => self.changes(),
             Panel::Browser => self.browser(),
-            Panel::Items => self.items(),
             Panel::Files => self.files_of_bot(),
         }
     }

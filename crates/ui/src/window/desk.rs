@@ -102,12 +102,14 @@ pub enum Spot {
     Duty(DutyId),
 }
 
-/// What the side panel can show about the current session.
+/// What the side panel can show about the active pane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Panel {
-    /// What the bot of the session has to do.
+    /// What the bot of the session has to do, or the items of a mission.
     #[default]
     Items,
+    Brief,
+    Script,
     Changes,
     /// The texts that the bot keeps.
     Files,
@@ -314,7 +316,7 @@ pub struct Desk {
     /// Whether a column that has no room of its own is on screen now.
     column_drawn: bool,
     /// What in the side panel matters now, and so opens it.
-    matter: Option<(SessionId, Panel)>,
+    matter: Option<(Content, Panel)>,
     side_opened_itself: bool,
     /// The user wants the side panel to have all the room, until they go somewhere else.
     side_is_wide: bool,
@@ -1183,6 +1185,13 @@ impl Desk {
         let Some(item) = self.workbench.item(id) else {
             return;
         };
+        if let Some(mission) = self
+            .workbench
+            .mission_with(item)
+            .filter(|mission| mission.terms.goal == id)
+        {
+            return self.open(mission.id, cx);
+        }
         let Some(session) = self.workbench.session_of(item) else {
             return match self.workbench.home(item.owner).map(|home| home.id) {
                 Some(home) => self.open(home, cx),
@@ -1313,15 +1322,24 @@ impl Desk {
 
     /// The panels that the side panel can offer for what is in the active pane.
     pub fn offered_panels(&self) -> &'static [Panel] {
+        use mia_domain::Formation;
         match self.shown() {
             Some(Content::Mission { mission }) => {
-                let has_landing = self
-                    .workbench
-                    .mission(mission)
-                    .and_then(|mission| mission.landing)
+                let Some(mission) = self.workbench.mission(mission) else {
+                    return &[];
+                };
+                let has_landing = mission
+                    .landing
                     .and_then(|id| self.workbench.session(id))
                     .is_some();
-                if has_landing { &[Panel::Changes] } else { &[] }
+                match (mission.terms.formation, has_landing) {
+                    (Formation::Teamwork, false) => &[Panel::Brief],
+                    (Formation::Teamwork, true) => &[Panel::Brief, Panel::Changes],
+                    (Formation::Workflow, false) => &[Panel::Script],
+                    (Formation::Workflow, true) => &[Panel::Script, Panel::Changes],
+                    (_, false) => &[Panel::Items],
+                    (_, true) => &[Panel::Items, Panel::Changes],
+                }
             }
             _ => self.current().map_or(&[], Panel::of),
         }
@@ -1415,21 +1433,36 @@ impl Desk {
     /// Opens the side panel when something in it begins to matter, and closes it when that is
     /// over. What the user did meanwhile stays.
     fn mind_the_side(&mut self, cx: &App) {
+        use mia_domain::Formation;
         // Beside several panes it stays as the user has it.
         let matter = match self.shown().filter(|_| self.memory.panes.is_alone()) {
-            Some(Content::Session(session)) => {
+            Some(content @ Content::Session(session)) => {
                 self.workbench.session(session).and_then(|session| {
                     let panel = views::panel_that_matters(session, self, cx)?;
-                    Some((session.id, panel))
+                    Some((content, panel))
                 })
             }
-            Some(Content::Mission { mission }) => self
-                .workbench
-                .mission(mission)
-                .and_then(|mission| mission.landing)
-                .and_then(|landing| self.workbench.session(landing))
-                .filter(|session| session.is_undecided())
-                .map(|session| (session.id, Panel::Changes)),
+            Some(content @ Content::Mission { mission }) => {
+                self.workbench.mission(mission).and_then(|mission| {
+                    let undecided_landing = mission
+                        .landing
+                        .and_then(|landing| self.workbench.session(landing))
+                        .is_some_and(Session::is_undecided);
+                    if undecided_landing {
+                        return Some((content, Panel::Changes));
+                    }
+                    match mission.terms.formation {
+                        Formation::Swarm => Some((content, Panel::Items)),
+                        Formation::Teamwork if mission.terms.brief.is_some() => {
+                            Some((content, Panel::Brief))
+                        }
+                        Formation::Workflow if mission.terms.script.is_some() => {
+                            Some((content, Panel::Script))
+                        }
+                        _ => None,
+                    }
+                })
+            }
             _ => None,
         };
         if matter == self.matter {

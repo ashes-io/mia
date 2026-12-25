@@ -382,6 +382,19 @@ impl Mission {
         }
     }
 
+    /// Sets how far it may go before it asks the user. Returns whether a limit that had stopped it
+    /// is now wide enough to go on.
+    pub fn set_limits(&mut self, limits: MissionLimits, now: Timestamp) -> bool {
+        self.terms.limits = limits;
+        let was_at_limit = matches!(self.state, MissionState::Stopped(Halt::Limit(_)));
+        let may_go_on = was_at_limit && self.used.reached(&self.terms.limits, now).is_none();
+        if may_go_on {
+            self.enter(MissionState::AtWork, now);
+            self.is_roused = false;
+        }
+        may_go_on
+    }
+
     pub fn end(&mut self, ending: Ending, now: Timestamp) {
         self.enter(MissionState::Over(ending), now);
     }

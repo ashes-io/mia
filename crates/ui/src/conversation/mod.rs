@@ -5,6 +5,7 @@ mod aloud;
 mod bar;
 mod find;
 mod links;
+mod names;
 mod notes;
 mod prose;
 mod rows;
@@ -34,8 +35,10 @@ use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
 
 pub use self::{
     bar::Bar,
+    links::with_links_and_mentions,
+    names::{MENTION_LINK, board_mentions, composer_targets, general_mentions, prepare_markdown},
     notes::rounded,
-    prose::{Flow, prose},
+    prose::{Flow, prose, prose_with_links},
     said::{SPEAKS, bubble, pictured, speaker},
 };
 

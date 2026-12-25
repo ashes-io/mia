@@ -5,9 +5,9 @@ use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, Mode, Named, Obstacle, PageId,
-    Party, PermissionMode, Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError,
-    Selection, SessionId, Snapshot, Space, Team, Terms, Words, any_path,
+    ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, MissionLimits, Mode, Named,
+    Obstacle, PageId, Party, PermissionMode, Permit, Picture, PictureId, Plan, ProjectId, Response,
+    ScriptError, Selection, SessionId, Snapshot, Space, Team, Terms, Words, any_path,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -246,6 +246,8 @@ pub enum MissionCommand {
     Cancel(MissionId),
     /// Members who join from now on are of this team.
     SetTeam(MissionId, Team),
+    /// Changes how far a mission goes before it asks the user.
+    SetLimits(MissionId, MissionLimits),
     /// Gives the work of a member to another agent. A fresh member goes on with it, in the same
     /// worktree. The model and options alone can be changed in the member's session.
     Reassign {

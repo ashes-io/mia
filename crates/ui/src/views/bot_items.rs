@@ -144,18 +144,43 @@ impl BotItems {
             Need::CutOff(workers) => Line::CutOff(workers.iter().map(|worker| worker.id).collect()),
         }));
 
+        let is_in_mission = |work: &Work| match work {
+            Work::Session(session) => workbench
+                .mission_of(session.id)
+                .is_some_and(|mission| !mission.is_over()),
+            Work::Item { item, .. } => workbench
+                .mission_with(item)
+                .is_some_and(|mission| mission.terms.goal != item.id),
+        };
         let work = |works: Vec<Work>| -> Vec<Vec<Line>> {
             let lines = |work| match work {
                 Work::Session(session) => vec![Line::Session(session.id)],
-                Work::Item { item, workers } => match &workers[..] {
-                    [] => vec![Line::Item(item.id, None)],
-                    [worker] => vec![Line::Item(item.id, Some(worker.id))],
-                    several => std::iter::once(Line::Item(item.id, None))
-                        .chain(several.iter().map(|worker| Line::Worker(worker.id)))
-                        .collect(),
-                },
+                Work::Item { item, workers } => {
+                    if workbench
+                        .mission_with(item)
+                        .is_some_and(|mission| mission.terms.goal == item.id)
+                    {
+                        return vec![Line::Item(item.id, None)];
+                    }
+                    match &workers[..] {
+                        [] => vec![Line::Item(item.id, None)],
+                        [worker] => vec![Line::Item(item.id, Some(worker.id))],
+                        several => std::iter::once(Line::Item(item.id, None))
+                            .chain(several.iter().map(|worker| Line::Worker(worker.id)))
+                            .collect(),
+                    }
+                }
             };
-            works.into_iter().map(lines).collect()
+            works
+                .into_iter()
+                .filter(|it| !is_in_mission(it))
+                .map(lines)
+                .collect()
+        };
+        let is_part = |item: &&mia_domain::Item| {
+            item.part
+                .as_ref()
+                .is_some_and(|part| part.scope != mia_domain::Scope::Goal)
         };
         let closed = |item: &mia_domain::Item| vec![Line::Item(item.id, None)];
         let quiet = |session: &mia_domain::Session| vec![Line::Session(session.id)];
@@ -172,7 +197,12 @@ impl BotItems {
             ),
             (
                 Group::Closed,
-                overview.closed.into_iter().map(closed).collect(),
+                overview
+                    .closed
+                    .into_iter()
+                    .filter(|item| !is_part(item))
+                    .map(closed)
+                    .collect(),
             ),
             (Group::Automations, automations.collect()),
         ] {

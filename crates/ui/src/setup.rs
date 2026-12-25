@@ -6,7 +6,7 @@ use gpui_kit::{
         StyledExt as _,
         button::{Button, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenuItem},
-        popover::Popover,
+        popover::{Popover, PopoverState},
         progress::ProgressCircle,
         tooltip::Tooltip,
     },
@@ -14,8 +14,8 @@ use gpui_kit::{
     *,
 };
 use mia_domain::{
-    Context as Fill, Mode, ModelSpec, OptionKind, OptionValue, PermissionMode, Refused, Selection,
-    Session, SessionCommand, SessionId, SessionState,
+    AgentChoice, Context as Fill, MissionCommand, Mode, ModelSpec, OptionKind, OptionValue,
+    PermissionMode, Refused, Selection, Session, SessionCommand, SessionId, SessionState,
 };
 
 use crate::{
@@ -23,6 +23,7 @@ use crate::{
     button, chip,
     closeup::Change,
     height, model_control, pictured_chip, pt, spoken,
+    team::People,
     window::{desk::Desk, words::joined},
 };
 
@@ -110,8 +111,14 @@ impl Setup {
         let session = session.clone();
         let content = {
             let (setup, session) = (setup.clone(), session.clone());
-            move |_: &mut _, window: &mut Window, cx: &mut Context<_>| {
-                setup.update(cx, |setup, cx| setup.choice(&session, window, cx))
+            move |popover: &mut PopoverState,
+                  window: &mut Window,
+                  cx: &mut Context<PopoverState>| {
+                let popover_entity = cx.entity();
+                let _ = popover;
+                setup.update(cx, |setup, cx| {
+                    setup.choice(&session, popover_entity, window, cx)
+                })
             }
         };
         Popover::new("model")
@@ -158,6 +165,7 @@ impl Setup {
     fn choice(
         &mut self,
         session: &Session,
+        popover: Entity<PopoverState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -197,12 +205,87 @@ impl Setup {
         };
         let restarts = (session.mode == Mode::Terminal && session.state.has_program())
             .then(|| quiet(l.starts_again_with_this().into()).label());
+        let hand_over = self.hand_over(session, popover, cx);
         div()
             .v_flex()
             .w(pt(264.))
             .gap(pt(8.))
             .child(content)
             .children(restarts)
+            .children(hand_over)
+    }
+
+    fn hand_over(
+        &self,
+        session: &Session,
+        popover: Entity<PopoverState>,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let workbench = self.desk.read(cx).workbench().clone();
+        let mission = workbench
+            .mission_of(session.id)
+            .filter(|it| !it.is_over())?;
+        let is_replaced = mission
+            .members
+            .iter()
+            .any(|other| other.takes_over == Some(session.id));
+        if is_replaced || !session.has_open_job() || mission.member(session.id).is_none() {
+            return None;
+        }
+        let people = People::of(&self.desk, &[], cx);
+        let staff = people.staff();
+        let others: Vec<_> = people
+            .profiles
+            .iter()
+            .filter(|profile| {
+                profile.id != session.agent.agent
+                    && staff
+                        .why_not(&mia_domain::Who::Agent(AgentChoice {
+                            agent: profile.id.clone(),
+                            selection: Selection::default(),
+                        }))
+                        .is_none()
+            })
+            .cloned()
+            .collect();
+        if others.is_empty() {
+            return None;
+        }
+        let (l, p) = (cx.language(), cx.palette());
+        let member = session.id;
+        let buttons = others.into_iter().map(|profile| {
+            let (desk, popover) = (self.desk.clone(), popover.clone());
+            let label = l.hand_over_to(&profile.name);
+            let agent = profile.id.clone();
+            button(
+                ElementId::Name(format!("hand-over-{}", agent.0).into()),
+                label.clone(),
+            )
+            .accessibility_label(label)
+            .w_full()
+            .justify_start()
+            .child(agent_tile(profile.tile, pt(13.)))
+            .on_click(move |_, window, cx| {
+                popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                let runs = AgentChoice {
+                    agent: agent.clone(),
+                    selection: Selection::default(),
+                };
+                desk.update(cx, |desk, cx| {
+                    desk.send(MissionCommand::Reassign { member, runs }, cx);
+                });
+            })
+        });
+        Some(
+            div()
+                .v_flex()
+                .gap(pt(6.))
+                .pt(pt(8.))
+                .border_t_1()
+                .border_color(p.line)
+                .child(spoken(l.hand_over_work()).label().text_color(p.faint))
+                .children(buttons),
+        )
     }
 
     /// What the agent may do without asking. Full access stands out, because nothing holds the

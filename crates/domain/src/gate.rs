@@ -410,6 +410,11 @@ impl Round {
         &self.judges
     }
 
+    /// Whether mia had to give it back because it could not be joined.
+    pub fn is_stuck(&self) -> bool {
+        self.is_stuck
+    }
+
     /// All that is wrong, and who says so.
     pub fn faults(&self) -> impl Iterator<Item = (&Judge, &Fault)> {
         let judges = self.judges.iter();

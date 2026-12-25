@@ -1,0 +1,607 @@
+//! Names written with `@` in a post or message: whom they mean, how they stand out in blue, and
+//! which session opens when one is pressed.
+
+use std::{cmp::Reverse, fmt::Write as _, ops::Range, sync::Arc};
+
+use mia_domain::{
+    Board, Duty, Leads, Mission, Named, Party, ProjectId, SessionId, Space, Workbench,
+};
+
+use crate::Language;
+
+/// Prefix of internal Markdown links generated for clickable `@` mentions.
+pub const MENTION_LINK: &str = "mia-mention://";
+
+/// One `@` mention found in text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mention {
+    pub range: Range<usize>,
+    pub session: Option<SessionId>,
+    pub named: Named,
+}
+
+/// Markdown text with clickable `@` mentions turned into internal links and non-clickable ones
+/// (such as `@everybody`) tracked for blue highlighting.
+pub struct PreparedMentions {
+    pub markdown: String,
+    pub sessions: Arc<Vec<SessionId>>,
+    pub plain_blue: Vec<Range<usize>>,
+}
+
+struct Candidate {
+    name: String,
+    session: Option<SessionId>,
+    named: Named,
+    priority: u8,
+}
+
+/// Finds `@` mentions of everybody, members, the bot, or duties on the board of `mission`.
+pub fn board_mentions(
+    text: &str,
+    mission: &Mission,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<Mention> {
+    if !text.contains('@') {
+        return Vec::new();
+    }
+    let mut candidates = Vec::new();
+    for word in ["everybody", "all", "全体"] {
+        candidates.push(Candidate {
+            name: word.into(),
+            session: None,
+            named: Named::Everybody,
+            priority: 0,
+        });
+    }
+
+    for member in &mission.members {
+        let Some(session) = workbench.session(member.session) else {
+            continue;
+        };
+        let is_replaced = mission
+            .members
+            .iter()
+            .any(|other| other.takes_over == Some(member.session));
+        candidates.push(Candidate {
+            name: l.session(session, workbench),
+            session: Some(member.session),
+            named: Named::One(Party::Worker(member.session)),
+            priority: if is_replaced { 2 } else { 0 },
+        });
+    }
+
+    let home = workbench.home(mission.space).map(|it| it.id);
+    if let Some(bot) = workbench.bot(mission.space.bot) {
+        for name in [
+            bot.name.clone(),
+            l.bot(bot),
+            l.party(Party::Bot(mission.space), workbench),
+        ] {
+            candidates.push(Candidate {
+                name,
+                session: home,
+                named: Named::One(Party::Bot(mission.space)),
+                priority: 1,
+            });
+        }
+    }
+
+    let own = &mission.terms.duties;
+    let duties = [Duty::Lead].into_iter().chain(mission.duties());
+    for duty in duties {
+        let active_member = mission.members.iter().find(|member| {
+            member.duty == duty
+                && !mission
+                    .members
+                    .iter()
+                    .any(|other| other.takes_over == Some(member.session))
+        });
+        let any_member =
+            active_member.or_else(|| mission.members.iter().rfind(|member| member.duty == duty));
+        let session = match any_member {
+            Some(member) => Some(member.session),
+            None if duty == Duty::Lead
+                && mission.terms.formation.arrangement().lead == Leads::Bot =>
+            {
+                home
+            }
+            None => None,
+        };
+        for name in [l.duty(&duty, own).to_string(), duty.name(own).to_string()] {
+            candidates.push(Candidate {
+                name,
+                session,
+                named: Named::Duty(duty.clone()),
+                priority: 3,
+            });
+        }
+    }
+
+    sort_candidates(&mut candidates);
+    scan_mentions(text, &candidates)
+}
+
+/// Finds `@` mentions of bots (preferring those in `project`) in a conversation outside a board.
+pub fn general_mentions(
+    text: &str,
+    project: Option<ProjectId>,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<Mention> {
+    if !text.contains('@') {
+        return Vec::new();
+    }
+    let mut candidates = Vec::new();
+    for bot in &workbench.bots {
+        let in_project = project.and_then(|proj| {
+            let space = Space::in_project(bot.id, proj);
+            workbench.home(space).map(|home| (space, home.id, 0u8))
+        });
+        let fallback = || {
+            let without = Space::without_project(bot.id);
+            if let Some(home) = workbench.home(without) {
+                return Some((without, home.id, 1u8));
+            }
+            workbench
+                .sessions
+                .iter()
+                .find_map(|session| match session.role {
+                    mia_domain::Role::Home(space) if space.bot == bot.id => {
+                        Some((space, session.id, 1u8))
+                    }
+                    _ => None,
+                })
+        };
+        if let Some((space, home_id, priority)) = in_project.or_else(fallback) {
+            for name in [bot.name.clone(), l.bot(bot)] {
+                candidates.push(Candidate {
+                    name,
+                    session: Some(home_id),
+                    named: Named::One(Party::Bot(space)),
+                    priority,
+                });
+            }
+        }
+    }
+    sort_candidates(&mut candidates);
+    scan_mentions(text, &candidates)
+}
+
+/// Whom a user post written in the board composer wakes: whoever is `@`-named and still listens on
+/// `board`, or `Named::Everybody` when nobody specific is named.
+pub fn composer_targets(
+    text: &str,
+    board: &Board<'_>,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<Named> {
+    let mission = board.mission();
+    let there = board.there();
+    let successor = |party: Party| {
+        let next = |current| {
+            mission
+                .members
+                .iter()
+                .find(|it| it.takes_over.map(Party::Worker) == Some(current))
+                .map(|it| Party::Worker(it.session))
+        };
+        std::iter::successors(Some(party), |p| next(*p))
+            .last()
+            .unwrap_or(party)
+    };
+    let is_listening = |named: &Named| match named {
+        Named::Everybody => true,
+        Named::One(one) => {
+            let target = successor(*one);
+            there.contains(&target)
+        }
+        Named::Duty(duty) => there.iter().any(|party| match *party {
+            Party::Bot(space) => {
+                space == mission.space
+                    && mission.terms.formation.arrangement().lead == Leads::Bot
+                    && *duty == Duty::Lead
+            }
+            Party::Worker(session) => mission
+                .member(session)
+                .is_some_and(|member| member.duty == *duty),
+        }),
+    };
+
+    let mut targets = Vec::new();
+    for mention in board_mentions(text, mission, workbench, l) {
+        if !is_listening(&mention.named) {
+            continue;
+        }
+        if mention.named == Named::Everybody {
+            return vec![Named::Everybody];
+        }
+        if !targets.contains(&mention.named) {
+            targets.push(mention.named);
+        }
+    }
+    if targets.is_empty() {
+        targets.push(Named::Everybody);
+    }
+    targets
+}
+
+/// Rewrites clickable `@` mentions into internal Markdown links while tracking non-clickable ones
+/// so they still stand in blue.
+pub fn prepare_markdown(text: &str, mentions: &[Mention]) -> PreparedMentions {
+    if mentions.is_empty() {
+        return PreparedMentions {
+            markdown: text.to_owned(),
+            sessions: Arc::new(Vec::new()),
+            plain_blue: Vec::new(),
+        };
+    }
+    let mut markdown = String::with_capacity(text.len() + mentions.len() * 24);
+    let mut sessions = Vec::new();
+    let mut plain_blue = Vec::new();
+    let mut last = 0;
+    for mention in mentions {
+        if mention.range.start < last || mention.range.end > text.len() {
+            continue;
+        }
+        markdown.push_str(&text[last..mention.range.start]);
+        let slice = &text[mention.range.clone()];
+        match mention.session {
+            Some(session) => {
+                let nth = sessions.len();
+                sessions.push(session);
+                let _ = write!(markdown, "[{slice}]({MENTION_LINK}{nth})");
+            }
+            None => {
+                let start = markdown.len();
+                markdown.push_str(slice);
+                plain_blue.push(start..markdown.len());
+            }
+        }
+        last = mention.range.end;
+    }
+    markdown.push_str(&text[last..]);
+    PreparedMentions {
+        markdown,
+        sessions: Arc::new(sessions),
+        plain_blue,
+    }
+}
+
+fn sort_candidates(candidates: &mut Vec<Candidate>) {
+    candidates.retain(|it| !it.name.trim().is_empty());
+    candidates.sort_by_key(|it| {
+        (
+            Reverse(it.name.chars().count()),
+            Reverse(it.name.len()),
+            it.priority,
+        )
+    });
+}
+
+fn scan_mentions(text: &str, candidates: &[Candidate]) -> Vec<Mention> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let protected = protected_ranges(text);
+    let mut found = Vec::new();
+    let mut cursor = 0;
+    for (at, _) in text.match_indices('@') {
+        if at < cursor || protected.iter().any(|range| range.contains(&at)) {
+            continue;
+        }
+        let prev = text[..at].chars().next_back();
+        if prev.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '@') {
+            continue;
+        }
+        let after = &text[at + 1..];
+        for candidate in candidates {
+            let Some(matched_len) = starts_with_ignore_case(after, &candidate.name) else {
+                continue;
+            };
+            let end = at + 1 + matched_len;
+            if protected
+                .iter()
+                .any(|range| range.start < end && end <= range.end)
+            {
+                continue;
+            }
+            let last_char = after[..matched_len].chars().next_back();
+            let next_char = after[matched_len..].chars().next();
+            if last_char.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                && next_char.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                continue;
+            }
+            found.push(Mention {
+                range: at..end,
+                session: candidate.session,
+                named: candidate.named.clone(),
+            });
+            cursor = end;
+            break;
+        }
+    }
+    found
+}
+
+fn starts_with_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
+    let mut h_chars = haystack.char_indices();
+    for n_ch in needle.chars() {
+        let (_, h_ch) = h_chars.next()?;
+        if h_ch != n_ch && !h_ch.eq_ignore_ascii_case(&n_ch) {
+            return None;
+        }
+    }
+    Some(match h_chars.next() {
+        Some((idx, _)) => idx,
+        None => haystack.len(),
+    })
+}
+
+/// Ranges of fenced code blocks, inline code spans and Markdown links inside which `@` is left
+/// untouched.
+fn protected_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut line_start = true;
+    while i < bytes.len() {
+        if line_start {
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == b' ' && j - i < 3 {
+                j += 1;
+            }
+            if j + 3 <= bytes.len() && (&bytes[j..j + 3] == b"```" || &bytes[j..j + 3] == b"~~~") {
+                let fence = bytes[j];
+                let mut fence_len = 0;
+                while j + fence_len < bytes.len() && bytes[j + fence_len] == fence {
+                    fence_len += 1;
+                }
+                let start = i;
+                i = j + fence_len;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                let mut closed = bytes.len();
+                while i < bytes.len() {
+                    i += 1;
+                    let mut k = i;
+                    while k < bytes.len() && bytes[k] == b' ' && k - i < 3 {
+                        k += 1;
+                    }
+                    let mut close_len = 0;
+                    while k + close_len < bytes.len() && bytes[k + close_len] == fence {
+                        close_len += 1;
+                    }
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                    if close_len >= fence_len {
+                        closed = (i + 1).min(bytes.len());
+                        i = closed;
+                        break;
+                    }
+                }
+                ranges.push(start..closed);
+                line_start = true;
+                continue;
+            }
+        }
+
+        match bytes[i] {
+            b'\n' => {
+                line_start = true;
+                i += 1;
+            }
+            b'`' => {
+                line_start = false;
+                let start = i;
+                let mut ticks = 0;
+                while i + ticks < bytes.len() && bytes[i + ticks] == b'`' {
+                    ticks += 1;
+                }
+                i += ticks;
+                let mut closed = None;
+                while i < bytes.len() {
+                    if bytes[i] == b'`' {
+                        let mut end_ticks = 0;
+                        while i + end_ticks < bytes.len() && bytes[i + end_ticks] == b'`' {
+                            end_ticks += 1;
+                        }
+                        i += end_ticks;
+                        if end_ticks == ticks {
+                            closed = Some(i);
+                            break;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+                if let Some(end) = closed {
+                    ranges.push(start..end);
+                } else {
+                    i = start + ticks;
+                }
+            }
+            b'[' => {
+                line_start = false;
+                let start = if i > 0 && bytes[i - 1] == b'!' {
+                    i - 1
+                } else {
+                    i
+                };
+                if let Some(close_bracket) = text[i + 1..].find(']').map(|off| i + 1 + off)
+                    && bytes.get(close_bracket + 1) == Some(&b'(')
+                    && let Some(close_paren) = text[close_bracket + 2..]
+                        .find(')')
+                        .map(|off| close_bracket + 2 + off)
+                {
+                    ranges.push(start..close_paren + 1);
+                    i = close_paren + 1;
+                    continue;
+                }
+                i += 1;
+            }
+            _ => {
+                line_start = false;
+                i += 1;
+            }
+        }
+    }
+    ranges
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use jiff::Timestamp;
+    use mia_domain::{
+        AgentChoice, AgentId, Appointment, Bot, CommitId, Duty, Formation, Item, Member, Mission,
+        MissionLimits, Named, Outcome, Party, PermissionMode, Portrait, Role, Selection, Session,
+        SessionState, Space, Terms, Verdict, Workbench, Worktree,
+    };
+    use uuid::Uuid;
+
+    use super::{board_mentions, composer_targets, prepare_markdown};
+    use crate::Language;
+
+    fn id<T: From<Uuid>>(n: u128) -> T {
+        Uuid::from_u128(n).into()
+    }
+
+    fn sample_board() -> Workbench {
+        let agent = AgentChoice {
+            agent: AgentId("claude".into()),
+            selection: Selection::default(),
+        };
+        let space = Space::without_project(id(1));
+        let now = Timestamp::UNIX_EPOCH;
+        let worktree = Worktree {
+            repository: PathBuf::from("/work/shop/.git"),
+            path: PathBuf::from("/work/shop/coupons"),
+            folder: PathBuf::from("/work/shop/coupons"),
+            branch: "mia/coupons".into(),
+            start: CommitId("abc".into()),
+            target: Some("main".into()),
+            left_out: 0,
+        };
+        let terms = Terms {
+            goal: id(10),
+            formation: Formation::Swarm,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        };
+        let mut mission = Mission::new(id(10), space, terms, worktree, now);
+        let worker = |n: u128, title: &str, state: SessionState| Session {
+            title: title.into(),
+            state,
+            ..Session::new(
+                id(n),
+                Role::Worker {
+                    space,
+                    item: Some(id(10)),
+                },
+                agent.clone(),
+                now,
+            )
+        };
+        let home = Session::new(id(100), Role::Home(space), agent.clone(), now);
+        let portrait = Portrait::for_new_bot(None, &[]);
+        for (n, duty) in [(1, Duty::Build), (2, Duty::Build), (3, Duty::Review)] {
+            mission.members.push(Member {
+                session: id(n),
+                duty,
+                portrait,
+                takes_over: None,
+                appointment: Appointment::default(),
+            });
+        }
+        let mut closed_end = worker(1, "End", SessionState::Idle(Some(Outcome::Completed)));
+        closed_end.verdict = Some(Verdict::Succeeded);
+        Workbench {
+            bots: vec![Bot {
+                id: id(1),
+                name: "Celia".into(),
+                position: String::new(),
+                job: String::new(),
+                portrait,
+                agent: agent.clone(),
+                mode: None,
+                permission: PermissionMode::Ask,
+                paused: false,
+                paused_in: Default::default(),
+                browser: false,
+            }],
+            sessions: vec![
+                home,
+                closed_end,
+                worker(2, "End to end", SessionState::Working),
+                worker(3, "Prices", SessionState::Working),
+            ],
+            items: vec![Item::new(
+                id(10),
+                10,
+                "Coupons".into(),
+                String::new(),
+                space,
+                now,
+            )],
+            missions: vec![mission],
+            ..Workbench::default()
+        }
+    }
+
+    #[test]
+    fn mentions_match_the_longest_known_name_and_skip_code_and_addresses() {
+        let workbench = sample_board();
+        let mission = &workbench.missions[0];
+        let text = "@everybody ping @End to end and @Prices, ignore dev@Prices.io, `@Prices` and [link @Prices](https://example.com), ask @Review";
+        let found = board_mentions(text, mission, &workbench, Language::English);
+        let slices: Vec<_> = found.iter().map(|it| &text[it.range.clone()]).collect();
+        assert_eq!(slices, ["@everybody", "@End to end", "@Prices", "@Review"]);
+        assert_eq!(found[0].session, None);
+        assert_eq!(found[1].session, Some(id(2)));
+        assert_eq!(found[2].session, Some(id(3)));
+        assert_eq!(found[3].session, Some(id(3)));
+
+        let prepared = prepare_markdown(text, &found);
+        assert!(prepared.markdown.contains("[@End to end](mia-mention://0)"));
+        assert!(prepared.markdown.contains("[@Prices](mia-mention://1)"));
+        assert_eq!(prepared.plain_blue.len(), 1);
+        assert_eq!(
+            &prepared.markdown[prepared.plain_blue[0].clone()],
+            "@everybody"
+        );
+
+        let board = workbench.board(id(10)).unwrap();
+        assert_eq!(
+            composer_targets(
+                "Plain update without mentions",
+                &board,
+                &workbench,
+                Language::English
+            ),
+            vec![Named::Everybody]
+        );
+        assert_eq!(
+            composer_targets(
+                "@Prices check line 48",
+                &board,
+                &workbench,
+                Language::English
+            ),
+            vec![Named::One(Party::Worker(id(3)))]
+        );
+        // Member 1 ("End") has completed its job and no longer listens, so naming it falls back cleanly.
+        assert_eq!(
+            composer_targets("@End thanks", &board, &workbench, Language::English),
+            vec![Named::Everybody]
+        );
+    }
+}

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use gpui_kit::{
     base::ScrollBounce,
@@ -21,8 +21,13 @@ use crate::{
     Surfaces as _, TextSize as _, Tones,
     album::{Album, Thing, shown_pictures},
     button, choice, circle,
-    conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
-    empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken, tag,
+    conversation::{
+        Bar, Flow, MENTION_LINK, SPEAKS, bubble, general_mentions, pictured, prepare_markdown,
+        prose_with_links, speaker,
+    },
+    empty_state, height, icon_button,
+    link::open_link,
+    main_icon_button, portrait, pt, small_button, spoken, tag,
     window::{
         desk::{Desk, Page, Shown},
         entries::{self, PICTURE},
@@ -247,7 +252,7 @@ struct Talk {
     chain: ChainId,
     lines: Vec<Line>,
     list: ListState,
-    texts: HashMap<MessageId, Entity<TextViewState>>,
+    texts: HashMap<MessageId, (Entity<TextViewState>, Arc<Vec<SessionId>>)>,
     /// Whom the user speaks to, once they have chosen.
     to: Option<Party>,
     tell: Option<Entity<Tell>>,
@@ -490,8 +495,31 @@ impl Talk {
     ) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let text = self.texts.entry(message.id);
-        let text = text.or_insert_with(|| cx.new(|cx| TextViewState::markdown(&message.text, cx)));
+        let project = workbench
+            .space_of(message.from)
+            .and_then(|space| space.project);
+        let (text, mentioned) = self
+            .texts
+            .entry(message.id)
+            .or_insert_with(|| {
+                let found = general_mentions(&message.text, project, workbench, l);
+                let prepared = prepare_markdown(&message.text, &found);
+                let state = cx.new(|cx| TextViewState::markdown(&prepared.markdown, cx));
+                (state, prepared.sessions)
+            })
+            .clone();
+        let desk = self.desk.clone();
+        let on_link = move |url: &SharedString, _: &ClickEvent, _: &mut Window, cx: &mut App| {
+            if let Some(nth) = url.strip_prefix(MENTION_LINK) {
+                if let Ok(nth) = nth.parse::<usize>()
+                    && let Some(&session) = mentioned.get(nth)
+                {
+                    desk.update(cx, |desk, cx| desk.open(session, cx));
+                }
+                return;
+            }
+            open_link(url, cx);
+        };
         let is_canceled = way == Way::Going(Delivery::Canceled);
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
@@ -518,7 +546,7 @@ impl Talk {
             .card(cx)
             .reading()
             .when(is_canceled, |it| it.text_color(p.faint))
-            .child(prose(text, Flow::Still, cx));
+            .child(prose_with_links(&text, Flow::Still, on_link, cx));
         let id = ("message", message.id.0);
         speaker(id, l.said_to(&from, how, &to), picture, head)
             // Only as wide as what is said.

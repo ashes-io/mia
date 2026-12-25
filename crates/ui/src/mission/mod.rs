@@ -19,6 +19,7 @@ pub use begun::begun;
 pub use card::ProposalCard;
 pub use everybody::{Everybody, One};
 pub use limits::MissionBounds;
+pub use line_up::LineUp;
 pub use report::report;
 pub use stands::{MissionStands, Progress};
 pub use wanted::Wanted;
@@ -27,7 +28,6 @@ pub use wish::wish_choice;
 use self::{
     brief::BriefForm,
     formation::{formation_choice, formation_mark},
-    line_up::LineUp,
 };
 
 use crate::window::desk::Desk;

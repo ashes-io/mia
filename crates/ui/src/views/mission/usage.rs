@@ -5,8 +5,8 @@ use mia_domain::{AgentId, Duty};
 
 use super::{MissionView, Scene, group_label, meter};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, TextSize as _, agent_tile, choice,
-    colors::agent_color, conversation::rounded, pt, team::duty_tag,
+    ActiveLanguage as _, ActivePalette as _, TextSize as _, agent_tile, choice, colors::agent_bar,
+    conversation::rounded, pt, team::duty_tag,
 };
 
 /// By what the user sees the tokens added up.
@@ -75,7 +75,7 @@ fn by_agent(agent: &AgentId, tokens: u64, scene: &Scene, cx: &App) -> AnyElement
     let (l, p) = (cx.language(), cx.palette());
     let profile = scene.people.profile(agent);
     let name = profile.map_or(&agent.0, |profile| &profile.name).clone();
-    let color = profile.map_or(p.soft, |profile| agent_color(profile.tile.color));
+    let color = profile.map_or(p.soft, |profile| agent_bar(profile.tile.color, p.is_dark));
     let modes = profile.into_iter().flat_map(|it| [&it.chat, &it.terminal]);
     let reports = modes.flatten().any(|it| it.reports_usage);
     // Nothing used and nothing known are two different things.

@@ -580,7 +580,7 @@ fn script_call(call: Call) -> ScriptCall {
         name: call.job.name,
         entry: call.job.entry,
     };
-    ScriptCall::new(call.place.0, call.phase, job)
+    ScriptCall::new(call.place.0, call.phase, job).at(call.position.map(script_position))
 }
 
 fn script_position(position: mia_workflow::Position) -> ScriptPosition {

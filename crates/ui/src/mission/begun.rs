@@ -44,7 +44,7 @@ pub fn begun(id: MissionId, desk: &Entity<Desk>, cx: &App) -> Option<impl IntoEl
 
 impl Language {
     /// How far a mission may go, in a few words for each limit.
-    pub(super) fn mission_limits(self, limits: &MissionLimits) -> Vec<String> {
+    pub(crate) fn mission_limits(self, limits: &MissionLimits) -> Vec<String> {
         let tokens = limits.tokens.map(|tokens| self.tokens(tokens));
         let members = self.so_many_at_once(limits.members);
         let time = self.hours(limits.time.as_hours());

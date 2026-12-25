@@ -50,6 +50,19 @@ pub struct Progress {
 
 impl Progress {
     pub fn of(mission: &Mission, workbench: &Workbench) -> Self {
+        if let Some(workflow) = &mission.workflow
+            && !workflow.calls.is_empty()
+        {
+            return Self {
+                done: workflow.calls.iter().filter(|call| call.is_over()).count(),
+                begun: workflow
+                    .calls
+                    .iter()
+                    .filter(|call| !call.is_over() && call.member.is_some())
+                    .count(),
+                all: workflow.calls.len(),
+            };
+        }
         let parts = workbench.parts_of(mission.id).map(|item| item.state());
         let parts = parts.filter(|state| **state != ItemState::Canceled);
         let none = Self {

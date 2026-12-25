@@ -698,3 +698,39 @@ fn the_user_cancels_a_mission_and_decides_on_what_was_joined() {
     assert_eq!(bench.asks_about(), ["Fast decoder"]);
     bench.does(reopen);
 }
+
+#[test]
+fn raising_a_limit_lets_a_mission_go_on_and_more_members_begin() {
+    let bench = Bench::new();
+    let led = bench.led();
+    let id = bench.mission().id;
+    let tight = MissionLimits {
+        members: 1,
+        turns: 2,
+        ..MissionLimits::default()
+    };
+    bench.does(MissionCommand::SetLimits(id, tight.clone()));
+    led.adds("One", "explore", None).unwrap();
+    led.adds("Two", "explore", None).unwrap();
+    let (one, _) = bench.next_member();
+    a_while();
+    assert!(bench.stage.is_empty(), "only one member may work at once");
+
+    // One took the second turn, so the third stops the mission at its turn limit.
+    one.finishes(true);
+    bench.sees_mission_as(MissionState::Stopped(Halt::Limit(MissionLimit::Turns)));
+    assert_eq!(bench.mission().used().turns, 2);
+
+    // Raising both limits resumes the mission without losing what it has already used.
+    let wider = MissionLimits {
+        members: 2,
+        turns: 5,
+        ..tight
+    };
+    bench.does(MissionCommand::SetLimits(id, wider.clone()));
+    let (two, _) = bench.next_member();
+    assert!(bench.mission().is_at_work());
+    assert_eq!(bench.mission().terms.limits, wider);
+    assert!(bench.mission().used().turns >= 3);
+    two.finishes(true);
+}
