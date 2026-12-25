@@ -34,7 +34,13 @@ pub struct Form {
     text: Entity<TextareaState>,
     writing: Option<Task<()>>,
     /// Why the helper has written nothing.
-    note: Option<SharedString>,
+    note: Option<Note>,
+}
+
+enum Note {
+    Refused(Refused),
+    Failed(String),
+    NoWriter,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -179,7 +185,6 @@ impl Review {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let l = cx.language();
         let Some(form) = &mut self.form else {
             return;
         };
@@ -187,16 +192,16 @@ impl Review {
         let draft = match draft {
             Ok(draft) => draft,
             Err(refused) => {
-                form.note = Some(l.refused(&refused).into());
+                form.note = Some(Note::Refused(refused));
                 cx.notify();
                 return;
             }
         };
         let text = draft.text.trim();
         if let Some(fallback) = &draft.fallback {
-            form.note = Some(l.writer_failed(&fallback.error.to_string()).into());
+            form.note = Some(Note::Failed(fallback.error.to_string()));
         } else if text.is_empty() {
-            form.note = Some(l.no_writer());
+            form.note = Some(Note::NoWriter);
         }
         if !text.is_empty() {
             let (title, rest) = text.split_once('\n').unwrap_or((text, ""));
@@ -547,11 +552,14 @@ impl Review {
             .children(about.map(|about| spoken(about).list().text_color(p.ink)))
             .children(title)
             .children(text)
-            .children(
-                form.note
-                    .clone()
-                    .map(|note| spoken(note).label().text_color(p.soft)),
-            )
+            .children(form.note.as_ref().map(|note| {
+                let words: SharedString = match note {
+                    Note::Refused(refused) => l.refused(refused).into(),
+                    Note::Failed(error) => l.writer_failed(error).into(),
+                    Note::NoWriter => l.no_writer(),
+                };
+                spoken(words).label().text_color(p.soft)
+            }))
             .child(
                 div()
                     .flex()

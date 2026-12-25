@@ -16,7 +16,9 @@ pub struct Language(mia_language::Language);
 
 impl Language {
     pub const EN: Self = Self(mia_language::Language::EN);
+    pub const JA: Self = Self(mia_language::Language::JA);
     pub const ZH_HANS: Self = Self(mia_language::Language::ZH_HANS);
+    pub const ZH_HANT: Self = Self(mia_language::Language::ZH_HANT);
 
     pub fn all() -> impl Iterator<Item = Self> + Clone {
         mia_language::Language::all().map(Self)

@@ -97,6 +97,8 @@ async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
     user.click("Celia (Engineer), Needs you");
     user.click("New item");
+    // Without a title, pressing Enter stays in the field instead of closing the dialog.
+    user.press("enter");
     user.type_in("Speed up the tests");
     user.click("Done when");
     user.type_in("They take a minute.");

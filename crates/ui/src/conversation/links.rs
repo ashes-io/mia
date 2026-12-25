@@ -58,13 +58,15 @@ where
         }),
         ..HighlightStyle::default()
     };
-    let ranges = links
+    let mut ranges: Vec<_> = links
         .iter()
         .cloned()
-        .chain(mentions.iter().map(|it| it.range.clone()));
+        .chain(mentions.iter().map(|it| it.range.clone()))
+        .collect();
+    ranges.sort_by_key(|range| range.start);
     let words = match has_marks {
         true => words,
-        false => words.highlights(ranges.map(|range| (range, underlined))),
+        false => words.highlights(ranges.into_iter().map(|range| (range, underlined))),
     };
     // Text that can be selected does not tell where its letters are, so the same once more does.
     let measured = StyledText::new(shown.to_owned());

@@ -1044,8 +1044,11 @@ async fn an_address_in_the_words_of_the_user_can_be_opened(cx: &mut TestAppConte
 async fn a_name_after_at_opens_whoever_is_meant(cx: &mut TestAppContext) {
     let home = id(100 + sample::CELIA);
     let talk = Script::since(9)
-        .after(0, user("@Review pull request 214"))
-        .after(1, says("@Rowan"));
+        .after(
+            0,
+            user("请@Review pull request 214 看看 https://example.com/@Rowan/spec"),
+        )
+        .after(1, says("请@Rowan看一下"));
     let mut workbench = sample::workbench(Language::EN);
     let panes = sample::panes(&[&[100 + sample::CELIA]]);
     let memory = json!({ "language": "English", "panes": panes });
@@ -1054,7 +1057,10 @@ async fn a_name_after_at_opens_whoever_is_meant(cx: &mut TestAppContext) {
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(1400., 1200.);
 
-    let bubble = user.see(|window| window.find("links").bounds().center());
+    let bubble = user.see(|window| {
+        let bounds = window.find("links").bounds();
+        point(bounds.left() + px(40.), bounds.top() + px(12.))
+    });
     user.click_at_holding(gpui_kit::Modifiers::control(), bubble);
     assert!(
         user.names(Role::Group)
@@ -1063,7 +1069,7 @@ async fn a_name_after_at_opens_whoever_is_meant(cx: &mut TestAppContext) {
 
     let mention = user.see(|window| {
         let bounds = window.find("prose").bounds();
-        point(bounds.left() + px(18.), bounds.center().y)
+        point(bounds.left() + px(32.), bounds.center().y)
     });
     user.click_at(gpui_kit::MouseButton::Left, mention);
     assert!(user.names(Role::Group).contains(&"Rowan (Reviewer)".into()));

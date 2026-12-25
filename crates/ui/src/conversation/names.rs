@@ -46,7 +46,7 @@ pub fn board_mentions(
         return Vec::new();
     }
     let mut candidates = Vec::new();
-    for word in ["everybody", "all", "全体"] {
+    for word in ["everybody", "all", "全体", "全體", "全員", "全员"] {
         candidates.push(Candidate {
             name: word.into(),
             session: None,
@@ -309,7 +309,7 @@ fn scan_mentions(text: &str, candidates: &[Candidate]) -> Vec<Mention> {
             continue;
         }
         let prev = text[..at].chars().next_back();
-        if prev.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '@') {
+        if prev.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '@') {
             continue;
         }
         let after = &text[at + 1..];
@@ -467,6 +467,7 @@ fn protected_ranges(text: &str) -> Vec<Range<usize>> {
             }
         }
     }
+    ranges.extend(super::links::links(text));
     ranges
 }
 
@@ -648,5 +649,44 @@ mod tests {
 
         let outside = general_mentions(text, None, &workbench, Language::EN);
         assert_eq!(outside[0].session, Some(id(100)));
+    }
+
+    #[test]
+    fn mentions_work_inside_cjk_prose_and_leave_bare_addresses_alone() {
+        let workbench = sample_board();
+        let mission = &workbench.missions[0];
+        let board = workbench.board(id(10)).unwrap();
+
+        let cjk = "请@Prices看一下，これは@Celiaに任せる；看 https://example.com/@Celia/spec 和 <https://npmjs.com/package/@Prices>";
+        let found = board_mentions(cjk, mission, &workbench, Language::ZH_HANS);
+        let slices: Vec<_> = found.iter().map(|it| &cjk[it.range.clone()]).collect();
+        assert_eq!(slices, ["@Prices", "@Celia"]);
+        let prepared = prepare_markdown(cjk, &found);
+        assert!(
+            prepared
+                .markdown
+                .contains("https://example.com/@Celia/spec")
+                && prepared
+                    .markdown
+                    .contains("<https://npmjs.com/package/@Prices>"),
+            "{}",
+            prepared.markdown
+        );
+
+        for (text, language, tag) in [
+            ("請@Prices確認，並通知@全體", Language::ZH_HANT, "@全體"),
+            ("@Prices でも@全員に知らせる", Language::JA, "@全員"),
+            ("请@Prices同步给@全员", Language::ZH_HANS, "@全员"),
+        ] {
+            let found = board_mentions(text, mission, &workbench, language);
+            let slices: Vec<_> = found.iter().map(|it| &text[it.range.clone()]).collect();
+            assert_eq!(slices, ["@Prices", tag], "{text}");
+            assert_eq!(found[1].named, Named::Everybody);
+            assert_eq!(found[1].session, None);
+            assert_eq!(
+                composer_targets(text, &board, &workbench, language),
+                vec![Named::Everybody]
+            );
+        }
     }
 }

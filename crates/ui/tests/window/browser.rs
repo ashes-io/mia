@@ -613,6 +613,52 @@ async fn a_page_gets_the_files_it_wants(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_page_on_another_computer_uploads_the_files_it_wants(cx: &mut TestAppContext) {
+    let local = tempfile::tempdir().unwrap();
+    let report = local.path().join("report.csv");
+    let note = local.path().join("note.txt");
+    std::fs::write(&report, "id,total\n1,42\n").unwrap();
+    std::fs::write(&note, "ship it").unwrap();
+
+    let mut user = beside(cx, [docs()]).await;
+    user.backstage
+        .remote_line
+        .replace(Some(mia_domain::RemoteLine {
+            device_id: id(77),
+            service_name: "studio.example".into(),
+            address: "198.51.100.12:7443".into(),
+        }));
+
+    user.turns(1, |page| page.wants_files = Some(WantsFiles::One));
+    user.click("Choose…");
+    let chosen = vec![report];
+    (user.cx).simulate_path_prompt_response(|_| Some(chosen));
+    user.cx.run_until_parked();
+    assert_eq!(
+        user.browser().done(),
+        [Did::Give(vec!["/srv/uploads/report.csv".into()])]
+    );
+    assert_eq!(
+        &*user.backstage.uploaded_files.borrow(),
+        &[(
+            Some(id(SESSION)),
+            "report.csv".into(),
+            b"id,total\n1,42\n".to_vec(),
+        )]
+    );
+
+    user.turns(1, |page| page.wants_files = Some(WantsFiles::One));
+    let position = user.page().center();
+    let paths = ExternalPaths([note].into_iter().collect());
+    let mut window = VisualTestContext::from_window(user.handle, user.cx);
+    window.simulate_event(FileDropEvent::Entered { position, paths });
+    window.simulate_event(FileDropEvent::Submit { position });
+    user.cx.run_until_parked();
+    let dropped = Did::Give(vec!["/srv/uploads/note.txt".into()]);
+    assert_eq!(user.browser().done().last(), Some(&dropped));
+}
+
+#[gpui_kit::test]
 async fn a_page_that_has_crashed_can_be_loaded_again(cx: &mut TestAppContext) {
     let mut user = beside(cx, [docs()]).await;
     user.turns(1, |page| page.crashed = true);
