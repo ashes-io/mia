@@ -298,6 +298,26 @@ pub const SCENES: &[Scene] = &[
         acts: &[|_, cx| tell(cx, |window, cx| window.warn(Warning::Returned, cx))],
     },
     Scene {
+        name: "remote-connected",
+        state: from_another_computer,
+        memory: || opened(13),
+        acts: &[],
+    },
+    Scene {
+        name: "remote-reconnecting",
+        state: |l| {
+            let state = from_another_computer(l);
+            state.backstage.waiting.set(2);
+            state
+        },
+        memory: || opened(13),
+        acts: &[|_, cx| {
+            tell(cx, |window, cx| {
+                window.miss_service(Some(Away::Returning), cx)
+            })
+        }],
+    },
+    Scene {
         name: "refusal",
         state: |l| {
             let state = usual(l);
@@ -326,6 +346,18 @@ pub const SCENES: &[Scene] = &[
         state: nothing_yet,
         memory: || json!({}),
         acts: &[],
+    },
+    Scene {
+        name: "start-connect",
+        state: nothing_yet,
+        memory: || json!({}),
+        acts: &[
+            |window, cx| {
+                let tab = cx.language().connect_to_another_computer();
+                click("start", tab, window, cx);
+            },
+            |window, cx| window.input("mia1-eyJhIjoiMTk4LjUxLjEwMC4xMjo3NDQzIn0", cx),
+        ],
     },
     Scene {
         name: "start",
@@ -712,6 +744,12 @@ pub const SCENES: &[Scene] = &[
         name: "settings-missing-agent",
         state: usual,
         memory: || set_at(json!({ "Agent": "pi" })),
+        acts: &[],
+    },
+    Scene {
+        name: "settings-devices",
+        state: with_paired_devices,
+        memory: || set_at(json!("Devices")),
         acts: &[],
     },
     Scene {
@@ -3191,6 +3229,51 @@ fn reveal(part: &'static str, name: &str, window: &mut Window, cx: &mut App) {
 
 /// Presses the control of this name in a part of the window.
 /// Takes hold of the pane at the lower right by its header, and holds it over the one above.
+fn from_another_computer(l: Language) -> State {
+    let state = usual(l);
+    state.backstage.remote_line.replace(Some(RemoteLine {
+        device_id: Uuid::from_u128(901).into(),
+        service_name: "studio.example".into(),
+        address: "198.51.100.12:7443".into(),
+    }));
+    state
+}
+
+fn with_paired_devices(l: Language) -> State {
+    let state = usual(l);
+    let now = Timestamp::now();
+    *state.backstage.remote.borrow_mut() = RemoteStatus {
+        enabled: true,
+        service_name: "studio.example".into(),
+        tls: RemoteTls::Own,
+        port: 7443,
+        public_address: Some("studio.example:7443".into()),
+        addresses: vec!["198.51.100.12:7443".into()],
+        fingerprint: "9f2a7c4e18b0d365a1c4f82e7b9031d4c6e8f0123456789abcdef0123456789a".into(),
+        pairing: Some(PairingOffer {
+            code: "mia1-eyJhIjoiMTk4LjUxLjEwMC4xMjo3NDQzIiwic2VjcmV0IjoiZmljdGlvbmFsIn0".into(),
+            expires_at: now + SignedDuration::from_secs(540),
+        }),
+        devices: vec![
+            PairedDevice {
+                id: Uuid::from_u128(901).into(),
+                name: l.pick("Laptop", "笔记本").into(),
+                paired_at: now - SignedDuration::from_hours(48),
+                last_seen: Some(now - SignedDuration::from_mins(2)),
+                connected: true,
+            },
+            PairedDevice {
+                id: Uuid::from_u128(902).into(),
+                name: l.pick("Office desk", "办公室台式机").into(),
+                paired_at: now - SignedDuration::from_hours(120),
+                last_seen: Some(now - SignedDuration::from_hours(3)),
+                connected: false,
+            },
+        ],
+    };
+    state
+}
+
 fn hold_the_last_pane(window: &mut Window, cx: &mut App) {
     let stage = window.find("stage").bounds();
     let at = |x: f32, y: f32| stage.origin + point(stage.size.width * x, stage.size.height * y);

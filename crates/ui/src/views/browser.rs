@@ -209,11 +209,38 @@ pub fn notes(session: SessionId, web: &Entity<Web>, cx: &App) -> Vec<Stateful<Di
         let l = cx.language();
         let (icon, words, act) = match note {
             Note::Downloaded(file) => {
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                let name = file
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
                 let words = l.file_downloaded(&name);
                 let file = file.clone();
-                let show = button("show", l.show_in_folder())
-                    .on_click(move |_, _, cx| cx.reveal_path(&file));
+                let show = if web.read(cx).is_here() {
+                    button("show", l.show_in_folder())
+                        .on_click(move |_, _, cx| cx.reveal_path(&file))
+                } else {
+                    let web_for_save = web.clone();
+                    let suggested = name.clone();
+                    button("save", l.save_download()).on_click(move |_, window, cx| {
+                        let start_dir = std::env::home_dir()
+                            .map(|h| h.join("Downloads"))
+                            .filter(|d| d.is_dir())
+                            .or_else(std::env::home_dir)
+                            .unwrap_or_else(std::env::temp_dir);
+                        let chosen = cx.prompt_for_new_path(&start_dir, Some(&suggested));
+                        let fetched = Web::read_download(&web_for_save, session, &file, cx);
+                        window
+                            .spawn(cx, async move |_| {
+                                let (Ok(Ok(Some(dest))), Ok(bytes)) = (chosen.await, fetched.await)
+                                else {
+                                    return;
+                                };
+                                let _ = std::fs::write(dest, bytes);
+                            })
+                            .detach();
+                    })
+                };
                 (Icon::Read, words, Some(show))
             }
             Note::LedOut(address) => {

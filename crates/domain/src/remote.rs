@@ -1,0 +1,88 @@
+use std::path::PathBuf;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::{DeviceId, any_path};
+
+/// How connections from other computers are encrypted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RemoteTls {
+    /// mia listens with its own self-generated certificate, pinned by the pairing code.
+    #[default]
+    Own,
+    /// mia listens on `127.0.0.1` only without TLS, leaving TLS or a tunnel to the user's proxy.
+    Proxy,
+}
+
+/// A paired computer that may open windows of this service.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairedDevice {
+    pub id: DeviceId,
+    pub name: String,
+    pub paired_at: Timestamp,
+    pub last_seen: Option<Timestamp>,
+    pub connected: bool,
+}
+
+/// A one-time code that lets one new device pair within ten minutes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingOffer {
+    pub code: String,
+    pub expires_at: Timestamp,
+}
+
+/// How access from other computers stands right now on the service.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteStatus {
+    pub enabled: bool,
+    pub service_name: String,
+    pub tls: RemoteTls,
+    pub port: u16,
+    pub public_address: Option<String>,
+    pub addresses: Vec<String>,
+    pub fingerprint: String,
+    pub pairing: Option<PairingOffer>,
+    pub devices: Vec<PairedDevice>,
+}
+
+/// Something the user changes about access from other computers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RemoteChange {
+    SetEnabled(bool),
+    SetTls(RemoteTls),
+    SetPort(u16),
+    SetPublicAddress(Option<String>),
+    SetServiceName(String),
+    PairDevice { address: Option<String> },
+    CancelPairing,
+    TurnAway(DeviceId),
+}
+
+/// Which other computer a window shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteLine {
+    pub device_id: DeviceId,
+    pub service_name: String,
+    pub address: String,
+}
+
+/// One entry inside a folder on the service's machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderEntry {
+    pub name: String,
+    #[serde(with = "any_path")]
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub is_executable: bool,
+}
+
+/// What lies inside a folder on the service's machine, for choosing a project or a browser.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderListing {
+    #[serde(with = "any_path")]
+    pub path: PathBuf,
+    #[serde(with = "any_path::option")]
+    pub parent: Option<PathBuf>,
+    pub entries: Vec<FolderEntry>,
+}

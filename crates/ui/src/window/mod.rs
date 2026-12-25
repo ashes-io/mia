@@ -184,7 +184,11 @@ impl MainWindow {
             ..TitleBar::window_options()
         };
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-            window.set_window_title("mia");
+            let title = match host.remote_line() {
+                Some(line) => format!("mia — {}", line.service_name),
+                None => "mia".into(),
+            };
+            window.set_window_title(&title);
             // The bounds alone say where the window returns to, but do not maximize it.
             if frame.is_some_and(|frame| frame.maximized) && !window.is_maximized() {
                 window.zoom_window();

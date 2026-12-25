@@ -7,10 +7,10 @@ use gpui_kit::{
     *,
 };
 
-use super::{desk::Desk, leaving};
+use super::{Away, desk::Desk, leaving};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Icon, TextSize as _, heading, height,
-    icon_button, pt, radius, spoken,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, Sign, TextSize as _, heading, height,
+    icon_button, pt, radius, sign, spoken,
 };
 
 /// The window is moved by this part of it, and a double click makes it as large as the screen.
@@ -59,12 +59,60 @@ pub fn debugged(host: &dyn Host, cx: &App) -> Option<impl IntoElement + use<>> {
     })
 }
 
+/// Says which other computer this window shows, whether the line is there, and what waits.
+pub fn remote_badge(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
+    let l = cx.language();
+    let p = cx.palette();
+    let state = desk.read(cx);
+    let line = state.host().remote_line()?;
+    let waiting = state.host().waiting_to_send();
+    let (status_sign, tip): (Sign, String) = match state.away() {
+        None => (
+            Sign::Done,
+            l.remote_connected(&line.address, &line.service_name),
+        ),
+        Some(Away::Returning) if waiting > 0 => (
+            Sign::AtWork,
+            l.remote_reconnecting_waiting(waiting, &line.service_name),
+        ),
+        Some(Away::Returning) => (Sign::AtWork, l.remote_reconnecting(&line.service_name)),
+        Some(Away::Again) => (
+            Sign::Failed,
+            l.remote_lost(&line.service_name, l.service_stops_again()),
+        ),
+        Some(Away::Lost(reason)) => (Sign::Failed, l.remote_lost(&line.service_name, reason)),
+    };
+    let text = if waiting > 0 {
+        l.remote_badge_waiting(waiting, &line.service_name)
+    } else {
+        line.service_name
+    };
+    Some(
+        div()
+            .id("remote-machine")
+            .test_support()
+            .h_flex()
+            .flex_none()
+            .max_w(pt(130.))
+            .h(pt(20.))
+            .px(pt(7.))
+            .gap(pt(5.))
+            .rounded(radius::CONTROL)
+            .bg(p.quiet)
+            .label()
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .child(sign(status_sign, pt(11.), cx))
+            .child(div().min_w_0().truncate().child(spoken(text))),
+    )
+}
+
 /// Brings back the side column where it is not on screen, and says in its place what is said there.
 pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
     if desk.read(cx).has_column() {
         return None;
     }
     let debugged = debugged(&**desk.read(cx).host(), cx);
+    let remote = remote_badge(desk, cx);
     let desk = desk.clone();
     let name = cx.language().side_column();
     let show = icon_button("side-column", Icon::SideColumn, name)
@@ -75,6 +123,7 @@ pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement +
             .flex_none()
             .gap(pt(6.))
             .child(show)
+            .children(remote)
             .children(debugged),
     )
 }

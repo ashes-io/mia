@@ -36,6 +36,10 @@ impl Build {
         let (size, seconds, nanoseconds) = (file.size(), file.mtime(), file.mtime_nsec());
         Ok(Self(format!("{version} {size} {seconds}.{nanoseconds:09}")))
     }
+
+    pub fn version(&self) -> &str {
+        self.0.split_whitespace().next().unwrap_or(&self.0)
+    }
 }
 
 impl From<String> for Build {
@@ -188,6 +192,17 @@ pub fn hear<T: DeserializeOwned>(frames: &mut Frames) -> io::Result<T> {
 /// Says one thing of the meeting.
 fn say(voice: &Voice, said: &impl Serialize) -> io::Result<()> {
     voice.try_send(&Frame::new(0, said)?)
+}
+
+/// A caller that has already met and proved itself on another computer.
+pub(crate) fn caller_from_parts(build: Build, voice: Arc<Voice>, frames: Frames) -> Caller {
+    Caller {
+        run: None,
+        build,
+        may_share: voice.may_share(),
+        voice,
+        frames,
+    }
 }
 
 impl Caller {

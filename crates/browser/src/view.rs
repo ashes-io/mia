@@ -193,6 +193,11 @@ impl View {
         self.tell();
     }
 
+    /// Stores uploaded file contents from another computer for [`Self::give_files`].
+    pub fn keep_upload(&self, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
+        self.run.house.downloads.keep_upload(name, content)
+    }
+
     /// The window may show another page while the agent acts on that.
     fn is_in_front(&self) -> bool {
         self.run.state().fronts.get(&self.window) == Some(&self.page)

@@ -1,19 +1,20 @@
 use std::{
     collections::BTreeMap,
     io, mem,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
+use jiff::{SignedDuration, Timestamp};
 use mia_browser::{
     DownloadError, Event::Died, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size,
 };
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, Event,
-    Installation, Loss, ModelSpec, OptionValue, Picture, PictureId, Profile, Refused, Review, Run,
-    Secret, SessionId, Space, Trouble, Workbench, Written,
+    FolderListing, Installation, Loss, ModelSpec, OptionValue, Picture, PictureId, Profile,
+    Refused, Review, Run, Secret, SessionId, Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{CallError, Draft, Helper, Model, Provider};
@@ -65,15 +66,25 @@ pub struct Browsing {
 }
 
 /// What this end knows of the other.
-struct Line {
-    run: Option<PathBuf>,
-    build: Build,
+pub(crate) struct Line {
+    is_remote: bool,
     may_share: bool,
+    dial_page: DialPage,
     talk: Mutex<Talk>,
     presence: Mutex<(Presence, Vec<Feed<Presence>>)>,
+    waiting: Mutex<(usize, Vec<Feed<usize>>)>,
+    clock_offset: Mutex<SignedDuration>,
     /// Rings when `wish` has changed.
     bell: Condvar,
 }
+
+pub(crate) enum DialError {
+    Transient,
+    Fatal(String),
+}
+
+type DialPage = Box<dyn Fn() -> io::Result<Caller> + Send + Sync>;
+type Reconnect = Box<dyn Fn(&Line) -> Result<Called, DialError> + Send>;
 
 struct Talk {
     /// `None` while nobody is there.
@@ -88,6 +99,8 @@ struct Talk {
 struct Asked {
     /// To be asked again when the service is back.
     question: Option<Question>,
+    /// Answered once and then removed, even when kept across a break.
+    is_once: bool,
     hearing: Box<dyn Hearing>,
 }
 
@@ -98,7 +111,6 @@ enum Wish {
     Close,
 }
 
-type Revive = Box<dyn Fn() -> io::Result<()> + Send>;
 type Hear = Box<dyn Fn(Value, Reply) + Send>;
 
 impl Service {
@@ -109,11 +121,92 @@ impl Service {
     ) -> io::Result<Self> {
         let (run, build) = (caller.run.clone(), caller.build.clone());
         let may_share = caller.may_share;
+        let page_run = run.clone();
+        let page_build = build.clone();
+        let dial_page: DialPage = Box::new(move || {
+            let run = page_run.as_deref().ok_or(io::ErrorKind::NotFound)?;
+            match call(run, &page_build)? {
+                Called::Service(caller) if may_share => Ok(caller),
+                Called::Service(caller) => Ok(caller.as_from_afar()),
+                Called::Nobody | Called::Other(_) => Err(io::ErrorKind::NotFound.into()),
+            }
+        });
+        let reconnect: Reconnect = Box::new(move |line| {
+            revive().map_err(|error| DialError::Fatal(error.to_string()))?;
+            let run = run.as_deref().ok_or_else(|| {
+                DialError::Fatal(io::Error::from(io::ErrorKind::NotFound).to_string())
+            })?;
+            let begun = Instant::now();
+            loop {
+                match call(run, &build).map_err(|error| DialError::Fatal(error.to_string()))? {
+                    Called::Nobody if begun.elapsed() < MEETING && !line.is_to_close() => {
+                        thread::sleep(PAUSE);
+                    }
+                    called => return Ok(called),
+                }
+            }
+        });
+        Self::start(caller, false, may_share, dial_page, reconnect, hear)
+    }
+
+    pub(crate) fn open_remote(
+        caller: Caller,
+        dial_page: DialPage,
+        reconnect: Reconnect,
+        hear: impl Fn(Value, Reply) + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::start(caller, true, false, dial_page, reconnect, hear)
+    }
+
+    pub(crate) fn open_remote_waiting(
+        initial_failure: Option<String>,
+        dial_page: DialPage,
+        reconnect: Reconnect,
+        hear: impl Fn(Value, Reply) + Send + 'static,
+    ) -> io::Result<Self> {
+        let initial_presence = match &initial_failure {
+            Some(reason) => Presence::Failed(reason.clone()),
+            None => Presence::Gone,
+        };
+        let line = Arc::new(Line {
+            is_remote: true,
+            may_share: false,
+            dial_page,
+            talk: Mutex::new(Talk {
+                voice: None,
+                asked: BTreeMap::new(),
+                last: 0,
+                wish: Wish::None,
+                is_over: false,
+            }),
+            presence: Mutex::new((initial_presence, Vec::new())),
+            waiting: Mutex::new((0, Vec::new())),
+            clock_offset: Mutex::new(SignedDuration::ZERO),
+            bell: Condvar::new(),
+        });
+        let listener = Listener {
+            line: line.clone(),
+            reconnect,
+            hear: Box::new(hear),
+        };
+        let thread = thread::Builder::new().name("service".into());
+        thread.spawn(move || listener.listen_from_away(initial_failure))?;
+        Ok(Self(line))
+    }
+
+    fn start(
+        caller: Caller,
+        is_remote: bool,
+        may_share: bool,
+        dial_page: DialPage,
+        reconnect: Reconnect,
+        hear: impl Fn(Value, Reply) + Send + 'static,
+    ) -> io::Result<Self> {
         let (voice, frames) = caller.begin(&Purpose::Window)?;
         let line = Arc::new(Line {
-            run,
-            build,
+            is_remote,
             may_share,
+            dial_page,
             talk: Mutex::new(Talk {
                 voice: Some(voice),
                 asked: BTreeMap::new(),
@@ -122,16 +215,23 @@ impl Service {
                 is_over: false,
             }),
             presence: Mutex::new((Presence::Here, Vec::new())),
+            waiting: Mutex::new((0, Vec::new())),
+            clock_offset: Mutex::new(SignedDuration::ZERO),
             bell: Condvar::new(),
         });
         let listener = Listener {
             line: line.clone(),
-            revive: Box::new(revive),
+            reconnect,
             hear: Box::new(hear),
         };
         let thread = thread::Builder::new().name("service".into());
         thread.spawn(move || listener.listen(frames))?;
         Ok(Self(line))
+    }
+
+    /// How the service stands right now.
+    pub fn current_presence(&self) -> Presence {
+        lock(&self.0.presence).0.clone()
     }
 
     /// Follows whether the service is there.
@@ -143,6 +243,20 @@ impl Service {
         follower
     }
 
+    /// Follows how many things from the user wait to go out once the connection is back.
+    pub fn waiting(&self) -> Follower<usize> {
+        let (feed, follower) = Feed::new();
+        let mut waiting = lock(&self.0.waiting);
+        feed.tell(|news| *news = Some(waiting.0));
+        waiting.1.push(feed);
+        follower
+    }
+
+    /// How far ahead of this window's clock the service's clock is.
+    pub fn clock_offset(&self) -> SignedDuration {
+        *lock(&self.0.clock_offset)
+    }
+
     /// Looks for the service once more after that has [failed](Presence::Failed).
     pub fn try_again(&self) {
         self.0.wish(Wish::TryAgain);
@@ -151,16 +265,20 @@ impl Service {
     /// Follows everything mia knows, or why it knows nothing.
     pub fn workbench(&self) -> Follower<Result<Arc<Workbench>, Trouble>> {
         let mut known = Arc::<Workbench>::default();
+        let line = Arc::downgrade(&self.0);
         self.0.follow(Question::Workbench, move |said, feed| {
-            let edits = match serde_json::from_slice(said) {
+            let (service_now, edits) = match serde_json::from_slice(said) {
                 Ok(Seen::Trouble(trouble)) => return feed.tell(|news| *news = Some(Err(trouble))),
-                Ok(Seen::Anew(edits)) => {
+                Ok(Seen::Anew(service_now, edits)) => {
                     known = Arc::default();
-                    edits
+                    (service_now, edits)
                 }
-                Ok(Seen::Changed(edits)) => edits,
+                Ok(Seen::Changed(service_now, edits)) => (service_now, edits),
                 Err(_) => return false,
             };
+            if let Some(line) = line.upgrade() {
+                *lock(&line.clock_offset) = service_now.duration_since(Timestamp::now());
+            }
             edits.apply(Arc::make_mut(&mut known));
             feed.tell(|news| *news = Some(Ok(known.clone())))
         })
@@ -223,9 +341,18 @@ impl Service {
     }
 
     /// Has the engine do something. If the service goes away meanwhile, nobody knows whether it
-    /// has done it, and the answer says so.
+    /// has done it, and the answer says so. On a remote connection, commands wait across a break
+    /// and go out once under their own identifier when the line is back.
     pub fn send(&self, command: impl Into<Command>) -> Answer<()> {
-        self.0.ask(Ask::Do(command.into()), Refused::Unknown)
+        let command = command.into();
+        if self.0.is_remote && command != Command::Retry {
+            let ask = Ask::DoOnce {
+                id: Uuid::new_v4(),
+                command,
+            };
+            return self.0.ask_once_across_breaks(ask);
+        }
+        self.0.ask(Ask::Do(command), Refused::Unknown)
     }
 
     /// All lines of a changed file as one hunk of a unified diff.
@@ -278,6 +405,37 @@ impl Service {
         self.look(Ask::Picture { session, id })
     }
 
+    /// Keeps a non-image file from another computer with `session` and returns its path on the
+    /// service's machine.
+    pub fn keep_file(
+        &self,
+        session: Option<SessionId>,
+        name: String,
+        content: Vec<u8>,
+    ) -> Answer<PathBuf> {
+        self.0.ask(
+            Ask::KeepFile {
+                session,
+                name,
+                content,
+            },
+            Refused::Unknown,
+        )
+    }
+
+    /// Lists a folder on the service's machine, expanding `~` to the service's home folder.
+    pub fn list_folder(&self, path: Option<PathBuf>) -> Answer<FolderListing> {
+        self.look(Ask::ListFolder(path))
+    }
+
+    /// Reads the bytes of a file that a page of `session` has downloaded on the service.
+    pub fn read_download(&self, session: SessionId, path: &Path) -> Answer<Vec<u8>> {
+        self.look(Ask::ReadDownload {
+            session,
+            path: path.to_owned(),
+        })
+    }
+
     /// Every agent there is with these settings, whether it is installed or not. Both ends have
     /// the same ones, so nobody has to be asked.
     pub fn agents(&self, settings: &AgentSettings) -> Vec<Profile> {
@@ -328,14 +486,8 @@ impl Service {
     /// there is no such page.
     pub fn view(&self, page: PageId, size: Size) -> (PageView, Follower<Screen>) {
         let line = self.0.clone();
-        PageView::open(page, size, move || {
-            let run = line.run.as_deref().ok_or(io::ErrorKind::NotFound)?;
-            match call(run, &line.build)? {
-                Called::Service(caller) if line.may_share => Ok(caller),
-                Called::Service(caller) => Ok(caller.as_from_afar()),
-                Called::Nobody | Called::Other(_) => Err(io::ErrorKind::NotFound.into()),
-            }
-        })
+        let may_share = line.may_share;
+        PageView::open(page, size, may_share, move || (line.dial_page)())
     }
 
     /// The browser that would be used now.
@@ -466,6 +618,44 @@ impl Line {
         answer
     }
 
+    /// Asks something that is answered once, keeping it across temporary breaks on a remote line.
+    fn ask_once_across_breaks<T: DeserializeOwned + Send + 'static>(
+        &self,
+        question: impl Into<Question>,
+    ) -> Answer<T> {
+        let (sender, answer) = Answer::later();
+        let mut hearing: Box<dyn Hearing> = Box::new(Once {
+            sender,
+            lost: Refused::OutOfReach,
+        });
+        let question = question.into();
+        let mut talk = lock(&self.talk);
+        if talk.is_over {
+            drop(talk);
+            hearing.refuse(Some(Refused::OutOfReach));
+            return answer;
+        }
+        talk.last += 1;
+        let number = talk.last;
+        let _ = talk.send(number, &question);
+        talk.leave_unwanted();
+        let is_offline = talk.voice.is_none();
+        talk.asked.insert(
+            number,
+            Asked {
+                question: Some(question),
+                is_once: true,
+                hearing,
+            },
+        );
+        let count = talk.waiting_count();
+        drop(talk);
+        if is_offline {
+            self.set_waiting(count);
+        }
+        answer
+    }
+
     /// Sends a secret one way to the service, unless the line is neither local nor paired and
     /// encrypted.
     fn give_secret<T: DeserializeOwned + Send + 'static>(
@@ -488,6 +678,7 @@ impl Line {
                     number,
                     Asked {
                         question: None,
+                        is_once: false,
                         hearing,
                     },
                 );
@@ -526,6 +717,7 @@ impl Line {
                     number,
                     Asked {
                         question: None,
+                        is_once: false,
                         hearing,
                     },
                 );
@@ -573,7 +765,14 @@ impl Line {
         if goes_on && !talk.is_over || sent.is_ok() {
             talk.leave_unwanted();
             let question = goes_on.then_some(question);
-            talk.asked.insert(number, Asked { question, hearing });
+            talk.asked.insert(
+                number,
+                Asked {
+                    question,
+                    is_once: false,
+                    hearing,
+                },
+            );
         } else if let Err(refused) = sent {
             hearing.refuse(Some(refused));
         }
@@ -590,6 +789,18 @@ impl Line {
         followers.retain(|it| it.tell(|news| *news = Some(presence.clone())));
     }
 
+    fn set_waiting(&self, now: usize) {
+        let (waiting, followers) = &mut *lock(&self.waiting);
+        if *waiting != now {
+            *waiting = now;
+            followers.retain(|it| it.tell(|news| *news = Some(now)));
+        }
+    }
+
+    pub(crate) fn is_to_close(&self) -> bool {
+        lock(&self.talk).wish == Wish::Close
+    }
+
     /// Waits for a wish, and forgets it unless it is to close.
     fn is_to_try_again(&self) -> bool {
         let talk = lock(&self.talk);
@@ -603,7 +814,7 @@ impl Line {
         is_to
     }
 
-    /// The service is gone, and with it the answers it owes.
+    /// The service is gone, and with it the answers it owes that cannot be replayed.
     fn lose(&self) {
         let mut talk = lock(&self.talk);
         talk.voice = None;
@@ -611,35 +822,62 @@ impl Line {
         let (stay, mut lost): (BTreeMap<_, _>, BTreeMap<_, _>) =
             asked.partition(|(_, asked)| asked.question.is_some());
         talk.asked = stay;
+        let waiting = talk.waiting_count();
         drop(talk);
+        self.set_waiting(waiting);
         lost.values_mut().for_each(|it| it.hearing.refuse(None));
+    }
+
+    /// Refuses commands that waited for a connection that failed for good.
+    fn fail_waiting(&self) {
+        let mut talk = lock(&self.talk);
+        let mut failed: Vec<_> = talk
+            .asked
+            .extract_if(.., |_, asked| asked.is_once)
+            .map(|(_, asked)| asked)
+            .collect();
+        drop(talk);
+        self.set_waiting(0);
+        failed.iter_mut().for_each(|it| it.hearing.refuse(None));
     }
 
     /// Nothing will come any more.
     fn finish(&self) {
         let mut talk = lock(&self.talk);
         talk.is_over = true;
-        talk.asked.clear();
+        let mut left: Vec<_> = mem::take(&mut talk.asked).into_values().collect();
+        drop(talk);
+        self.set_waiting(0);
+        left.iter_mut().for_each(|it| it.hearing.refuse(None));
     }
 
     /// The service is back, and is asked again what is still of interest.
     fn resume(&self, voice: Arc<Voice>) {
         let mut talk = lock(&self.talk);
         talk.voice = Some(voice);
-        talk.asked.retain(|_, asked| asked.hearing.is_wanted());
+        talk.asked
+            .retain(|_, asked| asked.is_once || asked.hearing.is_wanted());
         for (number, asked) in &talk.asked {
             if let Some(question) = &asked.question {
                 // If it is gone once more, all this begins again.
                 let _ = talk.send(*number, question);
             }
         }
+        let waiting = talk.waiting_count();
+        drop(talk);
+        self.set_waiting(waiting);
     }
 }
 
 impl Talk {
+    fn waiting_count(&self) -> usize {
+        self.asked.values().filter(|asked| asked.is_once).count()
+    }
+
     /// Lets the service know of what nobody follows any more.
     fn leave_unwanted(&mut self) {
-        let is_unwanted = |_: &Number, asked: &mut Asked| !asked.hearing.is_wanted();
+        let is_unwanted =
+            |_: &Number, asked: &mut Asked| !asked.is_once && !asked.hearing.is_wanted();
         let unwanted: Vec<_> = self.asked.extract_if(.., is_unwanted).collect();
         for (number, _) in unwanted {
             let _ = self.send(number, &Question::Enough);
@@ -671,14 +909,32 @@ impl Talk {
 /// The thread that listens to the service, and finds it again.
 struct Listener {
     line: Arc<Line>,
-    revive: Revive,
+    reconnect: Reconnect,
     hear: Hear,
 }
 
 /// How long to wait before looking for a service again that has just been started.
 const PAUSE: Duration = Duration::from_millis(20);
+/// How long to wait before dialing a remote computer again while the network is down.
+const REDIAL: Duration = Duration::from_millis(120);
 
 impl Listener {
+    fn listen_from_away(self, initial_failure: Option<String>) {
+        if let Some(reason) = initial_failure
+            && self.fail(reason).is_none()
+        {
+            self.line.finish();
+            return;
+        }
+        match self.find() {
+            Some(frames) => {
+                self.line.is(Presence::Here);
+                self.listen(frames);
+            }
+            None => self.line.finish(),
+        }
+    }
+
     fn listen(self, mut frames: Frames) {
         loop {
             let was_meant = self.talk(&mut frames);
@@ -687,7 +943,7 @@ impl Listener {
                 self.line.is(Presence::Ended);
                 break;
             }
-            if self.is_to_close() {
+            if self.line.is_to_close() {
                 break;
             }
             self.line.is(Presence::Gone);
@@ -726,25 +982,37 @@ impl Listener {
                 continue;
             }
             let is_wanted = asked.hearing.hear(&said);
-            let goes_on = asked.question.is_some();
+            let is_once = asked.is_once;
+            let goes_on = asked.question.is_some() && !is_once;
             let mut talk = lock(&self.line.talk);
             if is_wanted && goes_on {
                 talk.asked.insert(number, asked);
             } else if goes_on {
                 let _ = talk.send(number, &Question::Enough);
             }
+            let waiting = talk.waiting_count();
+            drop(talk);
+            if is_once {
+                self.line.set_waiting(waiting);
+            }
         }
         false
     }
 
-    /// Has the service started again and goes on with it. `None` if that is not to be.
+    /// Has the service started or dialed again and goes on with it. `None` if that is not to be.
     fn find(&self) -> Option<Frames> {
         loop {
-            match self.call() {
+            if self.line.is_to_close() {
+                return None;
+            }
+            match (self.reconnect)(&self.line) {
                 Ok(Called::Service(caller)) => {
                     if let Ok((voice, frames)) = caller.begin(&Purpose::Window) {
                         self.line.resume(voice);
                         return Some(frames);
+                    }
+                    if self.line.is_remote && !self.line.is_to_close() {
+                        thread::sleep(REDIAL);
                     }
                 }
                 Ok(Called::Other(build)) => {
@@ -752,27 +1020,21 @@ impl Listener {
                     return None;
                 }
                 Ok(Called::Nobody) => {
-                    self.fail("it does not answer".into())?;
+                    if self.line.is_remote {
+                        thread::sleep(REDIAL);
+                    } else {
+                        self.fail("it does not answer".into())?;
+                    }
                 }
-                Err(error) => self.fail(error.to_string())?,
-            }
-        }
-    }
-
-    fn is_to_close(&self) -> bool {
-        lock(&self.line.talk).wish == Wish::Close
-    }
-
-    fn call(&self) -> io::Result<Called> {
-        (self.revive)()?;
-        let run = self.line.run.as_deref().ok_or(io::ErrorKind::NotFound)?;
-        let begun = Instant::now();
-        loop {
-            match call(run, &self.line.build)? {
-                Called::Nobody if begun.elapsed() < MEETING && !self.is_to_close() => {
-                    thread::sleep(PAUSE);
+                Err(DialError::Transient) => {
+                    if !self.line.is_to_close() {
+                        thread::sleep(REDIAL);
+                    }
                 }
-                called => return Ok(called),
+                Err(DialError::Fatal(reason)) => {
+                    self.line.fail_waiting();
+                    self.fail(reason)?;
+                }
             }
         }
     }

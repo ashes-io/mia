@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
+    io,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, atomic::AtomicU32},
     thread::JoinHandle,
 };
@@ -69,6 +70,11 @@ impl Browser {
     /// Which browser is used, and where to get one.
     pub fn programs(&self) -> &Programs {
         &self.0.programs
+    }
+
+    /// Reads the bytes of a file that a page of `session` has downloaded.
+    pub fn read_download(&self, session: SessionId, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.house.downloads.read_completed(session, path)
     }
 
     /// Says what a session may do from now on. Until then it has the strictest rules.

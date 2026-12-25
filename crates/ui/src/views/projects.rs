@@ -1,7 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{
     component::{
@@ -16,7 +13,7 @@ use mia_domain::{Leftover, Loss, Project, ProjectCommand, ProjectId};
 use super::{head, page, settings::ask_once};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
-    button, icon_button, main_button, pt, spoken, text_field,
+    button, icon_button, main_button, pt, remote_picker, spoken, text_field,
     window::desk::{Desk, Page},
 };
 
@@ -63,33 +60,68 @@ enum Problem {
 impl Projects {
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.path.read(cx).value();
-        if typed.trim().is_empty() {
+        let trimmed = typed.trim();
+        if trimmed.is_empty() {
             return self.choose(window, cx);
         }
-        self.add_folder(&in_home(typed.trim()), window, cx);
+        self.add_folder(PathBuf::from(trimmed), window, cx);
     }
 
-    fn add_folder(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let known = |project: &Project| project.path == path;
-        self.problem = if !path.is_absolute() || !path.is_dir() {
-            Some(Problem::NoFolder)
-        } else if self.desk.read(cx).workbench().projects.iter().any(known) {
-            Some(Problem::Known)
-        } else {
-            None
-        };
-        if self.problem.is_none() {
-            let command = ProjectCommand::Add(path.into());
-            self.desk.update(cx, |desk, cx| desk.send(command, cx));
-            self.path
-                .update(cx, |path, cx| path.set_value("", window, cx));
-        }
-        cx.notify();
+    fn add_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        let checked = host.list_folder(Some(path), cx);
+        cx.spawn_in(window, async move |projects, cx| {
+            let checked = checked.await;
+            projects
+                .update_in(cx, |projects, window, cx| {
+                    match checked {
+                        Err(_) => projects.problem = Some(Problem::NoFolder),
+                        Ok(listing) => {
+                            let resolved = listing.path;
+                            let is_known = projects
+                                .desk
+                                .read(cx)
+                                .workbench()
+                                .projects
+                                .iter()
+                                .any(|project| project.path == resolved);
+                            if is_known {
+                                projects.problem = Some(Problem::Known);
+                            } else {
+                                projects.problem = None;
+                                let command = ProjectCommand::Add(resolved);
+                                projects.desk.update(cx, |desk, cx| desk.send(command, cx));
+                                projects
+                                    .path
+                                    .update(cx, |path, cx| path.set_value("", window, cx));
+                            }
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+        })
+        .detach();
     }
 
-    /// Lets the user pick the folder in the system's own dialog. Where there is none, the field
-    /// for the path is still there.
+    /// Lets the user pick the folder: in the system's own dialog when on the same machine, or on
+    /// the service's machine when connected from elsewhere.
     fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        if !host.is_here() {
+            let this = cx.weak_entity();
+            remote_picker::open(
+                host,
+                false,
+                move |folder, window, cx| {
+                    this.update(cx, |projects, cx| projects.add_folder(folder, window, cx))
+                        .ok();
+                },
+                window,
+                cx,
+            );
+            return;
+        }
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -103,7 +135,7 @@ impl Projects {
             projects
                 .update_in(cx, |projects, window, cx| {
                     for path in paths {
-                        projects.add_folder(&path, window, cx);
+                        projects.add_folder(path, window, cx);
                     }
                 })
                 .ok();
@@ -208,9 +240,11 @@ impl Projects {
         let Leftover { worktree, loss } = &**leftover;
         let branch = SharedString::from(worktree.branch.clone());
         let loss = l.loss(loss);
+        let is_here = self.desk.read(cx).host().is_here();
         let path = worktree.path.clone();
-        let open = button("open", l.open_the_folder())
-            .on_click(move |_, _, cx| cx.open_with_system(&path));
+        let open = is_here.then(|| {
+            button("open", l.open_the_folder()).on_click(move |_, _, cx| cx.open_with_system(&path))
+        });
         let delete = {
             let (desk, leftover) = (self.desk.clone(), leftover.clone());
             let (question, loss) = (l.delete_worktree_question(&branch), loss.clone());
@@ -259,7 +293,7 @@ impl Projects {
                             .text_color(p.soft),
                     ),
             )
-            .child(open)
+            .children(open)
             .child(delete)
     }
 }
@@ -311,14 +345,6 @@ impl Render for Projects {
                     page.child(list.card(cx))
                 }),
         )
-    }
-}
-
-/// The path as the user means it when they begin it with their home folder.
-fn in_home(typed: &str) -> PathBuf {
-    match (typed.strip_prefix('~'), std::env::home_dir()) {
-        (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
-        _ => typed.into(),
     }
 }
 

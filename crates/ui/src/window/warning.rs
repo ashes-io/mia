@@ -43,20 +43,63 @@ pub enum Away {
 pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
     let l = cx.language();
     let state = desk.read(cx);
-    let (text, way_on): (SharedString, _) = match state.away() {
-        Some(Away::Returning) => (l.service_returns().into(), None),
-        Some(Away::Again) => (l.service_stops_again().into(), Some(try_again(desk, l))),
-        Some(Away::Lost(reason)) => (l.service_lost(reason).into(), Some(try_again(desk, l))),
-        None => match state.warning()? {
-            Warning::Crashed(report) => {
-                (l.mia_crashed().into(), Some(open_report(report.clone(), l)))
+    let remote = state.host().remote_line();
+    let waiting = state.host().waiting_to_send();
+    let host_for_local = state.host().clone();
+    let (text, way_on, extra): (SharedString, Option<Button>, Option<Button>) =
+        match (remote, state.away()) {
+            (Some(line), Some(Away::Returning)) => {
+                let words = if waiting > 0 {
+                    l.remote_reconnecting_waiting(waiting, &line.service_name)
+                } else {
+                    l.remote_reconnecting(&line.service_name)
+                };
+                (words.into(), None, None)
             }
-            Warning::Returned => (l.service_is_back().into(), None),
-            Warning::SilentShell(shell) => (l.silent_shell(shell).into(), None),
-            // In Chinese nobody could read it.
-            Warning::NoChinese => (NO_CHINESE.into(), None),
-        },
-    };
+            (Some(line), Some(Away::Again)) => {
+                let local = button("work-here", l.work_on_this_computer())
+                    .flex_none()
+                    .on_click(move |_, _, cx| host_for_local.disconnect_device(cx).detach());
+                (
+                    l.remote_lost(&line.service_name, l.service_stops_again())
+                        .into(),
+                    Some(try_again(desk, l)),
+                    Some(local),
+                )
+            }
+            (Some(line), Some(Away::Lost(reason))) => {
+                let local = button("work-here", l.work_on_this_computer())
+                    .flex_none()
+                    .on_click(move |_, _, cx| host_for_local.disconnect_device(cx).detach());
+                (
+                    l.remote_lost(&line.service_name, reason).into(),
+                    Some(try_again(desk, l)),
+                    Some(local),
+                )
+            }
+            (None, Some(Away::Returning)) => (l.service_returns().into(), None, None),
+            (None, Some(Away::Again)) => (
+                l.service_stops_again().into(),
+                Some(try_again(desk, l)),
+                None,
+            ),
+            (None, Some(Away::Lost(reason))) => (
+                l.service_lost(reason).into(),
+                Some(try_again(desk, l)),
+                None,
+            ),
+            (_, None) => match state.warning()? {
+                Warning::Crashed(report) => (
+                    l.mia_crashed().into(),
+                    Some(open_report(report.clone(), l)),
+                    None,
+                ),
+                Warning::Returned => (l.service_is_back().into(), None, None),
+                Warning::SilentShell(shell) => (l.silent_shell(shell).into(), None, None),
+                // In Chinese nobody could read it.
+                Warning::NoChinese => (NO_CHINESE.into(), None, None),
+            },
+        };
     let close = state.away().is_none().then(|| {
         let desk = desk.clone();
         icon_button("close", Icon::Close.regular(), l.close())
@@ -76,6 +119,7 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
             .list()
             .child(spoken(text).min_w_0())
             .children(way_on)
+            .children(extra)
             .children(close),
     )
 }

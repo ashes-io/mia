@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mia_domain::{AgentId, ProviderId};
+use mia_domain::{AgentId, DeviceId, ProviderId};
 pub use mia_domain::{KeyringError, Secret};
 use oo7::zbus::block_on;
 
@@ -56,6 +56,15 @@ impl Place {
         Self {
             label: format!("mia: {name} for {}", agent.0),
             owner: of_mia([("agent", agent.0.clone()), ("variable", name.into())]),
+            condition: Vec::new(),
+        }
+    }
+
+    /// The private key by which this computer proves itself to another computer's service.
+    pub fn device_key(device: DeviceId, service_name: &str) -> Self {
+        Self {
+            label: format!("mia: device key for {service_name}"),
+            owner: of_mia([("device", device.to_string())]),
             condition: Vec::new(),
         }
     }

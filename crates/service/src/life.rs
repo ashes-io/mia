@@ -21,7 +21,7 @@ use mia_browser::Browser;
 use mia_domain::{DataError, Matter, ProjectCommand, Trouble, Workbench};
 use mia_engine::{Engine, StartError, World};
 use mia_language::Language;
-use mia_link::{Build, Called, End, Heard, Reply, WindowId, Windows};
+use mia_link::{Build, Called, End, Heard, RemoteDoor, Reply, WindowId, Windows};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -86,9 +86,10 @@ pub fn run(mia: Mia, silent: Option<String>) -> io::Result<()> {
     let debugging = mia.is_debugged.then(|| debugging(&mia, &happens));
     let _debugging = debugging.transpose()?;
     let hear = happens.clone();
-    let windows = Windows::admit(&mia.run, build, move |heard| {
+    let windows = Windows::admit(&mia.run, build.clone(), move |heard| {
         let _ = hear.send(Happening::Window(heard));
     })?;
+    let remote = RemoteDoor::open(&mia.data.join("remote"), build, windows.doorway())?;
     let hear = happens.clone();
     let tray = Tray::new(move |wish, token| {
         let _ = hear.send(Happening::Tray(wish, token));
@@ -101,6 +102,7 @@ pub fn run(mia: Mia, silent: Option<String>) -> io::Result<()> {
         witness: Witness::new(start::log(&mia)),
         mia,
         windows,
+        remote,
         tray,
         noticeboard,
         notices: Notices::new(&Workbench::default(), Instant::now()),
@@ -150,6 +152,7 @@ struct Life {
     mia: Mia,
     witness: Witness,
     windows: Windows,
+    remote: RemoteDoor,
     /// Stands for the windows while there is none.
     tray: Tray,
     noticeboard: Noticeboard,
@@ -216,7 +219,8 @@ impl Life {
             || Instant::now() < self.stays
             || self.opening.is_some()
             || !self.windows.open().is_empty()
-            || self.notices.is_calling();
+            || self.notices.is_calling()
+            || self.remote.status().enabled;
         (!is_wanted).then_some(Reason::Meant)
     }
 
@@ -262,12 +266,26 @@ impl Life {
             Heard::Word {
                 from: Some(window),
                 word,
-                ..
+                reply,
             } => match understood(word) {
-                Some(Request::Quit) => return Break(Reason::Meant),
+                Some(Request::Quit) => {
+                    reply.send(value(&()));
+                    return Break(Reason::Meant);
+                }
                 Some(Request::IsSeen(is_seen)) => {
                     self.looked_at.retain(|it| *it != window);
                     self.looked_at.extend(is_seen.then_some(window));
+                }
+                Some(Request::RemoteStatus) => {
+                    reply.send(value(&self.remote.status()));
+                }
+                Some(Request::ChangeRemote(change)) => {
+                    reply.send(value(&self.remote.change(change)));
+                }
+                Some(Request::TakeCrashReport) => {
+                    let report = crash::left_behind(&self.mia.data)
+                        .and_then(|path| std::fs::read_to_string(path).ok());
+                    reply.send(value(&report));
                 }
                 None => {}
             },
@@ -308,6 +326,19 @@ impl Life {
 
     /// Does what someone outside of the windows wants, or says that it takes a window.
     fn react(&mut self, call: Call) -> ControlFlow<Reason, Reaction> {
+        match &call.wish {
+            Wish::RemoteStatus => {
+                return Continue(Reaction::Remote(Ok(self.remote.status())));
+            }
+            Wish::ChangeRemote(change) => {
+                let changed = self
+                    .remote
+                    .change(change.clone())
+                    .map_err(|e| Language::of_user(&self.known).refused(&e));
+                return Continue(Reaction::Remote(changed));
+            }
+            _ => {}
+        }
         let under_way = self.known.under_way(Timestamp::now());
         if call.wish == Wish::Quit && under_way.at_work.is_empty() {
             return Break(Reason::Meant);
@@ -399,6 +430,14 @@ impl Life {
         let (is_seen, language) = (!self.looked_at.is_empty(), Language::of_user(&self.known));
         let notice = self.notices.look(&self.known, is_seen, language, now);
         if let Some(notice) = notice {
+            for window in self.windows.open_remote() {
+                let word = Word::Notice {
+                    title: notice.title.clone(),
+                    body: notice.body.clone(),
+                    about: notice.about,
+                };
+                self.windows.ask(window, value(&word));
+            }
             self.noticeboard.show(notice);
         }
     }

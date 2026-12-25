@@ -8,13 +8,13 @@ mod layers;
 mod program;
 mod web;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, SharedString, Task, WeakEntity};
 use mia_browser::{
     DownloadError, Fetched, Go, Input, NoBrowser, Page, PageId, Program, Refusal, Screen, Size,
 };
-use mia_domain::SessionId;
+use mia_domain::{Refused, SessionId};
 
 use crate::Language;
 
@@ -64,6 +64,16 @@ pub trait Browser: 'static {
 
     /// The version that is newer than the downloaded copy, if there is one.
     fn check(&self, cx: &mut App) -> Task<Result<Option<String>, DownloadError>>;
+
+    /// Reads the bytes of a file that a page of `session` has downloaded.
+    fn read_download(
+        &self,
+        _session: SessionId,
+        path: &Path,
+        _cx: &mut App,
+    ) -> Task<Result<Vec<u8>, Refused>> {
+        Task::ready(std::fs::read(path).map_err(|e| Refused::Unreadable(e.to_string())))
+    }
 }
 
 /// One page in front of the user, which draws while this lives. [`mia_browser::View`] is one, and

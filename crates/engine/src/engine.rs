@@ -12,9 +12,9 @@ use mia_agents::{Agent, Overheard};
 use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, Cancel, ChangedFile, Command, Event, Installation, Live,
-    Loss, ModelSpec, OptionValue, Picture, PictureId, Profile, Refused, Review, Run, Secret,
-    SessionId, Space, Workbench,
+    AgentId, AgentSettings, AutomationId, Cancel, ChangedFile, Command, Event, FolderListing,
+    Installation, Live, Loss, ModelSpec, OptionValue, Picture, PictureId, Profile, Refused, Review,
+    Run, Secret, SessionId, Space, Workbench,
 };
 use mia_keyring::Keyring;
 use mia_models::{CallError, Draft, Helper, Model, Provider};
@@ -258,6 +258,35 @@ impl Engine {
     /// A picture that was kept with a session or, without one, one of the user's own.
     pub fn picture(&self, session: Option<SessionId>, id: PictureId) -> Answer<Picture> {
         self.ask_for(move |core, answer| core.show_picture(session, id, answer))
+    }
+
+    /// Keeps a file that the user has dropped or chosen on another computer with `session`, and
+    /// returns its path on the service's machine so the agent can read it.
+    pub fn keep_file(
+        &self,
+        session: Option<SessionId>,
+        name: String,
+        content: Vec<u8>,
+    ) -> Answer<PathBuf> {
+        self.ask_for(move |core, answer| core.keep_file(session, name, content, answer))
+    }
+
+    /// What lies inside a folder on the service's machine, expanding `~` to the service's home.
+    pub fn list_folder(&self, path: Option<PathBuf>) -> Answer<FolderListing> {
+        self.ask_for(move |core, answer| core.list_folder(path, answer))
+    }
+
+    /// Reads the bytes of a completed browser download belonging to `session`.
+    pub fn read_download(&self, session: SessionId, path: PathBuf) -> Answer<Vec<u8>> {
+        let browser = self.browser.clone();
+        let (sender, answer) = Answer::later();
+        thread::spawn(move || {
+            let read = browser
+                .read_download(session, &path)
+                .map_err(|e| Refused::Unreadable(e.to_string()));
+            let _ = sender.try_send(read);
+        });
+        answer
     }
 
     /// Up to `limit` entries of a transcript that come before others.

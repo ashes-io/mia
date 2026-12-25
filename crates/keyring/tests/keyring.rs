@@ -4,7 +4,7 @@
 mod desktop;
 
 use desktop::Desktop;
-use mia_domain::{AgentId, ProviderId, Secret};
+use mia_domain::{AgentId, DeviceId, ProviderId, Secret};
 use mia_keyring::{Keyring, MemoryKeyring, Place, SystemKeyring};
 use uuid::Uuid;
 
@@ -49,6 +49,26 @@ fn check_available(keyring: &dyn Keyring) {
     keyring.delete(&claude).unwrap();
     assert_eq!(keyring.find(&claude).unwrap(), None);
     assert_eq!(keyring.find(&codex).unwrap(), Some(Secret::new("other")));
+
+    // Device keys stay apart by device identifier.
+    let first_device = Place::device_key(DeviceId::from(Uuid::from_u128(10)), "studio.example");
+    let second_device = Place::device_key(DeviceId::from(Uuid::from_u128(11)), "other.example");
+    keyring
+        .store(&first_device, &Secret::new("ed25519-one"))
+        .unwrap();
+    keyring
+        .store(&second_device, &Secret::new("ed25519-two"))
+        .unwrap();
+    assert_eq!(
+        keyring.find(&first_device).unwrap(),
+        Some(Secret::new("ed25519-one"))
+    );
+    keyring.delete(&first_device).unwrap();
+    assert_eq!(keyring.find(&first_device).unwrap(), None);
+    assert_eq!(
+        keyring.find(&second_device).unwrap(),
+        Some(Secret::new("ed25519-two"))
+    );
 }
 
 fn check_unavailable(keyring: &dyn Keyring) {

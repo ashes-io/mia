@@ -3,7 +3,10 @@
 
 use gpui_kit::{
     base,
-    component::{Disableable as _, StyledExt as _},
+    component::{
+        Disableable as _, StyledExt as _,
+        input::{InputEvent, InputState},
+    },
     prelude::*,
     *,
 };
@@ -11,11 +14,12 @@ use mia_domain::{Animal, Character, Person, Words};
 
 use super::{beside_each_other, new_session::Beginning};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Measures as _, Surfaces as _,
-    TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Measures as _,
+    STRONG, Surfaces as _, TextSize as _,
     album::Thing,
     bot::{Setup, TEMPLATES, free_portraits},
-    bust, chip, circle, form, form_name, heading, icon_button, main_icon_button, pt, spoken,
+    bust, chip, choice, circle, form, form_name, heading, icon_button, main_button,
+    main_icon_button, pt, spoken, text_field,
     window::desk::Desk,
     words_field::{WordsField, Wrote},
 };
@@ -33,6 +37,13 @@ struct Start {
     words: Entity<WordsField>,
     /// Whether how the agent is run stands below the field to be changed.
     shows_setup: bool,
+    /// On a brand-new install, whether the user chose to connect to another computer instead.
+    connects_elsewhere: bool,
+    device_name: Entity<InputState>,
+    pairing_code: Entity<InputState>,
+    connecting: bool,
+    connect_problem: Option<String>,
+    _connecting_task: Option<Task<()>>,
 }
 
 impl Start {
@@ -52,12 +63,150 @@ impl Start {
         })
         .detach();
         window.focus(&words.focus_handle(cx), cx);
+
+        let device_name = cx.new(|cx| InputState::new(window, cx).default_value("Laptop"));
+        let pairing_code = cx.new(|cx| InputState::new(window, cx).placeholder("mia1-…"));
+        cx.subscribe_in(
+            &pairing_code,
+            window,
+            |start, _, event, window, cx| match event {
+                InputEvent::PressEnter { .. } => start.connect(window, cx),
+                InputEvent::Change => {
+                    start.connect_problem = None;
+                    cx.notify();
+                }
+                _ => {}
+            },
+        )
+        .detach();
         Self {
             desk: desk.clone(),
             beginning,
             words,
             shows_setup: false,
+            connects_elsewhere: false,
+            device_name,
+            pairing_code,
+            connecting: false,
+            connect_problem: None,
+            _connecting_task: None,
         }
+    }
+
+    fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.connecting {
+            return;
+        }
+        let code = self.pairing_code.read(cx).value().trim().to_owned();
+        if code.is_empty() {
+            return;
+        }
+        let name = self.device_name.read(cx).value().trim().to_owned();
+        let name = if name.is_empty() {
+            "Laptop".into()
+        } else {
+            name
+        };
+        self.connecting = true;
+        self.connect_problem = None;
+        cx.notify();
+        let host = self.desk.read(cx).host().clone();
+        let task = host.connect_device(&name, &code, cx);
+        self._connecting_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let outcome = task.await;
+            this.update_in(cx, |this, _, cx| {
+                this.connecting = false;
+                if let Err(problem) = outcome {
+                    this.connect_problem = Some(problem);
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn is_brand_new(&self, cx: &App) -> bool {
+        let desk = self.desk.read(cx);
+        let wb = desk.workbench();
+        desk.host().is_here()
+            && wb.projects.is_empty()
+            && wb.bots.is_empty()
+            && wb.sessions.is_empty()
+    }
+
+    fn where_choice(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let selected = usize::from(self.connects_elsewhere);
+        let this = cx.weak_entity();
+        choice(
+            "where-to-work",
+            [l.work_here(), l.connect_to_another_computer()],
+            selected,
+            move |nth, window, cx| {
+                this.update(cx, |this, cx| {
+                    this.connects_elsewhere = nth == 1;
+                    this.connect_problem = None;
+                    if this.connects_elsewhere {
+                        this.pairing_code
+                            .update(cx, |input, cx| input.focus(window, cx));
+                    } else {
+                        window.focus(&this.words.focus_handle(cx), cx);
+                    }
+                    cx.notify();
+                })
+                .ok();
+            },
+            cx,
+        )
+    }
+
+    fn connect_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let p = cx.palette();
+        let has_code = !self.pairing_code.read(cx).value().trim().is_empty();
+        let label = if self.connecting {
+            l.connecting_device()
+        } else {
+            l.connect_device()
+        };
+        let connect_btn = main_button("connect-device", label)
+            .disabled(self.connecting || !has_code)
+            .on_click(cx.listener(|this, _, window, cx| this.connect(window, cx)));
+        let lines = [
+            FormLine::new(
+                l.name_of_this_device(),
+                text_field(&self.device_name, l.name_of_this_device(), cx),
+            ),
+            FormLine::new(
+                l.pairing_code(),
+                text_field(&self.pairing_code, l.pairing_code(), cx),
+            ),
+        ];
+        div()
+            .id("connect-elsewhere")
+            .test_support()
+            .v_flex()
+            .max_w(pt(580.))
+            .gap(pt(12.))
+            .child(heading(l.connect_to_another_computer()).greeting())
+            .child(
+                spoken(l.enter_pairing_code_about())
+                    .reading()
+                    .text_color(p.soft),
+            )
+            .child(form(lines, cx))
+            .children(self.connect_problem.as_ref().map(|problem| {
+                div()
+                    .id("connect-problem")
+                    .role(Role::Alert)
+                    .aria_label(problem.clone())
+                    .test_support()
+                    .list()
+                    .font_weight(STRONG)
+                    .text_color(p.red.text)
+                    .child(spoken(problem.clone()))
+            }))
+            .child(div().h_flex().justify_end().child(connect_btn))
     }
 
     /// The words stay in the field until something has begun with them.
@@ -194,6 +343,34 @@ impl Render for Start {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
+        let is_new = self.is_brand_new(cx);
+        let switcher = is_new.then(|| {
+            div()
+                .h_flex()
+                .flex_none()
+                .pb(pt(16.))
+                .child(self.where_choice(cx))
+        });
+        if is_new && self.connects_elsewhere {
+            return div()
+                .id("start")
+                .v_flex()
+                .size_full()
+                .overflow_y_scroll()
+                .px(pt(16.))
+                .py(pt(24.))
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .v_flex()
+                        .w_full()
+                        .max_w(pt(580.))
+                        .mx_auto()
+                        .children(switcher)
+                        .child(self.connect_card(cx)),
+                )
+                .child(div().flex_1());
+        }
         let has_room = cx.points(window.viewport_size().width) >= ROOM_FOR_CROWD;
         let greeting = div()
             .flex_1()
@@ -214,6 +391,7 @@ impl Render for Start {
                 (start.words).update(cx, |words, cx| words.add(Thing::files(files), window, cx));
             }))
             .child(div().flex_1())
+            .children(switcher)
             .child(
                 div()
                     .flex()

@@ -105,6 +105,28 @@ pub fn all(
                         .map(|name| setting(Spot::Keys, name, within.clone(), also)),
                 );
             }
+            Part::Devices => {
+                for (name, also) in [
+                    (
+                        l.allow_paired_devices(),
+                        "remote other computer device allow switch 远程 其他电脑 设备 允许",
+                    ),
+                    (
+                        l.pair_a_device(),
+                        "pair pairing code connect device 配对 配对码 连接 设备",
+                    ),
+                    (
+                        l.encryption_on_the_line(),
+                        "tls certificate tunnel 证书 加密 隧道",
+                    ),
+                    (
+                        l.paired_devices(),
+                        "devices turn away revoke 已配对 设备 撤回",
+                    ),
+                ] {
+                    all.push(setting(Spot::Devices, name, within.clone(), also));
+                }
+            }
             Part::Agents => {
                 for (name, also) in [
                     (l.default_agent(), "default agent first 默认"),
@@ -246,6 +268,9 @@ impl Part {
             Self::Look => "appearance theme general 样子 主题 通用",
             Self::Notices => "notices alert desktop 提醒 桌面",
             Self::Keys => "keyboard terminal 键盘 按键 终端",
+            Self::Devices => {
+                "other computers remote device pair tls tunnel 其他电脑 远程 设备 配对 证书 隧道"
+            }
             Self::Program => "start background about version 启动 后台 关于 版本",
             Self::Agents => "agent cli install mode permission environment 安装 模式 权限 环境变量",
             Self::Teams => "team duty mission agent model effort 团队 职责 任务 模型 思考 强度",

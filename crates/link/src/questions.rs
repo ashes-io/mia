@@ -1,12 +1,13 @@
 //! What a window asks, and what the service says about it. Both ends are the same build, so this
 //! can be changed at will.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf};
 
+use jiff::Timestamp;
 use mia_browser::{Page, PageId};
 use mia_domain::{
     AgentId, AutomationId, ChangedFile, Command, Event, Live, OptionValue, Picture, PictureId,
-    Secret, SessionId, Space, Trouble,
+    Secret, SessionId, Space, Trouble, any_path,
 };
 use mia_engine::Position;
 use mia_models::{Helper, Model, Provider};
@@ -46,6 +47,11 @@ pub enum Ask {
     /// Like the workbench.
     Review(SessionId),
     Do(Command),
+    /// Done at most once under this identifier, even if asked again after a connection break.
+    DoOnce {
+        id: Uuid,
+        command: Command,
+    },
     Compare {
         worker: SessionId,
         file: ChangedFile,
@@ -69,6 +75,17 @@ pub enum Ask {
     Picture {
         session: Option<SessionId>,
         id: PictureId,
+    },
+    KeepFile {
+        session: Option<SessionId>,
+        name: String,
+        content: Vec<u8>,
+    },
+    ListFolder(#[serde(with = "any_path::option")] Option<PathBuf>),
+    ReadDownload {
+        session: SessionId,
+        #[serde(with = "any_path")]
+        path: PathBuf,
     },
     /// Like the workbench.
     Browsing,
@@ -124,13 +141,13 @@ pub enum Browsed {
     Changed(Option<mia_browser::Event>, Option<Pages>),
 }
 
-/// What is said about the workbench.
+/// What is said about the workbench, with the time on the service's clock.
 #[derive(Serialize, Deserialize)]
 pub enum Seen<'a> {
     Trouble(Trouble),
     /// The first time, or after trouble, these are the changes since there was nothing.
-    Anew(Edits<'a>),
-    Changed(Edits<'a>),
+    Anew(Timestamp, Edits<'a>),
+    Changed(Timestamp, Edits<'a>),
 }
 
 /// What is new in a session. News of its terminal come between these, and before the first of

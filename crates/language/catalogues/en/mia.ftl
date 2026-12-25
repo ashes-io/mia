@@ -24,6 +24,10 @@ usage =
            mia [OPTIONS] quit        end mia, and ask first if something is at work
            mia [OPTIONS] quit --now  end mia, and cut off what is at work
            mia [OPTIONS] service     work without a window, as long as there is something to do
+           mia [OPTIONS] devices     show or change access from other computers (on, off, pair, turn-away)
+           mia [OPTIONS] connect CODE [--name NAME]
+                                     pair this computer with another computer's mia
+           mia [OPTIONS] disconnect  forget the paired computer and work on this computer
            mia [OPTIONS] mcp         show and operate the mia that runs with --debug, for an MCP client
            mia --version
 

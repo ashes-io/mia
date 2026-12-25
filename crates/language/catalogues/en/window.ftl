@@ -26,3 +26,9 @@ agent-does-not-respond = The agent does not respond
 it-may-be-asking = It may be asking you something in its own interface
 have-a-look = Have a look
 not-done = That was not done: { $reason }
+
+remote-connected = Showing { $name } ({ $address })
+remote-reconnecting = Connection to { $name } lost — reconnecting…
+remote-reconnecting-waiting = Connection to { $name } lost — reconnecting ({ NUMBER($count) } waiting)…
+remote-lost = Cannot reach { $name }: { $reason }
+remote-badge-waiting = { $name } · { NUMBER($count) }

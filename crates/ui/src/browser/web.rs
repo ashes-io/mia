@@ -1,8 +1,12 @@
-use std::{collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gpui_kit::{App, ClipboardItem, Context, Entity, EventEmitter, Task};
 use mia_browser::{Control, Event, Page, PageId, Refusal, Size};
-use mia_domain::SessionId;
+use mia_domain::{Refused, SessionId};
 
 use super::{Browser, BrowserView};
 
@@ -10,6 +14,7 @@ use super::{Browser, BrowserView};
 /// the browser once it has taken it in.
 pub struct Web {
     browser: Rc<dyn Browser>,
+    is_here: bool,
     sessions: HashMap<SessionId, Pages>,
     _watching: Task<()>,
 }
@@ -43,12 +48,27 @@ pub enum Note {
 impl EventEmitter<Event> for Web {}
 
 impl Web {
-    pub fn new(browser: Rc<dyn Browser>, cx: &mut Context<Self>) -> Self {
+    pub fn new(browser: Rc<dyn Browser>, is_here: bool, cx: &mut Context<Self>) -> Self {
         Self {
             _watching: browser.watch(cx.weak_entity(), cx),
             browser,
+            is_here,
             sessions: HashMap::new(),
         }
+    }
+
+    pub fn is_here(&self) -> bool {
+        self.is_here
+    }
+
+    pub fn read_download(
+        web: &Entity<Self>,
+        session: SessionId,
+        path: &Path,
+        cx: &mut App,
+    ) -> Task<Result<Vec<u8>, Refused>> {
+        let browser = web.read(cx).browser.clone();
+        browser.read_download(session, path, cx)
     }
 
     /// Takes in what has happened in the browser.

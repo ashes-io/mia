@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::{self, Permissions},
     future::pending,
     io, mem,
@@ -16,6 +16,7 @@ use std::{
     time::Duration,
 };
 
+use jiff::Timestamp;
 use mia_browser::{Browser, Event, Events, PageId, Size, View};
 use mia_domain::{Cancel, Command, Refused, Secret, Trouble, Workbench};
 use mia_engine::{Answer, Engine, Follower, News};
@@ -41,6 +42,45 @@ use crate::{
 
 /// The windows of the service, and whoever else speaks to it. Dropping this hangs up on them.
 pub struct Windows(Arc<Shared>);
+
+/// A weak handle through which connections from other computers enter [`Windows`] while it lives.
+#[derive(Clone)]
+pub struct Doorway(Weak<Shared>);
+
+impl Doorway {
+    pub fn let_in(&self, carrier: Arc<dyn Carrier>) -> io::Result<bool> {
+        let Some(shared) = self.0.upgrade() else {
+            return Ok(false);
+        };
+        shared.let_in(carrier)
+    }
+
+    /// Serves a caller from another computer that has already opened WebSocket frames and proved
+    /// who it is.
+    pub(crate) fn serve_authenticated(
+        &self,
+        carrier: Arc<dyn Carrier>,
+        build: Build,
+        voice: Arc<Voice>,
+        frames: Frames,
+    ) -> io::Result<()> {
+        let Some(shared) = self.0.upgrade() else {
+            return Ok(());
+        };
+        let id = shared.next.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut callers = shared.callers();
+            if callers.closed {
+                return Ok(());
+            }
+            callers.carriers.insert(id, carrier);
+        }
+        let outcome = shared.serve_met(id, build, voice, frames);
+        shared.callers().carriers.remove(&id);
+        shared.left.notify_all();
+        outcome
+    }
+}
 
 /// Tells the windows of one service apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -68,6 +108,9 @@ type State = Result<Arc<Engine>, Trouble>;
 /// The terminals that a window follows, by the names they have for it.
 type Terminals = Arc<Mutex<BTreeMap<Uuid, Arc<Terminal>>>>;
 
+/// Outcomes of recent `DoOnce` commands so replayed ones are not done twice.
+type DoneCommands = Arc<Mutex<VecDeque<(Uuid, Result<(), Refused>)>>>;
+
 struct Shared {
     build: Build,
     socket: PathBuf,
@@ -79,6 +122,7 @@ struct Shared {
     left: Condvar,
     next: AtomicU64,
     download: Download,
+    done_commands: DoneCommands,
 }
 
 #[derive(Default)]
@@ -133,6 +177,7 @@ impl Windows {
             left: Condvar::new(),
             next: AtomicU64::new(1),
             download: Download::default(),
+            done_commands: Arc::default(),
         });
         thread::Builder::new().name("windows".into()).spawn({
             let shared = shared.clone();
@@ -144,6 +189,11 @@ impl Windows {
     /// Lets in a connection that has come from elsewhere.
     pub fn let_in(&self, carrier: Arc<dyn Carrier>) -> io::Result<()> {
         self.0.let_in(carrier).map(drop)
+    }
+
+    /// A handle for [`crate::RemoteDoor`] that does not keep [`Windows`] open past its drop.
+    pub fn doorway(&self) -> Doorway {
+        Doorway(Arc::downgrade(&self.0))
     }
 
     /// What windows see from now on. Until the first time they wait. When this returns, nothing
@@ -167,6 +217,16 @@ impl Windows {
     pub fn open(&self) -> Vec<WindowId> {
         let callers = self.0.callers();
         let windows = callers.known.iter().filter(|(_, caller)| caller.is_window);
+        windows.map(|(id, _)| WindowId(*id)).collect()
+    }
+
+    /// The open windows that sit on another computer, oldest first.
+    pub fn open_remote(&self) -> Vec<WindowId> {
+        let callers = self.0.callers();
+        let windows = callers
+            .known
+            .iter()
+            .filter(|(_, caller)| caller.is_window && !caller.voice.may_share());
         windows.map(|(id, _)| WindowId(*id)).collect()
     }
 
@@ -284,13 +344,25 @@ impl Shared {
     }
 
     fn serve(&self, id: u64, carrier: Arc<dyn Carrier>) -> io::Result<()> {
-        let (build, voice, mut frames) = greet(carrier, Role::Server, &self.build)?;
+        let (build, voice, frames) = greet(carrier, Role::Server, &self.build)?;
+        self.serve_met(id, build, voice, frames)
+    }
+
+    fn serve_met(
+        &self,
+        id: u64,
+        build: Build,
+        voice: Arc<Voice>,
+        mut frames: Frames,
+    ) -> io::Result<()> {
         let is_window = match hear(&mut frames)? {
-            Purpose::End(when) => {
+            Purpose::End(when) if voice.may_share() => {
                 (self.hear)(Heard::End(when));
                 return Ok(());
             }
-            _ if build != self.build => return Ok(()),
+            Purpose::End(_) => return Ok(()),
+            _ if voice.may_share() && build != self.build => return Ok(()),
+            _ if !voice.may_share() && build.version() != self.build.version() => return Ok(()),
             Purpose::Window => true,
             Purpose::Word => false,
             Purpose::Page(page, size, memory) => {
@@ -442,10 +514,20 @@ impl Shared {
                 let shown = self.shown();
                 match &*shown {
                     Some(Ok(engine)) => {
-                        let errand = caller.ask(engine, &self.download, number, ask);
+                        let errand =
+                            caller.ask(engine, &self.download, &self.done_commands, number, ask);
                         caller.errands.begin(number, errand);
                     }
-                    Some(Err(_)) if ask == Ask::Do(Command::Retry) => {
+                    Some(Err(_))
+                        if matches!(
+                            &ask,
+                            Ask::Do(Command::Retry)
+                                | Ask::DoOnce {
+                                    command: Command::Retry,
+                                    ..
+                                }
+                        ) =>
+                    {
                         drop(shown);
                         (self.hear)(Heard::Retry);
                         caller.errands.say(frame(number, &Ok::<_, Refused>(())));
@@ -481,9 +563,10 @@ impl Caller {
                 Box::pin(async move {
                     let mut known = None::<Arc<Workbench>>;
                     while let Some(now) = news.next().await {
+                        let clock = Timestamp::now();
                         let state = match known {
-                            None => Seen::Anew(Edits::between(&Workbench::default(), &now)),
-                            Some(known) => Seen::Changed(Edits::between(&known, &now)),
+                            None => Seen::Anew(clock, Edits::between(&Workbench::default(), &now)),
+                            Some(known) => Seen::Changed(clock, Edits::between(&known, &now)),
                         };
                         voice.say(number, &state);
                         known = Some(now);
@@ -495,7 +578,14 @@ impl Caller {
     }
 
     /// Asks the engine, and answers once that does.
-    fn ask(&self, engine: &Engine, download: &Download, number: Number, ask: Ask) -> Errand {
+    fn ask(
+        &self,
+        engine: &Engine,
+        download: &Download,
+        done_commands: &DoneCommands,
+        number: Number,
+        ask: Ask,
+    ) -> Errand {
         let browser = engine.browser();
         let programs = browser.programs();
         match ask {
@@ -505,6 +595,9 @@ impl Caller {
             }
             Ask::Review(worker) => self.follow(number, engine.review(worker)),
             Ask::Do(command) => self.once(number, engine.send(command)),
+            Ask::DoOnce { id, command } => {
+                self.do_once(engine, done_commands.clone(), number, id, command)
+            }
             Ask::Compare { worker, file } => self.once(number, engine.compare(worker, file)),
             Ask::Loss(worker) => self.once(number, engine.loss(worker)),
             Ask::Earlier {
@@ -534,6 +627,15 @@ impl Caller {
                 picture,
             } => self.once(number, engine.keep_picture(session, id, picture)),
             Ask::Picture { session, id } => self.once(number, engine.picture(session, id)),
+            Ask::KeepFile {
+                session,
+                name,
+                content,
+            } => self.once(number, engine.keep_file(session, name, content)),
+            Ask::ListFolder(path) => self.once(number, engine.list_folder(path)),
+            Ask::ReadDownload { session, path } => {
+                self.once(number, engine.read_download(session, path))
+            }
             Ask::Browsing => {
                 let (events, browser) = (browser.subscribe(), Arc::downgrade(browser));
                 let voice = self.voice.clone();
@@ -589,6 +691,35 @@ impl Caller {
     fn once<T: Serialize + Send + 'static>(&self, number: Number, it: Answer<T>) -> Errand {
         let voice = self.voice.clone();
         Box::pin(async move { voice.send(&answer(number, &it.get().await)) })
+    }
+
+    fn do_once(
+        &self,
+        engine: &Engine,
+        done: DoneCommands,
+        number: Number,
+        id: Uuid,
+        command: Command,
+    ) -> Errand {
+        let voice = self.voice.clone();
+        if let Some((_, previous)) = lock(&done).iter().find(|(seen, _)| *seen == id) {
+            let previous = previous.clone();
+            return Box::pin(async move { voice.send(&answer(number, &previous)) });
+        }
+        let it = engine.send(command);
+        Box::pin(async move {
+            let outcome = it.get().await;
+            {
+                let mut list = lock(&done);
+                if !list.iter().any(|(seen, _)| *seen == id) {
+                    if list.len() >= 256 {
+                        list.pop_front();
+                    }
+                    list.push_back((id, outcome.clone()));
+                }
+            }
+            voice.send(&answer(number, &outcome));
+        })
     }
 
     fn cancellable<T: Serialize + Send + 'static>(

@@ -37,6 +37,7 @@ mod portrait;
 mod presence;
 mod proposal;
 mod queue;
+mod remote;
 mod review;
 mod schedule;
 mod secret;
@@ -80,8 +81,8 @@ pub use gate::{
 };
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
-    AutomationId, BotId, ChainId, DutyId, InputId, ItemId, MissionId, PictureId, ProjectId,
-    ProviderId, SessionId, TeamId,
+    AutomationId, BotId, ChainId, DeviceId, DutyId, InputId, ItemId, MissionId, PictureId,
+    ProjectId, ProviderId, SessionId, TeamId,
 };
 pub use inquiry::{Approval, Effect, Inquiry, InquiryId, Response, Subject};
 pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
@@ -104,6 +105,10 @@ pub use portrait::{Animal, Character, Person, Portrait};
 pub use presence::Presence;
 pub use proposal::{Proposal, WishedMission};
 pub use queue::{Prompt, PromptState, Queue};
+pub use remote::{
+    FolderEntry, FolderListing, PairedDevice, PairingOffer, RemoteChange, RemoteLine, RemoteStatus,
+    RemoteTls,
+};
 pub use review::{
     ChangedFile, Changes, Commit, Content, Extent, Fate, FileKind, Hurdle, Landing, LandingState,
     Leftover, Loss, Review, Snapshot, Standing,

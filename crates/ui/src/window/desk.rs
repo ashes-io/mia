@@ -75,6 +75,8 @@ pub enum Spot {
     Look,
     Notices,
     Keys,
+    /// Using mia from another computer, and paired devices.
+    Devices,
     /// When mia starts by itself, and which one it is.
     Program,
     Providers,
@@ -349,11 +351,8 @@ impl Desk {
     pub fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<Self>) -> Self {
         let mut memory = Memory::in_settings(&workbench);
         memory.forget_the_gone(&workbench);
-        if !workbench
-            .overview(None, Timestamp::now())
-            .needs_you
-            .is_empty()
-        {
+        let initial_now = Timestamp::now() + host.clock_offset();
+        if !workbench.overview(None, initial_now).needs_you.is_empty() {
             memory.page = Some(Page::Inbox);
         }
         keys::change(&Chosen::default(), &memory.keys, cx);
@@ -375,7 +374,8 @@ impl Desk {
         })
         .detach();
         let browser = host.browser();
-        let web = cx.new(|cx| Web::new(browser.clone(), cx));
+        let is_here = host.is_here();
+        let web = cx.new(|cx| Web::new(browser.clone(), is_here, cx));
         cx.observe(&web, |desk, _, cx| {
             let before = (desk.side(), desk.memory.panes.clone());
             desk.mind_the_pages(cx);
@@ -539,9 +539,23 @@ impl Desk {
             .update(cx, |agents, cx| agents.heed(settings, cx));
     }
 
+    /// Current time on the service's timeline, counted with this window's clock.
+    pub fn now(&self) -> Timestamp {
+        Timestamp::now() + self.host.clock_offset()
+    }
+
     /// Has something done that the user wants.
     pub fn send(&self, command: impl Into<Command>, cx: &mut Context<Self>) {
         self.order(command, cx).detach();
+    }
+
+    /// Sends a command and returns its raw outcome without recording a global refusal toast.
+    pub fn try_command(
+        &self,
+        command: impl Into<Command>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Refused>> {
+        self.host.send(command.into(), cx)
     }
 
     /// Has something done that the user wants, and tells whether it was. If not, the window says

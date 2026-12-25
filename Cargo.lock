@@ -5325,6 +5325,7 @@ dependencies = [
  "mia-browser",
  "mia-domain",
  "mia-engine",
+ "mia-keyring",
  "mia-language",
  "mia-link",
  "mia-models",
@@ -5497,6 +5498,7 @@ name = "mia-link"
 version = "0.0.1"
 dependencies = [
  "async-channel",
+ "base64 0.22.1",
  "cursor-icon",
  "jiff 1.1.1",
  "mia-agents",
@@ -5504,15 +5506,23 @@ dependencies = [
  "mia-browser",
  "mia-domain",
  "mia-engine",
+ "mia-keyring",
  "mia-models",
  "mia-terminal",
  "mock-api",
+ "qoi",
+ "ring",
  "rustix",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
+ "subtle",
  "tempfile",
+ "thiserror 2.0.24",
  "tungstenite",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]
