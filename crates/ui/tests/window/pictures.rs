@@ -241,7 +241,7 @@ async fn an_agent_that_waits_for_text_is_told_where_the_picture_is(cx: &mut Test
         ..Talk::default()
     };
     let mut user = looking_at(SessionState::Asking(Dialog::Question), talk, cx).await;
-    user.click("In your own words");
+    user.click("Message");
     user.type_in("Like this:");
     user.pastes(image(chart(1, 300, 200).content()));
     user.press("enter");

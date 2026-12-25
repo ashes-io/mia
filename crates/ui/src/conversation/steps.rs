@@ -22,7 +22,7 @@ use super::{
     acts::{Acts, MARKS},
     copy_button,
     find::Part,
-    prose::{Flow, prose},
+    prose::Flow,
     rows::Step,
 };
 use crate::{
@@ -416,11 +416,11 @@ impl Conversation {
                     Step::Entry(place) => (TextOf::Entry(*place), Flow::Still),
                     _ => (TextOf::Writing, Flow::Streaming),
                 };
-                let state = self.text(of, &text, cx);
                 let flow = if is_over { Flow::Still } else { flow };
+                let prose = self.prose(of, &text, flow, cx);
                 let text = set_in(div()).list().line_height(relative(1.6));
                 let text = text.text_color(p.soft);
-                return vec![text.child(prose(&state, flow, cx)).into_any_element()];
+                return vec![text.child(prose).into_any_element()];
             }
             More::Allowed(call) => (call, String::new()),
             More::Tool { call, output, .. } => (call, output),

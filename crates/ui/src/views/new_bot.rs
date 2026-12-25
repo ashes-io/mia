@@ -2,7 +2,7 @@ use gpui_kit::{
     base,
     component::{
         StyledExt as _, WindowExt as _,
-        input::{InputEvent, InputState, TextareaState},
+        input::{InputEvent, TextareaState},
     },
     prelude::*,
     *,
@@ -15,7 +15,7 @@ use super::{beside_each_other, head};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Measures as _,
     Surfaces as _, TextSize as _,
-    bot::{Paper, Setup, TEMPLATES, Who, free_portraits, setup_lines},
+    bot::{Paper, Setup, TEMPLATES, Who, free_portraits, one_line, setup_lines},
     button, form, form_name, height, hint, main_button, pt, radius, spoken, switch,
     window::{
         desk::{Desk, Page},
@@ -36,7 +36,7 @@ pub fn open(id: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -
 struct NewBot {
     desk: Entity<Desk>,
     id: BotId,
-    name: Entity<InputState>,
+    name: Entity<TextareaState>,
     /// What is wrong with the name.
     problem: Option<Refused>,
     creating: Option<Task<()>>,
@@ -55,7 +55,7 @@ struct NewBot {
 struct Draft {
     /// Whether it gets the habit of the template.
     has_habit: bool,
-    position: Entity<InputState>,
+    position: Entity<TextareaState>,
     job: Entity<TextareaState>,
     identity: Entity<Paper>,
 }
@@ -71,14 +71,21 @@ impl NewBot {
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
 
-        let name = cx.new(|cx| InputState::new(window, cx));
+        let name = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 3)
+                .submit_on_enter(true)
+        });
         hint(&name, |l| l.what_is_it_called(), window, cx);
         cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
             InputEvent::Change => {
                 this.problem = None;
+                if this.creating.is_none() {
+                    this.desk.update(cx, |desk, _| desk.await_bot(None));
+                }
                 cx.notify();
             }
-            InputEvent::PressEnter { .. } => this.create(window, cx),
+            InputEvent::PressEnter { shift: false, .. } => this.create(window, cx),
             _ => {}
         })
         .detach();
@@ -87,10 +94,15 @@ impl NewBot {
         let drafts = std::array::from_fn(|nth| {
             let template = TEMPLATES.get(nth);
             let position = template.map_or("", |template| template.name(l));
-            let position = cx.new(|cx| InputState::new(window, cx).default_value(position));
+            let position = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 3)
+                    .submit_on_enter(true)
+                    .default_value(position)
+            });
             hint(&position, |l| l.example_of_a_position(), window, cx);
             cx.subscribe_in(&position, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
+                if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
                     this.create(window, cx);
                 }
             })
@@ -199,7 +211,7 @@ impl NewBot {
         if self.creating.is_some() {
             return;
         }
-        let name = self.name.read(cx).value().trim().to_owned();
+        let name = one_line(&self.name.read(cx).value());
         if name.is_empty() {
             self.problem = Some(Refused::Empty);
             self.name.update(cx, |name, cx| name.focus(window, cx));
@@ -212,7 +224,7 @@ impl NewBot {
         let bot = Bot {
             id: self.id,
             name,
-            position: draft.position.read(cx).value().trim().to_owned(),
+            position: one_line(&draft.position.read(cx).value()),
             job: draft.job.read(cx).value().trim().to_owned(),
             portrait: self.portrait(cx),
             agent: setup.agent,
@@ -240,13 +252,14 @@ impl NewBot {
             this.update_in(cx, |this, window, cx| {
                 let Err(refused) = created else {
                     // Once the bot is there, the user is taken to it.
-                    let desk = &this.desk;
+                    let (desk, id) = (&this.desk, this.id);
                     return desk.update(cx, |desk, cx| {
                         habit.into_iter().for_each(|habit| desk.send(habit, cx));
+                        desk.tell_waiting(id, cx);
                     });
                 };
                 this.creating = None;
-                this.desk.update(cx, |desk, _| desk.await_bot(None));
+                this.desk.update(cx, |desk, _| desk.fail_bot());
                 if refused == Refused::NameTaken {
                     this.problem = Some(refused);
                     // By now the user may be typing somewhere else.
@@ -266,8 +279,8 @@ impl NewBot {
     fn who(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let name = self.name.read(cx).value();
-        let create = match name.trim() {
+        let name = one_line(&self.name.read(cx).value());
+        let create = match name.as_str() {
             "" => l.create_the_bot().into(),
             name => l.create_named(name),
         };

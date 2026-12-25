@@ -122,7 +122,8 @@ pub fn board_mentions(
     scan_mentions(text, &candidates)
 }
 
-/// Finds `@` mentions of bots (preferring those in `project`) in a conversation outside a board.
+/// Finds `@` mentions of bots and workers (preferring those in `project`) in a conversation
+/// outside a board.
 pub fn general_mentions(
     text: &str,
     project: Option<ProjectId>,
@@ -162,6 +163,23 @@ pub fn general_mentions(
                     priority,
                 });
             }
+        }
+    }
+    for session in workbench.sessions.iter().rev() {
+        if !matches!(session.role, mia_domain::Role::Worker { .. }) {
+            continue;
+        }
+        let priority = match project.is_some() && session.project == project {
+            true => 2,
+            false => 3,
+        };
+        for name in [session.title.clone(), l.session(session, workbench)] {
+            candidates.push(Candidate {
+                name,
+                session: Some(session.id),
+                named: Named::One(Party::Worker(session.id)),
+                priority,
+            });
         }
     }
     sort_candidates(&mut candidates);
@@ -464,7 +482,7 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{board_mentions, composer_targets, prepare_markdown};
+    use super::{board_mentions, composer_targets, general_mentions, prepare_markdown};
     use crate::Language;
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -598,5 +616,37 @@ mod tests {
             composer_targets("@End thanks", &board, &workbench, Language::EN),
             vec![Named::Everybody]
         );
+    }
+
+    #[test]
+    fn general_mentions_prefer_the_same_project_and_include_workers() {
+        let mut workbench = sample_board();
+        let shop = id(50);
+        let in_shop = Space::in_project(id(1), shop);
+        let agent = workbench.bots[0].agent.clone();
+        let now = Timestamp::UNIX_EPOCH;
+        let mut shop_home = Session::new(id(101), Role::Home(in_shop), agent.clone(), now);
+        shop_home.project = Some(shop);
+        let mut shop_worker = Session::new(
+            id(102),
+            Role::Worker {
+                space: in_shop,
+                item: None,
+            },
+            agent,
+            now,
+        );
+        shop_worker.project = Some(shop);
+        shop_worker.title = "Prices".into();
+        workbench.sessions.push(shop_home);
+        workbench.sessions.push(shop_worker);
+
+        let text = "Ask @Celia and @Prices, or @End to end";
+        let in_project = general_mentions(text, Some(shop), &workbench, Language::EN);
+        let sessions: Vec<_> = in_project.iter().map(|it| it.session).collect();
+        assert_eq!(sessions, [Some(id(101)), Some(id(102)), Some(id(2))]);
+
+        let outside = general_mentions(text, None, &workbench, Language::EN);
+        assert_eq!(outside[0].session, Some(id(100)));
     }
 }

@@ -68,6 +68,42 @@ async fn a_bot_can_be_told_something_before_it_is_ready(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+async fn words_said_to_a_new_bot_whose_name_is_taken_still_reach_it_after_renaming(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("New bot");
+    user.type_in("Celia");
+    user.backstage.refuses.replace(Some(Refused::NameTaken));
+    user.act(|window, cx| {
+        window.press("enter", cx);
+        window.press("ctrl-k", cx);
+    });
+    user.type_in("Celia, prepare the release");
+    user.press("enter");
+    assert!(user.sees("Another bot has this name"));
+
+    user.backstage.refuses.replace(None);
+    user.backstage.sent.borrow_mut().clear();
+    user.click("Name");
+    user.press("ctrl-a");
+    user.type_in("Iris");
+    user.press("enter");
+
+    let asked = user.asked();
+    let [
+        Command::Bot(BotCommand::Create { bot, .. }),
+        Command::Bot(BotCommand::Tell { space, words }),
+    ] = &asked[..]
+    else {
+        panic!("expected Create followed by preserved Tell, got {asked:#?}");
+    };
+    assert_eq!(bot.name, "Iris");
+    assert_eq!(*space, Space::without_project(bot.id));
+    assert_eq!(*words, Words::from("prepare the release"));
+}
+
+#[gpui_kit::test]
 async fn a_bot_that_cannot_be_created_leaves_the_keyboard_to_the_palette(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.click("New bot");
@@ -669,4 +705,43 @@ async fn a_profile_is_found_by_typing(cx: &mut TestAppContext) {
     user.type_in("Reads everything.");
     user.press("enter");
     assert_eq!(edited(&user).last().unwrap().id, id(sample::ROWAN));
+}
+
+#[gpui_kit::test]
+async fn long_names_and_positions_with_line_breaks_become_one_line(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.click("New bot");
+    user.type_in("Cecilia");
+    user.press("shift-enter");
+    user.type_in("  van   der Berg");
+    user.click("Position");
+    user.press("ctrl-a");
+    user.type_in("Chief");
+    user.press("shift-enter");
+    user.type_in("  Review   Architect");
+    user.press("enter");
+
+    let (bot, _) = created(&user);
+    assert_eq!(bot.name, "Cecilia van der Berg");
+    assert_eq!(bot.position, "Chief Review Architect");
+
+    user.show(with(bot));
+    user.backstage.sent.borrow_mut().clear();
+    user.click("Profile");
+    user.click("Name");
+    user.press("ctrl-a");
+    user.type_in("Cecilia");
+    user.press("shift-enter");
+    user.type_in("  II");
+    user.press("enter");
+    user.click("Position");
+    user.press("ctrl-a");
+    user.type_in("Lead");
+    user.press("shift-enter");
+    user.type_in("  Builder");
+    user.press("enter");
+
+    let last = edited(&user).pop().expect("the profile was updated");
+    assert_eq!(last.name, "Cecilia II");
+    assert_eq!(last.position, "Lead Builder");
 }

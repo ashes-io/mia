@@ -291,6 +291,9 @@ pub struct Desk {
     awaited: Option<SessionId>,
     /// The bot that the user has just created, until mia knows it.
     coming: Option<Bot>,
+    coming_failed: bool,
+    unsent_to_bot: HashMap<BotId, Words>,
+    searching_settings: bool,
     memory: Memory,
     kept: Memory,
     keeping: Option<Task<()>>,
@@ -342,6 +345,17 @@ fn together(answers: Vec<Words>) -> Words {
             .collect(),
         ..Words::default()
     }
+}
+
+fn merge_words(mut first: Words, second: Words) -> Words {
+    if !second.text.trim().is_empty() {
+        if !first.text.is_empty() {
+            first.text.push('\n');
+        }
+        first.text += &second.text;
+    }
+    first.pictures.extend(second.pictures);
+    first
 }
 
 fn agent_settings(kept: Option<&Value>) -> AgentSettings {
@@ -402,6 +416,9 @@ impl Desk {
             chain: None,
             awaited: None,
             coming: None,
+            coming_failed: false,
+            unsent_to_bot: HashMap::new(),
+            searching_settings: false,
             host,
             kept: memory.clone(),
             memory,
@@ -651,10 +668,10 @@ impl Desk {
             match (replied, &asked) {
                 (Replied::Refused(refused), _) => desk.refuse(refused.clone(), cx),
                 (Replied::Answers(answers), Asked::ByItem(item)) => {
-                    desk.decide(*item, together(answers.concat()), cx);
+                    desk.decide(*item, together(answers.concat()), cx).detach();
                 }
                 (Replied::Answers(answers), Asked::BySession(session, inquiry)) => {
-                    desk.answer(*session, inquiry, answers.clone(), cx);
+                    desk.answer(*session, inquiry, answers.clone(), cx).detach();
                 }
             }
         });
@@ -663,11 +680,12 @@ impl Desk {
     }
 
     /// Sends the user's decision, once: until mia has taken notice, the item counts as decided.
-    fn decide(&mut self, item: ItemId, words: Words, cx: &mut Context<Self>) {
-        if self.answered.insert(Asked::ByItem(item)) {
-            self.send(ItemCommand::Answer { item, words }, cx);
-            cx.notify();
+    fn decide(&mut self, item: ItemId, words: Words, cx: &mut Context<Self>) -> Task<bool> {
+        if !self.answered.insert(Asked::ByItem(item)) {
+            return Task::ready(false);
         }
+        cx.notify();
+        self.order(ItemCommand::Answer { item, words }, cx)
     }
 
     /// Answers questions of an agent, for each in turn. That can only be text, so it names the
@@ -678,7 +696,7 @@ impl Desk {
         inquiry: &InquiryId,
         answers: Vec<Vec<Words>>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<bool> {
         let (host, inquiry) = (self.host.clone(), inquiry.clone());
         let texts = cx.spawn(async move |_, cx| {
             let mut texts = Vec::new();
@@ -691,15 +709,18 @@ impl Desk {
             }
             Ok(texts)
         });
-        cx.spawn(async move |desk, cx| {
-            let texts = texts.await;
-            let answer = |desk: &mut Self, cx: &mut Context<Self>| match texts {
-                Ok(texts) => desk.respond(session, &inquiry, Response::Answers(texts), cx),
-                Err(refused) => desk.refuse(refused, cx),
-            };
-            desk.update(cx, answer).ok();
+        cx.spawn(async move |desk, cx| match texts.await {
+            Ok(texts) => match desk.update(cx, |desk, cx| {
+                desk.respond(session, &inquiry, Response::Answers(texts), cx)
+            }) {
+                Ok(sent) => sent.await,
+                Err(_) => false,
+            },
+            Err(refused) => {
+                desk.update(cx, |desk, cx| desk.refuse(refused, cx)).ok();
+                false
+            }
         })
-        .detach();
     }
 
     /// Answers an agent, once.
@@ -709,17 +730,63 @@ impl Desk {
         inquiry: &InquiryId,
         response: Response,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<bool> {
         let inquiry = inquiry.clone();
-        if (self.answered).insert(Asked::BySession(session, inquiry.clone())) {
-            let answer = SessionCommand::Answer {
-                session,
-                inquiry,
-                response,
-            };
-            self.send(answer, cx);
-            cx.notify();
+        if !(self.answered).insert(Asked::BySession(session, inquiry.clone())) {
+            return Task::ready(false);
         }
+        let answer = SessionCommand::Answer {
+            session,
+            inquiry,
+            response,
+        };
+        cx.notify();
+        self.order(answer, cx)
+    }
+
+    /// Whether the question standing above the field offers choices of its own.
+    pub fn reply_has_choices(&self, asked: &Asked, cx: &App) -> bool {
+        self.replies
+            .get(&(asked.clone(), Shown::InPlace))
+            .is_some_and(|(reply, _)| reply.read(cx).has_choices(cx))
+    }
+
+    /// Gives `words` from the conversation's field to the question standing above it.
+    pub fn answer_in_words(
+        &mut self,
+        asked: &Asked,
+        words: Words,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        if self.is_answered(asked) {
+            return Task::ready(false);
+        }
+        let Some((reply, _)) = self.replies.get(&(asked.clone(), Shown::InPlace)) else {
+            return Task::ready(false);
+        };
+        let reply = reply.clone();
+        let Some((nth, answers)) = reply.update(cx, |reply, cx| reply.say(words, window, cx))
+        else {
+            return Task::ready(false);
+        };
+        let Some(answers) = answers else {
+            return Task::ready(true);
+        };
+        let sent = match asked {
+            Asked::ByItem(item) => self.decide(*item, together(answers.concat()), cx),
+            Asked::BySession(session, inquiry) => self.answer(*session, inquiry, answers, cx),
+        };
+        cx.spawn_in(window, async move |_, cx| {
+            let ok = sent.await;
+            if !ok {
+                cx.update(|window, cx| {
+                    reply.update(cx, |reply, cx| reply.clear_written(nth, window, cx));
+                })
+                .ok();
+            }
+            ok
+        })
     }
 
     /// What the agent of a session has stopped for. While it works, no question to the user is in
@@ -748,7 +815,7 @@ impl Desk {
             {
                 let approval = number.checked_sub(1).and_then(|nth| approvals.get(nth));
                 if let Some(response) = approval.map(|it| Response::Approval(it.id.clone())) {
-                    self.respond(*session, id, response, cx);
+                    self.respond(*session, id, response, cx).detach();
                 }
                 return;
             }
@@ -875,8 +942,20 @@ impl Desk {
 
     pub fn open_settings(&mut self, spot: Spot, cx: &mut Context<Self>) {
         self.memory.settings = spot;
+        self.searching_settings = false;
         cx.emit(LedToSettings);
         self.go(Page::Settings, cx);
+    }
+
+    pub fn is_searching_settings(&self) -> bool {
+        self.searching_settings
+    }
+
+    pub fn set_searching_settings(&mut self, searching: bool, cx: &mut Context<Self>) {
+        if self.searching_settings != searching {
+            self.searching_settings = searching;
+            cx.notify();
+        }
     }
 
     /// What the user has chosen on the page of the automations, as long as it is there.
@@ -960,6 +1039,9 @@ impl Desk {
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.column_drawn = false;
         self.side_is_wide = false;
+        if page != Page::Settings {
+            self.searching_settings = false;
+        }
         self.memory.page = Some(page);
         self.changed(cx);
     }
@@ -1274,6 +1356,13 @@ impl Desk {
     /// The user has created this bot. `None` if nothing comes of it.
     pub fn await_bot(&mut self, bot: Option<Bot>) {
         self.coming = bot;
+        self.coming_failed = false;
+    }
+
+    /// Creating the awaited bot was refused, though the user may still be finishing a sentence to
+    /// it in the palette before renaming it.
+    pub fn fail_bot(&mut self) {
+        self.coming_failed = true;
     }
 
     /// The bots that can be told something. One that the user has just created is among them: mia
@@ -1282,17 +1371,63 @@ impl Desk {
         self.workbench.bots.iter().chain(&self.coming)
     }
 
+    fn keep_for_bot(&mut self, bot: BotId, words: Words) {
+        if words.is_empty() {
+            return;
+        }
+        match self.unsent_to_bot.remove(&bot) {
+            Some(earlier) => {
+                self.unsent_to_bot.insert(bot, merge_words(earlier, words));
+            }
+            None => {
+                self.unsent_to_bot.insert(bot, words);
+            }
+        }
+    }
+
+    /// Sends anything the user already said to `bot` while an earlier attempt to create it had not
+    /// succeeded yet.
+    pub fn tell_waiting(&mut self, bot: BotId, cx: &mut Context<Self>) {
+        if let Some(words) = self.unsent_to_bot.remove(&bot) {
+            self.tell(bot, words, cx).detach();
+        }
+    }
+
     /// Passes the user's words on to a bot, and goes to where it answers. Tells whether it has
     /// got them.
     pub fn tell(&mut self, bot: BotId, words: Words, cx: &mut Context<Self>) -> Task<bool> {
+        if self.coming.as_ref().is_some_and(|coming| coming.id == bot) && self.coming_failed {
+            self.keep_for_bot(bot, words);
+            return Task::ready(false);
+        }
         let space = Space::without_project(bot);
-        let told = self.order(BotCommand::Tell { space, words }, cx);
+        let is_known = self.workbench.bot(bot).is_some();
+        let command = BotCommand::Tell {
+            space,
+            words: words.clone(),
+        };
+        let told = self.try_command(command, cx);
         cx.spawn(async move |desk, cx| {
-            let is_told = told.await;
-            desk.update(cx, |desk, cx| {
-                let home = desk.workbench.home(space).map(|home| home.id);
-                if let Some(home) = home.filter(|_| is_told) {
-                    desk.open(home, cx);
+            let answer = told.await;
+            let is_told = answer.is_ok();
+            desk.update(cx, |desk, cx| match answer {
+                Ok(()) => {
+                    if let Some(home) = desk.workbench.home(space).map(|home| home.id) {
+                        desk.open(home, cx);
+                    }
+                }
+                Err(refused) => {
+                    if let Some(home) = desk.workbench.home(space).map(|home| home.id) {
+                        let draft = merge_words(words, desk.draft(home));
+                        desk.set_draft(home, draft, cx);
+                        desk.open(home, cx);
+                        desk.refuse(refused, cx);
+                    } else {
+                        desk.keep_for_bot(bot, words);
+                        if is_known {
+                            desk.refuse(refused, cx);
+                        }
+                    }
                 }
             })
             .ok();
@@ -2089,8 +2224,8 @@ mod tests {
         let (desk, sent) = desk(workbench(), cx);
         desk.update(cx, |desk, cx| {
             let asked = Asked::ByItem(id(1));
-            desk.decide(id(1), "Merge".into(), cx);
-            desk.decide(id(1), "Wait".into(), cx);
+            desk.decide(id(1), "Merge".into(), cx).detach();
+            desk.decide(id(1), "Wait".into(), cx).detach();
             assert!(desk.is_answered(&asked));
             desk.show(Arc::new(workbench()), cx);
             assert!(!desk.is_answered(&asked));

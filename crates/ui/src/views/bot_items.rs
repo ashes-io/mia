@@ -292,7 +292,9 @@ impl BotItems {
                 .on_click(move |_, _, cx| {
                     desk.update(cx, |desk, cx| desk.go(Page::Profile(id), cx));
                 })
+                .w_full()
                 .min_w_0()
+                .justify_start()
                 .child(Called::bot(bot, l).drawn(soft).title())
         };
         let new_item = {
@@ -327,7 +329,14 @@ impl BotItems {
             .v_flex()
             .flex_1()
             .min_w_0()
-            .child(div().h_flex().gap(pt(2.)).child(profile).children(actions))
+            .child(
+                div()
+                    .h_flex()
+                    .w_full()
+                    .gap(pt(2.))
+                    .child(div().flex_1().min_w_0().child(profile))
+                    .children(actions),
+            )
             .child(job);
         let banner = Banner::new(bot.portrait, pt(82.), Stands::Right).child(words);
         div().pb(pt(6.)).child(banner)

@@ -49,6 +49,7 @@ pub(super) fn tall_button(id: impl Into<ElementId>, label: SharedString) -> Butt
 
 pub(super) fn shaped(button: Button) -> Button {
     round(button)
+        .secondary()
         .px(pt(12.))
         // Every kind of button has an edge, because the focus ring colours it.
         .border_1()

@@ -1667,6 +1667,38 @@ pub const SCENES: &[Scene] = &[
         acts: &[|window, cx| click("conversation", "0.9", window, cx)],
     },
     Scene {
+        name: "talk-mentions",
+        state: |l| {
+            let asked = l.either(
+                "Ask @Rowan after @Review pull request 214 lands.",
+                "等 @检查 PR 214 合入后，请 @老白 复查。",
+            );
+            let answered = l.either(
+                "@Rowan checked the error names with @Celia:\n\n```text\ntest result: ok. 14 passed\n```",
+                "@老白 已经和 @阿青 核对过错误类型命名：\n\n```text\ntest result: ok. 14 passed\n```",
+            );
+            let mut talk = sample::Script::since(6)
+                .after(0, sample::user(asked))
+                .after(1, sample::says(answered))
+                .over();
+            talk.live.inquiries = vec![sample::questions(l)];
+            talking(l, SessionState::Asking(Dialog::Question), talk)
+        },
+        memory: || opened(SHOWN),
+        acts: &[
+            |window, cx| {
+                let l = cx.language();
+                click("conversation", l.what_to_say(), window, cx);
+                window.input(
+                    l.either("Keep the unfinished bytes", "保留没读完的字节"),
+                    cx,
+                );
+            },
+            |window, cx| window.press("enter", cx),
+            |window, cx| window.input("0.9", cx),
+        ],
+    },
+    Scene {
         name: "talk-answered",
         state: |l| talking(l, SessionState::Idle(None), sample::notices(l)),
         memory: || opened(SHOWN),

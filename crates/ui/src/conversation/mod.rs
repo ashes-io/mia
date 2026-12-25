@@ -375,7 +375,7 @@ impl Conversation {
             TextOf::Writing => Flow::Streaming,
             _ => Flow::Still,
         };
-        let state = self.text(of, text, cx);
+        let prose = self.prose(of, text, flow, cx);
         // Nobody can answer before it is said to the end.
         let bar = (flow == Flow::Still).then(|| self.floating_bar(text, cx));
         div()
@@ -383,7 +383,7 @@ impl Conversation {
             .relative()
             .py(pt(6.))
             .reading()
-            .child(prose(&state, flow, cx))
+            .child(prose)
             .children(bar)
             .into_any_element()
     }

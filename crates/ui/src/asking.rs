@@ -45,7 +45,7 @@ pub fn card(
             let on_answer = move |nth: usize, _: &mut Window, cx: &mut App| {
                 let response = Response::Approval(ids[nth].clone());
                 desk.update(cx, |desk, cx| {
-                    desk.respond(session, &inquiry_id, response, cx)
+                    desk.respond(session, &inquiry_id, response, cx).detach()
                 });
             };
             let card = DecisionCard::choice(id, question(inquiry, &who, l), answers, on_answer);

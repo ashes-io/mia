@@ -63,6 +63,7 @@ use crate::{
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     let desk = desk.clone();
+    desk.update(cx, |desk, cx| desk.set_searching_settings(false, cx));
     cx.new(|cx| {
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(
@@ -71,6 +72,9 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
             |settings: &mut Settings, _, _: &LedToSettings, window, cx| {
                 // They have found what they searched for.
                 (settings.search).update(cx, |search, cx| search.set_value("", window, cx));
+                settings
+                    .desk
+                    .update(cx, |desk, cx| desk.set_searching_settings(false, cx));
                 window.focus(&settings.focus, cx);
                 cx.notify();
             },
@@ -78,7 +82,11 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
         .detach();
         let search = cx.new(|cx| InputState::new(window, cx).clean_on_escape());
         hint(&search, |l| l.search(), window, cx);
-        cx.subscribe(&search, |settings: &mut Settings, _, event, cx| {
+        cx.subscribe(&search, |settings: &mut Settings, search, event, cx| {
+            let is_searching = !search.read(cx).value().trim().is_empty();
+            settings
+                .desk
+                .update(cx, |desk, cx| desk.set_searching_settings(is_searching, cx));
             if let InputEvent::PressEnter { .. } = event
                 && let Some(first) = settings.found(cx).into_iter().flatten().next()
             {
@@ -305,9 +313,12 @@ pub fn parts(desk: &Entity<Desk>, cx: &App) -> Div {
 
 /// The same above a page, where there is no room beside it.
 fn parts_in_a_row(desk: &Entity<Desk>, scroll: &ScrollHandle, cx: &App) -> impl IntoElement {
-    let here = desk.read(cx).spot().part();
+    let state = desk.read(cx);
+    let here = state.spot().part();
     let all = || Part::GROUPS.iter().copied().flatten().copied();
-    if let Some(nth) = all().position(|part| part == here) {
+    if !state.is_searching_settings()
+        && let Some(nth) = all().position(|part| part == here)
+    {
         scroll.scroll_to_item(nth);
     }
     let parts = base::Tabs::new("settings")
@@ -358,7 +369,8 @@ impl Part {
     /// Leads to it, wherever the user is.
     fn tab(self, desk: &Entity<Desk>, cx: &App) -> base::Tab {
         let (p, name) = (cx.palette(), cx.language().part(self));
-        let is_open = desk.read(cx).spot().part() == self;
+        let state = desk.read(cx);
+        let is_open = !state.is_searching_settings() && state.spot().part() == self;
         // They lie on the ground there.
         let hover = match desk.read(cx).has_column() {
             true => p.ground_hover,

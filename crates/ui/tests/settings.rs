@@ -56,6 +56,36 @@ async fn the_part_that_is_open_can_be_seen_in_a_narrow_window(cx: &mut TestAppCo
     assert!(place.x > px(0.) && place.x < px(480.), "{place:?}");
 }
 
+#[gpui_kit::test]
+async fn no_part_looks_chosen_while_the_user_searches_the_settings(cx: &mut TestAppContext) {
+    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    let selected_tabs = |user: &mut User, scope: &'static str| {
+        user.see(|window| {
+            use gpui_kit::test::TestWindowExt as _;
+            window
+                .within(scope)
+                .find_all_by_role(Role::Tab)
+                .into_iter()
+                .filter(|tab| tab.selected() == Some(true))
+                .filter_map(|tab| tab.label().map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(selected_tabs(&mut user, "parts"), ["Look and language"]);
+
+    user.fill("Search the settings", "browser");
+    assert_eq!(selected_tabs(&mut user, "parts"), Vec::<String>::new());
+
+    // In a narrow window where the parts stand in a row above the page, none looks chosen either.
+    user.resize(480., 700.);
+    assert_eq!(selected_tabs(&mut user, "settings"), Vec::<String>::new());
+
+    // Clicking the same part again leaves the search and marks it once more.
+    user.resize(1400., 4000.);
+    user.click("Look and language");
+    assert_eq!(selected_tabs(&mut user, "parts"), ["Look and language"]);
+}
+
 /// The providers as they were last kept.
 fn kept(user: &User) -> Vec<Provider> {
     let kept = user.kept(Settings::NAME).expect("something was kept");

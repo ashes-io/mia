@@ -35,14 +35,8 @@ pub fn links(text: &str) -> Vec<Range<usize>> {
     links
 }
 
-/// The same words, in which the addresses are underlined and can be opened. While the user looks
-/// for something, only what `has_marks` for that is marked.
-pub fn with_links(shown: &str, words: SelectableText, has_marks: bool) -> AnyElement {
-    with_links_and_mentions(shown, words, has_marks, Vec::new(), |_, _, _, _| {})
-}
-
-/// Like [`with_links`], also underlining `@` mentions in user bubbles and opening their session
-/// when pressed.
+/// The same words, in which addresses and `@` mentions are underlined and open when pressed.
+/// While the user looks for something, only what `has_marks` for that is marked.
 pub fn with_links_and_mentions<F>(
     shown: &str,
     words: SelectableText,

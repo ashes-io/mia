@@ -479,3 +479,56 @@ async fn comments_on_a_missions_changes_go_back_by_file_and_conflicts_go_to_the_
     user.act(|_, cx| backstage.changes(id(LANDING), Ok(conflict), cx));
     assert!(user.sees("Have the team resolve it"));
 }
+
+#[gpui_kit::test]
+async fn a_comment_added_while_others_are_being_sent_stays_for_the_next_round(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = landed_mission();
+    let memory = serde_json::json!({
+        "language": "English",
+        "panes": sample::mission_pane(sample::COUPONS),
+        "panel": "Changes",
+        "side_open": true,
+    });
+    workbench.settings.insert("window".into(), memory);
+    let (review, lines) = sample::changes::review(Language::EN);
+    let backstage = sample::Backstage::default();
+    backstage.compares(move |file| Ok(lines[&file.path].clone()));
+    backstage.has_changed(id(LANDING), Ok(review));
+    let mut user = User::with(Ok(std::sync::Arc::new(workbench)), backstage, cx).await;
+    user.resize(1400., 1200.);
+
+    user.click("lib.rs, 14 added, 5 removed");
+    user.press("enter f7 c");
+    user.type_in("Guard empty input.");
+    user.press("enter");
+
+    let release = user.backstage.hold_next();
+    user.click("Send 1 comment to the team");
+    assert_eq!(user.asked().len(), 1);
+
+    // While the first batch is in flight, the user writes another comment on a second file.
+    user.click("README.md, 1 added, 1 removed");
+    user.press("enter f7 c");
+    user.type_in("Mention coupons.");
+    user.press("enter");
+
+    release.send_blocking(Ok(())).unwrap();
+    user.cx.run_until_parked();
+
+    assert!(user.sees("Mention coupons.") && user.sees("Send 1 comment to the team"));
+    user.click("Send 1 comment to the team");
+    let asked = user.asked();
+    assert_eq!(asked.len(), 2);
+    let Command::Changes {
+        deed: Deed::Revise(notes),
+        ..
+    } = &asked[1]
+    else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].file, std::path::Path::new("README.md"));
+    assert!(notes[0].text.contains("Mention coupons."));
+}

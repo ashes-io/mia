@@ -12,14 +12,18 @@ use super::{
     acts::Acts,
     bar::{Bar, SAID},
     find::Part,
-    links::with_links,
-    prose::{Flow, prose},
+    links::with_links_and_mentions,
+    prose::Flow,
     rows::Step,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,
-    album::shown_pictures, button, closeup::Place, mission::begun, portrait, pt, radius, spoken,
-    window::words::joined,
+    album::shown_pictures,
+    button,
+    closeup::Place,
+    mission::begun,
+    portrait, pt, radius, spoken,
+    window::{entries, words::joined},
 };
 
 /// So much of what the user says is shown before they ask for the rest. They know it, and are
@@ -95,7 +99,17 @@ impl Conversation {
             == Some(place);
         let words = self.found_text("words", shown, 0, place, Part::Words, cx);
         let has_marks = !self.marks(place, Part::Words).is_empty();
-        let words = with_links(shown, words, has_marks);
+        let mentions = self.mentions(shown, cx);
+        let desk = self.desk.clone();
+        let words = with_links_and_mentions(
+            shown,
+            words,
+            has_marks,
+            mentions,
+            move |session, event, window, cx| {
+                (entries::opens(&desk, session.into()))(event, window, cx);
+            },
+        );
         let words = (!text.is_empty()).then_some(words);
         let pictures = shown_pictures(&self.album, said, cx);
         let read = is_last.then(|| spoken(l.was_read()).label().text_color(cx.palette().faint));
@@ -188,8 +202,12 @@ impl Conversation {
         let from = Called::party(message.from, &workbench, l);
         let how = l.message(message);
         let head = said_by(from, how, message.sent_at, cx);
-        let state = self.text(TextOf::Message(place, id), &message.text, cx);
-        let words = div().reading().child(prose(&state, Flow::Still, cx));
+        let words = div().reading().child(self.prose(
+            TextOf::Message(place, id),
+            &message.text,
+            Flow::Still,
+            cx,
+        ));
         speaker(
             ("message", id.0),
             format!("{} {how}", l.party(message.from, &workbench)),
@@ -223,7 +241,11 @@ impl Conversation {
     ) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
-        let state = self.text(TextOf::Entry(place), instructions, cx);
+        let beginning = beginning(instructions);
+        let is_long = beginning.len() < instructions.len();
+        let is_whole = !is_long || self.unabridged.contains(&Step::Entry(place));
+        let shown = if is_whole { instructions } else { beginning };
+        let prose = self.prose(TextOf::Entry(place), shown, Flow::Still, cx);
         let events = events.iter().enumerate().map(|(nth, event)| {
             let what = l.happened(event);
             let title = self.found_text("title", &event.title, 0, place, Part::Happened(nth), cx);
@@ -248,7 +270,12 @@ impl Conversation {
         let words = format!("{automation} {how}");
         let head = said_by(automation, how, at, cx);
         speaker(id, words, picture, head)
-            .child(div().reading().child(prose(&state, Flow::Still, cx)))
+            .child(div().reading().child(prose))
+            .children(is_long.then(|| {
+                div()
+                    .flex()
+                    .child(self.rest(Step::Entry(place), is_whole, cx))
+            }))
             .children(events)
             .into_any_element()
     }
@@ -279,9 +306,20 @@ impl Conversation {
                 .text_color(p.soft)
                 .child(asked);
             let answers = answers.iter().enumerate().map(|(mth, answer)| {
-                named(("answer", mth), answer)
-                    .reading()
-                    .child(self.found_text("words", answer, 0, place, Part::Answer(nth, mth), cx))
+                let words = self.found_text("words", answer, 0, place, Part::Answer(nth, mth), cx);
+                let has_marks = !self.marks(place, Part::Answer(nth, mth)).is_empty();
+                let mentions = self.mentions(answer, cx);
+                let desk = self.desk.clone();
+                let words = with_links_and_mentions(
+                    answer,
+                    words,
+                    has_marks,
+                    mentions,
+                    move |session, event, window, cx| {
+                        (entries::opens(&desk, session.into()))(event, window, cx);
+                    },
+                );
+                named(("answer", mth), answer).reading().child(words)
             });
             div().id(nth).v_flex().child(asked).children(answers)
         });

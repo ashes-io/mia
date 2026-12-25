@@ -1,7 +1,7 @@
 use gpui_kit::{
     component::{
         StyledExt as _,
-        input::{InputState, Textarea, TextareaState},
+        input::{Textarea, TextareaState},
     },
     prelude::*,
     *,
@@ -10,9 +10,14 @@ use mia_domain::{Portrait, Refused};
 
 use super::looks::looks;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Banner, Stands, TextSize, height, problem_note, pt,
-    radius, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Banner, Stands, TextSize, problem_note, pt, radius,
+    window::desk::Desk,
 };
+
+/// Collapses line breaks and runs of blanks into single spaces.
+pub fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 /// Who a bot is.
 pub struct Who<'a> {
@@ -20,10 +25,10 @@ pub struct Who<'a> {
     pub portrait: Portrait,
     /// The portraits of all other bots.
     pub others: Vec<Portrait>,
-    pub name: &'a Entity<InputState>,
+    pub name: &'a Entity<TextareaState>,
     /// What is wrong with the name.
     pub problem: Option<&'a Refused>,
-    pub position: &'a Entity<InputState>,
+    pub position: &'a Entity<TextareaState>,
     pub job: &'a Entity<TextareaState>,
 }
 
@@ -46,15 +51,13 @@ impl Who<'_> {
             _ => l.bot_needs_a_name(),
         });
         // Both look like what they say, and like fields under the pointer.
-        let name = text_field(self.name, name, cx).appearance(false);
-        let name = Styled::h(name, height::CONTROL)
-            .bg(transparent_black())
-            .px(pt(10.))
+        let name = Textarea::new(self.name)
+            .aria_label(name)
+            .appearance(false)
             .heading();
-        let position = text_field(self.position, l.position(), cx).appearance(false);
-        let position = Styled::h(position, height::SMALL)
-            .bg(transparent_black())
-            .px(pt(10.))
+        let position = Textarea::new(self.position)
+            .aria_label(l.position())
+            .appearance(false)
             .text_color(p.soft);
         // The library has a list of its own for a field.
         let position = TextSize::list(position);

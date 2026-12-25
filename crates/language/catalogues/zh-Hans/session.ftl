@@ -14,6 +14,7 @@ pictures = { $count }张图片
 words-and-pictures = { $words }（{ $count }张图片）
 waits-for-the-end-of-the-turn = 本回合结束后发送
 waits-for-the-end-of-the-limit = 用量限制结束后发送
+answers-the-question = 这是对问题的回答
 waiting-to-be-read = 等待agent读取
 send-the-first-one = 发送第一条
 take-back = 撤回

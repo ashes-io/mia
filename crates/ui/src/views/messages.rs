@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use gpui_kit::{
-    base::ScrollBounce,
+    base::{ScrollBounce, SelectableText},
     component::{
         StyledExt as _, Theme, WindowExt as _, dialog::DialogButtonProps, scroll::Scrollbar,
         text::TextViewState,
@@ -23,7 +23,7 @@ use crate::{
     button, choice, circle,
     conversation::{
         Bar, Flow, MENTION_LINK, SPEAKS, bubble, general_mentions, pictured, prepare_markdown,
-        prose_with_links, speaker,
+        prose_with_links, speaker, with_links_and_mentions,
     },
     empty_state, height, icon_button,
     link::open_link,
@@ -515,17 +515,18 @@ impl Talk {
             })
             .clone();
         let desk = self.desk.clone();
-        let on_link = move |url: &SharedString, _: &ClickEvent, _: &mut Window, cx: &mut App| {
-            if let Some(nth) = url.strip_prefix(MENTION_LINK) {
-                if let Ok(nth) = nth.parse::<usize>()
-                    && let Some(&session) = mentioned.get(nth)
-                {
-                    desk.update(cx, |desk, cx| desk.open(session, cx));
+        let on_link =
+            move |url: &SharedString, event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                if let Some(nth) = url.strip_prefix(MENTION_LINK) {
+                    if let Ok(nth) = nth.parse::<usize>()
+                        && let Some(&session) = mentioned.get(nth)
+                    {
+                        (entries::opens(&desk, session.into()))(event, window, cx);
+                    }
+                    return;
                 }
-                return;
-            }
-            open_link(url, cx);
-        };
+                open_link(url, cx);
+            };
         let is_canceled = way == Way::Going(Delivery::Canceled);
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
@@ -630,12 +631,26 @@ impl Talk {
             });
             shown_pictures(album, words, cx)
         });
+        let project = workbench.space_of(to).and_then(|space| space.project);
         let hearer = workbench
             .portrait_of(to)
             .map(|whose| Tones::of(whose.tones(), p));
         let to = l.you_to(&l.party(to, workbench));
         let clock = l.said_at(*at, Timestamp::now(), &TimeZone::system());
-        let text = (!words.text.is_empty()).then(|| words.text.clone());
+        let text = (!words.text.is_empty()).then(|| {
+            let mentions = general_mentions(&words.text, project, workbench, l);
+            let desk = self.desk.clone();
+            let selectable = SelectableText::new("words", words.text.clone()).in_paint_order();
+            with_links_and_mentions(
+                &words.text,
+                selectable,
+                false,
+                mentions,
+                move |session, event, window, cx| {
+                    (entries::opens(&desk, session.into()))(event, window, cx);
+                },
+            )
+        });
         div()
             .id(("word", nth))
             .role(Role::Group)

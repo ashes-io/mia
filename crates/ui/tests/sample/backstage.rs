@@ -69,6 +69,7 @@ impl Keys for Secrets {
 }
 
 pub type UploadedFile = (Option<SessionId>, String, Vec<u8>);
+type HeldCommand = async_channel::Receiver<Result<(), Refused>>;
 
 /// Tells the window what goes on in the sessions, and notes what the user wants done.
 #[derive(Clone)]
@@ -80,6 +81,7 @@ pub struct Backstage {
     pub has_quit: Rc<Cell<bool>>,
     /// Why nothing is done that the user wants, unless it is.
     pub refuses: Rc<RefCell<Option<Refused>>>,
+    held: Rc<RefCell<Option<HeldCommand>>>,
     pub agents: Rc<RefCell<Vec<Cast>>>,
     reviews: Rc<RefCell<HashMap<SessionId, Reviewed>>>,
     /// Who follows a review now.
@@ -119,6 +121,7 @@ impl Default for Backstage {
             starts_at_login: Rc::default(),
             has_quit: Rc::default(),
             refuses: Rc::default(),
+            held: Rc::default(),
             agents: Rc::new(RefCell::new(cast())),
             reviews: Rc::default(),
             followers: Rc::default(),
@@ -251,11 +254,20 @@ impl Backstage {
             .update(cx, |closeup, cx| closeup.hear(news, cx))
             .ok();
     }
+    /// Holds the next command in flight until the test answers through the returned sender.
+    pub fn hold_next(&self) -> async_channel::Sender<Result<(), Refused>> {
+        let (tx, rx) = async_channel::bounded(1);
+        self.held.borrow_mut().replace(rx);
+        tx
+    }
 }
 
 impl Host for Backstage {
-    fn send(&self, command: Command, _: &mut App) -> Task<Result<(), Refused>> {
+    fn send(&self, command: Command, cx: &mut App) -> Task<Result<(), Refused>> {
         self.sent.borrow_mut().push(command.clone());
+        if let Some(rx) = self.held.borrow_mut().take() {
+            return cx.background_spawn(async move { rx.recv().await.unwrap_or(Ok(())) });
+        }
         if let Some(refused) = self.refuses.borrow().clone() {
             return Task::ready(Err(refused));
         }

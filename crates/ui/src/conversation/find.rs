@@ -308,6 +308,9 @@ fn is_shown(entry: &Entry, hit: &Hit) -> bool {
         (Entry::User(words), Part::Words) => {
             return hit.range.end <= beginning(&words.text).len();
         }
+        (Entry::Woken { instructions, .. }, Part::Words) => {
+            return hit.range.end <= beginning(instructions).len();
+        }
         (Entry::Tool { call, .. }, Part::Input) => (&call.input, call.kind),
         (Entry::Tool { call, output, .. }, Part::Output) => (output, call.kind),
         (Entry::Tool { .. }, Part::Changes) => return false,
