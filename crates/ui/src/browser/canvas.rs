@@ -55,6 +55,7 @@ pub struct PageCanvas {
     ring: Option<(mia_browser::Point, usize)>,
     presses: usize,
     menu: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
+    _focus_subscriptions: [Subscription; 2],
 }
 
 impl PageCanvas {
@@ -65,10 +66,15 @@ impl PageCanvas {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.subscribe_in(web, window, Self::hear).detach();
+        let focus = cx.focus_handle();
+        let focus_subscriptions = [
+            cx.on_focus(&focus, window, |_, _, cx| cx.notify()),
+            cx.on_blur(&focus, window, |_, _, cx| cx.notify()),
+        ];
         Self {
             web: web.clone(),
             page,
-            focus: cx.focus_handle(),
+            focus,
             view: None,
             places: 0,
             size: None,
@@ -83,6 +89,7 @@ impl PageCanvas {
             ring: None,
             presses: 0,
             menu: None,
+            _focus_subscriptions: focus_subscriptions,
         }
     }
 

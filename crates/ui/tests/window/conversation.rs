@@ -499,7 +499,7 @@ async fn what_cannot_be_loaded_can_be_tried_again(cx: &mut TestAppContext) {
 async fn text_is_written_a_hundred_times_a_second(cx: &mut TestAppContext) {
     let mut user = looking_at(SessionState::Working, long_talk(100).over(), cx).await;
     let mut text = String::new();
-    let begin = Instant::now();
+    user.drawn();
     for n in 0..1000 {
         text.push_str(["Every ", "word ", "is ", "**new**. ", "字 "][n % 5]);
         if n % 100 == 99 {
@@ -510,8 +510,32 @@ async fn text_is_written_a_hundred_times_a_second(cx: &mut TestAppContext) {
             user.see(|_| {});
         }
     }
-    let took = begin.elapsed();
-    assert!(took < Duration::from_secs(60), "{took:?}");
+    let drawn = user.drawn();
+    assert!(drawn.views_reused >= 20_000, "{drawn:?}");
+    assert!(drawn.views_built <= 50_000, "{drawn:?}");
+    assert!(drawn.style_compares <= 1_600_000, "{drawn:?}");
+    assert!(drawn.lines_shaped <= 3_000, "{drawn:?}");
+}
+
+#[gpui_kit::test]
+async fn a_word_is_drawn_without_the_rest_of_the_window(cx: &mut TestAppContext) {
+    let mut user = looking_at(SessionState::Working, long_talk(100).over(), cx).await;
+    user.press("ctrl-shift-b");
+    assert!(user.sees("About the session"));
+    let mut text = String::from("Every");
+    for _ in 0..3 {
+        user.tell(Vec::new(), writing(&text));
+        user.drawn();
+        for _ in 0..100 {
+            text.push_str(" word");
+            user.tell(Vec::new(), writing(&text));
+        }
+        let drawn = user.drawn();
+        assert!(drawn.views_reused >= 600, "{drawn:?}");
+        assert!(drawn.views_built <= 1_800, "{drawn:?}");
+        assert!(drawn.style_compares <= 60_000, "{drawn:?}");
+        assert!(drawn.lines_shaped <= 200, "{drawn:?}");
+    }
 }
 
 #[gpui_kit::test]

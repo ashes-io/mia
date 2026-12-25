@@ -359,7 +359,7 @@ impl Column {
     fn mission(&self, mission: &Mission, cx: &App) -> Div {
         let l = cx.language();
         let state = self.desk.read(cx);
-        let now = Timestamp::now();
+        let now = state.now();
         let workbench = state.workbench();
         let shown = state.shown().filter(|_| state.page().is_none());
         let is_open = shown == Some(mission.id.into());
@@ -414,7 +414,7 @@ impl Column {
     fn session(&self, session: &Session, inset: Rems, cx: &App) -> AnyElement {
         let l = cx.language();
         let state = self.desk.read(cx);
-        let now = Timestamp::now();
+        let now = state.now();
         let workbench = state.workbench();
         let is_open = state.page().is_none() && state.is_current(session.id);
         let (picture, name, stands) = match session.role {
@@ -598,9 +598,7 @@ impl Column {
         let p = cx.palette();
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        let today = Timestamp::now()
-            .to_zoned_datetime(TimeZone::system())
-            .date();
+        let today = state.now().to_zoned_datetime(TimeZone::system()).date();
         let used = workbench.used(today);
         let all: u64 = used.iter().map(|(_, tokens)| tokens).sum();
         if workbench.bots.is_empty() && all == 0 {
@@ -787,7 +785,10 @@ impl Language {
         now: Timestamp,
     ) -> (SharedString, Option<Timestamp>) {
         if let Some(need) = need {
-            return (self.what_is_needed(need, workbench), Some(need.since()));
+            return (
+                self.what_is_needed(need, workbench, now),
+                Some(need.since()),
+            );
         }
         if bot.paused {
             return (self.takes_a_break().into(), None);
@@ -815,11 +816,11 @@ impl Language {
         (line.into(), last.map(|it| it.since))
     }
 
-    fn what_is_needed(self, need: &Need, workbench: &Workbench) -> SharedString {
+    fn what_is_needed(self, need: &Need, workbench: &Workbench, now: Timestamp) -> SharedString {
         match need {
             Need::Decision { decision, .. } => decision.question.clone().into(),
             Need::Changes { worker, .. } => self.changes_wait(&worker.title).into(),
-            Need::Session(session) => self.doing(&session.state, Timestamp::now()).into(),
+            Need::Session(session) => self.doing(&session.state, now).into(),
             Need::Page { request, .. } => self.wish(&request.wish).into(),
             Need::Automation { automation, .. } => {
                 self.automation_keeps_failing(&automation.plan.name).into()

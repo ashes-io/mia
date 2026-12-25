@@ -60,7 +60,7 @@ pub enum Target {
 }
 
 /// The place there is for all panes, and what they need of it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Room {
     pub area: Bounds<Pixels>,
     /// Between two panes.
