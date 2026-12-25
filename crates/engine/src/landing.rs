@@ -108,7 +108,7 @@ impl Core {
         self.hold_worktree(worker, cancel);
         let place = worktree.clone();
         self.in_background(
-            move || work(&git, &place),
+            move || work(&git, &place).map_err(|error| git.cause(&place, error)),
             move |core, outcome| {
                 core.release_worktree(worker);
                 let outcome = match outcome {

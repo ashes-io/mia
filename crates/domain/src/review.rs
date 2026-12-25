@@ -203,6 +203,13 @@ pub enum Hurdle {
     /// Git does not know in whose name to commit.
     #[error("git has no name and email address for commits")]
     NoAuthor,
+    #[error("the disk is full")]
+    DiskFull,
+    /// Whatever has made this file is at work in the repository, or was cut off there.
+    #[error("the repository is locked by `{}`", .0.display())]
+    Locked(#[serde(with = "any_path")] PathBuf),
+    #[error("there is no git repository in the project's folder")]
+    NoRepository,
     /// In the program's words, which are meant for the user.
     #[error("{0}")]
     Failed(String),

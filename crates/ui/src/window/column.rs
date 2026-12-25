@@ -801,7 +801,7 @@ impl Language {
                 self.automation_keeps_failing(&automation.plan.name).into()
             }
             Need::Chain { .. } => self.at_limit().into(),
-            Need::Mission { mission, .. } => self.stopped_mission(mission, workbench).into(),
+            Need::Mission { mission, .. } => self.mission_needs_you(mission, workbench).into(),
             Need::Proposal(proposal) => self.proposal(proposal, workbench).into(),
             Need::Unconfirmed { .. } => self.message_may_be_lost().into(),
             Need::CutOff(workers) => self.cut_off(workers.len(), &workers[0].title).into(),

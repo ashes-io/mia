@@ -13,7 +13,7 @@ use mia_agents::{Agent, Speaker, Tap};
 use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live,
+    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live, MissionId,
     MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
     SessionState, TeamSettings, UserSettings, Workbench,
 };
@@ -79,8 +79,11 @@ pub struct Core {
     /// The projects in which something has begun by itself, the one with the latest beginning
     /// last. The others go first when there is a place again.
     pub turns: Vec<Option<ProjectId>>,
-    /// When the next session has waited long enough.
+    /// When the next session, or the next mission that could not join something, has waited long
+    /// enough.
     pub due: Option<Timestamp>,
+    /// When the missions that could not join something try it again.
+    pub joins_due: HashMap<MissionId, Timestamp>,
     /// When the next question has been open for too long.
     pub answers_due: Option<Timestamp>,
     pub quitting: bool,
@@ -196,7 +199,8 @@ impl Core {
         }
         let sessions = self.ledger.workbench().sessions.iter();
         let waits = sessions.filter_map(|session| session.state.waits_until(now));
-        self.due = waits.min();
+        let joins = self.joins_due.values().filter(|due| **due > now).copied();
+        self.due = waits.chain(joins).min();
         self.look_for_the_silent();
         self.run_what_is_due();
         self.look_at_changes();

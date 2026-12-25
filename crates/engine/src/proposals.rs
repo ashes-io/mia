@@ -87,7 +87,7 @@ impl Core {
             planned => planned.err(),
         };
         let before = hurdle.as_ref().map_or(String::new(), |hurdle| {
-            format!(" Before it can begin, only they can see to this: {hurdle}.")
+            format!(" Before it can begin, only they can see to this, and not you: {hurdle}.")
         });
         let told = format!(
             "The user now sees the mission for #{number} and decides on it.{before} End your turn: \

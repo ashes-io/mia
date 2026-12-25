@@ -96,7 +96,10 @@ impl Bench {
         let workbench = self.now();
         let overview = workbench.overview(None, Timestamp::now());
         let needs = overview.needs_you.iter().map(|need| match need {
-            Need::Mission { halt, .. } => format!("{halt:?}"),
+            Need::Mission { why, .. } => match why {
+                Standstill::Halt(halt) => format!("{halt:?}"),
+                Standstill::Hurdle { hurdle, .. } => format!("{hurdle:?}"),
+            },
             Need::Changes { worker, .. } => worker.title.clone(),
             other => format!("{other:?}"),
         });
@@ -511,6 +514,122 @@ fn what_has_passed_is_joined_also_if_mia_ends_before_that() {
     later.sees_done(2);
     let branch = led.branch(&later);
     assert_eq!(files(&led.project, &branch), ["README.md", "codec.rs"]);
+}
+
+/// A member has done its part, and it is to be joined.
+fn passed(bench: &Bench) -> (Led, PathBuf) {
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (codec, folder) = bench.next_member();
+    write(&folder, &[("codec.rs", "")]);
+    codec.finishes(true);
+    led.reads();
+    (led, folder)
+}
+
+impl Bench {
+    /// Waits until the user is asked to mend something, and returns since when.
+    #[track_caller]
+    fn sees_hurdle(&self, hurdle: &Hurdle) -> Timestamp {
+        let mends = |mission: &Mission| match mission.standstill() {
+            Some(Standstill::Hurdle { hurdle: it, since }) if it == hurdle => Some(since),
+            _ => None,
+        };
+        let workbench = self.sees(|it| it.missions.iter().any(|it| mends(it).is_some()));
+        mends(&workbench.missions[0]).unwrap()
+    }
+}
+
+#[test]
+fn what_only_the_user_can_mend_is_asked_once_and_joined_by_itself_after_that() {
+    let bench = Bench::new();
+    let (led, _) = passed(&bench);
+    bench.at("2026-07-01T08:00:00Z");
+    bench.has_author(false);
+    led.passes(2).unwrap();
+    let since = bench.sees_hurdle(&Hurdle::NoAuthor);
+    assert_eq!(bench.asks_about(), ["NoAuthor"]);
+    // It tries again, and neither asks once more nor bothers an agent.
+    bench.at("2026-07-01T08:01:00Z");
+    a_while();
+    assert_eq!(bench.sees_hurdle(&Hurdle::NoAuthor), since);
+    led.home.ends(Outcome::Completed);
+    a_while();
+    assert!(led.home.is_left_alone() && bench.stage.is_empty());
+    // Whoever has something else to do goes on.
+    assert!(bench.mission().is_at_work());
+
+    bench.has_author(true);
+    a_while();
+    assert!(!bench.item(2).is_closed(), "not before a minute has passed");
+    bench.at("2026-07-01T08:02:00Z");
+    bench.sees_done(2);
+    bench.sees(|it| it.missions[0].standstill().is_none());
+    let branch = led.branch(&bench);
+    assert_eq!(files(&led.project, &branch), ["README.md", "codec.rs"]);
+}
+
+#[test]
+fn what_waits_for_the_user_is_joined_as_soon_as_they_say_so_or_start_mia_again() {
+    let bench = Bench::new();
+    let (led, _) = passed(&bench);
+    let branch = led.branch(&bench);
+    let lock = led.project.join(format!(".git/refs/heads/{branch}.lock"));
+    fs::write(&lock, "").unwrap();
+    led.passes(2).unwrap();
+    bench.sees_hurdle(&Hurdle::Locked(lock.clone()));
+    let again = MissionCommand::Continue(bench.mission().id);
+    bench.does(again.clone());
+    bench.sees_hurdle(&Hurdle::Locked(lock.clone()));
+    let later = bench.after_power_cut();
+    later.sees_hurdle(&Hurdle::Locked(lock.clone()));
+
+    fs::remove_file(lock).unwrap();
+    later.does(again);
+    later.sees_done(2);
+    assert_eq!(files(&led.project, &branch), ["README.md", "codec.rs"]);
+}
+
+#[test]
+fn the_user_has_nothing_to_mend_for_an_item_that_is_canceled() {
+    let bench = Bench::new();
+    let (led, _) = passed(&bench);
+    bench.at("2026-07-01T08:00:00Z");
+    bench.has_author(false);
+    led.passes(2).unwrap();
+    bench.sees_hurdle(&Hurdle::NoAuthor);
+    let cancel = json!({"item": 2, "state": "canceled"});
+    led.home.calls("update_item", cancel).unwrap();
+    bench.at("2026-07-01T08:01:00Z");
+    bench.sees(|it| it.missions[0].standstill().is_none());
+}
+
+#[test]
+fn nothing_is_joined_to_a_project_that_the_user_does_not_trust_any_more() {
+    let bench = Bench::new();
+    let (led, _) = passed(&bench);
+    let project = bench.mission().space.project.unwrap();
+    let trust = |trusted| ProjectCommand::Trust { project, trusted };
+    bench.does(trust(false));
+    led.passes(2).unwrap();
+    bench.sees_hurdle(&Hurdle::NotTrusted);
+    bench.does(trust(true));
+    bench.does(MissionCommand::Continue(bench.mission().id));
+    bench.sees_done(2);
+}
+
+#[test]
+fn a_member_mends_what_comes_from_its_own_work() {
+    let bench = Bench::new();
+    let (led, folder) = passed(&bench);
+    // A git that was cut off leaves this behind.
+    let private = git(&folder, &["rev-parse", "--absolute-git-dir"]);
+    fs::write(Path::new(&private).join("index.lock"), "").unwrap();
+    led.passes(2).unwrap();
+    let (_, same) = bench.next_member_told("index.lock");
+    assert_eq!(same, folder);
+    assert_eq!(bench.asks_about(), [""; 0]);
 }
 
 #[test]

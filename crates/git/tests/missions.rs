@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use common::{User, paths, project, read, session, write};
 use mia_domain::{CommitId, MissionId, Standing, Worktree};
@@ -33,25 +33,10 @@ fn member(user: &User, mission: &Worktree, n: u128, job: &str) -> Worktree {
     worktree
 }
 
-#[test]
-fn nobody_can_commit_before_git_knows_the_user() {
-    let user = User::new();
-    let check = || user.mia().require_author(&project(&user.project));
-    check().unwrap();
-    write(
-        &user.folder,
-        ".gitconfig",
-        "[user]\nuseConfigOnly = true\nname = 青\n",
-    );
-    assert!(matches!(check(), Err(Error::NoAuthor)));
-    user.git(&user.project, &["config", "user.email", "qing@example.com"]);
-    check().unwrap();
-}
-
 /// Joins all that is in the worktree of a member.
 fn join(user: &User, member: &Worktree) -> Result<CommitId, Error> {
     let git = user.mia().unattended();
-    let seen = git.changes(member).unwrap().snapshot.clone();
+    let seen = git.changes(member)?.snapshot.clone();
     git.commit_and_merge(member, &seen, "Work of a member")
 }
 
@@ -144,6 +129,66 @@ fn what_has_changed_since_it_was_seen_is_not_joined() {
     let refused = git.commit_and_merge(&worktree, &seen, "Work").unwrap_err();
     assert!(matches!(refused, Error::Changed), "{refused:?}");
     assert_eq!(user.commit(&user.project, &mission.branch), mission.start);
+}
+
+#[test]
+fn what_keeps_work_from_being_joined_is_told_apart_and_mended() {
+    let user = User::new();
+    let mission = mission(&user);
+    let worktree = member(&user, &mission, 1, "Codec");
+    write(&worktree.path, "codec.rs", "");
+    let refused = || {
+        let error = join(&user, &worktree).unwrap_err();
+        user.mia().cause(&worktree, error)
+    };
+    let project = project(&user.project);
+
+    user.configure("[user]\nname =\nemail =\nuseConfigOnly = true\n");
+    assert!(matches!(refused(), Error::NoAuthor));
+    let unknown = user.mia().require_author(&project);
+    assert!(matches!(unknown, Err(Error::NoAuthor)));
+    user.configure("[user]\nname = 青\nemail = qing@example.com\n");
+    user.mia().require_author(&project).unwrap();
+
+    let repository = &worktree.repository;
+    let lock = repository.join(format!("refs/heads/{}.lock", mission.branch));
+    fs::write(&lock, "").unwrap();
+    let error = refused();
+    assert!(
+        matches!(&error, Error::Locked(file) if *file == lock),
+        "{error:?}"
+    );
+    fs::remove_file(lock).unwrap();
+
+    // What is left in the worktree's own folder comes from whoever works there.
+    write(&worktree.path, "more.rs", "");
+    let name = worktree.path.file_name().unwrap();
+    let lock = repository.join("worktrees").join(name).join("index.lock");
+    fs::write(&lock, "").unwrap();
+    let error = refused();
+    assert!(
+        matches!(&error, Error::Unfit(said) if said.contains("index.lock")),
+        "{error:?}"
+    );
+    fs::remove_file(lock).unwrap();
+
+    let elsewhere = user.folder.join("elsewhere");
+    fs::rename(repository, &elsewhere).unwrap();
+    let error = refused();
+    assert!(matches!(error, Error::NotARepository), "{error:?}");
+    fs::rename(elsewhere, repository).unwrap();
+
+    join(&user, &worktree).unwrap();
+    let all = ["README.md", "codec.rs", "more.rs", "src/main.rs"];
+    assert_eq!(files(&user, &mission.branch), all);
+}
+
+#[test]
+fn git_that_can_do_nothing_does_not_lack_an_author() {
+    let user = User::new();
+    user.configure("[user\n");
+    let refused = user.mia().require_author(&project(&user.project));
+    assert!(matches!(refused, Err(Error::Failed { .. })), "{refused:?}");
 }
 
 #[test]

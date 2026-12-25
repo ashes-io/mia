@@ -333,7 +333,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
                 ),
                 Need::Mission { mission, .. } => Entry::new(
                     need.matter().into(),
-                    l.stopped_mission(mission, workbench),
+                    l.mission_needs_you(mission, workbench),
                     l.party(Party::Bot(mission.space), workbench),
                 ),
                 Need::Proposal(proposal) => Entry::new(

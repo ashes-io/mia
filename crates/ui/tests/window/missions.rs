@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::{Modifiers, Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Act, Dialog, Entry, Formation, MissionCommand, SessionId, SessionState, Workbench,
+    Act, Dialog, Entry, Formation, Hurdle, MissionCommand, SessionId, SessionState, Workbench,
 };
 use mia_ui::Language;
 use serde_json::json;
@@ -182,6 +182,32 @@ async fn a_mission_that_has_stopped_says_why_and_can_go_on(cx: &mut TestAppConte
     user.click("Go on");
     let go_on = MissionCommand::Continue(id(COUPONS));
     assert_eq!(user.asked(), [go_on.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_mission_whose_work_cannot_be_joined_asks_the_user_while_going_on(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = swarm();
+    workbench.missions[0].meet(Hurdle::DiskFull, sample::ago(2));
+    let mut user = at_the_mission(workbench, cx).await;
+    assert!(
+        column(&mut user).contains(&"Coupons at the checkout, Needs you, 38 min".into()),
+        "{:?}",
+        column(&mut user)
+    );
+    assert!(
+        user.sees("The reason: the disk is full, so make some room. mia tries again every minute.")
+    );
+    assert!(
+        !beginning(&mut user, "Field, ").is_empty(),
+        "those who can go on stay at work"
+    );
+    user.click("Try again");
+    assert_eq!(user.asked(), [MissionCommand::Continue(id(COUPONS)).into()]);
+
+    user.click_in("column", "Overview");
+    assert!(user.sees("Waits for you 3"));
 }
 
 #[gpui_kit::test]

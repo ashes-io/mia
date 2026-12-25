@@ -9,8 +9,7 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Active, Bot, Halt, ItemState, Mission, MissionState, Mode, Need, Presence, Role, SessionId,
-    Workbench,
+    Active, Bot, ItemState, Mission, Mode, Need, Presence, Role, SessionId, Workbench,
 };
 
 use super::{beside_each_other, head, new_session, page};
@@ -372,10 +371,7 @@ impl<'a> Shows<'a> {
     fn needs_user(&self) -> bool {
         match self {
             Self::Session(active) => matches!(active, Active::NeedsYou { .. }),
-            Self::Mission(mission) => match mission.state() {
-                MissionState::Stopped(halt) => halt != Halt::User,
-                _ => false,
-            },
+            Self::Mission(mission) => mission.standstill().is_some(),
         }
     }
 }

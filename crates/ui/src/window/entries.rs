@@ -4,10 +4,10 @@
 use gpui_kit::{prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Item,
-    ItemId, ItemState, Limit, MessageCommand, MessageId, Mission, MissionCommand, MissionId,
+    Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Halt,
+    Item, ItemId, ItemState, Limit, MessageCommand, MessageId, Mission, MissionCommand, MissionId,
     MissionState, Mode, Need, Outcome, Party, Presence, ProposalCommand, Role, Session,
-    SessionCommand, SessionId, SessionState, Space, Wish, Words, Workbench,
+    SessionCommand, SessionId, SessionState, Space, Standstill, Wish, Words, Workbench,
 };
 
 use super::{
@@ -230,8 +230,8 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
     Some(card.on_open(to_chain(desk, id)))
 }
 
-/// Whether a mission that has stopped may go on. If the user has stopped it, they are asked only
-/// where they look at it.
+/// What to do about a mission that does not get on. If the user has stopped it, they are asked
+/// only where they look at it.
 pub fn mission(
     desk: &Entity<Desk>,
     mission: MissionId,
@@ -241,8 +241,10 @@ pub fn mission(
     let state = desk.read(cx);
     let workbench = state.workbench();
     let mission = workbench.mission(mission)?;
-    let MissionState::Stopped(halt) = mission.state() else {
-        return None;
+    let why = match (mission.standstill(), mission.state(), shown) {
+        (Some(why), _, _) => Some(why),
+        (None, MissionState::Stopped(Halt::User), Shown::InPlace) => None,
+        _ => return None,
     };
     let l = cx.language();
     let id = mission.id;
@@ -256,22 +258,28 @@ pub fn mission(
             desk.update(cx, |desk, cx| desk.send(command, cx));
         }
     };
+    let go_on = match why {
+        Some(Standstill::Hurdle { .. }) => l.try_again(),
+        _ => l.let_the_mission_go_on(),
+    };
+    let since = match why {
+        Some(why) => Need::Mission { mission, why }.since(),
+        None => mission.since(),
+    };
     let card = DecisionCard::choice(
         ElementId::Uuid(id.into()),
-        l.stopped_mission(mission, workbench),
-        answers(&[l.let_the_mission_go_on(), l.end_the_mission()]),
+        l.mission_needs_you(mission, workbench),
+        answers(&[go_on, l.end_the_mission()]),
         on_answer,
-    );
-    let card = card.since(mission.since());
-    let why = l.halt(halt);
+    )
+    .since(since);
+    let card = match why {
+        Some(why) => card.detail(l.standstill(why)),
+        None => card,
+    };
     if shown == Shown::InPlace {
-        let card = card.wide();
-        return Some(match why {
-            Some(why) => card.detail(why),
-            None => card,
-        });
+        return Some(card.wide());
     }
-    let card = card.detail(why?);
     let title = l.mission(mission, workbench);
     let card = asked_by(card, Some(mission.space), title, state, l);
     let desk = desk.clone();

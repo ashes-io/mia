@@ -28,16 +28,24 @@ pub struct User {
 
 impl User {
     pub fn new() -> Self {
-        let user = Self::without_project();
-        user.git(&user.folder, &["init", "--quiet", "decoder"]);
-        write(&user.project, "src/main.rs", "fn main() {}\n");
-        write(&user.project, "README.md", "# Decoder\n");
-        user.commit_all(&user.project, "Begin");
-        user
+        Self::without_project().with_project()
     }
 
     pub fn without_project() -> Self {
-        let temporary = tempfile::tempdir().unwrap();
+        Self::within(&env::temp_dir())
+    }
+
+    pub fn with_project(self) -> Self {
+        self.git(&self.folder, &["init", "--quiet", "decoder"]);
+        write(&self.project, "src/main.rs", "fn main() {}\n");
+        write(&self.project, "README.md", "# Decoder\n");
+        self.commit_all(&self.project, "Begin");
+        self
+    }
+
+    /// A user without a project whose folder is in this one.
+    pub fn within(folder: &Path) -> Self {
+        let temporary = tempfile::tempdir_in(folder).unwrap();
         let folder = temporary.path().canonicalize().unwrap();
         let user = Self {
             project: folder.join("decoder"),

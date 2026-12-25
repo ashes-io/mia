@@ -9,10 +9,9 @@ use serde_json::Value;
 
 use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
-    Halt, Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission,
-    MissionId, MissionState, Outcome, PageId, PageRequest, Party, PictureId, Presence, Project,
-    ProjectId, Proposal, Role, Session, SessionId, SessionState, Setback, SharedList, Space,
-    UserSettings, Wish,
+    Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, MissionId,
+    Outcome, PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId, Proposal, Role,
+    Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, UserSettings, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -68,9 +67,11 @@ pub enum Need<'a> {
     },
     /// A chain has reached a limit. Nothing in it moves until the user lets it go on or stops it.
     Chain { chain: &'a Chain, limit: Limit },
-    /// A mission has stopped by itself. Nobody in it begins anything until the user lets it go on
-    /// or cancels it.
-    Mission { mission: &'a Mission, halt: Halt },
+    /// A mission does not get on.
+    Mission {
+        mission: &'a Mission,
+        why: Standstill<'a>,
+    },
     /// A mission begins only once the user has agreed to it.
     Proposal(&'a Proposal),
     /// Nobody knows whether the agent has got these messages, so only the user sends them again.
@@ -135,7 +136,10 @@ impl Need<'_> {
             Self::Session(session) => session.since,
             Self::Automation { setback, .. } => setback.since,
             Self::Chain { chain, .. } => chain.since(),
-            Self::Mission { mission, .. } => mission.since(),
+            Self::Mission { mission, why } => match why {
+                Standstill::Halt(_) => mission.since(),
+                Standstill::Hurdle { since, .. } => *since,
+            },
             Self::Proposal(proposal) => proposal.since,
             Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
             Self::CutOff(workers) => earliest(workers.iter().map(|worker| worker.since)),
@@ -463,10 +467,8 @@ impl Workbench {
             Some(Need::Chain { chain, limit })
         });
         let missions = self.missions.iter().filter_map(|mission| {
-            let MissionState::Stopped(halt) = mission.state() else {
-                return None;
-            };
-            (halt != Halt::User).then_some(Need::Mission { mission, halt })
+            let why = mission.standstill()?;
+            Some(Need::Mission { mission, why })
         });
         let unconfirmed = unconfirmed.into_iter();
         let unconfirmed = unconfirmed.map(|(to, messages)| Need::Unconfirmed { to, messages });

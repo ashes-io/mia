@@ -1,6 +1,6 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::Timestamp;
-use mia_domain::{Ending, Halt, ItemState, Leads, Mission, MissionState, Workbench};
+use mia_domain::{Ending, ItemState, Leads, Mission, MissionState, Workbench};
 
 use super::Everybody;
 use crate::{ActivePalette as _, Language, Sign, pt, window::words::joined};
@@ -14,11 +14,9 @@ pub struct MissionStands {
 impl MissionStands {
     pub fn of(mission: &Mission, workbench: &Workbench, l: Language) -> Self {
         let (sign, words) = match mission.state() {
+            _ if mission.standstill().is_some() => (Sign::NeedsYou, l.needs_you_now()),
             MissionState::AtWork => return Self::at_work(mission, workbench, l),
-            MissionState::Stopped(Halt::User) => (Sign::Stopped, l.mission_is_paused()),
-            MissionState::Stopped(Halt::Limit(_) | Halt::Silence) => {
-                (Sign::NeedsYou, l.needs_you_now())
-            }
+            MissionState::Stopped(_) => (Sign::Stopped, l.mission_is_paused()),
             MissionState::Over(Ending::Reached) => (Sign::Done, l.goal_is_reached()),
             MissionState::Over(Ending::GivenUp) => (Sign::Failed, l.goal_is_given_up()),
             MissionState::Over(Ending::Canceled) => (Sign::Stopped, l.mission_is_canceled()),

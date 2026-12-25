@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     ffi::OsString,
     io,
     path::PathBuf,
@@ -167,6 +168,7 @@ impl Engine {
             stirred: false,
             turns: Vec::new(),
             due: None,
+            joins_due: HashMap::new(),
             answers_due: None,
             quitting: false,
         };

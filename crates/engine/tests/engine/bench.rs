@@ -23,6 +23,9 @@ use uuid::Uuid;
 
 use crate::agent::{Actor, PATIENCE, SCRIPTED, Stage, agents};
 
+/// The file in the folder of a test in which git finds who the user is.
+const AUTHOR: &str = "gitconfig";
+
 pub struct Bench {
     // It goes first, because the engine waits until every agent has left.
     pub stage: Stage,
@@ -57,7 +60,19 @@ pub fn follow<T: Send + 'static>(mut follower: Follower<T>) -> Receiver<T> {
 impl Bench {
     pub fn new() -> Self {
         let folder = Arc::new(tempfile::tempdir().unwrap());
-        Self::open(folder, in_memory(), Arc::default())
+        let bench = Self::open(folder, in_memory(), Arc::default());
+        bench.has_author(true);
+        bench
+    }
+
+    /// Whether git knows in whose name mia commits.
+    pub fn has_author(&self, is_known: bool) {
+        let config = if is_known {
+            "[user]\nname = Lin\nemail = lin@example.com\n"
+        } else {
+            "[user]\nuseConfigOnly = true\n"
+        };
+        fs::write(self.folder.path().join(AUTHOR), config).unwrap();
     }
 
     fn open(folder: Arc<TempDir>, data: Arc<TempDir>, time: Arc<Mutex<Option<Timestamp>>>) -> Self {
@@ -412,14 +427,7 @@ fn environment(stage: &Path) -> Vec<(OsString, OsString)> {
     let mut environment: Vec<_> = env::vars_os().collect();
     environment.push(("PATH".into(), path.unwrap()));
     environment.push(("STAGE".into(), stage.into()));
-    for (name, value) in [
-        ("GIT_AUTHOR_NAME", "Lin"),
-        ("GIT_AUTHOR_EMAIL", "lin@example.com"),
-        ("GIT_COMMITTER_NAME", "Lin"),
-        ("GIT_COMMITTER_EMAIL", "lin@example.com"),
-    ] {
-        environment.push((name.into(), value.into()));
-    }
+    environment.push(("GIT_CONFIG_GLOBAL".into(), stage.join(AUTHOR).into()));
     environment
 }
 
