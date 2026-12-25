@@ -159,6 +159,10 @@ pub enum Call {
         reached: bool,
     },
 
+    /// Say what comes of looking at the work that is in your worktree. This ends your job: do it
+    /// once, as the last thing.
+    Judge(NewJudgement),
+
     /// Ask the user for something only they can decide. This returns at once; the answer arrives
     /// later, so go on with other work or end your turn.
     AskUser(#[schemars(with = "UserQuestionArguments")] UserQuestion),
@@ -269,6 +273,10 @@ pub struct NewPart {
     /// The numbers of the parts that have to be done before anybody begins with this one.
     #[serde(default)]
     pub after: Vec<u32>,
+    /// The duties, as in `overview`, that have to judge the work on it, beside those that judge
+    /// all work in this mission. For a part where a mistake costs much.
+    #[serde(default)]
+    pub judges: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -290,6 +298,37 @@ pub struct NewMember {
     #[serde(default)]
     #[schemars(with = "u32")]
     pub item: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewJudgement {
+    /// The number of the item that the work is for.
+    pub item: u32,
+    /// Whether the work can be joined as it is. `false` sends it back.
+    pub passed: bool,
+    /// What you looked at and how: the commands you ran and what came out, what you read, and
+    /// what you could not check.
+    pub checked: String,
+    /// What has to be mended before the work can be joined, one entry for each thing. Empty if
+    /// it has passed.
+    #[serde(default)]
+    pub faults: Vec<Fault>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Fault {
+    /// What is wrong, how it shows, and what should be there instead.
+    pub text: String,
+    /// The file it is in, from the root of the project.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    pub file: Option<PathBuf>,
+    /// The line in that file.
+    #[serde(default)]
+    #[schemars(with = "u32")]
+    pub line: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -526,9 +565,17 @@ fn moment(text: &str) -> Option<Timestamp> {
     })
 }
 
-/// The names of the tools that a role has, with those of the browser or without. `leads` says
-/// whether it leads a mission. Nobody else has to read what that takes.
-pub fn names(role: Role, browser: bool, leads: bool) -> Vec<&'static str> {
+/// What somebody does in a mission that takes tools of its own. Nobody else has to read what these
+/// are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InMission {
+    Leads,
+    /// Says whether the work of others is good.
+    Judges,
+}
+
+/// The names of the tools that a role has, with those of the browser or without.
+pub fn names(role: Role, browser: bool, mission: Option<InMission>) -> Vec<&'static str> {
     let own: &[_] = match role {
         Role::Home(_) | Role::Run { .. } => &[
             "overview",
@@ -548,9 +595,10 @@ pub fn names(role: Role, browser: bool, leads: bool) -> Vec<&'static str> {
         Role::Worker { .. } => &["report", "message_bot", "reply", "read_sender", "ask_user"],
         Role::Direct => &[],
     };
-    let mission: &[_] = match role {
-        Role::Home(_) if leads => &["add_part", "add_member", "replace_member", "end_mission"],
-        Role::Home(space) | Role::Run { space, .. } if space.project.is_some() => {
+    let mission: &[_] = match (mission, role) {
+        (Some(InMission::Leads), _) => &["add_part", "add_member", "replace_member", "end_mission"],
+        (Some(InMission::Judges), _) => &["judge"],
+        (None, Role::Home(space) | Role::Run { space, .. }) if space.project.is_some() => {
             &["begin_mission"]
         }
         _ => &[],

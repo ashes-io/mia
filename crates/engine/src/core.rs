@@ -13,8 +13,8 @@ use mia_agents::{Agent, Speaker, Tap};
 use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Limits, Live, MissionId,
-    MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
+    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Duty, Limits, Live,
+    MissionId, MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
     SessionState, TeamSettings, UserSettings, Workbench,
 };
 use mia_language::Language;
@@ -68,6 +68,8 @@ pub struct Core {
     pub reviews: Reviews,
     /// Worktrees that are being changed or removed. Nobody else may do anything there.
     pub deeds: HashMap<SessionId, Cancel>,
+    /// Judging duties for which a fresh member is being chosen and set up in the background.
+    pub judges_coming: Vec<(MissionId, Duty)>,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,

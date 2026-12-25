@@ -201,6 +201,35 @@ fn mission(n: u128) -> Mission {
     mission
 }
 
+/// A gate with work that a reviewer has found something wrong with.
+fn judged() -> Gate {
+    let now = at("2026-12-23T10:05:00Z");
+    let place = FaultPlace {
+        file: "src/解码.rs".into(),
+        line: Some(12),
+    };
+    let fault = Fault {
+        text: "Fails for an empty frame".into(),
+        place: Some(place),
+    };
+    let judgement = Judgement {
+        checked: "Ran the tests".into(),
+        faults: vec![fault],
+        at: now,
+    };
+    let mut gate = Gate::new([Duty::Review]);
+    gate.hand_in(id(1), "It is done".into(), now);
+    gate.identify(HandedIn {
+        commit: CommitId("0199abc".into()),
+        tree: "77aa".into(),
+    });
+    gate.ask(id(2), Duty::Review).unwrap();
+    gate.judge(id(2), judgement).unwrap();
+    gate.give_back();
+    gate.begin_anew();
+    gate
+}
+
 fn proposal(n: u128) -> Proposal {
     let terms = Terms {
         formation: Formation::Workflow,
@@ -316,7 +345,7 @@ fn everything_saved_is_there_after_a_restart() {
     asking.ask(decision, at("2026-12-23T10:05:00Z")).unwrap();
     asking.asker = Some(id(1));
     let mut planned = item(2, 2);
-    let part = Part::new(id(1), vec![id(1)], ["src/解码".into()]);
+    let part = Part::new(id(1), vec![id(1)], ["src/解码".into()], judged());
     planned.part = Some(part.unwrap());
     let mut chain = Chain::new(id(1));
     let mut sent = message(8);

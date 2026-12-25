@@ -67,6 +67,7 @@ impl Core {
             Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
             Call::UpdateItem(update) => self.update_item(space, update),
             Call::AddPart(new) => self.add_part(space, new),
+            Call::Judge(new) => self.judge(session, new),
             Call::AskUser(question) => self.ask_user(session, question),
             Call::SendMessage {
                 to,

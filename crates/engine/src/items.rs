@@ -31,7 +31,7 @@ impl Core {
             }
             ItemCommand::Cancel(item) => {
                 self.require_no_goal(item)?;
-                self.change_item(item, |item, jobs, now| item.cancel(jobs, now))
+                self.cancel_item(item)
             }
             ItemCommand::Reopen(item) => {
                 self.require_no_part(item)?;
@@ -189,7 +189,7 @@ impl Core {
                 item.proceed(now)
             }),
             ItemChange::Wait { on } => self.change_item(id, |item, _, now| item.wait(on, now)),
-            ItemChange::Cancel => self.change_item(id, |item, jobs, now| item.cancel(jobs, now)),
+            ItemChange::Cancel => self.cancel_item(id),
             ItemChange::Finish => match self.pass(id) {
                 Ok(Some(worker)) => {
                     let name = self.name_of(Party::Worker(worker));
@@ -209,8 +209,18 @@ impl Core {
                 "Nothing was changed: a worker on #{item} has not reported yet. Wait for its \
                  report, or stop it."
             )),
+            Err(Refused::NotJudged) => Err(format!(
+                "Nothing was changed: others judge the work on #{item} before it is joined. Once \
+                 they have found nothing wrong, it is done by itself."
+            )),
             Err(refused) => Err(format!("Nothing was changed: {refused}.")),
         }
+    }
+
+    fn cancel_item(&mut self, id: ItemId) -> Result<(), Refused> {
+        self.change_item(id, |item, jobs, now| item.cancel(jobs, now))?;
+        self.withdraw_work(id);
+        Ok(())
     }
 
     /// Puts a question to the user, on the item that cannot go on without the answer.

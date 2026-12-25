@@ -71,7 +71,8 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
             ago(34),
         );
         let after = after.iter().map(|n| id(*n)).collect();
-        part.part = Some(Part::new(mission.id, after, [PathBuf::from(owns)]).unwrap());
+        let gate = mission.gate(Vec::new()).unwrap();
+        part.part = Some(Part::new(mission.id, after, [PathBuf::from(owns)], gate).unwrap());
         part
     };
     let mut table = part(
@@ -241,7 +242,8 @@ pub fn crowded_mission(l: Language, formation: Formation) -> Workbench {
             part.proceed(ago(4)).unwrap();
         }
         let owns = [PathBuf::from(format!("pages/{n}"))];
-        part.part = Some(Part::new(id(COUPONS), Vec::new(), owns).unwrap());
+        let gate = workbench.missions.last().unwrap().gate(Vec::new()).unwrap();
+        part.part = Some(Part::new(id(COUPONS), Vec::new(), owns, gate).unwrap());
         workbench.items.push(part);
     }
     let mission = workbench.missions.last_mut().unwrap();

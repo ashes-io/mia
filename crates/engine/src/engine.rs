@@ -160,6 +160,7 @@ impl Engine {
             drafts: Drafts::default(),
             reviews: Default::default(),
             deeds: Default::default(),
+            judges_coming: Vec::new(),
             inbox: inbox.clone(),
             clock: world.clock,
             lookers_on: LookersOn::default(),

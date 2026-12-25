@@ -97,6 +97,7 @@ impl Language {
             }
             Standstill::Halt(Halt::Limit(MissionLimit::Time)) => self.mission_out_of_time().into(),
             Standstill::Halt(Halt::Silence) => self.mission_is_silent().into(),
+            Standstill::Halt(Halt::NoJudge) => self.nobody_judges_the_work().into(),
             Standstill::Halt(Halt::User) => self.stopped_by_you().into(),
             Standstill::Hurdle { hurdle, .. } => self.why_it_cannot_be_joined(&self.hurdle(hurdle)),
         }
@@ -289,6 +290,7 @@ impl Language {
             Refused::Item(ItemError::NothingToDecide) => self.nothing_is_left_to_decide(),
             Refused::Item(ItemError::WorkersRunning(_)) => self.workers_are_still_on_it(),
             Refused::InMission => self.belongs_to_a_mission(),
+            Refused::NotJudged => self.others_have_to_judge_it_first(),
             Refused::Quitting => self.mia_is_about_to_end(),
             Refused::OutOfReach => self.service_out_of_reach(),
             Refused::Unknown => self.service_ended_meanwhile(),

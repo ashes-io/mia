@@ -2,6 +2,7 @@
 //! and written to be read: the texts beside this file, put together with what the user and the
 //! bot have written.
 
+use mia_bridge::InMission;
 use mia_domain::{
     Automation, Bot, BotFile, Duty, Item, Manner, Mission, Nudge, PageNews, Part, Planner, Project,
     Role, Run,
@@ -23,6 +24,18 @@ pub struct Who {
     pub leads: bool,
 }
 
+impl Who {
+    /// What they do in a mission that takes tools of its own.
+    pub fn in_mission(&self) -> Option<InMission> {
+        let manner = self.brief.as_ref().map(Brief::manner);
+        match manner {
+            _ if self.leads => Some(InMission::Leads),
+            Some(Manner::Judges) => Some(InMission::Judges),
+            _ => None,
+        }
+    }
+}
+
 /// What a member of a mission has to know of it.
 pub struct Brief {
     /// The name of whoever leads.
@@ -41,6 +54,10 @@ pub struct Brief {
 }
 
 impl Brief {
+    fn manner(&self) -> Manner {
+        self.duty.manner(&self.mission.terms.duties)
+    }
+
     fn text(&self) -> String {
         let custom = &self.mission.terms.duties;
         let duty = match &self.duty {
@@ -55,12 +72,13 @@ impl Brief {
                 duty.map_or("", |duty| &duty.text)
             }
         };
-        let place = match (&self.part, self.duty.manner(custom)) {
+        let place = match (&self.part, self.manner()) {
             (Some(item), Manner::Changes) => include_str!("member_changes.md")
                 .replace("{number}", &item.number.to_string())
                 .replace("{title}", item.title.trim())
                 .replace("{means}", item.done_means.trim())
                 .replace("{owned}", &self.owned()),
+            (_, Manner::Judges) => include_str!("member_judges.md").into(),
             _ => include_str!("member_looks.md").into(),
         };
         let itself = self.bot.as_ref().map_or(String::new(), |bot| {
@@ -122,16 +140,16 @@ pub fn of(
     } else {
         ""
     };
-    let Some(Who {
+    let Some(who) = who else {
+        return Ok(pages.into());
+    };
+    let Who {
         bot,
         folder,
         project,
         brief,
         leads,
-    }) = who
-    else {
-        return Ok(pages.into());
-    };
+    } = who;
     let place = match project {
         Some((project, _)) => include_str!("project.md")
             .replace("{project}", project.name.trim())
@@ -151,7 +169,12 @@ pub fn of(
         Role::Worker { .. } => {
             let job = brief.as_ref().map(Brief::text);
             let job = job.unwrap_or_else(|| include_str!("job.md").into());
-            job + include_str!("worker.md")
+            // Those who judge have been told already how their job ends.
+            let end = match who.in_mission() {
+                Some(InMission::Judges) => "",
+                _ => include_str!("report.md"),
+            };
+            job + include_str!("worker.md") + end
         }
         Role::Direct => String::new(),
     };

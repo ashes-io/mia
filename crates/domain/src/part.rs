@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Item, ItemId, MissionId, Workbench, any_path};
+use crate::{Gate, Item, ItemId, MissionId, Workbench, any_path};
 
 /// What an item is in the plan of a mission.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,8 +17,10 @@ pub struct Part {
     /// empty path is all of it.
     #[serde(with = "any_path::list")]
     owns: Vec<PathBuf>,
-    /// The work on it is good, and mia joins it to the branch of the mission.
-    pub is_passed: bool,
+    /// What the work on it has to pass before mia joins it to the branch of the mission. Items
+    /// that were stored before there were gates have none.
+    #[serde(default)]
+    pub gate: Gate,
 }
 
 /// Why an item cannot be what somebody wants it to be in a mission.
@@ -40,6 +42,8 @@ pub enum PartError {
     NotInMission,
     #[error("the item would come after itself")]
     AfterItself,
+    #[error("nobody with the duty `{0}` judges the work of others")]
+    NoJudge(String),
 }
 
 impl Part {
@@ -48,6 +52,7 @@ impl Part {
         mission: MissionId,
         after: Vec<ItemId>,
         owns: impl IntoIterator<Item = PathBuf>,
+        gate: Gate,
     ) -> Result<Self, PartError> {
         let owns = owns
             .into_iter()
@@ -57,7 +62,7 @@ impl Part {
             mission,
             after,
             owns,
-            is_passed: false,
+            gate,
         })
     }
 
@@ -177,7 +182,13 @@ mod tests {
 
     fn part(mission: u128, after: &[u128], owns: &[&str]) -> Part {
         let after = after.iter().map(|n| id(*n)).collect();
-        Part::new(id(mission), after, owns.iter().map(PathBuf::from)).unwrap()
+        Part::new(
+            id(mission),
+            after,
+            owns.iter().map(PathBuf::from),
+            Gate::new([]),
+        )
+        .unwrap()
     }
 
     /// An item with the number `n`.
@@ -201,7 +212,7 @@ mod tests {
         let owned = part(1, &[], &["./src//codec/", ".", "docs/a.md"]);
         assert_eq!(owned.owns(), ["src/codec", "", "docs/a.md"].map(Path::new));
         for path in ["/etc", "../other", "src/../../other", "src/.."] {
-            let refused = Part::new(id(1), Vec::new(), [path.into()]);
+            let refused = Part::new(id(1), Vec::new(), [path.into()], Gate::new([]));
             assert_eq!(refused, Err(PartError::Outside(path.into())));
         }
     }

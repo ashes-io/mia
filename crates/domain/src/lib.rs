@@ -15,6 +15,7 @@ mod command;
 mod conversation;
 mod duty;
 mod formation;
+mod gate;
 mod github;
 mod id;
 mod inquiry;
@@ -66,6 +67,9 @@ pub use command::{
 pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
 pub use formation::{Arrangement, Formation, Leads, NeedsApproval, TalksWith};
+pub use gate::{
+    Fault, FaultPlace, Gate, GateError, HandedIn, Judge, Judgement, NextJudge, Round, Stage,
+};
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
     AutomationId, BotId, ChainId, DutyId, InputId, ItemId, MissionId, PictureId, ProjectId,

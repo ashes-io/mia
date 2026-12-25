@@ -853,6 +853,15 @@ pub const SCENES: &[Scene] = &[
         }],
     },
     Scene {
+        name: "messages-judged",
+        state: |l| State {
+            workbench: Ok(sample::judged(l)),
+            ..usual(l)
+        },
+        memory: || json!({ "page": "Messages" }),
+        acts: &[],
+    },
+    Scene {
         name: "no-messages",
         state: usual,
         memory: || json!({ "page": "Messages" }),

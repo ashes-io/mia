@@ -3,8 +3,9 @@
 use std::process::Command;
 
 use mia_domain::{
-    Bot, BotCommand, BotId, Ending, Formation, Item, ItemState, MissionState, Mode, PermissionMode,
-    Portrait, ProposalCommand, Session, SessionCommand, SessionState, Space, WishedMission, Words,
+    Bot, BotCommand, BotId, Command as MiaCommand, Duty, Ending, Formation, Item, ItemState,
+    MissionState, Mode, PermissionMode, Portrait, ProposalCommand, Session, SessionCommand,
+    SessionState, Space, Team, TeamRow, TeamSettings, Who, WishedMission, Words,
 };
 use mock_api::Answer;
 use serde_json::{Value, json};
@@ -52,6 +53,25 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
     let project = mia.project;
     mia.does(BotCommand::Join { bot, project });
     let space = Space::in_project(bot, project);
+    let team = Team {
+        id: Uuid::new_v4().into(),
+        name: "Own".into(),
+        rows: vec![TeamRow {
+            duty: Duty::Review,
+            entries: vec![Who::AsTheBot.into()],
+            elsewhere: false,
+        }],
+    };
+    let team_id = team.id;
+    let teams = TeamSettings {
+        usual: Some(team.id),
+        teams: vec![team],
+        ..TeamSettings::default()
+    };
+    mia.does(MiaCommand::Set {
+        name: TeamSettings::NAME.into(),
+        value: serde_json::to_value(teams).unwrap(),
+    });
 
     let says = |who: &str, answer| mia.mock.agent.push_for(format!("You are {who}"), answer);
     let calls = |who: &str, tool: &str, arguments: Value| says(who, mia.call(tool, arguments));
@@ -74,14 +94,18 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
         json!({"succeeded": true, "text": "It is written."}),
     );
     ends("Parser");
-    calls("Ada", "update_item", json!({"item": 2, "state": "done"}));
-    ends("Ada");
+    calls(
+        "review",
+        "judge",
+        json!({"item": 2, "passed": true, "checked": "It parses."}),
+    );
+    ends("review");
     calls("Ada", "end_mission", json!({"reached": true}));
     ends("Ada");
 
     let wish = WishedMission {
         formation: Formation::Swarm,
-        team: None,
+        team: Some(team_id),
     };
     mia.does(SessionCommand::Say {
         session: mia.now().home(space).unwrap().id,

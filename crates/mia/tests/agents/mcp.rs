@@ -9,8 +9,9 @@ use std::{
 
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
-    Ask, Call, FormationName, Gone, ItemChange, ItemUpdate, NewAutomation, NewMember, NewMission,
-    NewPart, NewRequirement, NewWake, PageCall, Responder, SendKind, ToolResult, UserQuestion,
+    Ask, Call, Fault, FormationName, Gone, InMission, ItemChange, ItemUpdate, NewAutomation,
+    NewJudgement, NewMember, NewMission, NewPart, NewRequirement, NewWake, PageCall, Responder,
+    SendKind, ToolResult, UserQuestion,
 };
 use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule, Space};
 use serde_json::{Value, json};
@@ -631,12 +632,18 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
     };
     assert_eq!(call, Call::BeginMission(mission));
 
-    mia.bridge.offer_lead(session(1));
+    mia.bridge.offer_mission(session(1), InMission::Leads);
     server.next();
     server.next();
     let tools = ["add_part", "add_member", "replace_member", "end_mission"];
     assert_eq!(names(&server.tools())[elsewhere..], tools);
-    let part = json!({"title": "Codec", "done_means": "x", "owns": ["src/a.rs"], "after": [3]});
+    let part = json!({
+        "title": "Codec",
+        "done_means": "x",
+        "owns": ["src/a.rs"],
+        "after": [3],
+        "judges": ["review"],
+    });
     let member = json!({"name": "Reader", "duty": "explore", "task": "Look", "who": 2});
     let again = json!({"member": "Reader", "task": "Look again"});
     let calls = [
@@ -645,6 +652,7 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
             done_means: "x".into(),
             owns: vec!["src/a.rs".into()],
             after: vec![3],
+            judges: vec!["review".into()],
         }),
         Call::AddMember(NewMember {
             name: "Reader".into(),
@@ -666,6 +674,42 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
         let (call, _) = called(&mia);
         assert_eq!(call, expected);
     }
+}
+
+#[test]
+fn a_member_that_judges_the_work_of_others_says_what_is_wrong_and_where() {
+    let mia = Mia::start();
+    let access = mia.bridge.grant(session(1), worker());
+    mia.bridge.offer_mission(session(1), InMission::Judges);
+    let mut server = Server::ready(&access);
+    assert!(names(&server.tools()).ends_with(&["judge"]));
+    let fault = json!({"text": "It loses a byte.", "file": "src/a.rs", "line": 7});
+    let judgement = json!({
+        "item": 2,
+        "passed": false,
+        "checked": "I ran the tests.",
+        "faults": [fault, {"text": "The manual is missing."}],
+    });
+    server.call(1, "judge", judgement);
+    let (call, _) = called(&mia);
+    let expected = NewJudgement {
+        item: 2,
+        passed: false,
+        checked: "I ran the tests.".into(),
+        faults: vec![
+            Fault {
+                text: "It loses a byte.".into(),
+                file: Some("src/a.rs".into()),
+                line: Some(7),
+            },
+            Fault {
+                text: "The manual is missing.".into(),
+                file: None,
+                line: None,
+            },
+        ],
+    };
+    assert_eq!(call, Call::Judge(expected));
 }
 
 #[test]

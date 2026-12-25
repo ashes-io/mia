@@ -6,6 +6,7 @@ did-ask = 询问了{ $who }
 did-answer = 回复了{ $who }
 did-hand-over = 将{ $item }转交给{ $who }
 did-report = 向{ $who }提交了报告
+did-judge = 裁定了{ $item }的成果
 did-tell = 告知了{ $who }
 did-stop = 停止了{ $worker }
 did-propose-mission = 提议了{ $item }的任务

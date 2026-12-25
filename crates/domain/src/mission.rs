@@ -4,9 +4,9 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Appointment, Brief, CustomDuty, Duty, Formation, Hurdle, Item, ItemId, Manner, Message,
-    MissionId, NeedsApproval, Party, Portrait, Role, Session, SessionId, Space, Team, Usage,
-    Workbench, Worktree,
+    Appointment, Brief, CustomDuty, Duty, Formation, Gate, Hurdle, Item, ItemId, Manner, Message,
+    MissionId, NeedsApproval, PartError, Party, Portrait, Role, Session, SessionId, Space, Team,
+    Usage, Workbench, Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -75,6 +75,8 @@ pub enum Halt {
     Limit(MissionLimit),
     /// Everybody was silent, and stayed so after whoever leads had been woken.
     Silence,
+    /// Nobody of those who were asked has judged the work of a member.
+    NoJudge,
     User,
 }
 
@@ -184,6 +186,17 @@ impl Mission {
         own.chain(custom.map(|duty| Duty::Custom(duty.id)))
     }
 
+    /// What the work on an item has to pass: what the formation asks for, and `more`.
+    pub fn gate(&self, more: Vec<Duty>) -> Result<Gate, PartError> {
+        let custom = &self.terms.duties;
+        let mut added = more.iter();
+        if let Some(other) = added.find(|duty| duty.manner(custom) != Manner::Judges) {
+            return Err(PartError::NoJudge(other.name(custom).into()));
+        }
+        let always = self.terms.formation.arrangement().gate;
+        Ok(Gate::new(always.iter().cloned().chain(more)))
+    }
+
     /// Somebody is about to begin a turn for it. `false` means that they must not.
     pub fn begin_turn(&mut self, now: Timestamp) -> bool {
         if self.is_at_work()
@@ -236,6 +249,13 @@ impl Mission {
     pub fn stop(&mut self, now: Timestamp) {
         if !self.is_over() {
             self.enter(MissionState::Stopped(Halt::User), now);
+        }
+    }
+
+    /// Nobody judges what a member has done, so it cannot get any further by itself.
+    pub fn lack_judge(&mut self, now: Timestamp) {
+        if self.is_at_work() {
+            self.enter(MissionState::Stopped(Halt::NoJudge), now);
         }
     }
 
@@ -480,6 +500,43 @@ mod tests {
         }
         assert!(with(Workflow, None, Some("print()")));
         assert!(!with(Workflow, Some(&whole), None) && !with(Workflow, None, Some(" \n")));
+    }
+
+    #[test]
+    fn a_gate_is_what_the_formation_asks_for_and_what_whoever_leads_adds() {
+        let mut mission = mission(1);
+        let custom = |n, name: &str, manner| CustomDuty {
+            id: id(n),
+            name: name.into(),
+            text: String::new(),
+            manner,
+        };
+        mission.terms.duties = vec![
+            custom(1, "security", Manner::Judges),
+            custom(2, "translate", Manner::Changes),
+        ];
+        let [security, translate, unknown] = [1, 2, 3].map(|n| Duty::Custom(id(n)));
+        let duties = |mission: &Mission, more: &[&Duty]| {
+            let gate = mission.gate(more.iter().copied().cloned().collect());
+            gate.map(|gate| gate.duties().to_vec())
+        };
+        assert_eq!(duties(&mission, &[]), Ok(Vec::new()));
+        assert_eq!(duties(&mission, &[&security]), Ok(vec![security.clone()]));
+
+        mission.terms.formation = Formation::Swarm;
+        assert_eq!(duties(&mission, &[]), Ok(vec![Duty::Review]));
+        let both = [Duty::Review, security.clone()];
+        assert_eq!(duties(&mission, &[&security, &both[0]]), Ok(both.into()));
+
+        for (duty, name) in [
+            (Duty::Build, "build"),
+            (Duty::Lead, "lead"),
+            (translate, "translate"),
+            (unknown, "gone"),
+        ] {
+            let refused = duties(&mission, &[&security, &duty]);
+            assert_eq!(refused, Err(PartError::NoJudge(name.into())));
+        }
     }
 
     #[test]
