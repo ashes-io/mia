@@ -8,7 +8,11 @@
 
 [English](README.md) · 简体中文
 
-<!-- 截图放在这里：待你处理的事项、一个bot和它的工作、对话形式的会话。浅色和深色主题各一套。 -->
+| 浅色 | 深色 |
+| --- | --- |
+| ![等你处理的事项（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/inbox-light-zh.webp) | ![等你处理的事项（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/inbox-dark-zh.webp) |
+| ![一个bot和它的工作（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/bot-light-zh.webp) | ![一个bot和它的工作（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/bot-dark-zh.webp) |
+| ![对话形式的会话（浅色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/conversation-light-zh.webp) | ![对话形式的会话（深色）](https://raw.githubusercontent.com/ashes-io/mia/pictures/readme-1225-050419/conversation-dark-zh.webp) |
 
 ## 简介
 
