@@ -19,18 +19,31 @@ pub fn find_picture(folder: &Path, id: PictureId) -> Option<PathBuf> {
 /// Keeps a picture in this folder, which is created if it does not exist, and returns its file. What
 /// was kept under an id is never replaced.
 pub fn keep_picture(folder: &Path, id: PictureId, picture: &Picture) -> io::Result<PathBuf> {
-    if find_picture(folder, id).is_some() {
-        return Err(io::ErrorKind::AlreadyExists.into());
+    if let Some(existing) = find_picture(folder, id) {
+        return match fs::read(&existing).ok().as_deref() == Some(picture.content()) {
+            true => Ok(existing),
+            false => Err(io::ErrorKind::AlreadyExists.into()),
+        };
     }
     create_folder(folder)?;
     let path = file(folder, id, picture.kind());
     let mut file = NamedTempFile::new_in(folder)?;
     file.write_all(picture.content())?;
     file.as_file().sync_all()?;
-    file.persist_noclobber(&path)?;
-    // The new name is on the disk only once its folder is.
-    File::open(folder)?.sync_all()?;
-    Ok(path)
+    match file.persist_noclobber(&path) {
+        Ok(_) => {
+            // The new name is on the disk only once its folder is.
+            File::open(folder)?.sync_all()?;
+            Ok(path)
+        }
+        Err(error)
+            if error.error.kind() == io::ErrorKind::AlreadyExists
+                && fs::read(&path).ok().as_deref() == Some(picture.content()) =>
+        {
+            Ok(path)
+        }
+        Err(error) => Err(error.error),
+    }
 }
 
 /// Puts pictures into another folder of mia's as well, which is created if it does not exist.

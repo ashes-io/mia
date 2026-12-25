@@ -251,3 +251,29 @@ fn a_bot_can_have_a_picture_that_mia_keeps_and_no_other() {
     let bench = bench.restart();
     assert!(bench.has_written("Ada"));
 }
+
+#[test]
+fn a_picture_already_kept_with_a_session_can_be_kept_again_and_is_not_replaced() {
+    let bench = Bench::new();
+    let (session, _agent) = bench.session();
+    let (sketch, file) = bench.keeps(session, "a sketch");
+
+    let again = bench
+        .engine
+        .keep_picture(session, sketch, picture("a sketch"))
+        .wait();
+    assert_eq!(again, Ok(file));
+
+    let another = bench
+        .engine
+        .keep_picture(session, sketch, picture("a bird"))
+        .wait();
+    assert!(
+        matches!(another, Err(Refused::NotWritten(_))),
+        "{another:?}"
+    );
+    assert_eq!(
+        bench.engine.picture(Some(session), sketch).wait(),
+        Ok(picture("a sketch"))
+    );
+}

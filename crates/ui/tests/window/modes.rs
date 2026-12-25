@@ -256,6 +256,46 @@ async fn keys_typed_before_opening_search_or_leaving_do_not_spill_into_the_termi
     assert!(!shows(&terminal, "elsewhere"));
 }
 
+#[gpui_kit::test]
+async fn a_file_dropped_on_a_terminal_from_another_computer_is_uploaded_first(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{ExternalPaths, FileDropEvent, VisualTestContext};
+
+    let local = tempfile::tempdir().unwrap();
+    let notes = local.path().join("notes.txt");
+    std::fs::write(&notes, "check line 42\n").unwrap();
+
+    let terminal = sample::interface("printf 'Agent> '");
+    let mut user = in_terminal(idle(), Some(terminal.clone()), cx).await;
+    user.backstage.remote_line.replace(Some(RemoteLine {
+        device_id: id(77),
+        service_name: "studio.example".into(),
+        address: "198.51.100.12:7443".into(),
+    }));
+
+    let position = user.see(|window| window.find_all_by_role(Role::Terminal)[0].bounds().center());
+    let paths = ExternalPaths([notes].into_iter().collect());
+    let mut window = VisualTestContext::from_window(user.handle, user.cx);
+    window.simulate_event(FileDropEvent::Entered { position, paths });
+    window.simulate_event(FileDropEvent::Submit { position });
+    user.cx.run_until_parked();
+
+    assert_eq!(
+        &*user.backstage.uploaded_files.borrow(),
+        &[(
+            Some(id(SESSION)),
+            "notes.txt".into(),
+            b"check line 42\n".to_vec(),
+        )]
+    );
+    let hears = (0..300).any(|_| {
+        thread::sleep(Duration::from_millis(10));
+        shows(&terminal, "/srv/uploads/notes.txt")
+    });
+    assert!(hears);
+}
+
 fn user_waits_for_ready(terminal: &Terminal) {
     for _ in 0..300 {
         if shows(terminal, "ready") {

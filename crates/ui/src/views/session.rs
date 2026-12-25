@@ -171,8 +171,10 @@ impl SessionView {
         let Some(terminal) = self.closeup.read(cx).terminal().cloned() else {
             return;
         };
+        let is_here = self.desk.read(cx).host().is_here();
         let places = things.into_iter().map(|thing| match thing.other_file() {
-            Some(file) => Task::ready(Ok(file.to_owned())),
+            Some(file) if is_here => Task::ready(Ok(file.to_owned())),
+            Some(file) => self.remote_file(file.to_owned(), cx),
             None => self.file(thing, cx),
         });
         let (places, desk) = (places.collect::<Vec<_>>(), self.desk.clone());
@@ -185,6 +187,22 @@ impl SessionView {
             }
         })
         .detach();
+    }
+
+    fn remote_file(&self, file: PathBuf, cx: &mut Context<Self>) -> Task<Result<PathBuf, Refused>> {
+        let (host, session) = (self.desk.read(cx).host().clone(), self.session);
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let read = cx.background_spawn(async move {
+            std::fs::read(&file).map_err(|error| Refused::Unreadable(error.to_string()))
+        });
+        cx.spawn(async move |_, cx| {
+            let bytes = read.await?;
+            cx.update(|cx| host.keep_file(Some(session), name, bytes, cx))
+                .await
+        })
     }
 
     /// Makes a file of a picture, among those of the session.
