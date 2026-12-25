@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds mia the way others get it and packs it into out/: as an archive that installs itself, and
-# as a Debian package.
+# as packages for Debian and for Arch Linux.
 # Meant for use inside the test image: scripts/box scripts/package
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -84,4 +84,5 @@ mv "$work/files" "$share/mia/files"
 echo share/mia/files >> "$share/mia/files"
 tar --create --gzip --file "out/$name.tar.gz" --directory "$work" \
     --owner 0 --group 0 --sort name "$name"
+scripts/package-arch "out/$name.tar.gz"
 ls -l out/*"$version"*
