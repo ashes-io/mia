@@ -13,11 +13,12 @@ use crate::{
     pt, radius,
 };
 
-/// A text in Markdown, shown as it is meant until the user wants to change it.
+/// A text in Markdown or a script, shown as it is meant until the user wants to change it.
 pub struct Paper {
     /// Read out where the text is written.
     name: SharedString,
     text: SharedString,
+    is_script: bool,
     view: Entity<TextViewState>,
     editor: Option<Entity<TextareaState>>,
 }
@@ -28,13 +29,29 @@ impl Paper {
         text: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let text = text.into();
-        Self {
-            name: name.into(),
-            view: cx.new(|cx| TextViewState::markdown(&text, cx)),
-            text,
+        Self::of(false, name.into(), text.into(), cx)
+    }
+
+    /// One with a script, which is Starlark and reads as Python does.
+    pub fn script(
+        name: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::of(true, name.into(), text.into(), cx)
+    }
+
+    fn of(is_script: bool, name: SharedString, text: SharedString, cx: &mut Context<Self>) -> Self {
+        let view = cx.new(|cx| TextViewState::markdown("", cx));
+        let mut paper = Self {
+            name,
+            text: SharedString::default(),
+            is_script,
+            view,
             editor: None,
-        }
+        };
+        paper.replace(text, cx);
+        paper
     }
 
     /// The text with everything that has been typed so far.
@@ -53,8 +70,11 @@ impl Paper {
     pub fn replace(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.text = text.into();
         self.editor = None;
-        self.view
-            .update(cx, |view, cx| view.set_text(&self.text, cx));
+        let shown: SharedString = match self.is_script {
+            true => fenced(&self.text).into(),
+            false => self.text.clone(),
+        };
+        self.view.update(cx, |view, cx| view.set_text(&shown, cx));
         cx.notify();
     }
 
@@ -77,6 +97,13 @@ impl Paper {
     }
 }
 
+/// A script as a block of code in Markdown, whatever is in it.
+fn fenced(script: &str) -> String {
+    let runs = script.split(|letter| letter != '`').map(str::len);
+    let fence = "`".repeat(runs.max().unwrap_or(0).max(2) + 1);
+    format!("{fence}python\n{script}\n{fence}")
+}
+
 impl Render for Paper {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
@@ -94,5 +121,19 @@ impl Render for Paper {
                 .child(prose(&self.view, Flow::Still, cx))
                 .into_any_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fenced;
+
+    #[test]
+    fn a_script_stays_in_its_block_whatever_is_in_it() {
+        assert_eq!(fenced("log(1)"), "```python\nlog(1)\n```");
+        assert_eq!(
+            fenced("\"\"\"```\n\"\"\""),
+            "````python\n\"\"\"```\n\"\"\"\n````"
+        );
     }
 }

@@ -43,16 +43,16 @@ use gpui_kit::{
     *,
 };
 
+pub use self::words::{Problem, read_tokens, whole};
 use self::{
     page::{Entry, Page, page},
     places::Setting,
     setup::Setup,
-    words::Problem,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
-    STRONG, Sign, Surfaces as _, TextSize as _, form, height, pt, radius, sign, spoken, team,
-    text_field,
+    STRONG, Sign, Surfaces as _, TextSize as _, form, height, mission, pt, radius, sign, spoken,
+    team, text_field,
     window::{
         column_button,
         desk::{Desk, LedToSettings, Spot},
@@ -172,7 +172,8 @@ impl Settings {
             Spot::Agents | Spot::Agent(_) => agents::open(desk, cx),
             Spot::NewDuty => duty::open_new(desk, window, cx),
             Spot::Duty(id) => {
-                let duty = team::own_duties(desk, cx)
+                let duty = mission::missions(desk, cx)
+                    .duties
                     .into_iter()
                     .find(|it| it.id == *id);
                 match duty {
@@ -192,7 +193,7 @@ impl Settings {
             let agents = self.desk.read(cx).agents().read(cx);
             let models = self.setup.read(cx).settings();
             let teams = team::teams(&self.desk, cx);
-            let own = team::own_duties(&self.desk, cx);
+            let own = mission::missions(&self.desk, cx).duties;
             let all = places::all(models, agents.profiles(), &teams, &own, cx.language());
             places::search(query, all)
         })
@@ -317,7 +318,7 @@ fn parts_in_a_row(desk: &Entity<Desk>, scroll: &ScrollHandle, cx: &App) -> impl 
         .track_scroll(scroll)
         .overflow_x_scroll()
         .children(all().map(|part| part.tab(desk, cx).h(height::CONTROL)));
-    div().flex_1().min_w_0().px(pt(12.)).pt(pt(8.)).child(parts)
+    div().flex_1().min_w_0().px(pt(12.)).child(parts)
 }
 
 /// Nobody reads on after so many. Another letter helps more.

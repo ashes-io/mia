@@ -268,6 +268,7 @@ fn add_entries<'a>(
     for (place, entry) in entries {
         match entry {
             entry if is_step(entry) => add_step(rows, Step::Entry(place)),
+            Entry::Act(Act::Proposed(..) | Act::Began(_)) => rows.push(Row::Entry(place)),
             Entry::Act(_) => add_step(rows, Step::Act(place)),
             Entry::Passage(_) => rows.push(Row::Said(place)),
             Entry::Answered { .. }

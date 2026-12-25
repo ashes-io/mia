@@ -30,7 +30,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Entry, Passage, Session, SessionId, SessionState};
+use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
 
 pub use self::{
     bar::Bar,
@@ -52,6 +52,7 @@ use crate::{
     closeup::{Change, Place},
     composer::Composer,
     declared::steps_card,
+    mission::ProposalCard,
     pt, spoken,
     standing::standing,
     window::desk::{Desk, Finds},
@@ -99,6 +100,8 @@ pub struct Conversation {
     aloud: SharedString,
     /// Shows every second how much time has passed.
     ticking: Option<Task<()>>,
+    /// What the bot has proposed here and still waits for the user.
+    proposal: Option<(MissionId, Entity<ProposalCard>)>,
 }
 
 impl Conversation {
@@ -156,6 +159,7 @@ impl Conversation {
             focus: cx.focus_handle(),
             aloud: SharedString::default(),
             ticking: None,
+            proposal: None,
             closeup,
         };
         // Somebody else may have been looking already.
@@ -240,6 +244,30 @@ impl Conversation {
         if let Some((place, text)) = written {
             self.texts.settle(place, &text, cx);
         }
+    }
+
+    /// Keeps the card for what waits, with all that the user has changed on it. Another proposal
+    /// has another one.
+    fn mind_the_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let proposals = &self.desk.read(cx).workbench().proposals;
+        let waiting = proposals.iter().find(|it| it.session == self.session);
+        let shown = self.proposal.as_ref().map(|(id, _)| *id);
+        if waiting.map(|it| it.id) == shown {
+            return;
+        }
+        self.proposal = waiting.cloned().map(|proposal| {
+            let card = ProposalCard::new(&proposal, &self.desk, window, cx);
+            // It may be of another height with every change.
+            cx.observe(&card, |this, _, cx| this.remeasure(cx)).detach();
+            (proposal.id, card)
+        });
+        self.remeasure(cx);
+    }
+
+    fn remeasure(&self, cx: &mut Context<Self>) {
+        let scroller = &self.scroller;
+        scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
+        cx.notify();
     }
 
     /// Counts the seconds while the agent is at work, and down to another attempt to reach the
@@ -401,9 +429,10 @@ impl Focusable for Conversation {
 }
 
 impl Render for Conversation {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
+        self.mind_the_proposal(window, cx);
         self.texts.begin_frame();
         self.on_screen.borrow_mut().clear();
         let rows = MessageScroller::new(

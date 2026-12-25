@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveLines, LiveText,
-    TextSize as _, choice, form, main_button, pt, spoken,
+    TextSize as _, choice, form, main_button, spoken,
     window::desk::{Desk, Spot},
 };
 
@@ -120,6 +120,7 @@ impl CommandForm {
             let arguments = LiveLines::with_lines(
                 agent.arguments.join("\n"),
                 "--acp",
+                3..=12,
                 use_arguments,
                 window,
                 cx,
@@ -173,8 +174,7 @@ impl Render for CommandForm {
         let arguments = l.arguments();
         let lines = Textarea::new(self.arguments.read(cx).input())
             .aria_label(arguments)
-            .code()
-            .h(pt(64.));
+            .code();
         form(
             [
                 live_line(l.name(), &self.name, l, cx),

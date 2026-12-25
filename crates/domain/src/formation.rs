@@ -54,6 +54,13 @@ pub enum NeedsApproval {
 }
 
 impl Formation {
+    pub const ALL: [Self; 4] = [
+        Self::Orchestrator,
+        Self::Swarm,
+        Self::Teamwork,
+        Self::Workflow,
+    ];
+
     /// How agents and the user call it to each other.
     pub fn name(self) -> &'static str {
         match self {

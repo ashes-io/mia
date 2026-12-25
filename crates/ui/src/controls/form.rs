@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{ops::RangeInclusive, time::Duration};
 
 use gpui_kit::{
     base::input::{InputBaseState, InputMode, InputModeKind, TextareaMode},
@@ -206,16 +206,19 @@ impl<P: 'static> LiveText<P> {
 }
 
 impl<P: 'static> LiveLines<P> {
-    /// As [`LiveText::new`] does, for a text of several lines.
+    /// As [`LiveText::new`] does, for a text of several lines. The field grows with it, from so
+    /// many rows to so many.
     pub fn with_lines(
         text: impl Into<SharedString>,
         placeholder: impl Into<SharedString>,
+        rows: RangeInclusive<usize>,
         use_text: impl Fn(&str, &mut App) -> Result<(), P> + 'static,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
+                .auto_grow(*rows.start(), *rows.end())
                 .placeholder(placeholder)
                 .default_value(text)
         });

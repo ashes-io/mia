@@ -6,8 +6,8 @@ use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Halt,
     Item, ItemId, ItemState, Limit, MessageCommand, MessageId, Mission, MissionCommand, MissionId,
-    MissionState, Mode, Need, Outcome, Party, Presence, ProposalCommand, Role, Session,
-    SessionCommand, SessionId, SessionState, Space, Standstill, Wish, Words, Workbench,
+    MissionState, Mode, Need, NeedsApproval, Outcome, Party, Presence, ProposalCommand, Role,
+    Session, SessionCommand, SessionId, SessionState, Space, Standstill, Wish, Words, Workbench,
 };
 
 use super::{
@@ -286,44 +286,57 @@ pub fn mission(
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(id, cx))))
 }
 
-/// Whether a mission that a bot has proposed may begin.
+/// Whether a mission that a bot has proposed may begin. What the user has to approve for that, they
+/// have to see, and that is where it was proposed.
 pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<DecisionCard> {
     let state = desk.read(cx);
     let workbench = state.workbench();
     let proposal = workbench.proposal(proposal)?;
-    let goal = workbench.item(proposal.terms.goal)?;
     let l = cx.language();
     let (id, session) = (proposal.id, proposal.session);
-    let begin = ProposalCommand::Begin {
-        proposal: id,
-        title: goal.title.clone(),
-        done_means: goal.done_means.clone(),
-        terms: Box::new(proposal.terms.clone()),
+    let wanted = state.wanted(proposal);
+    let formation = wanted.terms.formation;
+    let done_means = wanted.done_means.clone();
+    let needed = formation.arrangement().needs_approval;
+    let first = match needed {
+        None => l.begin_the_mission(),
+        Some(NeedsApproval::Brief) => l.read_the_brief(),
+        Some(NeedsApproval::Script) => l.read_the_script(),
     };
     let on_answer = {
         let desk = desk.clone();
         move |nth, _: &mut Window, cx: &mut App| {
-            let command = match nth {
-                0 => begin.clone(),
-                _ => ProposalCommand::Dismiss {
-                    proposal: id,
-                    words: Words::default(),
-                },
-            };
-            desk.update(cx, |desk, cx| desk.send(command, cx));
+            desk.update(cx, |desk, cx| match nth {
+                0 if needed.is_some() => desk.open(session, cx),
+                0 => desk.send(wanted.clone().begin(id), cx),
+                _ => {
+                    let words = Words::default();
+                    let proposal = id;
+                    desk.send(ProposalCommand::Dismiss { proposal, words }, cx);
+                }
+            });
         }
     };
     let card = DecisionCard::choice(
         ElementId::Uuid(id.into()),
         l.proposal(proposal, workbench),
-        answers(&[l.begin_the_mission(), l.dismiss_the_proposal()]),
+        answers(&[first, l.dismiss_the_proposal()]),
         on_answer,
     );
     let from = l.party(Party::Bot(proposal.space), workbench);
     let card = asked_by(card, Some(proposal.space), from, state, l);
     let detail = match workbench.hurdle_of(proposal) {
         Some(hurdle) => l.before_it_can_begin(&l.hurdle(&hurdle)),
-        None => goal.done_means.clone(),
+        None => {
+            let formation = l.formation(formation).to_owned();
+            let done_means = Some(done_means).filter(|it| !it.is_empty());
+            l.row(
+                &[formation]
+                    .into_iter()
+                    .chain(done_means)
+                    .collect::<Vec<_>>(),
+            )
+        }
     };
     let card = card.since(proposal.since).detail(detail);
     let desk = desk.clone();

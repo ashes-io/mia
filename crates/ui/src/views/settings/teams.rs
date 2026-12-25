@@ -17,8 +17,9 @@ use super::{ask_once, page::page, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, LiveText, Measures as _, STRONG, TextSize as _,
     agent_tile, button, choice_card, empty_state, form, height, icon_button, main_button,
+    mission::missions,
     picture_button, portrait, problem_note, pt, small_button, switch, tag,
-    team::{People, change_teams, duty_tag, entries, own_duties, teams},
+    team::{People, change_teams, duty_tag, entries, teams},
     text_field,
     views::beside_each_other,
     window::desk::{Desk, Spot},
@@ -436,7 +437,7 @@ impl Render for Teams {
         let people = Rc::new(People::of(&self.desk, named.map(|entry| &entry.who), cx));
         let cards = self.cards(&teams, team.id, &people, cx);
         let head = self.head(team, &teams, &people, window, cx);
-        let own = own_duties(&self.desk, cx);
+        let own = missions(&self.desk, cx).duties;
         let table = self.table(team, &own, &people, cx);
         let add = button("add-duty", l.add_a_duty())
             .icon(Icon::Add.regular())

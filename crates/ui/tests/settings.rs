@@ -1038,6 +1038,42 @@ fn agent_settings(user: &User) -> AgentSettings {
 const CLAUDE: &str = "Claude Code, 2.1.357  ·  /usr/bin/claude, Ready";
 
 #[gpui_kit::test]
+async fn a_mission_goes_as_far_as_the_user_lets_it(cx: &mut TestAppContext) {
+    let mut user = in_settings("Limits", Settings::default(), cx).await;
+    let missions = |user: &User| {
+        let kept = user.kept(MissionSettings::NAME);
+        serde_json::from_value::<MissionSettings>(kept.expect("something was kept")).unwrap()
+    };
+    user.fill("Members at once", "2");
+    user.fill("Turns of all members", "50");
+    user.fill("What a mission uses", "2M");
+    user.fill("How long it goes on", "3");
+    let limits = MissionLimits {
+        members: 2,
+        turns: 50,
+        tokens: Some(2_000_000),
+        time: SignedDuration::from_hours(3),
+    };
+    assert_eq!(missions(&user).limits, limits);
+
+    user.fill("Members at once", "0");
+    user.press("enter");
+    let problem = "This must be a whole number from 1 to 64";
+    assert_eq!(user.names(Role::Alert), [problem]);
+    assert_eq!(missions(&user).limits, limits, "nonsense changes nothing");
+
+    for name in [
+        "Members at once",
+        "Turns of all members",
+        "What a mission uses",
+        "How long it goes on",
+    ] {
+        user.fill(name, "");
+    }
+    assert_eq!(missions(&user), MissionSettings::default());
+}
+
+#[gpui_kit::test]
 async fn an_agent_that_is_missing_leads_to_its_own_guide(cx: &mut TestAppContext) {
     let mut user = in_settings("Agents", Settings::default(), cx).await;
     assert!(user.sees(CLAUDE));

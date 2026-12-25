@@ -592,6 +592,61 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "mission-proposed",
+        state: |l| a_proposal(Formation::Swarm, l),
+        memory: || opened(101),
+        acts: &[],
+    },
+    Scene {
+        name: "mission-first",
+        state: a_first_proposal,
+        memory: || opened(101),
+        acts: &[],
+    },
+    Scene {
+        name: "mission-trouble",
+        state: |l| proposed(Formation::Swarm, a_team_in_trouble(l), l),
+        memory: || opened(101),
+        acts: &[],
+    },
+    Scene {
+        name: "mission-brief",
+        state: |l| a_proposal(Formation::Teamwork, l),
+        memory: || opened(101),
+        acts: &[],
+    },
+    Scene {
+        name: "mission-brief-changed",
+        state: |l| a_proposal(Formation::Teamwork, l),
+        memory: || opened(101),
+        acts: &[
+            |window, cx| {
+                let l = cx.language();
+                click("proposal", l.change_the_goal(), window, cx);
+            },
+            |window, cx| {
+                let l = cx.language();
+                click("proposal", l.change_the_text(), window, cx);
+            },
+        ],
+    },
+    Scene {
+        name: "mission-script",
+        state: |l| a_proposal(Formation::Workflow, l),
+        memory: || opened(101),
+        acts: &[],
+    },
+    Scene {
+        name: "mission-wish",
+        state: |l| a_proposal(Formation::Swarm, l),
+        memory: || opened(101),
+        acts: &[|window, cx| {
+            let l = cx.language();
+            let name = l.how_it_works_is(l.the_bot_decides());
+            click("conversation", &name, window, cx);
+        }],
+    },
+    Scene {
         name: "settings-teams",
         state: |l| with_own_duty(with_teams(four_teams(l), l), l),
         memory: || set_at(json!("Teams")),
@@ -2278,6 +2333,131 @@ fn four_teams(l: Language) -> Vec<Team> {
     ]
 }
 
+/// A bot has proposed a mission to a team of which one agent is at its limit.
+fn a_proposal(formation: Formation, l: Language) -> State {
+    let mut state = with_teams(four_teams(l), l);
+    if let Ok(workbench) = &mut state.workbench {
+        workbench.sessions.push(at_its_limit(l));
+    }
+    proposed(formation, state, l)
+}
+
+/// The first one, with a single agent and before the user has set up anything.
+fn a_first_proposal(l: Language) -> State {
+    let state = usual(l);
+    let mut agents = sample::cast();
+    agents.truncate(1);
+    state.backstage.agents.replace(agents);
+    let mut state = proposed(Formation::Orchestrator, state, l);
+    if let Ok(workbench) = &mut state.workbench {
+        workbench.projects[0].trusted = false;
+    }
+    state
+}
+
+/// The same, but a bot has proposed a mission in its Home.
+fn proposed(formation: Formation, mut state: State, l: Language) -> State {
+    let words = l.pick(
+        "This falls into five parts that do not wait for each other. Here is what I propose.",
+        "可以拆成五个互不依赖的事项，方案如下。",
+    );
+    let Ok(workbench) = &mut state.workbench else {
+        return state;
+    };
+    let mut proposal = sample::proposed(l).proposals.remove(0);
+    let project = workbench.projects[0].id;
+    proposal.space = Space::in_project(proposal.space.bot, project);
+    proposal.hurdle = None;
+    let terms = &mut proposal.terms;
+    terms.formation = formation;
+    let teams = workbench.settings.get(TeamSettings::NAME).cloned();
+    let teams = teams.map(|teams| serde_json::from_value::<TeamSettings>(teams).unwrap());
+    terms.team = teams.and_then(|teams| teams.team(proposal.space.bot).cloned());
+    match formation.arrangement().needs_approval {
+        Some(NeedsApproval::Brief) => terms.brief = Some(brief(l)),
+        Some(NeedsApproval::Script) => terms.script = Some(SCRIPT.into()),
+        None => {}
+    }
+    let talk = sample::Script::since(4)
+        .after(0, sample::says(words))
+        .after(1, Entry::Act(Act::Proposed(proposal.id, terms.goal)))
+        .over();
+    for session in &mut workbench.sessions {
+        if session.id == proposal.session {
+            session.role = Role::Home(proposal.space);
+        }
+    }
+    let said = [(proposal.session, talk)];
+    let talks = sample::talks(l).into_iter().chain(said);
+    let agents = state.backstage.agents.clone();
+    state.backstage = Backstage::with(talks);
+    state.backstage.agents = agents;
+    workbench.proposals = vec![proposal];
+    state
+}
+
+fn brief(l: Language) -> Brief {
+    let requirement = |text: [&'static str; 2], check: [&'static str; 2]| Requirement {
+        text: l.pick(text[0], text[1]).into(),
+        check: l.pick(check[0], check[1]).into(),
+    };
+    Brief {
+        requirements: vec![
+            requirement(
+                [
+                    "Every crate returns the one error type",
+                    "所有crate返回同一种错误类型",
+                ],
+                [
+                    "cargo check, and no other type is left",
+                    "cargo check通过，且不再有其他错误类型",
+                ],
+            ),
+            requirement(
+                [
+                    "The words that users see stay the same",
+                    "用户看到的文字保持不变",
+                ],
+                ["The pictures of all pages are equal", "所有页面的截图一致"],
+            ),
+            requirement(
+                ["The old types are gone", "移除旧的错误类型"],
+                ["A search for their names finds nothing", "搜索其名称无结果"],
+            ),
+        ],
+        off_limits: vec![
+            l.pick("The public interface of client", "client的公开接口")
+                .into(),
+            l.pick("New dependencies", "新增依赖").into(),
+        ],
+    }
+}
+
+const SCRIPT: &str = r#"files = agent("List every file that returns an error.", form = {"files": ["text"]})
+
+phase("Change")
+changed = pipeline(files["files"], [
+    lambda file: agent("Use the one error type in " + file, duty = "build"),
+    lambda file, change: agent("Review the change of " + file, duty = "review"),
+])
+
+phase("Check")
+agent("Run all tests and report what fails.", duty = "audit")
+"#;
+
+/// Another session of Codex, which has to wait.
+fn at_its_limit(l: Language) -> Session {
+    let title = l.pick("Export as CSV", "导出为CSV");
+    let mut limited = sample::session(90, Role::Direct, title, SessionState::Working, 5);
+    limited.agent.agent = AgentId("codex".into());
+    let outcome = Outcome::Failed {
+        reason: "Usage limit reached".into(),
+        retry_at: Some(sample::ago(-95)),
+    };
+    limited.hear(Signal::Ended(outcome), sample::ago(1));
+    limited
+}
+
 /// Where hardly anybody can work.
 fn a_team_in_trouble(l: Language) -> State {
     let rows = vec![
@@ -2312,15 +2492,7 @@ fn a_team_in_trouble(l: Language) -> State {
     // Pi is missing there.
     state.backstage.agents.replace(sample::cast());
     if let Ok(workbench) = &mut state.workbench {
-        let title = l.pick("Export as CSV", "导出为CSV");
-        let mut limited = sample::session(90, Role::Direct, title, SessionState::Working, 5);
-        limited.agent.agent = AgentId("codex".into());
-        let outcome = Outcome::Failed {
-            reason: "Usage limit reached".into(),
-            retry_at: Some(sample::ago(-95)),
-        };
-        limited.hear(Signal::Ended(outcome), sample::ago(1));
-        workbench.sessions.push(limited);
+        workbench.sessions.push(at_its_limit(l));
     }
     state
 }

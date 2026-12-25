@@ -15,9 +15,9 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Decision, Deed, DutyId, InquiryId, Item, ItemCommand, ItemId, ItemState, Mode,
-    NewSession, PageId, Presence, ProviderId, Refused, Response, Session, SessionCommand,
-    SessionId, SessionState, Space, UserSettings, Words, Workbench,
+    Command, Decision, Deed, DutyId, InquiryId, Item, ItemCommand, ItemId, ItemState, MissionId,
+    Mode, NewSession, PageId, Presence, Proposal, ProviderId, Refused, Response, Session,
+    SessionCommand, SessionId, SessionState, Space, UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -35,6 +35,7 @@ use crate::{
     browser::{BrowserProgram, LookedAgain, Web},
     choose_appearance, choose_language, choose_zoom,
     closeup::Change,
+    mission::Wanted,
     views,
 };
 
@@ -161,6 +162,8 @@ struct Memory {
     keys: Chosen,
     /// What the user has written in a session, but not sent.
     drafts: HashMap<SessionId, Words>,
+    /// The missions of proposals that the user has changed, but not begun.
+    wanted: HashMap<MissionId, Wanted>,
 }
 
 impl Default for Memory {
@@ -185,6 +188,7 @@ impl Default for Memory {
             takes_keys: false,
             keys: Chosen::default(),
             drafts: HashMap::new(),
+            wanted: HashMap::new(),
         }
     }
 }
@@ -201,6 +205,7 @@ impl Memory {
     fn forget_the_gone(&mut self, workbench: &Workbench) {
         self.panes.retain(|content| content.is_there(workbench));
         self.drafts.retain(|id, _| workbench.session(*id).is_some());
+        (self.wanted).retain(|id, _| workbench.proposal(*id).is_some());
         if let Some(Page::Profile(id)) = self.page
             && workbench.bot(id).is_none()
         {
@@ -1479,6 +1484,18 @@ impl Desk {
         } else {
             self.memory.drafts.insert(session, words);
         }
+        self.keep_soon(cx);
+    }
+
+    /// The mission of a proposal as the user has it by now.
+    pub fn wanted(&self, proposal: &Proposal) -> Wanted {
+        let changed = self.memory.wanted.get(&proposal.id).cloned();
+        changed.unwrap_or_else(|| Wanted::as_proposed(proposal, self.workbench()))
+    }
+
+    /// Nobody else shows it, so nothing is drawn again.
+    pub fn set_wanted(&mut self, proposal: MissionId, wanted: Wanted, cx: &mut Context<Self>) {
+        self.memory.wanted.insert(proposal, wanted);
         self.keep_soon(cx);
     }
 

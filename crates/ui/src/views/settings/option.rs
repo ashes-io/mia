@@ -216,6 +216,7 @@ impl OptionForm {
                 request: LiveLines::with_lines(
                     request.unwrap_or_default(),
                     placeholder,
+                    5..=16,
                     use_part(use_request),
                     window,
                     cx,
@@ -483,7 +484,6 @@ impl Render for OptionForm {
         let problem = request.problem().map(|problem| l.complaint(problem));
         let field = Textarea::new(request.input())
             .aria_label(name)
-            .h(pt(108.))
             .bg(p.card)
             .code();
         lines.push(
