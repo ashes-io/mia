@@ -2,8 +2,10 @@
 
 use std::path::Path;
 
-use mia_workflow::{Answer, Error, Fault, Input, Limits, Next, Position, Progress, run, run_apart};
-use serde_json::json;
+use mia_workflow::{
+    Answer, Error, Fault, Input, Limits, Next, Position, Progress, check_apart, run, run_apart,
+};
+use serde_json::{Value, json};
 
 const MIA: &str = env!("CARGO_BIN_EXE_mia");
 
@@ -67,6 +69,30 @@ print(parallel(args["files"], one))
         steps += 1;
     }
     assert_eq!(steps, 2);
+}
+
+/// The words for a schema that eats up its program are for the agent as well.
+#[test]
+fn what_is_wrong_with_a_result_comes_back() {
+    let check = |schema: Value| {
+        let schema = schema.as_object().unwrap();
+        check_apart(Path::new(MIA), schema, &json!("aaaa"))
+    };
+    assert_eq!(check(json!({"type": "string"})), Ok(()));
+    let words = "the result: value is not of type \"array\"";
+    assert_eq!(check(json!({"type": "array"})), Err(words.to_owned()));
+    let defs: serde_json::Map<_, _> = (0..30_000)
+        .map(|n| {
+            (
+                format!("d{n}"),
+                json!({"allOf": [{"$ref": format!("#/$defs/d{}", n + 1)}]}),
+            )
+        })
+        .chain([("d30000".to_owned(), json!({"type": "string"}))])
+        .collect();
+    let deep = json!({"$defs": defs, "$ref": "#/$defs/d0"});
+    let reason = check(deep).unwrap_err();
+    assert!(!reason.contains("core dumped"), "{reason}");
 }
 
 #[test]

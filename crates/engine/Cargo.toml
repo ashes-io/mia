@@ -21,6 +21,7 @@ mia-models.workspace = true
 mia-program.workspace = true
 mia-store.workspace = true
 mia-terminal.workspace = true
+mia-workflow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

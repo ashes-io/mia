@@ -68,6 +68,7 @@ mod tests {
             team: None,
             brief: None,
             script: None,
+            args: Default::default(),
         };
         let proposal = Proposal {
             id: id(1),

@@ -1,7 +1,7 @@
 //! Scripts, what agents answer, and what comes of it. No agent is there.
 
 use mia_workflow::{
-    Answer, Answers, Call, Error, Fault, Input, Job, Limits, Next, Position, Progress, run,
+    Answer, Answers, Call, Error, Fault, Input, Job, Limits, Next, Position, Progress, check, run,
 };
 use serde_json::{Value, json};
 
@@ -231,8 +231,12 @@ print(parallel(["Fail.", "Work."], ask))
 "#;
     assert_eq!(output(script)?, "[None, \"<Work.>\"]\n");
     let script = script.replace(", on_failure=None", "");
-    let failed = Fault::Failed("no tokens left".to_owned());
-    assert_eq!(fault(&script), (Some((3, 12)), failed));
+    let (position, failed) = fault(&script);
+    assert_eq!(position, Some((3, 12)));
+    let Fault::Failed { place, why } = failed else {
+        panic!("{failed}");
+    };
+    assert_eq!((&*place.to_string(), &*why), ("1.1.1", "no tokens left"));
     Ok(())
 }
 
@@ -295,6 +299,11 @@ fn a_script_that_is_wrong_says_where() {
             (1, 1),
             "function",
         ),
+        (
+            "agent('Look.', duty='review', schema={'type': 'lines'})\n",
+            (1, 1),
+            "the schema/type: \"lines\"",
+        ),
         ("while True:\n    pass\n", (1, 1), "while"),
         ("fail('no files')\n", (1, 1), "no files"),
         ("open('secrets')\n", (1, 1), "open"),
@@ -356,6 +365,32 @@ fn what_never_ends_or_asks_for_too_much_is_stopped() {
             Err(Fault::TooManySteps(100_000)),
             "{endless}"
         );
+    }
+}
+
+#[test]
+fn an_agent_is_told_what_is_wrong_with_the_form_of_its_result() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "files": {"type": "array", "items": {"type": "string"}},
+            "sure": {"type": "boolean"},
+        },
+        "required": ["files"],
+    });
+    let says = |result| check(schema.as_object().unwrap(), &result);
+    assert_eq!(says(json!({"files": ["a"], "sure": true})), Ok(()));
+    let wrong = [
+        (json!("a"), "the result: value is not of type \"object\""),
+        (
+            json!({"files": ["a", 2], "sure": "yes"}),
+            "the result/files/1: value is not of type \"string\"\n\
+             the result/sure: value is not of type \"boolean\"",
+        ),
+        (json!({}), "the result: \"files\" is a required property"),
+    ];
+    for (result, words) in wrong {
+        assert_eq!(says(result), Err(words.to_owned()));
     }
 }
 

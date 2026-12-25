@@ -34,11 +34,15 @@ impl Whole {
             fs::create_dir(&path).unwrap();
             path.canonicalize().unwrap()
         });
+        let agents = mia_agents::agents()
+            .into_iter()
+            .filter(|agent| agent.profile().id.0 == subject.agent)
+            .collect();
         let engine = Engine::start(World {
             data: root.path().join("data"),
             run: root.path().join("run"),
             program: env!("CARGO_BIN_EXE_mia").into(),
-            agents: mia_agents::agents(),
+            agents,
             browser: Arc::new(Browser::new(root.path().join("browser"))),
             environment: env::vars_os().collect(),
             listens_in: false,

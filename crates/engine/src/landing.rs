@@ -476,6 +476,7 @@ impl Core {
         };
         session.verdict = None;
         let item = session.item();
+        self.reopen_call(worker);
         if let Some(program) = self.programs.get_mut(&worker) {
             program.is_done = false;
             program.is_reminded = false;

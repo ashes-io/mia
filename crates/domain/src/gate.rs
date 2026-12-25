@@ -687,6 +687,7 @@ mod tests {
             team: None,
             brief: None,
             script: None,
+            args: Default::default(),
         };
         let worktree = Worktree {
             repository: "/work/.git".into(),

@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Contents, Dialog, Failure, Fate, Halt, Hurdle, ItemError, Landing, LandingState,
+    Bot, ChainId, Contents, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState,
     Mission, MissionLimit, Mode, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit,
-    Proposal, Refused, Role, Session, SessionState, Space, Standstill, Verdict, Wish, Words,
-    Workbench,
+    Proposal, Refused, Role, ScriptError, ScriptFault, Session, SessionState, Space, Standstill,
+    Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -89,16 +89,12 @@ impl Language {
     /// Why a mission does not get on without the user.
     pub fn standstill(self, why: Standstill) -> String {
         match why {
-            Standstill::Halt(Halt::Limit(MissionLimit::Turns)) => {
-                self.mission_out_of_turns().into()
-            }
-            Standstill::Halt(Halt::Limit(MissionLimit::Tokens)) => {
-                self.mission_out_of_tokens().into()
-            }
-            Standstill::Halt(Halt::Limit(MissionLimit::Time)) => self.mission_out_of_time().into(),
-            Standstill::Halt(Halt::Silence) => self.mission_is_silent().into(),
-            Standstill::Halt(Halt::NoJudge) => self.nobody_judges_the_work().into(),
-            Standstill::Halt(Halt::User) => self.stopped_by_you().into(),
+            Standstill::Limit(MissionLimit::Turns) => self.mission_out_of_turns().into(),
+            Standstill::Limit(MissionLimit::Tokens) => self.mission_out_of_tokens().into(),
+            Standstill::Limit(MissionLimit::Time) => self.mission_out_of_time().into(),
+            Standstill::Silence => self.mission_is_silent().into(),
+            Standstill::NoJudge => self.nobody_judges_the_work().into(),
+            Standstill::Script(error) => self.script_error(error),
             Standstill::Hurdle { hurdle, .. } => self.why_it_cannot_be_joined(&self.hurdle(hurdle)),
         }
     }
@@ -107,6 +103,26 @@ impl Language {
     pub fn proposal(self, proposal: &Proposal, workbench: &Workbench) -> String {
         let goal = workbench.item(proposal.terms.goal);
         self.mission_is_proposed(goal.map_or("", |item| &item.title))
+    }
+
+    /// Why a script cannot go on, and below that where it is.
+    pub fn script_error(self, error: &ScriptError) -> String {
+        let words = match &error.fault {
+            ScriptFault::Wrong(why) => self.script_is_wrong(why),
+            ScriptFault::AgentFailed { why, .. } => self.script_agent_has_failed(why),
+            ScriptFault::Changed => self.script_is_not_the_same_every_time().into(),
+            ScriptFault::TwoWithOneName(name) => self.script_name_stands_for_two(name),
+            ScriptFault::NoSuchDuty(duty) => self.script_duty_does_not_exist(duty),
+            ScriptFault::NoSuchEntry(entry) => self.script_entry_does_not_exist(entry),
+            ScriptFault::TooManyAgents(most) => self.script_asks_for_too_many(*most),
+            ScriptFault::TooManySteps(most) => self.script_has_taken_too_many_steps(*most),
+            ScriptFault::TooLong(seconds) => self.script_has_taken_too_long(*seconds),
+            ScriptFault::Broken(why) => self.script_cannot_be_run(why),
+        };
+        match error.position {
+            Some(at) => format!("{words}\n{}", self.script_place(at.column, at.line)),
+            None => words,
+        }
     }
 
     /// How things are in a session: what came of the job of a worker that rests after it and of
@@ -296,6 +312,7 @@ impl Language {
             Refused::Unknown => self.service_ended_meanwhile(),
             Refused::Agent(obstacle) => return self.obstacle(obstacle),
             Refused::Landing(hurdle) => return self.hurdle(hurdle),
+            Refused::Script(error) => return self.script_error(error),
             Refused::WrongSetting(reason)
             | Refused::NotSaved(reason)
             | Refused::NotWritten(reason)
@@ -405,7 +422,7 @@ fn last_lines(words: &str) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use mia_domain::Hurdle;
+    use mia_domain::{Hurdle, ScriptError, ScriptFault, ScriptPosition};
 
     use super::last_lines;
     use crate::Language;
@@ -436,5 +453,23 @@ mod tests {
     fn of_a_whole_screen_only_the_end_is_told() {
         assert_eq!(last_lines("1\n2  \n\n3\n4\n5\n\n\n"), "2\n3\n4\n5");
         assert_eq!(last_lines("\n"), "");
+    }
+
+    #[test]
+    fn a_mistake_in_a_script_is_told_with_its_place() {
+        let position = ScriptPosition { line: 2, column: 5 };
+        let error = ScriptError {
+            position: Some(position),
+            fault: ScriptFault::NoSuchDuty("cook".into()),
+        };
+        for (language, words) in [
+            (
+                Language::English,
+                "There is no duty “cook”\nLine 2, column 5",
+            ),
+            (Language::Chinese, "不存在职责“cook”\n第 2 行，第 5 列"),
+        ] {
+            assert_eq!(language.script_error(&error), words);
+        }
     }
 }

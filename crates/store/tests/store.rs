@@ -177,6 +177,7 @@ fn mission(n: u128) -> Mission {
         }),
         brief: None,
         script: None,
+        args: Default::default(),
     };
     let worktree = session(1, SessionState::Unknown).worktree.unwrap();
     let mut mission = Mission::new(id(n), space(), terms, worktree, began);
@@ -198,6 +199,41 @@ fn mission(n: u128) -> Mission {
     mission.begin_turn(began);
     mission.fall_silent(began);
     mission.stop(at("2026-12-23T10:05:00Z"));
+    mission
+}
+
+/// One that a script leads, which has come to a call that has failed.
+fn workflow(n: u128) -> Mission {
+    let began = at("2026-12-23T10:00:00Z");
+    let worktree = mission(n).worktree;
+    let mut mission = Mission::new(id(n), space(), proposal(n).terms, worktree, began);
+    let job = ScriptJob {
+        prompt: "Name the files.".into(),
+        duty: "explore".into(),
+        schema: serde_json::from_value(json!({"type": "array"})).unwrap(),
+        name: Some("Eva".into()),
+        entry: None,
+    };
+    let mut call = ScriptCall::new("1.2.1".into(), Some("Find".into()), job);
+    call.member = Some(id(1));
+    call.miss();
+    let mut open = call.clone();
+    call.state = CallState::Over(Err("no tokens left".into()));
+    open.state = CallState::Unjoined(json!(["a.txt", 0.3]));
+    let workflow = mission.workflow.as_mut().expect("a script leads it");
+    workflow.phases = vec!["Find".into()];
+    workflow.log = vec![ScriptLine {
+        phase: None,
+        text: "Three files".into(),
+    }];
+    workflow.calls = vec![call, open];
+    workflow.has_run(1);
+    let position = Some(ScriptPosition { line: 3, column: 5 });
+    let fault = ScriptFault::AgentFailed {
+        place: "1.2.1".into(),
+        why: "no tokens left".into(),
+    };
+    mission.fail(ScriptError { position, fault }, began);
     mission
 }
 
@@ -241,6 +277,7 @@ fn proposal(n: u128) -> Proposal {
             off_limits: vec!["The API".into()],
         }),
         script: Some("print(\"\u{0}✓\")".into()),
+        args: [("least".into(), json!(0.1))].into_iter().collect(),
         ..mission(n).terms
     };
     Proposal {
@@ -364,7 +401,7 @@ fn everything_saved_is_there_after_a_restart() {
         chains: vec![chain].into(),
         messages: vec![message(8), message(9)].into(),
         automations: vec![automation(), watching()],
-        missions: vec![mission(1), mission(2)],
+        missions: vec![mission(1), workflow(2)],
         proposals: vec![proposal(1), proposal(2)],
         settings: [
             ("limits".into(), json!({ "hops": 12 })),

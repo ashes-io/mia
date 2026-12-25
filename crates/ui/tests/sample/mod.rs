@@ -404,6 +404,7 @@ pub fn halted(l: Language) -> Workbench {
             team: None,
             brief: None,
             script: None,
+            args: Default::default(),
         };
         Mission::new(id(item), space(bot), terms, worktree, ago(minutes))
     };

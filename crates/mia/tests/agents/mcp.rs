@@ -10,8 +10,8 @@ use std::{
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
     Ask, Call, Fault, FormationName, Gone, InMission, ItemChange, ItemUpdate, NewAutomation,
-    NewJudgement, NewMember, NewMission, NewPart, NewRequirement, NewWake, PageCall, Responder,
-    SendKind, ToolResult, UserQuestion,
+    NewJudgement, NewMember, NewMission, NewPart, NewRequirement, NewWake, PageCall, Report,
+    Responder, SendKind, ToolResult, UserQuestion,
 };
 use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule, Space};
 use serde_json::{Value, json};
@@ -383,10 +383,20 @@ fn a_call_reaches_the_engine_as_what_it_means() {
         (
             "report",
             json!({"succeeded": false, "text": text()}),
-            Call::Report {
+            Call::Report(Report {
                 succeeded: false,
                 text: text(),
-            },
+                result: None,
+            }),
+        ),
+        (
+            "report",
+            json!({"succeeded": true, "text": text(), "result": {"files": ["a"]}}),
+            Call::Report(Report {
+                succeeded: true,
+                text: text(),
+                result: Some(json!({"files": ["a"]})),
+            }),
         ),
         (
             "message_bot",
@@ -615,7 +625,10 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
     let mut server = Server::ready(&mia.bridge.grant(session(1), bot()));
     let elsewhere = server.tools().len();
     let mut server = Server::ready(&mia.bridge.grant(session(1), home));
-    assert_eq!(names(&server.tools())[elsewhere..], ["begin_mission"]);
+    assert_eq!(
+        names(&server.tools())[elsewhere..],
+        ["begin_mission", "read_about_workflows"]
+    );
     let mission = json!({"item": 3, "formation": "teamwork", "off_limits": ["The API"],
         "requirements": [{"text": "It is fast.", "check": "`bench` says 10 ms."}]});
     server.call(1, "begin_mission", mission);
@@ -629,6 +642,8 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
         }],
         off_limits: vec!["The API".into()],
         script: None,
+        kept_script: None,
+        args: Default::default(),
     };
     assert_eq!(call, Call::BeginMission(mission));
 

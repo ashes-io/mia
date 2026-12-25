@@ -97,8 +97,8 @@ impl Bench {
         let overview = workbench.overview(None, Timestamp::now());
         let needs = overview.needs_you.iter().map(|need| match need {
             Need::Mission { why, .. } => match why {
-                Standstill::Halt(halt) => format!("{halt:?}"),
                 Standstill::Hurdle { hurdle, .. } => format!("{hurdle:?}"),
+                why => format!("{why:?}"),
             },
             Need::Changes { worker, .. } => worker.title.clone(),
             other => format!("{other:?}"),

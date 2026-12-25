@@ -41,6 +41,7 @@ pub fn mission(l: Language, formation: Formation) -> Workbench {
         team: None,
         brief: None,
         script: None,
+        args: Default::default(),
     };
     let worktree = Worktree {
         repository: "/work/shop-web/.git".into(),

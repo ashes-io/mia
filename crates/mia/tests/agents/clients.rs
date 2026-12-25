@@ -2,7 +2,7 @@
 
 use std::{path::Path, process::Command};
 
-use mia_bridge::{Ask, Call, ToolResult};
+use mia_bridge::{Ask, Call, Report, ToolResult};
 use serde_json::{Value, json};
 
 use crate::{Access, Mia, bot, codex::Codex, session, worker};
@@ -41,10 +41,11 @@ fn codex_lists_and_calls_the_tools() {
     let Ask::Call(call, responder) = mia.next().ask else {
         panic!("not a call");
     };
-    let expected = Call::Report {
+    let expected = Call::Report(Report {
         succeeded: true,
         text: "All tests pass.".into(),
-    };
+        result: None,
+    });
     assert_eq!(call, expected);
     responder.send(ToolResult::ok("Your job is over.")).unwrap();
     assert_eq!(

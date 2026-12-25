@@ -2,11 +2,12 @@ use std::{collections::BTreeMap, mem};
 
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::{
-    Appointment, Brief, CustomDuty, Duty, Formation, Gate, Hurdle, Item, ItemId, Manner, Message,
-    MissionId, NeedsApproval, PartError, Party, Portrait, Role, Session, SessionId, Space, Team,
-    Usage, Workbench, Worktree,
+    Appointment, Brief, CustomDuty, Duty, Formation, Gate, Hurdle, Item, ItemId, Leads, Manner,
+    Message, MissionId, NeedsApproval, PartError, Party, Portrait, Role, ScriptError, Session,
+    SessionId, Space, Team, Usage, Workbench, Workflow, Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -21,6 +22,9 @@ pub struct Mission {
     pub worktree: Worktree,
     /// Everybody who has ever taken part, the first one first.
     pub members: Vec<Member>,
+    /// How far the script has come, if one leads.
+    #[serde(default)]
+    pub workflow: Option<Workflow>,
     state: MissionState,
     since: Timestamp,
     used: Used,
@@ -46,6 +50,9 @@ pub struct Terms {
     pub brief: Option<Brief>,
     /// The same for a formation that a script leads.
     pub script: Option<String>,
+    /// What the script is started with, if there is one.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub args: Map<String, Value>,
 }
 
 /// A worker that takes part in a mission. Its name is the title of its session.
@@ -75,6 +82,8 @@ pub enum Halt {
     Limit(MissionLimit),
     /// Everybody was silent, and stayed so after whoever leads had been woken.
     Silence,
+    /// The script that leads cannot go on. [`Workflow::error`] says why.
+    Script,
     /// Nobody of those who were asked has judged the work of a member.
     NoJudge,
     User,
@@ -83,8 +92,14 @@ pub enum Halt {
 /// What a mission needs the user for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standstill<'a> {
-    /// It has stopped by itself. Nobody begins anything until the user lets it go on.
-    Halt(Halt),
+    /// It has gone on for so long that nobody begins anything until the user lets it go on.
+    Limit(MissionLimit),
+    /// Everybody is silent, whoever leads as well.
+    Silence,
+    /// Nobody of those who were asked has judged the work of a member.
+    NoJudge,
+    /// Its script cannot go on.
+    Script(&'a ScriptError),
     /// The work of its members cannot be joined until the user has mended this. mia tries again by
     /// itself, and the members go on as far as they can.
     Hurdle {
@@ -124,12 +139,14 @@ impl Mission {
         worktree: Worktree,
         now: Timestamp,
     ) -> Self {
+        let is_led_by_script = terms.formation.arrangement().lead == Leads::Script;
         Self {
             id,
             space,
             terms,
             worktree,
             members: Vec::new(),
+            workflow: is_led_by_script.then(Workflow::default),
             state: MissionState::AtWork,
             since: now,
             used: Used::nothing(now),
@@ -162,7 +179,16 @@ impl Mission {
     /// What it needs the user for, if anything.
     pub fn standstill(&self) -> Option<Standstill<'_>> {
         match (self.state, &self.hurdle) {
-            (MissionState::Stopped(halt), _) if halt != Halt::User => Some(Standstill::Halt(halt)),
+            (MissionState::Stopped(halt), _) => match halt {
+                Halt::Limit(limit) => Some(Standstill::Limit(limit)),
+                Halt::Silence => Some(Standstill::Silence),
+                Halt::NoJudge => Some(Standstill::NoJudge),
+                Halt::Script => {
+                    let error = self.workflow.as_ref()?.error.as_ref();
+                    error.map(Standstill::Script)
+                }
+                Halt::User => None,
+            },
             (MissionState::AtWork, &Some((ref hurdle, since))) => {
                 Some(Standstill::Hurdle { hurdle, since })
             }
@@ -181,9 +207,7 @@ impl Mission {
 
     /// What a member can be there for.
     pub fn duties(&self) -> impl Iterator<Item = Duty> {
-        let own = Duty::OWN.into_iter().filter(|duty| *duty != Duty::Lead);
-        let custom = self.terms.duties.iter();
-        own.chain(custom.map(|duty| Duty::Custom(duty.id)))
+        Duty::of_members(&self.terms.duties)
     }
 
     /// What the work on an item has to pass: what the formation asks for, and `more`.
@@ -245,6 +269,14 @@ impl Mission {
         self.hurdle = None;
     }
 
+    /// The script that leads it cannot go on, so the user is asked.
+    pub fn fail(&mut self, error: ScriptError, now: Timestamp) {
+        if let Some(workflow) = &mut self.workflow {
+            workflow.error = Some(error);
+        }
+        self.enter(MissionState::Stopped(Halt::Script), now);
+    }
+
     /// The user stops it for now.
     pub fn stop(&mut self, now: Timestamp) {
         if !self.is_over() {
@@ -265,6 +297,9 @@ impl Mission {
         self.used = Used::nothing(now);
         self.is_roused = false;
         self.pass_hurdle();
+        if let Some(workflow) = &mut self.workflow {
+            workflow.retry();
+        }
     }
 
     pub fn end(&mut self, ending: Ending, now: Timestamp) {
@@ -282,6 +317,13 @@ impl Mission {
 impl Workbench {
     pub fn mission(&self, id: MissionId) -> Option<&Mission> {
         self.missions.iter().find(|mission| mission.id == id)
+    }
+
+    /// Whether the user has agreed to the script of these terms before, so that it need not wait for
+    /// them once more.
+    pub fn has_run_script(&self, terms: &Terms) -> bool {
+        let mut led = self.missions.iter().filter(|it| it.workflow.is_some());
+        led.any(|mission| mission.terms.script == terms.script)
     }
 
     /// The mission that a session takes part in as a member.
@@ -316,6 +358,12 @@ impl Workbench {
         };
         let mission = self.mission_of(worker.id);
         Some(Party::Bot(mission.map_or(space, |mission| mission.space)))
+    }
+
+    /// The mission that goes on in a space, if the bot leads it and not a script.
+    pub fn mission_led_in(&self, space: Space) -> Option<&Mission> {
+        let mission = self.mission_in(space);
+        mission.filter(|mission| mission.workflow.is_none())
     }
 
     /// The mission that goes on in a space. There is never more than one.
@@ -463,6 +511,7 @@ mod tests {
             team: None,
             brief: None,
             script: None,
+            args: Map::new(),
         };
         Mission::new(id(n), space(n), terms, worktree, at(0))
     }
@@ -644,7 +693,7 @@ mod tests {
         let needs = |bot: Option<u128>| workbench.overview(bot.map(id), at(9)).needs_you;
         let need = Need::Mission {
             mission: &workbench.missions[1],
-            why: Standstill::Halt(Halt::Silence),
+            why: Standstill::Silence,
         };
         assert_eq!(need.since(), at(3));
         assert_eq!(needs(None), [need]);
@@ -754,7 +803,7 @@ mod tests {
             text: String::new(),
             manner: Manner::Changes,
         });
-        let duties: Vec<_> = mission.duties().collect();
+        let duties: Vec<_> = Duty::of_members(&mission.terms.duties).collect();
         let names = duties.iter().map(|duty| duty.name(&mission.terms.duties));
         let expected = [
             "explore",

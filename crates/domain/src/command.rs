@@ -6,8 +6,8 @@ use serde_json::Value;
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, Leftover, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party, PermissionMode,
-    Permit, Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space,
-    Team, Terms, Words,
+    Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError, Selection, SessionId,
+    Snapshot, Space, Team, Terms, Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -411,6 +411,8 @@ pub enum Refused {
     Item(#[from] ItemError),
     #[error(transparent)]
     Landing(#[from] Hurdle),
+    #[error("the script cannot be run: {0}")]
+    Script(ScriptError),
     /// Whoever leads the mission decides on it, until that is over.
     #[error("it belongs to a mission that goes on")]
     InMission,

@@ -30,6 +30,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 intl-memoizer = "0.5"
 jiff = { version = "1", features = ["serde"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+jsonschema = { version = "0.67", default-features = false }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
 # included. This compiles that level out.
 log = { version = "0.4", features = ["max_level_debug"] }

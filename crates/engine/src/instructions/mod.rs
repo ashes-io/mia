@@ -27,12 +27,12 @@ pub struct Who {
 impl Who {
     /// What they do in a mission that takes tools of its own.
     pub fn in_mission(&self) -> Option<InMission> {
-        let manner = self.brief.as_ref().map(Brief::manner);
-        match manner {
-            _ if self.leads => Some(InMission::Leads),
-            Some(Manner::Judges) => Some(InMission::Judges),
-            _ => None,
+        if self.leads {
+            return Some(InMission::Leads);
         }
+        let brief = self.brief.as_ref()?;
+        (brief.manner() == Manner::Judges && brief.mission.workflow.is_none())
+            .then_some(InMission::Judges)
     }
 }
 
@@ -72,13 +72,19 @@ impl Brief {
                 duty.map_or("", |duty| &duty.text)
             }
         };
+        let means = |item: &Item| match item.done_means.trim() {
+            "" => "all that your job asks for is done".to_owned(),
+            means => means.to_owned(),
+        };
         let place = match (&self.part, self.manner()) {
             (Some(item), Manner::Changes) => include_str!("member_changes.md")
                 .replace("{number}", &item.number.to_string())
                 .replace("{title}", item.title.trim())
-                .replace("{means}", item.done_means.trim())
+                .replace("{means}", &means(item))
                 .replace("{owned}", &self.owned()),
-            (_, Manner::Judges) => include_str!("member_judges.md").into(),
+            (_, Manner::Judges) if self.mission.workflow.is_none() => {
+                include_str!("member_judges.md").into()
+            }
             _ => include_str!("member_looks.md").into(),
         };
         let itself = self.bot.as_ref().map_or(String::new(), |bot| {
@@ -95,7 +101,11 @@ impl Brief {
             .replace("{branch}", &self.mission.worktree.branch)
             .replace("{duty}", self.duty.name(custom))
             .replace("{text}", duty.trim());
-        text + &place
+        let result = match self.mission.workflow {
+            Some(_) => include_str!("member_of_script.md"),
+            None => "",
+        };
+        text + &place + result
     }
 
     /// Which paths belong to whom.
@@ -204,6 +214,11 @@ pub fn of(
         }
     }
     Ok(text)
+}
+
+/// How to write the script of a workflow.
+pub fn about_workflows() -> &'static str {
+    include_str!("workflows.md")
 }
 
 fn memory(tag: &str, folder: &SpaceFolder) -> Result<String, BotFileError> {

@@ -180,7 +180,7 @@ impl Core {
             folder: self.ledger.space_folder(space)?,
             project: project.transpose()?,
             brief: self.brief(session),
-            leads: session.role == Role::Home(space) && workbench.mission_in(space).is_some(),
+            leads: session.role == Role::Home(space) && workbench.mission_led_in(space).is_some(),
         }))
     }
 

@@ -59,6 +59,14 @@ impl Core {
         let item = session.item();
         let superior = self.ledger.workbench().superior(session);
         let superior = superior.ok_or("Nobody has given you a job.")?;
+        if self.works_for_script(worker) {
+            return Err(
+                "Nothing was sent: a script leads the mission, and nobody reads what you write to \
+                 it. Choose the simplest reading of your job and say so in your report. What only \
+                 the user can decide, you can ask them with `ask_user`."
+                    .into(),
+            );
+        }
         self.send_out(worker, superior, kind, text, item)
     }
 

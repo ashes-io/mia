@@ -30,6 +30,10 @@ impl Core {
             Call::ReplaceMember { member, who, task } => {
                 self.replace_member(session, member, who, task, answer);
             }
+            Call::ReadAboutWorkflows {} => self.read_about_workflows(session, answer),
+            Call::Report(report) if self.works_for_script(session) => {
+                self.report_to_script(session, report, answer);
+            }
             call => {
                 let told = self.carry_out(session, call);
                 self.answer_call(session, told, answer);
@@ -63,7 +67,7 @@ impl Core {
             } => self.start_worker(session, space, &project, task, item),
             Call::ReadWorker { worker } => self.read_worker(space, &worker),
             Call::StopWorker { worker } => self.stop_worker(space, &worker),
-            Call::Report { succeeded, text } => self.report(session, succeeded, text),
+            Call::Report(report) => self.report(session, report),
             Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
             Call::UpdateItem(update) => self.update_item(space, update),
             Call::AddPart(new) => self.add_part(space, new),
@@ -85,6 +89,7 @@ impl Core {
             | Call::EndMission { .. }
             | Call::AddMember(_)
             | Call::ReplaceMember { .. }
+            | Call::ReadAboutWorkflows {}
             | Call::Page(_) => {
                 unreachable!("these are not answered at once")
             }

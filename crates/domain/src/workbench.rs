@@ -137,8 +137,8 @@ impl Need<'_> {
             Self::Automation { setback, .. } => setback.since,
             Self::Chain { chain, .. } => chain.since(),
             Self::Mission { mission, why } => match why {
-                Standstill::Halt(_) => mission.since(),
                 Standstill::Hurdle { since, .. } => *since,
+                _ => mission.since(),
             },
             Self::Proposal(proposal) => proposal.since,
             Self::Unconfirmed { messages, .. } => earliest(messages.iter().map(|it| it.sent_at)),
@@ -491,7 +491,7 @@ impl Workbench {
     /// Whether a worker, or a bot that leads a mission, waits for the user to let it go on. What
     /// belongs to a paused bot goes on with it.
     fn is_cut_off(&self, session: &Session) -> bool {
-        let leads = |space| self.mission_in(space).is_some_and(Mission::is_at_work);
+        let leads = |space| self.mission_led_in(space).is_some_and(Mission::is_at_work);
         let is_cut_off = match session.role {
             Role::Home(space) if leads(space) => {
                 session.state == SessionState::Stopped { interrupted: true }

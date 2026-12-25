@@ -1,6 +1,7 @@
 //! Workers: sessions that do one job for a bot and end it with a report.
 
 use jiff::Timestamp;
+use mia_bridge::Report;
 use mia_domain::{
     Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
     NoReport, Outcome, PageAct, Party, Passage, Project, ProjectId, Role, Session, SessionId,
@@ -13,6 +14,7 @@ use crate::{
     mail::Posted,
     messages::held,
     tools::{Told, in_words},
+    workflows::outcome,
 };
 
 /// How much of a transcript a bot or worker gets to read of another, in entries.
@@ -82,7 +84,7 @@ impl Core {
     }
 
     /// The worker says that its job is over. This is the only way to end one well.
-    pub fn report(&mut self, worker: SessionId, succeeded: bool, text: String) -> Told {
+    pub fn report(&mut self, worker: SessionId, report: Report) -> Told {
         let session = self.known(worker).map_err(|error| error.to_string())?;
         let to = self.ledger.workbench().superior(session);
         let to = to.ok_or("Only a worker has a job to report on.")?;
@@ -101,19 +103,22 @@ impl Core {
                     .into(),
             );
         }
-        if succeeded && let Some(item) = self.judged_item(session) {
-            return self.hand_in(worker, item, text);
+        if report.succeeded
+            && let Some(item) = self.judged_item(session)
+        {
+            return self.hand_in(worker, item, report.text);
         }
-        let verdict = if succeeded {
+        let verdict = if report.succeeded {
             Verdict::Succeeded
         } else {
             Verdict::Failed
         };
-        let item = session.item();
+        let (item, outcome) = (session.item(), outcome(&report));
         let posted = self
-            .post(worker, to, Kind::Report(verdict), text, item)
+            .post(worker, to, Kind::Report(verdict), report.text, item)
             .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;
         self.close_job(worker, verdict);
+        self.answer_script(worker, posted.id, outcome);
         let told = "Your bot has the report, and the job is over. End your turn now.";
         Ok((Act::Sent(posted.id), told.into()))
     }
@@ -139,13 +144,15 @@ impl Core {
         );
         let sent = self.post(worker, to, Kind::Report(verdict), text, item);
         self.set_verdict(worker, verdict);
-        if let Ok(Posted { id: message, .. }) = sent
-            && reason == NoReport::StoppedByBot
-        {
+        let Ok(Posted { id: message, .. }) = sent else {
+            return;
+        };
+        if reason == NoReport::StoppedByBot {
             // The bot knows. It is told all the same, so that every job ends with a report.
             self.advance(&[message], Delivery::HandedOver);
             self.advance(&[message], Delivery::Delivered);
         }
+        self.answer_script(worker, message, Err(why.into()));
     }
 
     /// The job of a worker is over, and so is its program after this turn.

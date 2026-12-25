@@ -320,6 +320,7 @@ impl Core {
         self.mind_the_mail();
         self.see_to_gates();
         self.join_what_has_passed();
+        self.follow_scripts();
         self.begin_what_can();
         self.ask_about_changes();
     }
