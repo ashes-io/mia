@@ -143,16 +143,22 @@ impl Core {
             return None;
         }
         let workbench = self.ledger.workbench();
+        let by_gate = place
+            .item
+            .and_then(|id| workbench.item(id))
+            .filter(|item| !item.is_whole())
+            .and_then(|item| item.part.as_ref()?.gate.rounds().last())
+            .and_then(|round| workbench.session(round.by));
         let members = mission.members.iter().rev();
         let changed = members.filter(|member| mission.manner(member) == Manner::Changes);
         let changed = changed.filter_map(|member| workbench.session(member.session));
-        // Rather who has worked on the same, and of these the last.
-        let judged = changed.min_by_key(|session| session.item() != place.item);
+        // Rather who has handed in the part, or else who has worked on the same item last.
+        let judged = by_gate.or_else(|| changed.min_by_key(|session| session.item() != place.item));
         Some(judged.map_or(&bot.agent, |session| &session.agent).clone())
     }
 
     /// Who can do a duty, the first one first.
-    fn row(&self, mission: &Mission, bot: &Bot, duty: &Duty) -> TeamRow {
+    pub(crate) fn row(&self, mission: &Mission, bot: &Bot, duty: &Duty) -> TeamRow {
         let team = mission.terms.team.as_ref();
         let row = team.and_then(|team| team.row(duty));
         if let Some(row) = row.filter(|row| !row.entries.is_empty()) {

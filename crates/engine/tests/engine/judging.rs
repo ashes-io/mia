@@ -171,6 +171,10 @@ fn nobody_gets_work_past_its_judges() {
     let mut nothing = judgement(2, &[]);
     nothing["passed"] = false.into();
     is_refused(judge.calls("judge", nothing), "`faults`");
+    let mut blind = judgement(2, &[]);
+    blind["checked"] = "   ".into();
+    is_refused(judge.calls("judge", blind), "`checked`");
+    is_refused(judge.calls("judge", judgement(2, &["   "])), "`faults`");
     is_refused(judge.calls("judge", judgement(3, &[])), "#3");
     assert_eq!(files(&led.project, &led.branch(&bench)), ["README.md"]);
 

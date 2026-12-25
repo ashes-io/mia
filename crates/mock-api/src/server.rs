@@ -142,6 +142,13 @@ impl Script {
             .change(|state| state.queue(self.kind).always = reply.into());
     }
 
+    /// Answers each request from what it asks, before looking into the queue. Returning `None`
+    /// leaves the request to the queue as usual.
+    pub fn respond(&self, responder: impl Fn(&Request) -> Option<Reply> + Send + Sync + 'static) {
+        self.shared
+            .change(|state| state.queue(self.kind).responder = Some(Arc::new(responder)));
+    }
+
     /// The requests received so far.
     pub fn requests(&self) -> Vec<Request> {
         self.wait_for(0)
@@ -166,7 +173,10 @@ enum Kind {
     Plain,
 }
 
+type Responder = Arc<dyn Fn(&Request) -> Option<Reply> + Send + Sync>;
+
 struct Queue {
+    responder: Option<Responder>,
     /// With the words that a request has to mention to get the reply.
     next: VecDeque<(Option<String>, Reply)>,
     always: Reply,
@@ -174,6 +184,9 @@ struct Queue {
 
 impl Queue {
     fn take(&mut self, request: &Request) -> Reply {
+        if let Some(reply) = self.responder.as_ref().and_then(|respond| respond(request)) {
+            return reply;
+        }
         let fits = |(words, _): &(Option<String>, Reply)| {
             words.as_ref().is_none_or(|words| request.mentions(words))
         };
@@ -205,6 +218,7 @@ impl State {
 impl Default for State {
     fn default() -> Self {
         let queue = |always| Queue {
+            responder: None,
             next: VecDeque::new(),
             always,
         };

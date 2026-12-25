@@ -222,13 +222,47 @@ impl Core {
         }
         self.require_free(id)?;
         let session = self.known(id)?;
-        // Without a conversation there is nothing to go on with.
-        let nudge = match session.state {
-            SessionState::Stopped { interrupted: true } if session.native_id.is_some() => {
-                Some(Nudge::GoOn)
+        let (was_cut_off, has_conversation, queue_is_empty) = (
+            session.state == SessionState::Stopped { interrupted: true },
+            session.native_id.is_some(),
+            session.queue.is_empty(),
+        );
+        let chain = session.cause.map(|cause| cause.chain);
+        let mission = self
+            .ledger
+            .workbench()
+            .mission_led_from(session)
+            .or_else(|| self.ledger.workbench().mission_of(id))
+            .map(|mission| mission.id);
+        if let Some(mission) = mission.and_then(|it| self.ledger.edit::<mia_domain::Mission>(it)) {
+            mission.stir();
+        }
+        // Without a conversation the new program knows nothing of the turn that was cut off.
+        if was_cut_off
+            && !has_conversation
+            && let Ok(page) = self.page(id, None, 100)
+        {
+            let mut prompt = None;
+            for event in page.events {
+                match event.entry {
+                    mia_domain::Entry::Messages(messages) => {
+                        for message in messages {
+                            if let Some(message) = self.ledger.edit::<mia_domain::Message>(message)
+                                && message.delivery == mia_domain::Delivery::Delivered
+                            {
+                                message.delivery = mia_domain::Delivery::Waiting;
+                            }
+                        }
+                    }
+                    mia_domain::Entry::User(words) => prompt = Some(words),
+                    _ => {}
+                }
             }
-            _ => None,
-        };
+            if queue_is_empty && let Some(words) = prompt {
+                let _ = self.add_prompt(id, words, chain);
+            }
+        }
+        let nudge = (was_cut_off && has_conversation).then_some(Nudge::GoOn);
         self.start_program(id, nudge);
         Ok(())
     }
@@ -479,6 +513,22 @@ impl Core {
         }
         // Nobody has anything for the agent. It may still owe something itself.
         let program = program?;
+        let leads = self.ledger.workbench().mission_led_from(session).is_some();
+        if !is_held
+            && !self.receiver(session).is_typed_to()
+            && (session.has_open_job() || leads)
+            && let SessionState::Idle(Some(Outcome::Failed {
+                retry_at: Some(until),
+                ..
+            })) = session.state
+            && until <= self.now()
+        {
+            return Some(Next {
+                session: id,
+                step: Step::Nudge(Nudge::GoOn),
+                since: Some(until),
+            });
+        }
         let has_ended_its_turn =
             !is_held && session.state == SessionState::Idle(Some(Outcome::Completed));
         if has_ended_its_turn
@@ -490,7 +540,6 @@ impl Core {
         if program.is_done {
             return at_once(Step::End { restart: false });
         }
-        let leads = self.ledger.workbench().mission_led_from(session).is_some();
         if !session.has_open_job()
             || !has_ended_its_turn
             || leads

@@ -210,7 +210,11 @@ impl Core {
         if part.gate.work().is_none() {
             return;
         };
-        match workbench.next_judge(mission, known, &duty) {
+        let Some(bot) = workbench.bot(mission.space.bot) else {
+            return;
+        };
+        let row = self.row(mission, bot, &duty);
+        match workbench.next_judge(mission, known, &row) {
             NextJudge::Later => {}
             NextJudge::Member(judge) if !self.is_at_rest(judge) => {}
             NextJudge::Member(judge) => match self.known(judge).cloned() {
@@ -305,7 +309,10 @@ impl Core {
                 let show = || {
                     let place = match place {
                         Some(place) => place,
-                        None => git.plan_member(&branch, id, &name)?,
+                        None => {
+                            git.ensure_branch(&branch)?;
+                            git.plan_member(&branch, id, &name)?
+                        }
                     };
                     git.ensure(&place)?;
                     if is_whole {
@@ -456,7 +463,9 @@ impl Core {
                     .into(),
             );
         }
-        if !passed && faults.is_empty() && !requirements.iter().any(is_missing) {
+        if !passed && faults.is_empty() && !requirements.iter().any(is_missing)
+            || faults.iter().any(|fault| fault.text.trim().is_empty())
+        {
             return Err(
                 "Nothing was judged: say in `faults` what is wrong, one entry for each thing, so \
                  that it can be mended."
@@ -753,6 +762,11 @@ fn findings(wanted: &[Requirement], found: Vec<NewFinding>) -> Result<Vec<Findin
                 wanted.len()
             ),
         });
+    }
+    if found.iter().any(|finding| finding.how.trim().is_empty()) {
+        return Err(
+            "Nothing was judged: say in `how` for each requirement how you have checked it.".into(),
+        );
     }
     let mut found = found;
     found.sort_by_key(|finding| finding.number);

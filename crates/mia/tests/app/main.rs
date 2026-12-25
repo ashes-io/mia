@@ -10,6 +10,7 @@ mod ending;
 mod environment;
 mod failing;
 mod login;
+mod missions;
 mod notices;
 mod panes;
 mod remote;

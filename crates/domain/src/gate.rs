@@ -4,7 +4,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CommitId, Duty, Item, Mission, Scope, Session, SessionId, Verdict, Workbench, any_path,
+    CommitId, Duty, Item, Mission, Scope, Session, SessionId, TeamRow, Verdict, Who, Workbench,
+    any_path,
 };
 
 /// How often work is sent back before whoever leads has to say what becomes of it.
@@ -356,7 +357,8 @@ pub enum NextJudge {
 impl Workbench {
     /// Who is to look at the work on an item of a mission for this duty. Best of all that is
     /// somebody who has judged it before, because they know what was wrong.
-    pub fn next_judge(&self, mission: &Mission, item: &Item, duty: &Duty) -> NextJudge {
+    pub fn next_judge(&self, mission: &Mission, item: &Item, row: &TeamRow) -> NextJudge {
+        let duty = &row.duty;
         let open = self.parts_of(mission.id).filter(|item| !item.is_closed());
         let open = open.chain(
             [item]
@@ -374,10 +376,49 @@ impl Workbench {
             let known = open.iter().filter(|(_, gate)| gate.has_judge(session.id));
             known.map(|(id, _)| *id).collect::<Vec<_>>()
         };
+        let item_gate = item.part.as_ref().map(|part| &part.gate);
+        let author_agent = if item.is_whole() {
+            mission
+                .members
+                .iter()
+                .rev()
+                .filter(|member| mission.manner(member) == crate::Manner::Changes)
+                .find_map(|member| self.session(member.session))
+                .map(|session| &session.agent.agent)
+        } else {
+            item_gate
+                .and_then(|gate| gate.rounds().last())
+                .and_then(|round| self.session(round.by))
+                .map(|session| &session.agent.agent)
+        };
+        let stands_aside = author_agent.filter(|_| row.elsewhere).filter(|author| {
+            let has_other = row.entries.iter().any(|entry| match &entry.who {
+                Who::Agent(choice) => &choice.agent != *author,
+                Who::AsTheBot => self
+                    .bot(mission.space.bot)
+                    .is_some_and(|bot| &bot.agent.agent != *author),
+                Who::Bot(id) => self
+                    .bot(*id)
+                    .is_some_and(|bot| !bot.paused && &bot.agent.agent != *author),
+            });
+            let fell_back = mission.members.iter().any(|member| {
+                member.duty == *duty
+                    && member.appointment.shares.is_some()
+                    && self.session(member.session).is_some_and(|session| {
+                        !matches!(session.verdict, Some(Verdict::Missing(_)))
+                            && &session.agent.agent == *author
+                    })
+            });
+            has_other && !fell_back
+        });
         let members = mission.members.iter().filter(|member| member.duty == *duty);
         let judges = members.filter_map(|member| self.session(member.session));
         let mut able: Vec<_> = judges
-            .filter(|session| !matches!(session.verdict, Some(Verdict::Missing(_))))
+            .filter(|session| {
+                !matches!(session.verdict, Some(Verdict::Missing(_)))
+                    && item_gate.is_none_or(|gate| gate.require_others(session.id).is_ok())
+                    && stands_aside != Some(&session.agent.agent)
+            })
             .map(|session| (session, is_busy(session), knows(session)))
             .collect();
         able.sort_by_key(|(_, is_busy, known)| {
@@ -783,11 +824,16 @@ mod tests {
             gate
         };
         let before = |judge: u128| asked(&[(judge, Duty::Review)], "a");
+        let row = TeamRow {
+            duty: Duty::Review,
+            entries: Vec::new(),
+            elsewhere: true,
+        };
         let next = |judges: &[_], others: Vec<Gate>, gate: Gate| {
             let gates = [others, vec![gate]].concat();
             let (mission, workbench) = mission(judges, gates);
             let item = workbench.items.last().unwrap();
-            workbench.next_judge(&mission, item, &Duty::Review)
+            workbench.next_judge(&mission, item, &row)
         };
         let member = |n| NextJudge::Member(session(n));
 
@@ -814,6 +860,69 @@ mod tests {
         assert_eq!(
             next(&[(2, GONE), (3, DONE)], vec![], known_to(2)),
             member(3)
+        );
+    }
+
+    #[test]
+    fn a_judge_that_shares_the_authors_agent_stands_aside_when_the_row_has_another() {
+        let choice = |name: &str| AgentChoice {
+            agent: AgentId(name.into()),
+            selection: Default::default(),
+        };
+        let row = TeamRow {
+            duty: Duty::Review,
+            entries: [
+                Who::Agent(choice("pi")).into(),
+                Who::Agent(choice("claude")).into(),
+            ]
+            .into(),
+            elsewhere: true,
+        };
+        let mut gate = Gate::new([Duty::Review]);
+        hand_in(&mut gate, BUILDER, "a");
+        let (mut mission, mut workbench) = mission(&[(2, Some(Verdict::Succeeded))], vec![gate]);
+        let space = mission.space;
+        // Builder (session 1) also ran on `pi`, just like existing Review member 2.
+        workbench.sessions.push(Session::new(
+            session(BUILDER),
+            Role::Worker { space, item: None },
+            choice("pi"),
+            NOW,
+        ));
+        let item = workbench.items.last().unwrap();
+        assert_eq!(workbench.next_judge(&mission, item, &row), NextJudge::Fresh);
+
+        // If `Staff::choose` already had to fall back to `pi` with `shares = Some(InCommon::Agent)`,
+        // reuse member 2 instead of asking for fresh judges forever.
+        mission.members[0].appointment.shares = Some(crate::InCommon::Agent);
+        let item = workbench.items.last().unwrap();
+        assert_eq!(
+            workbench.next_judge(&mission, item, &row),
+            NextJudge::Member(session(2))
+        );
+
+        // Once Review member 3 on `claude` exists, pick member 3 over member 2.
+        mission.members[0].appointment.shares = None;
+        mission.members.push(Member {
+            session: session(3),
+            duty: Duty::Review,
+            portrait: Portrait::for_new_bot(None, &[]),
+            takes_over: None,
+            appointment: Default::default(),
+        });
+        workbench.sessions.push(Session {
+            verdict: Some(Verdict::Succeeded),
+            ..Session::new(
+                session(3),
+                Role::Worker { space, item: None },
+                choice("claude"),
+                NOW,
+            )
+        });
+        let item = workbench.items.last().unwrap();
+        assert_eq!(
+            workbench.next_judge(&mission, item, &row),
+            NextJudge::Member(session(3))
         );
     }
 }

@@ -83,6 +83,29 @@ fn a_standing_reply_answers_whatever_the_queue_does_not() {
 }
 
 #[test]
+fn a_responder_answers_from_what_is_asked_and_leaves_the_rest_to_the_queue() {
+    let mock = MockApi::start();
+    mock.agent.push(Answer::new().text("from the queue"));
+    mock.agent.respond(|request| {
+        request
+            .mentions("retry")
+            .then(|| Answer::new().text("from the responder").into())
+    });
+    let ask_with = |words: &str| {
+        let messages = json!([{"role": "user", "content": words}]);
+        text(&post(
+            &mock,
+            ANTHROPIC,
+            &request_with(json!({"messages": messages})),
+        ))
+    };
+
+    assert_eq!(ask_with("retry now"), "from the responder");
+    assert_eq!(ask_with("retry again"), "from the responder");
+    assert_eq!(ask_with("other"), "from the queue");
+}
+
+#[test]
 fn a_request_without_tools_leaves_the_agents_replies_alone() {
     let mock = MockApi::start();
     mock.agent.push(Answer::new().text("for the agent"));

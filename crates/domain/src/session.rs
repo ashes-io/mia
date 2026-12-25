@@ -347,7 +347,15 @@ impl SessionState {
                 interrupted: *interrupted,
             },
             (Signal::Exited, before) => Self::Stopped {
-                interrupted: matches!(before, Self::Working | Self::Asking(_)),
+                interrupted: matches!(
+                    before,
+                    Self::Working
+                        | Self::Asking(_)
+                        | Self::Idle(Some(Outcome::Failed {
+                            retry_at: Some(_),
+                            ..
+                        }))
+                ),
             },
         }
     }
