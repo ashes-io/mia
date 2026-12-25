@@ -137,6 +137,7 @@ fn session(n: u128, state: SessionState) -> Session {
             formation: Formation::Swarm,
             team: Some(id(1)),
         }),
+        limited_until: Some(at("2026-12-23T15:00:00Z")),
     }
 }
 
@@ -183,6 +184,14 @@ fn mission(n: u128) -> Mission {
         duty: Duty::Custom(id(1)),
         portrait: Portrait::for_new_bot(None, &[]),
         takes_over: Some(id(2)),
+        appointment: Appointment {
+            bot: Some(id(3)),
+            instead_of: vec![
+                (Who::AsTheBot, WhyNot::Limited(began)),
+                (Who::Bot(id(2)), WhyNot::CannotStart(Obstacle::NotTrusted)),
+            ],
+            shares: Some(InCommon::Agent),
+        },
     });
     mission.use_tokens(id(1), &Usage::default());
     mission.begin_turn(began);

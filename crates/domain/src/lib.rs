@@ -100,8 +100,8 @@ pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
 pub use space::{Contents, Space};
 pub use team::{
-    AgentNow, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow, TeamSettings, Who,
-    WhyNot,
+    AgentNow, Appointment, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow,
+    TeamSettings, Who, WhyNot,
 };
 pub use transcript::{
     Act, ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, PageAct, Passage,

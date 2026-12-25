@@ -25,8 +25,12 @@ pub struct Who {
 
 /// What a member of a mission has to know of it.
 pub struct Brief {
+    /// The name of whoever leads.
+    pub lead: String,
     /// The name of the member.
     pub member: String,
+    /// The name of the user's bot that takes part itself, if this is one.
+    pub bot: Option<String>,
     pub duty: Duty,
     pub mission: Mission,
     pub goal: Item,
@@ -59,7 +63,14 @@ impl Brief {
                 .replace("{owned}", &self.owned()),
             _ => include_str!("member_looks.md").into(),
         };
+        let itself = self.bot.as_ref().map_or(String::new(), |bot| {
+            format!(
+                "\n\nYou are also {}, a bot of the user, and take part as yourself. {{who}}",
+                bot.trim()
+            )
+        });
         let text = include_str!("member.md")
+            .replace("{itself}", &itself)
             .replace("{member}", self.member.trim())
             .replace("{goal}", self.goal.title.trim())
             .replace("{goal_means}", self.goal.done_means.trim())
@@ -148,9 +159,10 @@ pub fn of(
         "" => String::new(),
         position => format!("Your position: {position}. "),
     };
+    let name = brief.as_ref().map_or(&bot.name, |brief| &brief.lead);
     text = text
         .replace("{language}", language)
-        .replace("{name}", bot.name.trim())
+        .replace("{name}", name.trim())
         .replace("{who}", &(position + bot.job.trim()));
     text += pages;
     let identity = folder.read(&BotFile::Identity)?.unwrap_or_default();

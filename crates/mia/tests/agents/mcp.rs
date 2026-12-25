@@ -637,7 +637,7 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
     let tools = ["add_part", "add_member", "replace_member", "end_mission"];
     assert_eq!(names(&server.tools())[elsewhere..], tools);
     let part = json!({"title": "Codec", "done_means": "x", "owns": ["src/a.rs"], "after": [3]});
-    let member = json!({"name": "Reader", "duty": "explore", "task": "Look"});
+    let member = json!({"name": "Reader", "duty": "explore", "task": "Look", "who": 2});
     let again = json!({"member": "Reader", "task": "Look again"});
     let calls = [
         Call::AddPart(NewPart {
@@ -651,9 +651,11 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
             duty: "explore".into(),
             task: "Look".into(),
             item: None,
+            who: Some(2),
         }),
         Call::ReplaceMember {
             member: "Reader".into(),
+            who: None,
             task: "Look again".into(),
         },
         Call::EndMission { reached: true },

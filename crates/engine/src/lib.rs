@@ -65,6 +65,7 @@ mod projects;
 mod proposals;
 mod review;
 mod sessions;
+mod staff;
 mod stopwatch;
 mod tools;
 mod workers;

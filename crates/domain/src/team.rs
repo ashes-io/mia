@@ -198,6 +198,8 @@ pub struct Chosen {
     pub runs: AgentChoice,
     /// What it has in common with the work that it judges, if there was nobody better.
     pub shares: Option<InCommon>,
+    /// Nobody in the row can work now, and this is when it can, which is before all others.
+    pub waits_until: Option<Timestamp>,
     /// Those before it in the row.
     pub passed_over: Vec<PassedOver>,
 }
@@ -208,8 +210,20 @@ pub struct PassedOver {
     pub why: WhyNot,
 }
 
+/// How somebody has come to do a duty in a mission.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appointment {
+    /// The bot of the user that takes part itself, with its identity.
+    pub bot: Option<BotId>,
+    /// Those of the team who come before it, and why it was none of them.
+    pub instead_of: Vec<(Who, WhyNot)>,
+    /// What it has in common with the work that it judges.
+    pub shares: Option<InCommon>,
+}
+
 /// Why an entry does not do the duty.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WhyNot {
     CannotStart(Obstacle),
     NoTools,
@@ -223,7 +237,7 @@ pub enum WhyNot {
 }
 
 /// What two of them have in common. The more it is, the more likely both overlook the same.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum InCommon {
     Agent,
     AgentAndModel,
@@ -250,8 +264,8 @@ impl Staff<'_> {
         }
     }
 
-    /// Who of a row works now for `bot`. `judged` is what has done the work, if this is a duty that
-    /// judges. Tells why not for every entry if none can work.
+    /// Who of a row works now for `bot`, or else as soon as a usage limit ends. `judged` is what has
+    /// done the work, if this is a duty that judges. Tells why not for every entry if none can work.
     pub fn choose(
         &self,
         bot: &Bot,
@@ -264,22 +278,27 @@ impl Staff<'_> {
             let choice = self.choice(&it.who);
             let runs = choice.and_then(|it| self.able(it.unwrap_or_else(|| bot.agent.clone())));
             match runs {
-                Ok(runs) => {
+                Ok((runs, limited_until)) => {
                     let shares = judged.and_then(|judged| self.shared(&runs, judged));
-                    able.push((entry, runs, shares));
+                    able.push((entry, runs, shares, limited_until));
                 }
                 Err(why) => passed_over.push(PassedOver { entry, why }),
             }
         }
-        let least = |(_, _, shares): &&(_, _, Option<InCommon>)| shares.filter(|_| row.elsewhere);
-        // Of equal ones it is the first.
-        let Some((entry, runs, shares)) = able.iter().min_by_key(least).cloned() else {
+        // Those without a limit come before all others, and of equal ones it is the first.
+        let best = able.iter().min_by_key(|(_, _, shares, limited_until)| {
+            (*limited_until, shares.filter(|_| row.elsewhere))
+        });
+        let Some((entry, runs, shares, waits_until)) = best.cloned() else {
             return Err(passed_over);
         };
-        let others = able.into_iter().filter_map(|(entry, _, shares)| {
-            let why = WhyNot::Shares(shares?);
-            Some(PassedOver { entry, why })
-        });
+        let others = able
+            .into_iter()
+            .filter_map(|(entry, _, shares, limited_until)| {
+                let why = limited_until.map(WhyNot::Limited);
+                let why = why.or(shares.map(WhyNot::Shares))?;
+                Some(PassedOver { entry, why })
+            });
         passed_over.extend(others);
         passed_over.retain(|it| it.entry < entry);
         passed_over.sort_by_key(|it| it.entry);
@@ -292,6 +311,7 @@ impl Staff<'_> {
             bot,
             runs,
             shares,
+            waits_until,
             passed_over,
         })
     }
@@ -301,7 +321,10 @@ impl Staff<'_> {
     pub fn why_not(&self, who: &Who) -> Option<WhyNot> {
         match self.choice(who) {
             Ok(None) => None,
-            Ok(Some(choice)) => self.able(choice).err(),
+            Ok(Some(choice)) => match self.able(choice) {
+                Ok((_, limited_until)) => limited_until.map(WhyNot::Limited),
+                Err(why) => Some(why),
+            },
             Err(why) => Some(why),
         }
     }
@@ -322,8 +345,9 @@ impl Staff<'_> {
         }
     }
 
-    /// With what this would run now, or why it cannot.
-    fn able(&self, mut choice: AgentChoice) -> Result<AgentChoice, WhyNot> {
+    /// With what this would run, and when its usage limit ends, if it has reached one. Or else why
+    /// it cannot run at all.
+    fn able(&self, mut choice: AgentChoice) -> Result<(AgentChoice, Option<Timestamp>), WhyNot> {
         let agent = self.agent(&choice.agent).ok_or_else(|| {
             let id = choice.agent.0.clone();
             WhyNot::CannotStart(Obstacle::UnknownAgent(id))
@@ -338,10 +362,7 @@ impl Staff<'_> {
             let model = models.iter().find(|model| model.id == id);
             choice.selection.fit(model.ok_or(WhyNot::NoSuchModel(id))?);
         }
-        match agent.limited_until {
-            Some(until) => Err(WhyNot::Limited(until)),
-            None => Ok(choice),
-        }
+        Ok((choice, agent.limited_until))
     }
 
     fn shared(&self, one: &AgentChoice, other: &AgentChoice) -> Option<InCommon> {
@@ -548,9 +569,9 @@ mod tests {
                 ],
             ),
             (
-                vec![agent("pi"), agent("tired")],
+                vec![agent("pi"), agent("own")],
                 None,
-                vec![(0, missing), (1, Limited(until))],
+                vec![(0, missing), (1, NoTools)],
             ),
             (vec![], None, vec![]),
         ];
@@ -558,6 +579,44 @@ mod tests {
             let chosen = house.choose(entries.clone(), None);
             assert_eq!(chosen, (expected, passed_over), "{entries:?}");
         }
+    }
+
+    #[test]
+    fn if_all_are_at_a_limit_it_is_whoever_can_go_on_first() {
+        let mut house = House::new();
+        let at = |second| Timestamp::from_second(second).unwrap();
+        for (nth, second) in [(0, 60), (1, 30)] {
+            house.agents[nth].limited_until = Some(at(second));
+        }
+        let row = |entries: &[&str]| TeamRow {
+            duty: Duty::Review,
+            entries: entries.iter().map(|it| agent(it).into()).collect(),
+            elsewhere: true,
+        };
+        let choose = |entries: &[&str]| {
+            let judged = runs("codex", None);
+            let chosen = house
+                .staff()
+                .choose(&house.bots[0], &row(entries), Some(&judged));
+            chosen.unwrap()
+        };
+        let chosen = choose(&["claude", "own", "codex"]);
+        let expected = (2, Some(at(30)), Some(AgentAndModel));
+        assert_eq!((chosen.entry, chosen.waits_until, chosen.shares), expected);
+        let why = chosen.passed_over.into_iter().map(|it| it.why);
+        assert_eq!(why.collect::<Vec<_>>(), [Limited(at(60)), NoTools]);
+        assert_eq!(
+            house.staff().why_not(&agent("codex")),
+            Some(Limited(at(30)))
+        );
+
+        // Whoever can work now goes first, whatever it shares.
+        house.agents[1].limited_until = None;
+        let judged = runs("codex", None);
+        let row = row(&["claude", "codex"]);
+        let chosen = house.staff().choose(&house.bots[0], &row, Some(&judged));
+        let chosen = chosen.unwrap();
+        assert_eq!((chosen.entry, chosen.waits_until), (1, None));
     }
 
     #[test]

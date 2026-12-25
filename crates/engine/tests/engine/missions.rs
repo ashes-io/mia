@@ -16,14 +16,14 @@ use crate::{
 };
 
 /// A bot that is in a turn in which it has begun a mission for the item #1.
-struct Led {
-    home: Actor,
+pub struct Led {
+    pub home: Actor,
     /// The user's own folder.
     project: PathBuf,
 }
 
 impl Bench {
-    fn led(&self) -> Led {
+    pub fn led(&self) -> Led {
         let project = self.repository("decoder");
         let space = self.joins(self.bot("Ada"), project);
         let home = self.busy_in(space);
@@ -47,7 +47,7 @@ impl Bench {
         self.stage.enter()
     }
 
-    fn mission(&self) -> Mission {
+    pub fn mission(&self) -> Mission {
         self.now().missions[0].clone()
     }
 
@@ -78,13 +78,13 @@ impl Bench {
 
     /// The next member that begins, at its job already.
     #[track_caller]
-    fn next_member(&self) -> (Actor, PathBuf) {
+    pub fn next_member(&self) -> (Actor, PathBuf) {
         self.next_member_told("kind=\"job\"")
     }
 
     /// The next member that begins with these words.
     #[track_caller]
-    fn next_member_told(&self, words: &str) -> (Actor, PathBuf) {
+    pub fn next_member_told(&self, words: &str) -> (Actor, PathBuf) {
         let actor = self.stage.enter();
         let told = actor.begins();
         assert!(told.contains(words), "{told}");
@@ -105,7 +105,7 @@ impl Bench {
 }
 
 impl Led {
-    fn plans(&self, title: &str, after: &[u32], owns: &[&str]) {
+    pub fn plans(&self, title: &str, after: &[u32], owns: &[&str]) {
         let item = json!({
             "title": title,
             "done_means": "Its tests pass.",
@@ -115,7 +115,7 @@ impl Led {
         self.home.calls("add_part", item).unwrap();
     }
 
-    fn adds(&self, name: &str, duty: &str, item: Option<u32>) -> Result<String, String> {
+    pub fn adds(&self, name: &str, duty: &str, item: Option<u32>) -> Result<String, String> {
         let mut member = json!({"name": name, "duty": duty, "task": format!("Do {name}")});
         if let Some(item) = item {
             member["item"] = item.into();
@@ -130,7 +130,7 @@ impl Led {
 
     /// Ends its turn and begins the next one with what has come.
     #[track_caller]
-    fn reads(&self) -> String {
+    pub fn reads(&self) -> String {
         self.home.ends(Outcome::Completed);
         self.home.begins()
     }
@@ -142,7 +142,7 @@ impl Led {
 
 impl Actor {
     /// Ends its job and is gone.
-    fn finishes(self, succeeded: bool) {
+    pub fn finishes(self, succeeded: bool) {
         let report = json!({"succeeded": succeeded, "text": "That is all."});
         self.calls("report", report).unwrap();
         self.ends(Outcome::Completed);

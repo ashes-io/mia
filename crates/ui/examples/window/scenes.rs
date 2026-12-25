@@ -2312,13 +2312,14 @@ fn a_team_in_trouble(l: Language) -> State {
     // Pi is missing there.
     state.backstage.agents.replace(sample::cast());
     if let Ok(workbench) = &mut state.workbench {
-        let limited = SessionState::Idle(Some(Outcome::Failed {
+        let title = l.pick("Export as CSV", "导出为CSV");
+        let mut limited = sample::session(90, Role::Direct, title, SessionState::Working, 5);
+        limited.agent.agent = AgentId("codex".into());
+        let outcome = Outcome::Failed {
             reason: "Usage limit reached".into(),
             retry_at: Some(sample::ago(-95)),
-        }));
-        let title = l.pick("Export as CSV", "导出为CSV");
-        let mut limited = sample::session(90, Role::Direct, title, limited, 5);
-        limited.agent.agent = AgentId("codex".into());
+        };
+        limited.hear(Signal::Ended(outcome), sample::ago(1));
         workbench.sessions.push(limited);
     }
     state

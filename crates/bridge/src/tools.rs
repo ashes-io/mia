@@ -142,6 +142,11 @@ pub enum Call {
     ReplaceMember {
         /// The name of the member, as in `overview`.
         member: String,
+        /// The number of the one who is to go on, as `overview` lists those who can do the duty.
+        /// Leave it out for the first of them who can work now.
+        #[serde(default)]
+        #[schemars(with = "u32")]
+        who: Option<u32>,
         /// The whole job as it is now, with what is done already and what went wrong. The fresh
         /// member knows nothing else.
         task: String,
@@ -273,6 +278,11 @@ pub struct NewMember {
     pub name: String,
     /// What it is there for, as in `overview`.
     pub duty: String,
+    /// The number of the one who is to do it, as `overview` lists those who can. If that one cannot
+    /// work now, or if you leave this out, it is the first who can.
+    #[serde(default)]
+    #[schemars(with = "u32")]
+    pub who: Option<u32>,
     /// The whole job: what to do, what must be true when it is done, and what to leave alone. The
     /// member also knows the goal of the mission and its item, but nothing of this conversation.
     pub task: String,

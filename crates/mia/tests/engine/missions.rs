@@ -3,7 +3,7 @@
 use std::process::Command as Program;
 
 use mia_domain::*;
-use mock_api::Answer;
+use mock_api::{Answer, Failure};
 use serde_json::{Value, json};
 
 use crate::bench::*;
@@ -109,4 +109,79 @@ fn a_bot_reaches_a_goal_with_three_members_on_two_agents() {
     assert_eq!(git(&["ls-tree", "--name-only", "main"]), "");
     let change = workbench.sessions.iter().find(|it| it.is_undecided());
     assert_eq!(change.unwrap().title, "Decoder");
+}
+
+#[test]
+fn another_agent_goes_on_when_that_of_a_member_has_reached_its_limit() {
+    let bench = Bench::new();
+    let (project, folder) = bench.project("decoder");
+    let bot = bench.bot("Ada");
+    bench.does(BotCommand::Join { bot, project });
+    let team = Team {
+        id: uuid::Uuid::new_v4().into(),
+        name: "Every day".into(),
+        rows: vec![TeamRow {
+            duty: Duty::Build,
+            entries: ["codex", CLAUDE]
+                .map(|it| Who::Agent(agent(it)).into())
+                .into(),
+            elsewhere: true,
+        }],
+    };
+    let teams = TeamSettings {
+        usual: Some(team.id),
+        teams: vec![team],
+        ..TeamSettings::default()
+    };
+    bench.does(Command::Set {
+        name: TeamSettings::NAME.into(),
+        value: serde_json::to_value(teams).unwrap(),
+    });
+
+    let mock = &bench.mock.agent;
+    mock.always(Answer::new().text("I see."));
+    let calls = |who: &str, tool: &str, arguments: Value| {
+        let answer = Answer::new().call(format!("mcp__mia__{tool}"), arguments);
+        mock.push_for(format!("You are {who}"), answer);
+    };
+    let goal = json!({"title": "Decoder", "done_means": "It decodes."});
+    calls("Ada", "create_item", goal);
+    calls("Ada", "begin_mission", json!({"item": 1}));
+    mock.push_for("You are Ada", Answer::new().text("It has begun."));
+    let part = json!({"title": "Parser", "done_means": "It parses.", "owns": ["parser.txt"]});
+    calls("Ada", "add_part", part);
+    let member = json!({"name": "Parser", "duty": "build", "task": "Write it.", "item": 2});
+    calls("Ada", "add_member", member);
+    let limit = Failure::new(429, "The usage limit has been reached")
+        .kind("usage_limit_reached")
+        .header("x-codex-primary-used-percent", "100")
+        .header("x-codex-primary-window-minutes", "300")
+        .header("x-codex-primary-reset-at", "1893456000");
+    mock.push_for("You are Parser", limit);
+    let write = json!({"command": "echo parse > parser.txt", "description": "Write it"});
+    mock.push_for("You are Parser", Answer::new().call("Bash", write));
+    let report = json!({"succeeded": true, "text": "It is written."});
+    calls("Parser", "report", report);
+
+    let space = Space::in_project(bot, project);
+    bench.tell_in(space, "Make the decoder");
+    let has_reported = |it: &Session| it.verdict == Some(Verdict::Succeeded);
+    bench.sees(|workbench| workbench.sessions.iter().any(has_reported));
+    let done = json!({"item": 2, "state": "done"});
+    calls("Ada", "update_item", done);
+    bench.tell_in(space, "Is it good?");
+    let is_done = |item: &Item| item.number == 2 && *item.state() == ItemState::Done;
+    let workbench = bench.sees(|workbench| workbench.items.iter().any(is_done));
+
+    let mission = &workbench.missions[0];
+    let members = mission.members.iter().map(|member| {
+        let session = workbench.session(member.session).unwrap();
+        (&*session.title, &*session.agent.agent.0)
+    });
+    let members: Vec<_> = members.collect();
+    assert_eq!(members, [("Parser", "codex"), ("Parser (2)", CLAUDE)]);
+    let mut git = Program::new("git");
+    let file = format!("{}:parser.txt", mission.worktree.branch);
+    let file = git.current_dir(&folder).args(["show", &file]).output();
+    assert_eq!(file.unwrap().stdout, b"parse\n");
 }

@@ -31,5 +31,6 @@ mod sessions;
 #[allow(dead_code, reason = "each test program uses a part of this")]
 mod site;
 mod spaces;
+mod staff;
 mod watching;
 mod workers;

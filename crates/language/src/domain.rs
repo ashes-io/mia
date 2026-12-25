@@ -139,6 +139,7 @@ impl Language {
                 NoReport::Withheld => self.ended_without_a_report(),
                 NoReport::NotStarted => self.could_not_start(),
                 NoReport::ProgramEnded => self.its_program_ended(),
+                NoReport::AtLimit => self.its_agent_is_at_its_limit(),
                 NoReport::StoppedByBot => self.stopped_by_its_bot(),
                 NoReport::StoppedByUser => self.stopped_by_you(),
                 NoReport::NotTrusted => self.stopped_for_want_of_trust(),

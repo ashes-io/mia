@@ -6,8 +6,8 @@ use serde_json::Value;
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party, PermissionMode, Permit,
-    Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Terms,
-    Words,
+    Picture, PictureId, Plan, ProjectId, Response, Selection, SessionId, Snapshot, Space, Team,
+    Terms, Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -216,7 +216,7 @@ pub enum Deed {
 }
 
 /// What the user does about a mission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MissionCommand {
     /// Lets a mission go on that has stopped, with fresh counts.
     Continue(MissionId),
@@ -225,6 +225,14 @@ pub enum MissionCommand {
     /// Ends a mission. What was joined to its branch waits for a decision like the work of a
     /// worker.
     Cancel(MissionId),
+    /// Members who join from now on are of this team.
+    SetTeam(MissionId, Team),
+    /// Gives the work of a member to another agent. A fresh member goes on with it, in the same
+    /// worktree. The model and options alone can be changed in the member's session.
+    Reassign {
+        member: SessionId,
+        runs: AgentChoice,
+    },
 }
 
 /// What the user does about a mission that a bot has proposed. Nobody else begins it.
