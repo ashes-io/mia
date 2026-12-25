@@ -39,6 +39,7 @@ pub use error::{CallError, Field};
 pub use helper::{
     AgentRunner, Draft, Fallback, Helper, HelperError, HelperSettings, Helpers, Job, Runner,
 };
+pub use key::{Keys, ProcessEnvironment, sendable_key};
 pub use mia_domain::Cancel;
 pub use model::{Capabilities, Model, ModelOption, VALUE};
 pub use presets::{Preset, presets};

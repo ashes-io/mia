@@ -10,13 +10,13 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::ProviderId;
+use mia_domain::{ProviderId, Secret};
 use mia_models::{CallError, Field, KeySource, Provider};
 
 use super::{ask_once, setup::Setup, well, words::Problem};
 use crate::{
-    ActiveLanguage as _, FormLine, Language, LiveText, TextSize as _, button, choice, height, pt,
-    text_field, thread::on_a_thread,
+    ActiveLanguage as _, FormLine, Host, Language, LiveText, TextSize as _, button, choice, height,
+    pt, text_field,
 };
 
 /// How long to wait for the user to finish an address before the key is looked for.
@@ -163,28 +163,32 @@ impl Key {
     }
 
     fn look(&mut self, after: Duration, cx: &mut Context<Self>) {
-        self.work(after, |provider| provider.check_key(), |_, _, _| {}, cx);
+        self.work(
+            after,
+            |host, provider, cx| host.check_key(provider, cx),
+            |_, _, _| {},
+            cx,
+        );
     }
 
-    /// Has the keyring or the environment do something with the key, which can take as long as
-    /// the user takes to unlock the keyring.
+    /// Has the service's keyring or environment do something with the key, which can take as long
+    /// as the user takes to unlock the keyring.
     fn work(
         &mut self,
         after: Duration,
-        work: impl FnOnce(&Provider) -> Result<(), CallError> + Send + 'static,
+        work: impl FnOnce(&dyn Host, &Provider, &mut App) -> Task<Result<(), CallError>> + 'static,
         then: impl FnOnce(&mut Self, bool, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         let Some(provider) = self.setup.read(cx).provider(self.provider).cloned() else {
             return;
         };
+        let host = self.setup.read(cx).host(cx);
         self.state = State::Looking;
         self.working = Some(cx.spawn(async move |key, cx| {
             cx.background_executor().timer(after).await;
             let address = (provider.key == KeySource::Keyring).then(|| provider.base_url.clone());
-            let Some(result) = on_a_thread(move || work(&provider)).await else {
-                return;
-            };
+            let result = cx.update(|cx| work(&*host, &provider, cx)).await;
             key.update(cx, |key, cx| {
                 let found = result.is_ok();
                 key.state = match result {
@@ -215,10 +219,14 @@ impl Key {
     ) {
         let typed = self.typed.read(cx).value();
         if typed.trim().is_empty() {
+            self.working = None;
             self.state = State::Untyped;
             return cx.notify();
         }
-        let store = move |provider: &Provider| provider.store_key(&typed);
+        let secret = Secret::new(typed.to_string());
+        let store = move |host: &dyn Host, provider: &Provider, cx: &mut App| {
+            host.store_key(provider, secret, cx)
+        };
         let window = window.window_handle();
         self.work(
             Duration::ZERO,
@@ -266,9 +274,13 @@ impl Key {
     }
 
     fn delete(&mut self, cx: &mut Context<Self>) {
-        let delete = |provider: &Provider| {
-            provider.delete_key()?;
-            provider.check_key()
+        let delete = |host: &dyn Host, provider: &Provider, cx: &mut App| {
+            let deleted = host.delete_key(provider, cx);
+            let checked = host.check_key(provider, cx);
+            cx.spawn(async move |_| {
+                deleted.await?;
+                checked.await
+            })
         };
         self.known_for = None;
         self.work(Duration::ZERO, delete, |_, _, _| {}, cx);

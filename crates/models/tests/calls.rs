@@ -20,7 +20,8 @@ use common::{
 };
 use mia_domain::{OptionError, OptionKind, OptionValue};
 use mia_models::{
-    CallError, Cancel, Field, KeySource, Model, Protocol, Provider, Proxy, Usage, VALUE,
+    CallError, Cancel, Field, KeySource, Model, ProcessEnvironment, Protocol, Provider, Proxy,
+    Usage, VALUE,
 };
 use mock_api::{Answer, Failure, Message, MockApi};
 use serde_json::{Value, json};
@@ -689,7 +690,7 @@ fn a_cancelled_call_hangs_up_at_once() {
         let cancel = cancel.clone();
         move || {
             let model = Model::new("m-1");
-            sender.send(provider.ask(&model, &chosen(&[]), &PROMPT, &cancel))
+            sender.send(provider.ask(&model, &chosen(&[]), &PROMPT, &ProcessEnvironment, &cancel))
         }
     });
     assert_eq!(mock.plain.wait_for(1).len(), 1);
@@ -709,7 +710,7 @@ fn a_call_can_be_cancelled_before_it_starts_and_between_two_tries() {
     let model = Model::new("m-1");
     let cancel = Cancel::new();
     cancel.cancel();
-    let result = provider.ask(&model, &chosen(&[]), &PROMPT, &cancel);
+    let result = provider.ask(&model, &chosen(&[]), &PROMPT, &ProcessEnvironment, &cancel);
     assert_eq!(result, Err(CallError::Cancelled));
     assert!(mock.plain.requests().is_empty());
 
@@ -722,7 +723,7 @@ fn a_call_can_be_cancelled_before_it_starts_and_between_two_tries() {
             mock.plain.wait_for(1);
             cancel.cancel();
         });
-        let result = provider.ask(&model, &chosen(&[]), &PROMPT, &cancel);
+        let result = provider.ask(&model, &chosen(&[]), &PROMPT, &ProcessEnvironment, &cancel);
         assert_eq!(result, Err(CallError::Cancelled));
     });
     assert!(start.elapsed() < PATIENCE);
@@ -1000,13 +1001,17 @@ fn a_test_makes_one_call_and_says_how_long_it_took() {
     let high = chosen(&[("effort", text("high"))]);
     mock.plain
         .push(Answer::new().pause(Duration::from_millis(200)).text("ok"));
-    let time = provider.test(&model, &high, &Cancel::new()).unwrap();
+    let time = provider
+        .test(&model, &high, &ProcessEnvironment, &Cancel::new())
+        .unwrap();
     assert!((Duration::from_millis(200)..PATIENCE).contains(&time));
     let request = mock.plain.requests().remove(0);
     assert_eq!(request.options["reasoning_effort"], "high");
 
     mock.plain.push(Failure::new(500, "Broken"));
-    let error = provider.test(&model, &high, &Cancel::new()).unwrap_err();
+    let error = provider
+        .test(&model, &high, &ProcessEnvironment, &Cancel::new())
+        .unwrap_err();
     assert_eq!(
         error.to_string(),
         "the provider has a problem (status 500): Broken"

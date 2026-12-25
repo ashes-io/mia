@@ -111,6 +111,7 @@ impl Bench {
             agents: agents(),
             browser: Arc::new(Browser::new(root.path().join("browser"))),
             environment: env::vars_os().collect(),
+            keyring: Arc::new(mia_engine::MemoryKeyring::new()),
             listens_in: false,
             clock: Box::new(Timestamp::now),
         });

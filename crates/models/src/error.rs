@@ -29,6 +29,8 @@ pub enum CallError {
     InvalidKey,
     #[error("the system keyring does not work: {0}")]
     Keyring(String),
+    #[error("keys go to another computer only over a paired and encrypted connection")]
+    NotEncrypted,
 
     #[error("cannot reach {host}: {reason}")]
     Unreachable { host: String, reason: String },
@@ -110,6 +112,7 @@ impl CallError {
             | Self::MissingKey
             | Self::InvalidKey
             | Self::Keyring(_)
+            | Self::NotEncrypted
             | Self::KeyRefused(_) => Field::Key,
             Self::TimedOut { .. } => Field::Timeout,
             Self::WrongProtocol => Field::Protocol,

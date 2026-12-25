@@ -103,6 +103,7 @@ impl Language {
             CallError::MissingKey => self.no_key_for_this_address().into(),
             CallError::InvalidKey => self.key_cannot_be_sent().into(),
             CallError::Keyring(reason) => self.keyring_does_not_work(reason),
+            CallError::NotEncrypted => self.key_needs_an_encrypted_line().into(),
             CallError::Unreachable { host, reason } => self.cannot_reach(host, reason),
             CallError::ProxyFailed { proxy, reason } => {
                 self.proxy_makes_no_connection(proxy, reason)

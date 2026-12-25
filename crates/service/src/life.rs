@@ -458,6 +458,7 @@ impl Life {
             agents: mia_agents::agents(),
             browser: Arc::new(Browser::new(self.mia.data.join("browser"))),
             environment: env::vars_os().collect(),
+            keyring: Arc::new(mia_engine::SystemKeyring),
             listens_in: self.mia.is_debugged,
             clock: Box::new(Timestamp::now),
         }

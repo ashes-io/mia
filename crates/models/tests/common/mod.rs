@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use mia_domain::{Choice, OptionKind, OptionSpec, OptionValue, ProviderId};
 use mia_models::{
-    CallError, Cancel, Completion, Model, ModelOption, Prompt, Protocol, Provider, Proxy,
+    CallError, Cancel, Completion, Model, ModelOption, ProcessEnvironment, Prompt, Protocol,
+    Provider, Proxy,
 };
 use mock_api::MockApi;
 use serde_json::Value;
@@ -57,7 +58,7 @@ pub fn ask_with(
     model: &Model,
     chosen: &Chosen,
 ) -> Result<Completion, CallError> {
-    provider.ask(model, chosen, &PROMPT, &Cancel::new())
+    provider.ask(model, chosen, &PROMPT, &ProcessEnvironment, &Cancel::new())
 }
 
 pub fn chosen(values: &[(&str, OptionValue)]) -> Chosen {

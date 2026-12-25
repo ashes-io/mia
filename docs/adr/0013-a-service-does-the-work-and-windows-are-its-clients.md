@@ -21,4 +21,4 @@ This replaces "One process with an optional window". That one kept the work goin
 - `mia-ui` does not change: a window implements its `Host` over the link instead of on the engine.
 - The service must not depend on GPUI, and the crates say so by what they depend on.
 - What a window shows of a terminal and of a page arrives over the link, so typing and scrolling there are measured, not assumed to be fast.
-- Secrets stay in the service. They never go over the link.
+- Secrets stay in the service: a secret goes over the link once, towards the service, and never back.

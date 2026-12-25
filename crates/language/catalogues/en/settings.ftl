@@ -351,6 +351,7 @@ variable-is-not-set = The environment variable { $name } is not set, at least no
 no-key-for-this-address = No key is stored for this address
 key-cannot-be-sent = The key contains characters that cannot be sent
 keyring-does-not-work = The system keyring does not work: { $reason }
+key-needs-an-encrypted-line = Keys go to another computer only over a paired and encrypted connection
 cannot-reach = Cannot reach { $host }: { $reason }
 proxy-makes-no-connection = The proxy { $proxy } makes no connection: { $reason }
 no-answer-within = { $seconds ->

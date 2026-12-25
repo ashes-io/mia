@@ -13,6 +13,7 @@ mod house;
 mod losing;
 mod meeting;
 mod pages;
+mod secrets;
 mod terminals;
 mod windows;
 mod words;

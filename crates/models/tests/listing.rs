@@ -5,13 +5,14 @@ mod common;
 use common::{PROTOCOLS, ask_with, choices, chosen, id, option, provider, text};
 use mia_domain::{OptionKind, OptionValue};
 use mia_models::{
-    CallError, Cancel, Capabilities, KeySource, Model, ModelOption, Protocol, VALUE, presets,
+    CallError, Cancel, Capabilities, KeySource, Model, ModelOption, ProcessEnvironment, Protocol,
+    VALUE, presets,
 };
 use mock_api::MockApi;
 use serde_json::json;
 
 fn list(mock: &MockApi, protocol: Protocol) -> Result<Vec<Model>, CallError> {
-    provider(mock, protocol).list_models(&Cancel::new())
+    provider(mock, protocol).list_models(&ProcessEnvironment, &Cancel::new())
 }
 
 fn effort(levels: &[&str], request: serde_json::Value) -> ModelOption {

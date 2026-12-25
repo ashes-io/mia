@@ -63,6 +63,7 @@ others-have-to-judge-it-first = others have to judge the work first
 nothing-is-left-to-decide = nothing has to be decided any more
 workers-are-still-on-it = workers are still on the item
 mia-is-about-to-end = mia is about to end
+secrets-need-an-encrypted-line = secrets go to another computer only over a paired and encrypted connection
 work-is-done = The work is done. What becomes of the changes?
 work-ended-early = The work ended before it was done. What becomes of the changes?
 chat = Chat

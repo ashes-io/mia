@@ -188,6 +188,7 @@ impl Core {
             Some((agent, profile, preferences, is_special))
         });
         let agents: Vec<_> = agents.collect();
+        let keyring = self.keyring.clone();
         let folder = self.private.join("nobody");
         let look = move || {
             let _ = mia_store::create_folder(&folder);
@@ -195,9 +196,9 @@ impl Core {
                 let looks = agents
                     .into_iter()
                     .map(|(agent, profile, preferences, is_special)| {
-                        let folder = &folder;
+                        let (folder, keyring) = (&folder, &*keyring);
                         scope.spawn(move || {
-                            let cli = find(&*agent, preferences);
+                            let cli = find(&*agent, preferences, keyring);
                             let models = cli.as_ref().ok().filter(|_| is_special);
                             let models = models.and_then(|cli| agent.models(cli, folder).ok());
                             let found = cli.map(|cli| Installation {

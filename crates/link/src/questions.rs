@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use mia_browser::{Page, PageId};
 use mia_domain::{
-    AgentId, AutomationId, ChangedFile, Command, Event, Live, Picture, PictureId, SessionId, Space,
-    Trouble,
+    AgentId, AutomationId, ChangedFile, Command, Event, Live, OptionValue, Picture, PictureId,
+    Secret, SessionId, Space, Trouble,
 };
 use mia_engine::Position;
-use mia_models::Helper;
+use mia_models::{Helper, Model, Provider};
 use mia_terminal::Act;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +24,7 @@ use crate::{
 pub enum Question {
     /// Answered again and again, until the window has heard enough.
     Workbench,
-    Engine(Ask),
+    Engine(Box<Ask>),
     /// Something that is none of the engine's business.
     Word(Value),
     /// What the window says to the word with this number.
@@ -84,6 +84,18 @@ pub enum Ask {
     DownloadBrowser,
     Models(AgentId),
     Find(AgentId),
+    DeleteVariable {
+        agent: AgentId,
+        name: String,
+    },
+    DeleteKey(Provider),
+    CheckKey(Provider),
+    ListModels(Provider),
+    TestModel {
+        provider: Provider,
+        model: Model,
+        options: BTreeMap<String, OptionValue>,
+    },
     Draft {
         helper: Helper,
         material: String,
@@ -96,7 +108,7 @@ pub enum Ask {
 
 impl From<Ask> for Question {
     fn from(ask: Ask) -> Self {
-        Self::Engine(ask)
+        Self::Engine(Box::new(ask))
     }
 }
 
@@ -152,6 +164,43 @@ impl<'a> TerminalNews<'a> {
         let (terminal, news) = said.strip_prefix(&[TERMINAL])?.split_first_chunk()?;
         let terminal = Uuid::from_bytes(*terminal);
         Some(Self { terminal, news })
+    }
+}
+
+/// Begins a secret sent from a window to the service. No JSON begins like that, and nothing comes
+/// back in this form.
+const SECRET: u8 = 2;
+
+/// Whose secret is being handed to the service. The secret itself is never in JSON.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub enum GiveSecret {
+    ProviderKey(Provider),
+    Variable { agent: AgentId, name: String },
+}
+
+pub struct SecretFrame;
+
+impl SecretFrame {
+    pub fn frame(number: Number, give: &GiveSecret, secret: &Secret) -> serde_json::Result<Frame> {
+        let place = serde_json::to_vec(give)?;
+        let length = (place.len() as u32).to_le_bytes();
+        Ok(Frame::of(
+            number,
+            &[&[SECRET], &length, &place, secret.expose().as_bytes()],
+        ))
+    }
+
+    pub fn read(said: &[u8]) -> Option<Result<(GiveSecret, Secret), ()>> {
+        let rest = said.strip_prefix(&[SECRET])?;
+        let decode = || {
+            let (length, rest) = rest.split_first_chunk::<4>()?;
+            let length = u32::from_le_bytes(*length) as usize;
+            let (place, secret) = rest.split_at_checked(length)?;
+            let give = serde_json::from_slice(place).ok()?;
+            let secret = std::str::from_utf8(secret).ok()?;
+            Some((give, Secret::new(secret)))
+        };
+        Some(decode().ok_or(()))
     }
 }
 

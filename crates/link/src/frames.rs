@@ -222,6 +222,12 @@ impl Voice {
         self.carrier.is_here()
     }
 
+    /// Whether secrets may go over this connection: on the same machine, or from another computer
+    /// that is paired and speaks over an encrypted line.
+    pub fn may_carry_secrets(&self) -> bool {
+        self.carrier.is_here() || self.carrier.is_paired_and_encrypted()
+    }
+
     fn speak(&self, message: Message) -> io::Result<()> {
         let said = lock(&self.mouth).send(message).map_err(broken);
         if said.is_err() {

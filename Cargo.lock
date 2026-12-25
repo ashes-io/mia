@@ -5438,6 +5438,7 @@ dependencies = [
  "mia-store",
  "mia-terminal",
  "mia-workflow",
+ "mock-api",
  "serde",
  "serde_json",
  "tempfile",
@@ -5465,7 +5466,9 @@ version = "0.0.1"
 dependencies = [
  "mia-domain",
  "oo7",
+ "tempfile",
  "thiserror 2.0.24",
+ "uuid",
 ]
 
 [[package]]
@@ -5503,6 +5506,7 @@ dependencies = [
  "mia-engine",
  "mia-models",
  "mia-terminal",
+ "mock-api",
  "rustix",
  "serde",
  "serde_json",
@@ -5518,7 +5522,6 @@ dependencies = [
  "jiff 1.1.1",
  "log",
  "mia-domain",
- "mia-keyring",
  "mia-store",
  "mock-api",
  "percent-encoding",
@@ -5544,6 +5547,7 @@ version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
  "ksni",
+ "log",
  "mia-agents",
  "mia-bridge",
  "mia-browser",
@@ -5551,7 +5555,10 @@ dependencies = [
  "mia-engine",
  "mia-language",
  "mia-link",
+ "mia-models",
  "mia-store",
+ "mia-terminal",
+ "mock-api",
  "resvg",
  "rustix",
  "serde",
@@ -5600,7 +5607,6 @@ dependencies = [
  "mia-browser",
  "mia-domain",
  "mia-git",
- "mia-keyring",
  "mia-language",
  "mia-models",
  "mia-store",

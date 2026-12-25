@@ -2,15 +2,20 @@
 
 mod common;
 
-use std::{fs, path::Path, sync::Mutex};
-
-use common::{
-    PROTOCOLS, ask,
-    desktop::{Desktop, run_in, this_program},
-    id, provider,
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::Path,
+    sync::Mutex,
 };
+
+use common::{PROMPT, PROTOCOLS, id, provider};
 use log::{LevelFilter, Log, Metadata, Record};
-use mia_models::{CallError, Cancel, Field, KeySource, Protocol, Provider, Proxy, Settings};
+use mia_domain::{KeyringError, ProviderId, Secret};
+use mia_models::{
+    CallError, Cancel, Field, KeySource, Keys, Model, Protocol, Provider, Proxy, Settings,
+    sendable_key,
+};
 use mia_store::{Change, Store};
 use mock_api::{Failure, MockApi};
 
@@ -21,25 +26,87 @@ fn reveals_the_key(text: &str) -> bool {
     text.contains("QZQZ")
 }
 
-#[test]
-fn a_key_is_read_from_the_variable_with_the_given_name() {
-    let mut program = this_program();
-    program.env("MIA_TEST_KEY", format!(" {KEY}\n"));
-    program.env("MIA_TEST_EMPTY", "");
-    program.env("MIA_TEST_ODD", "sk-ключ");
-    run_in(&mut program, "ask_with_a_key_from_a_variable");
+#[derive(Default)]
+struct StandIn {
+    variables: HashMap<String, String>,
+    stored: Mutex<HashMap<(ProviderId, String), String>>,
+    broken: Option<String>,
+}
+
+impl Keys for StandIn {
+    fn variable(&self, name: &str) -> Option<String> {
+        self.variables.get(name).cloned()
+    }
+
+    fn stored(&self, provider: &Provider, address: &str) -> Result<Option<Secret>, KeyringError> {
+        if let Some(reason) = &self.broken {
+            return Err(KeyringError(reason.clone()));
+        }
+        let found = self
+            .stored
+            .lock()
+            .unwrap()
+            .get(&(provider.id, address.to_owned()))
+            .cloned();
+        Ok(found.map(Secret::new))
+    }
+}
+
+impl StandIn {
+    fn store(&self, provider: &Provider, key: &str) -> Result<(), CallError> {
+        let key = sendable_key(&Secret::new(key))?;
+        let address = provider.key_address()?.to_owned();
+        if let Some(reason) = &self.broken {
+            return Err(CallError::Keyring(reason.clone()));
+        }
+        let mut stored = self.stored.lock().unwrap();
+        stored.retain(|(id, _), _| *id != provider.id);
+        stored.insert((provider.id, address), key.expose().to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, provider: &Provider) {
+        self.stored
+            .lock()
+            .unwrap()
+            .retain(|(id, _), _| *id != provider.id);
+    }
+}
+
+fn ask_with_keys(
+    provider: &Provider,
+    keys: &dyn Keys,
+) -> Result<mia_models::Completion, CallError> {
+    provider.ask(
+        &Model::new("m-1"),
+        &BTreeMap::new(),
+        &PROMPT,
+        keys,
+        &Cancel::new(),
+    )
 }
 
 #[test]
-#[ignore = "started by another test"]
-fn ask_with_a_key_from_a_variable() {
+fn a_key_is_read_from_the_variable_with_the_given_name() {
+    let mut stand_in = StandIn::default();
+    stand_in
+        .variables
+        .insert("MIA_TEST_KEY".into(), format!(" {KEY}\n"));
+    stand_in
+        .variables
+        .insert("MIA_TEST_EMPTY".into(), String::new());
+    stand_in
+        .variables
+        .insert("MIA_TEST_ODD".into(), "sk-ключ".into());
+    let keys = &stand_in;
+
     let mock = MockApi::start();
     let from = |name: &str| Provider {
         key: KeySource::Environment(name.into()),
         ..provider(&mock, Protocol::AnthropicMessages)
     };
-    ask(&from("MIA_TEST_KEY")).unwrap();
-    assert_eq!(from("MIA_TEST_KEY").check_key(), Ok(()));
+    ask_with_keys(&from("MIA_TEST_KEY"), keys).unwrap();
+    assert_eq!(from("MIA_TEST_KEY").check_key(keys), Ok(()));
     let headers = mock.plain.requests().remove(0).http.headers;
     assert_eq!(headers["x-api-key"], KEY);
 
@@ -54,8 +121,8 @@ fn ask_with_a_key_from_a_variable() {
         ),
         ("MIA_TEST_ODD", CallError::InvalidKey),
     ] {
-        assert_eq!(from(name).check_key(), Err(expected.clone()));
-        let error = ask(&from(name)).unwrap_err();
+        assert_eq!(from(name).check_key(keys), Err(expected.clone()));
+        let error = ask_with_keys(&from(name), keys).unwrap_err();
         assert_eq!(error, expected);
         assert_eq!(error.field(), Some(Field::Key));
     }
@@ -64,21 +131,20 @@ fn ask_with_a_key_from_a_variable() {
 
 #[test]
 fn the_keyring_keeps_one_key_for_one_address() {
-    Desktop::start().run("use_the_keyring");
-}
-
-#[test]
-#[ignore = "started by another test"]
-fn use_the_keyring() {
+    let stand_in = StandIn::default();
+    let keys = &stand_in;
     let mock = MockApi::start();
     let mut home = provider(&mock, Protocol::OpenAiChat);
     home.key = KeySource::Keyring;
-    assert_eq!(home.check_key(), Err(CallError::MissingKey));
-    assert_eq!(ask(&home).unwrap_err().field(), Some(Field::Key));
+    assert_eq!(home.check_key(keys), Err(CallError::MissingKey));
+    assert_eq!(
+        ask_with_keys(&home, keys).unwrap_err().field(),
+        Some(Field::Key)
+    );
 
-    home.store_key("sk-first").unwrap();
-    home.store_key(&format!("{KEY}\n")).unwrap();
-    ask(&home).unwrap();
+    stand_in.store(&home, "sk-first").unwrap();
+    stand_in.store(&home, &format!("{KEY}\n")).unwrap();
+    ask_with_keys(&home, keys).unwrap();
     let sent =
         |mock: &MockApi| mock.plain.requests().pop().unwrap().http.headers["authorization"].clone();
     assert_eq!(sent(&mock), format!("Bearer {KEY}"));
@@ -87,47 +153,43 @@ fn use_the_keyring() {
     let elsewhere = MockApi::start();
     let mut moved = home.clone();
     moved.base_url = provider(&elsewhere, Protocol::OpenAiChat).base_url;
-    assert_eq!(ask(&moved), Err(CallError::MissingKey));
+    assert_eq!(ask_with_keys(&moved, keys), Err(CallError::MissingKey));
     moved.base_url = format!("{}/v2", mock.url());
-    assert_eq!(ask(&moved), Err(CallError::MissingKey));
+    assert_eq!(ask_with_keys(&moved, keys), Err(CallError::MissingKey));
     assert!(elsewhere.wait_for(0).is_empty());
 
     // Neither does another provider at the same address.
     let mut other = home.clone();
     other.id = id(2);
-    assert_eq!(ask(&other), Err(CallError::MissingKey));
-    other.store_key("sk-other").unwrap();
+    assert_eq!(ask_with_keys(&other, keys), Err(CallError::MissingKey));
+    stand_in.store(&other, "sk-other").unwrap();
 
     // The provider has only one key: that of its present address.
-    moved.store_key("sk-moved").unwrap();
-    assert_eq!(moved.check_key(), Ok(()));
-    assert_eq!(home.check_key(), Err(CallError::MissingKey));
+    stand_in.store(&moved, "sk-moved").unwrap();
+    assert_eq!(moved.check_key(keys), Ok(()));
+    assert_eq!(home.check_key(keys), Err(CallError::MissingKey));
 
-    moved.delete_key().unwrap();
-    assert_eq!(moved.check_key(), Err(CallError::MissingKey));
-    ask(&other).unwrap();
+    stand_in.delete(&moved);
+    assert_eq!(moved.check_key(keys), Err(CallError::MissingKey));
+    ask_with_keys(&other, keys).unwrap();
     assert_eq!(sent(&mock), "Bearer sk-other");
-    assert_eq!(home.store_key(" "), Err(CallError::InvalidKey));
+    assert_eq!(stand_in.store(&home, " "), Err(CallError::InvalidKey));
 }
 
 #[test]
 fn without_a_keyring_that_opens_the_user_is_told() {
-    let mut desktop = Desktop::locked();
-    desktop.run("miss_the_keyring");
-    desktop.bus = "unix:path=/nowhere".into();
-    desktop.run("miss_the_keyring");
-}
-
-#[test]
-#[ignore = "started by another test"]
-fn miss_the_keyring() {
+    let stand_in = StandIn {
+        broken: Some("it is locked and was not unlocked".into()),
+        ..StandIn::default()
+    };
+    let keys = &stand_in;
     let provider = Provider {
         key: KeySource::Keyring,
         ..provider(&MockApi::start(), Protocol::OpenAiChat)
     };
     for error in [
-        provider.store_key(KEY).unwrap_err(),
-        ask(&provider).unwrap_err(),
+        stand_in.store(&provider, KEY).unwrap_err(),
+        ask_with_keys(&provider, keys).unwrap_err(),
     ] {
         assert!(matches!(error, CallError::Keyring(_)), "{error:?}");
         assert_eq!(error.field(), Some(Field::Key));
@@ -166,24 +228,11 @@ fn files_in(folder: &Path) -> Vec<Vec<u8>> {
 
 #[test]
 fn the_key_is_in_no_file_no_log_no_error_and_no_debug_output() {
-    let desktop = Desktop::start();
-    let printed = desktop.run("use_a_key_in_every_way");
-    assert!(!reveals_the_key(&printed), "{printed}");
-
-    // The keyring's own file is encrypted, and mia's folder is beside it.
-    let files = files_in(desktop.folder.path());
-    assert!(files.len() > 1);
-    for file in files {
-        assert!(!reveals_the_key(&String::from_utf8_lossy(&file)));
-    }
-}
-
-#[test]
-#[ignore = "started by another test"]
-fn use_a_key_in_every_way() {
-    log::set_logger(&LOGGED).unwrap();
+    let _ = log::set_logger(&LOGGED);
     log::set_max_level(LevelFilter::Trace);
-    let folder = std::env::var("MIA_TEST_FOLDER").unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let stand_in = StandIn::default();
+    let keys = &stand_in;
 
     let mock = MockApi::start();
     let echo = format!("Incorrect API key provided: {KEY}.");
@@ -196,23 +245,23 @@ fn use_a_key_in_every_way() {
             headers: [("X-Gateway-Key".into(), "key={key}".into())].into(),
             ..provider(&mock, protocol)
         };
-        provider.store_key(KEY).unwrap();
+        stand_in.store(&provider, KEY).unwrap();
         for status in [400, 401, 404, 429, 500] {
             mock.plain.push(Failure::new(status, &echo));
-            let error = ask(&provider).unwrap_err();
+            let error = ask_with_keys(&provider, keys).unwrap_err();
             assert!(error.to_string().contains("Incorrect API key"), "{error}");
             said += &format!("{error} {error:?} {:?}\n", error.field());
         }
         // Here the key is where a long message is cut off.
         let long = format!("{}{KEY}", "a".repeat(480));
         mock.plain.push(Failure::new(400, long));
-        said += &format!("{}\n", ask(&provider).unwrap_err());
+        said += &format!("{}\n", ask_with_keys(&provider, keys).unwrap_err());
         provider.headers.clear();
-        ask(&provider).unwrap();
-        provider.list_models(&Cancel::new()).unwrap_err();
+        ask_with_keys(&provider, keys).unwrap();
+        provider.list_models(keys, &Cancel::new()).unwrap_err();
 
         provider.proxy = Proxy::Address("http://127.0.0.1:9".into());
-        said += &format!("{:?}\n", ask(&provider).unwrap_err());
+        said += &format!("{:?}\n", ask_with_keys(&provider, keys).unwrap_err());
         said += &format!("{provider:?}\n");
         settings.providers.push(provider);
     }
@@ -222,12 +271,15 @@ fn use_a_key_in_every_way() {
             .all(|request| reveals_the_key(&format!("{:?}", request.http.headers)))
     );
 
-    let (mut store, _) = Store::open(&Path::new(&folder).join("mia")).unwrap();
+    let (mut store, _) = Store::open(&folder.path().join("mia")).unwrap();
     let json = serde_json::to_value(&settings).unwrap();
     store
         .save(&[Change::Setting(Settings::NAME, &json)])
         .unwrap();
 
+    for file in files_in(folder.path()) {
+        assert!(!reveals_the_key(&String::from_utf8_lossy(&file)));
+    }
     let logged = LOGGED.0.lock().unwrap();
     assert!(logged.contains("ureq"), "the calls were not logged at all");
     assert!(!reveals_the_key(&said), "{said}");

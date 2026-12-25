@@ -25,13 +25,13 @@ use gpui_kit::{
 };
 use mia_bridge::{Debugging, ToolResult};
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, DataError, Event,
-    Installation, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, Refused, Run, SessionId,
-    Space, Trouble, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, DataError, Event,
+    Installation, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId, Profile, Refused,
+    Run, Secret, SessionId, Space, Trouble, Written,
 };
 use mia_engine::{Answer, Position};
 use mia_link::{Build, Presence, Reply, Service};
-use mia_models::{Draft, Helper};
+use mia_models::{CallError, Draft, Helper, Model, Provider};
 use mia_service::{Call, Desktop, Mia, Request, Wish, Word};
 use mia_ui::{
     Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News, Page, TellReview, Warning,
@@ -497,6 +497,105 @@ impl Host for Behind {
         cx.spawn(async move |_| models.get().await)
     }
 
+    fn store_variable(
+        &self,
+        agent: &AgentId,
+        name: &str,
+        secret: Secret,
+        cx: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        let stored = self
+            .0
+            .service
+            .store_variable(agent.clone(), name.to_owned(), secret);
+        cx.spawn(async move |_| stored.get().await)
+    }
+
+    fn delete_variable(
+        &self,
+        agent: &AgentId,
+        name: &str,
+        cx: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        let deleted = self
+            .0
+            .service
+            .delete_variable(agent.clone(), name.to_owned());
+        cx.spawn(async move |_| deleted.get().await)
+    }
+
+    fn store_key(
+        &self,
+        provider: &Provider,
+        key: Secret,
+        cx: &mut App,
+    ) -> Task<Result<(), CallError>> {
+        let stored = self.0.service.store_key(provider.clone(), key);
+        cx.spawn(async move |_| {
+            stored
+                .get()
+                .await
+                .unwrap_or_else(|why| Err(key_failed(why)))
+        })
+    }
+
+    fn delete_key(&self, provider: &Provider, cx: &mut App) -> Task<Result<(), CallError>> {
+        let deleted = self.0.service.delete_key(provider.clone());
+        cx.spawn(async move |_| {
+            deleted
+                .get()
+                .await
+                .unwrap_or_else(|why| Err(key_failed(why)))
+        })
+    }
+
+    fn check_key(&self, provider: &Provider, cx: &mut App) -> Task<Result<(), CallError>> {
+        let checked = self.0.service.check_key(provider.clone());
+        cx.spawn(async move |_| {
+            checked
+                .get()
+                .await
+                .unwrap_or_else(|why| Err(key_failed(why)))
+        })
+    }
+
+    fn list_models(
+        &self,
+        provider: &Provider,
+        cancel: Cancel,
+        cx: &mut App,
+    ) -> Task<Result<Vec<Model>, CallError>> {
+        let listed = self.0.service.list_models(provider.clone(), cancel.clone());
+        cx.spawn(async move |_| {
+            listed
+                .get()
+                .await
+                .unwrap_or_else(|why| Err(call_failed(why, &cancel)))
+        })
+    }
+
+    fn test_model(
+        &self,
+        provider: &Provider,
+        model: &Model,
+        options: &BTreeMap<String, OptionValue>,
+        cancel: Cancel,
+        cx: &mut App,
+    ) -> Task<Result<Duration, CallError>> {
+        let tested = self.0.service.test_model(
+            provider.clone(),
+            model.clone(),
+            options.clone(),
+            cancel.clone(),
+        );
+        cx.spawn(async move |_| {
+            tested
+                .get()
+                .await
+                .unwrap_or_else(|why| Err(call_failed(why, &cancel)))
+        })
+    }
+
     fn runs(
         &self,
         automation: AutomationId,
@@ -565,4 +664,19 @@ pub fn x11_window(window: &Window) -> Option<u32> {
 /// A complaint with all that is known of an error.
 fn quoted<E: Display>(complaint: fn(String) -> Complaint) -> impl Fn(E) -> Complaint {
     move |error| complaint(format!("{error:#}"))
+}
+
+fn key_failed(refused: Refused) -> CallError {
+    match refused {
+        Refused::NotEncrypted => CallError::NotEncrypted,
+        refused => CallError::Keyring(refused.to_string()),
+    }
+}
+
+fn call_failed(refused: Refused, cancel: &Cancel) -> CallError {
+    match refused {
+        _ if cancel.is_canceled() => CallError::Cancelled,
+        Refused::NotEncrypted => CallError::NotEncrypted,
+        refused => CallError::Broken(refused.to_string()),
+    }
 }
