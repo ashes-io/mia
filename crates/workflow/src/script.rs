@@ -17,6 +17,7 @@ use starlark::{
 
 use crate::{
     Answers, Call, Error, Fault, Input, Job, Limits, Line, Next, Place, Position, Progress,
+    form::form,
 };
 
 /// Python as far as models write it out of habit. A script is one file and cannot load others.
@@ -155,9 +156,13 @@ impl Run {
             Some(answer) if answer.job != job => Err(Fault::Changed.into()),
             Some(answer) => match &answer.result {
                 Ok(result) => Ok(result.clone()),
-                Err(reason) => Err(Fault::Failed(reason.clone()).into()),
+                Err(why) => {
+                    let why = why.clone();
+                    Err(Fault::Failed { place, why }.into())
+                }
             },
             None => {
+                form(&job.schema).map_err(Fault::Script)?;
                 let phase = self.phase.clone();
                 self.waiting.push(Call {
                     place,
@@ -223,7 +228,7 @@ fn building_blocks(builder: &mut GlobalsBuilder) {
         let result = RUN.with_borrow_mut(|run| run.ask(job, position));
         match (result, on_failure) {
             (Ok(result), _) => Ok(eval.heap().alloc(result)),
-            (Err(Stop::Fault(Fault::Failed(_))), Some(instead)) => Ok(instead),
+            (Err(Stop::Fault(Fault::Failed { .. })), Some(instead)) => Ok(instead),
             (Err(stop), _) => Err(stop.into()),
         }
     }

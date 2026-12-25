@@ -46,6 +46,7 @@ mod trouble;
 mod user;
 mod words;
 mod workbench;
+mod workflow;
 mod worktree;
 
 pub use active::{Active, Tally};
@@ -115,4 +116,8 @@ pub use trouble::{DataError, Trouble};
 pub use user::UserSettings;
 pub use words::Words;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
+pub use workflow::{
+    CallState, ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine, ScriptPosition,
+    Workflow,
+};
 pub use worktree::{CommitId, Worktree};

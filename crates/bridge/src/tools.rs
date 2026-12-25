@@ -9,7 +9,7 @@ use schemars::{
     transform::RecursiveTransform,
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::PageCall;
 
@@ -129,6 +129,10 @@ pub enum Call {
     /// see it first and may change it or want something else; you hear from them.
     BeginMission(NewMission),
 
+    /// Read how to write the script of a mission in the formation `workflow`, with two examples,
+    /// and which duties there are for it. Do this before you write one.
+    ReadAboutWorkflows {},
+
     /// Add a part to the mission that you lead: an item that one member can finish, and that can
     /// be checked. Returns its number.
     AddPart(NewPart),
@@ -179,16 +183,24 @@ pub enum Call {
 
     /// End your job and tell your bot how it went. Do this once, as the last thing, also if you
     /// failed.
-    Report {
-        /// Whether everything the job asked for is done.
-        succeeded: bool,
-        /// What you did, how you checked it, and what is left. The bot sees only this.
-        text: String,
-    },
+    Report(Report),
 
     /// One of the tools for the browser.
     #[serde(skip)]
     Page(PageCall),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Report {
+    /// Whether everything the job asked for is done.
+    pub succeeded: bool,
+    /// What you did, how you checked it, and what is left. The bot sees only this.
+    pub text: String,
+    /// Only if the job asks for a result in a certain form: that result.
+    #[serde(default)]
+    #[schemars(with = "Value")]
+    pub result: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -217,10 +229,19 @@ pub struct NewMission {
     /// For `teamwork`: what must not be done or touched.
     #[serde(default)]
     pub off_limits: Vec<String>,
-    /// For `workflow`: the script. The user approves it before the mission begins.
+    /// For `workflow`: the script, which `read_about_workflows` explains. The user approves it
+    /// before it first runs.
     #[serde(default)]
     #[schemars(with = "String")]
     pub script: Option<String>,
+    /// For `workflow`, instead of `script`: the name of one that is kept, as in
+    /// `read_about_workflows`.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    pub kept_script: Option<String>,
+    /// For `workflow`: what the script is started with and finds in `args`.
+    #[serde(default)]
+    pub args: Map<String, Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -599,7 +620,7 @@ pub fn names(role: Role, browser: bool, mission: Option<InMission>) -> Vec<&'sta
         (Some(InMission::Leads), _) => &["add_part", "add_member", "replace_member", "end_mission"],
         (Some(InMission::Judges), _) => &["judge"],
         (None, Role::Home(space) | Role::Run { space, .. }) if space.project.is_some() => {
-            &["begin_mission"]
+            &["begin_mission", "read_about_workflows"]
         }
         _ => &[],
     };

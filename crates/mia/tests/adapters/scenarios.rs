@@ -51,6 +51,7 @@ macro_rules! every_scenario {
         }
         $crate::every_scenario! { $subject, missions =>
             a_goal_is_reached_with_a_member
+            a_script_has_an_agent_look_again_at_what_another_has_changed
         }
     };
     ($subject:expr, $module:ident => $($scenario:ident)*) => {

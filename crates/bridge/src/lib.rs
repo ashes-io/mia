@@ -28,5 +28,5 @@ pub use program::{debug, hook, mcp};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
 pub use tools::{
     Call, Fault, FormationName, InMission, ItemChange, ItemUpdate, NewAutomation, NewJudgement,
-    NewMember, NewMission, NewPart, NewRequirement, NewWake, SendKind, UserQuestion,
+    NewMember, NewMission, NewPart, NewRequirement, NewWake, Report, SendKind, UserQuestion,
 };

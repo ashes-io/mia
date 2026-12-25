@@ -67,10 +67,12 @@ mod projects;
 mod proposals;
 mod review;
 mod sessions;
+mod shelf;
 mod staff;
 mod stopwatch;
 mod tools;
 mod workers;
+mod workflows;
 
 pub use core::Clock;
 pub use engine::{Answer, Engine, News, Page, StartError, World};

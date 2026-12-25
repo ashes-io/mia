@@ -122,3 +122,16 @@ disk-is-full = the disk is full, so make some room
 repository-is-locked = the repository is locked by { $file }, so remove that file if no git is at work
 there-is-no-repository = there is no git repository in the project's folder
 files-and-more = { $files } and { NUMBER($count) } more
+
+# Why the script of a workflow cannot go on. Where that is in the script can follow in a line below.
+script-is-wrong = The script has a mistake: { $why }
+script-agent-has-failed = An agent has failed, and the script has nothing to go on with: { $why }
+script-is-not-the-same-every-time = The script asked for something else here before. What it does must not depend on who is ready first
+script-name-stands-for-two = “{ $name }” has another duty or entry earlier in the script
+script-duty-does-not-exist = There is no duty “{ $duty }”
+script-entry-does-not-exist = The team has no entry “{ $entry }” for this duty
+script-asks-for-too-many = The script asks for more than { NUMBER($count) } agents
+script-has-taken-too-many-steps = The script took more than { NUMBER($count) } steps without coming to an end
+script-has-taken-too-long = The script took more than { NUMBER($count) } seconds
+script-cannot-be-run = The script could not be run to its end: { $why }
+script-place = Line { NUMBER($line) }, column { NUMBER($column) }

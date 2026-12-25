@@ -2,14 +2,19 @@
 //! if they have something to approve or to mend, or have chosen the formation; a tool never does it
 //! for them.
 
-use mia_bridge::{NewMission, Responder, ToolResult};
+use mia_bridge::{FormationName, NewMission, Responder, ToolResult};
 use mia_domain::{
-    Act, Brief, Cancel, Formation, Hurdle, Item, ItemId, Mission, MissionId, MissionSettings,
-    NeedsApproval, Project, Proposal, ProposalCommand, Refused, Requirement, Session, SessionId,
-    Space, TeamSettings, Terms, TrustedFolder, WishedMission, Words, Worktree,
+    Act, Brief, Cancel, Formation, Hurdle, Item, ItemId, Leads, Mission, MissionId,
+    MissionSettings, NeedsApproval, Project, Proposal, ProposalCommand, Refused, Requirement,
+    ScriptError, Session, SessionId, Space, TeamSettings, Terms, TrustedFolder, WishedMission,
+    Words, Worktree,
 };
+use mia_workflow::Answers;
 
-use crate::core::{Core, Receipt, new_id};
+use crate::{
+    core::{Core, Receipt, new_id},
+    workflows,
+};
 
 /// What a bot wants to begin.
 struct Wanted {
@@ -31,7 +36,10 @@ impl Core {
                 title,
                 done_means,
                 terms,
-            } => self.begin_proposed(proposal, title, done_means, *terms, receipt),
+            } => self.check_script((*terms).clone(), move |core, checked| match checked {
+                Ok(()) => core.begin_proposed(proposal, title, done_means, *terms, receipt),
+                Err(error) => core.acknowledge(Err(Refused::Script(error)), receipt),
+            }),
             ProposalCommand::Dismiss { proposal, words } => {
                 let dismissed = self.dismiss(proposal, words);
                 self.acknowledge(dismissed, receipt);
@@ -39,8 +47,59 @@ impl Core {
         }
     }
 
-    /// A bot wants a mission. It begins at once, or once the user has agreed.
+    /// A bot wants a mission.
     pub fn begin_mission(
+        &mut self,
+        session: SessionId,
+        mut new: NewMission,
+        answer: Responder<ToolResult>,
+    ) {
+        if let Some(name) = new.kept_script.take() {
+            let space = self.known(session).ok().and_then(Session::space);
+            let shelf = self.shelf(space);
+            return self.in_background(
+                move || shelf.read(&name),
+                move |core, read| match read {
+                    Ok(text) => {
+                        new.script = Some(text);
+                        core.begin_mission(session, new, answer);
+                    }
+                    Err(why) => {
+                        let why = format!("Nothing was proposed: {why}.");
+                        core.answer_call(session, Err(why), answer);
+                    }
+                },
+            );
+        }
+        let terms = match self.wanted(session, &new) {
+            Ok(wanted) => wanted.terms,
+            Err(why) => return self.answer_call(session, Err(why), answer),
+        };
+        self.check_script(terms, move |core, checked| match checked {
+            Ok(()) => core.propose_mission(session, new, answer),
+            Err(error) => {
+                let why = format!("Nothing was proposed, because the script is wrong: {error}.");
+                core.answer_call(session, Err(why), answer);
+            }
+        });
+    }
+
+    /// Runs the script of a mission, if one is to lead it, until it needs the first agents.
+    fn check_script(
+        &mut self,
+        terms: Terms,
+        then: impl FnOnce(&mut Self, Result<(), ScriptError>) + Send + 'static,
+    ) {
+        if terms.formation.arrangement().lead != Leads::Script {
+            return then(self, Ok(()));
+        }
+        let program = self.program.clone();
+        let run = move || workflows::run(&program, &terms, Answers::new()).map(drop);
+        self.in_background(run, then);
+    }
+
+    /// A mission begins at once, or once the user has agreed.
+    fn propose_mission(
         &mut self,
         session: SessionId,
         new: NewMission,
@@ -76,9 +135,18 @@ impl Core {
         let number = goal.number;
         let hurdle = match planned {
             Ok(worktree) if !waits => {
+                let then = match terms.formation.arrangement().lead {
+                    Leads::Bot | Leads::Member => {
+                        "End your turn now: mia wakes you at once, with the tools and the \
+                         instructions for leading it."
+                    }
+                    Leads::Script => {
+                        "Its script leads it. What has come of it reaches you as a message, so end \
+                         your turn unless you have something else to do."
+                    }
+                };
                 let told = format!(
-                    "The mission for #{number} has begun, on the branch `{}`. End your turn now: \
-                     mia wakes you at once, with the tools and the instructions for leading it.",
+                    "The mission for #{number} has begun, on the branch `{}`. {then}",
                     worktree.branch
                 );
                 self.add_mission(id, space, terms, worktree);
@@ -91,7 +159,7 @@ impl Core {
         });
         let told = format!(
             "The user now sees the mission for #{number} and decides on it.{before} End your turn: \
-             you hear from them when they begin it, or what they want instead."
+             you hear how it goes on, or what they want instead."
         );
         self.forget_proposals(|other| other.space == space);
         self.ledger.add(Proposal {
@@ -118,7 +186,9 @@ impl Core {
              the user to talk to you about it in the project.",
         )?;
 
-        let formation = formation(new.formation.map(Into::into), known.wish)?;
+        let by_script = new.script.as_ref().map(|_| FormationName::Workflow);
+        let named = new.formation.or(by_script).map(Into::into);
+        let formation = formation(named, known.wish)?;
         let MissionSettings { limits, duties } = self.setting(MissionSettings::NAME);
         let teams: TeamSettings = self.setting(TeamSettings::NAME);
         let wished = known.wish.and_then(|wish| wish.team);
@@ -136,10 +206,13 @@ impl Core {
             team: wished.or_else(|| teams.team(space.bot)).cloned(),
             brief: (needs == Some(NeedsApproval::Brief)).then(brief),
             script: (new.script.clone()).filter(|_| needs == Some(NeedsApproval::Script)),
+            args: new.args.clone(),
         };
         if !terms.are_complete() {
             let missing = match needs {
-                Some(NeedsApproval::Script) => "the script. Give it as `script`",
+                Some(NeedsApproval::Script) => {
+                    "the script. Give it as `script`, or the name of a kept one as `kept_script`"
+                }
                 _ => {
                     "what must be true at the end. Give that as `requirements`, each with a \
                      `check` that says how anybody can tell"
@@ -153,9 +226,12 @@ impl Core {
         Ok(Wanted {
             space,
             goal,
-            terms,
             folder: project.folder(),
-            waits: needs.is_some() || known.wish.is_some(),
+            waits: known.wish.is_some()
+                || needs.is_some_and(|needs| {
+                    needs == NeedsApproval::Brief || !workbench.has_run_script(&terms)
+                }),
+            terms,
         })
     }
 
@@ -182,9 +258,9 @@ impl Core {
             let _ = goal.proceed(now);
         }
         self.forget_proposals(|proposal| proposal.space == space);
-        self.ledger
-            .add(Mission::new(id, space, terms, worktree, now));
-        self.renew_lead(space);
+        let mission = Mission::new(id, space, terms, worktree, now);
+        self.ledger.add(mission.clone());
+        self.renew_lead(&mission);
     }
 
     fn begin_proposed(
@@ -211,8 +287,12 @@ impl Core {
                     goal.title = title.trim().into();
                     goal.done_means = done_means;
                 }
+                let lead = terms.formation.arrangement().lead;
                 core.add_mission(id, space, terms, worktree);
-                core.begin_item(goal)
+                match lead {
+                    Leads::Bot | Leads::Member => core.begin_item(goal),
+                    Leads::Script => Ok(()),
+                }
             });
             core.acknowledge(begun, receipt);
         });

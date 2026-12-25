@@ -9,6 +9,7 @@ use mia_domain::{
 };
 
 use crate::{
+    bots::is_same_name,
     core::{Core, all_agents},
     launch::find,
     missions::Place,
@@ -39,8 +40,6 @@ impl Core {
         let Some((mission, bot)) = mission.zip(bot.cloned()) else {
             return then(self, Err("the mission is gone".into()));
         };
-        let space = mission.space;
-        let judged = self.judged(mission, &bot, place);
         let mut row = self.row(mission, &bot, &place.duty);
         if let Some(number) = number {
             let count = number as usize;
@@ -50,6 +49,61 @@ impl Core {
             }
             row.entries[..count].rotate_right(1);
         }
+        self.appoint_from(
+            mission.space,
+            self.judged(mission, &bot, place),
+            bot,
+            row,
+            then,
+        );
+    }
+
+    /// The same for a script, which asks for an entry of the team by the words on it.
+    pub fn find_for_script(
+        &mut self,
+        place: &Place,
+        entry: Option<&str>,
+        then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
+    ) {
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission(place.mission);
+        let bot = mission.and_then(|mission| workbench.bot(mission.space.bot));
+        let Some((mission, bot)) = mission.zip(bot.cloned()) else {
+            return then(self, Err("the mission is gone".into()));
+        };
+        let mut row = self.row(mission, &bot, &place.duty);
+        if let Some(words) = entry {
+            if !row
+                .entries
+                .iter()
+                .any(|it| is_same_name(&it.good_for, words))
+            {
+                return then(
+                    self,
+                    Err(format!("the team has no entry `{words}` for this duty")),
+                );
+            }
+            row.entries
+                .sort_by_key(|it| !is_same_name(&it.good_for, words));
+        }
+        self.appoint_from(
+            mission.space,
+            self.judged(mission, &bot, place),
+            bot,
+            row,
+            then,
+        );
+    }
+
+    fn appoint_from(
+        &mut self,
+        space: mia_domain::Space,
+        judged: Option<AgentChoice>,
+        bot: Bot,
+        row: TeamRow,
+        then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
+    ) {
+        let workbench = self.ledger.workbench();
         if row.entries.iter().all(|entry| entry.who == Who::AsTheBot) {
             let found = Found {
                 waits_until: workbench.limited_until(&bot.agent.agent, self.now()),

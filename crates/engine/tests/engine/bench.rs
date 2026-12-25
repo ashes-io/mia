@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver},
@@ -33,7 +33,7 @@ pub struct Bench {
     workbench: Mutex<Watched>,
     pub folder: Arc<TempDir>,
     /// mia's own folder, in memory: so many small tests would keep a disk busy.
-    data: Arc<TempDir>,
+    pub data: Arc<TempDir>,
     /// What time it is for the engine. `None` follows the real clock.
     time: Arc<Mutex<Option<Timestamp>>>,
 }
@@ -42,6 +42,15 @@ pub struct Bench {
 struct Watched {
     news: Receiver<Arc<Workbench>>,
     latest: Arc<Workbench>,
+}
+
+/// An example of this crate that does what mia itself is started for. It is built with the tests.
+fn program() -> PathBuf {
+    let test = env::current_exe().unwrap();
+    test.ancestors()
+        .map(|folder| folder.join("examples/scripts"))
+        .find(|it| it.is_file())
+        .expect("the example is built with the tests")
 }
 
 /// Follows on a thread of its own, so that a test does not wait forever for news.
@@ -81,7 +90,7 @@ impl Bench {
         let engine = Engine::start(World {
             data: data.path().into(),
             run: data.path().join("run"),
-            program: "/mia".into(),
+            program: program(),
             agents,
             browser: Arc::new(Browser::new(data.path().join("browser"))),
             environment: environment(folder.path()),

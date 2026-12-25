@@ -1,0 +1,275 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::SessionId;
+
+/// How often an agent may give a result that does not have the form that the script asks for.
+const TRIES: u32 = 3;
+
+/// How far the script has come that leads a mission. Nobody keeps it running: whenever there is a
+/// new result, mia runs it again from the top, with all results so far.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Workflow {
+    /// The names of the phases that have begun.
+    pub phases: Vec<String>,
+    /// What the script tells the user on the way.
+    pub log: Vec<ScriptLine>,
+    /// All that it has asked of agents.
+    // shortcut: each change saves all of this again, which is fine for the few hundred turns of a
+    // mission; give each call a record of its own when missions grow beyond that.
+    pub calls: Vec<ScriptCall>,
+    /// How many results it had when it ran last. `None` if it has to run whatever there is.
+    ran_with: Option<usize>,
+    /// Why it cannot go on.
+    pub error: Option<ScriptError>,
+    /// What it has printed. It is there once the script is through.
+    pub output: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptLine {
+    pub phase: Option<String>,
+    pub text: String,
+}
+
+/// Something that a script wants from an agent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScriptCall {
+    /// Which call of the script it is. This stays the same however often the script runs.
+    pub place: String,
+    pub phase: Option<String>,
+    pub job: ScriptJob,
+    /// Whoever does it. `None` as long as it waits for its turn.
+    pub member: Option<SessionId>,
+    pub state: CallState,
+    /// How many results did not have the right form.
+    misses: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScriptJob {
+    pub prompt: String,
+    /// The name of the duty, as the script says it.
+    pub duty: String,
+    /// The JSON Schema of the result.
+    pub schema: Map<String, Value>,
+    /// Calls with the same name are for the same agent, one after the other.
+    pub name: Option<String>,
+    /// Which entry of the team is to do it, in the words that stand there.
+    pub entry: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CallState {
+    /// Nobody has given a result yet.
+    Open,
+    /// The result is there, but the changes that belong to it are not on the branch of the mission.
+    Unjoined(Value),
+    /// The script can go on with the result, or with why there is none.
+    Over(Result<Value, String>),
+}
+
+/// Why the script of a mission cannot go on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub struct ScriptError {
+    pub position: Option<ScriptPosition>,
+    pub fault: ScriptFault,
+}
+
+/// Where something is in a script. Both numbers begin with 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptPosition {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ScriptFault {
+    /// The script is wrong. The interpreter says how, in English.
+    #[error("{0}")]
+    Wrong(String),
+    /// The call at this place has failed, and the script has nothing else to go on with.
+    #[error("an agent has failed: {why}")]
+    AgentFailed { place: String, why: String },
+    /// The script depends on something that is not the same every time.
+    #[error("it has asked for something else at this place before")]
+    Changed,
+    #[error("`{0}` has another duty or entry in an earlier call")]
+    TwoWithOneName(String),
+    #[error("there is no duty `{0}`")]
+    NoSuchDuty(String),
+    #[error("the team has no entry `{0}` for this duty")]
+    NoSuchEntry(String),
+    #[error("it asks for more than {0} agents")]
+    TooManyAgents(usize),
+    #[error("it has taken more than {0} steps")]
+    TooManySteps(u64),
+    #[error("it has taken more than {0} seconds")]
+    TooLong(u64),
+    /// Whatever ran the script or was to end the mission has failed. It says how, in English.
+    #[error("{0}")]
+    Broken(String),
+}
+
+impl std::fmt::Display for ScriptError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self.position {
+            Some(ScriptPosition { line, column }) => {
+                write!(f, "line {line}, column {column}: {}", self.fault)
+            }
+            None => self.fault.fmt(f),
+        }
+    }
+}
+
+impl ScriptCall {
+    pub fn new(place: String, phase: Option<String>, job: ScriptJob) -> Self {
+        Self {
+            place,
+            phase,
+            job,
+            member: None,
+            state: CallState::Open,
+            misses: 0,
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        matches!(self.state, CallState::Over(_))
+    }
+
+    /// A result did not have the right form. Tells whether the agent may try once more.
+    pub fn miss(&mut self) -> bool {
+        self.misses += 1;
+        self.misses < TRIES
+    }
+}
+
+impl Workflow {
+    /// The call that a member is at.
+    pub fn call_of(&mut self, member: SessionId) -> Option<&mut ScriptCall> {
+        let mut calls = self.calls.iter_mut();
+        calls.find(|call| call.member == Some(member) && !call.is_over())
+    }
+
+    /// The calls whose turn it is, by their places in the list, each with whoever has done the one
+    /// before it under the same name.
+    pub fn next_calls(&self) -> Vec<(usize, Option<SessionId>)> {
+        let calls = self.calls.iter().enumerate();
+        let waiting = calls.filter(|(_, call)| call.member.is_none() && !call.is_over());
+        let next = waiting.filter_map(|(nth, call)| {
+            let name = call.job.name.as_ref();
+            let mut before = self.calls[..nth].iter().rev();
+            match before.find(|it| name.is_some() && it.job.name.as_ref() == name) {
+                Some(before) if before.is_over() => Some((nth, before.member)),
+                Some(_) => None,
+                None => Some((nth, None)),
+            }
+        });
+        next.collect()
+    }
+
+    /// How many results the script would have if it ran now.
+    pub fn results(&self) -> usize {
+        self.calls.iter().filter(|call| call.is_over()).count()
+    }
+
+    /// Whether there is anything new for the script.
+    pub fn is_due(&self) -> bool {
+        self.error.is_none() && self.ran_with != Some(self.results())
+    }
+
+    /// The script has run with so many `results` and waits for more.
+    pub fn has_run(&mut self, results: usize) {
+        self.ran_with = Some(results);
+    }
+
+    /// The user wants it to go on after an error. If an agent has failed, another gets the job.
+    pub fn retry(&mut self) {
+        if let Some(error) = self.error.take() {
+            self.ran_with = None;
+            if let ScriptFault::AgentFailed { place, .. } = error.fault {
+                self.calls.retain(|call| call.place != place);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn call(place: &str, name: Option<&str>) -> ScriptCall {
+        let job = ScriptJob {
+            prompt: "Look.".into(),
+            duty: "review".into(),
+            schema: Map::new(),
+            name: name.map(Into::into),
+            entry: None,
+        };
+        ScriptCall::new(place.into(), None, job)
+    }
+
+    fn done(why: Result<(), &str>) -> CallState {
+        CallState::Over(why.map(|()| Value::Null).map_err(Into::into))
+    }
+
+    #[test]
+    fn calls_with_the_same_name_have_their_turns_one_after_the_other() {
+        let mut workflow = Workflow {
+            calls: vec![
+                call("1", Some("Eva")),
+                call("2", None),
+                call("3", Some("Eva")),
+                call("4", Some("Eva")),
+            ],
+            ..Workflow::default()
+        };
+        assert_eq!(workflow.next_calls(), [(0, None), (1, None)]);
+        let eva = SessionId::from(Uuid::from_u128(1));
+        workflow.calls[0].member = Some(eva);
+        assert_eq!(workflow.next_calls(), [(1, None)]);
+        workflow.calls[0].state = CallState::Unjoined(Value::Null);
+        assert_eq!(workflow.next_calls(), [(1, None)]);
+        workflow.calls[0].state = done(Ok(()));
+        assert_eq!(workflow.next_calls(), [(1, None), (2, Some(eva))]);
+    }
+
+    #[test]
+    fn a_script_runs_again_for_every_new_result_and_when_the_user_wants_it_to() {
+        let mut workflow = Workflow::default();
+        assert!(workflow.is_due());
+        workflow.calls = vec![call("1", None), call("2", None)];
+        workflow.has_run(0);
+        assert!(!workflow.is_due());
+        workflow.calls[0].state = done(Err("no tokens left"));
+        workflow.calls[1].state = CallState::Unjoined(Value::Null);
+        assert!(workflow.is_due());
+
+        let fault = ScriptFault::AgentFailed {
+            place: "1".into(),
+            why: "no tokens left".into(),
+        };
+        workflow.has_run(1);
+        let position = ScriptPosition { line: 3, column: 5 };
+        let error = ScriptError {
+            position: Some(position),
+            fault,
+        };
+        let words = "line 3, column 5: an agent has failed: no tokens left";
+        assert_eq!(error.to_string(), words);
+        workflow.error = Some(error);
+        assert!(!workflow.is_due());
+        workflow.retry();
+        assert!(workflow.is_due());
+        assert_eq!(
+            workflow.calls,
+            [ScriptCall {
+                state: CallState::Unjoined(Value::Null),
+                ..call("2", None)
+            }]
+        );
+    }
+}

@@ -21,6 +21,7 @@
 //! program run it, and is what a program with anything to lose should use.
 
 mod apart;
+mod form;
 mod script;
 
 use std::{collections::HashMap, fmt};
@@ -28,7 +29,8 @@ use std::{collections::HashMap, fmt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use apart::{COMMAND, run_apart, serve};
+pub use apart::{COMMAND, check_apart, run_apart, serve};
+pub use form::check;
 pub use script::run;
 
 /// A script and all that decides how far it comes.
@@ -103,7 +105,7 @@ pub struct Answer {
 /// Which call of a script it is. This stays the same however often the script runs, and whichever
 /// results are there first: `3` is the third call, and `3.2.1` the first one for its second item.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Place(String);
+pub struct Place(pub String);
 
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -152,8 +154,9 @@ pub enum Fault {
     /// The script is wrong. The interpreter says how, in English.
     #[error("{0}")]
     Script(String),
-    #[error("the agent has failed: {0}")]
-    Failed(String),
+    /// The script had nothing to go on with when the call at this place failed.
+    #[error("the agent has failed: {why}")]
+    Failed { place: Place, why: String },
     /// The script depends on something that is not the same every time, such as which item of
     /// `parallel` is through first.
     #[error("this call asked for something else when its result was given")]

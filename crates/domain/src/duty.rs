@@ -52,6 +52,13 @@ impl Duty {
         Self::Audit,
     ];
 
+    /// What a member of a mission can be there for. `custom` are the duties that the user has
+    /// added.
+    pub fn of_members(custom: &[CustomDuty]) -> impl Iterator<Item = Self> {
+        let own = Self::OWN.into_iter().filter(|duty| *duty != Self::Lead);
+        own.chain(custom.iter().map(|duty| Self::Custom(duty.id)))
+    }
+
     /// What agents call it.
     pub fn name<'a>(&self, custom: &'a [CustomDuty]) -> &'a str {
         match self {

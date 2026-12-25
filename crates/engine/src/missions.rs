@@ -10,7 +10,7 @@ use mia_domain::{
     Act, AgentChoice, Appointment, Cancel, Delivery, Duty, Ending, Hurdle, Item, ItemId, ItemState,
     Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId, MissionState,
     NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait, Refused, Role, Session,
-    SessionId, SessionState, Space, Standstill, Usage, Verdict, Worktree,
+    SessionId, SessionState, Space, Standstill, Terms, Usage, Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -23,6 +23,7 @@ use crate::{
     staff::Found,
     tools::Told,
     workers::{open_jobs, worker_named, workers_in},
+    workflows::last_words,
 };
 
 /// After this time mia tries once more what only the user could mend.
@@ -104,7 +105,7 @@ impl Core {
     pub fn user_spoke_to_lead(&mut self, lead: Party) {
         let workbench = self.ledger.workbench();
         let mission = match lead {
-            Party::Bot(space) => workbench.mission_in(space),
+            Party::Bot(space) => workbench.mission_led_in(space),
             Party::Worker(_) => None,
         };
         match mission.map(|mission| (mission.id, mission.is_at_work())) {
@@ -155,17 +156,28 @@ impl Core {
         let goal = workbench
             .item(mission.terms.goal)
             .map_or(0, |item| item.number);
-        Err(format!(
-            "Nothing was begun: you lead the mission for #{goal} here. End it with `end_mission` \
-             before you begin another."
-        ))
+        Err(if mission.workflow.is_some() {
+            format!(
+                "Nothing was begun: the workflow for #{goal} goes on here. You hear when it is \
+                 over. Only the user can end it before."
+            )
+        } else {
+            format!(
+                "Nothing was begun: you lead the mission for #{goal} here. End it with \
+                 `end_mission` before you begin another."
+            )
+        })
     }
 
-    /// Whoever leads a mission has other tools and instructions than before and after that, so its
-    /// program starts again once it is idle.
-    pub fn renew_lead(&mut self, space: Space) {
+    /// A bot that leads a mission has other tools and instructions than before and after that, so
+    /// its program starts again once it is idle.
+    pub fn renew_lead(&mut self, mission: &Mission) {
         self.stirred = true;
-        let home = self.ledger.workbench().home(space).map(|home| home.id);
+        if mission.workflow.is_some() {
+            return;
+        }
+        let home = self.ledger.workbench().home(mission.space);
+        let home = home.map(|home| home.id);
         if let Some(program) = home.and_then(|home| self.programs.get_mut(&home)) {
             program.outdated = true;
         }
@@ -173,7 +185,7 @@ impl Core {
 
     /// The mission that is led from this space.
     pub fn led_mission(&self, space: Space) -> Result<&Mission, String> {
-        let mission = self.ledger.workbench().mission_in(space);
+        let mission = self.ledger.workbench().mission_led_in(space);
         mission.ok_or_else(|| {
             "Nothing was done: you lead no mission here. `begin_mission` begins one.".into()
         })
@@ -448,6 +460,11 @@ impl Core {
         let mission = mission.ok_or("The mission is gone.")?;
         // What it is told is a message of the mission already.
         mission.members.push(member);
+        if let Some((old, _)) = after
+            && let Some(call) = mission.workflow.as_mut().and_then(|it| it.call_of(old))
+        {
+            call.member = Some(worker.id);
+        }
         mission.stir();
         let to = Party::Worker(worker.id);
         let posted = match self.post(lead, to, Kind::Job, task, item) {
@@ -455,6 +472,14 @@ impl Core {
             Err(refusal) => {
                 if let Some(mission) = self.ledger.edit::<Mission>(id) {
                     mission.members.pop();
+                    if let Some((old, _)) = after
+                        && let Some(call) = mission
+                            .workflow
+                            .as_mut()
+                            .and_then(|it| it.call_of(worker.id))
+                    {
+                        call.member = Some(old);
+                    }
                 }
                 return Err(format!("Nothing was done: {refusal}."));
             }
@@ -545,7 +570,7 @@ impl Core {
         let workbench = self.ledger.workbench();
         let role = workbench.session(session).map(|session| session.role);
         let mission = match role {
-            Some(Role::Home(space)) => workbench.mission_in(space),
+            Some(Role::Home(space)) => workbench.mission_led_in(space),
             _ => workbench.mission_of(session),
         };
         let mission = mission.map(|mission| mission.id);
@@ -679,6 +704,7 @@ impl Core {
             );
             self.tell_lead(worker, Kind::Joined, what, Some(id));
         }
+        self.go_on_with_joined(id);
     }
 
     /// Whether something is on its way to the branch of a mission.
@@ -848,7 +874,7 @@ impl Core {
 
     /// Ends a mission once it is known what is on its branch. `then` gets the name of the worker
     /// under which the user decides on that, if there is anything.
-    fn close_mission(
+    pub fn close_mission(
         &mut self,
         id: MissionId,
         ending: Ending,
@@ -876,14 +902,19 @@ impl Core {
         );
     }
 
-    /// Nobody goes on, and what was joined is for the user to decide on.
+    /// Nobody goes on, and what was joined is for the user to decide on. If a script has led, the
+    /// bot gets a report.
     fn is_over_with(&mut self, id: MissionId, ending: Ending, has_changes: bool) -> Option<String> {
         let now = self.now();
         self.stirred = true;
         let mission = self.ledger.edit::<Mission>(id)?;
+        if mission.is_over() {
+            // Two have ended it at the same time.
+            return None;
+        }
         mission.end(ending, now);
         let mission = mission.clone();
-        self.renew_lead(mission.space);
+        self.renew_lead(&mission);
         let (reason, why) = match ending {
             Ending::Canceled => (
                 NoReport::StoppedByUser,
@@ -904,26 +935,28 @@ impl Core {
                 let _ = item.cancel(0, now);
             }
         }
-        if !has_changes {
+        // A bot that has led it knows how it ended.
+        let report = mission.workflow.as_ref().map(|it| last_words(it, ending));
+        if !has_changes && report.is_none() {
             return None;
         }
-        let goal = self
-            .ledger
-            .workbench()
-            .item(mission.terms.goal)?
-            .title
-            .clone();
-        let space = mission.space;
-        let worker = self.new_worker(space, space.project?, &goal, Some(mission.terms.goal));
+        let (space, goal) = (mission.space, mission.terms.goal);
+        let title = self.ledger.workbench().item(goal)?.title.clone();
+        let worker = self.new_worker(space, space.project?, &title, Some(goal));
+        let verdict = report.as_ref().map_or(Verdict::Succeeded, |it| it.0);
         let worker = Session {
-            verdict: Some(Verdict::Succeeded),
-            worktree: Some(mission.worktree),
+            verdict: Some(verdict),
+            worktree: has_changes.then_some(mission.worktree),
             ..worker.ok()?
         };
         let (id, name) = (worker.id, worker.title.clone());
         self.ledger.add(worker);
+        if let Some((verdict, text)) = report {
+            let to = Party::Bot(space);
+            let _ = self.post(id, to, Kind::Report(verdict), text, Some(goal));
+        }
         self.tidy_up(id);
-        Some(name)
+        has_changes.then_some(name)
     }
 
     /// The mission in which whoever is at home here has to be woken, because everybody is silent
@@ -941,7 +974,8 @@ impl Core {
             return None;
         }
         let workbench = self.ledger.workbench();
-        let mission = workbench.mission_in(space).filter(|it| it.is_at_work())?;
+        let mission = workbench.mission_led_in(space);
+        let mission = mission.filter(|it| it.is_at_work())?;
         let is_member = |party| matches!(party, Party::Worker(it) if mission.member(it).is_some());
         let mut workers = workers_in(workbench, space);
         let mut items = workbench.items.iter().filter(|item| item.owner == space);
@@ -992,11 +1026,14 @@ impl Core {
                 "at work, but nothing can be joined until the user has mended this: {hurdle}. mia \
                  has asked them and tries again by itself"
             ),
+            (_, Some(Standstill::Script(error))) => &format!(
+                "stopped until the user lets it go on, because its script cannot ({error})"
+            ),
             (MissionState::AtWork, _) => "at work",
             (MissionState::Stopped(_), _) => "stopped until the user lets it go on",
             (MissionState::Over(_), _) => "over",
         };
-        let duties: Vec<_> = mission.duties().collect();
+        let duties: Vec<_> = Duty::of_members(&mission.terms.duties).collect();
         let duties: Vec<_> = duties
             .iter()
             .map(|it| it.name(&mission.terms.duties))
@@ -1078,13 +1115,17 @@ fn has_changes(git: &Git, worktree: &Worktree) -> Result<bool, Error> {
     Ok(has_changes)
 }
 
+/// The duty that an agent or a script calls by this name.
+pub fn find_duty(terms: &Terms, name: &str) -> Option<Duty> {
+    let mut duties = Duty::of_members(&terms.duties);
+    duties.find(|duty| is_same_name(duty.name(&terms.duties), name))
+}
+
 fn duty_named(mission: &Mission, name: &str) -> Result<Duty, String> {
-    let name_of = |duty: &Duty| duty.name(&mission.terms.duties);
-    let duty = mission
-        .duties()
-        .find(|duty| is_same_name(name_of(duty), name));
-    duty.ok_or_else(|| {
-        let names: Vec<_> = mission.duties().map(|duty| name_of(&duty)).collect();
+    let terms = &mission.terms;
+    find_duty(terms, name).ok_or_else(|| {
+        let names = Duty::of_members(&terms.duties);
+        let names: Vec<_> = names.map(|duty| duty.name(&terms.duties)).collect();
         format!(
             "Nothing was done: there is no duty `{name}`, only: {}.",
             names.join(", ")

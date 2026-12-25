@@ -55,6 +55,8 @@ pub struct Core {
     pub environment: Vec<(OsString, OsString)>,
     /// Where the workers have their worktrees.
     pub worktrees: PathBuf,
+    /// Where the scripts of workflows are that are kept for all projects.
+    pub workflows: PathBuf,
     /// Every agent's program from its start until it is gone.
     pub programs: HashMap<SessionId, Program>,
     /// What goes on in the sessions that have had a program since the engine started.
@@ -68,6 +70,10 @@ pub struct Core {
     pub reviews: Reviews,
     /// Worktrees that are being changed or removed. Nobody else may do anything there.
     pub deeds: HashMap<SessionId, Cancel>,
+    /// The missions whose scripts run just now, or have come to their end.
+    pub scripts: HashSet<MissionId>,
+    /// Calls of scripts for which mia is just finding somebody in the team.
+    pub appointing: HashSet<(MissionId, String)>,
     /// Judging duties for which a fresh member is being chosen and set up in the background.
     pub judges_coming: Vec<(MissionId, Duty)>,
     pub inbox: Inbox,

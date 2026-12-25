@@ -118,3 +118,16 @@ disk-is-full = 磁盘已满，请腾出空间
 repository-is-locked = 仓库被{ $file }锁定，若没有正在运行的git，请删除该文件
 there-is-no-repository = 项目文件夹中没有git仓库
 files-and-more = { $files }和另外{ $count }个文件
+
+# 工作流脚本无法继续的原因。其下一行可注明脚本中的位置。
+script-is-wrong = 脚本有误：{ $why }
+script-agent-has-failed = 有agent执行失败，脚本无法继续：{ $why }
+script-is-not-the-same-every-time = 脚本此处先前的请求与现在不同。脚本的行为不能取决于谁先完成
+script-name-stands-for-two = “{ $name }”在脚本前文中对应另一职责或条目
+script-duty-does-not-exist = 不存在职责“{ $duty }”
+script-entry-does-not-exist = 团队中该职责没有条目“{ $entry }”
+script-asks-for-too-many = 脚本请求的agent超过{ NUMBER($count) }个
+script-has-taken-too-many-steps = 脚本执行超过{ NUMBER($count) }步仍未结束
+script-has-taken-too-long = 脚本执行超过{ NUMBER($count) }秒
+script-cannot-be-run = 脚本未能执行完毕：{ $why }
+script-place = 第{ $line }行，第{ $column }列
