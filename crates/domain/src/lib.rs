@@ -100,7 +100,7 @@ pub use notices::NoticeSettings;
 pub use outline::{Outline, Thing};
 pub use page::{PageId, PageNews, PageRequest, PageRequests, Permit, Until, Wish};
 pub use part::{Part, PartError};
-pub use picture::{Picture, PictureKind};
+pub use picture::{NoPicture, Picture, PictureKind};
 pub use portrait::{Animal, Character, Person, Portrait};
 pub use presence::Presence;
 pub use proposal::{Proposal, WishedMission};

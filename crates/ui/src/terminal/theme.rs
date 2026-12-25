@@ -1,13 +1,16 @@
-use gpui_kit::{Pixels, Rgba, SharedString, component::ThemeMode, px};
+use std::iter;
+
+use gpui_kit::{FontFallbacks, Pixels, Rgba, SharedString, component::ThemeMode, px};
 use mia_terminal::Palette;
 
-use crate::MONO;
+use crate::{Language, MONO};
 
 /// How a terminal looks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerminalTheme {
-    /// Characters it lacks, such as Chinese, come from the system's fonts.
     pub font_family: SharedString,
+    /// For characters that take two cells.
+    pub wide_fonts: FontFallbacks,
     pub font_size: Pixels,
     pub line_height: Pixels,
     pub palette: Palette,
@@ -21,10 +24,15 @@ impl TerminalTheme {
     /// The height of letters, in points, unless the user wants another.
     pub const FONT_SIZE: u32 = 12;
 
-    pub fn of(mode: ThemeMode) -> Self {
+    pub fn of(mode: ThemeMode, language: Language) -> Self {
         let look = crate::Palette::of(mode);
+        // Without it some emoji come from a font that has them in black and white.
+        let emoji = iter::once("Noto Color Emoji".to_owned());
+        let fonts = language.fallbacks();
+        let wide_fonts = emoji.chain(fonts.fallback_list().iter().cloned());
         Self {
             font_family: MONO.into(),
+            wide_fonts: FontFallbacks::from_fonts(wide_fonts.collect()),
             font_size: px(Self::FONT_SIZE as f32),
             line_height: px(18.),
             palette: match mode {
@@ -61,7 +69,7 @@ mod tests {
                 let [r, g, b] = [color.r, color.g, color.b].map(|c| (c * 255.).round() as u8);
                 Rgb { r, g, b }
             });
-            let palette = TerminalTheme::of(mode).palette;
+            let palette = TerminalTheme::of(mode, Language::EN).palette;
             assert_eq!((palette.background, palette.foreground), (pane, ink));
         }
     }

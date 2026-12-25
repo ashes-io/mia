@@ -7,7 +7,7 @@ use mia_domain::*;
 use mia_terminal::{Palette, Size, Terminal};
 use mia_ui::Language;
 
-use super::{Talk, ago, id, space};
+use super::{Either as _, Talk, ago, id, space};
 
 /// Puts entries together, some seconds after each other.
 pub struct Script {
@@ -141,7 +141,7 @@ const PASSED_TEST: &str = "running 14 tests\n\
 
 /// A piece of work from the first word to the answer.
 pub fn decoder(l: Language) -> Talk {
-    let answer = l.pick(
+    let answer = l.either(
         "The decoder now keeps the bytes of an unfinished character and joins them with the \
          next chunk.\n\n\
          ## What was wrong\n\n\
@@ -193,7 +193,7 @@ pub fn decoder(l: Language) -> Talk {
     Script::since(20)
         .after(
             0,
-            user(l.pick(
+            user(l.either(
                 "Characters like é turn into question marks when a chunk ends in the middle of \
                  them. Please fix that in the stream decoder.",
                 "分片正好切在字符中间时，é 这样的字会变成问号。请修一下流式解码器。",
@@ -201,7 +201,7 @@ pub fn decoder(l: Language) -> Talk {
         )
         .after(
             4,
-            thinks(l.pick(
+            thinks(l.either(
                 "**Looking for where chunks are decoded**\n\nProbably `from_utf8_lossy` on every \
                  chunk. I will read the decoder and its tests first.",
                 "**先找分片是在哪里解码的**\n\n多半是对每个分片直接用了 `from_utf8_lossy`。\
@@ -213,7 +213,7 @@ pub fn decoder(l: Language) -> Talk {
         .after(1, read("3", "tests/stream.rs"))
         .after(
             9,
-            says(l.pick(
+            says(l.either(
                 "Every chunk is decoded by itself, so a character that is cut in two is lost. I \
                  will add a test that shows it, and then keep the rest of a chunk for the next one.",
                 "每个分片都是单独解码的，所以被切成两半的字符就丢了。我先加一个能重现问题的测试，\
@@ -238,7 +238,7 @@ pub fn emoji(l: Language) -> Talk {
         (StepState::Ahead, "Report", "报告"),
     ];
     let steps = steps.map(|(state, english, chinese)| Step {
-        text: l.pick(english, chinese).into(),
+        text: l.either(english, chinese).into(),
         state,
     });
     let live = Live {
@@ -263,7 +263,7 @@ pub fn emoji(l: Language) -> Talk {
         .after(2, run("3", "rg -n emoji tests", ToolEnd::Succeeded, ""))
         .after(
             6,
-            says(l.pick(
+            says(l.either(
                 "There is no test with characters of four bytes yet. I will cut 👩‍🚀 at every \
                  possible place, and expect the same text each time.",
                 "还没有四字节字符的测试。我会在每个可能的位置把 👩‍🚀 切开，每次都应该得到同样的文字。",
@@ -271,7 +271,7 @@ pub fn emoji(l: Language) -> Talk {
         )
         .after(
             9,
-            thinks(l.pick(
+            thinks(l.either(
                 "The astronaut is three characters joined together, eleven bytes in all.",
                 "宇航员这个 emoji 由三个字符拼成，一共十一个字节。",
             )),
@@ -292,7 +292,7 @@ pub fn publish(l: Language) -> Talk {
         subject: Subject::Tool {
             call: call("7", ToolKind::Run, command, &format!("command: {command}")),
             reason: Some(
-                l.pick(
+                l.either(
                     "Publishes the new pages, so that the links in the release notes work.",
                     "发布新的页面，这样发版说明里的链接才能打开。",
                 )
@@ -308,7 +308,7 @@ pub fn publish(l: Language) -> Talk {
     Script::since(8)
         .after(
             0,
-            user(l.pick(
+            user(l.either(
                 "Bring the API docs up to date with 0.9.",
                 "把接口文档更新到 0.9。",
             )),
@@ -322,7 +322,7 @@ pub fn publish(l: Language) -> Talk {
         )
         .after(
             4,
-            says(l.pick(
+            says(l.either(
                 "The pages for `Decoder` and the new errors are written and build without \
                  warnings. They still have to be published.",
                 "`Decoder` 和新错误类型的页面写好了，构建没有警告。还需要发布出去。",
@@ -344,23 +344,23 @@ pub fn questions(l: Language) -> Inquiry {
     let decisions = vec![
         Decision {
             question: l
-                .pick(
+                .either(
                     "How should the reader report a stream that ends too early?",
                     "流提前结束时，读取端应该怎么报告？",
                 )
                 .into(),
             answers: vec![
                 answer(
-                    l.pick("An error of its own", "单独的错误类型"),
-                    l.pick(
+                    l.either("An error of its own", "单独的错误类型"),
+                    l.either(
                         "Callers can tell it apart, but have to handle one more case",
                         "调用方能区分，但要多处理一种情况",
                     ),
                     true,
                 ),
                 answer(
-                    l.pick("The replacement character", "替换字符"),
-                    l.pick(
+                    l.either("The replacement character", "替换字符"),
+                    l.either(
                         "Nothing breaks, and nobody notices",
                         "什么都不会坏，也没人会发现",
                     ),
@@ -372,7 +372,7 @@ pub fn questions(l: Language) -> Inquiry {
         },
         Decision {
             question: l
-                .pick("Where should this be released?", "要发布到哪些版本？")
+                .either("Where should this be released?", "要发布到哪些版本？")
                 .into(),
             answers: vec![
                 answer("0.9", "", false),
@@ -392,7 +392,7 @@ pub fn questions(l: Language) -> Inquiry {
 /// What the user has answered, what the agent was not allowed to do, and what else there is to
 /// know of a session.
 pub fn notices(l: Language) -> Talk {
-    let words = l.pick(
+    let words = l.either(
         "This is what the log says, once a day since we moved the servers:",
         "日志里是这样写的，搬了服务器以后每天一次：",
     );
@@ -400,7 +400,7 @@ pub fn notices(l: Language) -> Talk {
         .map(|n| format!("2026-08-{n:02} 04:00:12 WARN reader: stream ended early\n"))
         .collect();
     let answers = vec![
-        vec![l.pick("An error of its own", "单独的错误类型").into()],
+        vec![l.either("An error of its own", "单独的错误类型").into()],
         vec!["0.9".into(), "0.8".into()],
     ];
     let printer = Permit::Host {
@@ -441,7 +441,7 @@ pub fn notices(l: Language) -> Talk {
         )
         .after(
             9,
-            says(l.pick(
+            says(l.either(
                 "The streams end early at 04:00 because the backup restarts the server. I would \
                  let the reader try again once.",
                 "流在 04:00 提前结束，是因为备份会重启服务器。我建议读取端再试一次。",
@@ -456,11 +456,11 @@ pub fn home(l: Language) -> Talk {
     Script::since(60)
         .after(
             0,
-            user(l.pick("What came of the review?", "检查的结果怎么样？")),
+            user(l.either("What came of the review?", "检查的结果怎么样？")),
         )
         .after(
             6,
-            says(l.pick(
+            says(l.either(
                 "Rowan is still at it. I asked for a short report on the error types and will \
                  tell you when it is there.",
                 "老白还在看。我请它简单报告一下错误类型的情况，收到后告诉你。",
@@ -472,7 +472,7 @@ pub fn home(l: Language) -> Talk {
         .after(1, Entry::Act(Act::Read(Party::Worker(id(14)))))
         .after(
             1,
-            says(l.pick(
+            says(l.either(
                 "Two findings, both small. I have made an item for the second one.",
                 "两处问题，都不大。第二处我已经建了事项。",
             )),
@@ -481,7 +481,7 @@ pub fn home(l: Language) -> Talk {
         .after(60 * 24, woken(l))
         .after(
             9,
-            says(l.pick(
+            says(l.either(
                 "The review asks for a test with an empty stream. I have handed it to Hazel.",
                 "审查意见要求补一个空流的测试，我已经交给小榛了。",
             )),
@@ -498,7 +498,7 @@ fn woken(l: Language) -> Entry {
         kind,
         number: 214,
         title: l
-            .pick("Keep unfinished characters", "留住没收完的字符")
+            .either("Keep unfinished characters", "留住没收完的字符")
             .into(),
         url: "https://github.com/ashes/stream-kit/pull/214".into(),
         labels: Vec::new(),
@@ -509,9 +509,9 @@ fn woken(l: Language) -> Entry {
         text: String::new(),
     };
     Entry::Woken {
-        automation: l.pick("Reviews", "审查").into(),
+        automation: l.either("Reviews", "审查").into(),
         instructions: l
-            .pick(
+            .either(
                 "Read what the reviewers want, and hand it to whoever wrote the code.",
                 "看看审查者要什么，交给写这段代码的人。",
             )
@@ -551,7 +551,7 @@ pub fn messages(l: Language) -> Vec<Message> {
             bot(super::CELIA),
             Party::Worker(id(13)),
             Kind::Handoff,
-            l.pick(
+            l.either(
                 "The decoder keeps unfinished characters since #12. Write a test with emoji of \
                  four bytes, cut at **every** place.",
                 "从 #12 开始，解码器会留住没收完的字符。请用四字节的 emoji 写一个测试，\
@@ -563,7 +563,7 @@ pub fn messages(l: Language) -> Vec<Message> {
             Party::Worker(id(14)),
             bot(super::CELIA),
             Kind::Report(Verdict::Succeeded),
-            l.pick(
+            l.either(
                 "Reviewed pull request 214:\n\n- `ReadError` and `WriteError` share a name for \
                  the same cause.\n- The timeout is written down in three places.",
                 "PR 214 检查完了：\n\n- `ReadError` 和 `WriteError` 对同一个原因用了相同的名字。\n\

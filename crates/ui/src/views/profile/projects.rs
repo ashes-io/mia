@@ -76,7 +76,6 @@ fn row(space: Space, bot: &Bot, desk: &Entity<Desk>, cx: &App) -> impl IntoEleme
 
 /// Says what goes and what stays before the bot leaves a project.
 fn leave(space: Space, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
-    let l = cx.language();
     let workbench = desk.read(cx).workbench();
     let project = space.project.and_then(|it| workbench.project(it));
     let Some((bot, project)) = workbench.bot(space.bot).zip(project) else {
@@ -86,15 +85,18 @@ fn leave(space: Space, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         bot: bot.id,
         project: project.id,
     };
-    let (name, project) = (l.bot(bot), project.name.clone());
-    let goes = l.leaving_goes_with(&l.contents(workbench.contents_of(&[space])));
+    let (bot, project) = (bot.clone(), project.name.clone());
+    let contents = workbench.contents_of(&[space]);
     let desk = desk.clone();
-    window.open_alert_dialog(cx, move |dialog, _, _| {
+    window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let l = cx.language();
+        let name = l.bot(&bot);
+        let goes = l.leaving_goes_with(&l.contents(contents));
         let (desk, command) = (desk.clone(), command.clone());
         dialog
             .confirm()
             .title(l.take_out_of_question(&name, &project))
-            .description(goes.clone())
+            .description(goes)
             .button_props(
                 DialogButtonProps::default()
                     .ok_text(l.take_it_out())

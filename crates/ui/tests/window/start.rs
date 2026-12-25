@@ -17,7 +17,7 @@ const WISH: &str = "Two columns for the checkout";
 /// mia with the projects of the user, in which nothing has happened yet.
 pub fn fresh() -> Workbench {
     Workbench {
-        projects: sample::workbench(Language::English).projects,
+        projects: sample::workbench(Language::EN).projects,
         ..Workbench::default()
     }
 }

@@ -7,6 +7,9 @@
 
 extern crate gpui_kit as gpui;
 
+#[path = "../tests/sample/words.rs"]
+mod words;
+
 use std::{path::Path, sync::Arc, time::Duration};
 
 use gpui_kit::{
@@ -25,6 +28,7 @@ use mia_domain::{
     Person, Portrait, Presence, Selection, TileColor,
 };
 use mia_ui::*;
+use words::Either as _;
 
 actions!(gallery, [Ask, AcceptEdits, FullAccess]);
 
@@ -57,7 +61,9 @@ impl Gallery {
                 ..Selection::default()
             },
             name: cx.new(|cx| {
-                let hint = cx.language().pick("Name, such as Celia", "名字，比如阿青");
+                let hint = cx
+                    .language()
+                    .either("Name, such as Celia", "名字，比如阿青");
                 InputState::new(window, cx).placeholder(hint)
             }),
             agent: cx.new(|cx| {
@@ -96,9 +102,9 @@ impl Gallery {
             .child(choice(
                 "appearance",
                 [
-                    l.pick("System", "跟随系统"),
-                    l.pick("Light", "浅色"),
-                    l.pick("Dark", "深色"),
+                    l.either("System", "跟随系统"),
+                    l.either("Light", "浅色"),
+                    l.either("Dark", "深色"),
                 ],
                 self.appearance,
                 move |nth, _, cx| {
@@ -110,11 +116,11 @@ impl Gallery {
             ))
             .child(choice(
                 "language",
-                [l.pick("System", "跟随系统"), "English", "中文"],
+                [l.either("System", "跟随系统"), "English", "中文"],
                 self.language,
                 move |nth, _, cx| {
                     language(nth, cx);
-                    let chosen = [None, Some(Language::English), Some(Language::Chinese)][nth];
+                    let chosen = [None, Some(Language::EN), Some(Language::ZH_HANS)][nth];
                     choose_language(chosen, cx);
                 },
                 cx,
@@ -129,19 +135,19 @@ impl Gallery {
             recommended,
             ..Answer::default()
         };
-        let merge = l.pick(
+        let merge = l.either(
             "All tests pass. Merge into main now?",
             "测试都过了，现在合并到 main 吗？",
         );
         let merge_answers = vec![
-            answer(l.pick("Merge", "合并"), true),
-            answer(l.pick("Show diff", "先看改动"), false),
-            answer(l.pick("Not yet", "再等等"), false),
+            answer(l.either("Merge", "合并"), true),
+            answer(l.either("Show diff", "先看改动"), false),
+            answer(l.either("Not yet", "再等等"), false),
         ];
-        let publish = l.pick("Docs wants to run a command", "Docs 想运行一条命令");
+        let publish = l.either("Docs wants to run a command", "Docs 想运行一条命令");
         let publish_answers = vec![
-            answer(l.pick("Allow", "允许"), true),
-            answer(l.pick("Deny", "拒绝"), false),
+            answer(l.either("Allow", "允许"), true),
+            answer(l.either("Deny", "拒绝"), false),
         ];
         let select = Self::set(cx, |gallery| &mut gallery.row);
         let bots = portraits(4);
@@ -166,7 +172,7 @@ impl Gallery {
                     .px(pt(6.))
                     .pt(pt(8.))
                     .pb(pt(8.))
-                    .child(l.pick("Two things need you", "2 件事等你决定")),
+                    .child(l.either("Two things need you", "2 件事等你决定")),
             )
             .child(
                 div()
@@ -176,60 +182,60 @@ impl Gallery {
                         DecisionCard::choice("merge", merge, merge_answers, |_, _, _| {})
                             .asker(
                                 Some(bots[0]),
-                                l.pick("Celia", "阿青"),
-                                Some(l.pick("Fix the stream decoder", "修复流式解码器").into()),
+                                l.either("Celia", "阿青"),
+                                Some(l.either("Fix the stream decoder", "修复流式解码器").into()),
                             )
                             .on_open(|_, _| {}),
                     )
                     .child(
                         DecisionCard::choice("publish", publish, publish_answers, |_, _, _| {})
                             .command("npm publish --dry-run")
-                            .detail(l.pick(
+                            .detail(l.either(
                                 "In shop-web. Nothing is uploaded.",
                                 "在 shop-web 里运行，不会真的上传。",
                             )),
                     ),
             )
-            .child(section_label(l.pick("In progress", "进行中"), 3, cx))
+            .child(section_label(l.either("In progress", "进行中"), 3, cx))
             .child(row(
                 0,
                 1,
                 Presence::Working,
-                l.pick("Review PR 214", "检查 PR 214"),
-                l.pick("Reading src/stream.rs", "正在读 src/stream.rs"),
+                l.either("Review PR 214", "检查 PR 214"),
+                l.either("Reading src/stream.rs", "正在读 src/stream.rs"),
                 6,
             ))
             .child(row(
                 1,
                 0,
                 Presence::Working,
-                l.pick("Test four-byte emoji", "补四字节表情的测试"),
-                l.pick("Running cargo test", "正在运行 cargo test"),
+                l.either("Test four-byte emoji", "补四字节表情的测试"),
+                l.either("Running cargo test", "正在运行 cargo test"),
                 4,
             ))
             .child(row(
                 2,
                 0,
                 Presence::Unknown,
-                l.pick("Sort out the error types", "整理错误类型"),
-                l.pick("No signal from the agent", "没有收到 agent 的信号"),
+                l.either("Sort out the error types", "整理错误类型"),
+                l.either("No signal from the agent", "没有收到 agent 的信号"),
                 0,
             ))
-            .child(section_label(l.pick("Waiting", "等待外部"), 2, cx))
+            .child(section_label(l.either("Waiting", "等待外部"), 2, cx))
             .child(row(
                 3,
                 2,
                 Presence::Idle,
-                l.pick("Release 0.9", "发版 0.9"),
-                l.pick("Until CI is done", "等 CI 跑完"),
+                l.either("Release 0.9", "发版 0.9"),
+                l.either("Until CI is done", "等 CI 跑完"),
                 60,
             ))
             .child(row(
                 4,
                 3,
                 Presence::Paused,
-                l.pick("Update the API docs", "更新接口文档"),
-                l.pick("Usage limit, resumes at 9:50", "API 限流，9:50 继续"),
+                l.either("Update the API docs", "更新接口文档"),
+                l.either("Usage limit, resumes at 9:50", "API 限流，9:50 继续"),
                 60 * 26,
             ))
     }
@@ -347,26 +353,26 @@ impl Gallery {
                 .child(words)
         };
         let signs = [
-            (Sign::AtWork, l.pick("At work", "进行中")),
-            (Sign::NeedsYou, l.pick("Needs you", "等你决定")),
-            (Sign::Waiting, l.pick("Waits for others", "等别人")),
-            (Sign::Planned, l.pick("Planned", "打算做")),
-            (Sign::Done, l.pick("Done", "做完了")),
-            (Sign::Failed, l.pick("Failed", "失败")),
-            (Sign::Stopped, l.pick("Stopped", "已停止")),
-            (Sign::Unknown, l.pick("Unknown", "状态未知")),
+            (Sign::AtWork, l.either("At work", "进行中")),
+            (Sign::NeedsYou, l.either("Needs you", "等你决定")),
+            (Sign::Waiting, l.either("Waits for others", "等别人")),
+            (Sign::Planned, l.either("Planned", "打算做")),
+            (Sign::Done, l.either("Done", "做完了")),
+            (Sign::Failed, l.either("Failed", "失败")),
+            (Sign::Stopped, l.either("Stopped", "已停止")),
+            (Sign::Unknown, l.either("Unknown", "状态未知")),
         ];
         let signs = signs.map(|(it, words)| line(sign(it, pt(14.), cx), words));
         let works = Work::ALL.map(|work| work_icon(work, cx));
         let pills = row()
             .child(pill(
                 sign(Sign::AtWork, pt(13.), cx),
-                l.pick("Fix the stream decoder", "修复流式解码器"),
+                l.either("Fix the stream decoder", "修复流式解码器"),
                 cx,
             ))
             .child(pill(
                 agent_tile(CLAUDE, pt(13.)),
-                l.pick("Test four-byte emoji", "补四字节表情的测试"),
+                l.either("Test four-byte emoji", "补四字节表情的测试"),
                 cx,
             ))
             .child(pill(
@@ -401,7 +407,7 @@ impl Gallery {
             .child(
                 row()
                     .children([16., 20., 48.].map(|size| mark(pt(size))))
-                    .child(user_picture(l.pick("Lin", "林"), None, pt(28.), cx))
+                    .child(user_picture(l.either("Lin", "林"), None, pt(28.), cx))
                     .children(agents),
             )
     }
@@ -409,7 +415,7 @@ impl Gallery {
     fn type_scale(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let p = cx.palette();
-        let reading = l.pick(
+        let reading = l.either(
             "Found it: the network can split a character's UTF-8 bytes in half, while the decoder \
              takes every chunk for complete text. I will keep the incomplete tail and decode it \
              with the next chunk.",
@@ -441,39 +447,39 @@ impl Gallery {
             .gap(pt(6.))
             .child(line(
                 TextSize::greeting,
-                l.pick("What shall we do today?", "今天做点什么？"),
+                l.either("What shall we do today?", "今天做点什么？"),
             ))
             .child(line(
                 TextSize::heading,
-                l.pick("One thing needs you", "1 件事等你决定"),
+                l.either("One thing needs you", "1 件事等你决定"),
             ))
             .child(line(
                 TextSize::title,
-                l.pick(
+                l.either(
                     "All tests pass. Merge into main now?",
                     "测试都过了，现在合并到 main 吗？",
                 ),
             ))
             .child(line(
                 TextSize::pane_title,
-                l.pick("Test four-byte emoji", "补四字节表情的测试"),
+                l.either("Test four-byte emoji", "补四字节表情的测试"),
             ))
             .child(line(TextSize::reading, reading))
             .child(line(
                 |it| it.list().font_weight(STRONG),
-                l.pick("Fix the stream decoder", "修复流式解码器 stream decoder"),
+                l.either("Fix the stream decoder", "修复流式解码器 stream decoder"),
             ))
             .child(line(
                 TextSize::list,
-                l.pick("Fix the stream decoder", "修复流式解码器 stream decoder"),
+                l.either("Fix the stream decoder", "修复流式解码器 stream decoder"),
             ))
             .child(line(
                 TextSize::detail,
-                l.pick("Show the changes first", "先看改动 Show the changes"),
+                l.either("Show the changes first", "先看改动 Show the changes"),
             ))
             .child(line(
                 TextSize::second,
-                l.pick("Reading src/stream.rs", "正在读 src/stream.rs"),
+                l.either("Reading src/stream.rs", "正在读 src/stream.rs"),
             ))
             .child(line(
                 TextSize::code,
@@ -481,7 +487,7 @@ impl Gallery {
             ))
             .child(line(
                 TextSize::label,
-                l.pick("Opus 5.6 · high · 6 min", "Opus 5.6 · 高 · 6 分"),
+                l.either("Opus 5.6 · high · 6 min", "Opus 5.6 · 高 · 6 分"),
             ))
     }
 
@@ -493,8 +499,8 @@ impl Gallery {
             label: label.into(),
         };
         let effort = OptionKind::Choice(vec![
-            effort("low", l.pick("Low", "低")),
-            effort("high", l.pick("High", "高")),
+            effort("low", l.either("Low", "低")),
+            effort("high", l.either("High", "高")),
         ]);
         let temperature = OptionKind::Number {
             min: 0.,
@@ -502,22 +508,27 @@ impl Gallery {
             step: 0.1,
         };
         let specs = [
-            ("effort", l.pick("Effort", "思考强度"), effort, Some("high")),
+            (
+                "effort",
+                l.either("Effort", "思考强度"),
+                effort,
+                Some("high"),
+            ),
             (
                 "fast",
-                l.pick("Fast mode", "快速模式"),
+                l.either("Fast mode", "快速模式"),
                 OptionKind::Switch,
                 None,
             ),
             (
                 "temperature",
-                l.pick("Temperature", "温度"),
+                l.either("Temperature", "温度"),
                 temperature,
                 None,
             ),
             (
                 "stop",
-                l.pick("Stop word", "停止词"),
+                l.either("Stop word", "停止词"),
                 OptionKind::Text,
                 None,
             ),
@@ -567,40 +578,43 @@ impl Gallery {
                 row()
                     .child(main_button(
                         "merge-main",
-                        l.pick("Merge into main", "合并到 main"),
+                        l.either("Merge into main", "合并到 main"),
                     ))
-                    .child(button("open-pr", l.pick("Open a PR", "开 PR")))
+                    .child(button("open-pr", l.either("Open a PR", "开 PR")))
                     .child(discard_button(l))
-                    .child(small_button("small", l.pick("How to install", "怎样安装")))
-                    .child(button("busy", l.pick("Fetching", "正在获取")).loading(true))
+                    .child(small_button(
+                        "small",
+                        l.either("How to install", "怎样安装"),
+                    ))
+                    .child(button("busy", l.either("Fetching", "正在获取")).loading(true))
                     .child(component::Disableable::disabled(
-                        button("off", l.pick("Undo", "撤销")),
+                        button("off", l.either("Undo", "撤销")),
                         true,
                     ))
                     .child(div().flex_1())
                     .child(icon_button(
                         "alerts",
                         Icon::News,
-                        l.pick("Notifications", "通知"),
+                        l.either("Notifications", "通知"),
                     ))
                     .child(icon_button(
                         "settings",
                         Icon::Settings,
-                        l.pick("Settings", "设置"),
+                        l.either("Settings", "设置"),
                     )),
             )
             .child(
                 row()
                     .child(chip(
                         "model",
-                        l.pick("Opus 5.6 · high", "Opus 5.6 · 高"),
+                        l.either("Opus 5.6 · high", "Opus 5.6 · 高"),
                         cx,
                     ))
                     .child(permission_chip(l, cx))
                     .child(div().flex_1())
                     .child(choice(
                         "mode",
-                        [l.pick("Chat", "聊天"), l.pick("Terminal", "终端")],
+                        [l.either("Chat", "聊天"), l.either("Terminal", "终端")],
                         self.mode,
                         move |nth, _, cx| mode(nth, cx),
                         cx,
@@ -610,27 +624,27 @@ impl Gallery {
                 row()
                     .child(
                         div().w(pt(184.)).child(
-                            text_field(&self.name, l.pick("Name of the bot", "bot 的名字"), cx)
+                            text_field(&self.name, l.either("Name of the bot", "bot 的名字"), cx)
                                 .id("name"),
                         ),
                     )
                     .child(div().w(pt(148.)).child(select(
                         &self.agent,
-                        l.pick("Agent", "agent"),
+                        l.either("Agent", "agent"),
                         cx,
                     )))
                     .child(div().flex_1())
                     .child(
                         Switch::new("notify")
                             .checked(self.notify)
-                            .label(l.pick("Notify me", "通知我"))
+                            .label(l.either("Notify me", "通知我"))
                             .on_change(move |&on, _, cx| notify(on, cx)),
                     )
                     .child(div().w(pt(6.)))
                     .child(
                         Checkbox::new("trust")
                             .checked(true)
-                            .label(l.pick("Trust this project", "信任这个项目")),
+                            .label(l.either("Trust this project", "信任这个项目")),
                     ),
             )
             .child(options)
@@ -638,30 +652,30 @@ impl Gallery {
                 row()
                     .child(work_tag(
                         Icon::Read,
-                        l.pick("Read 2 files", "读取了 2 个文件"),
+                        l.either("Read 2 files", "读取了 2 个文件"),
                         cx,
                     ))
                     .child(work_tag(
                         Icon::Search,
-                        l.pick("Searched emoji", "搜索 emoji"),
+                        l.either("Searched emoji", "搜索 emoji"),
                         cx,
                     ))
                     .child(work_tag(
                         Icon::Thought,
-                        l.pick("Thought for 8 s", "思考了 8 秒"),
+                        l.either("Thought for 8 s", "思考了 8 秒"),
                         cx,
                     ))
                     .child(tag("worker", cx))
-                    .child(tag(l.pick("hands over work", "分派工作"), cx))
+                    .child(tag(l.either("hands over work", "分派工作"), cx))
                     .child(count_badge(1, cx))
                     .child(count_badge(12, cx)),
             )
             .child(panel_tabs(
                 "panel",
                 [
-                    l.pick("Changes", "改动"),
-                    l.pick("Browser", "浏览器"),
-                    l.pick("Items", "事项"),
+                    l.either("Changes", "改动"),
+                    l.either("Browser", "浏览器"),
+                    l.either("Items", "事项"),
                 ],
                 self.panel,
                 move |nth, _, cx| panel(nth, cx),
@@ -712,8 +726,8 @@ impl Gallery {
         let banner = |character, height: f32, stands, state, says: &'static str| {
             Banner::new(Portrait::Drawn(character), pt(height), stands)
                 .child(words(
-                    l.pick("Celia", "阿青"),
-                    l.pick("Fix the stream decoder", "修复流式解码器"),
+                    l.either("Celia", "阿青"),
+                    l.either("Fix the stream decoder", "修复流式解码器"),
                     cx,
                 ))
                 .child(banner_pill(Sign::of(state), says, cx))
@@ -724,28 +738,28 @@ impl Gallery {
                 48.,
                 Stands::Left,
                 Presence::NeedsYou,
-                l.pick("Needs you", "等你"),
+                l.either("Needs you", "等你"),
             ),
             banner(
                 Character::Animal(Animal::Fox),
                 50.,
                 Stands::Left,
                 Presence::Working,
-                l.pick("At work", "进行中"),
+                l.either("At work", "进行中"),
             ),
             banner(
                 Character::Person(Person::Witch),
                 74.,
                 Stands::Right,
                 Presence::Waiting,
-                l.pick("Waits", "在等"),
+                l.either("Waits", "在等"),
             ),
             banner(
                 Character::Animal(Animal::Dragon),
                 82.,
                 Stands::Right,
                 Presence::Failed,
-                l.pick("Failed", "失败"),
+                l.either("Failed", "失败"),
             ),
         ];
         let banners = banners.map(|banner| div().w(pt(360.)).child(banner));
@@ -773,34 +787,34 @@ fn portraits(count: usize) -> Vec<Portrait> {
 }
 
 fn discard_button(l: Language) -> Button {
-    button("discard", l.pick("Discard", "丢弃")).on_click(move |_, window, cx| {
+    button("discard", l.either("Discard", "丢弃")).on_click(move |_, window, cx| {
         window.open_alert_dialog(cx, move |dialog, _, _| {
             dialog
                 .confirm()
-                .title(l.pick("Discard the changes in 2 files?", "丢弃 2 个文件的改动？"))
-                .description(l.pick(
+                .title(l.either("Discard the changes in 2 files?", "丢弃 2 个文件的改动？"))
+                .description(l.either(
                     "40 added lines in src/stream.rs and tests/emoji.rs will be lost.",
                     "src/stream.rs 和 tests/emoji.rs 里新增的 40 行会丢失。",
                 ))
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text(l.pick("Discard 2 files", "丢弃 2 个文件"))
-                        .cancel_text(l.pick("Keep them", "保留")),
+                        .ok_text(l.either("Discard 2 files", "丢弃 2 个文件"))
+                        .cancel_text(l.either("Keep them", "保留")),
                 )
         });
     })
 }
 
 fn permission_chip(l: Language, cx: &App) -> impl IntoElement {
-    chip("permission", l.pick("Ask first", "先问再做"), cx).dropdown_menu(move |menu, _, _| {
-        menu.menu_with_check(l.pick("Ask first", "先问再做"), true, Box::new(Ask))
+    chip("permission", l.either("Ask first", "先问再做"), cx).dropdown_menu(move |menu, _, _| {
+        menu.menu_with_check(l.either("Ask first", "先问再做"), true, Box::new(Ask))
             .menu_with_check(
-                l.pick("Accept edits", "允许改文件"),
+                l.either("Accept edits", "允许改文件"),
                 false,
                 Box::new(AcceptEdits),
             )
             .menu_with_check(
-                l.pick("Full access", "全部允许"),
+                l.either("Full access", "全部允许"),
                 false,
                 Box::new(FullAccess),
             )
@@ -821,8 +835,8 @@ impl Render for Gallery {
             pane(cx).gap(pt(12.)).p(pt(16.)).child(title).child(content)
         };
         let nothing = empty_state(
-            l.pick("Nothing needs you", "没有等你处理的事"),
-            l.pick(
+            l.either("Nothing needs you", "没有等你处理的事"),
+            l.either(
                 "Three bots are at work. You will hear from them here.",
                 "三个 bot 正在干活，有事会在这里告诉你。",
             ),
@@ -838,28 +852,28 @@ impl Render for Gallery {
             .child(pane(cx).flex_1().justify_center().child(nothing));
         let sections = [
             (
-                l.pick("Controls", "控件"),
+                l.either("Controls", "控件"),
                 self.controls(window, cx).into_any_element(),
             ),
             (
-                l.pick("Signs and pictures", "标志和图片"),
+                l.either("Signs and pictures", "标志和图片"),
                 self.signs(cx).into_any_element(),
             ),
             (
-                l.pick("Portraits", "头像"),
+                l.either("Portraits", "头像"),
                 self.portraits(cx).into_any_element(),
             ),
-            (l.pick("Icons", "图标"), self.icons(cx).into_any_element()),
+            (l.either("Icons", "图标"), self.icons(cx).into_any_element()),
             (
-                l.pick("Type", "字体"),
+                l.either("Type", "字体"),
                 self.type_scale(cx).into_any_element(),
             ),
             (
-                l.pick("Surfaces", "表面"),
+                l.either("Surfaces", "表面"),
                 self.surfaces(cx).into_any_element(),
             ),
             (
-                l.pick("Colours", "颜色"),
+                l.either("Colours", "颜色"),
                 self.colours(cx).into_any_element(),
             ),
         ];
@@ -922,8 +936,7 @@ fn take_pictures(directory: &Path) {
     );
     cx.update(mia_ui::init);
     for (mode, appearance) in [(ThemeMode::Light, 1), (ThemeMode::Dark, 2)] {
-        for (language, name, chosen) in [(Language::English, "en", 1), (Language::Chinese, "zh", 2)]
-        {
+        for (language, name, chosen) in [(Language::EN, "en", 1), (Language::ZH_HANS, "zh", 2)] {
             cx.update(|cx| {
                 choose_appearance(Some(mode), cx);
                 choose_language(Some(language), cx);

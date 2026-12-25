@@ -7,7 +7,7 @@ use gpui_kit::{
     MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, Window, point, px,
     test::{TestEventExt as _, TestWindowExt as _},
 };
-use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+use jiff::{SignedDuration, Timestamp, civil, tz::TimeZone};
 use mia_browser::{Fetched, NoBrowser};
 use mia_domain::*;
 use mia_models::{Draft, Helper};
@@ -15,9 +15,9 @@ use mia_ui::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{
+use super::{
     Shown, models,
-    sample::{self, Backstage, CELIA, ROWAN, Talk, id},
+    sample::{self, Backstage, CELIA, Either as _, ROWAN, Talk, id},
 };
 
 pub struct Scene {
@@ -59,7 +59,7 @@ pub const SCENES: &[Scene] = &[
             |window, cx| paste_picture(sample::chart(2, 900, 600).content(), window, cx),
             |window, cx| {
                 let words = "Neither, more like this";
-                window.input(cx.language().pick(words, "都不是，更像这样"), cx)
+                window.input(cx.language().either(words, "都不是，更像这样"), cx)
             },
         ],
     },
@@ -118,7 +118,7 @@ pub const SCENES: &[Scene] = &[
             |window, cx| window.press("c", cx),
             |window, cx| {
                 let words = "Is `Tail` a good name for it?";
-                window.input(cx.language().pick(words, "`Tail` 这个名字合适吗？"), cx)
+                window.input(cx.language().either(words, "`Tail` 这个名字合适吗？"), cx)
             },
             |window, cx| window.press("enter", cx),
             |window, cx| window.press("f7", cx),
@@ -210,7 +210,7 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(13),
         acts: &[
             |window, cx| window.press("ctrl-k", cx),
-            |window, cx| window.input(cx.language().pick("dec", "解码"), cx),
+            |window, cx| window.input(cx.language().either("dec", "解码"), cx),
         ],
     },
     Scene {
@@ -325,14 +325,7 @@ pub const SCENES: &[Scene] = &[
             state
         },
         memory: || opened(17),
-        acts: &[|window, cx| {
-            click(
-                "conversation",
-                cx.language().pick("Do not allow", "不允许"),
-                window,
-                cx,
-            )
-        }],
+        acts: &[|window, cx| click("conversation", cx.language().do_not_allow(), window, cx)],
     },
     Scene {
         name: "quitting",
@@ -373,7 +366,8 @@ pub const SCENES: &[Scene] = &[
             |window, cx| {
                 let wish = "Make the checkout two columns, and one on phones";
                 window.input(
-                    cx.language().pick(wish, "将结算页改为两栏，手机端保持单栏"),
+                    cx.language()
+                        .either(wish, "将结算页改为两栏，手机端保持单栏"),
                     cx,
                 )
             },
@@ -389,7 +383,7 @@ pub const SCENES: &[Scene] = &[
             |window, cx| paste_picture(sample::chart(4, 500, 700).content(), window, cx),
             |window, cx| {
                 let wish = "Why do these two reports not agree?";
-                window.input(cx.language().pick(wish, "这两份报表为什么对不上？"), cx)
+                window.input(cx.language().either(wish, "这两份报表为什么对不上？"), cx)
             },
         ],
     },
@@ -405,8 +399,8 @@ pub const SCENES: &[Scene] = &[
         state: busy,
         memory: || at("Overview"),
         acts: &[|window, cx| {
-            let needs = cx.language().pick("Waits for you 2", "等你 2");
-            click("window", needs, window, cx)
+            let needs = cx.language().only_those_who_wait(2);
+            click("window", &needs, window, cx)
         }],
     },
     Scene {
@@ -437,7 +431,7 @@ pub const SCENES: &[Scene] = &[
         state: |l| at_work_together(sample::crowded_mission(l, Formation::Orchestrator), l),
         memory: mission_open,
         acts: &[|window, cx| {
-            let by_duty = cx.language().pick("By duty", "按职责");
+            let by_duty = cx.language().usage_by_duty();
             click("stage", by_duty, window, cx)
         }],
     },
@@ -490,7 +484,7 @@ pub const SCENES: &[Scene] = &[
         state: |l| at_work_together(sample::mission(l, Formation::Swarm), l),
         memory: mission_open,
         acts: &[|window, cx| {
-            let name = cx.language().pick("Field", "页面");
+            let name = cx.language().either("Field", "页面");
             open_row("stage", name, window, cx)
         }],
     },
@@ -537,7 +531,7 @@ pub const SCENES: &[Scene] = &[
                 let words = "Keep the coupon code trimmed when a line splits.";
                 window.input(
                     cx.language()
-                        .pick(words, "分片在字符中间断开时，优惠码首尾空格也要去掉。"),
+                        .either(words, "分片在字符中间断开时，优惠码首尾空格也要去掉。"),
                     cx,
                 )
             },
@@ -837,7 +831,7 @@ pub const SCENES: &[Scene] = &[
             let l = cx.language();
             click(
                 l.duty_build(),
-                &l.row(&["GPT", "medium", l.pick("simple parts", "常规任务")]),
+                &l.row(&["GPT", "medium", l.either("simple parts", "常规任务")]),
                 window,
                 cx,
             );
@@ -877,7 +871,7 @@ pub const SCENES: &[Scene] = &[
         name: "settings-you",
         state: |l| {
             let mut state = usual(l);
-            let user = json!({ "name": l.pick("Lin", "林"), "picture": id::<Uuid>(1) });
+            let user = json!({ "name": l.either("Lin", "林"), "picture": id::<Uuid>(1) });
             let workbench = state.workbench.as_mut().unwrap();
             workbench.settings.insert(UserSettings::NAME.into(), user);
             state
@@ -950,7 +944,7 @@ pub const SCENES: &[Scene] = &[
         state: with_models,
         memory: || set_at(json!("Look")),
         acts: &[|window, cx| {
-            let words = cx.language().pick("prov", "提");
+            let words = cx.language().either("prov", "提");
             let field = cx.language().search_the_settings();
             click("window", field, window, cx);
             window.input(words, cx);
@@ -967,7 +961,7 @@ pub const SCENES: &[Scene] = &[
         state: with_exchanges,
         memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
-            let release = cx.language().pick("Get 0.9 ready", "把 0.9");
+            let release = cx.language().either("Get 0.9 ready", "把 0.9");
             open_row("conversations", release, window, cx)
         }],
     },
@@ -977,18 +971,18 @@ pub const SCENES: &[Scene] = &[
         memory: || json!({ "page": "Messages" }),
         acts: &[
             |window, cx| {
-                let release = cx.language().pick("Get 0.9 ready", "把 0.9");
+                let release = cx.language().either("Get 0.9 ready", "把 0.9");
                 open_row("conversations", release, window, cx)
             },
             |window, cx| {
                 let l = cx.language();
-                let field = l.tell_something(l.pick("Iris", "小雨"));
+                let field = l.tell_something(l.either("Iris", "小雨"));
                 click("talk", &field, window, cx)
             },
             |window, cx| paste_picture(sample::chart(2, 900, 600).content(), window, cx),
             |window, cx| {
                 let words = "And this one goes below it";
-                window.input(cx.language().pick(words, "这张放在它下面"), cx)
+                window.input(cx.language().either(words, "这张放在它下面"), cx)
             },
         ],
     },
@@ -997,7 +991,7 @@ pub const SCENES: &[Scene] = &[
         state: with_exchanges,
         memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
-            let endless = cx.language().pick("Agree on one name", "给这些错误");
+            let endless = cx.language().either("Agree on one name", "给这些错误");
             open_row("conversations", endless, window, cx)
         }],
     },
@@ -1008,7 +1002,7 @@ pub const SCENES: &[Scene] = &[
         acts: &[|window, cx| {
             let lost = cx
                 .language()
-                .pick("Are the API docs right?", "接口文档对吗");
+                .either("Are the API docs right?", "接口文档对吗");
             open_row("conversations", lost, window, cx)
         }],
     },
@@ -1017,7 +1011,7 @@ pub const SCENES: &[Scene] = &[
         state: with_exchanges,
         memory: || json!({ "page": "Messages" }),
         acts: &[|window, cx| {
-            let stopped = cx.language().pick("Tidy up", "清理旧的");
+            let stopped = cx.language().either("Tidy up", "清理旧的");
             open_row("conversations", stopped, window, cx)
         }],
     },
@@ -1059,20 +1053,20 @@ pub const SCENES: &[Scene] = &[
         name: "new-bot-named",
         state: usual,
         memory: || json!({ "page": "NewBot" }),
-        acts: &[|window, cx| window.input(cx.language().pick("Juniper", "小满"), cx)],
+        acts: &[|window, cx| window.input(cx.language().either("Juniper", "小满"), cx)],
     },
     Scene {
         name: "new-bot-told",
         state: nothing_yet,
         memory: || json!({ "page": "NewBot" }),
         acts: &[
-            |window, cx| window.input(cx.language().pick("Juniper", "小满"), cx),
+            |window, cx| window.input(cx.language().either("Juniper", "小满"), cx),
             // From here on it is about to be there.
             |window, cx| window.press("enter", cx),
             |window, cx| window.press("ctrl-k", cx),
             |window, cx| {
                 let words = ("Juniper, prepare the release", "小满，准备发布");
-                window.input(cx.language().pick(words.0, words.1), cx)
+                window.input(cx.language().either(words.0, words.1), cx)
             },
         ],
     },
@@ -1083,8 +1077,8 @@ pub const SCENES: &[Scene] = &[
         acts: &[
             |window, cx| window.press("enter", cx),
             |window, cx| {
-                let pi = cx.language().pick("Pi, Not installed", "Pi, 未安装");
-                click("new-bot", pi, window, cx)
+                let pi = format!("Pi, {}", cx.language().not_installed());
+                click("new-bot", &pi, window, cx)
             },
         ],
     },
@@ -1094,20 +1088,12 @@ pub const SCENES: &[Scene] = &[
         memory: || json!({ "page": "NewBot" }),
         acts: &[
             |window, cx| {
-                let reviewer = cx.language().pick(
-                    "Reviewer, Reads every change before it goes in, and says what has to be \
-                     different., Weekdays at 09:00",
-                    "审查员, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
-                );
-                reveal("details", reviewer, window, cx)
+                let reviewer = reviewer(cx.language());
+                reveal("details", &reviewer, window, cx)
             },
             |window, cx| {
-                let reviewer = cx.language().pick(
-                    "Reviewer, Reads every change before it goes in, and says what has to be \
-                     different., Weekdays at 09:00",
-                    "审查员, 合并前审阅改动，指出必须修改之处。, 工作日 09:00",
-                );
-                click("details", reviewer, window, cx)
+                let reviewer = reviewer(cx.language());
+                click("details", &reviewer, window, cx)
             },
             |window, cx| {
                 let habit = cx.language().reviewer_habit();
@@ -1231,11 +1217,11 @@ pub const SCENES: &[Scene] = &[
         memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[
             |window, cx| {
-                let topic = cx.language().pick("releases", "发版");
+                let topic = cx.language().either("releases", "发版");
                 reveal("details", topic, window, cx)
             },
             |window, cx| {
-                let topic = cx.language().pick("releases", "发版");
+                let topic = cx.language().either("releases", "发版");
                 click("details", topic, window, cx)
             },
             |window, cx| {
@@ -1250,22 +1236,22 @@ pub const SCENES: &[Scene] = &[
         memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[
             |window, cx| {
-                let edit = cx.language().pick("Change Memory", "修改记忆");
-                reveal("details", edit, window, cx)
+                let edit = of_memory(cx.language(), |l| l.change_this());
+                reveal("details", &edit, window, cx)
             },
             |window, cx| {
-                let edit = cx.language().pick("Change Memory", "修改记忆");
-                click("details", edit, window, cx)
+                let edit = of_memory(cx.language(), |l| l.change_this());
+                click("details", &edit, window, cx)
             },
             |window, cx| {
-                let line = cx.language().pick(
+                let line = cx.language().either(
                     "- Tea, not coffee.\n- Questions before 17:00.\n",
                     "- 喝茶，不喝咖啡。\n- 问题在 17:00 前准备好。\n",
                 );
                 window.input(line, cx)
             },
             |_, cx| {
-                let hers = cx.language().pick(
+                let hers = cx.language().either(
                     "- The user reads diffs in the morning.\n",
                     "- 用户早上看改动。\n",
                 );
@@ -1275,8 +1261,8 @@ pub const SCENES: &[Scene] = &[
                 files.insert(BotFile::Memory, hers.into());
             },
             |window, cx| {
-                let save = cx.language().pick("Save Memory", "保存记忆");
-                click("profile", save, window, cx)
+                let save = of_memory(cx.language(), |l| l.save());
+                click("profile", &save, window, cx)
             },
         ],
     },
@@ -1338,13 +1324,14 @@ pub const SCENES: &[Scene] = &[
             memory["panel"] = json!("Items");
             memory
         },
-        acts: &[|window, cx| {
-            let planned = cx.language().pick(
-                "Split up the settings page, #18  ·  Celia, 2 d",
-                "拆分设置页面, #18  ·  阿青, 2 天",
-            );
-            click("item", planned, window, cx)
-        }],
+        acts: &[
+            |window, cx| open_row("side", cx.language().items_planned(), window, cx),
+            |window, cx| {
+                let planned = cx.language();
+                let planned = planned.either("Split up the settings page", "拆分设置页面");
+                open_row("side", planned, window, cx)
+            },
+        ],
     },
     Scene {
         name: "item-dropped",
@@ -1357,7 +1344,7 @@ pub const SCENES: &[Scene] = &[
         },
         acts: &[|window, cx| {
             let drop = cx.language().drop_it();
-            click("item", drop, window, cx)
+            click("side", drop, window, cx)
         }],
     },
     Scene {
@@ -1369,12 +1356,12 @@ pub const SCENES: &[Scene] = &[
             |window, cx| {
                 let new = cx
                     .language()
-                    .new_item_for(cx.language().pick("Celia", "阿青"));
+                    .new_item_for(cx.language().either("Celia", "阿青"));
                 window.input(&new, cx)
             },
             |window, cx| window.press("enter", cx),
             |window, cx| {
-                let title = cx.language().pick("Speed up the tests", "让测试跑得更快");
+                let title = cx.language().either("Speed up the tests", "让测试跑得更快");
                 window.input(title, cx)
             },
         ],
@@ -1411,16 +1398,9 @@ pub const SCENES: &[Scene] = &[
         memory: || json!({ "page": "Automations" }),
         acts: &[
             open_morning,
+            |window, cx| reveal("details", saturday(cx.language()), window, cx),
             |window, cx| {
-                reveal(
-                    "details",
-                    cx.language().pick("Saturday", "星期六"),
-                    window,
-                    cx,
-                )
-            },
-            |window, cx| {
-                let saturday = cx.language().pick("Saturday", "星期六");
+                let saturday = saturday(cx.language());
                 click("details", saturday, window, cx)
             },
         ],
@@ -1551,7 +1531,7 @@ pub const SCENES: &[Scene] = &[
         state: |l| talking(l, SessionState::Working, sample::emoji(l)),
         memory: || opened(SHOWN),
         acts: &[|window, cx| {
-            let words = cx.language().pick(
+            let words = cx.language().either(
                 "Skin tones too, please: 👍🏽 is one person, not two.\nAnd flags.",
                 "肤色也要算上：👍🏽 是一个人，不是两个。\n还有国旗。",
             );
@@ -1777,7 +1757,7 @@ pub const SCENES: &[Scene] = &[
             |window, cx| paste_picture(sample::chart(3, 500, 900).content(), window, cx),
             |window, cx| {
                 let words = "And these two, are they any better?";
-                window.input(cx.language().pick(words, "这两张呢，好一点没有？"), cx)
+                window.input(cx.language().either(words, "这两张呢，好一点没有？"), cx)
             },
         ],
     },
@@ -1786,8 +1766,8 @@ pub const SCENES: &[Scene] = &[
         state: with_pictures,
         memory: || opened(SHOWN),
         acts: &[|window, cx| {
-            let first = cx.language().pick("Picture 1", "图片 1");
-            click("conversation", first, window, cx)
+            let first = cx.language().picture_number(1);
+            click("conversation", &first, window, cx)
         }],
     },
     Scene {
@@ -1802,7 +1782,7 @@ pub const SCENES: &[Scene] = &[
         memory: || opened(SHOWN),
         acts: &[
             |window, cx| window.press("ctrl-f", cx),
-            |window, cx| window.input(cx.language().pick("character", "字符"), cx),
+            |window, cx| window.input(cx.language().either("character", "字符"), cx),
             |window, cx| window.press("enter", cx),
         ],
     },
@@ -1836,7 +1816,7 @@ fn busy(l: Language) -> State {
     let said = [
         (
             14,
-            l.pick(
+            l.either(
                 "The timeout is written down in **three places**, and they differ: 30 s, 45 s and \
                  none at all in `client.rs`. I look at who calls it before I say what to change.",
                 "超时时间写在**三个地方**，还不一样：30 秒、45 秒，`client.rs` 里干脆没有。\
@@ -1845,7 +1825,7 @@ fn busy(l: Language) -> State {
         ),
         (
             15,
-            l.pick(
+            l.either(
                 "`ReadError` now names what went wrong instead of where: `Truncated`, `TooLarge` \
                  and `NotText`. Next come the places that match on it.",
                 "`ReadError` 现在说的是出了什么错，不再是错在哪里：`Truncated`、`TooLarge` 和 \
@@ -1854,14 +1834,14 @@ fn busy(l: Language) -> State {
         ),
         (
             151,
-            l.pick(
+            l.either(
                 "I begin with `flush`, because every other error of the writer comes from there.",
                 "我先从 `flush` 开始，写入端的其他错误都是从那里来的。",
             ),
         ),
         (
             100 + sample::IRIS,
-            l.pick(
+            l.either(
                 "The tag is set and the packages are built. As soon as CI is through, I ask you \
                  whether 0.9 may go out.",
                 "标签打好了，安装包也构建完了。等 CI 跑完，我就来问你 0.9 能不能发。",
@@ -1891,7 +1871,7 @@ fn landed(l: Language, has_asked: bool) -> State {
     let item = items.find(|it| it.number == 12).unwrap();
     item.proceed(sample::ago(4)).unwrap();
     if has_asked {
-        let question = l.pick(
+        let question = l.either(
             "All tests pass, and I have read the changes. Merge them now?",
             "测试都过了，改动我也看过了。现在合并吗？",
         );
@@ -1908,7 +1888,7 @@ fn landed(l: Language, has_asked: bool) -> State {
     state.backstage.has_changed(id(12), Ok(review));
     let draft = Draft {
         text: l
-            .pick(
+            .either(
                 "Decode characters that are split between chunks\n\nThe decoder keeps the first \
                  bytes of a character until the rest arrives. `finish` reports a stream that ends \
                  within one.",
@@ -1993,11 +1973,11 @@ fn working_in(projects: u128, l: Language) -> State {
 
 /// The longest name and position that anybody would think of.
 fn long_name(l: Language) -> (String, String) {
-    let name = l.pick(
+    let name = l.either(
         "Celia of the Overlong Family Name",
         "名字特别特别长的阿青同学",
     );
-    let position = l.pick(
+    let position = l.either(
         "Engineer for everything about streams",
         "负责全部流式处理模块的工程师",
     );
@@ -2019,12 +1999,12 @@ fn with_automations(l: Language) -> State {
 fn open_first(window: &mut Window, cx: &mut App) {
     let failing = cx
         .language()
-        .pick("Watch the release branch", "关注发布分支");
+        .either("Watch the release branch", "关注发布分支");
     open_row("automations", failing, window, cx);
 }
 
 fn open_morning(window: &mut Window, cx: &mut App) {
-    let morning = cx.language().pick("Morning look", "晨间检查");
+    let morning = cx.language().either("Morning look", "晨间检查");
     open_row("automations", morning, window, cx);
 }
 
@@ -2039,6 +2019,23 @@ fn open_row(list: &'static str, name: &str, window: &mut Window, cx: &mut App) {
     click(list, &row, window, cx);
 }
 
+/// The name of the template for a bot that reviews.
+fn reviewer(l: Language) -> String {
+    let morning = l.weekdays_at(&l.clock(civil::time(9, 0, 0, 0)));
+    [l.reviewer(), l.reviewer_job(), &morning].join(", ")
+}
+
+/// The name of this button of the file in which a bot keeps its memory.
+fn of_memory(l: Language, button: fn(Language) -> &'static str) -> String {
+    l.button_of_file(button(l), l.memory())
+}
+
+fn saturday(l: Language) -> &'static str {
+    let mut week = l.week().iter();
+    let day = week.find(|day| day.weekday == civil::Weekday::Saturday);
+    &day.expect("every week has one").full
+}
+
 /// The bots have written to each other.
 fn with_exchanges(l: Language) -> State {
     State {
@@ -2050,7 +2047,7 @@ fn with_exchanges(l: Language) -> State {
 /// The user has shown a bot something in one of them.
 fn exchanges_with_a_picture(l: Language) -> State {
     let mut state = with_exchanges(l);
-    let words = l.pick(
+    let words = l.either(
         "Put this chart into the release notes",
         "把这张图放进发布说明",
     );
@@ -2086,7 +2083,7 @@ fn at_home(l: Language) -> State {
 
 /// What a bot that has been at work for a while knows about itself.
 fn papers(l: Language) -> BTreeMap<BotFile, String> {
-    let identity = l.pick(
+    let identity = l.either(
         "You turn a wish into finished code: understood, built, tested and ready to look at.\n\n\
          ## How you work\n\n\
          - **Understand before you build.** Read the code around the change and the rules in \
@@ -2103,7 +2100,7 @@ fn papers(l: Language) -> BTreeMap<BotFile, String> {
          - 为了通过测试而放宽测试。\n\
          - 未经要求就推送到 `main`。\n",
     );
-    let memory = l.pick(
+    let memory = l.either(
         "- The user reads diffs in the evening; have questions ready by 18:00.\n\
          - `shop-web` needs `pnpm install` in a fresh worktree.\n\
          - Emoji in the stream tests: see topic *stream decoder*.\n",
@@ -2111,16 +2108,16 @@ fn papers(l: Language) -> BTreeMap<BotFile, String> {
          - `shop-web` 的新 worktree 需要先运行 `pnpm install`。\n\
          - 流式测试中的表情符号：见专题“流式解码”。\n",
     );
-    let decoder = l.pick(
+    let decoder = l.either(
         "The decoder keeps up to three bytes between two chunks. `flush` must be called at the \
          end, or the last character is lost.\n",
         "解码器在两个分片之间最多保留三个字节。结束时必须调用 `flush`，否则会丢失最后一个字符。\n",
     );
-    let release = l.pick(
+    let release = l.either(
         "Versions are tagged `v0.9.0`, and the changelog is written by hand.\n",
         "版本 tag 的格式为 `v0.9.0`，更新日志手工编写。\n",
     );
-    let topic = |l: Language, en, zh| BotFile::Topic(l.pick(en, zh).into());
+    let topic = |l: Language, en, zh| BotFile::Topic(l.either(en, zh).into());
     [
         (BotFile::Identity, identity),
         (BotFile::Memory, memory),
@@ -2137,21 +2134,21 @@ fn with_a_past(l: Language) -> State {
     let Ok(workbench) = &mut state.workbench else {
         unreachable!("the usual workbench can be used");
     };
-    let title = l.pick("Fix the stream decoder", "修复流式解码器");
+    let title = l.either("Fix the stream decoder", "修复流式解码器");
     let mut item = sample::item(12, title, CELIA);
     let now = workbench.item(id(12)).expect("it is there").clone();
     item.done_means.clone_from(&now.done_means);
     item.asker = now.asker;
     item.proceed(sample::ago(2700)).unwrap();
-    let question = l.pick(
+    let question = l.either(
         "Keep the old reader for one more release?",
         "旧的读取端要不要再留一个版本？",
     );
-    let keep = l.pick("Yes, until 1.0", "留到 1.0");
+    let keep = l.either("Yes, until 1.0", "留到 1.0");
     let old = sample::decision(question, &[keep]);
     item.ask(old, sample::ago(1500)).unwrap();
     item.decide(keep, sample::ago(1440)).unwrap();
-    item.wait(l.pick("CI", "CI 完成").into(), sample::ago(40))
+    item.wait(l.either("CI", "CI 完成").into(), sample::ago(40))
         .unwrap();
     let ItemState::NeedsYou(open) = now.state() else {
         unreachable!("it waits for the user");
@@ -2170,7 +2167,7 @@ fn with_a_past(l: Language) -> State {
     let mut first = sample::session(
         121,
         sample::worker(CELIA, 12),
-        l.pick("Find out where the bytes go", "查清楚字节丢在哪里"),
+        l.either("Find out where the bytes go", "查清楚字节丢在哪里"),
         SessionState::Stopped { interrupted: false },
         1600,
     );
@@ -2231,15 +2228,15 @@ fn with_pictures(l: Language) -> State {
         pictures: pictures.iter().copied().map(id).collect(),
         ..Words::default()
     };
-    let slow = l.pick(
+    let slow = l.either(
         "The report looks like this since yesterday. What is wrong with it?",
         "从昨天起报表就是这样，哪里不对？",
     );
-    let answer = l.pick(
+    let answer = l.either(
         "The bars begin at different heights: the axis is cut off at 15, so small differences look large.",
         "柱子的起点不一样：坐标轴从 15 开始，所以很小的差别看起来很大。",
     );
-    let before = l.pick("Before, and with your change:", "改之前，和你改了之后：");
+    let before = l.either("Before, and with your change:", "改之前，和你改了之后：");
     let talk = sample::Script::since(12)
         .after(0, Entry::User(words(slow, &[901])))
         .after(20, sample::says(answer))
@@ -2251,7 +2248,7 @@ fn with_pictures(l: Language) -> State {
     let charts = charts.map(|(n, number, width)| (id(n), sample::chart(number, width, 600)));
     state.backstage.pictures.replace(charts.into());
     changed(state, |session| {
-        let then = l.pick("Then make it look like this", "然后改成这个样子");
+        let then = l.either("Then make it look like this", "然后改成这个样子");
         session.queue.add(id(1), words(then, &[901]), None);
         session.queue.add(id(2), words("", &[902, 903]), None);
     })
@@ -2275,15 +2272,15 @@ fn changed(mut state: State, change: impl FnOnce(&mut Session)) -> State {
 fn queue(l: Language) -> Queue {
     let mut queue = Queue::default();
     for (n, text) in (1..).zip([
-        l.pick(
+        l.either(
             "Then run the whole test suite, also the slow part",
             "然后把整套测试跑一遍，慢的那部分也要跑",
         ),
-        l.pick(
+        l.either(
             "Write down in CHANGELOG.md what is different for somebody who counts characters today",
             "在 CHANGELOG.md 里写清楚：对现在就在数字符的人来说有什么不同",
         ),
-        l.pick("Commit it", "提交"),
+        l.either("Commit it", "提交"),
     ]) {
         queue.add(id(n), text.into(), None);
     }
@@ -2395,7 +2392,7 @@ fn landed_mission_scene(
             space,
             item: Some(id(sample::COUPONS)),
         },
-        l.pick("Auditor", "审计"),
+        l.either("Auditor", "审计"),
         SessionState::Idle(Some(Outcome::Completed)),
         2,
     );
@@ -2407,7 +2404,7 @@ fn landed_mission_scene(
         Finding {
             is_met: true,
             how: l
-                .pick(
+                .either(
                     "`npm run bench` measured 84 ms at p95.",
                     "`npm run bench` 测得 p95 为 84 ms。",
                 )
@@ -2416,7 +2413,7 @@ fn landed_mission_scene(
         Finding {
             is_met: true,
             how: l
-                .pick(
+                .either(
                     "182 order snapshots matched without diffs.",
                     "182 份订单快照全部一致。",
                 )
@@ -2427,7 +2424,7 @@ fn landed_mission_scene(
         sample::LEAD,
         auditor_id,
         Duty::Audit,
-        l.pick(
+        l.either(
             "Ran checkout benchmark and snapshot suite.",
             "运行结算基准与快照测试。",
         ),
@@ -2451,19 +2448,19 @@ fn landed_mission_scene(
             41,
             sample::PRICES,
             "db/coupons.sql",
-            l.pick("Checked schema and rollback.", "核对数据表结构与回滚。"),
+            l.either("Checked schema and rollback.", "核对数据表结构与回滚。"),
         ),
         (
             42,
             sample::PRICES,
             "crates/decoder/src/lib.rs",
-            l.pick("Ran 14 price tests.", "运行 14 项价格测试，全部通过。"),
+            l.either("Ran 14 price tests.", "运行 14 项价格测试，全部通过。"),
         ),
         (
             43,
             sample::FIELD,
             "README.md",
-            l.pick(
+            l.either(
                 "Checked keyboard focus and validation.",
                 "检查键盘焦点与输入校验。",
             ),
@@ -2497,12 +2494,12 @@ fn landed_mission_scene(
             (
                 44,
                 sample::PRICES,
-                l.pick("Checked admin permissions.", "核对后台发券权限。"),
+                l.either("Checked admin permissions.", "核对后台发券权限。"),
             ),
             (
                 45,
                 sample::CHECKOUT,
-                l.pick("Ran end-to-end checkout flow.", "运行结算端到端测试。"),
+                l.either("Ran end-to-end checkout flow.", "运行结算端到端测试。"),
             ),
         ] {
             let mut gate = finished_gate(builder, sample::JUDGE, Duty::Review, checked, Vec::new());
@@ -2530,7 +2527,7 @@ fn landed_mission_scene(
             space,
             item: Some(id(sample::COUPONS)),
         },
-        l.pick("Coupons at the checkout", "结算页支持优惠券"),
+        l.either("Coupons at the checkout", "结算页支持优惠券"),
         SessionState::Stopped { interrupted: false },
         2,
     );
@@ -2550,13 +2547,13 @@ fn landed_mission_scene(
         requirements: vec![
             Requirement {
                 text: l
-                    .pick("Checkout stays under 120 ms", "结算响应保持在 120 ms 以内")
+                    .either("Checkout stays under 120 ms", "结算响应保持在 120 ms 以内")
                     .into(),
                 check: "`npm run bench`".into(),
             },
             Requirement {
                 text: l
-                    .pick("Existing orders keep their totals", "已有订单金额分毫不差")
+                    .either("Existing orders keep their totals", "已有订单金额分毫不差")
                     .into(),
                 check: "`npm test snapshots`".into(),
             },
@@ -2609,7 +2606,7 @@ fn landed_missions_inbox(l: Language) -> State {
     let mut goal = Item::new(
         id(RECEIPTS_MISSION),
         50,
-        l.pick("Export receipts as PDF", "订单收据导出为 PDF")
+        l.either("Export receipts as PDF", "订单收据导出为 PDF")
             .into(),
         String::new(),
         rowan_space,
@@ -2621,8 +2618,8 @@ fn landed_missions_inbox(l: Language) -> State {
     let builder_id = 501;
     let reviewer_id = 502;
     for (sid, name, model) in [
-        (builder_id, l.pick("Layout", "排版"), "gpt"),
-        (reviewer_id, l.pick("Checker", "复核"), "o4-mini"),
+        (builder_id, l.either("Layout", "排版"), "gpt"),
+        (reviewer_id, l.either("Checker", "复核"), "o4-mini"),
     ] {
         let mut s = sample::session(
             sid,
@@ -2644,7 +2641,7 @@ fn landed_missions_inbox(l: Language) -> State {
         builder_id,
         reviewer_id,
         Duty::Review,
-        l.pick(
+        l.either(
             "Checked A4 and Letter margins.",
             "检查 A4 与 Letter 页边距。",
         ),
@@ -2654,7 +2651,7 @@ fn landed_missions_inbox(l: Language) -> State {
     let mut item_51 = Item::new(
         id(51),
         51,
-        l.pick("Layout of the receipt", "收据版式").into(),
+        l.either("Layout of the receipt", "收据版式").into(),
         String::new(),
         rowan_space,
         sample::ago(22),
@@ -2667,7 +2664,7 @@ fn landed_missions_inbox(l: Language) -> State {
     let mut item_52 = Item::new(
         id(52),
         52,
-        l.pick("Batch archive download", "批量归档下载").into(),
+        l.either("Batch archive download", "批量归档下载").into(),
         String::new(),
         rowan_space,
         sample::ago(20),
@@ -2686,7 +2683,7 @@ fn landed_missions_inbox(l: Language) -> State {
     let mut item_53 = Item::new(
         id(53),
         53,
-        l.pick("Send receipt by email", "邮件发送收据").into(),
+        l.either("Send receipt by email", "邮件发送收据").into(),
         String::new(),
         rowan_space,
         sample::ago(18),
@@ -2718,7 +2715,7 @@ fn landed_missions_inbox(l: Language) -> State {
             space: rowan_space,
             item: Some(id(RECEIPTS_MISSION)),
         },
-        l.pick("Export receipts as PDF", "订单收据导出为 PDF"),
+        l.either("Export receipts as PDF", "订单收据导出为 PDF"),
         SessionState::Stopped { interrupted: false },
         1,
     );
@@ -2848,7 +2845,7 @@ fn with_agents(l: Language) -> State {
         } },
         "custom": [{
             "id": "house",
-            "name": l.pick("House agent", "自家 agent"),
+            "name": l.either("House agent", "自家 agent"),
             "program": "house",
             "arguments": ["acp", "--model=small"],
             "mode": "Chat",
@@ -2937,9 +2934,9 @@ fn with_all_agents(state: State) -> State {
 fn with_own_duty(mut state: State, l: Language) -> State {
     let duty = CustomDuty {
         id: id(1),
-        name: l.pick("Translate", "翻译").into(),
+        name: l.either("Translate", "翻译").into(),
         text: l
-            .pick(
+            .either(
                 "Translate every new text into the languages that the product speaks.",
                 "把新增的文案翻译成产品支持的所有语言。",
             )
@@ -2990,8 +2987,13 @@ fn four_teams(l: Language) -> Vec<Team> {
         row(
             Duty::Build,
             vec![
-                does("codex", "gpt", "medium", l.pick("simple parts", "常规任务")),
-                does("claude", "opus", "high", l.pick("hard parts", "复杂任务")),
+                does(
+                    "codex",
+                    "gpt",
+                    "medium",
+                    l.either("simple parts", "常规任务"),
+                ),
+                does("claude", "opus", "high", l.either("hard parts", "复杂任务")),
                 does("claude", "sonnet", "high", ""),
             ],
         ),
@@ -3014,10 +3016,10 @@ fn four_teams(l: Language) -> Vec<Team> {
     ];
     let frugal = vec![row(Duty::Build, vec![does("pi", "qwen-coder", "low", "")])];
     vec![
-        team(1, l.pick("Balanced", "均衡"), everyday),
-        team(2, l.pick("Careful", "严谨"), careful),
-        team(3, l.pick("Frugal", "节省"), frugal),
-        team(4, l.pick("Alone", "单一"), Vec::new()),
+        team(1, l.either("Balanced", "均衡"), everyday),
+        team(2, l.either("Careful", "严谨"), careful),
+        team(3, l.either("Frugal", "节省"), frugal),
+        team(4, l.either("Alone", "单一"), Vec::new()),
     ]
 }
 
@@ -3045,7 +3047,7 @@ fn a_first_proposal(l: Language) -> State {
 
 /// The same, but a bot has proposed a mission in its Home.
 fn proposed(formation: Formation, mut state: State, l: Language) -> State {
-    let words = l.pick(
+    let words = l.either(
         "This falls into five parts that do not wait for each other. Here is what I propose.",
         "可以拆成五个互不依赖的事项，方案如下。",
     );
@@ -3086,8 +3088,8 @@ fn proposed(formation: Formation, mut state: State, l: Language) -> State {
 
 fn brief(l: Language) -> Brief {
     let requirement = |text: [&'static str; 2], check: [&'static str; 2]| Requirement {
-        text: l.pick(text[0], text[1]).into(),
-        check: l.pick(check[0], check[1]).into(),
+        text: l.either(text[0], text[1]).into(),
+        check: l.either(check[0], check[1]).into(),
     };
     Brief {
         requirements: vec![
@@ -3114,9 +3116,9 @@ fn brief(l: Language) -> Brief {
             ),
         ],
         off_limits: vec![
-            l.pick("The public interface of client", "client的公开接口")
+            l.either("The public interface of client", "client的公开接口")
                 .into(),
-            l.pick("New dependencies", "新增依赖").into(),
+            l.either("New dependencies", "新增依赖").into(),
         ],
     }
 }
@@ -3135,7 +3137,7 @@ agent("Run all tests and report what fails.", duty = "audit")
 
 /// Another session of Codex, which has to wait.
 fn at_its_limit(l: Language) -> Session {
-    let title = l.pick("Export as CSV", "导出为CSV");
+    let title = l.either("Export as CSV", "导出为CSV");
     let mut limited = sample::session(90, Role::Direct, title, SessionState::Working, 5);
     limited.agent.agent = AgentId("codex".into());
     let outcome = Outcome::Failed {
@@ -3170,7 +3172,7 @@ fn a_team_in_trouble(l: Language) -> State {
             vec![Who::Bot(id(sample::OTTO)).into(), Who::Bot(id(99)).into()],
         ),
     ];
-    let name = l.pick("Balanced", "均衡").into();
+    let name = l.either("Balanced", "均衡").into();
     let team = Team {
         id: id(1),
         name,
@@ -3188,7 +3190,7 @@ fn a_team_in_trouble(l: Language) -> State {
 /// Long names and two hundred items.
 fn crowded(l: Language) -> Workbench {
     let mut workbench = sample::workbench(l);
-    let long = l.pick(
+    let long = l.either(
         "Find out why the import of very large files from the shared drive stops halfway \
          through without an error",
         "查清楚从共享盘导入特别大的文件时为什么会在中途停下来而且没有任何错误提示",
@@ -3201,7 +3203,7 @@ fn crowded(l: Language) -> Workbench {
         let mut item = sample::item(1000 + n, long, 1 + n % 5);
         match n % 4 {
             0 => {
-                let question = sample::decision(long, &[long, l.pick("No", "不")]);
+                let question = sample::decision(long, &[long, l.either("No", "不")]);
                 item.ask(question, sample::ago(n as i64)).unwrap();
             }
             1 => item.finish(0, sample::ago(n as i64)).unwrap(),
@@ -3267,14 +3269,14 @@ fn with_paired_devices(l: Language) -> State {
         devices: vec![
             PairedDevice {
                 id: Uuid::from_u128(901).into(),
-                name: l.pick("Laptop", "笔记本").into(),
+                name: l.either("Laptop", "笔记本").into(),
                 paired_at: now - SignedDuration::from_hours(48),
                 last_seen: Some(now - SignedDuration::from_mins(2)),
                 connected: true,
             },
             PairedDevice {
                 id: Uuid::from_u128(902).into(),
-                name: l.pick("Office desk", "办公室台式机").into(),
+                name: l.either("Office desk", "办公室台式机").into(),
                 paired_at: now - SignedDuration::from_hours(120),
                 last_seen: Some(now - SignedDuration::from_hours(3)),
                 connected: false,

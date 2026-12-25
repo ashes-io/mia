@@ -25,7 +25,7 @@ const EMOJI: &str = "Test four-byte emoji, Working, 4 min";
 const DECODER: &str = "Fix the stream decoder, Finished its turn, 12 min";
 
 fn english() -> Workbench {
-    sample::workbench(Language::English)
+    sample::workbench(Language::EN)
 }
 
 /// Someone who has these panes in front of them.
@@ -33,7 +33,7 @@ async fn with_panes<'a>(columns: &[&[u128]], cx: &'a mut TestAppContext) -> User
     let memory = json!({ "language": "English", "panes": sample::panes(columns) });
     let mut workbench = english();
     workbench.settings.insert("window".into(), memory);
-    let backstage = Backstage::with(sample::talks(Language::English));
+    let backstage = Backstage::with(sample::talks(Language::EN));
     User::with(Ok(Arc::new(workbench)), backstage, cx).await
 }
 

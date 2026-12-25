@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use jiff::Timestamp;
 use mia_domain::{
     Bot, ChainId, Contents, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState,
-    Mission, MissionLimit, Mode, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit,
-    Proposal, Refused, Role, ScriptError, ScriptFault, Session, SessionState, Space, Standstill,
-    Verdict, Wish, Words, Workbench,
+    Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome, Party, PermissionMode,
+    Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session, SessionState, Space,
+    Standstill, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -303,6 +303,7 @@ impl Language {
             Refused::Gone => self.it_no_longer_exists(),
             Refused::Empty => self.there_is_nothing_in_it(),
             Refused::PictureGone => self.a_picture_is_gone(),
+            Refused::Picture(problem) => return self.no_picture(problem),
             Refused::NameTaken => self.the_name_is_taken(),
             Refused::Changed => self.someone_else_has_changed_it(),
             Refused::BotPaused => self.the_bot_is_paused(),
@@ -331,6 +332,15 @@ impl Language {
             | Refused::Unreadable(reason) => return reason.clone(),
         };
         word.into()
+    }
+
+    /// Why a file cannot be made into a picture.
+    pub fn no_picture(self, problem: &NoPicture) -> String {
+        match problem {
+            NoPicture::Unreadable(reason) => self.picture_unreadable(reason),
+            NoPicture::NoImage => self.picture_unknown().into(),
+            NoPicture::TooLarge => self.picture_too_large().into(),
+        }
     }
 
     /// What mia asks once the job of a worker is over.
@@ -443,15 +453,15 @@ mod tests {
     fn of_many_files_in_the_way_only_the_first_are_named() {
         let files = ["src/a.rs", "b.rs", "c.rs", "d.rs", "e.rs"].map(PathBuf::from);
         for (language, count, words) in [
-            (Language::English, 1, "both sides have changed a.rs"),
+            (Language::EN, 1, "both sides have changed a.rs"),
             (
-                Language::English,
+                Language::EN,
                 5,
                 "both sides have changed a.rs, b.rs, c.rs and 2 more",
             ),
-            (Language::Chinese, 2, "双方都修改了 a.rs 和 b.rs，存在冲突"),
+            (Language::ZH_HANS, 2, "双方都修改了 a.rs 和 b.rs，存在冲突"),
             (
-                Language::Chinese,
+                Language::ZH_HANS,
                 5,
                 "双方都修改了 a.rs、b.rs、c.rs 和另外 2 个文件，存在冲突",
             ),
@@ -475,11 +485,10 @@ mod tests {
             fault: ScriptFault::NoSuchDuty("cook".into()),
         };
         for (language, words) in [
-            (
-                Language::English,
-                "There is no duty “cook”\nLine 2, column 5",
-            ),
-            (Language::Chinese, "不存在职责“cook”\n第 2 行，第 5 列"),
+            (Language::EN, "There is no duty “cook”\nLine 2, column 5"),
+            (Language::ZH_HANS, "不存在职责“cook”\n第 2 行，第 5 列"),
+            (Language::ZH_HANT, "不存在職責「cook」\n第 2 行，第 5 欄"),
+            (Language::JA, "「cook」という役割はありません\n2行目、5列目"),
         ] {
             assert_eq!(language.script_error(&error), words);
         }

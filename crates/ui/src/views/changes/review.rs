@@ -85,6 +85,11 @@ pub struct Review {
 impl Review {
     pub fn new(session: SessionId, desk: &Entity<Desk>, cx: &mut Context<Self>) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        cx.observe_global::<Language>(|this, cx| {
+            this.list(cx);
+            cx.notify();
+        })
+        .detach();
         cx.subscribe(desk, |this, _, Steps(steps), cx| {
             if this.following.is_some() {
                 this.step(*steps, cx);

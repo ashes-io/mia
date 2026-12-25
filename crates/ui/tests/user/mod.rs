@@ -55,7 +55,7 @@ impl<'a> User<'a> {
         let had_panes = (shown.settings.get("window")).is_some_and(|it| it.get("panes").is_some());
         let opening = cx.update(|cx| {
             mia_ui::init(cx);
-            choose_language(Some(Language::English), cx);
+            choose_language(Some(Language::EN), cx);
             MainWindow::open(state, backstage.clone(), None, cx)
         });
         let window = opening.await.expect("the window opens");

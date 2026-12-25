@@ -244,55 +244,59 @@ impl PageCanvas {
     /// Offers what can be done where the user pressed the right button. The page has no menu of
     /// its own there.
     fn open_menu(&mut self, menu: Menu, window: &mut Window, cx: &mut Context<Self>) {
-        let l = cx.language();
         let web = self.web.read(cx);
         let Some((session, page)) = web.find(self.page) else {
             return;
         };
         let (can_go_back, can_go_forward) = (page.can_go_back, page.can_go_forward);
         let this = cx.weak_entity();
-        let entry = |name: &'static str, can: bool, act: fn(&mut Self, &mut Context<Self>)| {
-            let this = this.clone();
-            PopupMenuItem::new(name)
-                .disabled(!can)
-                .on_click(move |_, _, cx| {
-                    this.update(cx, act).ok();
-                })
-        };
         let web = self.web.clone();
-        let popup = PopupMenu::build(window, cx, |popup, _, _| {
-            let popup = match menu.link {
-                None => popup,
-                Some(link) => {
-                    let address = link.clone();
-                    let open =
-                        PopupMenuItem::new(l.link_in_new_page()).on_click(move |_, _, cx| {
-                            web.update(cx, |web, cx| web.open(session, Some(&link), cx));
+        let popup = PopupMenu::build(
+            window,
+            cx,
+            crate::live_menu(move |popup, l, _, _| {
+                let entry =
+                    |name: &'static str, can: bool, act: fn(&mut Self, &mut Context<Self>)| {
+                        let this = this.clone();
+                        PopupMenuItem::new(name)
+                            .disabled(!can)
+                            .on_click(move |_, _, cx| {
+                                this.update(cx, act).ok();
+                            })
+                    };
+                let popup = match menu.link.clone() {
+                    None => popup,
+                    Some(link) => {
+                        let (address, web) = (link.clone(), web.clone());
+                        let open =
+                            PopupMenuItem::new(l.link_in_new_page()).on_click(move |_, _, cx| {
+                                web.update(cx, |web, cx| web.open(session, Some(&link), cx));
+                            });
+                        let copy = PopupMenuItem::new(l.copy_link()).on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
                         });
-                    let copy = PopupMenuItem::new(l.copy_link()).on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
-                    });
-                    popup.item(open).item(copy).separator()
-                }
-            };
-            popup
-                .item(entry(l.copy_text(), menu.can_copy, |canvas, cx| {
-                    canvas.strike("Control+c", cx);
-                }))
-                .item(entry(l.paste_text(), menu.can_paste, |canvas, cx| {
-                    canvas.strike("Control+v", cx);
-                }))
-                .separator()
-                .item(entry(l.page_back(), can_go_back, |canvas, _| {
-                    canvas.go(Go::Back)
-                }))
-                .item(entry(l.page_forward(), can_go_forward, |canvas, _| {
-                    canvas.go(Go::Forward);
-                }))
-                .item(entry(l.page_reload(), true, |canvas, _| {
-                    canvas.go(Go::Reload)
-                }))
-        });
+                        popup.item(open).item(copy).separator()
+                    }
+                };
+                popup
+                    .item(entry(l.copy_text(), menu.can_copy, |canvas, cx| {
+                        canvas.strike("Control+c", cx);
+                    }))
+                    .item(entry(l.paste_text(), menu.can_paste, |canvas, cx| {
+                        canvas.strike("Control+v", cx);
+                    }))
+                    .separator()
+                    .item(entry(l.page_back(), can_go_back, |canvas, _| {
+                        canvas.go(Go::Back)
+                    }))
+                    .item(entry(l.page_forward(), can_go_forward, |canvas, _| {
+                        canvas.go(Go::Forward);
+                    }))
+                    .item(entry(l.page_reload(), true, |canvas, _| {
+                        canvas.go(Go::Reload)
+                    }))
+            }),
+        );
         popup.focus_handle(cx).focus(window, cx);
         let closing = cx.subscribe_in(&popup, window, |canvas, _, _: &DismissEvent, window, cx| {
             canvas.menu = None;

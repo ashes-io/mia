@@ -183,7 +183,8 @@ messages-in-a-row = Messages in a row
 unit-messages = messages
 messages-because-of-messages = Each one sent because of the one before
 between-the-same-two = Between the same two
-messages-within = messages within
+# Both numbers are fields.
+messages-within-minutes = { $messages } messages within { $minutes } minutes
 messages-among-agents = From one bot to another, or between a bot and a worker
 label-minutes = Minutes
 the-same-words-again = The same words again

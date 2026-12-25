@@ -911,14 +911,14 @@ mod tests {
             std::iter::once(Counted::Thought).chain(calls)
         };
         assert_eq!(
-            Language::English.work(steps()),
+            Language::EN.work(steps()),
             "read 2 files, changed 1 file, ran 2 commands, 1 failed"
         );
         assert_eq!(
-            Language::Chinese.work(steps()),
+            Language::ZH_HANS.work(steps()),
             "读取了 2 个文件，修改了 1 个文件，运行了 2 条命令，1 次失败"
         );
-        let few = |steps: Vec<Counted>| Language::English.work(steps.into_iter());
+        let few = |steps: Vec<Counted>| Language::EN.work(steps.into_iter());
         assert_eq!(few(vec![Counted::Thought]), "thought about it");
         assert_eq!(
             few(vec![Counted::Thought, Counted::Acts(1)]),

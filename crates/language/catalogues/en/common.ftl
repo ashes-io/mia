@@ -46,7 +46,6 @@ messages = Messages
 
 # Behind the field of a number.
 unit-seconds = seconds
-unit-minutes = minutes
 unit-hours = hours
 
 # On buttons, and next to fields.
@@ -77,3 +76,10 @@ try-again = Try again
 yesterday-at = Yesterday, { $time }
 today-at = Today, { $time }
 tomorrow-at = Tomorrow, { $time }
+
+# The one of the languages of the component library that fits.
+locale-of-the-components = en
+
+# Fonts for the letters that the ones of mia lack, the first choice first. A character that several
+# languages share has its shape from here.
+fonts = Noto Sans

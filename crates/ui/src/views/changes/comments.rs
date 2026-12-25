@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::{files, review::Review};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Surfaces as _, TextSize as _, button,
-    icon_button, main_button, pt, spoken,
+    hint, icon_button, main_button, pt, spoken,
 };
 
 /// So many lines are repeated in a message at most. The rest is where the message says.
@@ -105,14 +105,13 @@ impl Review {
         if begun.is_some_and(|it| !it.field.read(cx).value().trim().is_empty()) {
             self.finish_comment(window, cx);
         }
-        let l = cx.language();
         let field = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 10)
                 .submit_on_enter(true)
-                .placeholder(l.what_should_be_different())
                 .default_value(comment.text.clone())
         });
+        hint(&field, |l| l.what_should_be_different(), window, cx);
         let keys = cx.subscribe_in(&field, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = event {
                 this.finish_comment(window, cx);
@@ -340,6 +339,6 @@ mod tests {
              `a.rs`, from line 4 (before the change) to line 17:\n\n{}> …\n\nShorter, please.",
             "> x\n".repeat(12)
         );
-        assert_eq!(message(&comments, Language::English), expected);
+        assert_eq!(message(&comments, Language::EN), expected);
     }
 }

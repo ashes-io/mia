@@ -97,6 +97,20 @@ impl WordsField {
         field
     }
 
+    /// Like [`Self::empty`], following changes of the window's language.
+    pub fn with_hint(
+        lines: usize,
+        words: fn(crate::Language) -> &'static str,
+        host: &Rc<dyn Host>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let album = cx.new(|_| Album::new(None, host.clone()));
+        let field = Self::new(lines, Words::default(), &album, window, cx);
+        crate::hint(&field.text, words, window, cx);
+        field
+    }
+
     /// What is in it, without the pictures that are not there yet.
     pub fn words(&self, cx: &App) -> Words {
         let is_there = |picture: &PictureId| !self.coming.contains(picture);
@@ -352,7 +366,7 @@ impl WordsField {
                     });
                 },
             );
-            let picture = small_picture(&album, id, l.picture_number(nth), PICTURE, cx);
+            let picture = small_picture(&album, id, nth, PICTURE, cx);
             // The ring sets it apart from a picture of its own colour.
             let corner = div().absolute().top(pt(2.)).right(pt(2.));
             let corner = corner.p(pt(1.5)).rounded_full().bg(cx.palette().card);

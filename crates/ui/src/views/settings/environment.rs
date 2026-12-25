@@ -13,7 +13,7 @@ use mia_domain::{AgentId, Refused, Secret, Variable};
 use super::{agents, well, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Language, TextSize as _, button, form,
-    icon_button, pt, spoken, switch, text_field, window::desk::Desk,
+    hint, icon_button, pt, spoken, switch, text_field, window::desk::Desk,
 };
 
 pub struct Environment {
@@ -43,13 +43,9 @@ impl Environment {
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx| {
-            let value_name = cx.language().value();
             let name = cx.new(|cx| InputState::new(window, cx).placeholder("API_KEY"));
-            let value = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(value_name)
-                    .masked(true)
-            });
+            let value = cx.new(|cx| InputState::new(window, cx).masked(true));
+            hint(&value, |l| l.value(), window, cx);
             for field in [&name, &value] {
                 cx.subscribe_in(field, window, |this: &mut Self, _, event, window, cx| {
                     match event {

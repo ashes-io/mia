@@ -26,7 +26,7 @@ use super::{
     keys::{self, Chosen, Keys, Shortcut},
     pane::Content,
     panes::{Edge, PaneId, Panes, Room, Target},
-    warning::{Away, Warning, has_chinese},
+    warning::{Away, Warning, has_letters},
 };
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
@@ -158,7 +158,7 @@ struct Memory {
     /// The user has been told that mia goes on without its window.
     knows_mia_goes_on: bool,
     /// The user has been told that Chinese cannot be shown.
-    knows_no_font_has_chinese: bool,
+    knows_that_a_font_is_missing: bool,
     /// The height of letters in a terminal, in points.
     terminal_font: u32,
     /// Whether mia's short keys work in a terminal, too.
@@ -188,7 +188,7 @@ impl Default for Memory {
             side_width: 300.,
             news_seen: Timestamp::UNIX_EPOCH,
             knows_mia_goes_on: false,
-            knows_no_font_has_chinese: false,
+            knows_that_a_font_is_missing: false,
             terminal_font: TerminalTheme::FONT_SIZE,
             takes_keys: false,
             keys: Chosen::default(),
@@ -362,11 +362,8 @@ impl Desk {
         choose_language(memory.language, cx);
         choose_zoom(memory.zoom, cx);
         let mut warnings = Vec::new();
-        if cx.language() == Language::Chinese
-            && !memory.knows_no_font_has_chinese
-            && !has_chinese(cx)
-        {
-            warnings.push(Warning::NoChinese);
+        if !memory.knows_that_a_font_is_missing && !has_letters(cx.language(), cx) {
+            warnings.push(Warning::NoFont);
         }
         cx.on_release(|desk, cx| desk.keep(cx)).detach();
         cx.spawn(async |desk, cx| {
@@ -621,7 +618,7 @@ impl Desk {
     /// The user has read what mia said about itself.
     pub fn dismiss_warning(&mut self, cx: &mut Context<Self>) {
         let warning = self.warnings.remove(0);
-        self.memory.knows_no_font_has_chinese |= warning == Warning::NoChinese;
+        self.memory.knows_that_a_font_is_missing |= warning == Warning::NoFont;
         self.changed(cx);
     }
 
@@ -2144,7 +2141,7 @@ mod tests {
             desk.open_beside(id::<SessionId>(3), cx);
             desk.open(id::<SessionId>(2), cx);
             desk.set_appearance(Some(ThemeMode::Dark), cx);
-            desk.set_language(Some(Language::Chinese), cx);
+            desk.set_language(Some(Language::ZH_HANS), cx);
             desk.set_zoom(Zoom::default().larger(), cx);
             for width in [320., 330., 340.] {
                 desk.set_column_width(width, cx);
@@ -2176,7 +2173,7 @@ mod tests {
             assert_eq!(numbers(desk.watched()), [1, 2]);
             assert_eq!(numbers(desk.current()), [2]);
             assert_eq!(desk.appearance(), Some(ThemeMode::Dark));
-            assert_eq!(desk.language(), Some(Language::Chinese));
+            assert_eq!(desk.language(), Some(Language::ZH_HANS));
             assert_eq!(desk.zoom(), Zoom::default().larger());
             assert_eq!(desk.column_width(), 340.);
             assert_eq!(desk.page(), Some(Page::Profile(id(1))));

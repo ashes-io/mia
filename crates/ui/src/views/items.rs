@@ -73,7 +73,6 @@ impl End {
 impl Items {
     /// Ends the work on an item. Workers that are still at it are stopped, if the user agrees.
     fn end(&self, item: ItemId, end: End, window: &mut Window, cx: &mut App) {
-        let l = cx.language();
         let workbench = self.desk.read(cx).workbench().clone();
         let Some(known) = workbench.item(item) else {
             return;
@@ -85,7 +84,8 @@ impl Items {
             return desk.update(cx, |desk, cx| desk.send(end.command(item), cx));
         }
         let (number, count) = (known.number, at_it.len());
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let l = cx.language();
             let (desk, at_it) = (desk.clone(), at_it.clone());
             dialog
                 .confirm()

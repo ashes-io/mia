@@ -70,7 +70,7 @@ mod tests {
                 usage: None,
             }),
         ];
-        let news = |events: &[Event]| Language::English.news(events.iter().rev());
+        let news = |events: &[Event]| Language::EN.news(events.iter().rev());
         assert_eq!(
             news(&events).as_deref(),
             Some("The turn failed: Overloaded")

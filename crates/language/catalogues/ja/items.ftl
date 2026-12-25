@@ -1,0 +1,34 @@
+all-items = すべてのアイテム
+done-when = 完了の条件
+its-sessions = セッション
+take-it-up-again = もう一度始める
+begin-now = 今すぐ始める
+it-is-done = 完了にする
+drop-it = 取りやめる
+no-items-yet = アイテムはまだありません
+what-an-item-is = アイテムは、終わるまで見届ける仕事です。ボットもあなたも作成できます。
+new-item = 新しいアイテム
+waits-for-others = 待機中
+canceled = 取りやめ
+noted-down = 書き留めました
+went-on = 再開しました
+began = 始まりました
+stop-it-as-done = 作業を止めて完了にする
+stop-and-drop-it = 作業を止めて取りやめる
+example-of-an-item = アプリの起動を速くする
+example-of-done = ウィンドウが1秒以内に表示される。10回計測済み。
+note-it-for-later = あとのために書き留める
+asked-you = あなたへの質問：{ $question }
+is-it-done = #{ $number }は完了しましたか？
+drop-this = #{ $number }を取りやめますか？
+still-at-it = { $workers ->
+   *[other] { $workers }人のワーカーが作業中で、停止されます。これまでの変更はそれぞれのworktreeに残ります。
+}
+new-item-for = { $bot }の新しいアイテム
+new-item-in = { $project }での{ $bot }の新しいアイテム
+items-in-progress = 進行中
+items-planned = 予定
+items-closed = 終了
+other-sessions = ほかのセッション
+close-side-panel = サイドパネルを閉じる
+about-the-session = セッションについて

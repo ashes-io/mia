@@ -110,7 +110,7 @@ async fn a_bot_that_is_ready_late_does_not_take_the_keyboard_from_the_palette(
 
 #[gpui_kit::test]
 async fn a_bot_that_is_not_ready_waits_while_the_user_looks_elsewhere(cx: &mut TestAppContext) {
-    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
     user.click("New bot");
     user.type_in("Willow");
     user.open("Overview");
@@ -266,7 +266,7 @@ async fn the_agent_of_the_newest_bot_is_tried_first_and_missing_ones_last(cx: &m
 
 /// Someone who looks at the profile of Celia, who has both files and a topic in her memory.
 async fn at_the_profile(cx: &mut TestAppContext) -> User<'_> {
-    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
     let files = [
         (BotFile::Identity, "You build things.\n"),
         (BotFile::Memory, "- The user likes short names.\n"),
@@ -325,7 +325,7 @@ async fn changes_in_a_profile_are_made_at_once_and_add_up(cx: &mut TestAppContex
 
     let edits = edited(&user);
     assert_eq!(edits.len(), 5, "{edits:#?}");
-    let before = celia(&sample::workbench(Language::English));
+    let before = celia(&sample::workbench(Language::EN));
     let expected = Bot {
         name: "Cecilia".into(),
         position: "Architect".into(),
@@ -349,7 +349,7 @@ async fn a_profile_says_which_team_the_missions_of_its_bot_begin_with(cx: &mut T
     let mut teams = TeamSettings::default();
     teams.add(team(1, "Every day"));
     teams.add(team(2, "Careful"));
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let value = serde_json::to_value(&teams).unwrap();
     workbench.settings.insert(TeamSettings::NAME.into(), value);
     user.show(Ok(workbench));
@@ -363,7 +363,7 @@ async fn a_profile_says_which_team_the_missions_of_its_bot_begin_with(cx: &mut T
 #[gpui_kit::test]
 async fn chance_picks_somebody_whom_no_other_bot_is(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
-    let bots = sample::workbench(Language::English).bots;
+    let bots = sample::workbench(Language::EN).bots;
     let others = bots.iter().filter(|bot| bot.id != id(sample::CELIA));
     let taken: Vec<_> = others.map(|bot| bot.portrait).collect();
     user.click("Change its looks");
@@ -413,7 +413,7 @@ async fn a_bot_can_have_a_picture_of_the_users_own(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_profile_says_how_much_the_bot_does_and_leads_to_it(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
-    let workbench = sample::workbench(Language::English);
+    let workbench = sample::workbench(Language::EN);
     let done = workbench
         .items
         .iter()
@@ -446,7 +446,7 @@ async fn a_name_that_is_taken_can_be_corrected(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn another_agent_begins_a_new_conversation_only_if_the_user_agrees(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let home = id::<SessionId>(100 + sample::CELIA);
     let home = workbench.sessions.iter_mut().find(|it| it.id == home);
     home.unwrap().native_id = Some("her conversation".into());
@@ -570,7 +570,7 @@ async fn what_goes_with_a_bot_is_said_before_it_is_deleted(cx: &mut TestAppConte
     assert_eq!(user.asked(), [BotCommand::Delete(celia).into()]);
 
     // Once she is gone, so is her profile.
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     workbench.bots.retain(|bot| bot.id != celia);
     user.show(Ok(workbench));
     assert!(!user.sees("Change Identity"));
@@ -586,7 +586,7 @@ async fn a_bot_goes_into_a_project_from_its_profile(cx: &mut TestAppContext) {
     let (bot, project) = (id(sample::CELIA), id(2));
     assert_eq!(user.asked(), [BotCommand::Join { bot, project }.into()]);
 
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
     sample::joins(&mut workbench, sample::CELIA, 2, SessionState::Idle(None));
     user.show(Ok(workbench));
@@ -599,7 +599,7 @@ async fn a_bot_goes_into_a_project_from_its_profile(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_bot_can_be_paused_in_one_project(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
     user.show(Ok(workbench.clone()));
     let space = Space::in_project(id(sample::CELIA), id(1));
@@ -619,7 +619,7 @@ async fn a_bot_can_be_paused_in_one_project(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn what_goes_with_a_project_is_said_before_a_bot_leaves_it(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
     user.show(Ok(workbench));
     user.click("Take out of shop-web");
@@ -639,7 +639,7 @@ async fn what_goes_with_a_project_is_said_before_a_bot_leaves_it(cx: &mut TestAp
 async fn a_bot_remembers_for_each_project_apart(cx: &mut TestAppContext) {
     let mut user = at_the_profile(cx).await;
     assert!(!user.sees("No project"), "there is nothing to choose");
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
     let there = Space::in_project(id(sample::CELIA), id(1));
     let noted = [(BotFile::Memory, "- Prices are in cents.\n".to_owned())];
@@ -655,7 +655,7 @@ async fn a_bot_remembers_for_each_project_apart(cx: &mut TestAppContext) {
     assert!(!page.contains("The user likes short names."), "{page}");
 
     // What it has noted there is of no use once it has left.
-    user.show(Ok(sample::workbench(Language::English)));
+    user.show(Ok(sample::workbench(Language::EN)));
     let page = user.everything();
     assert!(page.contains("The user likes short names."), "{page}");
 }

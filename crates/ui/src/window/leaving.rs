@@ -21,23 +21,26 @@ const NAMED: usize = 3;
 /// Whether the window may close at once. If the user does not know yet that mia then goes on,
 /// they are told first.
 pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool {
-    let state = desk.read(cx);
-    let under_way = state.workbench().under_way(Timestamp::now());
-    if under_way.is_nothing() || state.knows_mia_goes_on() {
-        return true;
+    let now = Timestamp::now();
+    {
+        let state = desk.read(cx);
+        if state.workbench().under_way(now).is_nothing() || state.knows_mia_goes_on() {
+            return true;
+        }
     }
-    let l = cx.language();
-    let (explanation, desk, close) = (l.goes_on(&under_way), desk.clone(), cx.focus_handle());
+    let (desk, close) = (desk.clone(), cx.focus_handle());
     // Whoever presses Enter without reading loses nothing.
     let focus = close.clone();
     window.close_all_dialogs(cx);
     window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let l = cx.language();
         let (desk, host) = (desk.clone(), desk.read(cx).host().clone());
+        let explanation = l.goes_on(&desk.read(cx).workbench().under_way(now));
         let quit = button("quit", l.quit_mia());
         let close = main_button("close", l.close_the_window()).track_focus(&close);
         dialog
             .title(l.mia_keeps_working())
-            .description(explanation.clone())
+            .description(explanation)
             .footer(
                 DialogFooter::new()
                     .child(quit.on_click(move |_, _, cx| host.quit(cx)))
@@ -57,19 +60,19 @@ pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         desk.read(cx).workbench().clone(),
         desk.read(cx).host().clone(),
     );
-    let under_way = workbench.under_way(Timestamp::now());
-    if under_way.at_work.is_empty() {
+    let now = Timestamp::now();
+    if workbench.under_way(now).at_work.is_empty() {
         return host.quit(cx);
     }
-    let l = cx.language();
-    let loss = l.cuts_off(&under_way, &workbench);
     window.close_all_dialogs(cx);
-    window.open_alert_dialog(cx, move |dialog, _, _| {
+    window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let l = cx.language();
         let host = host.clone();
+        let loss = l.cuts_off(&workbench.under_way(now), &workbench);
         dialog
             .confirm()
             .title(l.quit_in_the_middle_of_work())
-            .description(loss.clone())
+            .description(loss)
             .button_props(
                 DialogButtonProps::default()
                     .ok_text(l.quit_mia())

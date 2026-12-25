@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::when::{Lack, Projects, When, projects};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, Named, TextSize as _, button,
-    choice, form, main_button, pt, select, switch, text_field, window::desk::Desk,
+    choice, form, hint, main_button, pt, select, switch, text_field, window::desk::Desk,
 };
 
 /// The plan of an automation, as the user is changing it. It counts once they have saved it,
@@ -89,42 +89,57 @@ impl Editor {
             .map(|it| Named(it, l.space(it, workbench).into()))
             .collect();
         let spaces = cx.new(|cx| SelectState::new(names, at.map(IndexPath::new), window, cx));
+        cx.observe_global_in::<Language>(window, |this, window, cx| {
+            let l = cx.language();
+            let workbench = this.desk.read(cx).workbench();
+            let known: Vec<_> = workbench
+                .bots
+                .iter()
+                .flat_map(|bot| workbench.spaces_of(bot.id))
+                .collect();
+            let at = known.iter().position(|it| Some(*it) == this.space);
+            let names = known
+                .into_iter()
+                .map(|it| Named(it, l.space(it, workbench).into()))
+                .collect();
+            this.spaces.update(cx, |spaces, cx| {
+                spaces.set_items(names, window, cx);
+                spaces.set_selected_index(at.map(IndexPath::new), window, cx);
+            });
+        })
+        .detach();
         cx.subscribe(&spaces, |this, _, SelectEvent::Confirm(space), cx| {
             this.space = *space;
             this.change(cx);
         })
         .detach();
 
-        let mut field = |text: &str, hint: &'static str| {
-            let field = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(hint)
-                    .default_value(text.to_owned())
-            });
+        let mut field = |text: &str, example: fn(Language) -> &'static str| {
+            let field = cx.new(|cx| InputState::new(window, cx).default_value(text.to_owned()));
+            hint(&field, example, window, cx);
             cx.observe(&field, |this, _, cx| this.change(cx)).detach();
             field
         };
         let precheck = plan.as_ref().and_then(|plan| plan.precheck.clone());
-        let name = field(
-            plan.as_ref().map_or("", |plan| &plan.name),
-            l.what_is_it_called(),
-        );
+        let name = field(plan.as_ref().map_or("", |plan| &plan.name), |l| {
+            l.what_is_it_called()
+        });
         let command = field(
             precheck.as_ref().map_or("", |precheck| &precheck.command),
-            "git fetch && ! git diff --quiet HEAD @{upstream}",
+            |_| "git fetch && ! git diff --quiet HEAD @{upstream}",
         );
         let when = cx.new(|cx| When::new(plan.as_ref().map(|it| &it.wake), desk, window, cx));
         cx.observe(&when, |this, _, cx| this.change(cx)).detach();
         let instructions = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(4, 20)
-                .placeholder(l.example_of_instructions())
                 .default_value(
                     plan.as_ref()
                         .map(|plan| plan.instructions.clone())
                         .unwrap_or_default(),
                 )
         });
+        hint(&instructions, |l| l.example_of_instructions(), window, cx);
         cx.observe(&instructions, |this, _, cx| this.change(cx))
             .detach();
         let known = &desk.read(cx).workbench().projects;

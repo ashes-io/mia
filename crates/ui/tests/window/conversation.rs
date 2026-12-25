@@ -34,7 +34,7 @@ pub async fn looking_into(
     state: SessionState,
     cx: &mut TestAppContext,
 ) -> User<'_> {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     workbench.items.clear();
     workbench.sessions.retain(|it| it.id == id(SESSION));
     let session = &mut workbench.sessions[0];
@@ -151,7 +151,7 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
     let panes = sample::panes(&[&[12, 13], &[17, 101]]);
     for (l, seen) in [
         (
-            Language::English,
+            Language::EN,
             [
                 "Took 1 min 12 s · read 3 files, changed 1 file, ran 2 commands, 1 failed",
                 "Running cargo test --test emoji",
@@ -160,7 +160,7 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
             ],
         ),
         (
-            Language::Chinese,
+            Language::ZH_HANS,
             [
                 "用时 1 分 12 秒 · 读取了 3 个文件，修改了 1 个文件，运行了 2 条命令，1 次失败",
                 "正在运行 cargo test --test emoji",
@@ -183,7 +183,7 @@ async fn every_open_session_is_told_in_the_language_of_the_user(cx: &mut TestApp
 
 #[gpui_kit::test]
 async fn whatever_else_happens_is_told_in_a_line(cx: &mut TestAppContext) {
-    let mut user = looking_at(idle(), sample::notices(Language::English), cx).await;
+    let mut user = looking_at(idle(), sample::notices(Language::EN), cx).await;
     user.click("Took 24 s · read 1 file, ran 2 commands");
     user.click("What was done");
     for words in [
@@ -243,7 +243,7 @@ async fn after_acts(acts: Vec<Act>, cx: &mut TestAppContext) -> User<'_> {
         .fold(script, |script, act| {
             script.after(1, act).after(1, says("And then?"))
         });
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let panes = sample::panes(&[&[100 + sample::CELIA]]);
     let memory = json!({ "language": "English", "panes": panes });
     workbench.settings.insert("window".into(), memory);
@@ -424,7 +424,7 @@ async fn the_newest_stays_in_sight_unless_the_user_reads_something_else(cx: &mut
 
 #[gpui_kit::test]
 async fn the_wheel_passes_over_code_and_tables(cx: &mut TestAppContext) {
-    let mut user = looking_at(idle(), sample::decoder(Language::English), cx).await;
+    let mut user = looking_at(idle(), sample::decoder(Language::EN), cx).await;
     user.resize(480., 560.);
     for _ in 0..60 {
         user.scroll(60.);
@@ -540,7 +540,7 @@ async fn a_word_is_drawn_without_the_rest_of_the_window(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 async fn an_agent_gets_the_answer_from_either_place_once(cx: &mut TestAppContext) {
-    let talk = sample::publish(Language::English);
+    let talk = sample::publish(Language::EN);
     let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
     let question = "May Claude Code run this command?";
     assert!(user.sees(question));
@@ -563,7 +563,7 @@ async fn an_agent_gets_the_answer_from_either_place_once(cx: &mut TestAppContext
 #[gpui_kit::test]
 async fn several_questions_are_answered_where_the_work_stopped(cx: &mut TestAppContext) {
     let live = Live {
-        inquiries: vec![sample::questions(Language::English)],
+        inquiries: vec![sample::questions(Language::EN)],
         ..Live::default()
     };
     let talk = Script::since(9).after(0, user("Fix it")).now(live);
@@ -588,7 +588,7 @@ async fn several_questions_are_answered_where_the_work_stopped(cx: &mut TestAppC
 
 #[gpui_kit::test]
 async fn a_number_gives_an_answer(cx: &mut TestAppContext) {
-    let talk = sample::publish(Language::English);
+    let talk = sample::publish(Language::EN);
     let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
     // The keyboard is in the field, and there is no ninth answer.
     user.press("alt-9");
@@ -606,7 +606,7 @@ async fn a_number_gives_an_answer(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_numbers_go_on_from_one_question_to_the_next(cx: &mut TestAppContext) {
     let live = Live {
-        inquiries: vec![sample::questions(Language::English)],
+        inquiries: vec![sample::questions(Language::EN)],
         ..Live::default()
     };
     let talk = Script::since(9).after(0, user("Fix it")).now(live);
@@ -629,7 +629,7 @@ async fn what_a_bot_asks_about_an_item_stands_at_its_field_once_it_has_stopped(
     cx: &mut TestAppContext,
 ) {
     let home = id(100 + sample::CELIA);
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let mut items = workbench.items.iter_mut();
     items.find(|item| item.id == id(12)).unwrap().asker = Some(home);
     let panes = sample::panes(&[&[100 + sample::CELIA]]);

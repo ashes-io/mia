@@ -922,7 +922,7 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
     let mut user = in_settings("Look and language", with_providers([house]), cx).await;
     for (words, found, there) in [
         ("commit", "Commit messages", "Titles"),
-        ("深色", "Theme", "How mia looks"),
+        ("colour", "Theme", "How mia looks"),
         ("cotta", "cottage-1", "What mia sends"),
         ("house", "House", "How mia reaches this provider"),
         ("proxy", "Providers", "Add a provider"),
@@ -953,6 +953,21 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
     user.type_in("cottage");
     user.press("enter");
     assert!(user.sees("What mia sends"));
+
+    // In another language, both its own words and the English ones find the setting.
+    user.cx
+        .update(|cx| mia_ui::choose_language(Some(mia_ui::Language::ZH_HANS), cx));
+    for (words, found) in [("深色", "主题"), ("commit", "提交说明")] {
+        user.fill("搜索设置", words);
+        let first = user.see(|window| {
+            use gpui_kit::test::TestQueryExt as _;
+            let rows = window.find_all_by_role(Role::Button);
+            let mut names = rows.iter().filter_map(|it| it.label().map(str::to_owned));
+            names.find(|name| name.contains("设置  ·  ") || name.ends_with("，设置"))
+        });
+        let first = first.expect("something was found");
+        assert!(first.starts_with(found), "{words}: {first}");
+    }
 }
 
 #[gpui_kit::test]
@@ -1303,7 +1318,7 @@ fn browser_settings(user: &User) -> BrowserSettings {
 
 #[gpui_kit::test]
 async fn logins_last_in_the_projects_that_the_user_chooses(cx: &mut TestAppContext) {
-    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
     user.resize(1400., 4000.);
     user.press("ctrl-,");
     user.click("Browser");
@@ -1570,7 +1585,7 @@ async fn chosen_keys_are_there_when_the_window_opens_again(cx: &mut TestAppConte
 
 /// Someone who sets up these teams, with Celia, Rowan and others as bots.
 async fn with_teams<'a>(teams: &TeamSettings, cx: &'a mut TestAppContext) -> User<'a> {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let value = serde_json::to_value(teams).unwrap();
     workbench.settings.insert(TeamSettings::NAME.into(), value);
     // Whoever is at a limit, or has news, is not what this is about.
@@ -1792,7 +1807,7 @@ async fn a_duty_of_the_users_own_is_there_in_every_team(cx: &mut TestAppContext)
 async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
     cx: &mut TestAppContext,
 ) {
-    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
     user.backstage
         .remote
         .borrow_mut()

@@ -50,9 +50,9 @@ impl Start {
     fn new(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let beginning = cx.new(|cx| Beginning::new(desk, window, cx));
         cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
-        let hint = cx.language().example_of_a_wish();
         let host = desk.read(cx).host().clone();
-        let words = cx.new(|cx| WordsField::empty(LINES, hint, &host, window, cx));
+        let words =
+            cx.new(|cx| WordsField::with_hint(LINES, |l| l.example_of_a_wish(), &host, window, cx));
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&words, window, |start, _, event, window, cx| match event {
             Wrote::Go { .. } => start.begin(window, cx),

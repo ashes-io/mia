@@ -21,9 +21,14 @@
 //!   mia sets them.
 //! - A text that not every language has, a variable that English does not know, and a text that
 //!   is never used do not get through the checks.
+//!
+//! A further language is a further folder, named after its tag. The code does not know of it: what
+//! mia needs besides, such as the fonts to look in, is in `common.ftl`.
 
 mod catalogue;
 mod domain;
+#[cfg(feature = "pseudo")]
+mod pseudo;
 mod region;
 mod spacing;
 
@@ -37,15 +42,27 @@ use mia_domain::Workbench;
 use serde::{Deserialize, Serialize};
 use unic_langid::LanguageIdentifier;
 
-/// A language of the interface. Each text in it is a method.
+use catalogue::CATALOGUES;
+
+/// A language of the interface: any that has a folder among the catalogues, by its place there.
+/// Each has a constant, such as `Language::ZH_HANS`, and each text is a method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Language {
-    English,
-    Chinese,
-}
+#[serde(from = "String", into = "String")]
+pub struct Language(usize);
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::English, Self::Chinese];
+    /// Only for tests: English in other letters, and half as long again.
+    #[cfg(feature = "pseudo")]
+    pub const PSEUDO: Self = Self(usize::MAX);
+
+    pub fn all() -> impl Iterator<Item = Self> + Clone {
+        (0..CATALOGUES.len()).map(Self)
+    }
+
+    /// Such as `zh-Hans`.
+    pub fn tag(self) -> &'static str {
+        self.entry().0
+    }
 
     /// What the user has chosen in the window, which keeps it among the settings, or else the
     /// language of their system.
@@ -66,26 +83,11 @@ impl Language {
             let wanted = full(&locale)?;
             let full = |it: &Self| full(it.tag()).expect("the tag is valid");
             let is_same_language = |it: &Self| full(it).language == wanted.language;
-            let same = || Self::ALL.into_iter().filter(is_same_language);
+            let same = || Self::all().filter(is_same_language);
             let is_read_alike = |it: &Self| full(it).script == wanted.script;
             same().find(is_read_alike).or_else(|| same().next())
         });
-        spoken.next().unwrap_or(Self::English)
-    }
-
-    fn tag(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Chinese => "zh-Hans",
-        }
-    }
-
-    /// A text without parameters. Texts with parameters match on the language.
-    pub fn pick(self, english: &'static str, chinese: &'static str) -> &'static str {
-        match self {
-            Self::English => english,
-            Self::Chinese => chinese,
-        }
+        spoken.next().unwrap_or(Self::EN)
     }
 
     /// Things in a row, without a sentence around them.
@@ -119,6 +121,31 @@ impl Language {
     }
 }
 
+/// It is stored by its tag.
+impl From<Language> for String {
+    fn from(language: Language) -> Self {
+        language.tag().into()
+    }
+}
+
+/// What this version of mia does not speak, but another one has stored, is the system's again.
+impl From<String> for Language {
+    fn from(stored: String) -> Self {
+        #[cfg(feature = "pseudo")]
+        if stored == Self::PSEUDO.tag() {
+            return Self::PSEUDO;
+        }
+        let tag = match &*stored {
+            // From when there were two languages, each with a name in the code.
+            "English" => "en",
+            "Chinese" => "zh-Hans",
+            tag => tag,
+        };
+        let known = Self::all().find(|it| it.tag() == tag);
+        known.unwrap_or_else(Self::of_system)
+    }
+}
+
 /// With the script and the region that go without saying: `zh-HK` is written in traditional
 /// characters, and `pt-PT` in the same letters as `pt`.
 fn full(locale: &str) -> Option<LanguageIdentifier> {
@@ -137,20 +164,21 @@ pub fn is_cjk(character: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use Language::*;
-
     use super::*;
+
+    const EN: Language = Language::EN;
+    const ZH_HANS: Language = Language::ZH_HANS;
 
     #[test]
     fn the_heading_counts_what_needs_the_user() {
-        assert_eq!(Chinese.needs_you(0), "没有等你处理的事");
-        assert_eq!(Chinese.needs_you(1), "1 件事等你决定");
-        assert_eq!(Chinese.needs_you(12), "12 件事等你决定");
-        assert_eq!(English.needs_you(0), "Nothing needs you");
-        assert_eq!(English.needs_you(1), "One thing needs you");
-        assert_eq!(English.needs_you(2), "Two things need you");
-        assert_eq!(English.needs_you(9), "Nine things need you");
-        assert_eq!(English.needs_you(10), "10 things need you");
+        assert_eq!(ZH_HANS.needs_you(0), "没有等你处理的事");
+        assert_eq!(ZH_HANS.needs_you(1), "1 件事等你决定");
+        assert_eq!(ZH_HANS.needs_you(12), "12 件事等你决定");
+        assert_eq!(EN.needs_you(0), "Nothing needs you");
+        assert_eq!(EN.needs_you(1), "One thing needs you");
+        assert_eq!(EN.needs_you(2), "Two things need you");
+        assert_eq!(EN.needs_you(9), "Nine things need you");
+        assert_eq!(EN.needs_you(10), "10 things need you");
     }
 
     #[test]
@@ -166,8 +194,8 @@ mod tests {
             (40 * 24 * 3600, "40 d", "40 天"),
         ] {
             let time = SignedDuration::from_secs(seconds);
-            assert_eq!(English.elapsed(time), english);
-            assert_eq!(Chinese.elapsed(time), chinese);
+            assert_eq!(EN.elapsed(time), english);
+            assert_eq!(ZH_HANS.elapsed(time), chinese);
         }
     }
 
@@ -182,27 +210,46 @@ mod tests {
             (120 * 60 + 1, "3 h", "3 小时"),
         ] {
             let time = SignedDuration::from_secs(seconds);
-            assert_eq!(English.left(time), english);
-            assert_eq!(Chinese.left(time), chinese);
+            assert_eq!(EN.left(time), english);
+            assert_eq!(ZH_HANS.left(time), chinese);
         }
     }
 
     #[test]
     fn mia_speaks_the_first_language_of_the_user_that_it_knows() {
         for (locales, language) in [
-            (&["zh-CN"][..], Chinese),
-            (&["zh"], Chinese),
-            (&["en-GB"], English),
-            (&["de-DE", "zh-Hans-SG", "en"], Chinese),
-            (&["ja", "en-US", "zh-CN"], English),
+            (&["zh-CN"][..], ZH_HANS),
+            (&["zh"], ZH_HANS),
+            (&["en-GB"], EN),
+            (&["de-DE", "zh-Hans-SG", "en"], ZH_HANS),
+            (&["fr", "en-US", "zh-CN"], EN),
+            (&["ja-JP", "en"], Language::JA),
+            (&["zh-TW"], Language::ZH_HANT),
+            (&["zh-HK", "en"], Language::ZH_HANT),
             // Rather in other characters than in another language.
-            (&["zh-HK", "en"], Chinese),
-            (&["de-DE"], English),
-            (&["C", ""], English),
-            (&[], English),
+            (&["zh-Latn", "en"], ZH_HANS),
+            (&["de-DE"], EN),
+            (&["C", ""], EN),
+            (&[], EN),
         ] {
             let system = locales.iter().map(|locale| locale.to_string());
             assert_eq!(Language::of_locales(system), language, "{locales:?}");
+        }
+    }
+
+    #[test]
+    fn a_language_is_stored_by_its_tag() {
+        for language in Language::all() {
+            let stored = serde_json::to_value(language).unwrap();
+            assert_eq!(stored, language.tag());
+            assert_eq!(
+                serde_json::from_value::<Language>(stored).unwrap(),
+                language
+            );
+        }
+        for (before, now) in [("English", EN), ("Chinese", ZH_HANS)] {
+            let read: Language = before.to_owned().into();
+            assert_eq!(read, now);
         }
     }
 }

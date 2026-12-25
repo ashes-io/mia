@@ -18,7 +18,7 @@ use mia_domain::{CronError, EventKind, ProjectId, Schedule, Wake, Watch, Weekly}
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, Named,
-    TextSize as _, choice, height, pt, radius, select, spoken, text_field,
+    TextSize as _, choice, height, hint, pt, radius, select, spoken, text_field,
     window::{desk::Desk, words::joined},
 };
 
@@ -131,23 +131,22 @@ impl When {
             0 => (minutes / 60, Unit::Hours),
             _ => (minutes, Unit::Minutes),
         };
-        let mut field = |text: String, hint: &'static str| {
-            let field = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(hint)
-                    .default_value(text)
-            });
+        let mut field = |text: String, example: fn(Language) -> &'static str| {
+            let field = cx.new(|cx| InputState::new(window, cx).default_value(text));
+            hint(&field, example, window, cx);
             cx.observe(&field, |_, _, cx| cx.notify()).detach();
             field
         };
         let number = watch.and_then(|it| it.number);
-        let count = field(count.to_string(), "30");
+        let count = field(count.to_string(), |_| "30");
         let label = field(
             watch.and_then(|it| it.label.clone()).unwrap_or_default(),
-            l.any(),
+            |l| l.any(),
         );
-        let number = field(number.map(|it| it.to_string()).unwrap_or_default(), l.any());
-        let cron = field(cron.into(), "0 9 1 * *");
+        let number = field(number.map(|it| it.to_string()).unwrap_or_default(), |l| {
+            l.any()
+        });
+        let cron = field(cron.into(), |_| "0 9 1 * *");
         let time = cx.new(|cx| {
             let mut time = TimeFieldState::new(window, cx);
             time.set_time(weekly.time, window, cx);
@@ -466,8 +465,8 @@ impl When {
                     .flex()
                     .flex_wrap()
                     .gap(pt(10.))
-                    .child(group("Pull request", pulls))
-                    .child(group("Issue", issues)),
+                    .child(group(l.pull_request(), pulls))
+                    .child(group(l.issue(), issues)),
             )
             .child(fields)
     }
@@ -534,10 +533,10 @@ impl Language {
 
     fn event_in_full(self, kind: EventKind) -> String {
         let what = match kind as usize {
-            ..5 => "Pull request",
-            _ => "Issue",
+            ..5 => self.pull_request(),
+            _ => self.issue(),
         };
-        format!("{what}: {}", self.of_its_own(kind))
+        self.event_of(self.of_its_own(kind), what)
     }
 
     pub fn lack(self, lack: &Lack) -> SharedString {

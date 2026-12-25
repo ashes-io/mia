@@ -4,7 +4,7 @@ use jiff::SignedDuration;
 use mia_domain::*;
 use mia_ui::Language;
 
-use super::{CELIA, DOCS, IRIS, ROWAN, ago, id, space};
+use super::{CELIA, DOCS, Either as _, IRIS, ROWAN, ago, id, space};
 
 pub const MORNING: u128 = 201;
 pub const REVIEWS: u128 = 202;
@@ -54,9 +54,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let mut morning = automation(
         MORNING,
         ROWAN,
-        l.pick("Morning look", "晨间检查"),
+        l.either("Morning look", "晨间检查"),
         at(cron("30 8 * * 1-5")),
-        l.pick(
+        l.either(
             "Look at the open pull requests. Tell me which of them wait for me, the oldest first, \
              and what each needs in one line.",
             "列出未关闭且等待我处理的 pull request，最早的在前，每项用一行说明要做什么。",
@@ -65,14 +65,14 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let reviews = automation(
         REVIEWS,
         CELIA,
-        l.pick("Reviews", "审查意见"),
+        l.either("Reviews", "审查意见"),
         Wake::On(Watch {
             project: id(1),
             events: [EventKind::PullRequestReviewed, EventKind::ChecksFinished].into(),
             label: None,
             number: None,
         }),
-        l.pick(
+        l.either(
             "Read what the reviewers want, and hand it to whoever wrote the code.",
             "阅读审查意见，转交给代码的作者。",
         ),
@@ -80,9 +80,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let mut pages = automation(
         PAGES,
         DOCS,
-        l.pick("Go through the pages", "核对文档"),
+        l.either("Go through the pages", "核对文档"),
         at(cron("0 9 * * 1")),
-        l.pick(
+        l.either(
             "Compare the documentation with what has been merged since last Monday.",
             "对照上周一以来合并的改动核对文档。",
         ),
@@ -92,9 +92,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let mut nightly = automation(
         NIGHTLY,
         IRIS,
-        l.pick("Watch the release branch", "关注发布分支"),
+        l.either("Watch the release branch", "关注发布分支"),
         at(Schedule::Every { minutes: 120 }),
-        l.pick(
+        l.either(
             "Say what has changed on the release branch, and whether it can still go out.",
             "说明发布分支上的变化，以及能否发布。",
         ),
@@ -109,9 +109,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     let mut reminder = automation(
         REMINDER,
         ROWAN,
-        l.pick("Every fifth minute", "每五分钟一次"),
+        l.either("Every fifth minute", "每五分钟一次"),
         at(cron("*/5 9-17 * * *")),
-        l.pick("Look whether the queue is empty.", "检查队列是否为空。"),
+        l.either("Look whether the queue is empty.", "检查队列是否为空。"),
     );
     reminder.paused = true;
 
@@ -129,9 +129,9 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
     by_hand.by_hand = true;
     by_hand.took = Some(SignedDuration::from_secs(48));
     let said = "Three pull requests wait for you.";
-    by_hand.said = Some(l.pick(said, "有三个 pull request 等待你处理。").into());
+    by_hand.said = Some(l.either(said, "有三个 pull request 等待你处理。").into());
     let failed = Outcome::Failed {
-        reason: l.pick("the model is overloaded", "模型过载").into(),
+        reason: l.either("the model is overloaded", "模型过载").into(),
         retry_at: None,
     };
     let of_morning = vec![
@@ -142,7 +142,7 @@ pub fn automations(l: Language) -> (Vec<Automation>, HashMap<AutomationId, Vec<R
         run(MORNING, 6 * DAY, ended(home, Outcome::Completed)),
     ];
     morning.run = of_morning.first().cloned();
-    let title = l.pick("Keep unfinished characters", "保留未接收完整的字符");
+    let title = l.either("Keep unfinished characters", "保留未接收完整的字符");
     let mut woken = run(REVIEWS, 190, ended(100 + CELIA, Outcome::Completed));
     woken.events = vec![
         event(EventKind::PullRequestReviewed, 214, title),

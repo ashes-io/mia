@@ -311,35 +311,39 @@ impl Setup {
         };
         let setup = cx.entity();
         let session = session.clone();
-        trigger.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-            offered.iter().fold(menu, |menu, &permission| {
-                let (setup, session) = (setup.clone(), session.clone());
-                let item = PopupMenuItem::element(move |_, cx| {
-                    div()
-                        .v_flex()
-                        .py(pt(4.))
-                        .child(l.permission(permission))
-                        .child(
-                            div()
-                                .label()
-                                .text_color(cx.palette().faint)
-                                .child(l.what_it_allows(permission)),
-                        )
-                });
-                menu.item(
-                    item.accessibility_label(l.permission(permission))
-                        .checked(permission == chosen)
-                        .on_click(move |_, _, cx| {
-                            if permission != chosen {
-                                setup.update(cx, |setup, cx| {
-                                    let selection = session.agent.selection.clone();
-                                    setup.change(&session, selection, permission, cx);
-                                });
-                            }
-                        }),
-                )
-            })
-        })
+        trigger.dropdown_menu_with_anchor(
+            Anchor::BottomLeft,
+            crate::live_menu(move |menu, l, _, _| {
+                offered.iter().fold(menu, |menu, &permission| {
+                    let (setup, session) = (setup.clone(), session.clone());
+                    let item = PopupMenuItem::element(move |_, cx| {
+                        let l = cx.language();
+                        div()
+                            .v_flex()
+                            .py(pt(4.))
+                            .child(l.permission(permission))
+                            .child(
+                                div()
+                                    .label()
+                                    .text_color(cx.palette().faint)
+                                    .child(l.what_it_allows(permission)),
+                            )
+                    });
+                    menu.item(
+                        item.accessibility_label(l.permission(permission))
+                            .checked(permission == chosen)
+                            .on_click(move |_, _, cx| {
+                                if permission != chosen {
+                                    setup.update(cx, |setup, cx| {
+                                        let selection = session.agent.selection.clone();
+                                        setup.change(&session, selection, permission, cx);
+                                    });
+                                }
+                            }),
+                    )
+                })
+            }),
+        )
     }
 
     /// How much room is left in the agent's context: a small ring, and words once it gets tight.

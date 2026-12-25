@@ -354,10 +354,10 @@ mod tests {
     fn what_was_said_today_needs_no_date() {
         let [yesterday, today] = ["2026-12-22T13:05:00Z", "2026-12-23T13:05:00Z"];
         let [yesterday, today] = [yesterday, today].map(|at| at.parse().unwrap());
-        let said = |at| Language::Chinese.said_at(at, today, &TimeZone::UTC);
+        let said = |at| Language::ZH_HANS.said_at(at, today, &TimeZone::UTC);
         assert_eq!(
             said(today),
-            Language::Chinese.clock(civil::time(13, 5, 0, 0))
+            Language::ZH_HANS.clock(civil::time(13, 5, 0, 0))
         );
         assert!(said(yesterday).starts_with("昨天"));
     }

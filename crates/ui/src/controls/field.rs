@@ -1,4 +1,5 @@
 use gpui_kit::{
+    base::input::{InputBaseState, InputModeKind},
     component::{
         input::{Input, InputState},
         searchable_list::{SearchableListDelegate, SearchableListItem},
@@ -7,7 +8,7 @@ use gpui_kit::{
     *,
 };
 
-use crate::{ActivePalette as _, TextSize as _, height, radius};
+use crate::{ActiveLanguage as _, ActivePalette as _, Language, TextSize as _, height, radius};
 
 /// A field for one line of text. Its name is read out; the label beside it is up to the caller.
 pub fn text_field(state: &Entity<InputState>, name: impl Into<SharedString>, cx: &App) -> Input {
@@ -48,4 +49,20 @@ fn measured<T: Styled>(field: T, cx: &App) -> T {
         .rounded(radius::CONTROL)
         .bg(cx.palette().quiet)
         .list()
+}
+
+/// Says in an empty field what belongs there, in the language of the window.
+pub fn hint<M: InputModeKind>(
+    field: &Entity<InputBaseState<M>>,
+    words: fn(Language) -> &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    field.update(cx, |field, cx| {
+        field.set_placeholder(words(cx.language()), window, cx);
+        cx.observe_global_in::<Language>(window, move |field, window, cx| {
+            field.set_placeholder(words(cx.language()), window, cx);
+        })
+        .detach();
+    });
 }

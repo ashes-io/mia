@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::{icon_button, spoken, text_field};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Palette, Surfaces as _, TextSize as _,
-    pt,
+    hint, pt,
 };
 
 /// The field that finds text in what is below it, and goes from one place to the next. Where the
@@ -41,8 +41,8 @@ impl EventEmitter<Find> for FindBar {}
 
 impl FindBar {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = cx.language().find();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(name));
+        let input = cx.new(|cx| InputState::new(window, cx));
+        hint(&input, |l| l.find(), window, cx);
         let changes = cx.subscribe(&input, |bar, input, event: &InputEvent, cx| match event {
             InputEvent::Change => {
                 // This is reported when Enter is pressed, too.

@@ -10,7 +10,7 @@ use crate::{
 };
 
 fn english() -> Workbench {
-    sample::workbench(Language::English)
+    sample::workbench(Language::EN)
 }
 
 async fn at_the_overview(workbench: Workbench, cx: &mut TestAppContext) -> User<'_> {
@@ -117,7 +117,7 @@ async fn a_card_shows_what_the_agent_says_and_leads_to_its_session(cx: &mut Test
 
 #[gpui_kit::test]
 async fn a_card_says_what_the_agent_is_doing_and_how_far_it_is(cx: &mut TestAppContext) {
-    let talk = sample::emoji(Language::English);
+    let talk = sample::emoji(Language::EN);
     let mut user = User::with(
         Ok(std::sync::Arc::new(english())),
         Backstage::with([(id(13), talk)]),

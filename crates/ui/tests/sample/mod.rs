@@ -10,6 +10,7 @@ mod exchanges;
 mod missions;
 mod pictures;
 mod talks;
+mod words;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -21,7 +22,7 @@ use uuid::Uuid;
 
 pub use self::{
     automations::*, backstage::*, browser::*, cast::*, exchanges::*, missions::*, pictures::*,
-    talks::*,
+    talks::*, words::Either,
 };
 
 pub fn id<T: From<Uuid>>(n: u128) -> T {
@@ -142,33 +143,33 @@ pub fn workbench(l: Language) -> Workbench {
     for (n, name, position, job) in [
         (
             CELIA,
-            l.pick("Celia", "阿青"),
-            l.pick("Engineer", "工程师"),
-            l.pick("Builds features and fixes bugs", "实现功能、修复问题"),
+            l.either("Celia", "阿青"),
+            l.either("Engineer", "工程师"),
+            l.either("Builds features and fixes bugs", "实现功能、修复问题"),
         ),
         (
             ROWAN,
-            l.pick("Rowan", "老白"),
-            l.pick("Reviewer", "审查员"),
-            l.pick("Reviews every pull request", "审查全部 pull request"),
+            l.either("Rowan", "老白"),
+            l.either("Reviewer", "审查员"),
+            l.either("Reviews every pull request", "审查全部 pull request"),
         ),
         (
             IRIS,
-            l.pick("Iris", "小雨"),
-            l.pick("Release manager", "发布经理"),
-            l.pick("Prepares releases", "准备版本发布"),
+            l.either("Iris", "小雨"),
+            l.either("Release manager", "发布经理"),
+            l.either("Prepares releases", "准备版本发布"),
         ),
         (
             DOCS,
-            l.pick("Docs", "文档员"),
+            l.either("Docs", "文档员"),
             "",
-            l.pick("Keeps the documentation right", "保持文档准确"),
+            l.either("Keeps the documentation right", "保持文档准确"),
         ),
         (
             OTTO,
-            l.pick("Otto", "阿木"),
-            l.pick("Engineer", "工程师"),
-            l.pick("Tidies up old code", "清理旧代码"),
+            l.either("Otto", "阿木"),
+            l.either("Engineer", "工程师"),
+            l.either("Tidies up old code", "清理旧代码"),
         ),
     ] {
         let portraits: Vec<_> = bots.iter().map(|bot| bot.portrait).collect();
@@ -189,23 +190,23 @@ pub fn workbench(l: Language) -> Workbench {
 
     let mut merge = item(
         12,
-        l.pick("Fix the stream decoder", "修复流式解码器"),
+        l.either("Fix the stream decoder", "修复流式解码器"),
         CELIA,
     );
     merge.done_means = l
-        .pick(
+        .either(
             "Characters split between two chunks arrive whole, and a test shows it.",
             "被切在两个分片里的字符能完整到达，并且有测试证明。",
         )
         .into();
-    let question = l.pick(
+    let question = l.either(
         "All tests pass. Merge into main now?",
         "测试都过了，现在合并到 main 吗？",
     );
     let answers = [
-        l.pick("Merge", "合并"),
-        l.pick("Show diff", "先看改动"),
-        l.pick("Not yet", "再等等"),
+        l.either("Merge", "合并"),
+        l.either("Show diff", "先看改动"),
+        l.either("Not yet", "再等等"),
     ];
     merge.ask(decision(question, &answers), ago(12)).unwrap();
     let working = |n, title, owner, minutes| {
@@ -223,15 +224,15 @@ pub fn workbench(l: Language) -> Workbench {
         item.finish(0, ago(minutes)).unwrap();
         item
     };
-    let emoji = l.pick("Test four-byte emoji", "补四字节表情的测试");
-    let review = l.pick("Review pull request 214", "检查 PR 214");
-    let errors = l.pick("Sort out the error types", "整理错误类型");
+    let emoji = l.either("Test four-byte emoji", "补四字节表情的测试");
+    let review = l.either("Review pull request 214", "检查 PR 214");
+    let errors = l.either("Sort out the error types", "整理错误类型");
     let items = vec![
-        done(9, l.pick("Speed up the start", "让启动更快"), CELIA, 95),
-        done(10, l.pick("Release 0.8", "发版 0.8"), IRIS, 60 * 26),
+        done(9, l.either("Speed up the start", "让启动更快"), CELIA, 95),
+        done(10, l.either("Release 0.8", "发版 0.8"), IRIS, 60 * 26),
         done(
             11,
-            l.pick("Explain the new options", "说明新的选项"),
+            l.either("Explain the new options", "说明新的选项"),
             DOCS,
             60 * 50,
         ),
@@ -241,21 +242,21 @@ pub fn workbench(l: Language) -> Workbench {
         working(15, errors, CELIA, 21),
         waiting(
             16,
-            l.pick("Release 0.9", "发版 0.9"),
+            l.either("Release 0.9", "发版 0.9"),
             IRIS,
-            l.pick("CI", "CI 完成"),
+            l.either("CI", "CI 完成"),
             60,
         ),
         waiting(
             17,
-            l.pick("Update the API docs", "更新接口文档"),
+            l.either("Update the API docs", "更新接口文档"),
             DOCS,
-            l.pick("the usage limit, until 9:50", "用量在 9:50 恢复"),
+            l.either("the usage limit, until 9:50", "用量在 9:50 恢复"),
             20,
         ),
         item(
             18,
-            l.pick("Split up the settings page", "拆分设置页面"),
+            l.either("Split up the settings page", "拆分设置页面"),
             CELIA,
         ),
     ];
@@ -273,28 +274,28 @@ pub fn workbench(l: Language) -> Workbench {
         session(
             15,
             worker(CELIA, 15),
-            l.pick("Name the errors of the reader", "给读取端的错误命名"),
+            l.either("Name the errors of the reader", "给读取端的错误命名"),
             Working,
             9,
         ),
         session(
             151,
             worker(CELIA, 15),
-            l.pick("Name the errors of the writer", "给写入端的错误命名"),
+            l.either("Name the errors of the writer", "给写入端的错误命名"),
             Unknown,
             2,
         ),
         session(
             17,
             worker(DOCS, 17),
-            l.pick("Update the API docs", "更新接口文档"),
+            l.either("Update the API docs", "更新接口文档"),
             Asking(Dialog::Approval),
             3,
         ),
         session(
             20,
             Role::Direct,
-            l.pick("Try out the new parser", "试试新的解析器"),
+            l.either("Try out the new parser", "试试新的解析器"),
             turn_done(),
             200,
         ),
@@ -356,11 +357,11 @@ pub fn stuck(l: Language) -> Workbench {
         sent_at: ago(30 - n as i64),
         delivery,
     };
-    let release = l.pick(
+    let release = l.either(
         "Which of the three open branches goes into the release?",
         "三个还没合并的分支，哪一个进这次发布？",
     );
-    let again = l.pick("Are you sure?", "你确定吗？");
+    let again = l.either("Are you sure?", "你确定吗？");
     for message in [
         message(11, 3, CELIA, ROWAN, release, Delivery::Unconfirmed),
         message(12, 2, IRIS, CELIA, again, Delivery::Waiting),
@@ -449,7 +450,7 @@ pub fn browsing(l: Language) -> Workbench {
         files: vec!["/home/you/shop-web/shots/cart.png".into()],
         to: "forms.example.com".into(),
     };
-    let sign_in = l.pick(
+    let sign_in = l.either(
         "Please sign in to the shop's test account.",
         "请登录一下商店的测试账号。",
     );
@@ -509,5 +510,5 @@ pub fn leftovers() -> Vec<Arc<Leftover>> {
 }
 
 fn merge_title(l: Language) -> &'static str {
-    l.pick("Fix the stream decoder", "修复流式解码器")
+    l.either("Fix the stream decoder", "修复流式解码器")
 }

@@ -88,38 +88,42 @@ fn take_pictures(directory: &Path) {
         (360., 780.),
     ] {
         for theme in [ThemeMode::Light, ThemeMode::Dark] {
-            for (l, language) in [(Language::English, "en"), (Language::Chinese, "zh")] {
-                for scene in SCENES.iter().chain(browsing::SCENES) {
-                    let name = format!("{}-{width}-{}-{language}.png", scene.name, theme.name());
+            for l in Language::all() {
+                for scene in scenes() {
+                    let name =
+                        [scene.name, &width.to_string(), theme.name(), l.tag()].join("-") + ".png";
                     if only
                         .as_ref()
                         .is_some_and(|only| !only.split(',').any(|part| name.contains(part)))
                     {
                         continue;
                     }
-                    let text = text.clone();
-                    take_picture(
-                        scene,
-                        (width, height),
-                        theme,
-                        l,
-                        text,
-                        &directory.join(&name),
-                    );
+                    let file = directory.join(&name);
+                    let (mut cx, window) = open(scene, (width, height), theme, l, text.clone());
+                    cx.capture_screenshot(window)
+                        .expect("the window is rendered")
+                        .save(&file)
+                        .expect("the picture is written");
+                    println!("{}", file.display());
                 }
             }
         }
     }
 }
 
-fn take_picture(
+/// Every state there is.
+pub fn scenes() -> impl Iterator<Item = &'static Scene> {
+    SCENES.iter().chain(browsing::SCENES)
+}
+
+/// A window in this state, which needs no display.
+pub fn open(
     scene: &Scene,
     size: (f32, f32),
     theme: ThemeMode,
     l: Language,
     text: Arc<dyn PlatformTextSystem>,
-    file: &Path,
-) {
+) -> (HeadlessAppContext, AnyWindowHandle) {
     let mut cx = HeadlessAppContext::with_platform(
         text,
         Arc::new(Assets),
@@ -168,11 +172,7 @@ fn take_picture(
             .expect("the window is open");
         settle(window, &mut cx);
     }
-    cx.capture_screenshot(window)
-        .expect("the window is rendered")
-        .save(file)
-        .expect("the picture is written");
-    println!("{}", file.display());
+    (cx, window)
 }
 
 /// What is in the first pane that this memory has.
@@ -190,7 +190,7 @@ fn first_pane(memory: &Value) -> Option<Matter> {
 }
 
 /// Lets every movement come to its end.
-fn settle(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+pub fn settle(window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
     for _ in 0..4 {
         cx.run_until_parked();
         cx.advance_clock(Duration::from_millis(200));

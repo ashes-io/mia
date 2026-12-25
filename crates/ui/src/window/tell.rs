@@ -5,7 +5,7 @@ use mia_domain::{ChainCommand, ChainId, Party, Words, Workbench};
 
 use super::desk::Desk;
 use crate::{
-    ActiveLanguage as _, TextSize as _, pt,
+    ActiveLanguage as _, Language, TextSize as _, pt,
     words_field::{WordsField, Wrote},
 };
 
@@ -31,6 +31,8 @@ impl Tell {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe_in(desk, window, |tell, _, window, cx| tell.follow(window, cx))
+            .detach();
+        cx.observe_global_in::<Language>(window, |tell, window, cx| tell.follow(window, cx))
             .detach();
         let host = desk.read(cx).host().clone();
         let words = cx.new(|cx| WordsField::empty(LINES, "", &host, window, cx));

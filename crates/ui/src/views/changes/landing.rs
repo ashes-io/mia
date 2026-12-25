@@ -19,7 +19,7 @@ use mia_models::{Draft, Helper};
 use super::{comments, review::Review};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, button,
-    icon_button, main_button, problem_note, pt, spoken, text_field, window::words::joined,
+    hint, icon_button, main_button, problem_note, pt, spoken, text_field, window::words::joined,
 };
 
 /// What the user is about to do with the changes, and what goes with it.
@@ -91,13 +91,14 @@ impl Review {
         let text = cx.new(|cx| {
             let text = TextareaState::new(window, cx).auto_grow(3, 12);
             match (is_proposal, default_body) {
-                (true, Some(body)) if !body.is_empty() => text
-                    .placeholder(l.what_to_write_about_changes())
-                    .default_value(body),
-                (true, _) => text.placeholder(l.what_to_write_about_changes()),
+                (true, Some(body)) if !body.is_empty() => text.default_value(body),
+                (true, _) => text,
                 (false, _) => text.default_value(default_commit),
             }
         });
+        if is_proposal {
+            hint(&text, |l| l.what_to_write_about_changes(), window, cx);
+        }
         match goal {
             Goal::Merge | Goal::Commit => text.update(cx, |text, cx| text.focus(window, cx)),
             Goal::Propose => title.update(cx, |title, cx| title.focus(window, cx)),
@@ -466,8 +467,7 @@ impl Review {
         let menu = icon_button("more", Icon::More, l.more_choices());
         menu.disabled(self.is_busy()).dropdown_menu_with_anchor(
             Anchor::BottomRight,
-            move |menu, _, cx| {
-                let l = cx.language();
+            crate::live_menu(move |menu, l, _, cx| {
                 let item = |name: &'static str, goal: Goal| {
                     let (this, seen) = (this.clone(), seen.clone());
                     PopupMenuItem::new(name).on_click(move |_, window, cx| {
@@ -490,7 +490,7 @@ impl Review {
                 };
                 let menu = if is_open { menu.item(later) } else { menu };
                 menu.item(item(l.discard_the_changes_and_ask(), Goal::Discard(None)))
-            },
+            }),
         )
     }
 

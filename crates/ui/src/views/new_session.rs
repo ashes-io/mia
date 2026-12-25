@@ -194,7 +194,6 @@ impl Beginning {
 
 /// Lets the user open a session of their own, with no bot in it.
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
-    let title = cx.language().new_session();
     let beginning = cx.new(|cx| Beginning::new(desk, window, cx));
     let form = cx.new(|cx| {
         cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
@@ -203,7 +202,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, cx| {
         dialog
             .w(cx.pixels(pt(580.)))
-            .title(title)
+            .title(cx.language().new_session())
             .child(form.clone())
     });
 }

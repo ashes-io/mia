@@ -12,7 +12,8 @@ use mia_terminal::Terminal;
 use uuid::Uuid;
 
 use crate::{
-    ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane, TerminalPaneEvent, TerminalTheme,
+    ActiveLanguage as _, ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane,
+    TerminalPaneEvent, TerminalTheme,
     album::{Album, Thing, in_words},
     composer::queue,
     conversation::Conversation,
@@ -148,7 +149,7 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TerminalPane> {
-        let theme = TerminalTheme::of(cx.theme().mode)
+        let theme = TerminalTheme::of(cx.theme().mode, cx.language())
             .sized(self.desk.read(cx).terminal_font() as f32 * cx.zoom().factor());
         let new = || {
             let pane = cx.new(|cx| TerminalPane::new(terminal, theme.clone(), window, cx));

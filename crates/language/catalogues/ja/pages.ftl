@@ -1,0 +1,14 @@
+page-of-host = { $host }のページを開きますか？
+page-of-host-about = 社内ネットワークにあります。答えはこのセッションの間ずっと有効です。
+page-of-host-allowed = { $host }のページを開くことを許可しました
+page-of-host-refused = { $host }のページを開くことを許可しませんでした
+upload = { $files }を{ $site }にアップロードしますか？
+upload-allowed = { $files }を{ $site }にアップロードすることを許可しました
+upload-refused = { $files }を{ $site }にアップロードすることを許可しませんでした
+page-wanted-back = 引き継いだページがまた必要です
+page-in-your-hands = このページは今あなたが操作しています。返すまで、エージェントはそこで何もできません。
+give-page-back = 返す
+page-given-back = エージェントにページを返しました
+page-closed-meanwhile = エージェントが返却を待っていたページは閉じられています
+bot-uses-browser = ブラウザー
+bot-uses-browser-about = ボットとそのワーカーがページを開いて操作し、あなたにも見せます。

@@ -189,13 +189,10 @@ mod tests {
             (3600 + 5 * 60 + 9, "1 h 5 min", "1 小时 5 分"),
         ] {
             let time = SignedDuration::from_secs(seconds);
-            assert_eq!(Language::English.lasted(time).unwrap(), english);
-            assert_eq!(Language::Chinese.lasted(time).unwrap(), chinese);
+            assert_eq!(Language::EN.lasted(time).unwrap(), english);
+            assert_eq!(Language::ZH_HANS.lasted(time).unwrap(), chinese);
         }
-        assert_eq!(
-            Language::English.lasted(SignedDuration::from_millis(999)),
-            None
-        );
+        assert_eq!(Language::EN.lasted(SignedDuration::from_millis(999)), None);
     }
 
     #[test]
@@ -207,7 +204,7 @@ mod tests {
             (48_900, "48k tokens"),
             (1_260_000, "1.3M tokens"),
         ] {
-            assert_eq!(Language::English.tokens(count), expected);
+            assert_eq!(Language::EN.tokens(count), expected);
         }
     }
 }

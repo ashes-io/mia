@@ -28,7 +28,7 @@ pub use decision::DecisionCard;
 pub use diff::{changed_lines, count_lines, diff, line_counts};
 pub use effort::Effort;
 pub use empty::empty_state;
-pub use field::{Named, select, text_field};
+pub use field::{Named, hint, select, text_field};
 pub use find::{Find, FindBar};
 pub(crate) use find::{Needle, hit_colors};
 pub use form::{FormLine, LiveLines, LiveText, form, form_name, problem_note, rows, switch};

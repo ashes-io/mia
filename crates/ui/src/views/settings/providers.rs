@@ -88,9 +88,13 @@ fn unreadable(reason: &str, setup: &Entity<Setup>, cx: &App) -> impl IntoElement
     let start_over = button("start-over", l.start_over()).on_click(move |_, window, cx| {
         let setup = setup.clone();
         ask_once(
-            l.start_over_without_providers(),
-            l.what_starting_over_loses(),
-            l.providers_start_over(),
+            |l| {
+                (
+                    l.start_over_without_providers(),
+                    l.what_starting_over_loses(),
+                    l.providers_start_over(),
+                )
+            },
             move |_, cx| setup.update(cx, Setup::start_over),
             window,
             cx,

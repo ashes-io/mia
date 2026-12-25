@@ -16,7 +16,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Measures as _,
     Surfaces as _, TextSize as _,
     bot::{Paper, Setup, TEMPLATES, Who, free_portraits, setup_lines},
-    button, form, form_name, height, main_button, pt, radius, spoken, switch,
+    button, form, form_name, height, hint, main_button, pt, radius, spoken, switch,
     window::{
         desk::{Desk, Page},
         words::joined,
@@ -71,7 +71,8 @@ impl NewBot {
         let agents = desk.read(cx).agents().clone();
         cx.observe(&agents, |_, _, cx| cx.notify()).detach();
 
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(l.what_is_it_called()));
+        let name = cx.new(|cx| InputState::new(window, cx));
+        hint(&name, |l| l.what_is_it_called(), window, cx);
         cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
             InputEvent::Change => {
                 this.problem = None;
@@ -86,11 +87,8 @@ impl NewBot {
         let drafts = std::array::from_fn(|nth| {
             let template = TEMPLATES.get(nth);
             let position = template.map_or("", |template| template.name(l));
-            let position = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(l.example_of_a_position())
-                    .default_value(position)
-            });
+            let position = cx.new(|cx| InputState::new(window, cx).default_value(position));
+            hint(&position, |l| l.example_of_a_position(), window, cx);
             cx.subscribe_in(&position, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.create(window, cx);
@@ -99,15 +97,16 @@ impl NewBot {
             .detach();
             let job = template.map_or("", |template| template.job(l));
             let identity = template.map_or("", |template| template.identity(l));
+            let job = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 4)
+                    .default_value(job)
+            });
+            hint(&job, |l| l.what_for_in_a_sentence(), window, cx);
             Draft {
                 has_habit: false,
                 position,
-                job: cx.new(|cx| {
-                    TextareaState::new(window, cx)
-                        .auto_grow(1, 4)
-                        .placeholder(l.what_for_in_a_sentence())
-                        .default_value(job)
-                }),
+                job,
                 identity: cx.new(|cx| Paper::new(l.identity(), identity, cx)),
             }
         });

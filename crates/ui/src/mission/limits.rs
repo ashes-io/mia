@@ -3,8 +3,8 @@ use jiff::SignedDuration;
 use mia_domain::MissionLimits;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form, pt,
-    text_field,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
+    hint, pt, text_field,
     views::settings::{Problem, read_tokens, whole},
 };
 
@@ -74,10 +74,13 @@ impl MissionBounds {
                     this.update(cx, read).unwrap_or(Ok(()))
                 };
                 let written = |limits: &_| bound.get(limits).map(|it| it.to_string());
-                let usual = written(&MissionLimits::default());
-                let usual = usual.unwrap_or_else(|| cx.language().no_limit().into());
+                let usual = written(&MissionLimits::default()).unwrap_or_default();
                 let now = written(&limits).unwrap_or_default();
                 let field = LiveText::new(now, usual, use_text, window, cx);
+                if bound == Bound::Tokens {
+                    let input = field.read(cx).input().clone();
+                    hint(&input, |l| l.no_limit(), window, cx);
+                }
                 cx.observe(&field, |_, _, cx| cx.notify()).detach();
                 (bound, field)
             });

@@ -11,7 +11,7 @@ use crate::{
 
 /// The page of the automations, with one of every kind.
 async fn at_the_page(cx: &mut TestAppContext) -> User<'_> {
-    let l = Language::English;
+    let l = Language::EN;
     let (automations, runs) = automations(l);
     let workbench = Workbench {
         automations,
@@ -34,7 +34,7 @@ fn click_on(user: &mut User, begin: &str) {
 
 /// mia with Celia, a project and nothing that wakes her.
 fn alone() -> Workbench {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     workbench.bots.truncate(1);
     workbench.projects.truncate(1);
     workbench.items.clear();
@@ -286,7 +286,7 @@ async fn the_history_leads_to_the_sessions(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_user_decides_whether_what_fails_goes_on(cx: &mut TestAppContext) {
     let failing = |is_running: bool| {
-        let l = Language::English;
+        let l = Language::EN;
         let (mut automations, _) = automations(l);
         let failing = automations.iter_mut().find(|it| it.id == id(NIGHTLY));
         if is_running {

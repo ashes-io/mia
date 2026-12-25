@@ -6,7 +6,8 @@ use std::{sync::Arc, time::Duration};
 use gpui_kit::{component::ThemeMode, *};
 use mia_terminal::{Command, Size as TerminalSize, Terminal};
 use mia_ui::{
-    ActivePalette as _, Assets, TerminalPane, TerminalPaneEvent, TerminalTheme, choose_appearance,
+    ActivePalette as _, Assets, Language, TerminalPane, TerminalPaneEvent, TerminalTheme,
+    choose_appearance,
 };
 
 struct Terminals {
@@ -45,7 +46,7 @@ fn main() {
     } else {
         ThemeMode::Dark
     };
-    let theme = TerminalTheme::of(mode);
+    let theme = TerminalTheme::of(mode, Language::EN);
     let terminals: Vec<_> = commands
         .iter()
         .map(|command| {

@@ -1,0 +1,9 @@
+mia-is-already-running = mia已在執行
+how-to-use-the-running-one = 請在已開啟的視窗中繼續。若沒有視窗，請結束另一個mia後重試。
+mia-is-too-old = mia的版本低於其資料
+what-to-do-when-too-old = 資料由更新版本的mia寫入，請安裝最新版本後開啟。資料未作改動。
+mias-data-is-damaged = mia的資料已損壞
+what-to-do-when-damaged = 可將mia.db的備份放回資料夾後重試，或移走該檔案重新開始。資料未作改動。
+mia-cannot-reach-its-data = mia無法讀寫資料
+what-to-do-when-unreachable = 請確認磁碟有可用空間且資料夾歸你所有，然後重試。
+quit = 結束

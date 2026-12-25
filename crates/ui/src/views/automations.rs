@@ -320,14 +320,13 @@ impl Detail {
     }
 
     fn delete(&self, id: AutomationId, name: &str, window: &mut Window, cx: &mut App) {
-        let l = cx.language();
-        let desk = self.desk.clone();
-        let title = l.delete_automation(name);
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        let (desk, name) = (self.desk.clone(), name.to_owned());
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let l = cx.language();
             let desk = desk.clone();
             dialog
                 .confirm()
-                .title(title.clone())
+                .title(l.delete_automation(&name))
                 .description(l.what_goes_with_an_automation())
                 .button_props(
                     DialogButtonProps::default()

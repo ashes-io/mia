@@ -52,8 +52,8 @@ use self::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
-    STRONG, Sign, Surfaces as _, TextSize as _, form, height, mission, pt, radius, sign, spoken,
-    team, text_field,
+    STRONG, Sign, Surfaces as _, TextSize as _, form, height, hint, mission, pt, radius, sign,
+    spoken, team, text_field,
     window::{
         column_button,
         desk::{Desk, LedToSettings, Spot},
@@ -76,12 +76,8 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
             },
         )
         .detach();
-        let hint = cx.language().search();
-        let search = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(hint)
-                .clean_on_escape()
-        });
+        let search = cx.new(|cx| InputState::new(window, cx).clean_on_escape());
+        hint(&search, |l| l.search(), window, cx);
         cx.subscribe(&search, |settings: &mut Settings, _, event, cx| {
             if let InputEvent::PressEnter { .. } = event
                 && let Some(first) = settings.found(cx).into_iter().flatten().next()
@@ -472,26 +468,28 @@ fn well(text: impl Into<SharedString>, cx: &App) -> Div {
 }
 
 /// Has the user confirm something that cannot be undone. The words say what will be lost.
-pub fn ask_once(
-    question: impl Into<SharedString>,
-    loss: impl Into<SharedString>,
-    deed: impl Into<SharedString>,
+pub fn ask_once<Q, L, D>(
+    words: impl Fn(Language) -> (Q, L, D) + 'static,
     act: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
-) {
-    let (question, loss, deed) = (question.into(), loss.into(), deed.into());
-    let act = Rc::new(act);
+) where
+    Q: Into<SharedString>,
+    L: Into<SharedString>,
+    D: Into<SharedString>,
+{
+    let (words, act) = (Rc::new(words), Rc::new(act));
     window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let act = act.clone();
         let l = cx.language();
+        let (question, loss, deed) = words(l);
+        let act = act.clone();
         dialog
             .confirm()
-            .title(question.clone())
-            .description(loss.clone())
+            .title(question.into())
+            .description(loss.into())
             .button_props(
                 DialogButtonProps::default()
-                    .ok_text(deed.clone())
+                    .ok_text(deed.into())
                     .cancel_text(l.keep_it()),
             )
             .on_ok(move |_, window, cx| {

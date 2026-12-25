@@ -16,7 +16,7 @@ use super::{
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 
 /// What mia can say in one language.
-struct Catalogue {
+pub struct Catalogue {
     bundle: FluentBundle<FluentResource>,
     is_spaced: bool,
     /// The texts without variables.
@@ -26,8 +26,8 @@ struct Catalogue {
 
 impl Catalogue {
     fn read(tag: &str, files: &[&str]) -> Self {
-        let tag = tag.parse::<LanguageIdentifier>();
-        let mut language = tag.expect("a catalogue is named after its language");
+        let language = tag.parse::<LanguageIdentifier>();
+        let mut language = language.expect("a catalogue is named after its language");
         language.region = Some(*region::HERE);
         let formats = Formats::new(&language);
         let mut bundle = FluentBundle::new_concurrent(vec![language]);
@@ -36,6 +36,10 @@ impl Catalogue {
         let is_spaced = bundle.locales[0].language.as_str() == "zh";
         if is_spaced {
             bundle.set_transform(Some(spacing::within));
+        }
+        #[cfg(feature = "pseudo")]
+        if tag == "en-XA" {
+            bundle.set_transform(Some(crate::pseudo::stretch));
         }
         for file in files {
             let file = FluentResource::try_new((*file).into());
@@ -53,6 +57,12 @@ impl Catalogue {
             .iter()
             .filter_map(|name| Some((*name, catalogue.say(name, &nothing)?)));
         catalogue.fixed = fixed.collect();
+        #[cfg(feature = "pseudo")]
+        if tag == "en-XA" {
+            catalogue
+                .fixed
+                .insert("locale-of-the-components", "ja".into());
+        }
         catalogue
     }
 
@@ -74,9 +84,17 @@ impl Catalogue {
 }
 
 impl Language {
+    /// The tag of this language, and what mia says in it.
+    pub(crate) fn entry(self) -> &'static Entry {
+        #[cfg(feature = "pseudo")]
+        if self == Self::PSEUDO {
+            return &PSEUDO;
+        }
+        &CATALOGUES[self.0]
+    }
+
     fn catalogue(self) -> &'static Catalogue {
-        let catalogue = CATALOGUES.iter().find(|(tag, _)| *tag == self.tag());
-        &catalogue.expect("each language has a catalogue").1
+        &self.entry().1
     }
 
     pub(crate) fn put_together(self, said: &str) -> String {
@@ -98,14 +116,14 @@ impl Language {
     /// A text without variables.
     fn text(self, name: &str) -> &'static str {
         let own = self.catalogue().fixed.get(name);
-        let words = own.or_else(|| Self::English.catalogue().fixed.get(name));
+        let words = own.or_else(|| Self::EN.catalogue().fixed.get(name));
         words.expect("the build has found it in English")
     }
 
     fn say<const N: usize>(self, name: &str, variables: [(&str, FluentValue); N]) -> String {
         let variables = FluentArgs::from_iter(variables);
         let own = self.catalogue().say(name, &variables);
-        let words = own.or_else(|| Self::English.catalogue().say(name, &variables));
+        let words = own.or_else(|| Self::EN.catalogue().say(name, &variables));
         words.expect("the build has found it in English")
     }
 }

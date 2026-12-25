@@ -6,7 +6,7 @@ use mia_ui::{ActiveLanguage as _, Language, choose_language};
 #[gpui_kit::test]
 async fn the_component_library_speaks_the_chosen_language(cx: &mut TestAppContext) {
     cx.update(mia_ui::init);
-    for (language, locale) in [(Language::Chinese, "zh-CN"), (Language::English, "en")] {
+    for (language, locale) in [(Language::ZH_HANS, "zh-CN"), (Language::EN, "en")] {
         cx.update(|cx| {
             choose_language(Some(language), cx);
             assert_eq!(cx.language(), language);

@@ -6,8 +6,9 @@ use serde_json::Value;
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, MissionLimits, Mode, Named,
-    Obstacle, PageId, Party, PermissionMode, Permit, Picture, PictureId, Plan, ProjectId, Response,
-    ScriptError, Selection, SessionId, Snapshot, Space, Team, Terms, Words, any_path,
+    NoPicture, Obstacle, PageId, Party, PermissionMode, Permit, Picture, PictureId, Plan,
+    ProjectId, Response, ScriptError, Selection, SessionId, Snapshot, Space, Team, Terms, Words,
+    any_path,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -415,6 +416,8 @@ pub enum Refused {
     NameTaken,
     #[error("a picture is no longer there")]
     PictureGone,
+    #[error(transparent)]
+    Picture(#[from] NoPicture),
     #[error("the bot is paused")]
     BotPaused,
     #[error("someone else has changed it meanwhile")]

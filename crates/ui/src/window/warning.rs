@@ -23,8 +23,8 @@ pub enum Warning {
     Returned,
     /// This login shell has not told mia the environment that programs have in a terminal.
     SilentShell(String),
-    /// The system has no font with Chinese in it.
-    NoChinese,
+    /// The system has no font with the characters of the language.
+    NoFont,
 }
 
 /// What becomes of a service that is gone.
@@ -96,8 +96,8 @@ pub fn warning(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>
                 ),
                 Warning::Returned => (l.service_is_back().into(), None, None),
                 Warning::SilentShell(shell) => (l.silent_shell(shell).into(), None, None),
-                // In Chinese nobody could read it.
-                Warning::NoChinese => (NO_CHINESE.into(), None, None),
+                // In that language nobody could read it.
+                Warning::NoFont => (NO_FONT.into(), None, None),
             },
         };
     let close = state.away().is_none().then(|| {
@@ -137,14 +137,14 @@ fn try_again(desk: &Entity<Desk>, l: Language) -> Button {
         .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.send(Command::Retry, cx)))
 }
 
-const NO_CHINESE: &str = "This system has no font for Chinese. Install one, such as Noto Sans CJK, \
-     and start mia again.";
+const NO_FONT: &str = "This system has no font with the characters of your language. Install one, \
+     such as Noto Sans CJK, and start mia again.";
 
-/// Whether Chinese can be shown.
-pub fn has_chinese(cx: &App) -> bool {
-    const TEXT: &str = "中";
+/// Whether the system can show the characters of a language: those of its own name.
+pub fn has_letters(language: Language, cx: &App) -> bool {
+    let text = language.language_name();
     let run = TextRun {
-        len: TEXT.len(),
+        len: text.len(),
         font: font(SANS),
         color: Hsla::default(),
         background_color: None,
@@ -152,7 +152,7 @@ pub fn has_chinese(cx: &App) -> bool {
         strikethrough: None,
     };
     let fonts = WindowTextSystem::new(cx.text_system().clone());
-    let line = fonts.layout_line(TEXT, px(14.), &[run], None);
+    let line = fonts.layout_line(text, px(14.), &[run], None);
     // What no font has is drawn with the first glyph of one, an empty box.
     let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs);
     glyphs.all(|glyph| glyph.id != GlyphId(0))

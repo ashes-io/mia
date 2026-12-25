@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::LazyLock};
+use std::collections::HashMap;
 
 use gpui_kit::*;
 use mia_terminal::{Cell, Cursor, CursorShape, Position, Rgb, Screen, Style, Underline};
@@ -515,17 +515,6 @@ fn font_of(theme: &TerminalTheme) -> Font {
     }
 }
 
-/// Fonts for characters that take two cells. Without them some emoji come from a font that has
-/// them in black and white, and some Chinese characters in their Japanese shape.
-static WIDE_FONTS: LazyLock<FontFallbacks> = LazyLock::new(|| {
-    let fonts = [
-        "Noto Color Emoji",
-        "Noto Sans Mono CJK SC",
-        "Noto Sans CJK SC",
-    ];
-    FontFallbacks::from_fonts(fonts.map(str::to_owned).into())
-});
-
 /// Lays out text, with every character starting a `step` after the one before it if given.
 /// `wide` text may hold characters that take two cells.
 fn shape(
@@ -548,7 +537,7 @@ fn shape(
             } else {
                 FontStyle::Normal
             },
-            fallbacks: wide.then(|| WIDE_FONTS.clone()),
+            fallbacks: wide.then(|| theme.wide_fonts.clone()),
             ..font_of(theme)
         },
         color: hsla(style.foreground),

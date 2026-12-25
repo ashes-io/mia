@@ -19,7 +19,7 @@ use crate::{
     bot::{Setup, Who, setup_lines},
     button,
     conversation::rounded,
-    form, form_name, icon_button, main_button, pt, switch,
+    form, form_name, hint, icon_button, main_button, pt, switch,
     team::team_line,
     window::desk::{Desk, Page},
 };
@@ -51,7 +51,6 @@ struct Profile {
 
 impl Profile {
     fn new(id: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let l = cx.language();
         let workbench = desk.read(cx).workbench().clone();
         let bot = workbench.bot(id);
         let name = cx.new(|cx| {
@@ -60,16 +59,16 @@ impl Profile {
         });
         let position = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(l.example_of_a_position())
                 .default_value(bot.map(|bot| bot.position.clone()).unwrap_or_default())
         });
+        hint(&position, |l| l.example_of_a_position(), window, cx);
         let job = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 4)
                 .submit_on_enter(true)
-                .placeholder(l.what_for_in_a_sentence())
                 .default_value(bot.map(|bot| bot.job.clone()).unwrap_or_default())
         });
+        hint(&job, |l| l.what_for_in_a_sentence(), window, cx);
         cx.subscribe(&name, |this, _, event, cx| match event {
             InputEvent::Change => {
                 this.problem = None;
@@ -194,7 +193,6 @@ impl Profile {
     /// Has the bot run in another way. A new agent begins a new conversation, so the user is
     /// asked first if there is one already.
     fn set_up(&mut self, setup: Setup, window: &mut Window, cx: &mut Context<Self>) {
-        let l = cx.language();
         let workbench = self.desk.read(cx).workbench().clone();
         let Some(bot) = self.bot(&workbench).cloned() else {
             return;
@@ -213,7 +211,8 @@ impl Profile {
         };
         let (old, new) = (name(&bot.agent.agent), name(&setup.agent.agent));
         let this = cx.weak_entity();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let l = cx.language();
             let (this, setup) = (this.clone(), setup.clone());
             dialog
                 .confirm()
@@ -235,21 +234,22 @@ impl Profile {
 
     /// Says what goes and what stays before the bot is deleted.
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let l = cx.language();
         let (desk, id) = (self.desk.clone(), self.bot);
         let workbench = desk.read(cx).workbench().clone();
-        let Some(bot) = workbench.bot(id) else {
+        let Some(bot) = workbench.bot(id).cloned() else {
             return;
         };
-        let name = l.bot(bot);
         let spaces: Vec<_> = workbench.spaces_of(id).collect();
-        let goes = l.bot_goes_with(&l.contents(workbench.contents_of(&spaces)));
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        let contents = workbench.contents_of(&spaces);
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let l = cx.language();
+            let name = l.bot(&bot);
+            let goes = l.bot_goes_with(&l.contents(contents));
             let desk = desk.clone();
             dialog
                 .confirm()
                 .title(l.delete_named_question(&name))
-                .description(goes.clone())
+                .description(goes)
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text(l.delete_named(&name))

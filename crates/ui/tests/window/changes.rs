@@ -13,7 +13,7 @@ const WORKER: u128 = 12;
 
 /// Celia's worker on item 12 is done, and has left these changes for the user to decide on.
 fn landed(verdict: Verdict) -> Workbench {
-    let mut workbench = sample::workbench(Language::English);
+    let mut workbench = sample::workbench(Language::EN);
     let mut sessions = workbench.sessions.iter_mut();
     let worker = sessions.find(|it| it.id == id(WORKER)).unwrap();
     let extent = Extent {
@@ -165,7 +165,7 @@ async fn what_keeps_changes_from_being_merged_is_named(cx: &mut TestAppContext) 
 const LANDING: u128 = 499;
 
 fn landed_mission() -> Workbench {
-    let mut workbench = sample::mission(Language::English, Formation::Teamwork);
+    let mut workbench = sample::mission(Language::EN, Formation::Teamwork);
     // Clear existing sample needs so our landed mission card is front and center.
     for item in &mut workbench.items {
         if matches!(item.state(), ItemState::NeedsYou(_)) {
@@ -368,7 +368,7 @@ async fn a_landed_mission_shows_its_brief_items_judges_same_agent_and_what_staye
     cx: &mut TestAppContext,
 ) {
     let workbench = landed_mission();
-    let (review, lines) = sample::changes::review(Language::English);
+    let (review, lines) = sample::changes::review(Language::EN);
     let backstage = sample::Backstage::default();
     backstage.compares(move |file| Ok(lines[&file.path].clone()));
     backstage.has_changed(id(LANDING), Ok(review));
@@ -407,7 +407,7 @@ async fn comments_on_a_missions_changes_go_back_by_file_and_conflicts_go_to_the_
         "side_open": true,
     });
     workbench.settings.insert("window".into(), memory);
-    let (review, lines) = sample::changes::review(Language::English);
+    let (review, lines) = sample::changes::review(Language::EN);
     let backstage = sample::Backstage::default();
     backstage.compares(move |file| Ok(lines[&file.path].clone()));
     backstage.has_changed(id(LANDING), Ok(review.clone()));

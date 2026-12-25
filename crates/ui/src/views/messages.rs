@@ -289,6 +289,12 @@ impl Talk {
         // Everything may have another height now.
         cx.observe_global::<Theme>(|talk, _| talk.list.remeasure())
             .detach();
+        cx.observe_global::<Language>(|talk, cx| {
+            talk.texts.clear();
+            talk.list.remeasure();
+            cx.notify();
+        })
+        .detach();
         let mut talk = Self {
             desk: desk.clone(),
             chain,
@@ -389,9 +395,9 @@ impl Talk {
 
     /// Stops everyone in the conversation, once the user knows what that means.
     fn stop(&self, window: &mut Window, cx: &mut App) {
-        let l = cx.language();
         let (desk, chain) = (self.desk.clone(), self.chain);
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
+            let l = cx.language();
             let desk = desk.clone();
             dialog
                 .confirm()

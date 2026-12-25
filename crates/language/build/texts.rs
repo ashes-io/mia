@@ -1,10 +1,6 @@
 //! From catalogues to Rust: a method for each text, with an argument for each of its variables.
 
-use std::{
-    collections::BTreeMap,
-    fmt::Write as _,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fmt::Write as _, path::PathBuf};
 
 use fluent_syntax::{
     ast::{Entry, Expression, InlineExpression, Message, Pattern, PatternElement, VariantKey},
@@ -182,28 +178,28 @@ fn write(
     let count = catalogues.len();
     writeln!(
         code,
-        "static CATALOGUES: [(&str, LazyLock<Catalogue>); {count}] = ["
+        "type Entry = (&'static str, LazyLock<Catalogue>);\n\npub static CATALOGUES: [Entry; {count}] = ["
     )?;
     for Catalogue { language, files } in catalogues {
-        write!(
+        writeln!(code, "{},", entry(language, files))?;
+    }
+    writeln!(code, "];")?;
+    if let Some(english) = catalogues.iter().find(|it| it.language == REFERENCE) {
+        let entry = entry("en-XA", &english.files);
+        writeln!(
             code,
-            "({language:?}, LazyLock::new(|| Catalogue::read({language:?}, &["
+            "#[cfg(feature = \"pseudo\")]\npub static PSEUDO: Entry = {entry};"
         )?;
-        let paths = files.iter().map(|(path, _)| path.as_path());
-        paths.map(Path::to_str).try_for_each(|path| {
-            write!(
-                code,
-                "include_str!({:?}), ",
-                path.expect("the path is UTF-8")
-            )
-        })?;
-        writeln!(code, "]))),")?;
     }
     let names: Vec<_> = texts.keys().collect();
     writeln!(
         code,
-        "];\n\nstatic NAMES: &[&str] = &{names:?};\n\nimpl Language {{"
+        "\nstatic NAMES: &[&str] = &{names:?};\n\nimpl Language {{"
     )?;
+    for (nth, Catalogue { language, .. }) in catalogues.iter().enumerate() {
+        let name = language.replace('-', "_").to_uppercase();
+        writeln!(code, "pub const {name}: Self = Self({nth});")?;
+    }
     for (id, Text { arguments, outline }) in texts {
         let method = id.replace('-', "_");
         // In quotation marks, because a text can be a mere space.
@@ -235,4 +231,13 @@ fn write(
         writeln!(code, "]) }}")?;
     }
     writeln!(code, "}}")
+}
+
+/// A catalogue under its tag, which is read once it is needed.
+fn entry(tag: &str, files: &[(PathBuf, String)]) -> String {
+    let paths = files.iter().map(|(path, _)| path.to_str());
+    let files: String = paths
+        .map(|path| format!("include_str!({:?}), ", path.expect("the path is UTF-8")))
+        .collect();
+    format!("({tag:?}, LazyLock::new(|| Catalogue::read({tag:?}, &[{files}])))")
 }

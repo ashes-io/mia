@@ -22,7 +22,7 @@ const HOME: u128 = 100 + CELIA;
 
 /// Someone who looks at the Home of a bot that has proposed a mission of this formation.
 async fn proposed(formation: Formation, cx: &mut TestAppContext) -> User<'_> {
-    let mut workbench = sample::proposed(Language::English);
+    let mut workbench = sample::proposed(Language::EN);
     let terms = &mut workbench.proposals[0].terms;
     terms.formation = formation;
     match formation {
@@ -248,7 +248,7 @@ async fn a_formation_that_needs_a_script_has_the_bot_write_it_first(cx: &mut Tes
 
 #[gpui_kit::test]
 async fn whoever_steps_in_for_another_is_there_with_the_reason(cx: &mut TestAppContext) {
-    let mut workbench = sample::proposed(Language::English);
+    let mut workbench = sample::proposed(Language::EN);
     let runs = |agent: &str| {
         Who::Agent(AgentChoice {
             agent: AgentId(agent.into()),
@@ -300,7 +300,7 @@ async fn whoever_steps_in_for_another_is_there_with_the_reason(cx: &mut TestAppC
 #[gpui_kit::test]
 async fn a_mission_that_has_begun_shows_with_what(cx: &mut TestAppContext) {
     let mut user = proposed(Formation::Swarm, cx).await;
-    let mut workbench = sample::halted(Language::English);
+    let mut workbench = sample::halted(Language::EN);
     let mission = &mut workbench.missions[0];
     mission.terms.formation = Formation::Swarm;
     mission.terms.limits.time = SignedDuration::from_hours(3);
@@ -336,9 +336,7 @@ async fn a_wish_goes_with_all_words_until_a_mission_begins(cx: &mut TestAppConte
     let Proposal {
         id, space, terms, ..
     } = workbench.proposals.remove(0);
-    let worktree = sample::halted(Language::English).missions[0]
-        .worktree
-        .clone();
+    let worktree = sample::halted(Language::EN).missions[0].worktree.clone();
     let mission = Mission::new(id, space, terms, worktree, sample::ago(0));
     workbench.missions.push(mission);
     user.show(Ok(workbench.clone()));

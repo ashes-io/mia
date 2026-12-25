@@ -1,0 +1,47 @@
+cannot-open-window = miaのウィンドウを開けません
+no-desktop = ここにはデスクトップがありません。miaにはWaylandかX11のデスクトップが必要です。
+closed-desktop = デスクトップに接続できません：{ $reason }
+no-graphics = 描画に使えるドライバーが見つかりません。グラフィックカードのVulkanドライバーを入れて、miaをもう一度起動してください。Debian、Ubuntu、Fedoraではmesa-vulkan-driversというパッケージにあり、NVIDIAの公式ドライバーには含まれています。（{ $reason }）
+quitting-cuts-off = 作業中のものがあります。mia quit --nowを実行すると、中断してmiaを終了します。
+not-debugged = miaはすでに動いていますが、--debugなしで起動されています。先にmia quitで終了してください。
+opens-later = miaはしばらくしてから開きます
+older-mia-works = 更新前のmiaがまだ作業中です。終わりしだい、新しいmiaが開きます。mia quit --nowを実行すると、すぐに終了します。
+mia-crashed = 前回の実行中にmia自身の不具合が起きました。レポートに作業の内容は含まれていません。
+open-the-report = レポートを開く
+silent-shell = { $shell }がプロファイルを最後まで実行できなかったため、miaがエージェントや鍵を見つけられないことがあります。プロファイルを直すか、ターミナルからmiaを起動してください。
+service-returns = miaのサービスが停止しました。再起動しています。
+service-stops-again = miaのサービスが、再起動後まもなくまた停止しました。
+service-lost = miaのサービスが停止し、再起動できません：{ $reason }
+service-is-back = miaのサービスが一度停止しましたが、復旧しました。中断された作業は再開できます。
+usage =
+    使い方： mia [OPTIONS] [FOLDER]    ウィンドウを開き、このフォルダーをプロジェクトにする
+             mia [OPTIONS] quit        miaを終了する。作業中のものがあれば先に確認する
+             mia [OPTIONS] quit --now  作業を中断してmiaを終了する
+             mia [OPTIONS] service     することがある間、ウィンドウなしで動く
+             mia [OPTIONS] devices     ほかのコンピューターからの接続を確認・変更する（on、off、pair、turn-away）
+             mia [OPTIONS] connect CODE [--name NAME]
+                                       このコンピューターを別のコンピューターのmiaとペアリングする
+             mia [OPTIONS] disconnect  ペアリングを解除し、このコンピューターで作業する
+             mia [OPTIONS] mcp         --debugで動くmiaをMCPクライアントに見せ、操作させる
+             mia --version
+
+    オプション：
+             --data DATA               すべてをこのフォルダーに置き、ほかのmiaと分ける
+             --debug                   あなたのどのプログラムも`mia mcp`を通じて、あなたと
+                                       同じようにウィンドウを見て使えるようにする。miaは
+                                       エージェントにはこれを伝えず、使わせもしないが、
+                                       エージェントはあなたの権限で動く。--debugのときは、
+                                       任せきりにできる作業だけを渡すこと
+
+    エージェントとmia自身が使うもの：
+             mia mcp                   これを起動したエージェントにmiaのツールを渡す
+             mia hook [--wait] EVENT   エージェントのフックをmiaに伝える、またはメッセージを待つ
+             mia keep PROGRAM ...      このプログラムになり、miaが終わるときに一緒に終わる
+             mia ask SHELL             このシェルになり、その環境を言わせる
+             mia tell                  環境を言う
+           mia workflow              エージェントが必要になるまでワークフローのスクリプトを実行
+             mia start                 サービスを起動し、接続できるようになったら戻る
+             mia serve [SHELL]         今ある環境でサービスとして動く
+             mia window CALL           この呼び出しのためにウィンドウを開く
+no-home-folder = データを置くホームフォルダーがありません
+mia-has-just-ended = miaは終了したところです

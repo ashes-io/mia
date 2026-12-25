@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, HeadlessAppContext, component::ThemeMode, platform, px, size};
 use mia_terminal::{Command, Palette, Size as TerminalSize, Terminal};
-use mia_ui::{Assets, TerminalPane, TerminalTheme};
+use mia_ui::{ActiveLanguage as _, Assets, TerminalPane, TerminalTheme};
 
 const CELL: (u32, u32) = (7, 18);
 /// Where the first cell is.
@@ -25,7 +25,7 @@ fn every_letter_has_the_same_place_in_its_cell() {
     cx.update(mia_ui::init);
     let window = cx
         .open_window(size(px(400.), px(100.)), |window, cx| {
-            let theme = TerminalTheme::of(ThemeMode::Light);
+            let theme = TerminalTheme::of(ThemeMode::Light, cx.language());
             cx.new(|cx| TerminalPane::new(Arc::new(terminal), theme, window, cx))
         })
         .expect("a window opens");
