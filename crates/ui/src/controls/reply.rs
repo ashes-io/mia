@@ -1,14 +1,19 @@
 //! What the user is about to answer.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, Subscription, Window,
-    component::input::{InputEvent, TextareaState},
+    App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, Subscription, Window,
 };
-use mia_domain::Decision;
+use mia_domain::{Decision, Refused, Words};
 
-use crate::ActiveLanguage as _;
+use crate::{
+    ActiveLanguage as _, Host,
+    words_field::{WordsField, Wrote},
+};
+
+/// How many lines a field shows before it scrolls.
+const LINES: usize = 8;
 
 /// Some questions, and what the user has picked and written so far. A
 /// [`DecisionCard`](super::DecisionCard) shows them. Whoever asks keeps this, so that nothing is
@@ -21,38 +26,45 @@ pub(super) struct Question {
     pub decision: Decision,
     pub picked: BTreeSet<usize>,
     /// The user's own words. There from the start, but out of the way until they are wanted.
-    pub words: Entity<TextareaState>,
+    pub words: Entity<WordsField>,
     pub is_writing: bool,
-    _changes: Subscription,
+    _changes: [Subscription; 2],
 }
 
-/// The answer: for each question in turn, what was picked or written.
+/// What comes of a [`Reply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Replied(pub Vec<Vec<String>>);
+pub enum Replied {
+    /// For each question in turn, what was picked or written.
+    Answers(Vec<Vec<Words>>),
+    /// This cannot be shown with the answer.
+    Refused(Refused),
+}
 
 impl EventEmitter<Replied> for Reply {}
 
 impl Reply {
-    pub fn new(decisions: Vec<Decision>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        decisions: Vec<Decision>,
+        host: &Rc<dyn Host>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let question = |(nth, decision): (usize, Decision)| {
-            let words = cx.new(|cx| {
-                TextareaState::new(window, cx)
-                    .auto_grow(1, 8)
-                    .submit_on_enter(true)
-                    .placeholder(cx.language().in_your_own_words())
-            });
+            let own_words = cx.language().in_your_own_words();
+            let words = cx.new(|cx| WordsField::empty(LINES, own_words, host, window, cx));
             let changes = cx.subscribe(&words, move |reply, _, event, cx| match event {
-                InputEvent::Change => reply.write(nth, cx),
-                InputEvent::PressEnter { shift: false, .. } => reply.give(cx),
-                _ => {}
+                Wrote::Change => reply.write(nth, cx),
+                Wrote::Go { .. } => reply.give(cx),
+                Wrote::Refused(refused) => cx.emit(Replied::Refused(refused.clone())),
             });
+            let looks = cx.observe(&words, |_, _, cx| cx.notify());
             Question {
                 // For changes there are always answers on the card, from mia.
                 is_writing: decision.answers.is_empty() && decision.changes_of.is_none(),
                 decision,
                 picked: BTreeSet::new(),
                 words,
-                _changes: changes,
+                _changes: [changes, looks],
             }
         };
         Self {
@@ -114,36 +126,38 @@ impl Reply {
         if !question.decision.several {
             question.picked.clear();
         }
-        question
-            .words
-            .update(cx, |words, cx| words.focus(window, cx));
+        window.focus(&question.words.focus_handle(cx), cx);
         cx.notify();
     }
 
     fn write(&mut self, question: usize, cx: &mut Context<Self>) {
         let question = &mut self.questions[question];
-        if !question.decision.several && !question.words.read(cx).value().trim().is_empty() {
+        if !question.decision.several && !question.words.read(cx).is_empty(cx) {
             question.picked.clear();
         }
         cx.notify();
     }
 
     /// The answer, once nothing is missing.
-    pub(super) fn answer(&self, cx: &gpui_kit::App) -> Option<Replied> {
+    pub(super) fn answer(&self, cx: &App) -> Option<Replied> {
         let answers = self.questions.iter().map(|question| {
             let answers = &question.decision.answers;
-            let picked = question.picked.iter().map(|nth| answers[*nth].text.clone());
-            let words = question.words.read(cx).value();
-            let words = Some(words.trim()).filter(|it| question.is_writing && !it.is_empty());
-            let all: Vec<_> = picked.chain(words.map(str::to_owned)).collect();
+            let picked = question.picked.iter();
+            let picked = picked.map(|nth| answers[*nth].text.clone().into());
+            let words = Some(question.words.read(cx).said(cx));
+            let words = words.filter(|it| question.is_writing && !it.is_empty());
+            let all: Vec<_> = picked.chain(words).collect();
             (!all.is_empty()).then_some(all)
         });
-        answers.collect::<Option<_>>().map(Replied)
+        answers.collect::<Option<_>>().map(Replied::Answers)
     }
 
-    /// Answers, unless something is missing.
+    /// Answers, unless something is missing. A picture that is still to come is waited for.
     pub(super) fn give(&mut self, cx: &mut Context<Self>) {
-        if let Some(answer) = self.answer(cx) {
+        let mut written = self.questions.iter().filter(|it| it.is_writing);
+        if let Some(waits) = written.find(|it| it.words.read(cx).is_waiting()) {
+            waits.words.update(cx, |words, cx| words.go(false, cx));
+        } else if let Some(answer) = self.answer(cx) {
             cx.emit(answer);
         }
     }

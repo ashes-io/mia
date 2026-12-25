@@ -3,23 +3,25 @@
 
 use gpui_kit::{
     base,
-    component::{
-        Disableable as _, StyledExt as _,
-        input::{InputEvent, Textarea, TextareaState},
-    },
+    component::{Disableable as _, StyledExt as _},
     prelude::*,
     *,
 };
-use mia_domain::{Animal, Character, Person};
+use mia_domain::{Animal, Character, Person, Words};
 
 use super::{beside_each_other, new_session::Beginning};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Measures as _, Surfaces as _,
     TextSize as _,
+    album::Thing,
     bot::{Setup, TEMPLATES, free_portraits},
-    bust, chip, circle, form, form_name, heading, main_icon_button, pt, spoken,
+    bust, chip, circle, form, form_name, heading, icon_button, main_icon_button, pt, spoken,
     window::desk::Desk,
+    words_field::{WordsField, Wrote},
 };
+
+/// How many lines the field shows before it scrolls.
+const LINES: usize = 8;
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| Start::new(desk, window, cx)).into()
@@ -28,7 +30,7 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
 struct Start {
     desk: Entity<Desk>,
     beginning: Entity<Beginning>,
-    words: Entity<TextareaState>,
+    words: Entity<WordsField>,
     /// Whether how the agent is run stands below the field to be changed.
     shows_setup: bool,
 }
@@ -38,19 +40,18 @@ impl Start {
         let beginning = cx.new(|cx| Beginning::new(desk, window, cx));
         cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
         let hint = cx.language().example_of_a_wish();
-        let words = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, 8)
-                .submit_on_enter(true)
-                .placeholder(hint)
-        });
+        let host = desk.read(cx).host().clone();
+        let words = cx.new(|cx| WordsField::empty(LINES, hint, &host, window, cx));
+        cx.observe(&words, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&words, window, |start, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } => start.begin(window, cx),
-            InputEvent::Change => cx.notify(),
-            _ => {}
+            Wrote::Go { .. } => start.begin(window, cx),
+            Wrote::Refused(refused) => {
+                (start.desk).update(cx, |desk, cx| desk.refuse(refused.clone(), cx));
+            }
+            Wrote::Change => {}
         })
         .detach();
-        words.update(cx, |words, cx| words.focus(window, cx));
+        window.focus(&words.focus_handle(cx), cx);
         Self {
             desk: desk.clone(),
             beginning,
@@ -61,10 +62,7 @@ impl Start {
 
     /// The words stay in the field until something has begun with them.
     fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let words = self.words.read(cx).value().trim().to_owned();
-        if words.is_empty() {
-            return;
-        }
+        let words = self.words.read(cx).said(cx);
         let begun = self.beginning.update(cx, |it, cx| it.begin(words, cx));
         cx.spawn_in(window, async move |start, cx| {
             if begun.await {
@@ -72,7 +70,7 @@ impl Start {
                     .update_in(cx, |start, window, cx| {
                         start
                             .words
-                            .update(cx, |words, cx| words.set_value("", window, cx));
+                            .update(cx, |field, cx| field.write(Words::default(), window, cx));
                     })
                     .ok();
             }
@@ -82,7 +80,7 @@ impl Start {
 
     fn field(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let has_words = !self.words.read(cx).value().trim().is_empty();
+        let has_words = !self.words.read(cx).is_empty(cx);
         let shows_setup = self.shows_setup;
         let (projects, hurdle, setup, is_ready, lines) = self.beginning.update(cx, |it, cx| {
             let hurdle = it.hurdle(cx).map(IntoElement::into_any_element);
@@ -99,8 +97,16 @@ impl Start {
         let begin = main_icon_button("begin", Icon::Send.filled(), l.begin());
         let begin = circle(begin)
             .disabled(!(is_ready && has_words))
-            .on_click(cx.listener(|start, _, window, cx| start.begin(window, cx)));
-        let words = Textarea::new(&self.words)
+            .on_click(cx.listener(|start, _, _, cx| {
+                start.words.update(cx, |words, cx| words.go(false, cx));
+            }));
+        let add = icon_button("add", Icon::Add.regular(), l.add_files()).on_click(cx.listener(
+            |start, _, window, cx| {
+                (start.words).update(cx, |words, cx| words.add_files(window, cx));
+            },
+        ));
+        let pictures = WordsField::pictures(&self.words, cx);
+        let words = WordsField::text(&self.words, cx)
             .aria_label(l.what_is_to_be_done())
             .appearance(false);
         div()
@@ -113,11 +119,13 @@ impl Start {
                     .p(pt(8.))
                     .gap(pt(8.))
                     .field_card(cx)
+                    .children(pictures.map(|it| it.px(pt(8.)).pt(pt(4.))))
                     .child(words)
                     .child(
                         div()
                             .h_flex()
                             .gap(pt(6.))
+                            .child(add)
                             .child(div().w(pt(160.)).child(projects.w_full()))
                             .child(div().flex_1())
                             .children(how)
@@ -201,6 +209,10 @@ impl Render for Start {
             .overflow_y_scroll()
             .px(pt(16.))
             .py(pt(24.))
+            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().quiet))
+            .on_drop(cx.listener(|start, files: &ExternalPaths, window, cx| {
+                (start.words).update(cx, |words, cx| words.add(Thing::files(files), window, cx));
+            }))
             .child(div().flex_1())
             .child(
                 div()

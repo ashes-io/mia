@@ -129,7 +129,7 @@ What mia could not do is said in a small notice at the lower edge, which takes n
 - `Escape` stops the turn, from anywhere in the session.
 - **What waits stands above the field**, joined to it, in the order in which the agent will read it. Each line can be said now, changed or taken back. If a turn fails or is stopped, everything is held back; a line says why, with a button that goes on.
 - What was not sent is kept for each session. The arrow up brings back what was said before. What could not be sent comes back into the field.
-- **A picture** that is pasted or dropped anywhere on the session stands above the words, 60 high, with a small cross on ink that takes it back. In the queue, a line says how many pictures go with its words. One that no agent would take is made smaller, or refused with the reason.
+- **A picture** can go with everything that the user says: in a session, with the first words on the start page, into a conversation among bots, and with an answer. Pasted or dropped anywhere there, it stands above the words, 60 high, with a small cross on ink that takes it back. In the queue, a line says how many pictures go with its words. One that no agent would take is made smaller, or refused with the reason.
 - Another file is passed on by its path. In Terminal mode a picture is passed on that way, too.
 
 ## Terminal mode

@@ -4,7 +4,12 @@ use mia_agents::Author;
 use mia_domain::*;
 use serde_json::{Value, json};
 
-use crate::{agent::*, bench::*, missions::Led};
+use crate::{
+    agent::*,
+    bench::*,
+    missions::Led,
+    pictures::{is_shown, picture},
+};
 
 /// A mission with these members, who are all at their jobs.
 fn swarm(bench: &Bench, names: &[&str]) -> (Led, Vec<Actor>) {
@@ -320,6 +325,40 @@ fn only_what_the_user_posts_is_their_word() {
     assert_eq!(of_the_user, 1, "{read}");
     assert_eq!(bench.unread(two), []);
     drop(led);
+}
+
+#[test]
+fn everybody_whom_the_user_names_sees_the_pictures_of_a_post() {
+    let bench = Bench::new();
+    let (led, members) = swarm(&bench, &["One", "Two"]);
+    let mission = bench.mission().id;
+    let post = |pictures| {
+        let words = Words {
+            pictures,
+            ..Words::default()
+        };
+        bench.tries(Command::Post {
+            mission,
+            words,
+            names: vec![Named::Duty(Duty::Explore)],
+            answers: None,
+        })
+    };
+    assert_eq!(post(vec![new_id()]), Err(Refused::PictureGone));
+    assert!(bench.now().posts.is_empty());
+    let cat = bench.holds("a cat");
+    post(vec![cat]).unwrap();
+    for member in &members {
+        member.ends(Outcome::Completed);
+        let (_, files) = is_shown(member);
+        assert_eq!(
+            std::fs::read(&files[0]).unwrap(),
+            picture("a cat").content()
+        );
+    }
+    drop((led, members));
+    let bench = bench.restart();
+    assert_eq!(bench.finds(None, cat), Some(picture("a cat")));
 }
 
 #[test]

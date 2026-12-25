@@ -1,7 +1,7 @@
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{ChainId, Message, Party};
+use crate::{ChainId, Message, Party, Words};
 
 /// Keeps bots from talking forever and from doing too much at once. Every value can be changed by
 /// the user.
@@ -122,7 +122,8 @@ pub struct Chain {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Word {
     pub to: Party,
-    pub text: String,
+    #[serde(flatten)]
+    pub words: Words,
     pub at: Timestamp,
 }
 
@@ -296,7 +297,7 @@ mod tests {
     fn word(text: &str) -> Word {
         Word {
             to: bot(1),
-            text: text.into(),
+            words: text.into(),
             at: Timestamp::UNIX_EPOCH,
         }
     }

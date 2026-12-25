@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::{agent::Actor, bench::*};
 
-fn picture(shows: &str) -> Picture {
+pub fn picture(shows: &str) -> Picture {
     Picture::new([b"\x89PNG\r\n\x1a\n", shows.as_bytes()].concat()).unwrap()
 }
 
@@ -16,6 +16,20 @@ impl Bench {
         let id = new_id();
         let kept = self.engine.keep_picture(session, id, picture(shows));
         (id, kept.wait().unwrap())
+    }
+
+    /// A picture that the user is about to show, while no session has it yet.
+    pub fn holds(&self, shows: &str) -> PictureId {
+        let id = new_id();
+        let picture = picture(shows);
+        self.does(Command::KeepPicture { id, picture });
+        id
+    }
+
+    pub fn finds(&self, session: Option<SessionId>, id: PictureId) -> Option<Picture> {
+        let found = self.engine.picture(session, id).wait();
+        assert!(matches!(found, Ok(_) | Err(Refused::PictureGone)));
+        found.ok()
     }
 }
 
@@ -33,7 +47,7 @@ fn say(session: SessionId, text: &str, pictures: Vec<PictureId>) -> SessionComma
 }
 
 /// Begins with what it is sent, and returns its text and pictures.
-fn is_shown(actor: &Actor) -> (String, Vec<PathBuf>) {
+pub fn is_shown(actor: &Actor) -> (String, Vec<PathBuf>) {
     let input = actor.is_sent();
     actor.takes(&input);
     (input.text, input.pictures)
@@ -105,6 +119,89 @@ fn a_picture_that_is_gone_is_not_spoken_of() {
         .engine
         .keep_picture(new_id(), new_id(), picture("a cat"));
     assert_eq!(nowhere.wait(), Err(Refused::Gone));
+}
+
+#[test]
+fn pictures_go_to_the_session_that_hears_of_them() {
+    let bench = Bench::new();
+    let space = Space::in_project(bench.bot("Ada"), bench.project("work", true));
+    let (cat, dog) = (bench.holds("a cat"), bench.holds("a dog"));
+    let tell = |pictures| {
+        let text = "What is this?".into();
+        let words = Words {
+            text,
+            pictures,
+            ..Words::default()
+        };
+        bench.tries(BotCommand::Tell { space, words })
+    };
+    // All of them or none.
+    assert_eq!(tell(vec![cat, new_id()]), Err(Refused::PictureGone));
+    assert_eq!(bench.finds(None, cat), Some(picture("a cat")));
+
+    // Nobody has spoken to the bot there before.
+    assert_eq!(tell(vec![cat]), Ok(()));
+    let agent = bench.stage.enter();
+    let (text, files) = is_shown(&agent);
+    assert_eq!(text, "What is this?");
+    let shown = files.iter().map(|file| fs::read(file).unwrap());
+    let expected = picture("a cat");
+    assert_eq!(shown.collect::<Vec<_>>(), [expected.content()]);
+
+    let home = bench.now().home(space).unwrap().id;
+    drop(agent);
+    let bench = bench.restart();
+    assert_eq!(bench.finds(Some(home), cat), Some(expected));
+    assert_eq!(bench.finds(None, cat), None);
+    // It was never sent.
+    assert_eq!(bench.finds(None, dog), None);
+}
+
+#[test]
+fn a_picture_waits_with_the_words_that_are_not_sent_yet() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    let cat = bench.holds("a cat");
+    let draft = json!({"text": "What is", "pictures": [cat]});
+    bench.does(Command::Set {
+        name: "window".into(),
+        value: json!({"drafts": {session.to_string(): draft}}),
+    });
+    drop(agent);
+    let bench = bench.restart();
+    // Where it is going to be shown it can be seen already.
+    assert_eq!(bench.finds(Some(session), cat), Some(picture("a cat")));
+}
+
+#[test]
+fn an_answer_can_be_a_picture() {
+    let bench = Bench::new();
+    let (_, home) = bench.busy_bot("Ada");
+    let question = json!({"question": "Which layout?"});
+    home.calls("ask_user", question).unwrap();
+    let item = bench.sees(|it| !it.items.is_empty()).items[0].id;
+    let answer = |pictures| {
+        let text = String::new();
+        let words = Words {
+            text,
+            pictures,
+            ..Words::default()
+        };
+        bench.tries(ItemCommand::Answer { item, words })
+    };
+    assert_eq!(answer(vec![]), Err(Refused::Empty));
+    assert_eq!(answer(vec![new_id()]), Err(Refused::PictureGone));
+    let state = bench.now().item(item).unwrap().state().clone();
+    assert!(matches!(state, ItemState::NeedsYou(_)), "{state:?}");
+
+    let sketch = bench.holds("a sketch");
+    assert_eq!(answer(vec![sketch]), Ok(()));
+    home.ends(Outcome::Completed);
+    let (text, files) = is_shown(&home);
+    assert!(text.starts_with("> Which layout?"), "{text}");
+    assert_eq!(files.len(), 1);
+    let state = bench.now().item(item).unwrap().state().clone();
+    assert_eq!(state, ItemState::InProgress);
 }
 
 #[test]

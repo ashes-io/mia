@@ -89,10 +89,10 @@ fn a_paused_bot_runs_nothing() {
     agent.leaves();
     bench.sees_state(home, &SessionState::Stopped { interrupted: true });
 
-    let text = "Go on".to_owned();
+    let words = "Go on".into();
     let tell = BotCommand::Tell {
         space: space(bot),
-        text,
+        words,
     };
     assert_eq!(bench.tries(tell), Err(Refused::BotPaused));
     let resume = bench.tries(SessionCommand::Resume(home));
@@ -244,10 +244,10 @@ fn a_deleted_bot_takes_its_sessions_along_and_leaves_its_folder() {
     let left = bench.sees(|workbench| workbench.bots.is_empty());
     assert!(left.sessions.is_empty());
     assert!(folder.read(&BotFile::Identity).unwrap().is_some());
-    let text = "Hello?".to_owned();
+    let words = "Hello?".into();
     let tell = BotCommand::Tell {
         space: space(bot),
-        text,
+        words,
     };
     assert_eq!(bench.tries(tell), Err(Refused::Gone));
 }

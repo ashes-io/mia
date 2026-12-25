@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{NewSession, Project, ProjectCommand, ProjectId, Workbench};
+use mia_domain::{NewSession, Project, ProjectCommand, ProjectId, Words, Workbench};
 use uuid::Uuid;
 
 use crate::{
@@ -111,7 +111,7 @@ impl Beginning {
     }
 
     /// Begins it, opens it and gives its agent the first words. Tells whether it has begun.
-    pub fn begin(&mut self, words: String, cx: &mut Context<Self>) -> Task<bool> {
+    pub fn begin(&mut self, words: Words, cx: &mut Context<Self>) -> Task<bool> {
         let session = self.session(cx).filter(|_| !self.is_beginning);
         let Some(session) = session else {
             return Task::ready(false);
@@ -119,7 +119,7 @@ impl Beginning {
         self.is_beginning = true;
         cx.notify();
         let desk = &self.desk;
-        let begun = desk.update(cx, |desk, cx| desk.begin(session, words.into(), cx));
+        let begun = desk.update(cx, |desk, cx| desk.begin(session, words, cx));
         cx.spawn(async move |this, cx| {
             let has_begun = begun.await;
             this.update(cx, |this, cx| {
@@ -229,7 +229,7 @@ impl Render for Form {
         let start = main_button("start", l.start_the_session())
             .disabled(!is_ready)
             .on_click(move |_, window, cx| {
-                let begun = beginning.update(cx, |it, cx| it.begin(String::new(), cx));
+                let begun = beginning.update(cx, |it, cx| it.begin(Words::default(), cx));
                 let close = window.spawn(cx, async move |cx| {
                     if begun.await {
                         cx.update(|window, cx| window.close_dialog(cx)).ok();

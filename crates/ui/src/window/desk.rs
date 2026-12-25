@@ -31,6 +31,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
     agents::Agents,
+    album::in_text,
     bot::Files,
     browser::{BrowserProgram, LookedAgain, Web},
     choose_appearance, choose_language, choose_zoom,
@@ -322,6 +323,21 @@ pub struct Desk {
 /// The place and size the window had when it was last open.
 pub fn remembered_frame(workbench: &Workbench) -> Option<Frame> {
     Memory::in_settings(workbench).frame
+}
+
+/// Several answers to one question.
+fn together(answers: Vec<Words>) -> Words {
+    let texts = answers.iter().map(|it| &*it.text);
+    let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+    Words {
+        text: texts.join("\n"),
+        pictures: answers
+            .iter()
+            .flat_map(|it| &it.pictures)
+            .copied()
+            .collect(),
+        ..Words::default()
+    }
 }
 
 fn agent_settings(kept: Option<&Value>) -> AgentSettings {
@@ -616,11 +632,17 @@ impl Desk {
         {
             return reply.clone();
         }
-        let reply = cx.new(|cx| Reply::new(questions.to_vec(), window, cx));
-        let given = cx.subscribe(&reply, move |desk, _, Replied(answers), cx| match &asked {
-            Asked::ByItem(item) => desk.decide(*item, answers.concat().join("\n"), cx),
-            Asked::BySession(session, inquiry) => {
-                desk.respond(*session, inquiry, Response::Answers(answers.clone()), cx);
+        let host = self.host.clone();
+        let reply = cx.new(|cx| Reply::new(questions.to_vec(), &host, window, cx));
+        let given = cx.subscribe(&reply, move |desk, _, replied, cx| {
+            match (replied, &asked) {
+                (Replied::Refused(refused), _) => desk.refuse(refused.clone(), cx),
+                (Replied::Answers(answers), Asked::ByItem(item)) => {
+                    desk.decide(*item, together(answers.concat()), cx);
+                }
+                (Replied::Answers(answers), Asked::BySession(session, inquiry)) => {
+                    desk.answer(*session, inquiry, answers.clone(), cx);
+                }
             }
         });
         self.replies.insert(key, (reply.clone(), given));
@@ -628,11 +650,43 @@ impl Desk {
     }
 
     /// Sends the user's decision, once: until mia has taken notice, the item counts as decided.
-    fn decide(&mut self, item: ItemId, text: String, cx: &mut Context<Self>) {
+    fn decide(&mut self, item: ItemId, words: Words, cx: &mut Context<Self>) {
         if self.answered.insert(Asked::ByItem(item)) {
-            self.send(ItemCommand::Answer { item, text }, cx);
+            self.send(ItemCommand::Answer { item, words }, cx);
             cx.notify();
         }
+    }
+
+    /// Answers questions of an agent, for each in turn. That can only be text, so it names the
+    /// files of the pictures.
+    fn answer(
+        &mut self,
+        session: SessionId,
+        inquiry: &InquiryId,
+        answers: Vec<Vec<Words>>,
+        cx: &mut Context<Self>,
+    ) {
+        let (host, inquiry) = (self.host.clone(), inquiry.clone());
+        let texts = cx.spawn(async move |_, cx| {
+            let mut texts = Vec::new();
+            for answer in answers {
+                let mut told = Vec::new();
+                for words in answer {
+                    told.push(in_text(words, session, &host, cx).await?);
+                }
+                texts.push(told);
+            }
+            Ok(texts)
+        });
+        cx.spawn(async move |desk, cx| {
+            let texts = texts.await;
+            let answer = |desk: &mut Self, cx: &mut Context<Self>| match texts {
+                Ok(texts) => desk.respond(session, &inquiry, Response::Answers(texts), cx),
+                Err(refused) => desk.refuse(refused, cx),
+            };
+            desk.update(cx, answer).ok();
+        })
+        .detach();
     }
 
     /// Answers an agent, once.
@@ -1198,9 +1252,9 @@ impl Desk {
 
     /// Passes the user's words on to a bot, and goes to where it answers. Tells whether it has
     /// got them.
-    pub fn tell(&mut self, bot: BotId, text: String, cx: &mut Context<Self>) -> Task<bool> {
+    pub fn tell(&mut self, bot: BotId, words: Words, cx: &mut Context<Self>) -> Task<bool> {
         let space = Space::without_project(bot);
-        let told = self.order(BotCommand::Tell { space, text }, cx);
+        let told = self.order(BotCommand::Tell { space, words }, cx);
         cx.spawn(async move |desk, cx| {
             let is_told = told.await;
             desk.update(cx, |desk, cx| {
@@ -1946,7 +2000,7 @@ mod tests {
         cx.run_until_parked();
         let expected = ItemCommand::Answer {
             item: id(1),
-            text: "Merge".into(),
+            words: "Merge".into(),
         };
         cx.run_until_parked();
         assert_eq!(*sent.borrow(), [expected.into()]);

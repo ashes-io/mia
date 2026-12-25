@@ -282,8 +282,8 @@ impl Bench {
     }
 
     pub fn tell_in(&self, space: Space, text: &str) {
-        let text = text.into();
-        self.does(BotCommand::Tell { space, text });
+        let words = text.into();
+        self.does(BotCommand::Tell { space, words });
     }
 
     /// The space of a bot in a project that it comes to now.

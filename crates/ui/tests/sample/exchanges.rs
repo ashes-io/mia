@@ -26,7 +26,7 @@ fn chain(n: u128, words: &[(u128, &str, i64)]) -> Chain {
     for (to, text, minutes) in words {
         chain.user_spoke(Word {
             to: bot(*to),
-            text: text.to_string(),
+            words: (*text).into(),
             at: ago(*minutes),
         });
     }

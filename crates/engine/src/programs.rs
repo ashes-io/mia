@@ -434,8 +434,7 @@ impl Core {
                     return;
                 };
                 session.wish = prompt.words.wish;
-                let text = prompt.words.text.clone();
-                self.user_spoke(id, prompt.chain, Some(text).filter(|it| !it.is_empty()));
+                self.user_spoke(id, prompt.chain, Some(prompt.words.clone()));
                 Entry::User(prompt.words)
             }
             Sent::Run(entry) => {

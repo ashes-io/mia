@@ -7,11 +7,14 @@ use gpui_kit::{
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use mia_domain::*;
+use mia_ui::Language;
 
 use crate::{
     conversation::{SESSION, idle, looking_at, looking_into, over},
+    messages::at_the_page,
     modes::{in_terminal, shows},
-    sample::{self, Talk, ago, chart, id},
+    sample::{self, IRIS, RELEASE, Talk, ago, chart, id},
+    start::{begun, fresh},
     user::User,
 };
 
@@ -28,11 +31,6 @@ impl User<'_> {
     fn pastes(&mut self, entry: ClipboardEntry) {
         self.copies(entry);
         self.press("ctrl-v");
-    }
-
-    /// The pictures that mia keeps, in the order in which they came.
-    fn kept_pictures(&self) -> Vec<(PictureId, Picture)> {
-        self.backstage.pictures.borrow().clone()
     }
 }
 
@@ -152,6 +150,108 @@ fn chart_alone(picture: PictureId) -> Words {
         pictures: vec![picture],
         ..Words::default()
     }
+}
+
+#[gpui_kit::test]
+async fn a_picture_goes_with_the_words_that_begin_a_session(cx: &mut TestAppContext) {
+    let mut user = User::of(fresh(), cx).await;
+    user.pastes(image(chart(1, 300, 200).content()));
+    user.type_in("What is wrong here?");
+    // They stay as long as nothing has begun.
+    user.backstage.refuses.replace(Some(Refused::Gone));
+    user.press("enter");
+    assert!(user.sees("Picture 1"));
+    user.backstage.refuses.take();
+    user.backstage.sent.borrow_mut().clear();
+    user.click("Begin");
+    assert!(!user.sees("Picture 1"));
+
+    let (session, then) = begun(&user);
+    let words = Words {
+        text: "What is wrong here?".into(),
+        pictures: vec![user.kept_pictures()[0].0],
+        ..Words::default()
+    };
+    let say = SessionCommand::Say {
+        session: session.id,
+        words,
+        steer: false,
+    };
+    assert_eq!(then, [say.into()]);
+}
+
+#[gpui_kit::test]
+async fn a_picture_can_be_said_into_a_conversation_among_bots(cx: &mut TestAppContext) {
+    let mut user = at_the_page(cx).await;
+    user.click("Tell Iris something…");
+    user.pastes(image(chart(1, 300, 200).content()));
+    user.click("Send");
+    let to = Party::Bot(sample::space(IRIS));
+    let words = chart_alone(user.kept_pictures()[0].0);
+    let say = ChainCommand::Say {
+        chain: id(RELEASE),
+        to,
+        words: words.clone(),
+    };
+    assert_eq!(user.asked(), [say.into()]);
+    assert!(!user.sees("Picture 1"));
+
+    let mut workbench = user.workbench();
+    let chain = workbench.chains.edit(|chain| chain.id == id(RELEASE));
+    let at = ago(0);
+    chain.unwrap().user_spoke(Word { to, words, at });
+    user.show(Ok(workbench));
+    assert!(user.sees("You to Iris: 1 picture"));
+    assert!(user.sees("Picture 1"));
+}
+
+#[gpui_kit::test]
+async fn an_answer_can_be_a_picture(cx: &mut TestAppContext) {
+    let mut user = User::of(sample::workbench(Language::English), cx).await;
+    user.press("ctrl-k");
+    user.type_in("Waits for you");
+    user.press("enter");
+    user.click("In your own words");
+    user.pastes(image(chart(1, 300, 200).content()));
+    assert!(user.sees("Picture 1"));
+    user.click("Answer");
+    let answer = ItemCommand::Answer {
+        item: id(12),
+        words: chart_alone(user.kept_pictures()[0].0),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
+async fn an_agent_that_waits_for_text_is_told_where_the_picture_is(cx: &mut TestAppContext) {
+    let layout = Decision {
+        question: "Which layout?".into(),
+        ..Decision::default()
+    };
+    let inquiry = Inquiry {
+        id: InquiryId("layout".into()),
+        subject: Subject::Decisions(vec![layout]),
+    };
+    let live = Live {
+        inquiries: vec![inquiry],
+        ..Live::default()
+    };
+    let talk = Talk {
+        live,
+        ..Talk::default()
+    };
+    let mut user = looking_at(SessionState::Asking(Dialog::Question), talk, cx).await;
+    user.click("In your own words");
+    user.type_in("Like this:");
+    user.pastes(image(chart(1, 300, 200).content()));
+    user.press("enter");
+    let answers = vec![vec!["Like this:\n/pictures/2.png".into()]];
+    let answer = SessionCommand::Answer {
+        session: id(SESSION),
+        inquiry: InquiryId("layout".into()),
+        response: Response::Answers(answers),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
 }
 
 #[gpui_kit::test]

@@ -40,7 +40,7 @@ fn a_question_wakes_another_bot_and_the_answer_comes_back() {
         panic!("{:#?}", workbench.conversations());
     };
     let said = conversation.said.iter().map(|said| match said {
-        Said::Word(word) => word.text.as_str(),
+        Said::Word(word) => word.words.text.as_str(),
         Said::Message(message) => &message.text,
     });
     let said: Vec<_> = said.collect();
@@ -179,8 +179,8 @@ fn whoever_needs_something_before_it_can_answer_is_reminded_only_afterwards() {
             a_while();
             assert!(grace.is_left_alone());
             let item = bench.now().items[0].id;
-            let text = "The old one".into();
-            bench.does(ItemCommand::Answer { item, text });
+            let words = "The old one".into();
+            bench.does(ItemCommand::Answer { item, words });
         },
         |bench, Exchange { ada, grace, .. }| {
             asks(grace, "Ada", "Which parser?");
@@ -578,22 +578,29 @@ fn what_the_user_writes_into_a_chain_belongs_to_it_and_lets_it_go_on() {
     let workbench = comes_to(&bench, Limit::Turns);
     limits(&bench, json!({}));
     let chain = workbench.chains[0].id;
-    let say = |chain, text: &str| {
-        let (to, text) = (Party::Bot(space(to)), text.into());
-        bench.tries(ChainCommand::Say { chain, to, text })
+    let say = |chain, words| {
+        let to = Party::Bot(space(to));
+        bench.tries(ChainCommand::Say { chain, to, words })
     };
-    assert_eq!(say(chain, " "), Err(Refused::Empty));
-    assert_eq!(say(new_id(), "Hello"), Err(Refused::Gone));
+    assert_eq!(say(chain, " ".into()), Err(Refused::Empty));
+    assert_eq!(say(new_id(), "Hello".into()), Err(Refused::Gone));
     let to_a_stranger = bench.tries(ChainCommand::Say {
         chain,
         to: Party::Bot(space(bench.bot("Linus"))),
-        text: "Hello".into(),
+        words: "Hello".into(),
     });
     assert_eq!(to_a_stranger, Err(Refused::Gone));
-    say(chain, "It is urgent").unwrap();
+    let urgent = Words {
+        text: "It is urgent".into(),
+        pictures: vec![bench.holds("a sketch")],
+        ..Words::default()
+    };
+    say(chain, urgent.clone()).unwrap();
     let grace = bench.stage.enter();
     // The user goes before everyone else.
-    assert_eq!(grace.begins(), "It is urgent");
+    let input = grace.is_sent();
+    assert_eq!((&input.text, input.pictures.len()), (&urgent.text, 1));
+    grace.takes(&input);
     asks(&grace, "Ada", "What is?");
     assert_eq!(last(&bench).chain, chain);
     grace.ends(Outcome::Completed);
@@ -603,8 +610,8 @@ fn what_the_user_writes_into_a_chain_belongs_to_it_and_lets_it_go_on() {
     grace.ends(Outcome::Completed);
     ada.begins();
     let workbench = bench.now();
-    let words = workbench.chains[0].words.iter().map(|word| &*word.text);
-    assert_eq!(words.collect::<Vec<_>>(), ["Begin", "It is urgent"]);
+    let words = workbench.chains[0].words.iter().map(|word| &word.words);
+    assert_eq!(words.collect::<Vec<_>>(), [&"Begin".into(), &urgent]);
     assert!(workbench.messages.iter().all(|it| it.chain == chain));
     assert_eq!(workbench.conversations()[0].said.len(), 5);
 }
@@ -682,7 +689,7 @@ fn an_answer_does_not_draw_into_its_chain_what_the_user_wants_besides() {
         [first.id, first.id, second.id]
     );
     let word = "Tell Ada yes, and ask Linus for the plan";
-    assert_eq!(second.words[0].text, word);
+    assert_eq!(second.words[0].words.text, word);
     drop(ada);
 }
 

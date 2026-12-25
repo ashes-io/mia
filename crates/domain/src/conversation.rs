@@ -306,7 +306,7 @@ mod tests {
         ]);
         let word = |minute, text: &str| Word {
             to: ada(),
-            text: text.into(),
+            words: text.into(),
             at: at(minute),
         };
         let chain = workbench.chains.edit(|it| it.id == id(1)).unwrap();
@@ -318,7 +318,7 @@ mod tests {
             .iter()
             .map(|conversation| {
                 let texts = conversation.said.iter().map(|said| match said {
-                    Said::Word(word) => word.text.clone(),
+                    Said::Word(word) => word.words.text.clone(),
                     Said::Message(message) => message.text.clone(),
                 });
                 texts.collect::<Vec<_>>()

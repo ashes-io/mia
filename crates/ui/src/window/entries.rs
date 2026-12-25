@@ -621,7 +621,7 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
     let l = cx.language();
     let item = decided.item;
     let bot = workbench.bot(item.owner.bot).map(|bot| l.bot(bot));
-    let answer = l.you_said(decided.answer);
+    let answer = l.you_decided(decided.answer);
     let id = item.id;
     let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
     let row = {

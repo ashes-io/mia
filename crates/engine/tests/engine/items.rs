@@ -33,9 +33,9 @@ fn a_question_needs_the_user_and_the_answer_reaches_whoever_asked_as_their_word(
     };
     assert_eq!((&*item.title, &*decision.question), ("Ship 2.0", "When?"));
     assert!(decision.answers[0].recommended);
-    let text = "Tomorrow, after lunch".into();
+    let words = "Tomorrow, after lunch".into();
     let item = item.id;
-    bench.does(ItemCommand::Answer { item, text });
+    bench.does(ItemCommand::Answer { item, words });
     let answer = home.is_sent();
     assert_eq!(answer.author, mia_agents::Author::User);
     assert!(answer.text.contains("> When?"), "{}", answer.text);
@@ -47,8 +47,8 @@ fn a_question_needs_the_user_and_the_answer_reaches_whoever_asked_as_their_word(
     let state = bench.now().item(item).unwrap().state().clone();
     assert_eq!(state, ItemState::InProgress);
 
-    let text = "Now".into();
-    let late = bench.tries(ItemCommand::Answer { item, text });
+    let words = "Now".into();
+    let late = bench.tries(ItemCommand::Answer { item, words });
     assert_eq!(late, Err(Refused::Item(ItemError::NothingToDecide)));
 }
 
@@ -80,8 +80,8 @@ fn an_answer_goes_to_the_worker_that_asked_or_to_its_bot_once_the_job_is_over() 
     worker.ends(Outcome::Completed);
     let item = bench.now().items[0].id;
     let answer = |text: &str| {
-        let text = text.into();
-        bench.does(ItemCommand::Answer { item, text });
+        let words = text.into();
+        bench.does(ItemCommand::Answer { item, words });
     };
     answer("The old one");
     assert!(worker.begins().ends_with("The old one"));

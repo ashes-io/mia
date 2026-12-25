@@ -6,13 +6,13 @@ use std::{
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
     Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, MissionId,
     Outcome, PageId, PageRequest, Party, PictureId, Post, Presence, Project, ProjectId, Proposal,
-    Role, Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, UserSettings,
-    Wish,
+    Role, Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -219,6 +219,15 @@ impl Scope {
     }
 }
 
+fn ids_in(value: &Value, found: &mut Vec<PictureId>) {
+    match value {
+        Value::String(text) => found.extend(text.parse::<Uuid>().map(PictureId::from)),
+        Value::Array(values) => values.iter().for_each(|it| ids_in(it, found)),
+        Value::Object(values) => values.values().for_each(|it| ids_in(it, found)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
 fn earliest(times: impl Iterator<Item = Timestamp>) -> Timestamp {
     times.min().unwrap_or_default()
 }
@@ -233,18 +242,19 @@ impl Work<'_> {
 }
 
 impl Workbench {
-    /// The pictures of the user's own that somebody has.
+    /// The pictures of the user's own that somebody has, that stand on a board, or that are part of
+    /// a setting, such as words that are not sent yet. Any id in a setting may be that of a picture.
     pub fn pictures(&self) -> impl Iterator<Item = PictureId> {
-        let user = self.settings.get(UserSettings::NAME);
-        let user = user.and_then(|user| UserSettings::deserialize(user).ok());
-        let user = user.and_then(|user| user.picture);
         let bots = self.bots.iter().filter_map(|bot| bot.portrait.picture());
         let members = self
             .missions
             .iter()
             .flat_map(|mission| &mission.members)
             .filter_map(|member| member.portrait.picture());
-        user.into_iter().chain(bots).chain(members)
+        let posts = self.posts.iter().flat_map(|post| &post.words.pictures);
+        let mut named = Vec::new();
+        self.settings.values().for_each(|it| ids_in(it, &mut named));
+        bots.chain(members).chain(posts.copied()).chain(named)
     }
 
     pub fn project(&self, id: ProjectId) -> Option<&Project> {
@@ -636,8 +646,6 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
     use crate::{
         AgentChoice, Dialog, Failure, Kind, Limits, MessageId, PageId, Party, PermissionMode,

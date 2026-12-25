@@ -9,7 +9,7 @@ use crate::{
     user::User,
 };
 
-async fn at_the_page(cx: &mut TestAppContext) -> User<'_> {
+pub async fn at_the_page(cx: &mut TestAppContext) -> User<'_> {
     let mut user = User::of(exchanges(Language::English), cx).await;
     user.resize(1400., 2000.);
     user.click("Messages");
@@ -37,7 +37,7 @@ fn say(chain: u128, to: u128, text: &str) -> Command {
     let say = ChainCommand::Say {
         chain: id(chain),
         to: Party::Bot(sample::space(to)),
-        text: text.into(),
+        words: text.into(),
     };
     say.into()
 }

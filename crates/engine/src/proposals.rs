@@ -397,7 +397,7 @@ impl Core {
         let goal = workbench.item(proposal.terms.goal).ok_or(Refused::Gone)?;
         let text = format!("~~#{} {}~~\n\n{}", goal.number, goal.title, words.text);
         let home = self.home(proposal.space)?;
-        self.check_pictures(home, &words)?;
+        self.take_pictures(home, &words)?;
         self.ledger.delete_proposal(id);
         let text = text.trim_end().into();
         self.add_prompt(home, Words { text, ..words }, None)?;

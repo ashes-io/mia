@@ -12,13 +12,15 @@ use gpui_kit::{
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     BotId, ChainCommand, ChainId, Conversation, Delivery, Message, MessageCommand, MessageId,
-    Party, Said, Word, Workbench,
+    Party, Said, SessionId, Word, Workbench,
 };
 
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Row, STRONG, Sign,
-    Surfaces as _, TextSize as _, Tones, button, choice, circle,
+    Surfaces as _, TextSize as _, Tones,
+    album::{Album, Thing, shown_pictures},
+    button, choice, circle,
     conversation::{Bar, Flow, SPEAKS, bubble, pictured, prose, speaker},
     empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken, tag,
     window::{
@@ -44,10 +46,10 @@ pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// What a conversation is about: the first line of what began it.
-pub fn subject(conversation: &Conversation) -> SharedString {
+fn subject(conversation: &Conversation, l: Language) -> SharedString {
     let text = match conversation.said.first() {
-        Some(Said::Word(word)) => &word.text,
-        Some(Said::Message(message)) => &message.text,
+        Some(Said::Word(word)) => l.words(&word.words),
+        Some(Said::Message(message)) => message.text.clone(),
         None => return SharedString::default(),
     };
     let mut lines = text
@@ -156,7 +158,7 @@ fn row(
     let desk = desk.clone();
     let row = Row::new(
         ElementId::Uuid(id.into()),
-        subject(conversation),
+        subject(conversation, l),
         move |_, _, cx| desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
     )
     .icon(portraits(&workbench.bots_in(id), workbench))
@@ -249,6 +251,8 @@ struct Talk {
     /// Whom the user speaks to, once they have chosen.
     to: Option<Party>,
     tell: Option<Entity<Tell>>,
+    /// The pictures that the user has shown, by the session that has heard of them.
+    albums: HashMap<SessionId, Entity<Album>>,
 }
 
 /// What takes a line of a conversation. A line that is no longer equal is measured again.
@@ -289,6 +293,7 @@ impl Talk {
             texts: HashMap::new(),
             to: None,
             tell: None,
+            albums: HashMap::new(),
         };
         talk.follow(window, cx);
         talk
@@ -439,7 +444,7 @@ impl Talk {
                     .gap(pt(8.))
                     .list()
                     .children(shown.map(|it| {
-                        let subject = div().min_w_0().truncate().child(subject(it));
+                        let subject = div().min_w_0().truncate().child(subject(it, l));
                         subject.font_weight(STRONG)
                     }))
                     .children(project),
@@ -452,7 +457,8 @@ impl Talk {
         Some(match line {
             Line::Word(nth) => {
                 let chain = workbench.chains.iter().find(|it| it.id == self.chain)?;
-                word(nth, chain.words.get(nth)?, &workbench, cx).into_any_element()
+                let word = chain.words.get(nth)?;
+                self.word(nth, word, &workbench, cx).into_any_element()
             }
             Line::Message(id, way) => {
                 let message = workbench.message(id)?;
@@ -565,6 +571,50 @@ impl Talk {
         )
     }
 
+    /// What the user has said: at the right in the colour of whoever heard it, like everywhere.
+    fn word(
+        &mut self,
+        nth: usize,
+        word: &Word,
+        workbench: &Workbench,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let p = cx.palette();
+        let Word { to, words, at } = word;
+        let to = *to;
+        let session = match to {
+            Party::Bot(space) => workbench.home(space).map(|home| home.id),
+            Party::Worker(session) => Some(session),
+        };
+        let pictures = session.and_then(|session| {
+            let host = self.desk.read(cx).host().clone();
+            let album = self.albums.entry(session).or_insert_with(|| {
+                let album = cx.new(|_| Album::new(Some(session), host));
+                cx.observe(&album, |_, _, cx| cx.notify()).detach();
+                album
+            });
+            shown_pictures(album, words, cx)
+        });
+        let hearer = workbench
+            .portrait_of(to)
+            .map(|whose| Tones::of(whose.tones(), p));
+        let to = l.you_to(&l.party(to, workbench));
+        let clock = l.said_at(*at, Timestamp::now(), &TimeZone::system());
+        let text = (!words.text.is_empty()).then(|| words.text.clone());
+        div()
+            .id(("word", nth))
+            .role(Role::Group)
+            .aria_label(l.words_of(&to, &l.words(words)))
+            .test_support()
+            .v_flex()
+            .items_end()
+            .gap(pt(3.))
+            .py(pt(6.))
+            .child(bubble(hearer, cx).children(pictures).children(text))
+            .child(div().label().text_color(p.faint).child(joined([to, clock])))
+    }
+
     /// Where the user says something to one of those who take part.
     fn composer(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let l = cx.language();
@@ -592,20 +642,36 @@ impl Talk {
                 .overflow_x_scroll()
                 .child(choice.aria_label(l.speak_to()))
         });
+        let words = tell.read(cx).words().clone();
+        let add = {
+            let words = words.clone();
+            icon_button("add", Icon::Add.regular(), l.add_files()).on_click(move |_, window, cx| {
+                words.update(cx, |words, cx| words.add_files(window, cx));
+            })
+        };
+        let on_drop = {
+            let words = words.clone();
+            move |files: &ExternalPaths, window: &mut Window, cx: &mut App| {
+                words.update(cx, |words, cx| words.add(Thing::files(files), window, cx));
+            }
+        };
         let send = main_icon_button("send", Icon::Send.filled(), l.send());
-        let send = circle(send).on_click(move |_, window, cx| {
-            tell.update(cx, |tell, cx| tell.tell(window, cx));
+        let send = circle(send).on_click(move |_, _, cx| {
+            words.update(cx, |words, cx| words.go(false, cx));
         });
         let foot = div()
             .h_flex()
             .gap(pt(8.))
-            .pl(pt(8.))
-            .pr(pt(7.))
+            .px(pt(7.))
             .pb(pt(7.))
+            .child(add)
             .child(div().flex_1().min_w_0().children(choice))
             .child(send);
         let card = div().v_flex().overflow_hidden().field_card(cx);
-        let field = div().px(pt(5.)).pt(pt(5.)).child(self.tell.clone()?);
+        let card = card
+            .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().quiet))
+            .on_drop(on_drop);
+        let field = div().px(pt(5.)).pt(pt(5.)).child(tell);
         Some(
             div()
                 .flex_none()
@@ -652,29 +718,6 @@ impl Render for Talk {
             )
             .children(self.composer(cx))
     }
-}
-
-/// What the user has said: at the right in the colour of whoever heard it, like everywhere.
-fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoElement + use<> {
-    let l = cx.language();
-    let p = cx.palette();
-    let to = l.you_to(&l.party(word.to, workbench));
-    let hearer = workbench.portrait_of(word.to);
-    let hearer = hearer.map(|whose| Tones::of(whose.tones(), p));
-    let clock = cx
-        .language()
-        .said_at(word.at, Timestamp::now(), &TimeZone::system());
-    div()
-        .id(("word", nth))
-        .role(Role::Group)
-        .aria_label(l.words_of(&to, &word.text))
-        .test_support()
-        .v_flex()
-        .items_end()
-        .gap(pt(3.))
-        .py(pt(6.))
-        .child(bubble(hearer, cx).child(word.text.clone()))
-        .child(div().label().text_color(p.faint).child(joined([to, clock])))
 }
 
 impl Language {

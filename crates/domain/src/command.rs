@@ -42,8 +42,8 @@ pub enum Command {
         name: String,
         value: Value,
     },
-    /// Keeps a picture of the user's own, so that they or a bot can have it. It goes when mia
-    /// starts again and nobody has it.
+    /// Keeps a picture of the user's own, so that they or a bot can have it, or that they can show
+    /// it with their next words. It goes when mia starts again and nobody has it.
     KeepPicture {
         /// A new one, because what a picture shows never changes.
         id: PictureId,
@@ -171,7 +171,7 @@ pub enum BotCommand {
     /// The user speaks to a bot, in its Home of this space.
     Tell {
         space: Space,
-        text: String,
+        words: Words,
     },
 }
 
@@ -184,7 +184,7 @@ pub enum ItemCommand {
     /// The user's decision on an item that needs one: a suggested answer or their own words.
     Answer {
         item: ItemId,
-        text: String,
+        words: Words,
     },
     Finish(ItemId),
     Cancel(ItemId),
@@ -271,7 +271,7 @@ pub enum ChainCommand {
     Say {
         chain: ChainId,
         to: Party,
-        text: String,
+        words: Words,
     },
 }
 

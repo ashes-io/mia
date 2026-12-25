@@ -56,6 +56,7 @@ more-lines = { $count ->
    *[other] { $count } more lines
 }
 you-said = You: { $text }
+you-showed-it = You answered with a picture
 cannot-go-back = What came before cannot be loaded: { $reason }
 
 # What an agent did in several steps. mia sets these side by side, with a capital letter at the

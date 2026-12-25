@@ -124,13 +124,19 @@ impl Core {
             .ok_or(Refused::Gone)?;
         let admitted = board.admit(id, new, &limits, self.now());
         let (post, _) = admitted.map_err(|_| Refused::Gone)?;
-        let wakes = post.wakes.clone();
-        self.ledger.add(post);
-        for party in wakes {
-            let session = match party {
+        let mut hear = Vec::new();
+        for party in &post.wakes {
+            hear.push(match *party {
                 Party::Bot(space) => self.home(space)?,
                 Party::Worker(worker) => worker,
-            };
+            });
+        }
+        // Without its pictures nothing is said.
+        for session in &hear {
+            self.take_pictures(*session, &words)?;
+        }
+        self.ledger.add(post);
+        for session in hear {
             let prompt = self.add_prompt(session, words.clone(), None)?;
             if let Ok(session) = self.existing(session) {
                 session.queue.is_posted(prompt, id);

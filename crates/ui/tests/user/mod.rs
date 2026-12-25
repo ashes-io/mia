@@ -11,7 +11,7 @@ use gpui_kit::{
     ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
-use mia_domain::{Command, Trouble, Workbench};
+use mia_domain::{Command, Picture, PictureId, Trouble, Workbench};
 use mia_ui::*;
 use serde_json::{Value, json};
 
@@ -321,11 +321,16 @@ impl<'a> User<'a> {
         })
     }
 
-    /// What the user has asked mia to do, apart from what the window keeps for itself.
+    /// What the user has asked mia to do, apart from what the window keeps by itself.
     pub fn asked(&self) -> Vec<Command> {
         let sent = self.backstage.sent.borrow();
-        let own = |command: &&Command| !matches!(command, Command::Set { .. });
-        sent.iter().filter(own).cloned().collect()
+        let keeps = |it: &&Command| matches!(it, Command::Set { .. } | Command::KeepPicture { .. });
+        sent.iter().filter(|it| !keeps(it)).cloned().collect()
+    }
+
+    /// The pictures that mia keeps, in the order in which they came.
+    pub fn kept_pictures(&self) -> Vec<(PictureId, Picture)> {
+        self.backstage.pictures.borrow().clone()
     }
 }
 

@@ -33,6 +33,22 @@ pub fn keep_picture(folder: &Path, id: PictureId, picture: &Picture) -> io::Resu
     Ok(path)
 }
 
+/// Puts pictures into another folder of mia's as well, which is created if it does not exist.
+pub fn share_pictures(files: HashSet<PathBuf>, folder: &Path) -> io::Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    create_folder(folder)?;
+    for file in files {
+        let name = file.file_name().unwrap_or_default();
+        let shared = folder.join(name);
+        // Not every disk can have a file under two names.
+        fs::hard_link(&file, &shared).or_else(|_| fs::copy(&file, &shared).map(drop))?;
+    }
+    // Their new names are on the disk only once the folder is.
+    File::open(folder)?.sync_all()
+}
+
 fn file(folder: &Path, id: PictureId, kind: PictureKind) -> PathBuf {
     folder.join(format!("{id}.{}", kind.ending()))
 }

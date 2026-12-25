@@ -9,7 +9,7 @@ use std::{
 
 use gpui_kit::{
     component::{
-        WindowExt as _,
+        StyledExt as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
         dialog::Dialog,
     },
@@ -17,18 +17,19 @@ use gpui_kit::{
     *,
 };
 use image::{Frame, ImageResult};
-use mia_domain::{Picture, PictureId, Refused, SessionId};
+use mia_domain::{Command, Picture, PictureId, Refused, SessionId, Words};
 use uuid::Uuid;
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Icon, NoPicture,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon,
     photograph::{is_image, read_whole, whole},
-    radius,
+    pt, radius,
 };
 
-/// The pictures of one session. Each is fetched when it is first looked at.
+/// The pictures of one session, or those that the user is about to show. Each is fetched when it is
+/// first looked at.
 pub struct Album {
-    session: SessionId,
+    session: Option<SessionId>,
     host: Rc<dyn Host>,
     pictures: HashMap<PictureId, Shown>,
 }
@@ -57,11 +58,16 @@ const SMALL: u32 = 640;
 const NARROWEST: f32 = 0.6;
 const WIDEST: f32 = 1.8;
 
+/// How high a picture is that the user has shown alone, and beside others.
+const ONE_PICTURE: Rems = pt(150.);
+const PICTURES: Rems = pt(90.);
+
 /// How much of the window a whole picture covers at most.
 const COVERS: f32 = 0.9;
 
 impl Album {
-    pub fn new(session: SessionId, host: Rc<dyn Host>) -> Self {
+    /// `None` while the user speaks to nobody yet.
+    pub fn new(session: Option<SessionId>, host: Rc<dyn Host>) -> Self {
         Self {
             session,
             host,
@@ -69,25 +75,22 @@ impl Album {
         }
     }
 
-    /// Keeps a picture with the session, and can show it as soon as it is read. Tells where its
-    /// file is for the agent.
+    /// Keeps a picture for the next words of the user, and can show it as soon as it is read.
     pub fn add(
         &mut self,
         thing: Thing,
         cx: &mut Context<Self>,
-    ) -> (PictureId, Task<Result<PathBuf, Refused>>) {
+    ) -> (PictureId, Task<Result<(), Refused>>) {
         let id = PictureId::from(Uuid::now_v7());
         self.pictures.insert(id, Shown::Coming);
-        let read = cx.background_spawn(async move { thing.read() });
-        let (session, host, l) = (self.session, self.host.clone(), cx.language());
+        let read = thing.read(cx);
+        let host = self.host.clone();
         let kept = cx.spawn(async move |album, cx| {
-            let no_picture =
-                |problem: NoPicture| Refused::Unreadable(l.no_picture(&problem).into());
-            let picture = read.await.map_err(no_picture)?;
+            let picture = read.await?;
             let shown = Task::ready(Ok(picture.clone()));
             album.update(cx, |album, cx| album.show(id, shown, cx)).ok();
-            cx.update(|cx| host.keep_picture(session, id, picture, cx))
-                .await
+            let keep = Command::KeepPicture { id, picture };
+            cx.update(|cx| host.send(keep, cx)).await
         });
         (id, kept)
     }
@@ -97,7 +100,7 @@ impl Album {
             return shown.clone();
         }
         self.pictures.insert(id, Shown::Coming);
-        let picture = self.host.picture(Some(self.session), id, cx);
+        let picture = self.host.picture(self.session, id, cx);
         self.show(id, picture, cx);
         Shown::Coming
     }
@@ -162,11 +165,16 @@ impl Thing {
         }
     }
 
-    fn read(self) -> Result<Picture, NoPicture> {
-        match self {
-            Self::Image(bytes) => whole(bytes),
-            Self::File(path) => read_whole(&path),
-        }
+    /// The picture in it. This takes a moment.
+    pub fn read(self, cx: &App) -> Task<Result<Picture, Refused>> {
+        let l = cx.language();
+        cx.background_spawn(async move {
+            let picture = match self {
+                Self::Image(bytes) => whole(bytes),
+                Self::File(path) => read_whole(&path),
+            };
+            picture.map_err(|problem| Refused::Unreadable(l.no_picture(&problem).into()))
+        })
     }
 }
 
@@ -176,6 +184,42 @@ pub fn in_words(path: &Path) -> String {
         path if path.contains(char::is_whitespace) => format!("\"{path}\" "),
         path => format!("{path} "),
     }
+}
+
+/// What is said to somebody who takes only text: it names the files of the pictures, which belong to
+/// the session then.
+pub async fn in_text(
+    words: Words,
+    session: SessionId,
+    host: &Rc<dyn Host>,
+    cx: &mut AsyncApp,
+) -> Result<String, Refused> {
+    let mut text = words.text;
+    for id in words.pictures {
+        let picture = cx.update(|cx| host.picture(None, id, cx)).await?;
+        let kept = cx.update(|cx| host.keep_picture(session, id, picture, cx));
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text += &kept.await?.display().to_string();
+    }
+    Ok(text)
+}
+
+/// The pictures that the user has shown with some words. One alone is larger than several.
+pub fn shown_pictures(album: &Entity<Album>, words: &Words, cx: &mut App) -> Option<Div> {
+    let height = match words.pictures.len() {
+        0 => return None,
+        1 => ONE_PICTURE,
+        _ => PICTURES,
+    };
+    let l = cx.language();
+    let mut pictures = Vec::new();
+    for (nth, id) in (1..).zip(words.pictures.iter().copied()) {
+        pictures.push(small_picture(album, id, l.picture_number(nth), height, cx));
+    }
+    let row = div().h_flex().flex_wrap().gap(pt(6.)).py(pt(4.));
+    Some(row.children(pictures))
 }
 
 /// A small picture of this height. A click shows the whole of it.
