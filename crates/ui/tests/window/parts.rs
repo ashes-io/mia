@@ -163,6 +163,24 @@ async fn a_mission_that_has_stopped_goes_on_or_ends_as_the_user_says(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn the_user_hears_what_to_do_when_the_work_in_a_mission_cannot_be_joined(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::halted(Language::English);
+    let mission = workbench.missions.pop().unwrap();
+    let again = MissionCommand::Continue(mission.id);
+    workbench.missions = vec![mission];
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1240., 1600.);
+    assert!(user.sees(
+        "The reason: git does not know your name and email address, so set user.name and \
+         user.email with git config. mia tries again every minute."
+    ));
+    user.click("Try again");
+    assert_eq!(user.asked(), [again.into()]);
+}
+
+#[gpui_kit::test]
 async fn a_mission_begins_or_not_as_the_user_says(cx: &mut TestAppContext) {
     let workbench = sample::proposed(Language::English);
     let terms = workbench.proposals[0].terms.clone();

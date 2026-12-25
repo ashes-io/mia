@@ -378,7 +378,8 @@ pub fn stuck(l: Language) -> Workbench {
     workbench
 }
 
-/// The same, but one mission has used up its turns, and in another one nobody goes on.
+/// The same, but one mission has used up its turns, in another one nobody goes on, and in the last
+/// one git does not know in whose name to commit.
 pub fn halted(l: Language) -> Workbench {
     let mut workbench = workbench(l);
     let mission = |bot, item, minutes| {
@@ -409,7 +410,9 @@ pub fn halted(l: Language) -> Workbench {
     for _ in 0..2 {
         release.fall_silent(ago(5));
     }
-    workbench.missions = vec![errors, release];
+    let mut review = mission(ROWAN, 14, 40);
+    review.meet(Hurdle::NoAuthor, ago(3));
+    workbench.missions = vec![errors, release, review];
     workbench
 }
 

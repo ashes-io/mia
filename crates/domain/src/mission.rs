@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, mem};
 
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Appointment, Brief, CustomDuty, Duty, Formation, Item, ItemId, Manner, Message, MissionId,
-    NeedsApproval, Party, Portrait, Role, Session, SessionId, Space, Team, Usage, Workbench,
-    Worktree,
+    Appointment, Brief, CustomDuty, Duty, Formation, Hurdle, Item, ItemId, Manner, Message,
+    MissionId, NeedsApproval, Party, Portrait, Role, Session, SessionId, Space, Team, Usage,
+    Workbench, Worktree,
 };
 
 /// One goal at which several agents work, on a branch that belongs to them.
@@ -26,6 +26,8 @@ pub struct Mission {
     used: Used,
     /// Whoever leads was woken because everybody was silent, and nothing has come of it so far.
     is_roused: bool,
+    /// What keeps mia from joining the work of its members, and since when.
+    hurdle: Option<(Hurdle, Timestamp)>,
 }
 
 /// What a mission is to reach, how, and how far it may go before it asks the user.
@@ -76,6 +78,19 @@ pub enum Halt {
     User,
 }
 
+/// What a mission needs the user for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standstill<'a> {
+    /// It has stopped by itself. Nobody begins anything until the user lets it go on.
+    Halt(Halt),
+    /// The work of its members cannot be joined until the user has mended this. mia tries again by
+    /// itself, and the members go on as far as they can.
+    Hurdle {
+        hurdle: &'a Hurdle,
+        since: Timestamp,
+    },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ending {
     Reached,
@@ -117,6 +132,7 @@ impl Mission {
             since: now,
             used: Used::nothing(now),
             is_roused: false,
+            hurdle: None,
         }
     }
 
@@ -139,6 +155,17 @@ impl Mission {
 
     pub fn is_at_work(&self) -> bool {
         self.state == MissionState::AtWork
+    }
+
+    /// What it needs the user for, if anything.
+    pub fn standstill(&self) -> Option<Standstill<'_>> {
+        match (self.state, &self.hurdle) {
+            (MissionState::Stopped(halt), _) if halt != Halt::User => Some(Standstill::Halt(halt)),
+            (MissionState::AtWork, &Some((ref hurdle, since))) => {
+                Some(Standstill::Hurdle { hurdle, since })
+            }
+            _ => None,
+        }
     }
 
     pub fn member(&self, session: SessionId) -> Option<&Member> {
@@ -191,6 +218,20 @@ impl Mission {
         self.begin_turn(now)
     }
 
+    /// The work of a member cannot be joined, and only the user can mend that. As long as it is for
+    /// the same reason, they are asked once.
+    pub fn meet(&mut self, hurdle: Hurdle, now: Timestamp) {
+        let is_same = |old: &Hurdle| mem::discriminant(old) == mem::discriminant(&hurdle);
+        let known = self.hurdle.as_ref().filter(|(old, _)| is_same(old));
+        let since = known.map_or(now, |(_, since)| *since);
+        self.hurdle = Some((hurdle, since));
+    }
+
+    /// Nothing keeps the work of the members from being joined, as far as mia knows.
+    pub fn pass_hurdle(&mut self) {
+        self.hurdle = None;
+    }
+
     /// The user stops it for now.
     pub fn stop(&mut self, now: Timestamp) {
         if !self.is_over() {
@@ -203,6 +244,7 @@ impl Mission {
         self.enter(MissionState::AtWork, now);
         self.used = Used::nothing(now);
         self.is_roused = false;
+        self.pass_hurdle();
     }
 
     pub fn end(&mut self, ending: Ending, now: Timestamp) {
@@ -545,11 +587,45 @@ mod tests {
         let needs = |bot: Option<u128>| workbench.overview(bot.map(id), at(9)).needs_you;
         let need = Need::Mission {
             mission: &workbench.missions[1],
-            halt: Halt::Silence,
+            why: Standstill::Halt(Halt::Silence),
         };
         assert_eq!(need.since(), at(3));
         assert_eq!(needs(None), [need]);
         assert_eq!([1, 2, 3].map(|bot| needs(Some(bot)).len()), [0, 1, 0]);
+    }
+
+    #[test]
+    fn the_user_is_asked_once_for_what_keeps_the_work_from_being_joined() {
+        let mut it = mission(1);
+        let failed = |words: &str| Hurdle::Failed(words.into());
+        it.meet(failed("tmp_a"), at(1));
+        it.meet(failed("tmp_b"), at(2));
+        let asks = |mission: &Mission| {
+            let workbench = Workbench {
+                missions: vec![mission.clone()],
+                ..Workbench::default()
+            };
+            let needs = workbench.overview(None, at(9)).needs_you;
+            needs.iter().map(Need::since).collect::<Vec<_>>()
+        };
+        assert_eq!(asks(&it), [at(1)]);
+        let hurdle = &failed("tmp_b");
+        let why = Standstill::Hurdle {
+            hurdle,
+            since: at(1),
+        };
+        assert_eq!(it.standstill(), Some(why));
+        assert!(it.begin_turn(at(3)), "whoever can go on does so");
+
+        it.meet(Hurdle::DiskFull, at(4));
+        assert_eq!(asks(&it), [at(4)]);
+        it.stop(at(5));
+        assert!(asks(&it).is_empty());
+        it.go_on(at(6));
+        assert!(asks(&it).is_empty());
+        it.meet(Hurdle::NoAuthor, at(7));
+        it.end(Ending::Canceled, at(8));
+        assert!(asks(&it).is_empty());
     }
 
     #[test]

@@ -6,7 +6,8 @@ use jiff::Timestamp;
 use mia_domain::{
     Bot, ChainId, Contents, Dialog, Failure, Fate, Halt, Hurdle, ItemError, Landing, LandingState,
     Mission, MissionLimit, Mode, NoReport, Obstacle, Outcome, Party, PermissionMode, Permit,
-    Proposal, Refused, Role, Session, SessionState, Space, Verdict, Wish, Words, Workbench,
+    Proposal, Refused, Role, Session, SessionState, Space, Standstill, Verdict, Wish, Words,
+    Workbench,
 };
 
 use crate::Language;
@@ -75,27 +76,36 @@ impl Language {
         self.row(&things.into_iter().flatten().collect::<Vec<_>>())
     }
 
-    /// What the user is asked when a mission has stopped by itself.
-    pub fn stopped_mission(self, mission: &Mission, workbench: &Workbench) -> String {
+    /// What the user is told when a mission does not get on without them.
+    pub fn mission_needs_you(self, mission: &Mission, workbench: &Workbench) -> String {
         let goal = workbench.item(mission.terms.goal);
-        self.mission_has_stopped(goal.map_or("", |item| &item.title))
+        let goal = goal.map_or("", |item| &item.title);
+        match mission.standstill() {
+            Some(Standstill::Hurdle { .. }) => self.work_cannot_be_joined(goal),
+            _ => self.mission_has_stopped(goal),
+        }
+    }
+
+    /// Why a mission does not get on without the user.
+    pub fn standstill(self, why: Standstill) -> String {
+        match why {
+            Standstill::Halt(Halt::Limit(MissionLimit::Turns)) => {
+                self.mission_out_of_turns().into()
+            }
+            Standstill::Halt(Halt::Limit(MissionLimit::Tokens)) => {
+                self.mission_out_of_tokens().into()
+            }
+            Standstill::Halt(Halt::Limit(MissionLimit::Time)) => self.mission_out_of_time().into(),
+            Standstill::Halt(Halt::Silence) => self.mission_is_silent().into(),
+            Standstill::Halt(Halt::User) => self.stopped_by_you().into(),
+            Standstill::Hurdle { hurdle, .. } => self.why_it_cannot_be_joined(&self.hurdle(hurdle)),
+        }
     }
 
     /// What the user is asked when a bot has proposed a mission.
     pub fn proposal(self, proposal: &Proposal, workbench: &Workbench) -> String {
         let goal = workbench.item(proposal.terms.goal);
         self.mission_is_proposed(goal.map_or("", |item| &item.title))
-    }
-
-    /// Why a mission has stopped, as far as the user has not done it.
-    pub fn halt(self, halt: Halt) -> Option<&'static str> {
-        Some(match halt {
-            Halt::Limit(MissionLimit::Turns) => self.mission_out_of_turns(),
-            Halt::Limit(MissionLimit::Tokens) => self.mission_out_of_tokens(),
-            Halt::Limit(MissionLimit::Time) => self.mission_out_of_time(),
-            Halt::Silence => self.mission_is_silent(),
-            Halt::User => return None,
-        })
     }
 
     /// How things are in a session: what came of the job of a worker that rests after it and of
@@ -317,6 +327,9 @@ impl Language {
             }
             Hurdle::SignedOut => self.failure(&Failure::SignedOut),
             Hurdle::NoAuthor => self.git_has_no_author().into(),
+            Hurdle::DiskFull => self.disk_is_full().into(),
+            Hurdle::Locked(file) => self.repository_is_locked(&file.to_string_lossy()),
+            Hurdle::NoRepository => self.there_is_no_repository().into(),
             Hurdle::Failed(reason) => reason.clone(),
         }
     }

@@ -78,7 +78,7 @@ pub use mailbox::{Hold, MailStep, Receiver};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
 pub use mission::{
     Ending, Halt, Member, Mission, MissionLimit, MissionLimits, MissionSettings, MissionState,
-    Terms, Used,
+    Standstill, Terms, Used,
 };
 pub use model::{Choice, ModelSpec, OptionError, OptionKind, OptionSpec, OptionValue, Selection};
 pub use notices::NoticeSettings;

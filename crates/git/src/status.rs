@@ -45,6 +45,7 @@ impl Git {
 
     /// Makes an index say what is on the disk, as `git add --all` would. Repositories that the
     /// agent has put into its worktree are left out: a commit could name them, but not hold them.
+    /// What git cannot take in fails with [`Error::Unfit`].
     ///
     /// `on` completes the command, so that it can work on another index than the worktree's own.
     pub(crate) fn stage(
@@ -61,7 +62,11 @@ impl Git {
             if !paths.is_empty() {
                 let call = self.call(Place::Worktree(worktree), "update-index");
                 let call = call.args(how).args(["-z", "--stdin"]);
-                on(call.input(separated(paths))).output()?;
+                let staged = on(call.input(separated(paths))).output();
+                staged.map_err(|error| match error {
+                    Error::Failed { .. } => Error::Unfit(error.to_string()),
+                    error => error,
+                })?;
             }
         }
         Ok(())

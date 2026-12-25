@@ -176,7 +176,7 @@ fn about_one(need: &Need, l: Language, workbench: &Workbench) -> (String, String
         }
         Need::Chain { chain, .. } => (l.at_limit().into(), l.bots_in(chain.id, workbench)),
         Need::Mission { mission, .. } => (
-            l.stopped_mission(mission, workbench),
+            l.mission_needs_you(mission, workbench),
             bot(mission.space.bot).unwrap_or_default(),
         ),
         Need::Proposal(proposal) => (

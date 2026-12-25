@@ -302,7 +302,7 @@ fn a_mission_waits_for_what_only_the_user_can_mend() {
     let goal = json!({"title": "Fast decoder", "done_means": "It takes half the time."});
     home.calls("create_item", goal).unwrap();
     let told = home.calls("begin_mission", json!({"item": 1})).unwrap();
-    assert!(told.contains("not in a git repository"), "{told}");
+    assert!(told.contains("no git repository"), "{told}");
     let proposal = bench.proposal();
     let refused = bench.agrees_to(&proposal);
     let hurdle = bench.now().hurdle_of(&proposal).unwrap();
@@ -323,6 +323,10 @@ fn a_mission_waits_for_what_only_the_user_can_mend() {
     let folder = bench.folder.path().join("notes");
     git(&folder, &["init", "-q"]);
     git(&folder, &["commit", "-q", "--allow-empty", "-m", "Begin"]);
+    bench.has_author(false);
+    let refused = bench.agrees_to(&proposal);
+    assert_eq!(refused, Err(Refused::Landing(Hurdle::NoAuthor)));
+    bench.has_author(true);
     bench.agrees_to(&proposal).unwrap();
     assert_eq!(bench.now().missions.len(), 1);
 }

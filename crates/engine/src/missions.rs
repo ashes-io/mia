@@ -4,12 +4,13 @@
 
 use std::iter;
 
+use jiff::SignedDuration;
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
-    Act, AgentChoice, Appointment, Cancel, Cause, Delivery, Duty, Ending, Item, ItemId, ItemState,
-    Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId, MissionState,
-    NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait, Refused, Role, Session,
-    SessionId, SessionState, Space, Usage, Verdict, Worktree,
+    Act, AgentChoice, Appointment, Cancel, Cause, Delivery, Duty, Ending, Hurdle, Item, ItemId,
+    ItemState, Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId,
+    MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait, Refused, Role,
+    Session, SessionId, SessionState, Space, Standstill, Usage, Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -23,6 +24,9 @@ use crate::{
     tools::Told,
     workers::{open_jobs, worker_named, workers_in},
 };
+
+/// After this time mia tries once more what only the user could mend.
+const TRY_AGAIN: SignedDuration = SignedDuration::from_mins(1);
 
 /// Where a mission needs somebody.
 pub struct Place {
@@ -120,6 +124,7 @@ impl Core {
             return;
         };
         mission.go_on(now);
+        self.joins_due.remove(&id);
         self.stirred = true;
         let was_interrupted = |session: &Session| {
             session.has_open_job()
@@ -570,22 +575,31 @@ impl Core {
     /// Joins what has passed to the branches of the missions, for each one after the other,
     /// because each changes what the next is joined to.
     pub fn join_what_has_passed(&mut self) {
+        let now = self.now();
         let workbench = self.ledger.workbench();
         let is_busy = |member: &Member| self.deeds.contains_key(&member.session);
         let missions = workbench.missions.iter();
-        let ready = missions.filter(|it| it.is_at_work() && !it.members.iter().any(is_busy));
-        let passed = ready.filter_map(|mission| {
+        let ready = missions.filter(|it| {
+            let due = self.joins_due.get(&it.id);
+            let is_due = due.is_none_or(|due| *due <= now);
+            it.is_at_work() && is_due && !it.members.iter().any(is_busy)
+        });
+        let passed = ready.map(|mission| {
             let mut parts = workbench.parts_of(mission.id);
-            parts.find(|item| {
+            let passed = parts.find(|item| {
                 let part = item.part.as_ref();
                 !item.is_closed() && part.is_some_and(|part| part.is_passed)
-            })
+            });
+            (mission.id, passed.map(|item| item.id))
         });
-        for item in passed.map(|item| item.id).collect::<Vec<_>>() {
+        for (mission, item) in passed.collect::<Vec<_>>() {
+            let Some(item) = item else {
+                self.forget_hurdle(mission);
+                continue;
+            };
             match self.unjoined(item).map(|worker| worker.id) {
                 Some(worker) => self.join(item, worker),
                 None => {
-                    let now = self.now();
                     if let Some(item) = self.ledger.edit::<Item>(item) {
                         let _ = item.finish(0, now);
                         // Should somebody open it again, that has to be judged, too.
@@ -610,9 +624,13 @@ impl Core {
     }
 
     fn join(&mut self, item: ItemId, worker: SessionId) {
-        // Its program may still be on its way out.
-        let Ok(worktree) = self.free_worktree(worker) else {
-            return;
+        let worktree = match self.free_worktree(worker) {
+            Ok(worktree) => worktree,
+            Err(Refused::Landing(hurdle @ Hurdle::NotTrusted)) => {
+                return self.wait_for_user(worker, hurdle);
+            }
+            // Its program may still be on its way out.
+            Err(_) => return,
         };
         let item = self.ledger.workbench().item(item);
         let message = item.map_or(String::new(), |item| item.title.clone());
@@ -622,9 +640,12 @@ impl Core {
         let place = worktree.clone();
         self.in_background(
             move || {
-                git.ensure(&place)?;
-                let seen = git.changes(&place)?.snapshot.clone();
-                git.commit_and_merge(&place, &seen, &message)
+                let join = || {
+                    git.ensure(&place)?;
+                    let seen = git.changes(&place)?.snapshot.clone();
+                    git.commit_and_merge(&place, &seen, &message)
+                };
+                join().map_err(|error| git.cause(&place, error))
             },
             move |core, joined| {
                 core.release_worktree(worker);
@@ -632,7 +653,7 @@ impl Core {
                     Ok(_) => core.is_joined(worker, worktree),
                     // It goes on with this when it starts again.
                     Err(_) if core.quitting => {}
-                    Err(error) => core.send_back_to_job(worker, not_joined(&error, &worktree)),
+                    Err(error) => core.is_not_joined(worker, &worktree, error),
                 }
             },
         );
@@ -645,6 +666,38 @@ impl Core {
             session.worktree = None;
         }
         self.clear_away(worker, worktree, |_| Ok(Loss::default()));
+    }
+
+    /// Something has kept the work of a member from being joined. What comes from the work itself
+    /// is for the member to mend, and anything else for the user.
+    fn is_not_joined(&mut self, worker: SessionId, worktree: &Worktree, error: Error) {
+        match error {
+            Error::Conflicts(_) | Error::Changed | Error::Unfit(_) => {
+                self.send_back_to_job(worker, not_joined(&error, worktree));
+            }
+            error => self.wait_for_user(worker, error.into()),
+        }
+    }
+
+    /// Asks the user to mend what keeps the work of a member from being joined. mia looks by itself
+    /// whether they have.
+    fn wait_for_user(&mut self, member: SessionId, hurdle: Hurdle) {
+        let now = self.now();
+        let mission = self.ledger.workbench().mission_of(member).map(|it| it.id);
+        if let Some(mission) = mission.and_then(|it| self.ledger.edit::<Mission>(it)) {
+            mission.meet(hurdle, now);
+            self.joins_due.insert(mission.id, now + TRY_AGAIN);
+        }
+    }
+
+    /// Nothing waits any more for what the user was to mend.
+    fn forget_hurdle(&mut self, id: MissionId) {
+        let mission = self.ledger.workbench().mission(id);
+        if mission.is_some_and(|mission| mission.standstill().is_some())
+            && let Some(mission) = self.ledger.edit::<Mission>(id)
+        {
+            mission.pass_hurdle();
+        }
     }
 
     /// The work of a member did not get through. Its job is open again, and it hears why.
@@ -854,10 +907,14 @@ impl Core {
         let goal = goal.map_or(String::new(), |goal| {
             format!("#{} {}: ", goal.number, goal.title)
         });
-        let state = match mission.state() {
-            MissionState::AtWork => "at work",
-            MissionState::Stopped(_) => "stopped until the user lets it go on",
-            MissionState::Over(_) => "over",
+        let state: &str = match (mission.state(), mission.standstill()) {
+            (_, Some(Standstill::Hurdle { hurdle, .. })) => &format!(
+                "at work, but nothing can be joined until the user has mended this: {hurdle}. mia \
+                 has asked them and tries again by itself"
+            ),
+            (MissionState::AtWork, _) => "at work",
+            (MissionState::Stopped(_), _) => "stopped until the user lets it go on",
+            (MissionState::Over(_), _) => "over",
         };
         let duties: Vec<_> = mission.duties().collect();
         let duties: Vec<_> = duties

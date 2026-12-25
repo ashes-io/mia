@@ -44,6 +44,15 @@ pub enum Error {
     /// Git does not know in whose name to commit.
     #[error("git has no name and email address for commits")]
     NoAuthor,
+    #[error("the disk is full")]
+    DiskFull,
+    /// Whatever has made this file is at work in the repository, or was cut off there.
+    #[error("the repository is locked by `{}`", .0.display())]
+    Locked(PathBuf),
+    /// Git cannot commit what is in the worktree as it is, for example a file that it may not
+    /// read. What git said about it is meant for whoever works there.
+    #[error("{0}")]
+    Unfit(String),
     /// The user has not signed in with `gh auth login`.
     #[error("the GitHub CLI is not signed in")]
     SignedOut,
@@ -69,6 +78,9 @@ impl From<Error> for Hurdle {
             Error::NotInstalled(program) => Self::NotInstalled(program.into()),
             Error::SignedOut => Self::SignedOut,
             Error::NoAuthor => Self::NoAuthor,
+            Error::DiskFull => Self::DiskFull,
+            Error::Locked(file) => Self::Locked(file),
+            Error::NotARepository => Self::NoRepository,
             other => Self::Failed(other.to_string()),
         }
     }

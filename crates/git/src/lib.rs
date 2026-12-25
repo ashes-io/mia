@@ -18,7 +18,7 @@
 //! | | Runs from the repository or its configuration |
 //! | --- | --- |
 //! | [`Git::repository`], [`Git::checkouts`], [`GitHub::pull_request`], [`GitHub::events`] | nothing: safe before the user trusts the project |
-//! | [`Git::plan_member`], [`Git::ensure_branch`], [`Git::require_author`] | nothing |
+//! | [`Git::plan_member`], [`Git::ensure_branch`], [`Git::require_author`], [`Git::cause`] | nothing |
 //! | [`Git::ensure`], [`Git::changes`], [`Git::compare`], [`Git::standing`], [`Git::loss`], [`Git::remove`] | filters, merge drivers, and what fetches missing files of a partial clone |
 //! | [`Git::merge`] | the same, and the program that signs |
 //! | [`Git::commit`], [`Git::commit_and_merge`] | the same, the program that signs, and all hooks |
@@ -44,8 +44,10 @@
 //! # Words
 //!
 //! Answers come from exit codes and from formats that git and `gh` keep stable for programs.
-//! What they say to people is only passed on, in [`Error::Failed`].
+//! What they say to people is only passed on, in [`Error::Failed`]. [`Git::cause`] looks for itself
+//! what may be behind that.
 
+mod cause;
 mod changes;
 mod diff;
 mod error;
