@@ -88,6 +88,9 @@ impl Launch {
         if let Some(does) = self.who.as_ref().and_then(Who::in_mission) {
             self.bridge.offer_mission(self.session, does);
         }
+        if self.who.as_ref().is_some_and(|who| who.has_board) {
+            self.bridge.offer_board(self.session);
+        }
         let setup = Setup {
             instructions: instructions::of(
                 self.role,
@@ -183,6 +186,8 @@ impl Core {
             project: project.transpose()?,
             membership: self.membership(session),
             leads: workbench.mission_led_from(session).is_some(),
+            has_board: !matches!(session.role, Role::Run { .. })
+                && self.at_board(session.id).is_ok(),
             is_beside_mission: session.role == Role::Home(space)
                 && workbench
                     .mission_in(space)

@@ -32,6 +32,7 @@ changes-were-proposed = 改动已提PR
 changes-were-merged = 改动已合并
 changes-were-discarded = 改动已丢弃
 mentions-you = 告知
+names-you-on-the-board = 在留言板上找你
 pull-request-opened = 新的PR
 reviewed = 新的审查意见
 comment-is-new = 新评论

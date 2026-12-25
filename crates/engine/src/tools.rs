@@ -84,6 +84,8 @@ impl Core {
                 item,
             } => self.send_message(session, &to, kind, text, item),
             Call::MessageBot { kind, text } => self.message_bot(session, kind, text),
+            Call::Post(new) => self.post_on_board(session, new),
+            Call::ReadBoard(reading) => self.read_board(session, reading),
             Call::Reply { message, text } => self.reply(session, message, text),
             Call::ReadSender { message } => self.read_sender(session, message),
             Call::HandOver { item, to, text } => self.hand_over(session, space, item, &to, text),

@@ -2,8 +2,8 @@ use std::{mem, path::PathBuf, sync::Arc};
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, ChainId, Event, Item, ItemId, Message, MessageId,
-    Mission, MissionId, Picture, PictureId, Project, ProjectId, Proposal, Run, Session, SessionId,
-    SharedList, Space, Workbench,
+    Mission, MissionId, Picture, PictureId, Post, Project, ProjectId, Proposal, Run, Session,
+    SessionId, SharedList, Space, Workbench,
 };
 use mia_store::{Change, Error, Page, Position, SpaceFolder, Store};
 use serde_json::Value;
@@ -111,6 +111,7 @@ records! {
     Item(ItemId) in items: Vec,
     Chain(ChainId) in chains: SharedList,
     Message(MessageId) in messages: SharedList,
+    Post(MessageId) in posts: SharedList,
     Automation(AutomationId) in automations: Vec,
     Mission(MissionId) in missions: Vec,
     Proposal(MissionId) in proposals: Vec,
@@ -174,7 +175,10 @@ impl Ledger {
         self.delete::<Automation>(id, Change::DeleteAutomation(id));
     }
 
+    /// Takes along what stands on its board.
     pub fn delete_mission(&mut self, id: MissionId) {
+        let posts = &mut Arc::make_mut(&mut self.workbench).posts;
+        posts.retain(|post| post.mission != id);
         self.delete::<Mission>(id, Change::DeleteMission(id));
     }
 

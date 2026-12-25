@@ -490,9 +490,8 @@ impl Talk {
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
         let how = l.message(message);
-        let sender = workbench.bot_of(message.from);
-        let picture = match sender.and_then(|bot| workbench.bot(bot)) {
-            Some(bot) => portrait(bot.portrait, SPEAKS).into_any_element(),
+        let picture = match workbench.portrait_of(message.from) {
+            Some(whose) => portrait(whose, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
         let called = |party| Called::party(party, workbench, l).drawn(p.soft);
@@ -660,9 +659,8 @@ fn word(nth: usize, word: &Word, workbench: &Workbench, cx: &App) -> impl IntoEl
     let l = cx.language();
     let p = cx.palette();
     let to = l.you_to(&l.party(word.to, workbench));
-    let hearer = workbench.bot_of(word.to);
-    let hearer = hearer.and_then(|bot| workbench.bot(bot));
-    let hearer = hearer.map(|bot| Tones::of(bot.portrait.tones(), p));
+    let hearer = workbench.portrait_of(word.to);
+    let hearer = hearer.map(|whose| Tones::of(whose.tones(), p));
     let clock = cx
         .language()
         .said_at(word.at, Timestamp::now(), &TimeZone::system());

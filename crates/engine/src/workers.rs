@@ -309,7 +309,7 @@ impl Core {
         let goal = |id| item(workbench.mission(id)?.terms.goal);
         Some(match act {
             Act::Page(PageAct::Opened(address)) => format!("It opened {address} in the browser."),
-            Act::LookedAround | Act::Read(_) | Act::Page(_) => return None,
+            Act::LookedAround | Act::Read(_) | Act::ReadBoard(_) | Act::Page(_) => return None,
             Act::Sent(id) => {
                 let message = workbench.message(*id)?;
                 format!(
@@ -317,6 +317,9 @@ impl Core {
                     self.name_of(message.to),
                     message.text
                 )
+            }
+            Act::Posted(_, id) => {
+                format!("It wrote on the board: {}", workbench.post(*id)?.words.text)
             }
             Act::Created(id) => format!("It created {}.", item(*id)?),
             Act::Moved(id, state) => format!("{} was then {}.", item(*id)?, in_words(state)),

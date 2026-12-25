@@ -67,6 +67,28 @@ impl Bench {
             bench.mock.url()
         );
         fs::write(home.join(".codex/config.toml"), config).unwrap();
+        let provider = json!({
+            "baseUrl": bench.mock.url(),
+            "api": "anthropic-messages",
+            "apiKey": "dummy",
+            "models": [{"id": "usual"}],
+        });
+        let usual = json!({"defaultProvider": "mock", "defaultModel": "usual"});
+        for (file, content) in [
+            (
+                ".pi/agent/models.json",
+                json!({"providers": {"mock": provider}}),
+            ),
+            (".pi/agent/settings.json", usual),
+            (
+                ".gemini/antigravity-cli/settings.json",
+                json!({"modelProvider": "gemini"}),
+            ),
+        ] {
+            let file = home.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content.to_string()).unwrap();
+        }
         let environment = [
             ("HOME", home.display().to_string()),
             ("MOCK_API_KEY", "dummy".into()),
@@ -78,6 +100,10 @@ impl Bench {
                 "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
                 "1".into(),
             ),
+            ("PI_OFFLINE", "1".into()),
+            ("GEMINI_API_KEY", "dummy".into()),
+            ("GOOGLE_GEMINI_BASE_URL", bench.mock.url()),
+            ("AGY_CLI_DISABLE_AUTO_UPDATE", "true".into()),
         ];
         let environment: BTreeMap<_, _> = environment
             .into_iter()
@@ -96,6 +122,8 @@ impl Bench {
                 "agents": {
                     "claude": {"environment": environment},
                     "codex": {"environment": environment},
+                    "pi": {"environment": environment},
+                    "antigravity": {"environment": environment},
                 },
                 "custom": [own],
             }),
@@ -227,6 +255,32 @@ impl Bench {
             identity: "You are patient.".into(),
         });
         id
+    }
+
+    /// From now on these agents do the duties of every mission.
+    pub fn has_team(&self, rows: &[(Duty, &[&str])]) {
+        let rows = rows.iter().map(|(duty, agents)| TeamRow {
+            duty: duty.clone(),
+            entries: agents
+                .iter()
+                .map(|it| Who::Agent(agent(it)).into())
+                .collect(),
+            elsewhere: true,
+        });
+        let team = Team {
+            id: Uuid::new_v4().into(),
+            name: "Every day".into(),
+            rows: rows.collect(),
+        };
+        let teams = TeamSettings {
+            usual: Some(team.id),
+            teams: vec![team],
+            ..TeamSettings::default()
+        };
+        self.does(Command::Set {
+            name: TeamSettings::NAME.into(),
+            value: serde_json::to_value(teams).unwrap(),
+        });
     }
 
     /// Kills the agent of a worker, without giving it time for anything.

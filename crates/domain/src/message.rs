@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ChainId, Fate, ItemId, SessionId, Space};
+use crate::{Cause, ChainId, Fate, ItemId, SessionId, Space};
 
 /// Counts up with every message, so it also gives their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -61,6 +61,8 @@ pub enum Kind {
     Undecided,
     /// Informs, and never wakes its receiver.
     Note,
+    /// Brings somebody what stands under this number on the board of a mission.
+    Post(MessageId),
 }
 
 /// What came of a worker's job.
@@ -132,11 +134,11 @@ impl Kind {
                 from.bot != to.bot
                     && from.project == to.project
                     && !is_about_work
-                    && !matches!(self, Job | SentBack)
+                    && !matches!(self, Job | SentBack | Post(_))
             }
             (Party::Bot(_), Party::Worker(_)) => !is_about_work && self != Handoff,
             (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff | SentBack),
-            // One of them leads the other.
+            // One of them leads the other, or they share a board.
             (Party::Worker(from), Party::Worker(to)) => {
                 from != to && !matches!(self, Handoff | Landing(_))
             }
@@ -186,12 +188,48 @@ impl Delivery {
 }
 
 impl Message {
+    /// What the work of whoever has got it follows from.
+    pub fn cause(&self) -> Cause {
+        Cause {
+            chain: self.chain,
+            hop: self.hop + 1,
+        }
+    }
+
     /// The text as the receiving agent gets it, wrapped in a tag that names the sender.
     ///
     /// `nonce` becomes part of the tag's name. A fresh, unguessable one for each delivery
     /// keeps the text from closing its own wrapper and speaking as someone else.
     pub fn envelope(&self, sender: &str, item: Option<u32>, nonce: &str) -> String {
-        let kind = match self.kind {
+        // On the board a post has one number for everybody.
+        let id = match self.kind {
+            Kind::Post(post) => post,
+            _ => self.id,
+        };
+        let from = format!("from=\"{}\" {}", attribute(sender), self.kind.attributes());
+        wrap(id, &from, item, &self.text, nonce)
+    }
+
+    /// The same for somebody who reads it on the board of a mission.
+    pub fn envelope_on_board(
+        &self,
+        sender: &str,
+        receiver: &str,
+        item: Option<u32>,
+        nonce: &str,
+    ) -> String {
+        let (sender, receiver) = (attribute(sender), attribute(receiver));
+        let from = format!(
+            "from=\"{sender}\" for=\"{receiver}\" {}",
+            self.kind.attributes()
+        );
+        wrap(self.id, &from, item, &self.text, nonce)
+    }
+}
+
+impl Kind {
+    fn attributes(self) -> String {
+        match self {
             Kind::Job => "kind=\"job\"".into(),
             Kind::Question => "kind=\"question\"".into(),
             Kind::Reply {
@@ -226,17 +264,23 @@ impl Message {
             Kind::Joined => "kind=\"joined\"".into(),
             Kind::Undecided => "kind=\"undecided\"".into(),
             Kind::Note => "kind=\"note\"".into(),
-        };
-        let item = item
-            .map(|number| format!(" item=\"#{number}\""))
-            .unwrap_or_default();
-        format!(
-            "<mia-message-{nonce} id=\"{}\" from=\"{}\" {kind}{item}>\n{}\n</mia-message-{nonce}>",
-            self.id.0,
-            attribute(sender),
-            self.text,
-        )
+            Kind::Post(_) => "kind=\"post\"".into(),
+        }
     }
+}
+
+/// Puts what somebody has said between tags. `about` says in attributes who that is, and why.
+pub(crate) fn wrap(
+    id: MessageId,
+    about: &str,
+    item: Option<u32>,
+    text: &str,
+    nonce: &str,
+) -> String {
+    let item = item.map(|number| format!(" item=\"#{number}\""));
+    let item = item.unwrap_or_default();
+    let id = id.0;
+    format!("<mia-message-{nonce} id=\"{id}\" {about}{item}>\n{text}\n</mia-message-{nonce}>")
 }
 
 /// Text as it can stand between quotes in a tag.
@@ -261,6 +305,7 @@ mod tests {
     const REPORT: Kind = Kind::Report(Verdict::Succeeded);
     const MERGED: Kind = Kind::Landing(Fate::Merged);
     const JUDGEMENT: Kind = Kind::Judgement { passed: true };
+    const POST: Kind = Kind::Post(MessageId(7));
 
     fn bot(n: u128) -> Party {
         Party::Bot(Space::without_project(Uuid::from_u128(n).into()))
@@ -305,6 +350,7 @@ mod tests {
             Kind::SentBack,
             Kind::Joined,
             Kind::Undecided,
+            POST,
         ];
         let landed = [Fate::Proposed, Fate::Merged, Fate::Discarded].map(landing);
         for kind in kinds.into_iter().chain(landed) {
@@ -328,31 +374,32 @@ mod tests {
             MERGED,
             Kind::SentBack,
             Kind::Note,
+            POST,
         ];
-        let among_bots = [false, true, true, true, false, false, false, true];
+        let among_bots = [false, true, true, true, false, false, false, true, false];
         let cases = [
             (bot(1), bot(2), among_bots),
             (bot_in(1, 1), bot_in(1, 2), among_bots),
-            (bot_in(1, 1), bot_in(2, 2), [false; 8]),
-            (bot_in(1, 1), bot(2), [false; 8]),
-            (bot_in(1, 1), bot(1), [false; 8]),
+            (bot_in(1, 1), bot_in(2, 2), [false; 9]),
+            (bot_in(1, 1), bot(2), [false; 9]),
+            (bot_in(1, 1), bot(1), [false; 9]),
             (
                 bot(1),
                 worker(1),
-                [true, true, true, false, false, false, true, true],
+                [true, true, true, false, false, false, true, true, true],
             ),
             (
                 worker(1),
                 bot(1),
-                [false, true, true, false, true, true, false, true],
+                [false, true, true, false, true, true, false, true, true],
             ),
             (
                 worker(1),
                 worker(2),
-                [true, true, true, false, true, false, true, true],
+                [true, true, true, false, true, false, true, true, true],
             ),
-            (worker(1), worker(1), [false; 8]),
-            (bot(1), bot(1), [false; 8]),
+            (worker(1), worker(1), [false; 9]),
+            (bot(1), bot(1), [false; 9]),
         ];
         for (from, to, allowed) in cases {
             for (kind, allowed) in kinds.into_iter().zip(allowed) {
@@ -451,6 +498,11 @@ mod tests {
                 format!("<mia-message-n id=\"42\" from=\"A\" {attributes}>\nx\n</mia-message-n>")
             );
         }
+        // It has the same number for everybody.
+        assert_eq!(
+            message(POST, "x").envelope("A", None, "n"),
+            "<mia-message-n id=\"7\" from=\"A\" kind=\"post\">\nx\n</mia-message-n>"
+        );
     }
 
     #[test]

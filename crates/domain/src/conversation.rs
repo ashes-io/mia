@@ -8,7 +8,8 @@ use std::{
 use jiff::Timestamp;
 
 use crate::{
-    BotId, Chain, ChainId, Delivery, Kind, Message, MessageId, Party, Space, Word, Workbench,
+    BotId, Chain, ChainId, Delivery, Kind, Message, MessageId, Party, Portrait, Space, Word,
+    Workbench,
 };
 
 /// A chain as one conversation.
@@ -106,6 +107,18 @@ impl Workbench {
             Party::Bot(space) => self.bot(space.bot).map(|bot| bot.id),
             Party::Worker(worker) => self.session(worker)?.bot(),
         }
+    }
+
+    /// The portrait of a bot, of a member, or for any other worker that of its bot.
+    pub fn portrait_of(&self, party: Party) -> Option<Portrait> {
+        if let Party::Worker(worker) = party
+            && let Some(mission) = self.mission_of(worker)
+            && let Some(member) = mission.member(worker)
+        {
+            return Some(member.portrait);
+        }
+        let bot = self.bot_of(party)?;
+        Some(self.bot(bot)?.portrait)
     }
 
     /// The bots that take part in a chain, by themselves or through their workers, the one that
@@ -314,5 +327,67 @@ mod tests {
         assert_eq!(said, [vec!["Ask Grace", "2", "Hurry", "5"], vec!["3"]]);
         assert_eq!(workbench.bots_in(id(1)), [id(ADA), id(GRACE)]);
         assert_eq!(workbench.bots_in(id(2)), [id(ADA)]);
+    }
+
+    #[test]
+    fn a_member_has_its_own_portrait_and_another_worker_that_of_its_bot() {
+        use crate::{
+            Appointment, CommitId, Duty, Formation, Member, Mission, MissionLimits, Terms, Worktree,
+        };
+
+        let mut workbench = workbench(Vec::new());
+        let bot_portrait = workbench.bots[0].portrait;
+        let member_portrait = Portrait::for_new_bot(None, &[bot_portrait]);
+        assert_ne!(bot_portrait, member_portrait);
+        assert_eq!(workbench.portrait_of(ada()), Some(bot_portrait));
+        assert_eq!(workbench.portrait_of(worker()), Some(bot_portrait));
+
+        let member_id = id(9);
+        let role = Role::Worker {
+            space: Space::without_project(id(ADA)),
+            item: None,
+        };
+        let agent = workbench.bots[0].agent.clone();
+        workbench
+            .sessions
+            .push(Session::new(member_id, role, agent, at(0)));
+        let terms = Terms {
+            goal: id(1),
+            formation: Formation::Swarm,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        };
+        let worktree = Worktree {
+            repository: "/work/.git".into(),
+            path: "/data/m".into(),
+            folder: "/data/m".into(),
+            branch: "mia/m".into(),
+            start: CommitId("01".into()),
+            target: None,
+            left_out: 0,
+        };
+        let mut mission = Mission::new(
+            id(1),
+            Space::without_project(id(ADA)),
+            terms,
+            worktree,
+            at(0),
+        );
+        mission.members.push(Member {
+            session: member_id,
+            duty: Duty::Build,
+            portrait: member_portrait,
+            takes_over: None,
+            appointment: Appointment::default(),
+        });
+        workbench.missions.push(mission);
+        assert_eq!(
+            workbench.portrait_of(Party::Worker(member_id)),
+            Some(member_portrait)
+        );
     }
 }

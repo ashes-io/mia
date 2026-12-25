@@ -49,6 +49,8 @@ pub struct Program {
     pub is_done: bool,
     /// A worker was asked for its report, and has heard nothing else since.
     pub is_reminded: bool,
+    /// When the agent last woke somebody on the board in its current turn.
+    pub woke_on_board: Option<Timestamp>,
     /// It has been told that its context is nearly full.
     pub knows_it_is_full: bool,
     /// The questions that the agent has read and neither answered nor was reminded of.
@@ -178,6 +180,7 @@ impl Core {
             outdated: false,
             is_done: false,
             is_reminded: false,
+            woke_on_board: None,
             knows_it_is_full: false,
             questions: Vec::new(),
             word: None,
@@ -411,6 +414,7 @@ impl Core {
         };
         program.said = None;
         program.is_reminded = matches!(sent, Sent::Nudge(Nudge::ReportMissing));
+        program.woke_on_board = None;
         program.knows_it_is_full |= matches!(sent, Sent::Nudge(Nudge::ContextFull));
         if mem::take(&mut program.interrupt_soon)
             && let Some(connection) = self.connection(id)
@@ -603,9 +607,9 @@ impl Core {
             return;
         }
         let session = self.ledger.edit::<Session>(id);
-        let words = session.and_then(|session| session.queue.send(prompt));
-        if let (Some(words), Ok(session)) = (words, self.known(id)) {
-            let input = self.users_input(session, prompt, words);
+        let prompt = session.and_then(|session| session.queue.send(prompt));
+        if let (Some(prompt), Ok(session)) = (prompt, self.known(id)) {
+            let input = self.users_input(session, prompt);
             self.send(id, Sent::Prompt, input);
         }
     }

@@ -24,12 +24,17 @@ pub struct Led {
 
 impl Bench {
     pub fn led(&self) -> Led {
+        self.led_as("orchestrator")
+    }
+
+    pub fn led_as(&self, formation: &str) -> Led {
         let project = self.repository("decoder");
         let space = self.joins(self.bot("Ada"), project);
         let home = self.busy_in(space);
         let goal = json!({"title": "Fast decoder", "done_means": "It takes half the time."});
         home.calls("create_item", goal).unwrap();
-        let told = home.calls("begin_mission", json!({"item": 1})).unwrap();
+        let mission = json!({"item": 1, "formation": formation});
+        let told = home.calls("begin_mission", mission).unwrap();
         assert!(told.contains("`mia/fast-decoder-"), "{told}");
         let home = self.renewed(home);
         let told = home.begins();

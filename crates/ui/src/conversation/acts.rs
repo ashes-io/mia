@@ -244,6 +244,10 @@ impl Teller<'_> {
             Act::LookedAround => self.say(vec![], |l, _| l.did_look_around().into()),
             Act::Read(party) => self.say(vec![self.session(*party)], |l, at| l.did_read(at[0])),
             Act::Sent(id) => self.sent(*id),
+            Act::Posted(id, _) => self.say(vec![self.mission(*id)], |l, at| l.did_post(at[0])),
+            Act::ReadBoard(id) => {
+                self.say(vec![self.mission(*id)], |l, at| l.did_read_board(at[0]))
+            }
             Act::Created(item) => self.say(vec![self.item(*item)], |l, at| l.did_create(at[0])),
             Act::Moved(item, state) => self.moved(self.item(*item), state),
             Act::Stopped(worker) => {

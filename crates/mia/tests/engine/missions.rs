@@ -117,26 +117,7 @@ fn another_agent_goes_on_when_that_of_a_member_has_reached_its_limit() {
     let (project, folder) = bench.project("decoder");
     let bot = bench.bot("Ada");
     bench.does(BotCommand::Join { bot, project });
-    let team = Team {
-        id: uuid::Uuid::new_v4().into(),
-        name: "Every day".into(),
-        rows: vec![TeamRow {
-            duty: Duty::Build,
-            entries: ["codex", CLAUDE]
-                .map(|it| Who::Agent(agent(it)).into())
-                .into(),
-            elsewhere: true,
-        }],
-    };
-    let teams = TeamSettings {
-        usual: Some(team.id),
-        teams: vec![team],
-        ..TeamSettings::default()
-    };
-    bench.does(Command::Set {
-        name: TeamSettings::NAME.into(),
-        value: serde_json::to_value(teams).unwrap(),
-    });
+    bench.has_team(&[(Duty::Build, &["codex", CLAUDE])]);
 
     let mock = &bench.mock.agent;
     mock.always(Answer::new().text("I see."));
@@ -364,4 +345,146 @@ for line in parallel(files, check):
     let file = format!("{}:a.txt", mission.worktree.branch);
     let file = git.current_dir(&folder).args(["show", &file]).output();
     assert_eq!(file.unwrap().stdout, b"fixed\n");
+}
+
+#[test]
+fn four_agents_agree_on_their_board_and_reach_a_goal() {
+    let bench = Bench::new();
+    bench.does(Command::Set {
+        name: Limits::NAME.into(),
+        value: json!({"sessions": 5}),
+    });
+    let (project, folder) = bench.project("decoder");
+    let bot = bench.bot("Ada");
+    bench.does(BotCommand::Join { bot, project });
+    let space = Space::in_project(bot, project);
+    let builders = [CLAUDE, "codex", "pi"];
+    bench.has_team(&[(Duty::Build, &builders), (Duty::Review, &["antigravity"])]);
+
+    let mock = &bench.mock.agent;
+    mock.always(Answer::new().text("I see."));
+    let calls = |who: &str, answer: Answer, tool: &str, arguments: Value| {
+        let (tool, arguments) = match who {
+            "Max" => (
+                "call_mcp_tool".into(),
+                json!({"ServerName": "mia", "ToolName": tool, "Arguments": arguments}),
+            ),
+            _ => (format!("mcp__mia__{tool}"), arguments),
+        };
+        mock.push_for(format!("You are {who}"), answer.call(tool, arguments));
+    };
+    let goal = json!({"title": "Decoder", "done_means": "All count in the same way."});
+    calls("Ada", Answer::new(), "create_item", goal);
+    let begin = json!({"item": 1, "formation": "swarm"});
+    calls("Ada", Answer::new(), "begin_mission", begin);
+    mock.push_for("You are Ada", Answer::new().text("It has begun."));
+    let names = ["Ida", "Kim", "Lou", "Max"];
+    for name in &names[..3] {
+        let part = json!({"title": name, "done_means": "It counts.", "owns": [name]});
+        calls("Ada", Answer::new(), "add_part", part);
+    }
+    for (nth, name) in (1..).zip(names) {
+        let member = match nth {
+            4 => json!({"name": name, "duty": "review", "task": "Look at all of it"}),
+            _ => json!({
+                "name": name,
+                "duty": "build",
+                "task": "Do your part",
+                "item": nth + 1,
+                "who": nth,
+            }),
+        };
+        calls("Ada", Answer::new(), "add_member", member);
+    }
+
+    // Each names the next one, and everybody is there by then.
+    let post_of = |n: usize| format!("{} counts from {n}", names[n]);
+    for (n, name) in names.into_iter().enumerate() {
+        let post = json!({"text": post_of(n), "wakes": [names[(n + 1) % 4]]});
+        let answer = Answer::new().hold("all are there");
+        calls(name, answer, "post", post);
+        mock.push_for(format!("You are {name}"), Answer::new().text("Waiting."));
+
+        // What was said to others they find on the board, and then they go on.
+        let answer = Answer::new().hold("the user has spoken");
+        calls(name, answer, "read_board", json!({}));
+        let write = format!("echo 0 > {name}");
+        let shell = match name {
+            "Ida" => Some(("Bash", json!({"command": write, "description": "Write it"}))),
+            "Kim" => Some(("exec_command", json!({"cmd": write}))),
+            "Lou" => Some(("bash", json!({"command": write}))),
+            _ => None,
+        };
+        if let Some((tool, arguments)) = shell {
+            mock.push_for(
+                format!("You are {name}"),
+                Answer::new().call(tool, arguments),
+            );
+        }
+        let report = json!({"succeeded": true, "text": "It counts from 0."});
+        calls(name, Answer::new(), "report", report);
+    }
+    for item in 2..=4 {
+        let judged = json!({"item": item, "passed": true, "checked": "It counts from 0."});
+        let call = json!({"ServerName": "mia", "ToolName": "judge", "Arguments": judged});
+        mock.push_for(
+            format!("Judge the work on #{item},"),
+            Answer::new().call("call_mcp_tool", call),
+        );
+    }
+    bench.tell_in(space, "Agree on how to count");
+    let is_there = |mission: &Mission| mission.members.len() == names.len();
+    bench.sees(|workbench| workbench.missions.iter().any(is_there));
+    bench.mock.release("all are there");
+    let is_heard =
+        |it: &&Message| matches!(it.kind, Kind::Post(_)) && it.delivery == Delivery::Delivered;
+    let workbench = bench.sees(|it| it.messages.iter().filter(is_heard).count() == names.len());
+    bench.does(Command::Post {
+        mission: workbench.missions[0].id,
+        words: "All count from 0".into(),
+        names: vec![Named::Everybody],
+        answers: None,
+    });
+    bench.mock.release("the user has spoken");
+    let has_reported = |it: &&Session| it.verdict == Some(Verdict::Succeeded);
+    bench.sees(|it| it.sessions.iter().filter(has_reported).count() == names.len());
+    let requests = mock.requests();
+    for (n, name) in names.into_iter().enumerate() {
+        let of_it = |it: &&mock_api::Request| it.mentions(&format!("You are {name}"));
+        let last = requests.iter().rfind(of_it).unwrap();
+        for text in (0..names.len()).filter(|other| *other != n).map(post_of) {
+            assert!(last.mentions(&text), "{name} does not know: {text}");
+        }
+        let session = workbench.missions[0].members[n].session;
+        bench.sees_entry(session, &Entry::User("All count from 0".into()));
+    }
+
+    let is_done = |item: &&Item| *item.state() == ItemState::Done;
+    let workbench = bench.sees(|it| it.items.iter().filter(is_done).count() == 3);
+    let board = workbench.board(workbench.missions[0].id).unwrap();
+    let judgements = board
+        .all()
+        .into_iter()
+        .filter(|it| {
+            matches!(
+                it,
+                OnBoard::Message(Message {
+                    kind: Kind::Judgement { passed: true },
+                    ..
+                })
+            )
+        })
+        .count();
+    assert_eq!(judgements, 3);
+    let end = json!({"reached": true});
+    calls("Ada", Answer::new(), "end_mission", end);
+    bench.tell_in(space, "Then come to an end");
+    let workbench = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let mission = &workbench.missions[0];
+    assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
+    assert_eq!(mission.members.len(), 4);
+    let mut git = Program::new("git");
+    let files = ["ls-tree", "--name-only", &mission.worktree.branch];
+    let files = git.current_dir(&folder).args(files).output().unwrap();
+    assert_eq!(files.stdout, b"Ida\nKim\nLou\n");
 }

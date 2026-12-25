@@ -143,8 +143,9 @@ impl Core {
     /// What the user has told them about anything else stays between them.
     pub fn read_sender(&self, reader: SessionId, message: MessageId) -> Told {
         let own = self.known(reader).ok().and_then(Session::speaks_for);
-        let sent = self.ledger.workbench().message(message);
-        let sent = sent.filter(|it| Some(it.to) == own);
+        let messages = self.ledger.workbench().messages.iter();
+        let mut own = messages.rev().filter(|it| Some(it.to) == own);
+        let sent = own.find(|it| it.id == message || it.kind == Kind::Post(message));
         let sent = sent.ok_or_else(|| {
             let id = message.0;
             format!(

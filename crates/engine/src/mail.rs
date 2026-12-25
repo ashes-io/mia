@@ -48,7 +48,7 @@ impl Core {
         let from = session.speaks_for().ok_or(Refusal::NotAllowed)?;
         let cause = match kind {
             // An answer belongs to its question, whatever the session has heard of since.
-            Kind::Reply { to, .. } => self.ledger.workbench().message(to).map(follow),
+            Kind::Reply { to, .. } => self.ledger.workbench().message(to).map(Message::cause),
             _ => session.cause,
         };
         let cause = cause.unwrap_or_else(|| Cause::new(new_id()));
@@ -201,6 +201,7 @@ impl Core {
             })
             .collect();
 
+        let unread = self.unread_note(session);
         let limits: Limits = self.setting(Limits::NAME);
         let bot = workbench.session(session).and_then(Session::bot);
         let tokens = bot.map_or(0, |bot| self.tokens_today(bot));
@@ -218,7 +219,8 @@ impl Core {
             return;
         }
         self.advance(&messages, Delivery::HandedOver);
-        let input = Input::new(new_id(), envelopes.join("\n\n"), Author::Other);
+        let text = envelopes.join("\n\n") + &unread;
+        let input = Input::new(new_id(), text, Author::Other);
         self.send(session, Sent::Mail(messages), input);
     }
 
@@ -241,7 +243,7 @@ impl Core {
 
     /// Whatever a session does from now on follows from this message.
     pub fn begins_with(&mut self, session: SessionId, message: MessageId) {
-        let cause = self.ledger.workbench().message(message).map(follow);
+        let cause = self.ledger.workbench().message(message).map(Message::cause);
         if let Some(session) = self.ledger.edit::<Session>(session) {
             session.cause = cause.or(session.cause);
         }
@@ -264,14 +266,6 @@ impl Core {
             Party::Worker(session) => workbench.session(session).map(|it| it.title.clone()),
         };
         name.unwrap_or_else(|| "someone who was deleted".into())
-    }
-}
-
-/// What the work of an agent follows from that has got this message.
-fn follow(message: &Message) -> Cause {
-    Cause {
-        chain: message.chain,
-        hop: message.hop + 1,
     }
 }
 

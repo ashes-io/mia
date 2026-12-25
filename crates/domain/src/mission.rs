@@ -6,8 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::{
     Appointment, Brief, CustomDuty, Duty, Formation, Gate, Hurdle, Item, ItemId, Leads, Manner,
-    Message, MissionId, NeedsApproval, PartError, Party, Portrait, Role, ScriptError, Session,
-    SessionId, Space, Team, Usage, Workbench, Workflow, Worktree,
+    Message, MessageId, MissionId, NeedsApproval, PartError, Party, Portrait, Role, ScriptError,
+    Session, SessionId, Space, Team, Usage, Workbench, Workflow, Worktree,
 };
 
 /// So many leads in a row that are lost are a sign that the next one would be, too.
@@ -35,6 +35,9 @@ pub struct Mission {
     is_roused: bool,
     /// What keeps mia from joining the work of its members, and since when.
     hurdle: Option<(Hurdle, Timestamp)>,
+    /// How far everybody has read the [board](crate::Board).
+    #[serde(default)]
+    read: Vec<(Party, MessageId)>,
     /// What the member that led it last has to say to the next one.
     #[serde(default)]
     pub left_behind: String,
@@ -169,6 +172,7 @@ impl Mission {
             used: Used::nothing(now),
             is_roused: false,
             hurdle: None,
+            read: Vec::new(),
             left_behind: String::new(),
             lost_leads: 0,
         }
@@ -264,6 +268,20 @@ impl Mission {
     /// A member, or whoever leads, has used these tokens.
     pub fn use_tokens(&mut self, by: SessionId, usage: &Usage) {
         *self.used.tokens.entry(by).or_default() += usage.input + usage.output;
+    }
+
+    /// Somebody has read the board up to here.
+    pub fn has_read(&mut self, reader: Party, up_to: MessageId) {
+        match self.read.iter_mut().find(|(party, _)| *party == reader) {
+            Some((_, read)) => *read = up_to.max(*read),
+            None => self.read.push((reader, up_to)),
+        }
+    }
+
+    /// `None` if this reader has not been there yet.
+    pub fn read_up_to(&self, reader: Party) -> Option<MessageId> {
+        let mut read = self.read.iter();
+        read.find(|(party, _)| *party == reader).map(|(_, it)| *it)
     }
 
     /// Something has come of it that whoever leads was woken.

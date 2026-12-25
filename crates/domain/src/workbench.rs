@@ -10,8 +10,9 @@ use serde_json::Value;
 use crate::{
     AgentId, Automation, AutomationId, Bot, BotId, Chain, ChainId, Contents, Decision, Delivery,
     Item, ItemId, ItemState, Landing, LandingState, Limit, Message, MessageId, Mission, MissionId,
-    Outcome, PageId, PageRequest, Party, PictureId, Presence, Project, ProjectId, Proposal, Role,
-    Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, UserSettings, Wish,
+    Outcome, PageId, PageRequest, Party, PictureId, Post, Presence, Project, ProjectId, Proposal,
+    Role, Session, SessionId, SessionState, Setback, SharedList, Space, Standstill, UserSettings,
+    Wish,
 };
 
 /// Everything mia knows at one moment, each list in the order its entries were first saved.
@@ -23,6 +24,8 @@ pub struct Workbench {
     pub items: Vec<Item>,
     pub chains: SharedList<Chain>,
     pub messages: SharedList<Message>,
+    /// What stands on the boards of missions.
+    pub posts: SharedList<Post>,
     pub automations: Vec<Automation>,
     pub missions: Vec<Mission>,
     pub proposals: Vec<Proposal>,
@@ -236,7 +239,12 @@ impl Workbench {
         let user = user.and_then(|user| UserSettings::deserialize(user).ok());
         let user = user.and_then(|user| user.picture);
         let bots = self.bots.iter().filter_map(|bot| bot.portrait.picture());
-        user.into_iter().chain(bots)
+        let members = self
+            .missions
+            .iter()
+            .flat_map(|mission| &mission.members)
+            .filter_map(|member| member.portrait.picture());
+        user.into_iter().chain(bots).chain(members)
     }
 
     pub fn project(&self, id: ProjectId) -> Option<&Project> {

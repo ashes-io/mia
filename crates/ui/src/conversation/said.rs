@@ -153,11 +153,11 @@ impl Conversation {
             .into_any_element()
     }
 
-    /// The colours of the bot whose session this is.
+    /// The colours of the member or bot whose session this is.
     pub(super) fn tones(&self, cx: &App) -> Option<Tones> {
-        let bot = self.state(cx)?.bot()?;
-        let bot = self.desk.read(cx).workbench().bot(bot)?;
-        Some(Tones::of(bot.portrait.tones(), cx.palette()))
+        let party = self.state(cx)?.speaks_for()?;
+        let whose = self.desk.read(cx).workbench().portrait_of(party)?;
+        Some(Tones::of(whose.tones(), cx.palette()))
     }
 
     pub(super) fn bar(&self, text: &str, cx: &mut Context<Self>) -> Bar {
@@ -206,10 +206,8 @@ impl Conversation {
             let gone = spoken(gone).list().text_color(p.faint).py(pt(6.));
             return gone.into_any_element();
         };
-        let sender = workbench.bot_of(message.from);
-        let sender = sender.and_then(|bot| workbench.bot(bot));
-        let picture = match sender {
-            Some(bot) => portrait(bot.portrait, SPEAKS).into_any_element(),
+        let picture = match workbench.portrait_of(message.from) {
+            Some(whose) => portrait(whose, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
         let from = Called::party(message.from, &workbench, l);
@@ -462,6 +460,7 @@ impl Language {
             Kind::Joined => self.work_was_joined(),
             Kind::Undecided => self.sent_back_too_often(),
             Kind::Note => self.mentions_you(),
+            Kind::Post(_) => self.names_you_on_the_board(),
         }
     }
 

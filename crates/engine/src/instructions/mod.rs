@@ -22,6 +22,8 @@ pub struct Who {
     pub membership: Option<Membership>,
     /// Whether it leads a mission.
     pub leads: bool,
+    /// Whether it takes part in a mission where all talk with each other.
+    pub has_board: bool,
     /// Whether it talks to the user where a mission goes on.
     pub is_beside_mission: bool,
 }
@@ -189,6 +191,7 @@ pub fn of(
         project,
         membership,
         leads,
+        has_board,
         is_beside_mission,
     } = who;
     let place = match project {
@@ -202,10 +205,16 @@ pub fn of(
         (false, true) => include_str!("beside.md"),
         (false, false) => "",
     };
+    let board = if *has_board {
+        include_str!("board.md")
+    } else {
+        ""
+    };
     let mut text = match role {
         Role::Home(_) => [
             include_str!("bot.md"),
             mission,
+            board,
             &*place,
             include_str!("home.md"),
         ]
@@ -219,7 +228,7 @@ pub fn of(
                 Some(InMission::Judges | InMission::Leads) => "",
                 _ => include_str!("report.md"),
             };
-            job + include_str!("worker.md") + end
+            job + board + include_str!("worker.md") + end
         }
         Role::Direct => String::new(),
     };

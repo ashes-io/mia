@@ -43,6 +43,7 @@
 //! variant of `mia_bridge::Call` and a method, reached through `tools`.
 
 mod automations;
+mod board;
 mod bots;
 mod chains;
 mod core;

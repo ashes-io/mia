@@ -319,6 +319,7 @@ impl Core {
                 .messages
                 .iter()
                 .any(|it| is_own(it) && is_open_job(it))
+            || self.awaits_board(session, since)
     }
 
     /// The session in which messages to a bot or worker arrive.

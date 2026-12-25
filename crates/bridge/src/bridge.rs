@@ -15,7 +15,7 @@ use crate::{
     Ask, HookOutput, Request, Responder, ToolResult,
     listener::Listener,
     mcp,
-    tools::{self, InMission},
+    tools::{self, InMission, Offers},
     wire::{Hello, Lines, Purpose, SOCKET, Sender, TOKEN, Welcome},
 };
 
@@ -36,10 +36,7 @@ struct Shared {
 struct Entry {
     token: String,
     role: Role,
-    /// Whether it has the tools of the browser too.
-    browser: bool,
-    /// What it does in a mission, if that takes tools of its own.
-    mission: Option<InMission>,
+    offers: Offers,
     connections: Vec<Arc<Sender>>,
     /// Those of the connections that want to know when the tools change.
     listeners: Vec<Arc<Sender>>,
@@ -79,8 +76,7 @@ impl Bridge {
         let entry = Entry {
             token: token.clone(),
             role,
-            browser: false,
-            mission: None,
+            offers: Offers::default(),
             connections: Vec::new(),
             listeners: Vec::new(),
         };
@@ -95,18 +91,23 @@ impl Bridge {
 
     /// Lets a session use the browser from now on, or not any more, and tells its agent.
     pub fn offer_browser(&self, session: SessionId, offered: bool) {
-        self.change_tools(session, |entry| entry.browser = offered);
+        self.change_tools(session, |entry| entry.offers.browser = offered);
     }
 
     /// Gives a session the tools for what it does in a mission, and tells its agent.
     pub fn offer_mission(&self, session: SessionId, does: InMission) {
-        self.change_tools(session, |entry| entry.mission = Some(does));
+        self.change_tools(session, |entry| entry.offers.mission = Some(does));
+    }
+
+    /// Lets a session read and write on the board of a mission, and tells its agent.
+    pub fn offer_board(&self, session: SessionId) {
+        self.change_tools(session, |entry| entry.offers.board = true);
     }
 
     fn change_tools(&self, session: SessionId, change: impl FnOnce(&mut Entry)) {
         let listeners = match self.shared.sessions().get_mut(&session) {
             Some(entry) => {
-                let tools = |entry: &Entry| tools::names(entry.role, entry.browser, entry.mission);
+                let tools = |entry: &Entry| tools::names(entry.role, entry.offers);
                 let before = tools(entry);
                 change(entry);
                 if before == tools(entry) {
@@ -203,7 +204,7 @@ impl mcp::Server for Connection<'_> {
     fn tools(&self) -> Option<Vec<&'static Value>> {
         let sessions = self.shared.sessions();
         let entry = sessions.get(&self.session)?;
-        let names = tools::names(entry.role, entry.browser, entry.mission);
+        let names = tools::names(entry.role, entry.offers);
         Some(tools::definitions(&names))
     }
 

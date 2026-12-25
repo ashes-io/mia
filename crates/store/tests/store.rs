@@ -153,6 +153,24 @@ fn item(n: u128, number: u32) -> Item {
     )
 }
 
+fn post(n: u64, mission: u128) -> Post {
+    Post {
+        id: MessageId(n),
+        mission: id(mission),
+        from: Speaker::User,
+        words: Words {
+            text: "哪一种？".into(),
+            pictures: vec![id(1)],
+            wish: None,
+        },
+        wakes: vec![Party::Worker(id(1))],
+        item: Some(id(1)),
+        answers: Some(MessageId(8)),
+        at: at("2026-12-23T10:03:00Z"),
+        hop: 2,
+    }
+}
+
 fn mission(n: u128) -> Mission {
     let began = at("2026-12-23T10:00:00Z");
     let translate = CustomDuty {
@@ -198,6 +216,7 @@ fn mission(n: u128) -> Mission {
     mission.use_tokens(id(1), &Usage::default());
     mission.begin_turn(began);
     mission.fall_silent(began);
+    mission.has_read(Party::Worker(id(1)), MessageId(8));
     mission.stop(at("2026-12-23T10:05:00Z"));
     mission
 }
@@ -404,6 +423,7 @@ fn everything_saved_is_there_after_a_restart() {
         items: vec![asking, planned],
         chains: vec![chain].into(),
         messages: vec![message(8), message(9)].into(),
+        posts: vec![post(10, 1), post(11, 2)].into(),
         automations: vec![automation(), watching()],
         missions: vec![mission(1), workflow(2)],
         proposals: vec![proposal(1), proposal(2)],
@@ -423,6 +443,7 @@ fn everything_saved_is_there_after_a_restart() {
     changes.extend(state.messages.iter().map(Change::Message));
     changes.extend(state.automations.iter().map(Change::Automation));
     changes.extend(state.missions.iter().map(Change::Mission));
+    changes.extend(state.posts.iter().map(Change::Post));
     changes.extend(state.proposals.iter().map(Change::Proposal));
     changes.extend(
         state
@@ -481,6 +502,8 @@ fn what_is_deleted_takes_only_its_own_history_along() {
             Change::Automation(&other),
             Change::Mission(&mission(1)),
             Change::Mission(&mission(2)),
+            Change::Post(&post(1, 1)),
+            Change::Post(&post(2, 2)),
             Change::Proposal(&proposal(1)),
             Change::Proposal(&proposal(2)),
             Change::Run(&run(id(1))),
@@ -510,6 +533,7 @@ fn what_is_deleted_takes_only_its_own_history_along() {
         sessions: vec![kept],
         automations: vec![other],
         missions: vec![mission(2)],
+        posts: vec![post(2, 2)].into(),
         proposals: vec![proposal(2)],
         ..Workbench::default()
     };
@@ -624,6 +648,13 @@ fn numbers_count_up_and_are_never_used_twice() {
     let (mut store, _) = Store::open(folder.path()).unwrap();
     assert_eq!(store.next_item_number(), 3);
     assert_eq!(store.next_message_id(), MessageId(3));
+    let (mission, post) = (mission(1), post(3, 1));
+    store
+        .save(&[Change::Mission(&mission), Change::Post(&post)])
+        .unwrap();
+    drop(store);
+    let (mut store, _) = Store::open(folder.path()).unwrap();
+    assert_eq!(store.next_message_id(), MessageId(4));
 }
 
 #[test]
