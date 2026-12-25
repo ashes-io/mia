@@ -4,7 +4,7 @@
 use std::{fs, path::PathBuf};
 
 use mia_agents::{Author, Input};
-use mia_domain::{InputId, Picture, PictureId, Refused, Session, SessionId, Words};
+use mia_domain::{Picture, PictureId, Prompt, Refused, Session, SessionId, Words};
 use mia_store::find_picture;
 
 use crate::{core::Core, launch::Sender};
@@ -57,12 +57,22 @@ impl Core {
     }
 
     /// What the user has said, in the way in which the agent of the session can be told.
-    pub fn users_input(&self, session: &Session, id: InputId, words: Words) -> Input {
+    pub fn users_input(&self, session: &Session, prompt: Prompt) -> Input {
+        let Prompt {
+            id, words, post, ..
+        } = prompt;
         let folder = self.pictures(session.id);
         let pictures = words.pictures.iter();
         let wish = words.wish;
         let wish = wish.and_then(|wish| self.describe_wish(session, wish));
-        let text = words.text + &wish.unwrap_or_default();
+        let post = post.map_or(String::new(), |post| {
+            format!(
+                "\n\n(mia: the user has said this on the board of the mission, with the number {}. \
+                 Answer there.)",
+                post.0
+            )
+        });
+        let text = words.text + &wish.unwrap_or_default() + &post;
         let input = Input {
             pictures: pictures
                 .filter_map(|id| find_picture(&folder, *id))

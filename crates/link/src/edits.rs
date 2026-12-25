@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::BTreeMap, ptr};
 
 use mia_domain::{
-    Automation, Bot, Chain, Item, Message, Mission, Project, Proposal, Session, SharedList,
+    Automation, Bot, Chain, Item, Message, Mission, Post, Project, Proposal, Session, SharedList,
     Workbench,
 };
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ pub struct Edits<'a> {
     items: Edited<'a, Item>,
     chains: Edited<'a, Chain>,
     messages: Edited<'a, Message>,
+    posts: Edited<'a, Post>,
     automations: Edited<'a, Automation>,
     missions: Edited<'a, Mission>,
     proposals: Edited<'a, Proposal>,
@@ -42,6 +43,7 @@ impl<'a> Edits<'a> {
             items: Edited::between(&old.items, &new.items, |it| it.id),
             chains: Edited::between(old.chains.iter(), new.chains.iter(), |it| it.id),
             messages: Edited::between(old.messages.iter(), new.messages.iter(), |it| it.id),
+            posts: Edited::between(old.posts.iter(), new.posts.iter(), |it| it.id),
             automations: Edited::between(&old.automations, &new.automations, |it| it.id),
             missions: Edited::between(&old.missions, &new.missions, |it| it.id),
             proposals: Edited::between(&old.proposals, &new.proposals, |it| it.id),
@@ -56,6 +58,7 @@ impl<'a> Edits<'a> {
         self.items.apply(&mut workbench.items);
         self.chains.apply(&mut workbench.chains);
         self.messages.apply(&mut workbench.messages);
+        self.posts.apply(&mut workbench.posts);
         self.automations.apply(&mut workbench.automations);
         self.missions.apply(&mut workbench.missions);
         self.proposals.apply(&mut workbench.proposals);

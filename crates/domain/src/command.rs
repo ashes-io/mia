@@ -5,9 +5,9 @@ use serde_json::Value;
 
 use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
-    ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, Mode, Obstacle, PageId, Party,
-    PermissionMode, Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError, Selection,
-    SessionId, Snapshot, Space, Team, Terms, Words,
+    ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, Mode, Named, Obstacle, PageId,
+    Party, PermissionMode, Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError,
+    Selection, SessionId, Snapshot, Space, Team, Terms, Words,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -25,6 +25,14 @@ pub enum Command {
     },
     Chain(ChainCommand),
     Mission(MissionCommand),
+    /// The user says something on the board of a mission. Whoever is named in it hears it as the
+    /// user's own words.
+    Post {
+        mission: MissionId,
+        words: Words,
+        names: Vec<Named>,
+        answers: Option<MessageId>,
+    },
     Proposal(ProposalCommand),
     Message(MessageCommand),
     Project(ProjectCommand),

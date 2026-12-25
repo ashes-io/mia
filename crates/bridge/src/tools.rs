@@ -56,6 +56,14 @@ pub enum Call {
         text: String,
     },
 
+    /// Say something to everybody in your mission, on its board. This returns at once; an answer
+    /// that names you arrives later as a new message.
+    Post(NewPost),
+
+    /// Read the board of your mission: what was said there, and the jobs and reports. Give `by` or
+    /// `around`, or neither to get what is new to you.
+    ReadBoard(#[schemars(with = "ReadingArguments")] Reading),
+
     /// Answer a question that you got from another bot or worker.
     Reply {
         /// The `id` in the tag around the question.
@@ -294,6 +302,62 @@ impl From<FormationName> for Formation {
             FormationName::Swarm => Self::Swarm,
             FormationName::Teamwork => Self::Teamwork,
             FormationName::Workflow => Self::Workflow,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewPost {
+    /// The others see only this, not your conversation, so say all they need.
+    pub text: String,
+    /// Whom it wakes, by name: a member or the bot that leads, a duty for all who have it, or
+    /// `everybody`. Name only those who have to do something about it now. All others read it when
+    /// they next look.
+    #[serde(default)]
+    pub wakes: Vec<String>,
+    /// The number of the item this is about.
+    #[serde(default)]
+    #[schemars(with = "u32")]
+    pub item: Option<u32>,
+    /// The `id` in the tag around what this answers.
+    #[serde(default)]
+    #[schemars(with = "u64")]
+    pub answers: Option<MessageId>,
+}
+
+/// What an agent wants to read of the board.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "ReadingArguments")]
+pub enum Reading {
+    New,
+    /// The latest of what somebody has said, by their name.
+    By(String),
+    Around(MessageId),
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadingArguments {
+    /// Only the latest of what this one has said: a name, or `user`.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    by: Option<String>,
+    /// What was said just before and after this: the `id` in its tag.
+    #[serde(default)]
+    #[schemars(with = "u64")]
+    around: Option<MessageId>,
+}
+
+impl TryFrom<ReadingArguments> for Reading {
+    type Error = &'static str;
+
+    fn try_from(arguments: ReadingArguments) -> Result<Self, Self::Error> {
+        match (arguments.by, arguments.around) {
+            (None, None) => Ok(Self::New),
+            (Some(by), None) => Ok(Self::By(by)),
+            (None, Some(around)) => Ok(Self::Around(around)),
+            (Some(_), Some(_)) => Err("give only one of `by` and `around`"),
         }
     }
 }
@@ -628,8 +692,18 @@ pub enum InMission {
     Judges,
 }
 
-/// The names of the tools that a role has, with those of the browser or without.
-pub fn names(role: Role, browser: bool, mission: Option<InMission>) -> Vec<&'static str> {
+/// What a session can do besides what belongs to its role. Nobody else has to read what that takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    pub browser: bool,
+    /// What it does in a mission, if that takes tools of its own.
+    pub mission: Option<InMission>,
+    /// It takes part in a mission where all talk with each other.
+    pub board: bool,
+}
+
+/// The names of the tools that a session has.
+pub fn names(role: Role, offers: Offers) -> Vec<&'static str> {
     let own: &[_] = match role {
         Role::Home(_) | Role::Run { .. } => &[
             "overview",
@@ -649,7 +723,7 @@ pub fn names(role: Role, browser: bool, mission: Option<InMission>) -> Vec<&'sta
         Role::Worker { .. } => &["report", "message_bot", "reply", "read_sender", "ask_user"],
         Role::Direct => &[],
     };
-    let mission: &[_] = match (mission, role) {
+    let mission: &[_] = match (offers.mission, role) {
         (Some(InMission::Leads), Role::Worker { .. }) => &[
             "overview",
             "send_message",
@@ -669,9 +743,15 @@ pub fn names(role: Role, browser: bool, mission: Option<InMission>) -> Vec<&'sta
         }
         _ => &[],
     };
-    let pages = ALL.pages.iter().filter(|_| browser);
+    let board: &[_] = if offers.board {
+        &["post", "read_board"]
+    } else {
+        &[]
+    };
+    let pages = ALL.pages.iter().filter(|_| offers.browser);
     let pages = pages.filter_map(|tool| tool["name"].as_str());
-    own.iter().chain(mission).copied().chain(pages).collect()
+    let own = own.iter().chain(mission).chain(board);
+    own.copied().chain(pages).collect()
 }
 
 /// Tools as MCP describes them.

@@ -32,6 +32,7 @@ changes-were-proposed = changes are in a pull request
 changes-were-merged = changes merged
 changes-were-discarded = changes discarded
 mentions-you = mentions
+names-you-on-the-board = calls you on the board
 pull-request-opened = pull request opened
 reviewed = reviewed
 comment-is-new = new comment

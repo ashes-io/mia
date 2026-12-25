@@ -286,6 +286,39 @@ pub fn judged(l: Language) -> Workbench {
     });
     let mut workbench = workbench(l);
     workbench.sessions.push(review);
+    let worktree = Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: "/data/worktrees/shop-web/decoder".into(),
+        folder: "/data/worktrees/shop-web/decoder".into(),
+        branch: "mia/decoder".into(),
+        start: CommitId("0199abc".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    };
+    let terms = Terms {
+        goal: id(12),
+        formation: Formation::Swarm,
+        limits: MissionLimits::default(),
+        duties: Vec::new(),
+        team: None,
+        brief: None,
+        script: None,
+        args: Default::default(),
+    };
+    let mut mission = Mission::new(id(90), space(CELIA), terms, worktree, ago(95));
+    let mut taken: Vec<_> = workbench.bots.iter().map(|bot| bot.portrait).collect();
+    for (session, duty) in [(id(12), Duty::Build), (id(40), Duty::Review)] {
+        let portrait = Portrait::for_new_bot(None, &taken);
+        taken.push(portrait);
+        mission.members.push(Member {
+            session,
+            duty,
+            portrait,
+            takes_over: None,
+            appointment: Appointment::default(),
+        });
+    }
+    workbench.missions.push(mission);
     Workbench {
         chains: vec![chain(JUDGED, &[(CELIA, goal, 95)])].into(),
         messages: messages.collect::<Vec<_>>().into(),

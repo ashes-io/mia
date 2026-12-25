@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{ChainId, InputId, Outcome, Words};
+use crate::{ChainId, InputId, MessageId, Outcome, Words};
 
 /// What the user has said in a session and the agent has not begun with, in the order in which
 /// it will get it: one prompt for each turn.
@@ -17,6 +17,9 @@ pub struct Prompt {
     /// The chain into which the user has written it, if it was one.
     #[serde(default)]
     pub chain: Option<ChainId>,
+    /// The post on the board of a mission as which the user has written it, if it was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post: Option<MessageId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +51,15 @@ impl Queue {
             words,
             state: PromptState::Waiting,
             chain,
+            post: None,
         });
+    }
+
+    /// What the user has said stands on a board, too.
+    pub fn is_posted(&mut self, id: InputId, post: MessageId) {
+        if let Some(prompt) = self.unsent(id) {
+            prompt.post = Some(post);
+        }
     }
 
     /// The prompt for the next turn. There is none while the agent has yet to begin with another.
@@ -58,11 +69,11 @@ impl Queue {
         (!self.is_sent_something()).then_some(waiting.id)
     }
 
-    /// The prompt is about to be given to the agent. Returns what the user has said.
-    pub fn send(&mut self, id: InputId) -> Option<Words> {
+    /// The prompt is about to be given to the agent.
+    pub fn send(&mut self, id: InputId) -> Option<Prompt> {
         let prompt = self.unsent(id)?;
         prompt.state = PromptState::Sent;
-        Some(prompt.words.clone())
+        Some(prompt.clone())
     }
 
     /// The agent has begun with the prompt, which leaves the queue.
@@ -151,6 +162,7 @@ mod tests {
             words: n.to_string().into(),
             state,
             chain: None,
+            post: None,
         });
         Queue(prompts.collect())
     }
@@ -174,7 +186,7 @@ mod tests {
         queue.add(id(2), "Commit it".into(), None);
         assert_eq!(queue.next(), Some(id(1)));
 
-        assert_eq!(queue.send(id(1)), Some("Test it".into()));
+        assert_eq!(queue.send(id(1)).unwrap().words, "Test it".into());
         assert_eq!(queue.next(), None);
         assert_eq!(queue.take(id(1)).unwrap().words.text, "Test it");
         assert_eq!(queue.next(), Some(id(2)));

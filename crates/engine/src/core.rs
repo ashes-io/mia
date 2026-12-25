@@ -285,6 +285,12 @@ impl Core {
                 }
                 Command::Chain(command) => self.chain_command(command),
                 Command::Mission(command) => return self.mission_command(command, receipt),
+                Command::Post {
+                    mission,
+                    words,
+                    names,
+                    answers,
+                } => self.post_as_user(mission, words, names, answers),
                 Command::Proposal(command) => return self.proposal_command(command, receipt),
                 Command::Message(command) => self.message_command(command),
                 Command::Project(command) => self.project_command(command),

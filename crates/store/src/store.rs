@@ -7,7 +7,8 @@ use std::{
 
 use mia_domain::{
     Automation, AutomationId, Bot, BotId, Chain, Item, Message, MessageId, Mission, MissionId,
-    Picture, PictureId, Project, ProjectId, Proposal, Run, Session, SessionId, Space, Workbench,
+    Picture, PictureId, Post, Project, ProjectId, Proposal, Run, Session, SessionId, Space,
+    Workbench,
 };
 use rusqlite::{Connection, ErrorCode, Params, Row, Transaction};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -36,6 +37,8 @@ pub enum Change<'a> {
     Item(&'a Item),
     Chain(&'a Chain),
     Message(&'a Message),
+    /// The mission has to be there already.
+    Post(&'a Post),
     Automation(&'a Automation),
     Mission(&'a Mission),
     Proposal(&'a Proposal),
@@ -51,6 +54,7 @@ pub enum Change<'a> {
     DeleteSession(SessionId),
     /// Takes the automation's runs along.
     DeleteAutomation(AutomationId),
+    /// Takes along what stands on its board.
     DeleteMission(MissionId),
     DeleteProposal(MissionId),
 }
@@ -118,6 +122,7 @@ impl Store {
             items: load(&db, "items")?,
             chains: load(&db, "chains")?.into(),
             messages: load(&db, "messages")?.into(),
+            posts: load(&db, "posts")?.into(),
             automations: load(&db, "automations")?,
             missions: load(&db, "missions")?,
             proposals: load(&db, "proposals")?,
@@ -131,6 +136,7 @@ impl Store {
         pictures::tidy(folder, workbench.pictures());
         let numbers = workbench.items.iter().map(|item| item.number);
         let ids = workbench.messages.iter().map(|message| message.id);
+        let ids = ids.chain(workbench.posts.iter().map(|post| post.id));
         let store = Self {
             folder: folder.into(),
             db,
@@ -158,7 +164,7 @@ impl Store {
         self.last_item
     }
 
-    /// An id for a new message, higher than all before it.
+    /// An id for a new message or post, higher than all before it.
     pub fn next_message_id(&mut self) -> MessageId {
         self.last_message.0 += 1;
         self.last_message
@@ -228,6 +234,7 @@ impl Change<'_> {
             Self::Item(item) => put(db, "items", item.id, item)?,
             Self::Chain(chain) => put(db, "chains", chain.id, chain)?,
             Self::Message(message) => put(db, "messages", message.id.0, message)?,
+            Self::Post(post) => put(db, "posts", post.id.0, post)?,
             Self::Automation(automation) => put(db, "automations", automation.id, automation)?,
             Self::Mission(mission) => put(db, "missions", mission.id, mission)?,
             Self::Proposal(proposal) => put(db, "proposals", proposal.id, proposal)?,

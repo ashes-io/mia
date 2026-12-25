@@ -7,6 +7,7 @@ mod active;
 mod agent;
 pub mod any_path;
 mod automation;
+mod board;
 mod bot;
 mod brief;
 mod cancel;
@@ -56,6 +57,7 @@ pub use agent::{AgentTile, Capabilities, Installation, Profile, TileColor, Versi
 pub use automation::{
     Automation, Failure, Plan, Planner, Precheck, Run, RunIn, RunResult, Setback, Wake, Watch,
 };
+pub use board::{Board, Hush, Named, NewPost, NotPosted, OnBoard, Post, Speaker};
 pub use bot::{
     AgentChoice, AgentId, Bot, BotFile, CustomAgent, Mode, PermissionMode, Project, TrustedFolder,
     Written,

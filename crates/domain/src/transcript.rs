@@ -87,6 +87,9 @@ pub enum Act {
     Stopped(SessionId),
     /// Proposed a mission for this item. It may have begun by now, or was dismissed.
     Proposed(MissionId, ItemId),
+    /// Said this on the board of a mission.
+    Posted(MissionId, MessageId),
+    ReadBoard(MissionId),
     /// Began this mission.
     Began(MissionId),
     /// Ended the mission that it leads.

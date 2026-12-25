@@ -87,10 +87,13 @@ impl From<ToolKind> for Work {
 impl From<&Act> for Work {
     fn from(act: &Act) -> Self {
         match act {
-            Act::LookedAround | Act::Read(_) => Self::Reading,
-            Act::Sent(_) | Act::Stopped(_) | Act::Proposed(..) | Act::Began(_) | Act::Ended(_) => {
-                Self::HandingOver
-            }
+            Act::LookedAround | Act::Read(_) | Act::ReadBoard(_) => Self::Reading,
+            Act::Sent(_)
+            | Act::Posted(..)
+            | Act::Stopped(_)
+            | Act::Proposed(..)
+            | Act::Began(_)
+            | Act::Ended(_) => Self::HandingOver,
             Act::Moved(_, ItemState::NeedsYou(_)) => Self::Asking,
             Act::Created(_) | Act::Moved(..) => Self::Item,
             Act::Planned(_) | Act::Unplanned(_) => Self::Automation,

@@ -10,8 +10,8 @@ use std::{
 use crate::{Access, Mia, PATIENCE, bot, program, session, worker};
 use mia_bridge::{
     Ask, Call, Fault, FormationName, Gone, InMission, ItemChange, ItemUpdate, NewAutomation,
-    NewFinding, NewJudgement, NewMember, NewMission, NewPart, NewRequirement, NewWake, PageCall,
-    Report, Responder, SendKind, ToolResult, UserQuestion,
+    NewFinding, NewJudgement, NewMember, NewMission, NewPart, NewPost, NewRequirement, NewWake,
+    PageCall, Reading, Report, Responder, SendKind, ToolResult, UserQuestion,
 };
 use mia_domain::{Answer, Decision, EventKind, MessageId, Role, Schedule, Space};
 use serde_json::{Value, json};
@@ -790,6 +790,53 @@ fn the_browser_is_offered_and_taken_away_beside_the_tools_of_the_role() {
     mia.bridge.offer_browser(session(1), false);
     server.next();
     assert_eq!(server.tools().len(), own);
+}
+
+#[test]
+fn the_board_is_offered_beside_the_tools_of_the_role() {
+    let mia = Mia::start();
+    let mut server = Server::ready(&mia.bridge.grant(session(1), worker()));
+    let own = server.tools().len();
+    mia.bridge.offer_board(session(1));
+    assert_eq!(server.next()["method"], "notifications/tools/list_changed");
+    assert_eq!(names(&server.tools())[own..], ["post", "read_board"]);
+
+    let post = json!({"text": "Use u64.", "wakes": ["Kim"], "item": 2, "answers": 5});
+    let expected_post = Call::Post(NewPost {
+        text: "Use u64.".into(),
+        wakes: vec!["Kim".into()],
+        item: Some(2),
+        answers: Some(MessageId(5)),
+    });
+    for (tool, arguments, expected) in [
+        ("post", post, expected_post),
+        ("read_board", json!({}), Call::ReadBoard(Reading::New)),
+        (
+            "read_board",
+            json!({"by": "Kim"}),
+            Call::ReadBoard(Reading::By("Kim".into())),
+        ),
+        (
+            "read_board",
+            json!({"around": 5}),
+            Call::ReadBoard(Reading::Around(MessageId(5))),
+        ),
+    ] {
+        server.call(1, tool, arguments);
+        let (call, responder) = called(&mia);
+        assert_eq!(call, expected);
+        responder.send(ToolResult::ok("Done.")).unwrap();
+        server.next();
+    }
+
+    server.call(1, "read_board", json!({"by": "Kim", "around": 5}));
+    let result = &server.next()["result"];
+    assert_eq!(result["isError"], true);
+    let advice = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        advice.contains("give only one of `by` and `around`"),
+        "{advice}"
+    );
 }
 
 #[test]

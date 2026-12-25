@@ -5,6 +5,7 @@ mod acts;
 mod agent;
 mod automations;
 mod bench;
+mod board;
 mod bots;
 mod browser;
 mod drafts;
