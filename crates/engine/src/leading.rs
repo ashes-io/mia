@@ -222,7 +222,7 @@ impl Core {
         self.close_job(lead, Verdict::Succeeded);
         self.see_to_leads();
         let told = "A fresh member leads the mission from here on, with what you have written and \
-                    with all that is in mia. Your job is over. End your turn now.";
+                    with all that is in Mia. Your job is over. End your turn now.";
         Ok((Act::Sent(posted.id), told.into()))
     }
 
@@ -259,7 +259,7 @@ impl Core {
             let under = match ended {
                 Ok(Some(name)) => format!(
                     "All that was joined waits for the user as one change, under the name \
-                     `{name}`. When you end your turn, mia asks them what becomes of it."
+                     `{name}`. When you end your turn, Mia asks them what becomes of it."
                 ),
                 Ok(None) => "There is nothing on its branch.".into(),
                 Err(hurdle) => return core.wait_for_user(lead, hurdle),

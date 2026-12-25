@@ -3,27 +3,27 @@
   <id>io.github.ashes_io.mia</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>mia</name>
+  <name>Mia</name>
   <summary>A workbench in which lasting bots put your coding agents to work</summary>
   <summary xml:lang="zh-CN">编程agent的工作台，由常驻的bot调度</summary>
   <summary xml:lang="zh-TW">程式開發agent的工作台，由常駐的bot調度</summary>
   <summary xml:lang="ja">いつもいる bot がコーディングエージェントに仕事を任せる作業台</summary>
   <description>
     <p>
-      mia runs the coding agents you have installed, such as Claude Code, Codex, Pi and Antigravity
+      Mia runs the coding agents you have installed, such as Claude Code, Codex, Pi and Antigravity
       CLI. Bots with a name, a job and a memory give them work, each piece in a git worktree of its
       own, and show you what needs your decision.
     </p>
     <p xml:lang="zh-CN">
-      mia运行已安装的编程agent，例如Claude Code、Codex、Pi和Antigravity CLI。每个bot有名字、职责和记忆，
+      Mia运行已安装的编程agent，例如Claude Code、Codex、Pi和Antigravity CLI。每个bot有名字、职责和记忆，
       负责把工作分派给它们。每项工作在独立的git worktree中进行，需要你决定的事集中呈现。
     </p>
     <p xml:lang="zh-TW">
-      mia執行已安裝的程式開發agent，例如Claude Code、Codex、Pi和Antigravity CLI。每個bot有名字、職責和記憶，
+      Mia執行已安裝的程式開發agent，例如Claude Code、Codex、Pi和Antigravity CLI。每個bot有名字、職責和記憶，
       負責把工作分派給它們。每項工作在獨立的git worktree中進行，需要你決定的事集中呈現。
     </p>
     <p xml:lang="ja">
-      mia は、Claude Code、Codex、Pi、Antigravity CLI など、すでにインストールしてあるコーディングエージェントを
+      Mia は、Claude Code、Codex、Pi、Antigravity CLI など、すでにインストールしてあるコーディングエージェントを
       動かします。名前と役割と記憶を持つ bot が仕事を割り振り、作業はそれぞれ専用の git worktree で進み、あなたの
       判断が必要なことだけが目の前に届きます。
     </p>

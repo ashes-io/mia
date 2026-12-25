@@ -9,7 +9,7 @@ add-project = 添加项目
 no-such-folder = 找不到此文件夹。请输入完整路径，例如/home/you/project。
 folder-is-a-project-already = 此文件夹已添加。
 remove-this = 移除{ $name }
-remove-from-mia = 将{ $name }从mia移除？
+remove-from-mia = 将{ $name }从Mia移除？
 
 # What deleted workers have left in a project.
 
@@ -19,7 +19,7 @@ commits-on-no-other-branch = { $count ->
     [1] 提交“{ $last }”不在其他分支上。
    *[other] 有{ $count }个提交不在其他分支上，最后一个是“{ $last }”。
 }
-repositories-not-looked-into = 其中有单独的仓库，mia未查看其内容：{ $folders }。
+repositories-not-looked-into = 其中有单独的仓库，Mia未查看其内容：{ $folders }。
 and-then = { $first }{ $next }
 
 delete-worktree = 删除…

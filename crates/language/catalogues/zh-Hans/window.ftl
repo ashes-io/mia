@@ -9,9 +9,10 @@ pick-or-search = 从左侧选择，或按{ $keys }搜索。
 next-change = 下一处改动
 previous-change = 上一处改动
 with-keys = { $name }（{ $keys }）
+palette-keys = ↑↓ 选择  ·  Enter 打开  ·  Escape 关闭
 
 debugging = 调试中
-debugging-lets-others-in = mia以--debug启动，你的任何程序都能查看并操作此窗口。
+debugging-lets-others-in = Mia以--debug启动，你的任何程序都能查看并操作此窗口。
 
 and-more = 另有{ $count }件
 

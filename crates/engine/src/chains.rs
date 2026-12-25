@@ -232,7 +232,7 @@ impl Core {
             automatic: true,
         };
         let text = format!(
-            "There is no answer: {why}.\n\nmia says this in place of whoever you asked. If an \
+            "There is no answer: {why}.\n\nMia says this in place of whoever you asked. If an \
              answer comes after all, it will be another message."
         );
         let cause = Cause {

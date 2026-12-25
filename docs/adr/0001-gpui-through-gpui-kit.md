@@ -1,6 +1,6 @@
 # GPUI through gpui-kit, with our own terminal pane
 
-mia needs a native interface with embedded terminals, long streaming chats and Chinese input on X11. We use GPUI through `gpui-kit` with its `gpui-fast` engine, and draw terminals ourselves on top of `alacritty_terminal`. This combination ran both session modes in a container without network or GPU, and its licences suit an MIT app.
+Mia needs a native interface with embedded terminals, long streaming chats and Chinese input on X11. We use GPUI through `gpui-kit` with its `gpui-fast` engine, and draw terminals ourselves on top of `alacritty_terminal`. This combination ran both session modes in a container without network or GPU, and its licences suit an MIT app.
 
 ## Considered options
 

@@ -2,7 +2,7 @@
 
 The characters that a bot can have as its portrait: 24 people and 24 animals.
 
-They were drawn with an image generator for mia. Nobody among them exists, and none is taken from another work. The sources, and the scripts that cut them, are on the branch `prototype/look-after-orca-and-mira` in `look/portraits/source`.
+They were drawn with an image generator for Mia. Nobody among them exists, and none is taken from another work. The sources, and the scripts that cut them, are on the branch `prototype/look-after-orca-and-mira` in `look/portraits/source`.
 
 Each character is a file of the same name in three folders:
 

@@ -145,7 +145,19 @@ async fn a_bot_can_wait_for_something_on_github(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_precheck_decides_whether_the_bot_is_woken(cx: &mut TestAppContext) {
     let mut user = about_to_create(cx).await;
+    let row = user.find("Only if it is worth it").bounds();
+    let off = user.find("Precheck").bounds();
+    assert!(
+        row.right() - off.left() < gpui_kit::px(64.),
+        "off switch should stand at the right edge: row={row:?}, switch={off:?}"
+    );
     user.click("Precheck");
+    let row = user.find("Only if it is worth it").bounds();
+    let on = user.find("Precheck").bounds();
+    assert!(
+        row.right() - on.left() < gpui_kit::px(64.),
+        "on switch should stay at the right edge: row={row:?}, switch={on:?}"
+    );
     user.click("Create it");
     assert!(user.sees("The command is missing"));
     user.fill("Command", "test -e todo.md");
@@ -271,7 +283,7 @@ async fn the_history_leads_to_the_sessions(cx: &mut TestAppContext) {
     click_on(&mut user, "Morning look, Weekdays at 08:30");
     assert!(user.sees("Started by you"));
     assert!(user.sees("Three pull requests wait for you.") && user.sees("48 s"));
-    assert!(user.sees("Missed, because mia was not running"));
+    assert!(user.sees("Missed, because Mia was not running"));
     assert!(user.sees("Failed: the model is overloaded"));
     let first = user.see(|window| window.find_all_by_label("Open the session")[0].clone());
     user.click_at(MouseButton::Left, first.bounds().center());

@@ -41,7 +41,7 @@ const TLS_CHOICES: [RemoteTls; 2] = [RemoteTls::Own, RemoteTls::Proxy];
 impl Devices {
     fn new(desk: &Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(desk, |_, _, cx| cx.notify()).detach();
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("mia"));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Mia"));
         let port_input = cx.new(|cx| InputState::new(window, cx).placeholder("7443"));
         let public_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("studio.example:7443"));

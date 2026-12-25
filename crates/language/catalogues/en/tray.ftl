@@ -4,5 +4,5 @@ things-in-progress = { $count ->
    *[other] { $count } things in progress
 }
 
-open-mia = Open mia
-quit-mia = Quit mia
+open-mia = Open Mia
+quit-mia = Quit Mia

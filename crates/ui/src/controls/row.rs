@@ -159,10 +159,14 @@ impl RenderOnce for Row {
                 let room = div().w(relative(0.18)).min_w(pt(48.)).mr(pt(8.));
                 room.child(way)
             }))
-            .children(
-                self.time
-                    .map(|text| div().flex_none().label().text_color(p.faint).child(text)),
-            )
+            .children(self.time.map(|text| {
+                div()
+                    .flex_none()
+                    .label()
+                    .tabular()
+                    .text_color(p.faint)
+                    .child(text)
+            }))
             .children(self.sign.map(|it| sign(it, pt(14.), cx)))
     }
 }
@@ -182,6 +186,7 @@ pub fn section_label(text: impl Into<SharedString>, count: usize, cx: &App) -> D
         .child(spoken(text))
         .child(
             spoken(count.to_string())
+                .tabular()
                 .font_weight(PLAIN)
                 .text_color(cx.palette().faint),
         )

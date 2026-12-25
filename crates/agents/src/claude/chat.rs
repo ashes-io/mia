@@ -233,7 +233,7 @@ impl Reader {
                         "response": {
                             "subtype": "error",
                             "request_id": request_id,
-                            "error": "mia does not support this",
+                            "error": "Mia does not support this",
                         },
                     }));
                 }

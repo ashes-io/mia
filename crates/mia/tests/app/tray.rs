@@ -101,14 +101,14 @@ fn an_icon_in_the_tray_stands_for_the_closed_window() {
     desktop.close(&window);
 
     let icon = tray.sees_icon();
-    assert_eq!(icon.get_property::<String>("Title").unwrap(), "mia");
+    assert_eq!(icon.get_property::<String>("Title").unwrap(), "Mia");
     let _: () = icon.call("Activate", &(0, 0)).unwrap();
     let window = desktop.sees_window();
     desktop.wait_until("the icon to go", |_| !tray.has(&icon));
 
     desktop.close(&window);
     let icon = tray.sees_icon();
-    tray.choose(&icon, "Quit mia");
+    tray.choose(&icon, "Quit Mia");
     // An agent is at work, so the window asks first.
     desktop.sees_window();
     assert!(service.is_running());

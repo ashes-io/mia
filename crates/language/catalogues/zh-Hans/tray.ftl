@@ -3,5 +3,5 @@ things-in-progress = { $count ->
    *[other] { $count }项工作进行中
 }
 
-open-mia = 打开mia
-quit-mia = 退出mia
+open-mia = 打开Mia
+quit-mia = 退出Mia

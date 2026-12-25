@@ -94,6 +94,22 @@ impl User<'_> {
 #[gpui_kit::test]
 async fn the_files_are_a_tree_and_the_open_one_is_read_line_by_line(cx: &mut TestAppContext) {
     let mut user = open(cx).await.user;
+    let propose = user.find("Open a pull request").bounds();
+    let more = user.find("More").bounds();
+    assert!(
+        (propose.top() - more.top()).abs() < gpui_kit::px(4.),
+        "more button must never wrap onto an orphan row: propose={propose:?}, more={more:?}"
+    );
+    user.click("Enlarge");
+    let merge = user.find("Merge into main").bounds();
+    let propose = user.find("Open a pull request").bounds();
+    let more = user.find("More").bounds();
+    assert!(
+        (merge.top() - propose.top()).abs() < gpui_kit::px(4.)
+            && (merge.top() - more.top()).abs() < gpui_kit::px(4.),
+        "wide review footer actions share one row: merge={merge:?}, propose={propose:?}, more={more:?}"
+    );
+    user.click("Back to the side");
     let expected = [
         "crates/decoder",
         "src",

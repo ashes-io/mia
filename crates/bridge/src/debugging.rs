@@ -219,14 +219,14 @@ const PAGE_TOOLS: [&str; 8] = [
     "browser_screenshot",
 ];
 
-const INSTRUCTIONS: &str = "mia is a desktop program in which a user works with coding agents. \
+const INSTRUCTIONS: &str = "Mia is a desktop program in which a user works with coding agents. \
     These tools show and operate one that was started with `mia --debug`, for whoever works on \
-    mia itself. Its window is the page `mia`: look at it with `browser_snapshot` and \
+    Mia itself. Its window is the page `mia`: look at it with `browser_snapshot` and \
     `browser_screenshot`, and use it with the numbers of its elements. In `browser_wait` for \
     the window, `present` and `absent` take a part of a line of its snapshot, such as \
     `button \"Stop\"`, and `loaded` waits until nothing in it changes any more. A picture of the \
     whole window has one pixel for each of the window's. Places for `mia_mouse` are counted in \
-    these, and so is `box` in a snapshot: left, top, width and height. What mia knows is in \
+    these, and so is `box` in a snapshot: left, top, width and height. What Mia knows is in \
     `mia_state`, also what no window shows, and `mia_transcript` has what was said in a session. \
     If something goes wrong, `mia_log` and `mia_protocol` have what led to it. \
     What you do is done: a message that you send reaches a real agent.";
@@ -311,14 +311,14 @@ fn answer(
     let greeting: Greeting = match is_mine(stream) {
         Some(false) => Ok(data.into()),
         // Such as an agent, which could answer its own questions in the window.
-        _ => Err("mia lets no program look into it that it has started itself".into()),
+        _ => Err("Mia lets no program look into it that it has started itself".into()),
     };
     sender.send(&greeting);
     greeting.ok()?;
     let question = lines.receive()?;
     stream.set_read_timeout(None).ok()?;
     let answer = Responder::new(move |result: Option<ToolResult>| {
-        sender.send(&result.unwrap_or_else(|| ToolResult::error("mia could not do this")))
+        sender.send(&result.unwrap_or_else(|| ToolResult::error("Mia could not do this")))
     });
     mia(question, answer);
     // The connection is needed until the answer has gone out, and the other side then ends it.
@@ -414,7 +414,7 @@ fn ask(folders: &[PathBuf], question: &DebugQuestion) -> Result<ToolResult, Stri
     }
     match found.len() {
         0 => Err(refusal.unwrap_or_else(|| {
-            "No mia that can be debugged is running. Start one with `mia --debug --data FOLDER`, \
+            "No Mia that can be debugged is running. Start one with `mia --debug --data FOLDER`, \
              where FOLDER is a new one for its data"
                 .into()
         })),
@@ -460,10 +460,10 @@ impl Mia {
         Sender::new(self.stream).send(question);
         self.lines.receive().ok_or_else(|| {
             if asked.elapsed() < PATIENCE {
-                "mia has ended before it could answer. See what it wrote to its standard error, \
+                "Mia has ended before it could answer. See what it wrote to its standard error, \
                  and start it again to go on"
             } else {
-                "mia runs but does not answer: its window hangs. Ending its process is the only \
+                "Mia runs but does not answer: its window hangs. Ending its process is the only \
                  way out"
             }
             .into()

@@ -240,7 +240,7 @@ async fn a_mission_whose_work_cannot_be_joined_asks_the_user_while_going_on(
         column(&mut user)
     );
     assert!(
-        user.sees("The reason: the disk is full, so make some room. mia tries again every minute.")
+        user.sees("The reason: the disk is full, so make some room. Mia tries again every minute.")
     );
     assert!(
         !beginning(&mut user, "Field, ").is_empty(),

@@ -111,7 +111,7 @@ impl Core {
         let wish = wish.and_then(|wish| self.describe_wish(session, wish));
         let post = post.map_or(String::new(), |post| {
             format!(
-                "\n\n(mia: the user has said this on the board of the mission, with the number {}. \
+                "\n\n(Mia: the user has said this on the board of the mission, with the number {}. \
                  Answer there.)",
                 post.0
             )

@@ -242,7 +242,7 @@ fn a_mia_that_has_ended_is_found_again_once_it_is_back() {
     mia.ends();
     service.ends();
     let refusal = tools.call("browser_tabs", json!({})).unwrap_err();
-    assert!(refusal.contains("No mia"), "{refusal}");
+    assert!(refusal.contains("No Mia"), "{refusal}");
 
     let _next = desktop.start(&["--debug"]);
     tools.wait_for_window(&desktop);

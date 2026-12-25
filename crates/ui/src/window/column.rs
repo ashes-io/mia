@@ -84,7 +84,7 @@ impl Column {
             .keyboard_ring(cx)
             .gap(pt(9.))
             .child(mark(pt(20.)))
-            .child(spoken("mia").title());
+            .child(spoken("Mia").title());
         let head = div()
             .h_flex()
             .size_full()
@@ -149,7 +149,7 @@ impl Column {
         let active = overview::count(workbench, now);
         let automations = workbench.automations.iter().filter(|it| !it.paused).count();
         let number = |count: usize| {
-            let number = div().label().text_color(cx.palette().faint);
+            let number = div().label().tabular().text_color(cx.palette().faint);
             (count > 0).then(|| number.child(count.to_string()).into_any_element())
         };
         let waits = (needs > 0).then(|| count_badge(needs, cx).into_any_element());
@@ -312,7 +312,14 @@ impl Column {
                             .child(line),
                     ),
             )
-            .children(time.map(|time| div().flex_none().label().text_color(p.faint).child(time)))
+            .children(time.map(|time| {
+                div()
+                    .flex_none()
+                    .label()
+                    .tabular()
+                    .text_color(p.faint)
+                    .child(time)
+            }))
             .children(Sign::of(presence).map(|it| sign(it, pt(14.), cx)));
         let row = Styled::rounded(row, radius::CARD);
         match home {
@@ -457,7 +464,14 @@ impl Column {
     fn entry(&self, entry: Entry, cx: &App) -> AnyElement {
         let content = entry.content;
         let p = cx.palette();
-        let time = |time| div().flex_none().label().text_color(p.faint).child(time);
+        let time = |time| {
+            div()
+                .flex_none()
+                .label()
+                .tabular()
+                .text_color(p.faint)
+                .child(time)
+        };
         let row = base::Button::new(content.id())
             .accessibility_label(entry.spoken)
             .aria_selected(entry.is_open)
@@ -648,7 +662,7 @@ impl Column {
                         .justify_between()
                         .second()
                         .text_color(p.faint)
-                        .child(spoken(l.used_today(&l.tokens(all))))
+                        .child(spoken(l.used_today(&l.tokens(all))).tabular())
                         .children(pause),
                 )
                 .child(

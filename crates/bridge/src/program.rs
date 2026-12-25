@@ -32,7 +32,7 @@ pub fn mcp(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> ExitCo
         return debug(folders);
     }
     let Some(lines) = within(LIMIT, || say(Purpose::Mcp)).flatten() else {
-        eprintln!("mia is not running, or this is not one of its sessions");
+        eprintln!("Mia is not running, or this is not one of its sessions");
         return ExitCode::FAILURE;
     };
     relay(lines.into_rest())

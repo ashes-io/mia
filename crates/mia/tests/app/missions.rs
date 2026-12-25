@@ -361,11 +361,11 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
     // Bolt (Codex), Chip (Pi), and Apex (Antigravity) build their files and hold until we have
     // inspected and steered the live mission through `mia mcp`.
     push(
-        "You are Bolt, a worker in mia",
+        "You are Bolt, a worker in Mia",
         Cli::Codex.shell("printf 'bolt-clean\\n' > bolt.txt"),
     );
     push(
-        "You are Bolt, a worker in mia",
+        "You are Bolt, a worker in Mia",
         Cli::Codex.mia_on(
             Answer::new().hold("steered"),
             "report",
@@ -373,16 +373,16 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
         ),
     );
     push(
-        "You are Bolt, a worker in mia",
+        "You are Bolt, a worker in Mia",
         Answer::new().text("Bolt finished."),
     );
 
     push(
-        "You are Chip, a worker in mia",
+        "You are Chip, a worker in Mia",
         Cli::Pi.shell("printf 'chip-clean\\n' > chip.txt"),
     );
     push(
-        "You are Chip, a worker in mia",
+        "You are Chip, a worker in Mia",
         Cli::Pi.mia_on(
             Answer::new().hold("steered"),
             "report",
@@ -390,16 +390,16 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
         ),
     );
     push(
-        "You are Chip, a worker in mia",
+        "You are Chip, a worker in Mia",
         Answer::new().text("Chip finished."),
     );
 
     push(
-        "You are Apex, a worker in mia",
+        "You are Apex, a worker in Mia",
         Cli::Antigravity.shell("printf 'apex-clean\\n' > apex.txt"),
     );
     push(
-        "You are Apex, a worker in mia",
+        "You are Apex, a worker in Mia",
         Cli::Antigravity.mia_on(
             Answer::new().hold("steered"),
             "report",
@@ -407,7 +407,7 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
         ),
     );
     push(
-        "You are Apex, a worker in mia",
+        "You are Apex, a worker in Mia",
         Answer::new().text("Apex finished."),
     );
 
@@ -825,7 +825,7 @@ fn crash_safe_responder(request: &Request) -> Option<Reply> {
 
     // 2. Builders `Builder1`..`Builder6` (`codex`, `pi`, `antigravity`).
     for k in 1..=6 {
-        if request.mentions(&format!("You are Builder{k}, a worker in mia")) {
+        if request.mentions(&format!("You are Builder{k}, a worker in Mia")) {
             let wanted = if k == 1 && !request.mentions("Write good-1 instead of bad-1") {
                 "bad-1".to_owned()
             } else {

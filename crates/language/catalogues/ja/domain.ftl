@@ -14,7 +14,7 @@ its-program-ended = プログラムが途中で終了しました
 stopped-by-its-bot = ボットが停止しました
 stopped-by-you = あなたが停止しました
 stopped-for-want-of-trust = プロジェクトが信頼されていないため停止しました
-cut-off-when-mia-ended = miaの終了時に中断されました
+cut-off-when-mia-ended = Miaの終了時に中断されました
 someone-who-is-gone = もういないメンバー
 at-limit = 長いあいだ、あなた抜きでやり取りが続いています。続けますか？
 mission-is-proposed = 「{ $goal }」のミッションを始めますか？
@@ -56,7 +56,7 @@ the-item-is-already-closed = このアイテムはすでに終了しています
 belongs-to-a-mission = このアイテムは進行中のミッションに含まれています
 nothing-is-left-to-decide = 決めることはもうありません
 workers-are-still-on-it = まだワーカーがこのアイテムに取り組んでいます
-mia-is-about-to-end = miaは終了するところです
+mia-is-about-to-end = Miaは終了するところです
 work-is-done = 作業が終わりました。変更をどうしますか？
 work-ended-early = 作業は途中で終わりました。ここまでの変更をどうしますか？
 chat = チャット
@@ -68,8 +68,8 @@ asks-first = 先に確認する
 edits-files-freely = ファイルは自由に編集
 full-access = フルアクセス
 cut-off = { $count ->
-    [1] miaの終了時に「{ $title }」が中断されました
-   *[other] miaの終了時に{ $count }人のワーカーが中断されました
+    [1] Miaの終了時に「{ $title }」が中断されました
+   *[other] Miaの終了時に{ $count }人のワーカーが中断されました
 }
 can-go-on-in = { $time }後に続けられます
 failed-because = 失敗：{ $reason }
@@ -78,13 +78,13 @@ did-it-arrive = { $count ->
     [1] { $name }にこのメッセージは届きましたか？
    *[other] { $name }にこの{ $count }件のメッセージは届きましたか？
 }
-project-is-no-longer-here = プロジェクトはもうmiaにありません
+project-is-no-longer-here = プロジェクトはもうMiaにありません
 project-is-not-trusted = このプロジェクトはまだ信頼されていません
-does-not-know-the-agent = miaは{ $name }というエージェントを知りません
+does-not-know-the-agent = Miaは{ $name }というエージェントを知りません
 agent-does-not-have-this-mode = このエージェントにはこのモードがありません
 is-not-installed = { $program }がインストールされていません
 program-does-not-run = { $program }を実行できません：{ $reason }
-is-too-old = { $program } { $found }は古すぎます。miaには{ $needed }が必要です
+is-too-old = { $program } { $found }は古すぎます。Miaには{ $needed }が必要です
 value-is-no-longer-there = { $variable }の値がキーリングにもうありません
 keyring-cannot-be-used = キーリングを使えません：{ $reason }
 no-worktree-could-be-made = worktreeを作れませんでした：{ $reason }
@@ -110,7 +110,7 @@ files-and-more = { $files }ほか{ $count }件
 its-agent-is-at-its-limit = エージェントが利用上限に達しています
 nobody-judges-the-work = 判定待ちの成果がありますが、依頼されたメンバーから判定が出ていません。
 work-cannot-be-joined = ミッション「{ $goal }」の成果を取り込めません
-why-it-cannot-be-joined = 理由：{ $hurdle }。miaは1分ごとに再試行します。
+why-it-cannot-be-joined = 理由：{ $hurdle }。Miaは1分ごとに再試行します。
 mission-lacks-a-lead = リーダーを担当するメンバーが続けて失敗しました。
 mission-does-not-pass = 判定で繰り返し問題が見つかっています。
 others-have-to-judge-it-first = 先にほかのメンバーの判定を通る必要があります

@@ -74,7 +74,7 @@ fn a_bot_knows_which_language_the_user_reads() {
     });
     bench.tell(bot, "Hello");
     let instructions = bench.stage.enter().setup.instructions;
-    assert!(instructions.contains("mia itself speaks 简体中文"));
+    assert!(instructions.contains("Mia itself speaks 简体中文"));
 }
 
 #[test]

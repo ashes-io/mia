@@ -1,6 +1,6 @@
 # Messages are stored first, and tools return at once
 
-Bots and workers talk only through mia's mailbox. A message is saved before anything tries to deliver it, so idle, busy, stopped and restarted receivers are one case. The tools mia injects into agents never wait for another agent: a reply arrives later as a new message.
+Bots and workers talk only through Mia's mailbox. A message is saved before anything tries to deliver it, so idle, busy, stopped and restarted receivers are one case. The tools Mia injects into agents never wait for another agent: a reply arrives later as a new message.
 
 A message whose delivery cannot be confirmed after a crash is shown to the user and not sent again by itself, because carrying out an instruction twice can do harm.
 

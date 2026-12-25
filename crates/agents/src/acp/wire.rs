@@ -288,10 +288,10 @@ pub fn unsupported(request: &Value) -> Value {
     refusal(
         request,
         Refusal::NO_SUCH_METHOD,
-        "mia does not support this",
+        "Mia does not support this",
     )
 }
 
 pub fn invalid(request: &Value) -> Value {
-    refusal(request, Refusal::INVALID, "mia cannot read this")
+    refusal(request, Refusal::INVALID, "Mia cannot read this")
 }

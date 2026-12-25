@@ -430,7 +430,7 @@ fn mia_itself_finds_somebody_in_place_of_a_judge_that_is_stopped() {
     let (judge, _) = bench.next_judge();
     let again = json!({"member": "review", "task": "Look again"});
     let refused = led.home.calls("replace_member", again).unwrap_err();
-    assert!(refused.contains("judges something for mia"), "{refused}");
+    assert!(refused.contains("judges something for Mia"), "{refused}");
     // Whoever is stopped is replaced by mia itself.
     let stop = json!({"worker": "review"});
     led.home.calls("stop_worker", stop).unwrap();

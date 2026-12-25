@@ -56,11 +56,11 @@ pub struct World {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    #[error("mia is already running")]
+    #[error("Mia is already running")]
     AlreadyRunning,
     #[error(transparent)]
     Store(Error),
-    #[error("agents cannot reach mia: {0}")]
+    #[error("agents cannot reach Mia: {0}")]
     Bridge(io::Error),
     #[error("the system refuses a thread: {0}")]
     Thread(io::Error),

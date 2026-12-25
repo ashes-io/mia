@@ -12,7 +12,7 @@ when-told-to = When you tell it to
 
 work-here = Work on this computer
 connect-to-another-computer = Connect to another computer
-enter-pairing-code-about = Paste the one-time pairing code shown in mia’s settings or terminal on the other computer.
+enter-pairing-code-about = Paste the one-time pairing code shown in Mia’s settings or terminal on the other computer.
 name-of-this-device = Name of this device
 pairing-code = Pairing code
 connect-device = Connect

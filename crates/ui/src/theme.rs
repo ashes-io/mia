@@ -405,6 +405,15 @@ pub trait TextSize: Styled + Sized {
             .font_features(FontFeatures::disable_ligatures())
             .font_weight(PLAIN)
     }
+
+    /// Numbers that stand above each other or change while one looks: every digit has the same
+    /// width, so nothing beside them shifts.
+    fn tabular(self) -> Self {
+        static TABULAR: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| {
+            serde_json::from_value(json!({ "tnum": 1 })).expect("tnum is an OpenType feature")
+        });
+        self.font_features(TABULAR.clone())
+    }
 }
 
 fn sized<T: Styled>(text: T, size: f32, line: f32) -> T {
@@ -484,5 +493,22 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn tabular_figures_enable_the_opentype_tnum_feature() {
+        let mut cell = gpui_kit::div().label().tabular();
+        let features = cell
+            .style()
+            .text
+            .font_features
+            .as_ref()
+            .expect("tabular sets font features");
+        let tags: Vec<_> = features
+            .tag_value_list()
+            .iter()
+            .map(|(tag, val)| (tag.as_ref(), *val))
+            .collect();
+        assert_eq!(tags, [("tnum", 1)]);
     }
 }

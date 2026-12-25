@@ -48,7 +48,7 @@ failed=0
 while IFS=$'\x1f' read -r crate licence folder file repository authors; do
     grep -qxF "$crate" "$work/used" || continue
     if [[ -n $licence ]] && ! suits "$licence"; then
-        echo "$crate has the licence $licence, which does not suit mia's" >&2
+        echo "$crate has the licence $licence, which does not suit Mia's" >&2
         failed=1
     fi
     printf '%s\n    %s\n' "$crate: ${licence:-see its text}" "$repository" >> "$work/list"
@@ -70,7 +70,7 @@ for text in "$work"/syntaxes/*/*; do
     licence=$(basename "$(dirname "$text")")
     case $licence in
         Mit | Bsd2Clause | Bsd2ClauseFreeBsd | Bsd3Clause | Apache2 | Sublime | Unlicense | Wtfpl) ;;
-        *) echo "$(basename "$text") has the licence $licence, which mia does not know" >&2; exit 1 ;;
+        *) echo "$(basename "$text") has the licence $licence, which Mia does not know" >&2; exit 1 ;;
     esac
     printf '%s\n    %s\n' "$(basename "$text"): $licence" 'For colouring code' >> "$work/list"
     note "$(basename "$text")" "$text"
@@ -99,9 +99,9 @@ for font in crates/ui/assets/fonts/*.ttf; do
 done
 
 cat << 'END'
-mia contains the works below, each under its own licence. The list comes first, then the texts,
-each with those it belongs to. A few crates have been changed for mia: what differs in them is in
-the folder `patches` of mia's source. Rust's own library says in `rust-library.html`, beside this
+Mia contains the works below, each under its own licence. The list comes first, then the texts,
+each with those it belongs to. A few crates have been changed for Mia: what differs in them is in
+the folder `patches` of Mia's source. Rust's own library says in `rust-library.html`, beside this
 file, what it contains.
 
 END

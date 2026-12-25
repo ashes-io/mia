@@ -95,7 +95,7 @@ impl Core {
             Ok(Answer::Text(text)) => ToolResult::ok(text),
             Ok(Answer::Picture(png)) => ToolResult::picture(&png),
             Err(Refusal::NeedsPermit(permit)) => ToolResult::error(format!(
-                "Nothing was done, because only the user can allow you to {permit}. mia has asked \
+                "Nothing was done, because only the user can allow you to {permit}. Mia has asked \
                  them, and tells you what they say. Go on with what does not depend on it, or end \
                  your turn."
             )),

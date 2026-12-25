@@ -46,7 +46,7 @@ pub fn environment() -> Result<Environment, String> {
         }
         Err(error) => {
             let shell = shell.to_string_lossy().into_owned();
-            eprintln!("mia goes on without the environment of {shell}: {error}");
+            eprintln!("Mia goes on without the environment of {shell}: {error}");
             Err(shell)
         }
     }

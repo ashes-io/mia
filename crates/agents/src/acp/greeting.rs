@@ -49,7 +49,7 @@ impl Greeting {
         if agent.protocol_version != VERSION {
             let version = agent.protocol_version;
             return Err(OpenError::Refused(format!(
-                "It speaks version {version} of the Agent Client Protocol, and mia version {VERSION}."
+                "It speaks version {version} of the Agent Client Protocol, and Mia version {VERSION}."
             )));
         }
         Ok((greeting, agent.agent_capabilities))

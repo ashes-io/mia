@@ -425,7 +425,7 @@ pub fn trusted_project<'a>(
     let project = project.ok_or_else(|| {
         let names: Vec<_> = projects_in(workbench, space).map(|it| &*it.name).collect();
         match &names[..] {
-            [] => "There is no project yet. Ask the user to add one in mia.".into(),
+            [] => "There is no project yet. Ask the user to add one in Mia.".into(),
             names => format!("There is no project `{name}`, only: {}.", names.join(", ")),
         }
     })?;
@@ -434,7 +434,7 @@ pub fn trusted_project<'a>(
     }
     Err(format!(
         "Nothing was done: the user has not trusted the project `{}`, and only they can do that, \
-         in mia's list of projects. Tell them, and go on when they have.",
+         in Mia's list of projects. Tell them, and go on when they have.",
         project.name
     ))
 }

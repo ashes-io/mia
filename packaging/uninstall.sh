@@ -13,4 +13,4 @@ while read -r file; do
     (cd "$prefix" && rmdir -p "$(dirname "$file")" 2> /dev/null) || true
 done < "$prefix/share/mia/files"
 
-echo "mia is removed. Your bots, sessions and settings are still in ${XDG_DATA_HOME:-$HOME/.local/share}/mia"
+echo "Mia is removed. Your bots, sessions and settings are still in ${XDG_DATA_HOME:-$HOME/.local/share}/mia"

@@ -47,7 +47,7 @@ good-for-example = hard parts
 put-before = Move forward
 take-out = Remove
 
-cannot-use-tools-of-mia = Cannot use mia's tools
+cannot-use-tools-of-mia = Cannot use Mia's tools
 model-is-gone = The agent no longer has this model
 at-its-limit-until = At its limit until { $time }
 bot-is-gone = This bot no longer exists

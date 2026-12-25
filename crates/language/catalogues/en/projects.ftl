@@ -9,7 +9,7 @@ add-project = Add project
 no-such-folder = There is no such folder. Give its full path, such as /home/you/project.
 folder-is-a-project-already = This folder is already one of your projects.
 remove-this = Remove { $name }
-remove-from-mia = Remove { $name } from mia?
+remove-from-mia = Remove { $name } from Mia?
 
 # What deleted workers have left in a project.
 
@@ -19,7 +19,7 @@ commits-on-no-other-branch = { $count ->
     [one] The commit “{ $last }” is on no other branch.
    *[other] { $count } commits are on no other branch, the last being “{ $last }”.
 }
-repositories-not-looked-into = mia has not looked into the repositories inside it: { $folders }.
+repositories-not-looked-into = Mia has not looked into the repositories inside it: { $folders }.
 # One sentence after another.
 and-then = { $first } { $next }
 

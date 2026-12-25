@@ -13,7 +13,7 @@ Elegant code is a product requirement, on par with a beautiful interface.
 - Types carry the domain: a state that makes no sense cannot be constructed.
 - The program is modular and layered: domain, agent adapters, messaging, storage and interface are separate modules whose dependencies point one way, towards the domain. Each can be tested without the others.
 - Modules are deep: a small interface over substantial behaviour. What is peculiar to one agent CLI stays inside that agent's adapter, and adding an agent touches nothing else.
-- Solutions are general. mia learns what an agent is doing from signals the agent declares: protocol events, hooks, exit codes, reported capabilities. Text on a screen or in a reply is shown, never recognised by pattern to infer state; where no signal exists, the state is `Unknown` and the interface says so.
+- Solutions are general. Mia learns what an agent is doing from signals the agent declares: protocol events, hooks, exit codes, reported capabilities. Text on a screen or in a reply is shown, never recognised by pattern to infer state; where no signal exists, the state is `Unknown` and the interface says so.
 - Agents are told apart by the capabilities their adapter declares, so code outside the adapters has no branch on which agent it is.
 - No text for the user stands in the code. It has a name there, and its words in the catalogue of each language.
 - Each concept has one name, taken from `GLOSSARY.md`, and one implementation.

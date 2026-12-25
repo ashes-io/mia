@@ -195,7 +195,7 @@ async fn whatever_else_happens_is_told_in_a_line(cx: &mut TestAppContext) {
         "Ran ssh backup tail -n 50 reader.log, not allowed",
         "Ran cargo test --workspace, cut off",
         "Interrupted",
-        "mia asked the agent for the report that is still missing",
+        "Mia asked the agent for the report that is still missing",
         "You have not allowed the agent to open pages of printer.local",
         "The agent has a page back from you",
     ] {
@@ -1104,4 +1104,18 @@ async fn long_instructions_of_an_automation_are_cut_until_the_user_asks_for_the_
     user.press("ctrl-f");
     user.type_in("Instruction 18");
     assert!(user.sees("1 of 1") && prose_has(&mut user, "Instruction 18"));
+}
+
+#[gpui_kit::test]
+async fn a_table_in_markdown_gives_its_cells_breathing_room(cx: &mut TestAppContext) {
+    let table = "| Phase | Time |\n| --- | --- |\n| Parse | 4 ms |\n| Check | 9 ms |";
+    let talk = Script::since(9).after(0, says(table));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    let prose = user.see(|window| window.find("prose").bounds());
+    // Four padded rows (`pt(6)` top + `pt(6)` bottom + `17pt` line height + `1pt` hairline = ~30pt
+    // per row -> >= 84pt for 3 rows, vs ~51pt unpadded).
+    assert!(
+        prose.size.height >= px(84.),
+        "table cells should have vertical padding and row borders: {prose:?}"
+    );
 }

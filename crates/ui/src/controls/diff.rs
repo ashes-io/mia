@@ -44,6 +44,7 @@ pub fn line_counts((added, removed): (usize, usize), cx: &App) -> Div {
         .flex_none()
         .gap(pt(6.))
         .second()
+        .tabular()
         .children(count("+", added, p.green.text))
         .children(count("−", removed, p.red.text))
 }
@@ -104,7 +105,7 @@ fn row(
         .w_full()
         .children(number.map(|number| {
             let number = div().child(number.to_string()).text_color(p.faint);
-            number.flex_none().w(pt(34.)).text_right()
+            number.flex_none().w(pt(34.)).text_right().tabular()
         }))
         .child(
             div()

@@ -306,7 +306,7 @@ impl Start {
                 .keyboard_ring(cx);
             template.on_card(card, portrait, cx)
         });
-        beside_each_other(cards, pt(240.), TEMPLATES.len())
+        beside_each_other(cards, pt(240.), 3)
     }
 }
 
@@ -405,7 +405,7 @@ impl Render for Start {
             .child(
                 form_name(l.or_ask_a_bot(), None, cx)
                     .flex_none()
-                    .mt(pt(12.)),
+                    .mt(pt(20.)),
             )
             .child(self.templates(cx).flex_none())
             .child(div().flex_1())

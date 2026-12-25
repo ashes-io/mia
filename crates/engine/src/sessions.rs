@@ -426,7 +426,7 @@ impl Core {
             Step::Mail(messages) => self.deliver(session, messages),
             Step::Nudge(nudge) => self.send_nudge(session, nudge),
             Step::GiveUp => {
-                let why = "mia asked it for the report, and it ended its turn without one.";
+                let why = "Mia asked it for the report, and it ended its turn without one.";
                 self.give_up(session, NoReport::Withheld, why);
                 self.end_program(session, false);
             }

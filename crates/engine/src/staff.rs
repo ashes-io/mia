@@ -314,7 +314,7 @@ fn appoint(
 fn why_in_words(why: &WhyNot) -> String {
     match why {
         WhyNot::CannotStart(obstacle) => format!("cannot start: {obstacle}"),
-        WhyNot::NoTools => "does not have the tools of mia".into(),
+        WhyNot::NoTools => "does not have the tools of Mia".into(),
         WhyNot::NoSuchModel(_) => "does not offer this model".into(),
         WhyNot::Limited(_) => "has reached its usage limit".into(),
         WhyNot::BotGone => "is gone".into(),

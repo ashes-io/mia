@@ -132,7 +132,7 @@ async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestA
     assert_eq!(user.names(Role::Alert), [problem]);
     user.fill("Size of letters in a terminal", "16");
     user.click("Keys");
-    user.click("Go to mia");
+    user.click("Go to Mia");
     user.pause();
     let kept = user.kept("window").unwrap();
     assert_eq!(
@@ -165,11 +165,11 @@ async fn a_known_provider_is_added_with_two_clicks(cx: &mut TestAppContext) {
         (&*ollama.name, &*ollama.base_url, &ollama.key),
         ("Ollama", "http://localhost:11434/v1", &KeySource::None)
     );
-    assert!(user.sees("How mia reaches this provider"));
+    assert!(user.sees("How Mia reaches this provider"));
 
     user.click("Back to Providers");
     user.click("Ollama, OpenAI Chat Completions  ·  localhost:11434, No models");
-    assert!(user.sees("How mia reaches this provider"));
+    assert!(user.sees("How Mia reaches this provider"));
 }
 
 #[gpui_kit::test]
@@ -220,8 +220,8 @@ async fn every_change_to_a_provider_is_kept_at_once(cx: &mut TestAppContext) {
     user.click("Environment");
     user.fill("Variable", "GATEWAY_KEY");
     user.wait_to_see(
-        "The environment variable GATEWAY_KEY is not set, at least not for mia. If you have just \
-         set it, start mia again; one that only a shell sets is missing when mia is started from \
+        "The environment variable GATEWAY_KEY is not set, at least not for Mia. If you have just \
+         set it, start Mia again; one that only a shell sets is missing when Mia is started from \
          the desktop.",
     );
     user.click("Headers, limits, proxy");
@@ -342,7 +342,7 @@ async fn a_provider_is_removed_after_one_question(cx: &mut TestAppContext) {
     let mut user = in_settings("Providers", settings, cx).await;
     user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
     user.click("Remove Home…");
-    assert!(user.sees("Remove Home from mia?"));
+    assert!(user.sees("Remove Home from Mia?"));
     assert_eq!(user.kept(Settings::NAME), None);
     user.click("Remove Home");
     assert_eq!(kept(&user), [provider(2, "Work")]);
@@ -462,7 +462,7 @@ async fn a_new_provider_comes_with_its_key(cx: &mut TestAppContext) {
 
     user.fill("Key", KEY);
     user.click("Add the provider");
-    user.wait_to_see("How mia reaches this provider");
+    user.wait_to_see("How Mia reaches this provider");
     let secrets = user.backstage.secrets.borrow().clone();
     assert_eq!(kept(&user)[0].check_key(&secrets), Ok(()));
     user.wait_to_see("Stored in the system keyring");
@@ -520,7 +520,7 @@ async fn from_nothing_to_a_tested_model_with_an_option_mia_has_never_heard_of(
     user.click("house-2, added");
 
     user.click("Add an option");
-    user.click("One that mia does not know…");
+    user.click("One that Mia does not know…");
     user.click("Add the option");
     assert_eq!(user.names(Role::Alert), ["Fill this in"; 3]);
     user.fill("Name of the option", "Mood");
@@ -617,7 +617,7 @@ async fn an_option_of_any_kind_can_be_described(cx: &mut TestAppContext) {
     let mut user = in_settings("Models", with_providers([house]), cx).await;
     user.click("house-1, house-1");
     user.click("Add an option");
-    user.click("One that mia does not know…");
+    user.click("One that Mia does not know…");
     user.fill("Name of the option", "Warmth");
     user.click("A number");
     user.fill("From", "low");
@@ -952,9 +952,9 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
     let mut user = in_settings("Look and language", with_providers([house]), cx).await;
     for (words, found, there) in [
         ("commit", "Commit messages", "Titles"),
-        ("colour", "Theme", "How mia looks"),
-        ("cotta", "cottage-1", "What mia sends"),
-        ("house", "House", "How mia reaches this provider"),
+        ("colour", "Theme", "How Mia looks"),
+        ("cotta", "cottage-1", "What Mia sends"),
+        ("house", "House", "How Mia reaches this provider"),
         ("proxy", "Providers", "Add a provider"),
     ] {
         user.fill("Search the settings", words);
@@ -982,7 +982,7 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
     user.press("ctrl-k");
     user.type_in("cottage");
     user.press("enter");
-    assert!(user.sees("What mia sends"));
+    assert!(user.sees("What Mia sends"));
 
     // In another language, both its own words and the English ones find the setting.
     user.cx
@@ -1008,7 +1008,7 @@ async fn the_palette_leads_to_any_setting(cx: &mut TestAppContext) {
     user.press("ctrl-1 ctrl-k");
     user.type_in("cottage");
     user.press("enter");
-    assert!(user.sees("What mia sends"));
+    assert!(user.sees("What Mia sends"));
 }
 
 // Limits
@@ -1376,7 +1376,7 @@ async fn the_page_of_the_browser_says_which_one_it_is(cx: &mut TestAppContext) {
     let gone = NoBrowser::ChosenMissing("/opt/chrome".into());
     now_finds(Err(gone), &mut user);
     assert!(user.sees("The browser you have chosen is gone"));
-    user.click("Let mia find one");
+    user.click("Let Mia find one");
     assert_eq!(browser_settings(&user).program, None);
 }
 
@@ -1416,7 +1416,7 @@ async fn a_browser_is_downloaded_when_there_is_none(cx: &mut TestAppContext) {
     browser.finds(Ok(program.clone()));
     browser.fetches(Fetched::Done(Ok(program)));
     user.cx.run_until_parked();
-    assert!(user.sees("Chrome for Testing 150.0, downloaded by mia"));
+    assert!(user.sees("Chrome for Testing 150.0, downloaded by Mia"));
     assert_eq!(user.names(Role::Alert), [""; 0]);
 }
 
@@ -1495,7 +1495,7 @@ async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
     fs::write(&letter, "Dear Lin").unwrap();
     user.click("Choose a picture…");
     (user.cx).simulate_path_prompt_response(|_| Some(vec![letter]));
-    let problem = "This is no picture that mia knows. Take a PNG, JPEG or WebP.";
+    let problem = "This is no picture that Mia knows. Take a PNG, JPEG or WebP.";
     user.wait(|user| user.names(Role::Alert) == [problem]);
     assert_eq!(user_settings(&user).picture, None);
 
@@ -1563,7 +1563,7 @@ async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext)
 
     // Keys that mean something already stay what they are.
     for (keys, problem) in [
-        ("ctrl-q", "These keys belong to “Quit mia” already"),
+        ("ctrl-q", "These keys belong to “Quit Mia” already"),
         (
             "j",
             "These keys would write something. Hold Ctrl, Alt or Super with them.",
@@ -1867,7 +1867,7 @@ async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
     assert_eq!(user.backstage.remote.borrow().tls, RemoteTls::Proxy);
     assert!(user.everything().contains("127.0.0.1:7443"));
 
-    user.click("mia’s own certificate");
+    user.click("Mia’s own certificate");
     assert_eq!(user.backstage.remote.borrow().tls, RemoteTls::Own);
 
     user.click("Pair a device");

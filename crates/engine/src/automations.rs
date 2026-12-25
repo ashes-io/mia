@@ -122,7 +122,7 @@ impl Core {
         if let Some((_, Planner::User)) = known {
             return Err(format!(
                 "Nothing was changed: the user has planned `{}`, and only they change it, under \
-                 Automations in mia. Tell them what to change, or take another name.",
+                 Automations in Mia. Tell them what to change, or take another name.",
                 new.name
             ));
         }
@@ -176,7 +176,7 @@ impl Core {
         if known.planned_by == Planner::User {
             return Err(format!(
                 "Nothing was changed: the user has planned `{name}`, and only they delete it, \
-                 under Automations in mia."
+                 under Automations in Mia."
             ));
         }
         let (id, name) = (known.id, known.plan.name.clone());

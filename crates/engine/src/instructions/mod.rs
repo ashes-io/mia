@@ -306,7 +306,7 @@ pub fn nudge(nudge: &Nudge) -> String {
              help, use `ask_user`. This is how things stand.\n\n"
             .into(),
         Nudge::ContextFull => "Your context is nearly full. Leave the lead of the mission to a \
-             fresh member now: call `hand_over_lead`, and say in it what is not in mia and has to \
+             fresh member now: call `hand_over_lead`, and say in it what is not in Mia and has to \
              be known. Begin nothing new before that."
             .into(),
         Nudge::Pages(news) => news.iter().map(about_pages).collect::<Vec<_>>().join("\n"),

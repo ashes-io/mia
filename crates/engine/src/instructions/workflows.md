@@ -11,9 +11,9 @@ The script is written in Starlark, a small dialect of Python, and leads the miss
 - `phase("Review")` begins a part with a name, and `log("…")` tells the user something on the way.
 - `print("…")` adds to the output. That is what you hear when the script is through.
 
-A member with a duty that changes something, such as `build`, works in a worktree of its own. mia joins its changes to the branch of the mission before the script gets the result, so whoever begins after that has them. Members that change something at the same time must not touch the same files. Once the script is through, the user decides on all of it as one change.
+A member with a duty that changes something, such as `build`, works in a worktree of its own. Mia joins its changes to the branch of the mission before the script gets the result, so whoever begins after that has them. Members that change something at the same time must not touch the same files. Once the script is through, the user decides on all of it as one change.
 
-mia runs the script again from the top whenever there is a new result, with all results so far. So it must do the same every time: what it asks for must not depend on who is ready first.
+Mia runs the script again from the top whenever there is a new result, with all results so far. So it must do the same every time: what it asks for must not depend on who is ready first.
 
 A script can be kept as a file `.mia/workflows/NAME.star` in the project. Its first line is a comment that says what it is for. `begin_mission` starts it by its name, given as `kept_script`, with values that it finds in the dictionary `args`. The user agrees to each script once, and again after it was changed.
 

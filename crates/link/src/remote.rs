@@ -1292,7 +1292,7 @@ pub enum ConnectError {
     #[error("too many attempts; wait a moment and try again")]
     TooManyAttempts,
     #[error(
-        "the other computer runs mia {service_version}, and this computer has {window_version}"
+        "the other computer runs Mia {service_version}, and this computer has {window_version}"
     )]
     VersionMismatch {
         service_version: String,
@@ -1730,7 +1730,7 @@ fn default_service_name() -> String {
         .ok()
         .map(|s| sanitize_name(&s))
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "mia".into())
+        .unwrap_or_else(|| "Mia".into())
 }
 
 /// Discovers local interface addresses without spawning subprocesses or unsafe code.

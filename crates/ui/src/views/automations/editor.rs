@@ -327,6 +327,7 @@ impl Editor {
         div()
             .v_flex()
             .w_full()
+            .items_end()
             .gap(pt(8.))
             .child(toggle)
             .children(fields)
@@ -414,6 +415,10 @@ impl Render for Editor {
         let precheck = FormLine::new(l.only_if_it_is_worth_it(), self.precheck(cx))
             .hint(l.what_a_precheck_does())
             .problem(gap(&[Gap::Command, Gap::Folder]));
+        let precheck = match self.has_precheck {
+            true => precheck,
+            false => precheck.small(),
+        };
         let lines =
             bot.into_iter()
                 .chain([named])

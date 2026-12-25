@@ -176,7 +176,7 @@ impl Core {
         {
             return Err(format!(
                 "Nothing was changed: the changes of `{name}` are still in its worktree, and only the \
-                 user says what becomes of them. mia asks them when you end your turn, and you \
+                 user says what becomes of them. Mia asks them when you end your turn, and you \
                  get a message when they have decided. Leave #{item} open until then."
             ));
         }
@@ -198,7 +198,7 @@ impl Core {
                 Ok(Some(worker)) => {
                     let name = self.name_of(Party::Worker(worker));
                     let told = format!(
-                        "mia now joins the work of `{name}` to the branch of the mission. \
+                        "Mia now joins the work of `{name}` to the branch of the mission. \
                          #{item} is done as soon as that is through. If something is in the way, \
                          `{name}` sees to it and reports again."
                     );

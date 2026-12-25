@@ -33,7 +33,7 @@ did-give-page = 将页面交给你
 did-close-page = 关闭了页面
 
 did-use-browser = 使用了浏览器
-did-things = 在mia中进行了{ $count }项操作
+did-things = 在Mia中进行了{ $count }项操作
 
 gone-item = 已不存在的事项
 gone-automation = （已不存在）

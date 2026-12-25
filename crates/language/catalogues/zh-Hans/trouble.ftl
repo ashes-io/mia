@@ -1,9 +1,9 @@
-mia-is-already-running = mia已在运行
-how-to-use-the-running-one = 请在已打开的窗口中继续。若没有窗口，请退出另一个mia后重试。
-mia-is-too-old = mia的版本低于其数据
-what-to-do-when-too-old = 数据由更新版本的mia写入，请安装最新版本后打开。数据未作改动。
-mias-data-is-damaged = mia的数据已损坏
+mia-is-already-running = Mia已在运行
+how-to-use-the-running-one = 请在已打开的窗口中继续。若没有窗口，请退出另一个Mia后重试。
+mia-is-too-old = Mia的版本低于其数据
+what-to-do-when-too-old = 数据由更新版本的Mia写入，请安装最新版本后打开。数据未作改动。
+mias-data-is-damaged = Mia的数据已损坏
 what-to-do-when-damaged = 可将mia.db的备份放回文件夹后重试，或移走该文件重新开始。数据未作改动。
-mia-cannot-reach-its-data = mia无法读写数据
+mia-cannot-reach-its-data = Mia无法读写数据
 what-to-do-when-unreachable = 请确认磁盘有可用空间且文件夹归你所有，然后重试。
 quit = 退出

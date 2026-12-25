@@ -289,7 +289,7 @@ impl Link {
             while let Ok((question, answer)) = debug_rx.recv().await {
                 if matches!(question.clone().read(), Ok(DebugCall::Mia(_))) {
                     let _ =
-                        answer.send(ToolResult::error("mia's service runs on another computer"));
+                        answer.send(ToolResult::error("Mia's service runs on another computer"));
                     continue;
                 }
                 let Some(window) = link.window() else {
@@ -914,7 +914,7 @@ fn come_to_front(window: &Entity<MainWindow>, desktop: &Desktop, is_new: bool, c
         match (x11_window(window), display, desktop.startup_id()) {
             (Some(id), Some(display), Some(start)) => {
                 if let Err(error) = startup::finish(display, id, start) {
-                    eprintln!("mia cannot bring its window to the front: {error}");
+                    eprintln!("Mia cannot bring its window to the front: {error}");
                 }
             }
             // The desktop itself decides about a new window.

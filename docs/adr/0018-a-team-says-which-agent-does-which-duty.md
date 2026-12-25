@@ -8,9 +8,9 @@ Several agents work together on a mission, and each duty wants something else: a
 - **An entry is an agent with its model, or "as the bot", or one of the user's bots**, who then takes part with its own identity and agent.
 - **Judges rather run elsewhere.** A judging duty prefers an entry with another agent than the one whose work it judges, then one with another model, then any. Where it had to take the same one, the judgement says so. The user can turn this off for a row.
 - **A mission takes a copy when it begins.** Before that the user sees who will do each duty, as things stand at that moment, and can change it for this mission alone or keep it as a team. Later changes count for members that come after them. A member at work can get another model or other options from its next turn on; for another agent, a new member takes over its worktree.
-- **When an entry cannot work**, because the agent is missing, does not have mia's tools, no longer has the model or has reached a limit, the next one does, and the user sees which and why. If a limit ends the work in the middle, the next entry takes over; without one, the member waits until the limit ends. If nobody is left for a duty, the user is asked.
-- **How hard it thinks** is an option like others, and belongs to the model: names, number and default of its levels are different everywhere. The adapter says which option it is, and gives its levels from the least to the most. mia shows the agent's own word and how far up it is, and never turns the "high" of one model into that of another. With another model it is that model's default again.
-- **Without any setup** everybody is as the bot, and judges run on another agent where one is installed. mia never picks a model by name: what is good changes every month, and mia does not know what the user pays for.
+- **When an entry cannot work**, because the agent is missing, does not have Mia's tools, no longer has the model or has reached a limit, the next one does, and the user sees which and why. If a limit ends the work in the middle, the next entry takes over; without one, the member waits until the limit ends. If nobody is left for a duty, the user is asked.
+- **How hard it thinks** is an option like others, and belongs to the model: names, number and default of its levels are different everywhere. The adapter says which option it is, and gives its levels from the least to the most. Mia shows the agent's own word and how far up it is, and never turns the "high" of one model into that of another. With another model it is that model's default again.
+- **Without any setup** everybody is as the bot, and judges run on another agent where one is installed. Mia never picks a model by name: what is good changes every month, and Mia does not know what the user pays for.
 - **Duties that the user adds** have a row in every team, "as the bot" until it is changed. Workflows name duties and never models, so that they work for everybody.
 - **What an agent may do without asking** is not in the team. A mission has the permission mode of its bot, and none of its members can raise it.
 
@@ -18,7 +18,7 @@ Several agents work together on a mission, and each duty wants something else: a
 
 - **Levels that inherit from each other**, for all, for a bot, for a formation, for a duty, each for agent, model and options: every wish can be said, and nobody can tell any more what applies. With one table that is copied, what the user sees is what runs.
 - **The lead picks any model it likes**: the most expensive one gets the smallest job, and names are made up.
-- **mia rates models as strong or fast**, or sorts work by how hard it is: a guess that is out of date with the next release.
+- **Mia rates models as strong or fast**, or sorts work by how hard it is: a guess that is out of date with the next release.
 - **One scale of effort for all models**: "medium" would mean four different things, and some models have no such option at all.
 
 ## Consequences

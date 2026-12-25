@@ -483,7 +483,7 @@ fn the_engines_answer_is_what_the_model_reads() {
             "There is no bot `X`.",
             true,
         ),
-        (None, "mia could not do this", true),
+        (None, "Mia could not do this", true),
     ];
     for (answer, text, is_error) in cases {
         server.call(3, "overview", json!({}));
@@ -937,7 +937,7 @@ fn without_mia_or_a_current_token_the_server_says_why_it_does_not_start() {
     let refused = |access| {
         let (content, complaint) = Server::start(access).end();
         assert!(!content);
-        assert!(complaint.contains("mia is not running"), "{complaint}");
+        assert!(complaint.contains("Mia is not running"), "{complaint}");
     };
     refused(&revoked);
     drop(mia.bridge);

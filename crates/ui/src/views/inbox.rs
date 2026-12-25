@@ -8,7 +8,8 @@ use mia_domain::{SessionId, Work};
 
 use super::{beside_each_other, head, page};
 use crate::{
-    ActiveLanguage as _, Measures as _, Surfaces as _, empty_state, pt, section_label,
+    ActiveLanguage as _, ActivePalette as _, Measures as _, Surfaces as _, empty_state, pt,
+    section_label,
     window::{desk::Desk, entries},
 };
 
@@ -63,11 +64,24 @@ const NARROWEST: f32 = 428.;
 const AROUND: f32 = 90.;
 
 /// Rows that belong together, with the name for them all.
-fn group(name: &str, count: usize, rows: Vec<AnyElement>, cx: &App) -> impl IntoElement + use<> {
+fn group(
+    name: &str,
+    count: usize,
+    entries: Vec<Vec<AnyElement>>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let line = cx.palette().line;
+    let mut card = div().v_flex().p(pt(4.)).card(cx);
+    for (nth, rows) in entries.into_iter().enumerate() {
+        if nth > 0 {
+            card = card.child(div().h(pt(1.)).mx(pt(8.)).bg(line));
+        }
+        card = card.children(rows);
+    }
     div()
         .v_flex()
         .child(section_label(name.to_owned(), count, cx))
-        .child(div().v_flex().p(pt(4.)).card(cx).children(rows))
+        .child(card)
 }
 
 /// A piece of work with those who are at it.
@@ -130,18 +144,19 @@ impl Render for Inbox {
                 .is_some_and(|mission| mission.terms.goal != item.id),
         };
         let works: Vec<_> = works.iter().filter(|work| !is_in_mission(work)).collect();
-        let in_progress: Vec<_> = works.iter().flat_map(|work| rows(desk, work, cx)).collect();
+        let in_progress: Vec<_> = works.iter().map(|work| rows(desk, work, cx)).collect();
         let in_progress =
             (!works.is_empty()).then(|| group(l.in_progress(), works.len(), in_progress, cx));
         let decisions = decided.iter().enumerate();
         let decisions: Vec<_> = decisions
-            .map(|(nth, it)| entries::decided(desk, nth, it, cx).into_any_element())
+            .map(|(nth, it)| vec![entries::decided(desk, nth, it, cx).into_any_element()])
             .collect();
         let decided =
             (!decided.is_empty()).then(|| group(l.decided_today(), decided.len(), decisions, cx));
         let room = cx.points(window.viewport_size().width) - AROUND;
         let narrowest = pt(NARROWEST.min(room));
         let below = div()
+            .gap(pt(12.))
             .child(beside_each_other(cards, narrowest, 2))
             .children(in_progress)
             .children(decided);

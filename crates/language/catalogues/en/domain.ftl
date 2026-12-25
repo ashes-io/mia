@@ -16,7 +16,7 @@ its-agent-is-at-its-limit = Its agent is at its usage limit
 stopped-by-its-bot = Stopped by its bot
 stopped-by-you = Stopped by you
 stopped-for-want-of-trust = Stopped, because the project is not trusted
-cut-off-when-mia-ended = Cut off when mia ended
+cut-off-when-mia-ended = Cut off when Mia ended
 someone-who-is-gone = Someone who is gone
 at-limit = This has gone on for long without you. Go on?
 mission-is-proposed = Begin a mission for “{ $goal }”?
@@ -29,8 +29,8 @@ mission-out-of-tokens = Its agents have used as many tokens as you allow a missi
 mission-out-of-time = It has gone on for as long as you allow a mission.
 mission-is-silent = Nobody in it is at work any more, the goal is not reached, and whoever leads it did nothing about that.
 nobody-judges-the-work = Work is waiting to be judged, but nobody who was asked has given a judgement.
-work-cannot-be-joined = mia cannot join the work in the mission “{ $goal }”
-why-it-cannot-be-joined = The reason: { $hurdle }. mia tries again every minute.
+work-cannot-be-joined = Mia cannot join the work in the mission “{ $goal }”
+why-it-cannot-be-joined = The reason: { $hurdle }. Mia tries again every minute.
 mission-lacks-a-lead = One member after the other that was to lead it has failed.
 mission-does-not-pass = Judges have found something wrong with it again and again.
 let-the-mission-go-on = Go on
@@ -64,7 +64,7 @@ belongs-to-a-mission = it belongs to a mission that goes on
 others-have-to-judge-it-first = others have to judge the work first
 nothing-is-left-to-decide = nothing has to be decided any more
 workers-are-still-on-it = workers are still on the item
-mia-is-about-to-end = mia is about to end
+mia-is-about-to-end = Mia is about to end
 secrets-need-an-encrypted-line = secrets go to another computer only over a paired and encrypted connection
 work-is-done = The work is done. What becomes of the changes?
 work-ended-early = The work ended before it was done. What becomes of the changes?
@@ -77,8 +77,8 @@ asks-first = Asks first
 edits-files-freely = Edits files freely
 full-access = Full access
 cut-off = { $count ->
-    [one] mia ended while a worker was on “{ $title }”
-   *[other] mia ended while { $count } workers were at work
+    [one] Mia ended while a worker was on “{ $title }”
+   *[other] Mia ended while { $count } workers were at work
 }
 can-go-on-in = Can go on in { $time }
 failed-because = Failed: { $reason }
@@ -91,13 +91,13 @@ did-it-arrive = { $count ->
 }
 
 # Why an agent does not start, or an automation does not do what it is for.
-project-is-no-longer-here = The project is no longer in mia
+project-is-no-longer-here = The project is no longer in Mia
 project-is-not-trusted = You have not trusted the project
-does-not-know-the-agent = mia does not know the agent { $name }
+does-not-know-the-agent = Mia does not know the agent { $name }
 agent-does-not-have-this-mode = The agent does not have this mode
 is-not-installed = { $program } is not installed
 program-does-not-run = { $program } does not run: { $reason }
-is-too-old = { $program } { $found } is too old, mia needs { $needed }
+is-too-old = { $program } { $found } is too old, Mia needs { $needed }
 value-is-no-longer-there = The value of { $variable } is no longer in the keyring
 keyring-cannot-be-used = The keyring cannot be used: { $reason }
 no-worktree-could-be-made = No worktree could be made for it: { $reason }

@@ -13,7 +13,7 @@ use gpui_kit::{component::ThemeMode, platform, test::TestQueryExt as _};
 use mia_ui::{Language, choose_language};
 
 /// What is called the same in every language, and what CLDR says and no catalogue.
-const NAMES: &str = "mia English Cron Gemini AM PM Mon Tue Wed Thu Fri Sat Sun \
+const NAMES: &str = "Mia mia English Cron Gemini AM PM Mon Tue Wed Thu Fri Sat Sun \
                      Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec \
                      Monday Tuesday Wednesday Thursday Friday Saturday Sunday \
                      Ctrl Alt Shift Super Enter Escape Tab and k M";

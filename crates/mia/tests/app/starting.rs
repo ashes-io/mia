@@ -80,8 +80,8 @@ fn what_a_killed_mia_leaves_behind_is_no_obstacle() {
 #[test]
 fn the_command_line_speaks_the_language_of_the_user() {
     for (locale, words) in [
-        ("en_US.UTF-8", "end mia, and cut off what is at work"),
-        ("zh_CN.UTF-8", "结束 mia，中断正在进行的工作"),
+        ("en_US.UTF-8", "end Mia, and cut off what is at work"),
+        ("zh_CN.UTF-8", "结束 Mia，中断正在进行的工作"),
     ] {
         let mut mia = std::process::Command::new(program());
         let told = mia.arg("--help").env_clear().env("LANG", locale).output();

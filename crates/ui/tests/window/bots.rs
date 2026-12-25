@@ -430,11 +430,11 @@ async fn a_bot_can_have_a_picture_of_the_users_own(cx: &mut TestAppContext) {
 
     user.click("Change its looks");
     choose(&mut user, letter);
-    assert!(user.sees("This is no picture that mia knows. Take a PNG, JPEG or WebP."));
+    assert!(user.sees("This is no picture that Mia knows. Take a PNG, JPEG or WebP."));
     assert_eq!(edited(&user), []);
 
     choose(&mut user, photograph);
-    assert!(!user.sees("This is no picture that mia knows. Take a PNG, JPEG or WebP."));
+    assert!(!user.sees("This is no picture that Mia knows. Take a PNG, JPEG or WebP."));
     let [bot] = &edited(&user)[..] else {
         panic!("the bot was changed once");
     };

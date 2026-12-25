@@ -75,7 +75,7 @@ async fn the_letters_and_keys_of_a_terminal_are_to_the_users_liking(cx: &mut Tes
     user.press("enter");
     user.fill("Size of letters in a terminal", "26");
     user.click("Keys");
-    user.click("Go to mia");
+    user.click("Go to Mia");
     user.press("ctrl-k");
     user.type_in("new parser");
     user.press("enter");

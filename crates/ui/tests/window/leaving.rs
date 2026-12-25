@@ -54,7 +54,7 @@ async fn whoever_closes_the_window_during_work_is_told_once_that_mia_goes_on(
     let working = [("Fix the parser", SessionState::Working)];
     let mut first = user(&working, Language::EN, cx).await;
     assert!(!close(&mut first));
-    let told = "One session goes on without the window. To get the window back, start mia again.";
+    let told = "One session goes on without the window. To get the window back, start Mia again.";
     assert!(says(&mut first, told));
     first.press("escape");
     assert!(!says(&mut first, told));
@@ -85,14 +85,14 @@ async fn quitting_names_what_it_cuts_off(cx: &mut TestAppContext) {
     ];
     let mut user = user(&sessions, Language::ZH_HANS, cx).await;
     user.press("ctrl-q");
-    let question = "“解析器”、“发版说明”、“清理”和另外 1 个会话将中断，下次打开 mia 后可以继续。";
+    let question = "“解析器”、“发版说明”、“清理”和另外 1 个会话将中断，下次打开 Mia 后可以继续。";
     assert!(says(&mut user, question));
     user.click("继续工作");
     assert!(!says(&mut user, question));
     assert!(!user.backstage.has_quit.get());
 
     user.press("ctrl-q");
-    user.click("退出 mia");
+    user.click("退出 Mia");
     assert!(user.backstage.has_quit.get());
 }
 
@@ -103,7 +103,7 @@ async fn the_palette_quits_too_and_asks_only_if_something_is_at_work(cx: &mut Te
     user.press("ctrl-k");
     user.type_in("quit");
     user.press("enter");
-    let question = "“Fix the parser” is cut off and can go on when mia runs again.";
+    let question = "“Fix the parser” is cut off and can go on when Mia runs again.";
     assert!(says(&mut user, question));
     user.press("escape");
 
@@ -127,5 +127,5 @@ async fn the_palette_quits_too_and_asks_only_if_something_is_at_work(cx: &mut Te
     assert!(user.backstage.has_quit.get());
     // An automation keeps mia going, though nothing is at work.
     assert!(!close(&mut user));
-    assert!(user.sees("mia keeps working"));
+    assert!(user.sees("Mia keeps working"));
 }

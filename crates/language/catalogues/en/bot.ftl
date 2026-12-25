@@ -18,7 +18,7 @@ another-bot-has-this-name = Another bot has this name
 what-it-is-for = What it is for
 what-it-may-do = What it may do
 only-the-agent-decides = Only the agent itself decides that
-chat-is-mias-own-view = Chat is mia's own view, Terminal the agent's own interface
+chat-is-mias-own-view = Chat is Mia's own view, Terminal the agent's own interface
 asking-for-models = Asking { $agent } for its models…
 
 # Whether its agent can run on this machine.
@@ -27,7 +27,7 @@ agent-is-too-old = Too old
 agent-does-not-run = Does not run
 how-to-install-it = How to install it
 install-it = { $agent } is not installed. Install it and sign in there once; until then nothing can start with it.
-no-such-program = There is no program { $program } that mia could start.
+no-such-program = There is no program { $program } that Mia could start.
 
 # What is lost with a bot, or with a project that bots work in. $things are those that follow, as
 # far as there are any.

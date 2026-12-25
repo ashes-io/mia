@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=mia
+Name=Mia
 GenericName=Workbench for coding agents
 GenericName[zh_CN]=编程agent工作台
 GenericName[zh_TW]=程式開發agent工作台
@@ -24,8 +24,8 @@ SingleMainWindow=true
 Actions=quit;
 
 [Desktop Action quit]
-Name=Quit mia
-Name[zh_CN]=退出 mia
-Name[zh_TW]=結束 mia
-Name[ja]=mia を終了
+Name=Quit Mia
+Name[zh_CN]=退出 Mia
+Name[zh_TW]=結束 Mia
+Name[ja]=Mia を終了
 Exec="@PREFIX@/bin/mia" quit

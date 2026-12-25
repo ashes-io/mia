@@ -25,7 +25,7 @@ pub enum CliError {
     Missing(String),
     #[error("{} does not run: {reason}", program.display())]
     Broken { program: PathBuf, reason: String },
-    #[error("{} has version {found}, but mia needs {needed}", program.display())]
+    #[error("{} has version {found}, but Mia needs {needed}", program.display())]
     TooOld {
         program: PathBuf,
         found: Version,

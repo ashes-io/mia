@@ -97,7 +97,7 @@ impl Gallery {
             .h_flex()
             .gap(pt(8.))
             .child(mark(pt(26.)))
-            .child(div().heading().child("mia"))
+            .child(div().heading().child("Mia"))
             .child(div().flex_1())
             .child(choice(
                 "appearance",
@@ -919,7 +919,7 @@ fn open_window() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
-            window.set_window_title("mia gallery");
+            window.set_window_title("Mia gallery");
             cx.new(|cx| Gallery::new(window, cx))
         })
         .detach_and_log_err(cx);
