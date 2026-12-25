@@ -191,3 +191,77 @@ async fn the_palette_changes_the_mode(cx: &mut TestAppContext) {
     };
     assert_eq!(user.asked(), [switch.into()]);
 }
+
+#[gpui_kit::test]
+async fn what_is_typed_while_the_interface_is_on_its_way_reaches_it_from_the_first_letter(
+    cx: &mut TestAppContext,
+) {
+    for via_search in [false, true] {
+        let terminal = sample::interface("printf 'Agent> '");
+        let mut user = in_terminal(SessionState::Working, None, cx).await;
+        if via_search {
+            user.press("ctrl-shift-w");
+            user.press("ctrl-shift-k");
+            user.type_in("new parser");
+            user.press("enter");
+        }
+        // Typed before the terminal arrives over the link, including an edited mistake.
+        user.type_in("Do x");
+        user.press("backspace");
+
+        let (backstage, shown) = (user.backstage.clone(), Some(terminal.clone()));
+        (user.cx).update(|cx| backstage.show_terminal(id(SESSION), shown, cx));
+
+        user.type_in("the tests pass");
+        let hears_all = (0..300).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            shows(&terminal, "Do the tests pass")
+        });
+        assert!(
+            hears_all,
+            "via_search={via_search}: early letters were lost"
+        );
+    }
+
+    // Keys also wait as keys, not bytes, so a program that turns on Kitty keyboard protocol gets
+    // the escape sequence it asked for.
+    let kitty = sample::interface(r"stty raw -echo; printf '\e[>3uready\r\n'; exec cat -vT");
+    user_waits_for_ready(&kitty);
+    let mut user = in_terminal(SessionState::Working, None, cx).await;
+    user.press("shift-enter");
+    let (backstage, shown) = (user.backstage.clone(), Some(kitty.clone()));
+    (user.cx).update(|cx| backstage.show_terminal(id(SESSION), shown, cx));
+    user.wait(|_| shows(&kitty, "^[[13;2u"));
+}
+
+#[gpui_kit::test]
+async fn keys_typed_before_opening_search_or_leaving_do_not_spill_into_the_terminal(
+    cx: &mut TestAppContext,
+) {
+    let terminal = sample::interface("printf 'Agent> '");
+    let mut user = in_terminal(SessionState::Working, None, cx).await;
+    user.type_in("Do ");
+
+    // Global shortcuts still work at once while waiting, and opening Search drops buffered keys.
+    user.press("ctrl-shift-k");
+    assert!(user.sees("New bot, Go to"));
+    user.type_in("elsewhere");
+
+    let (backstage, shown) = (user.backstage.clone(), Some(terminal.clone()));
+    (user.cx).update(|cx| backstage.show_terminal(id(SESSION), shown, cx));
+    user.press("escape");
+    user.pause();
+    thread::sleep(Duration::from_millis(150));
+    assert!(!shows(&terminal, "Do"));
+    assert!(!shows(&terminal, "elsewhere"));
+}
+
+fn user_waits_for_ready(terminal: &Terminal) {
+    for _ in 0..300 {
+        if shows(terminal, "ready") {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("terminal recorder did not become ready");
+}

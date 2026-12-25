@@ -1,6 +1,6 @@
 //! One session in the mode that it has: as a conversation, or in the agent's own interface.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{ops::Range, path::PathBuf, sync::Arc};
 
 use gpui_kit::{
     component::{ActiveTheme as _, StyledExt as _, WindowExt as _},
@@ -20,9 +20,16 @@ use crate::{
     pt,
     setup::Setup,
     standing::standing,
-    terminal::FindText,
+    terminal::{CONTEXT as TERMINAL_CONTEXT, FindText, PasteClipboard, PendingInput},
     window::desk::{Desk, Finds},
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    Waiting,
+    Conversation(EntityId),
+    Terminal(EntityId),
+}
 
 pub struct SessionView {
     desk: Entity<Desk>,
@@ -35,11 +42,16 @@ pub struct SessionView {
     setup: Entity<Setup>,
     /// For as long as the program runs whose interface it shows.
     pane: Option<Entity<TerminalPane>>,
-    /// Which of the two is on screen, and has got the keyboard if that was wanted.
-    shown: Option<EntityId>,
+    /// Which part is on screen, and has got the keyboard if that was wanted.
+    shown: Option<Shown>,
     /// The keyboard is wanted here as soon as there is something that can take it.
     wants_focus: bool,
     focus: FocusHandle,
+    /// Holds the keyboard and what is typed while a running program's terminal is on its way.
+    waiting_focus: FocusHandle,
+    pending: Vec<PendingInput>,
+    preedit: String,
+    _waiting_subscriptions: [Subscription; 2],
 }
 
 impl SessionView {
@@ -75,6 +87,14 @@ impl SessionView {
             }
         })
         .detach();
+        let waiting_focus = cx.focus_handle();
+        let waiting_subscriptions = [
+            cx.on_focus(&waiting_focus, window, |_, _, cx| cx.notify()),
+            cx.on_blur(&waiting_focus, window, |view, _, _| {
+                view.pending.clear();
+                view.preedit.clear();
+            }),
+        ];
         Self {
             desk: desk.clone(),
             session,
@@ -86,6 +106,10 @@ impl SessionView {
             shown: None,
             wants_focus: false,
             focus: cx.focus_handle(),
+            waiting_focus,
+            pending: Vec::new(),
+            preedit: String::new(),
+            _waiting_subscriptions: waiting_subscriptions,
         }
     }
 
@@ -93,10 +117,13 @@ impl SessionView {
     /// happens at once, so that the next key goes there.
     pub fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.desk.read(cx).workbench().session(self.session);
-        let speaks = match session.map(|session| session.mode) {
-            Some(Mode::Chat) => self.conversation.as_ref().map(|it| it.focus_handle(cx)),
-            Some(Mode::Terminal) => self.pane.as_ref().map(|it| it.focus_handle(cx)),
-            None => None,
+        let speaks = match session.map(|session| (session.mode, session.state.has_program())) {
+            Some((Mode::Chat, _)) => self.conversation.as_ref().map(|it| it.focus_handle(cx)),
+            Some((Mode::Terminal, _)) if self.pane.is_some() => {
+                self.pane.as_ref().map(|it| it.focus_handle(cx))
+            }
+            Some((Mode::Terminal, true)) => Some(self.waiting_focus.clone()),
+            _ => None,
         };
         if let Some(focus) = speaks {
             return window.focus(&focus, cx);
@@ -178,16 +205,24 @@ impl Render for SessionView {
             return div().into_any_element();
         };
         let terminal = self.closeup.read(cx).terminal().cloned();
-        let has_focus = self.focus.contains_focused(window, cx);
+        let has_focus =
+            self.focus.contains_focused(window, cx) || self.waiting_focus.is_focused(window);
+        let mut arrived_pane = None;
         let (content, speaks) = match (session.mode, terminal) {
             (Mode::Chat, _) => {
+                self.pending.clear();
+                self.preedit.clear();
                 let conversation = self.conversation(window, cx);
-                let speaks = (conversation.entity_id(), conversation.focus_handle(cx));
+                let speaks = (
+                    Shown::Conversation(conversation.entity_id()),
+                    conversation.focus_handle(cx),
+                );
                 (conversation.into_any_element(), Some(speaks))
             }
             (Mode::Terminal, Some(terminal)) => {
                 let pane = self.pane(terminal, window, cx);
-                let speaks = (pane.entity_id(), pane.focus_handle(cx));
+                arrived_pane = Some(pane.clone());
+                let speaks = (Shown::Terminal(pane.entity_id()), pane.focus_handle(cx));
                 let pane = div()
                     .size_full()
                     .drag_over::<ExternalPaths>(|over, _, _, cx| over.bg(cx.palette().quiet))
@@ -206,18 +241,75 @@ impl Render for SessionView {
                     .justify_center()
                     .p(pt(20.))
                     .child(div().max_w(pt(460.)).children(standing));
-                (standing.into_any_element(), None)
+                if session.state.has_program() {
+                    let view = cx.entity();
+                    let waiting_focus = self.waiting_focus.clone();
+                    let input_catcher = canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, cx| {
+                            window.handle_input(
+                                &waiting_focus,
+                                ElementInputHandler::new(bounds, view.clone()),
+                                cx,
+                            );
+                        },
+                    )
+                    .absolute()
+                    .inset_0();
+                    let waiting = div()
+                        .id("waiting-terminal")
+                        .relative()
+                        .size_full()
+                        .key_context(TERMINAL_CONTEXT)
+                        .track_focus(&self.waiting_focus)
+                        .on_action(cx.listener(|view, _: &PasteClipboard, _, cx| {
+                            view.pending
+                                .push(PendingInput::Paste(cx.read_from_clipboard()));
+                        }))
+                        .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+                            view.pending.push(PendingInput::KeyDown(event.clone()));
+                            cx.stop_propagation();
+                        }))
+                        .on_key_up(cx.listener(|view, event: &KeyUpEvent, _, _| {
+                            view.pending.push(PendingInput::KeyUp(event.clone()));
+                        }))
+                        .child(standing)
+                        .child(input_catcher);
+                    let speaks = (Shown::Waiting, self.waiting_focus.clone());
+                    (waiting.into_any_element(), Some(speaks))
+                } else {
+                    self.pending.clear();
+                    self.preedit.clear();
+                    (standing.into_any_element(), None)
+                }
             }
         };
         match speaks {
             // What the user types belongs to the dialog. This waits until it is closed.
-            Some(_) if window.has_active_dialog(cx) => {}
+            Some(_) if !has_focus && window.has_active_dialog(cx) => {}
             Some((content, focus)) => {
                 let is_new = self.shown.replace(content) != Some(content);
                 // Whatever the user has pressed here keeps the keyboard for as long as it is there.
-                let is_wanted = std::mem::take(&mut self.wants_focus) || has_focus;
-                if is_new && is_wanted {
-                    window.defer(cx, move |window, cx| window.focus(&focus, cx));
+                let wants_focus = std::mem::take(&mut self.wants_focus);
+                if wants_focus || (is_new && has_focus) {
+                    let replay = arrived_pane.map(|pane| {
+                        let pending = std::mem::take(&mut self.pending);
+                        let preedit = std::mem::take(&mut self.preedit);
+                        (pane, pending, preedit)
+                    });
+                    window.defer(cx, move |window, cx| {
+                        window.focus(&focus, cx);
+                        if let Some((pane, pending, preedit)) = replay
+                            && (!pending.is_empty() || !preedit.is_empty())
+                        {
+                            pane.update(cx, |pane, cx| {
+                                pane.replay(pending, preedit, window, cx);
+                            });
+                        }
+                    });
+                } else if arrived_pane.is_some() {
+                    self.pending.clear();
+                    self.preedit.clear();
                 }
             }
             None => self.shown = None,
@@ -238,5 +330,82 @@ impl Render for SessionView {
             .children(queue)
             .children(setup)
             .into_any_element()
+    }
+}
+
+impl EntityInputHandler for SessionView {
+    fn text_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        None
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: 0..0,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        (!self.preedit.is_empty()).then(|| 0..self.preedit.encode_utf16().count())
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.preedit.clear();
+    }
+
+    fn paste(&mut self, item: ClipboardItem, _: &mut Window, _: &mut Context<Self>) {
+        self.pending.push(PendingInput::Paste(Some(item)));
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        text: &str,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        self.preedit.clear();
+        self.pending.push(PendingInput::Text(text.to_owned()));
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        text: &str,
+        _: Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        self.preedit = text.to_owned();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        Some(Bounds::new(bounds.origin, Size::default()))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
     }
 }

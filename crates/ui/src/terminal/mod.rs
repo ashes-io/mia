@@ -34,7 +34,15 @@ actions!(
     ]
 );
 
-const CONTEXT: &str = "Terminal";
+pub(crate) const CONTEXT: &str = "Terminal";
+
+/// What the user typed or pasted while waiting for the terminal to arrive.
+pub(crate) enum PendingInput {
+    KeyDown(KeyDownEvent),
+    KeyUp(KeyUpEvent),
+    Text(String),
+    Paste(Option<ClipboardItem>),
+}
 
 /// Binds the few keys that a terminal keeps for itself.
 pub(crate) fn init(cx: &mut App) {
@@ -178,9 +186,9 @@ impl TerminalPane {
         }
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn press_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let Some(key) = key_of(&event.keystroke) else {
-            return;
+            return false;
         };
         let repeated = event.is_held || self.held == Some(key);
         self.held = Some(key);
@@ -190,12 +198,48 @@ impl TerminalPane {
             KeyAction::Press
         };
         self.show_cursor(cx);
-        // Text comes back through the input handler, where composed text arrives too.
-        if self
-            .terminal
+        self.terminal
             .press(&key_press(key, &event.keystroke, action))
-        {
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // Text comes back through the input handler, where composed text arrives too.
+        if self.press_key(event, cx) {
             cx.stop_propagation();
+        }
+    }
+
+    pub(crate) fn replay(
+        &mut self,
+        pending: Vec<PendingInput>,
+        preedit: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for item in pending {
+            match item {
+                PendingInput::KeyDown(event) => {
+                    if !self.press_key(&event, cx)
+                        && event.keystroke.modifiers.is_subset_of(&Modifiers::shift())
+                        && let Some(text) = &event.keystroke.key_char
+                    {
+                        self.preedit.clear();
+                        self.terminal.type_text(text);
+                        self.show_cursor(cx);
+                    }
+                }
+                PendingInput::KeyUp(event) => self.on_key_up(&event, window, cx),
+                PendingInput::Text(text) => {
+                    self.preedit.clear();
+                    self.terminal.type_text(&text);
+                    self.show_cursor(cx);
+                }
+                PendingInput::Paste(item) => self.paste_item(item, cx),
+            }
+        }
+        if !preedit.is_empty() {
+            self.preedit = preedit;
+            cx.notify();
         }
     }
 
