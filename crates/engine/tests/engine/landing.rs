@@ -648,7 +648,7 @@ impl Bench {
             "case \"$1 $2\" in\n\
              'pr list') echo '[]';;\n\
              'pr create') cat > \"$STAGE/body\"; echo https://github.com/ashes/decoder/pull/12;;\n\
-             'pr view') echo '{view}'; touch \"$STAGE/viewed\";;\n\
+             'pr view') echo '{view}'; printf x >> \"$STAGE/viewed\";;\n\
              esac\n"
         ));
     }
@@ -668,9 +668,12 @@ impl Bench {
             title: "Fix the parser".into(),
             text: "It parses.".into(),
         };
+        let viewed = self.folder.path().join("viewed");
+        let _ = fs::remove_file(&viewed);
         self.tries_with(done.worker, propose).unwrap();
-        // The engine looks at it right away, and must not see what the test does with it later.
-        wait_until(|| self.folder.path().join("viewed").exists());
+        // Both opening the pull request and the engine's first look at it ask gh, and neither
+        // must see what the test does with it later.
+        wait_until(|| fs::metadata(&viewed).is_ok_and(|it| it.len() >= 2));
         git(&done.folder, &["rev-parse", "HEAD"])
     }
 }
@@ -829,4 +832,32 @@ fn a_deed_in_a_worktree_finishes_before_mia_ends() {
 
     fs::write(bench.folder.path().join("go"), "").unwrap();
     assert!(bench.engine.quit(PATIENCE));
+}
+
+#[test]
+fn an_unchanged_worktree_is_cleared_away_even_if_a_look_was_under_way_when_its_worker_left() {
+    let bench = Bench::new();
+    bench.at("2026-10-05T09:00:00Z");
+    bench.repository("decoder");
+    let (_, home) = bench.busy_bot("Ada");
+    for n in 0..5 {
+        let title = format!("Inspect {n}");
+        let job = json!({"project": "decoder", "task": title});
+        home.calls("start_worker", job).unwrap();
+        let actor = bench.stage.enter();
+        actor.begins();
+        let folder = actor.setup.folder.path().to_owned();
+        let worker = bench.worker(&title);
+        actor
+            .calls(
+                "report",
+                json!({"succeeded": true, "text": "Nothing to change."}),
+            )
+            .unwrap();
+        drop(bench.engine.review(worker));
+        bench.does(Command::Retry);
+        actor.ends(Outcome::Completed);
+        actor.leaves();
+        wait_until(|| !folder.exists());
+    }
 }

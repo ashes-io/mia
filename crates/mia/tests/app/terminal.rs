@@ -13,7 +13,8 @@ fn an_agent_hears_what_is_typed_in_its_terminal_whichever_window_shows_it() {
         requests.iter().any(|request| request.mentions(text))
     };
     let types = |text: &str| {
-        desktop.sees_window();
+        let window = desktop.sees_window();
+        desktop.bring_to_front(&window);
         // A terminal that has the keyboard leaves these keys to mia.
         desktop.keys(&["ctrl+shift+k"]);
         desktop.types("Speed up the parser");

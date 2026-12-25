@@ -649,12 +649,13 @@ fn a_server_that_takes_too_long_is_given_up() {
 
 #[test]
 fn a_server_that_is_not_there_is_reported_at_the_address() {
-    let nobody = TcpListener::bind("127.0.0.1:0")
+    // Another loopback address than 127.0.0.1, so no test server started meanwhile takes its place.
+    let nobody = TcpListener::bind("127.0.0.2:0")
         .unwrap()
         .local_addr()
         .unwrap();
     for (url, host) in [
-        (format!("http://{nobody}"), "127.0.0.1"),
+        (format!("http://{nobody}"), "127.0.0.2"),
         ("http://mia.invalid".into(), "mia.invalid"),
         (speaks_no_http(), "127.0.0.1"),
     ] {

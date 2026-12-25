@@ -145,6 +145,7 @@ while line := sys.stdin.readline():
         args = {"title": "Parser", "done_means": "It parses."}
         update({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "create_item", "status": "in_progress", "rawInput": args})
         text, _ = call_mia("create_item", args)
+        update({"sessionUpdate": "tool_call", "toolCallId": "t0", "title": "silent_tool", "status": "completed"})
         update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": text}}]})
 
         bad = {"to": "Grace", "kind": "note", "text": "Hello"}
@@ -203,6 +204,7 @@ while line := sys.stdin.readline():
     assert_eq!(
         tools,
         [
+            ("silent_tool", ToolEnd::Succeeded),
             ("send_message", ToolEnd::Failed),
             ("other_tool", ToolEnd::Succeeded),
         ]

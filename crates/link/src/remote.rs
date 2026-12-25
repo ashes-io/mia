@@ -54,6 +54,7 @@ const DEFAULT_CODE_LIFETIME: Duration = Duration::from_secs(600);
 const MAX_TRYING: usize = 8;
 const MAX_FAILURES: usize = 5;
 const FAILURE_WINDOW: Duration = Duration::from_secs(10);
+const LAST_SEEN_SAVE_INTERVAL: SignedDuration = SignedDuration::from_secs(60);
 const CODE_PREFIX: &str = "mia1-";
 
 /// Self-generated X.509v3 Ed25519 TLS certificate and PKCS#8 private key of a service.
@@ -642,12 +643,14 @@ struct ListenerHandle {
     port: u16,
     stop: Arc<AtomicBool>,
     poke_addr: SocketAddr,
+    join: Option<thread::JoinHandle<()>>,
 }
 
 type DeviceCarriers = BTreeMap<DeviceId, Vec<(u64, Arc<dyn Carrier>)>>;
 
 struct DoorState {
     persisted: PersistedRemote,
+    saved_seen: BTreeMap<DeviceId, Timestamp>,
     pairing: Option<ActivePairing>,
     listener: Option<ListenerHandle>,
     active_carriers: DeviceCarriers,
@@ -667,9 +670,35 @@ struct Door {
     state: Mutex<DoorState>,
 }
 
+struct DoorOwner(Arc<Door>);
+
+impl std::ops::Deref for DoorOwner {
+    type Target = Arc<Door>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for DoorOwner {
+    fn drop(&mut self) {
+        self.0.stop_listener();
+        self.0.disconnect_all();
+        let state = lock(&self.0.state);
+        let dirty = state
+            .persisted
+            .devices
+            .iter()
+            .any(|d| d.last_seen != state.saved_seen.get(&d.id).copied());
+        if dirty {
+            let _ = self.0.save(&state.persisted);
+        }
+    }
+}
+
 /// Listens for paired computers when the user has turned that on.
 #[derive(Clone)]
-pub struct RemoteDoor(Arc<Door>);
+pub struct RemoteDoor(Arc<DoorOwner>);
 
 impl RemoteDoor {
     pub fn open(folder: &Path, build: Build, doorway: Doorway) -> io::Result<Self> {
@@ -697,6 +726,11 @@ impl RemoteDoor {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        let saved_seen = persisted
+            .devices
+            .iter()
+            .filter_map(|d| Some((d.id, d.last_seen?)))
+            .collect();
         let door = Arc::new(Door {
             folder: folder.to_owned(),
             build,
@@ -708,6 +742,7 @@ impl RemoteDoor {
             trying: AtomicUsize::new(0),
             state: Mutex::new(DoorState {
                 persisted,
+                saved_seen,
                 pairing: None,
                 listener: None,
                 active_carriers: BTreeMap::new(),
@@ -718,7 +753,7 @@ impl RemoteDoor {
         if lock(&door.state).persisted.enabled {
             door.restart_listener().map_err(io::Error::other)?;
         }
-        Ok(Self(door))
+        Ok(Self(Arc::new(DoorOwner(door))))
     }
 
     pub fn status(&self) -> RemoteStatus {
@@ -797,13 +832,6 @@ impl RemoteDoor {
                 .map_err(|e| Refused::Unreadable(e.to_string()))?;
         }
         Ok(self.status())
-    }
-}
-
-impl Drop for Door {
-    fn drop(&mut self) {
-        self.stop_listener();
-        self.disconnect_all();
     }
 }
 
@@ -916,9 +944,12 @@ impl Door {
 
     fn stop_listener(&self) {
         let old = lock(&self.state).listener.take();
-        if let Some(old) = old {
+        if let Some(mut old) = old {
             old.stop.store(true, Relaxed);
             let _ = TcpStream::connect_timeout(&old.poke_addr, Duration::from_millis(50));
+            if let Some(join) = old.join.take() {
+                let _ = join.join();
+            }
         }
     }
 
@@ -948,22 +979,22 @@ impl Door {
             false => SocketAddr::from(([127, 0, 0, 1], bound_port)),
         };
         let stop = Arc::new(AtomicBool::new(false));
-        {
-            let mut state = lock(&self.state);
-            if state.persisted.port == 0 {
-                state.persisted.port = bound_port;
-                let _ = self.save(&state.persisted);
-            }
-            state.listener = Some(ListenerHandle {
-                port: bound_port,
-                stop: stop.clone(),
-                poke_addr,
-            });
-        }
         let door = self.clone();
-        thread::Builder::new()
+        let stop_loop = stop.clone();
+        let join = thread::Builder::new()
             .name("remote-door".into())
-            .spawn(move || door.accept_loop(listener, tls, stop))?;
+            .spawn(move || door.accept_loop(listener, tls, stop_loop))?;
+        let mut state = lock(&self.state);
+        if state.persisted.port == 0 {
+            state.persisted.port = bound_port;
+            let _ = self.save(&state.persisted);
+        }
+        state.listener = Some(ListenerHandle {
+            port: bound_port,
+            stop,
+            poke_addr,
+            join: Some(join),
+        });
         Ok(())
     }
 
@@ -1128,6 +1159,7 @@ impl Door {
                     paired_at: now_ts,
                     last_seen: Some(now_ts),
                 });
+                state.saved_seen.insert(device_id, now_ts);
                 let _ = self.save(&state.persisted);
                 let conn_id = register_carrier(&mut state, device_id, carrier.clone());
                 Ok((
@@ -1159,8 +1191,16 @@ impl Door {
                     state.failures.push_back(now_instant);
                     return Err(RemoteRefusal::TurnedAway);
                 }
-                device.last_seen = Some(Timestamp::now());
-                let _ = self.save(&state.persisted);
+                let now_ts = Timestamp::now();
+                device.last_seen = Some(now_ts);
+                let due = state
+                    .saved_seen
+                    .get(&device_id)
+                    .is_none_or(|saved| now_ts.duration_since(*saved) >= LAST_SEEN_SAVE_INTERVAL);
+                if due {
+                    state.saved_seen.insert(device_id, now_ts);
+                    let _ = self.save(&state.persisted);
+                }
                 let service_name = state.persisted.service_name.clone();
                 let conn_id = register_carrier(&mut state, device_id, carrier.clone());
                 Ok((device_id, conn_id, client_build, service_name))

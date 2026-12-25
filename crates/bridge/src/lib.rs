@@ -29,5 +29,5 @@ pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResu
 pub use tools::{
     Call, Fault, FormationName, InMission, ItemChange, ItemUpdate, NewAutomation, NewFinding,
     NewJudgement, NewMember, NewMission, NewPart, NewPost, NewRequirement, NewWake, Reading,
-    Report, SendKind, UserQuestion,
+    Report, SendKind, UserQuestion, may_be_mias,
 };

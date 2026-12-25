@@ -54,7 +54,9 @@ impl Watched {
             None => return Some(Timestamp::MIN),
             Some(last) => last,
         };
-        if self.is_stale {
+        if self.is_spare {
+            Some(Timestamp::MIN)
+        } else if self.is_stale {
             Some(end + SOON.max(took * 3))
         } else if !self.feeds.is_empty() {
             Some(end + LATER.max(took * 10))
@@ -92,6 +94,12 @@ impl Reviews {
             if let Some(look) = watched.under_way.take() {
                 look.cancel();
             }
+        }
+    }
+
+    pub fn release(&mut self, worker: SessionId) {
+        if let Some(watched) = self.0.get_mut(&worker) {
+            watched.is_held = false;
         }
     }
 
@@ -172,6 +180,7 @@ impl Core {
         self.reviews.0.retain(|worker, watched| {
             watched.feeds.retain(Feed::is_followed);
             watched.under_way.is_some()
+                || watched.is_spare
                 || watched.is_stale
                 || !watched.feeds.is_empty()
                 || open.contains(worker)

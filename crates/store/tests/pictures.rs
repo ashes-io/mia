@@ -1,9 +1,9 @@
 //! Pictures that are kept as files.
 
-use std::fs;
+use std::{collections::HashSet, fs};
 
 use mia_domain::{Picture, PictureId};
-use mia_store::{Store, find_picture, keep_picture};
+use mia_store::{Store, find_picture, keep_picture, share_pictures};
 use uuid::Uuid;
 
 #[test]
@@ -43,4 +43,21 @@ fn a_picture_of_the_users_own_that_nobody_has_is_gone_when_mia_starts_again() {
     drop(store);
     drop(Store::open(folder.path()).unwrap());
     assert!(!file.exists());
+}
+
+#[test]
+fn sharing_a_picture_twice_with_the_same_folder_keeps_its_content() {
+    let root = tempfile::tempdir().unwrap();
+    let own = root.path().join("pictures");
+    let shared = root.path().join("session/pictures");
+    let png = b"\x89PNG\r\n\x1a\n...".to_vec();
+    let id = PictureId::from(Uuid::from_u128(9));
+    let picture = Picture::new(png.clone()).unwrap();
+    let file = keep_picture(&own, id, &picture).unwrap();
+
+    share_pictures(HashSet::from([file.clone()]), &shared).unwrap();
+    share_pictures(HashSet::from([file.clone()]), &shared).unwrap();
+
+    assert_eq!(fs::read(&file).unwrap(), png);
+    assert_eq!(fs::read(find_picture(&shared, id).unwrap()).unwrap(), png);
 }
