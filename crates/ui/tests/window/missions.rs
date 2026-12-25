@@ -4,13 +4,14 @@ use std::sync::Arc;
 
 use gpui_kit::{Modifiers, Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Act, Dialog, Entry, Formation, Hurdle, MissionCommand, SessionId, SessionState, Workbench,
+    Act, Command, Dialog, Entry, Formation, Hurdle, MissionCommand, Named, Party, SessionId,
+    SessionState, Workbench,
 };
 use mia_ui::Language;
 use serde_json::json;
 
 use crate::{
-    sample::{self, Backstage, CELIAS_HOME, COUPONS, FIELD, Script, at_it, id},
+    sample::{self, Backstage, CELIAS_HOME, COUPONS, FIELD, PRICES, Script, at_it, id},
     user::User,
 };
 
@@ -52,6 +53,20 @@ fn beginning(user: &mut User, begin: &str) -> Vec<String> {
     rows.into_iter()
         .filter(|it| it.starts_with(begin))
         .collect()
+}
+
+/// Those in the side panel that begin like this.
+fn side_beginning(user: &mut User, begin: &str) -> Vec<String> {
+    user.see(|window| {
+        window
+            .within("side")
+            .find_all_by_role(Role::Button)
+            .iter()
+            .filter_map(|it| it.label())
+            .filter(|it| it.starts_with(begin))
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 fn panes(user: &mut User) -> Vec<String> {
@@ -104,11 +119,16 @@ async fn eight_members_with_dozens_of_items_are_all_there(cx: &mut TestAppContex
         .filter(|it| it.contains(", Build, ") || it.contains(", Audit, "));
     let items = rows.iter().filter(|it| it.starts_with('#'));
     assert_eq!((members.count(), items.count()), (7, 29));
+    for number in ["#64 ", "#65 ", "#66 "] {
+        let row = beginning(&mut user, number).remove(0);
+        assert_eq!(row.split(", ").count(), 3, "{row}");
+    }
 }
 
 #[gpui_kit::test]
 async fn items_say_what_they_come_after_and_who_works_on_them(cx: &mut TestAppContext) {
     let mut user = at_the_mission(swarm(), cx).await;
+    user.resize(1400., 900.);
     for item in [
         // The judge has it before them too, but does not do the work.
         "#42 Calculation of prices, Prices, 9 min",
@@ -116,11 +136,34 @@ async fn items_say_what_they_come_after_and_who_works_on_them(cx: &mut TestAppCo
         "#41 Table of the coupons, 25 min",
     ] {
         let number = item.split_once(' ').unwrap().0;
-        let found = beginning(&mut user, &format!("{number} "));
+        let found = side_beginning(&mut user, &format!("{number} "));
         let until_time = |it: &str| it.rsplit_once(", ").unwrap().0.to_owned();
         let found: Vec<_> = found.iter().map(|it| until_time(it)).collect();
         assert_eq!(found, [until_time(item)]);
     }
+}
+
+#[gpui_kit::test]
+async fn an_item_says_how_its_work_stands_at_the_gate(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(swarm(), cx).await;
+    user.resize(1400., 900.);
+    let gates = side_beginning(&mut user, "Review ");
+    let twice = "Review round 1 sent back, Review round 2 is being judged";
+    let passed = "Review passed";
+    assert_eq!(gates, [twice, "Review still to be judged", passed, passed]);
+
+    let fault = "With two coupons the discount comes off before the fixed amount.";
+    assert!(!user.sees(fault));
+    user.click(twice);
+    assert!(user.sees(fault));
+    assert!(user.sees("src/price/sum.ts:48"));
+    assert!(user.sees("npm test, two coupons in one cart"));
+    user.click(twice);
+    assert!(!user.sees(fault));
+
+    let orchestrator = sample::mission(Language::English, Formation::Orchestrator);
+    let mut user = at_the_mission(orchestrator, cx).await;
+    assert!(beginning(&mut user, "Review ").is_empty());
 }
 
 #[gpui_kit::test]
@@ -270,9 +313,14 @@ async fn it_stands_below_its_bot_with_everybody_while_the_user_is_at_it(cx: &mut
         let rows = column(user).into_iter();
         let mut rows = rows.skip_while(|it| it != row);
         assert_eq!(rows.next().as_deref(), Some(row));
-        rows.take(3).collect::<Vec<_>>()
+        rows.take(4).collect::<Vec<_>>()
     };
-    let members = ["Field, Working", "Prices, Working", "Judge, Working"];
+    let members = [
+        "Field, Working",
+        "Prices, Working",
+        "Judge, Working",
+        "End to end, Waiting",
+    ];
     assert_eq!(of_mission(&mut user), members);
 
     user.click_in("column", "Field, Working");
@@ -359,4 +407,214 @@ async fn a_mission_that_is_gone_leaves_its_pane(cx: &mut TestAppContext) {
     workbench.missions.clear();
     user.show(Ok(workbench));
     assert!(user.sees("No session open"));
+}
+
+#[gpui_kit::test]
+async fn teamwork_shows_the_lead_each_milestone_and_how_the_brief_stands(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(sample::teamwork_mission(Language::English), cx).await;
+    user.resize(1400., 900.);
+    assert!(user.sees("Opus  ·  high  ·  Took over from Lead 1"));
+    assert!(user.sees("The refund path lacks a contract test; Challenge checks it next."));
+    assert!(user.sees("1  Map existing routes"));
+    assert!(user.sees("2  Run new and old routes side by side"));
+    assert!(user.sees("3  Switch traffic"));
+    assert!(user.sees("4  Remove old routes"));
+    let items = beginning(&mut user, "#87 ");
+    assert!(
+        items
+            .iter()
+            .any(|it| it.starts_with("#87 Orders and payment routes, ")),
+        "{items:?}"
+    );
+    let orders = beginning(&mut user, "Orders, ").remove(0);
+    assert!(orders.contains("Instead of Codex:"), "{orders}");
+
+    // The Brief side panel opens automatically with per-requirement audit findings and off-limits.
+    assert!(user.sees("Contract test suite audited independently"));
+    assert!(user.sees("Relax or skip existing tests"));
+}
+
+#[gpui_kit::test]
+async fn a_workflow_shows_its_phases_its_running_script_lines_and_its_log(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(sample::workflow_mission(Language::English), cx).await;
+    user.resize(1400., 900.);
+    assert!(user.sees("6 of 9 done"));
+    assert!(user.sees("Find files"));
+    assert!(user.sees("Review each file"));
+    assert!(user.sees("Fix issues"));
+    assert!(user.sees("Recheck"));
+    assert!(user.sees("2 issues: expired coupon unhandled"));
+
+    // The Script side panel shows the running lines, the team and the script's log.
+    assert!(user.sees("Running lines 8–9"));
+    assert!(user.sees("8 files to review"));
+
+    let active_call = beginning(&mut user, "src/ui/Checkout.tsx, ").remove(0);
+    user.click_in("stage", &active_call);
+    assert!(panes(&mut user).contains(&"Checkout.tsx".into()));
+}
+
+#[gpui_kit::test]
+async fn the_panel_of_a_bot_shows_its_mission_as_one_item_and_leads_there(cx: &mut TestAppContext) {
+    let memory = json!({
+        "language": "English",
+        "panes": sample::panes(&[&[CELIAS_HOME]]),
+        "side_open": true,
+    });
+    let mut user = User::who_remembers(memory, swarm(), cx).await;
+    user.resize(1400., 900.);
+    let side_rows = user.see(|window| {
+        window
+            .within("side")
+            .find_all_by_role(Role::Button)
+            .iter()
+            .filter_map(|it| it.label().map(str::to_owned))
+            .collect::<Vec<_>>()
+    });
+    assert!(
+        side_rows
+            .iter()
+            .any(|it| it.starts_with("Coupons at the checkout, ") && it.contains("2 of 5 done")),
+        "{side_rows:?}"
+    );
+    assert!(
+        !side_rows
+            .iter()
+            .any(|it| it.contains("Table of the coupons")),
+        "sub-items belong to the mission, not to the bot's list: {side_rows:?}"
+    );
+    let goal_row = side_rows
+        .into_iter()
+        .find(|it| it.starts_with("Coupons at the checkout, "))
+        .unwrap();
+    user.click_in("side", &goal_row);
+    assert!(panes(&mut user).contains(&GOAL.into()));
+}
+
+#[gpui_kit::test]
+async fn the_user_steers_a_mission_its_limits_and_its_members(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(swarm(), cx).await;
+    user.resize(1400., 900.);
+    let limits_button = user
+        .see(|window| {
+            window
+                .within("side")
+                .find_all_by_role(Role::Button)
+                .iter()
+                .filter_map(|it| it.label().map(str::to_owned))
+                .find(|it| it.starts_with("Limits: "))
+        })
+        .expect("limits button in mission panel");
+    user.click_in("side", &limits_button);
+    user.click("Members at once");
+    user.press("backspace");
+    user.type_in("6");
+    let asked = user.asked();
+    assert!(
+        asked.iter().any(|it| matches!(
+            it,
+            mia_domain::Command::Mission(MissionCommand::SetLimits(id, limits))
+                if *id == sample::id(COUPONS) && limits.members == 6
+        )),
+        "{asked:?}"
+    );
+
+    // Open a running member beside the mission, stop it, and hand its work over to another agent.
+    let field = beginning(&mut user, "Field, ").remove(0);
+    user.click_in("stage", &field);
+    user.click("Stop the member");
+    assert!(
+        user.asked()
+            .contains(&mia_domain::SessionCommand::Stop(id(FIELD)).into()),
+        "{:?}",
+        user.asked()
+    );
+    user.click("Model: Codex  ·  GPT  ·  medium");
+    user.click("Hand over to Claude Code");
+    assert!(
+        user.asked().iter().any(|it| matches!(
+            it,
+            mia_domain::Command::Mission(MissionCommand::Reassign { member, runs })
+                if *member == id(FIELD) && runs.agent.0 == "claude"
+        )),
+        "{:?}",
+        user.asked()
+    );
+}
+
+#[gpui_kit::test]
+async fn a_mission_fits_into_a_narrow_pane(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(sample::teamwork_mission(Language::English), cx).await;
+    user.resize(360., 1100.);
+    assert!(user.sees("2  Run new and old routes side by side"));
+    user.click("Side panel");
+    assert!(user.sees("Contract test suite audited independently"));
+    user.click("Close the side panel");
+}
+
+#[gpui_kit::test]
+async fn the_board_of_a_swarm_holds_hundreds_of_posts_and_lets_the_user_speak(
+    cx: &mut TestAppContext,
+) {
+    let mut user = at_the_mission(sample::swarm_with_board(Language::English, 320), cx).await;
+    user.resize(1400., 900.);
+
+    // Even with hundreds of posts above, the newest exchange at the bottom is on screen at once.
+    assert!(user.sees("Sent back"));
+    assert!(user.sees("With two coupons the discount comes off before the fixed amount."));
+    assert!(user.sees("src/price/sum.ts:48"));
+    assert!(user.sees("#42 Calculation of prices"));
+    assert!(user.sees("round 1"));
+    assert!(user.sees("You to everybody: Percentage coupons are once per customer a day."));
+
+    // Clicking an @-mention opens that member's session beside the mission.
+    let reply = user
+        .find("@Prices Yes — I will show “Expired” right below the input.")
+        .bounds();
+    user.click_at(
+        gpui_kit::MouseButton::Left,
+        gpui_kit::point(reply.origin.x + gpui_kit::px(12.), reply.center().y),
+    );
+    assert!(
+        panes(&mut user).contains(&GOAL.into()) && panes(&mut user).contains(&"Prices".into()),
+        "{:?}",
+        panes(&mut user)
+    );
+
+    // Writing without @ addresses everybody; writing @Prices wakes that member alone.
+    user.click("Write to everybody, or mention someone with @…");
+    user.type_in("Keep expired codes readable");
+    assert!(user.sees("To everybody"));
+    user.press("enter");
+    assert!(
+        user.asked().iter().any(|it| matches!(
+            it,
+            Command::Post { mission, words, names, answers: None }
+                if *mission == id(COUPONS)
+                    && words.text == "Keep expired codes readable"
+                    && names == &[Named::Everybody]
+        )),
+        "{:?}",
+        user.asked()
+    );
+
+    user.click("Write to everybody, or mention someone with @…");
+    user.type_in("@Prices check rounding too");
+    assert!(user.sees("To Prices"));
+    user.press("enter");
+    assert!(
+        user.asked().iter().any(|it| matches!(
+            it,
+            Command::Post { mission, words, names, answers: None }
+                if *mission == id(COUPONS)
+                    && words.text == "@Prices check rounding too"
+                    && names == &[Named::One(Party::Worker(id(PRICES)))]
+        )),
+        "{:?}",
+        user.asked()
+    );
+
+    // In a narrow pane the board and its field remain reachable below the members.
+    user.resize(360., 1100.);
+    assert!(user.sees("Write to everybody, or mention someone with @…"));
 }

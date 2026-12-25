@@ -8,6 +8,9 @@ use gpui_kit::{
     *,
 };
 
+use mia_domain::SessionId;
+
+use super::names::Mention;
 use crate::{link::open_link, measure::HAIR};
 
 /// Where the addresses in a text are.
@@ -35,8 +38,23 @@ pub fn links(text: &str) -> Vec<Range<usize>> {
 /// The same words, in which the addresses are underlined and can be opened. While the user looks
 /// for something, only what `has_marks` for that is marked.
 pub fn with_links(shown: &str, words: SelectableText, has_marks: bool) -> AnyElement {
+    with_links_and_mentions(shown, words, has_marks, Vec::new(), |_, _, _, _| {})
+}
+
+/// Like [`with_links`], also underlining `@` mentions in user bubbles and opening their session
+/// when pressed.
+pub fn with_links_and_mentions<F>(
+    shown: &str,
+    words: SelectableText,
+    has_marks: bool,
+    mentions: Vec<Mention>,
+    on_mention: F,
+) -> AnyElement
+where
+    F: Fn(SessionId, &ClickEvent, &mut Window, &mut App) + 'static,
+{
     let links = links(shown);
-    if links.is_empty() {
+    if links.is_empty() && mentions.is_empty() {
         return words.into_any_element();
     }
     let underlined = HighlightStyle {
@@ -46,9 +64,13 @@ pub fn with_links(shown: &str, words: SelectableText, has_marks: bool) -> AnyEle
         }),
         ..HighlightStyle::default()
     };
+    let ranges = links
+        .iter()
+        .cloned()
+        .chain(mentions.iter().map(|it| it.range.clone()));
     let words = match has_marks {
         true => words,
-        false => words.highlights(links.iter().map(|link| (link.clone(), underlined))),
+        false => words.highlights(ranges.map(|range| (range, underlined))),
     };
     // Text that can be selected does not tell where its letters are, so the same once more does.
     let measured = StyledText::new(shown.to_owned());
@@ -61,14 +83,20 @@ pub fn with_links(shown: &str, words: SelectableText, has_marks: bool) -> AnyEle
         .child(words)
         .child(div().absolute().inset_0().opacity(0.).child(measured))
         .on_click(move |event, window, cx| {
-            let pressed = layout.index_for_position(event.position());
-            let link = pressed
-                .ok()
-                .and_then(|at| links.iter().find(|link| link.contains(&at)));
-            if let Some(link) = link
-                && !TextSelection::has_selection(window, cx)
-            {
+            if TextSelection::has_selection(window, cx) {
+                return;
+            }
+            let Ok(at) = layout.index_for_position(event.position()) else {
+                return;
+            };
+            if let Some(link) = links.iter().find(|link| link.contains(&at)) {
                 open_link(&text[link.clone()], cx);
+            } else if let Some(session) = mentions
+                .iter()
+                .find(|it| it.range.contains(&at))
+                .and_then(|it| it.session)
+            {
+                on_mention(session, event, window, cx);
             }
         })
         .into_any_element()

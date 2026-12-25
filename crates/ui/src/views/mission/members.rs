@@ -1,6 +1,14 @@
-use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
+use gpui_kit::{
+    base,
+    component::{StyledExt as _, menu::ContextMenuExt as _, menu::PopupMenuItem},
+    prelude::*,
+    *,
+};
 use jiff::Timestamp;
-use mia_domain::{AgentChoice, AgentTile, Duty, Mission, Presence, SessionId};
+use mia_domain::{
+    AgentChoice, AgentTile, Duty, Manner, Mission, MissionCommand, Presence, Selection,
+    SessionCommand, SessionId, WhyNot,
+};
 
 use super::{MissionView, Scene, group_label};
 use crate::{
@@ -58,13 +66,17 @@ impl MissionView {
         let (tile, runs) = l.runs_on(&session.agent, &scene.people);
         let (stands, at) = self.at(one, scene, cx);
         let since = l.elapsed(now.duration_since(session.since));
-        let spoken = [
+        let appointment = self.appointment_note(one, scene, cx);
+        let mut spoken = vec![
             name.clone(),
             l.duty(one.duty, own).into(),
             runs.clone(),
             at.to_string(),
-            since.clone(),
         ];
+        if let Some(note) = &appointment {
+            spoken.push(note.clone());
+        }
+        spoken.push(since.clone());
         let small = || div().label().text_color(p.faint);
         let first = div()
             .h_flex()
@@ -94,9 +106,30 @@ impl MissionView {
                     .text_right()
                     .child(at),
             );
+        let third = appointment.map(|note| small().h(pt(15.)).truncate().child(note));
         let id = session.id;
         let is_current = self.desk.read(cx).is_current(id);
-        base::Button::new(ElementId::Uuid(id.into()))
+        let is_replaced = scene
+            .mission
+            .members
+            .iter()
+            .any(|other| other.takes_over == Some(id));
+        let can_stop = !scene.mission.is_over()
+            && !is_replaced
+            && scene.mission.member(id).is_some()
+            && session.state.has_program();
+        let can_hand_over = !scene.mission.is_over()
+            && !is_replaced
+            && scene.mission.member(id).is_some()
+            && session.has_open_job();
+        let other_agents: Vec<_> = scene
+            .people
+            .profiles
+            .iter()
+            .filter(|profile| profile.id != session.agent.agent)
+            .map(|profile| (profile.id.clone(), profile.name.clone()))
+            .collect();
+        let row = base::Button::new(ElementId::Uuid(id.into()))
             .accessibility_label(spoken.join(", "))
             .aria_selected(is_current)
             .on_click(opens(&self.desk, id, scene.mission))
@@ -108,7 +141,8 @@ impl MissionView {
             .w_full()
             .flex_none()
             .justify_start()
-            .h(pt(46.))
+            .min_h(pt(46.))
+            .py(pt(6.))
             .px(pt(8.))
             .gap(pt(10.))
             .rounded(radius::CARD)
@@ -118,14 +152,68 @@ impl MissionView {
                 false => row.hover(|row| row.bg(p.hover)),
             })
             .child(portrait(one.portrait, pt(26.)))
-            .child(div().v_flex().flex_1().min_w_0().child(first).child(second))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(first)
+                    .child(second)
+                    .children(third),
+            )
             // Those without a sign keep its place, so that the times stand below each other.
             .child(
                 div()
                     .flex_none()
                     .size(pt(14.))
                     .children(stands.map(|it| sign(it, pt(14.), cx))),
-            )
+            );
+        if !can_stop && (!can_hand_over || other_agents.is_empty()) {
+            return row.into_any_element();
+        }
+        let desk = self.desk.clone();
+        row.context_menu(move |mut menu, _, cx| {
+            let l = cx.language();
+            if can_stop {
+                let desk = desk.clone();
+                menu = menu.item(PopupMenuItem::new(l.stop_the_member()).on_click(
+                    move |_, _, cx| {
+                        desk.update(cx, |desk, cx| desk.send(SessionCommand::Stop(id), cx));
+                    },
+                ));
+            }
+            if can_hand_over {
+                for (agent, agent_name) in &other_agents {
+                    let (desk, agent) = (desk.clone(), agent.clone());
+                    let label = l.hand_over_to(agent_name);
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        let runs = AgentChoice {
+                            agent: agent.clone(),
+                            selection: Selection::default(),
+                        };
+                        desk.update(cx, |desk, cx| {
+                            desk.send(MissionCommand::Reassign { member: id, runs }, cx);
+                        });
+                    }));
+                }
+            }
+            menu
+        })
+        .into_any_element()
+    }
+
+    fn appointment_note(&self, one: &One, scene: &Scene, cx: &App) -> Option<String> {
+        let l = cx.language();
+        let member = scene.mission.member(one.session.id)?;
+        let cannot = |(_, why): &&(_, WhyNot)| !matches!(why, WhyNot::Shares(_));
+        if let Some((who, why)) = member.appointment.instead_of.iter().find(cannot) {
+            return Some(l.instead_of(who, why, &scene.people));
+        }
+        let own = &scene.mission.terms.duties;
+        if member.appointment.shares.is_some() && one.duty.manner(own) == Manner::Judges {
+            return Some(l.shares_with_the_builder().into());
+        }
+        None
     }
 
     /// How somebody stands and what they are at, as far as that is known.
@@ -178,7 +266,11 @@ pub(super) fn opens(
 impl Language {
     /// The tile of an agent, and what it runs with in its own words: its model and how hard that
     /// thinks.
-    fn runs_on(self, choice: &AgentChoice, people: &People) -> (Option<AgentTile>, String) {
+    pub(super) fn runs_on(
+        self,
+        choice: &AgentChoice,
+        people: &People,
+    ) -> (Option<AgentTile>, String) {
         let profile = people.profile(&choice.agent);
         let (model, selection) = people.runs(choice);
         let name = match (&selection.model, model) {

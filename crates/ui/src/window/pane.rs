@@ -13,7 +13,7 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     Mission, MissionCommand, MissionId, Mode, PageId, Presence, Profile, Role as SessionRole,
-    Session, SessionId, SessionState, Workbench,
+    Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 
@@ -183,6 +183,20 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         icon_button("mission", Icon::Team, l.show_the_mission())
             .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.open(mission, cx)))
     });
+    let stop_member = session
+        .filter(|session| {
+            content == Some(session.id.into())
+                && workbench
+                    .mission_of(session.id)
+                    .is_some_and(|mission| !mission.is_over())
+                && session.state.has_program()
+        })
+        .map(|session| {
+            let (desk, id) = (desk.clone(), session.id);
+            icon_button("stop-member", Icon::Stop, l.stop_the_member()).on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.send(SessionCommand::Stop(id), cx));
+            })
+        });
     let steer = match content {
         Some(Content::Mission { mission }) => workbench.mission(mission),
         _ => None,
@@ -194,6 +208,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         let side = has_panels.then(side);
         buttons
             .children(back)
+            .children(stop_member)
             .children(steer)
             .children(side)
             .child(divide)
@@ -212,6 +227,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         let side = has_side.then(side);
         buttons
             .children(back)
+            .children(stop_member)
             .children(steer)
             .children(side)
             .child(divide)

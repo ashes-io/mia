@@ -1,17 +1,23 @@
 //! A team at work on one goal: who is at what, what is done, what it has used, and how they work
 //! together.
 
+mod board;
+pub(crate) mod gate;
 mod items;
 mod members;
+mod milestones;
+mod phases;
 mod together;
 mod usage;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{MissionId, SessionId, Who, Workbench};
+use mia_domain::{Formation, ItemId, MissionId, SessionId, Who, Workbench};
 
-use self::usage::By;
+pub(crate) use self::items::draw_items;
+
+use self::{board::BoardView, usage::By};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Measures as _, TextSize as _,
     conversation::rounded,
@@ -36,6 +42,9 @@ pub struct MissionView {
     /// Those who take part, as far as they run.
     seen: HashMap<SessionId, Seen>,
     usage_by: By,
+    /// The items at which the user reads what was said about them.
+    open_gates: HashSet<ItemId>,
+    board: Option<Entity<BoardView>>,
     has_room: bool,
 }
 
@@ -47,11 +56,11 @@ struct Seen {
 }
 
 /// What the parts of the view are drawn from.
-struct Scene<'a> {
-    workbench: &'a Workbench,
-    mission: &'a mia_domain::Mission,
-    everybody: Everybody<'a>,
-    people: People,
+pub(crate) struct Scene<'a> {
+    pub workbench: &'a Workbench,
+    pub mission: &'a mia_domain::Mission,
+    pub everybody: Everybody<'a>,
+    pub people: People,
 }
 
 impl MissionView {
@@ -70,6 +79,8 @@ impl MissionView {
             mission,
             seen: HashMap::new(),
             usage_by: By::Agent,
+            open_gates: HashSet::new(),
+            board: None,
             has_room: true,
         }
     }
@@ -208,7 +219,7 @@ fn group_label(name: impl Into<SharedString>, more: Option<SharedString>, cx: &A
 }
 
 impl Render for MissionView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let workbench = self.desk.read(cx).workbench().clone();
         let Some(mission) = workbench.mission(self.mission) else {
             return div().into_any_element();
@@ -217,7 +228,14 @@ impl Render for MissionView {
         self.watch(&everybody, cx);
         let runs = everybody
             .all()
-            .map(|one| Who::Agent(one.session.agent.clone()));
+            .map(|one| Who::Agent(one.session.agent.clone()))
+            .chain(
+                mission
+                    .members
+                    .iter()
+                    .flat_map(|member| &member.appointment.instead_of)
+                    .map(|(who, _)| who.clone()),
+            );
         let runs: Vec<_> = runs.collect();
         let scene = Scene {
             workbench: &workbench,
@@ -228,7 +246,29 @@ impl Render for MissionView {
         let halt = entries::mission(&self.desk, self.mission, Shown::InPlace, cx);
         let halt = halt.map(|card| div().flex_none().px(pt(16.)).pb(pt(12.)).child(card));
         let members = self.members(&scene, cx);
-        let items = self.items(&scene, cx);
+        let is_swarm = mission.terms.formation == Formation::Swarm;
+        let board = is_swarm.then(|| {
+            self.board
+                .get_or_insert_with(|| {
+                    cx.new(|cx| BoardView::new(self.mission, &self.desk, window, cx))
+                })
+                .clone()
+        });
+        let work = (!is_swarm).then(|| match mission.terms.formation {
+            Formation::Teamwork if workbench.course(mission).is_some() => {
+                self.milestones(&scene, cx)
+            }
+            Formation::Workflow
+                if mission
+                    .workflow
+                    .as_ref()
+                    .is_some_and(|it| !it.phases.is_empty() || !it.calls.is_empty()) =>
+            {
+                let workflow = mission.workflow.as_ref().expect("checked above");
+                self.phases(workflow, &scene, cx)
+            }
+            _ => self.items(&scene, cx),
+        });
         let usage = self.usage(&scene, cx);
         let together = together::picture(&scene, cx);
         let scrolls = |id: &'static str| {
@@ -240,8 +280,19 @@ impl Render for MissionView {
                 .pb(pt(16.))
                 .gap(pt(12.))
         };
-        let below = match self.has_room {
-            true => {
+        let below = match (self.has_room, board) {
+            (true, Some(board)) => {
+                let left = scrolls("members").flex_none().w(MEMBERS).pl(pt(8.));
+                let right = div().flex_1().min_w_0().h_full().child(board);
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(left.child(members).child(usage).children(together))
+                    .child(right)
+                    .into_any_element()
+            }
+            (true, None) => {
                 let left = scrolls("members").flex_none().w(MEMBERS).pl(pt(8.));
                 let right = scrolls("items").flex_1().min_w_0().px(pt(16.));
                 div()
@@ -249,14 +300,28 @@ impl Render for MissionView {
                     .flex_1()
                     .min_h_0()
                     .child(left.child(members).child(usage).children(together))
-                    .child(right.child(items))
+                    .child(right.children(work))
                     .into_any_element()
             }
-            false => scrolls("members")
+            (false, Some(board)) => scrolls("members")
                 .flex_1()
                 .px(pt(8.))
                 .child(members)
-                .child(items)
+                .child(
+                    div()
+                        .v_flex()
+                        .flex_none()
+                        .child(group_label(cx.language().the_board(), None, cx))
+                        .child(div().h(pt(420.)).overflow_hidden().child(board)),
+                )
+                .child(usage)
+                .children(together)
+                .into_any_element(),
+            (false, None) => scrolls("members")
+                .flex_1()
+                .px(pt(8.))
+                .child(members)
+                .children(work)
                 .child(usage)
                 .children(together)
                 .into_any_element(),

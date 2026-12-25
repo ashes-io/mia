@@ -80,12 +80,21 @@ fn take_pictures(directory: &Path) {
     std::fs::create_dir_all(directory).expect("the directory can be created");
     let only = std::env::args().nth(2);
     let text = platform::current_platform(true).text_system();
-    for (width, height) in [(1400., 860.), (1000., 760.), (800., 700.), (480., 560.)] {
+    for (width, height) in [
+        (1400., 860.),
+        (1000., 760.),
+        (800., 700.),
+        (480., 560.),
+        (360., 780.),
+    ] {
         for theme in [ThemeMode::Light, ThemeMode::Dark] {
             for (l, language) in [(Language::English, "en"), (Language::Chinese, "zh")] {
                 for scene in SCENES.iter().chain(browsing::SCENES) {
                     let name = format!("{}-{width}-{}-{language}.png", scene.name, theme.name());
-                    if only.as_ref().is_some_and(|only| !name.contains(only)) {
+                    if only
+                        .as_ref()
+                        .is_some_and(|only| !only.split(',').any(|part| name.contains(part)))
+                    {
                         continue;
                     }
                     let text = text.clone();

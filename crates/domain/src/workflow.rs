@@ -37,6 +37,9 @@ pub struct ScriptLine {
 pub struct ScriptCall {
     /// Which call of the script it is. This stays the same however often the script runs.
     pub place: String,
+    /// Where in the text of the script it stands.
+    #[serde(default)]
+    pub position: Option<ScriptPosition>,
     pub phase: Option<String>,
     pub job: ScriptJob,
     /// Whoever does it. `None` as long as it waits for its turn.
@@ -126,12 +129,18 @@ impl ScriptCall {
     pub fn new(place: String, phase: Option<String>, job: ScriptJob) -> Self {
         Self {
             place,
+            position: None,
             phase,
             job,
             member: None,
             state: CallState::Open,
             misses: 0,
         }
+    }
+
+    pub fn at(mut self, position: Option<ScriptPosition>) -> Self {
+        self.position = position;
+        self
     }
 
     pub fn is_over(&self) -> bool {

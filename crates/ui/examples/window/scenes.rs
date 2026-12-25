@@ -418,7 +418,17 @@ pub const SCENES: &[Scene] = &[
     // Missions
     Scene {
         name: "mission",
-        state: |l| at_work_together(sample::mission(l, Formation::Swarm), l),
+        state: |l| at_work_together(sample::swarm_with_board(l, 0), l),
+        memory: mission_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-swarm-crowded",
+        state: |l| {
+            let mut workbench = sample::crowded_mission(l, Formation::Swarm);
+            sample::fill_board(&mut workbench, l, 240);
+            at_work_together(workbench, l)
+        },
         memory: mission_open,
         acts: &[],
     },
@@ -433,13 +443,13 @@ pub const SCENES: &[Scene] = &[
     },
     Scene {
         name: "mission-with-a-lead",
-        state: |l| at_work_together(sample::mission(l, Formation::Teamwork), l),
+        state: |l| at_work_together(sample::teamwork_mission(l), l),
         memory: mission_open,
         acts: &[],
     },
     Scene {
         name: "mission-of-a-script",
-        state: |l| at_work_together(sample::mission(l, Formation::Workflow), l),
+        state: |l| at_work_together(sample::workflow_mission(l), l),
         memory: mission_open,
         acts: &[],
     },

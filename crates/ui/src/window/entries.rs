@@ -18,7 +18,10 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, DecisionCard, Icon, Language, Row, Sign,
-    Tones, asking, declared::steps_bar, mission::MissionStands, portrait, pt, sign,
+    Tones, asking,
+    declared::steps_bar,
+    mission::{MissionStands, Progress},
+    portrait, pt, sign,
 };
 
 /// How large the picture before an entry is.
@@ -579,6 +582,38 @@ fn item_among(
     };
     let number = format!("#{}", item.number);
     let project = workbench.project_name(item.owner.project);
+    if let Some(mission) = workbench
+        .mission_with(item)
+        .filter(|mission| mission.terms.goal == item.id)
+    {
+        let stands = MissionStands::of(mission, workbench, l);
+        let progress = Progress::of(mission, workbench);
+        let details = [
+            Some(number),
+            bot.map(|bot| l.bot(bot)),
+            project,
+            Some(l.formation(mission.terms.formation).into()),
+            Some(stands.words),
+        ];
+        let content: Content = mission.id.into();
+        let row = Row::new(
+            ElementId::Uuid(item.id.into()),
+            item.title.clone(),
+            opens(desk, content),
+        );
+        let row = draggable_content(row, content, desk);
+        let row = match progress.all > 0 {
+            true => row.way(l.parts_done(progress.all, progress.done), progress.bar(cx)),
+            false => row,
+        };
+        let picture = owner(workbench.bot(item.owner.bot)).into_any_element();
+        return Some(
+            pictured(row, picture, Some(stands.sign), are_of_one_bot, cx)
+                .detail(joined(details.into_iter().flatten()))
+                .time(l.time_of_mission(mission))
+                .selected(state.shown() == Some(content)),
+        );
+    }
     let details = [Some(number), bot.map(|bot| l.bot(bot)), project, news];
     // What its workers do says more than that it goes on.
     let workers = match item.state() {
@@ -689,9 +724,13 @@ pub fn opens(
 
 /// Lets the user drag the session that a row stands for into the content area.
 fn draggable(row: Row, session: SessionId, desk: &Entity<Desk>) -> Row {
+    draggable_content(row, session.into(), desk)
+}
+
+fn draggable_content(row: Row, content: Content, desk: &Entity<Desk>) -> Row {
     let desk = desk.clone();
-    row.on_drag(Held::Content(session.into()), move |grip, _, cx| {
-        Ghost::new(&desk, Some(session.into()), None, grip.x, cx)
+    row.on_drag(Held::Content(content), move |grip, _, cx| {
+        Ghost::new(&desk, Some(content), None, grip.x, cx)
     })
 }
 

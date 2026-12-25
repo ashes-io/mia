@@ -13,9 +13,9 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter, MissionId,
-    MissionSettings, Mode, Need, PageId, Party, Presence, Said, SessionId, Space, TeamSettings,
-    Workbench,
+    Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter,
+    MissionCommand, MissionId, MissionSettings, Mode, Need, PageId, Party, Presence, Said,
+    SessionId, Space, TeamSettings, Workbench,
 };
 use mia_models::Settings;
 use serde::Deserialize as _;
@@ -83,6 +83,7 @@ pub enum Deed {
     Appearance(Option<ThemeMode>),
     Speak(Option<Language>),
     Pause(BotId, bool),
+    SteerMission(MissionId, bool),
     Quit,
 }
 
@@ -304,6 +305,13 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
+            Deed::SteerMission(id, pause) => {
+                let command = match pause {
+                    true => MissionCommand::Stop(id),
+                    false => MissionCommand::Continue(id),
+                };
+                desk.send(command, cx);
+            }
             Deed::Quit => window.dispatch_action(Box::new(Quit), cx),
         }),
     }
@@ -595,16 +603,36 @@ impl Language {
             let name = self.switch_to(self.mode(other));
             let also = "mode chat terminal 模式 聊天 终端";
             deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
+        }
+        let offered_panels = desk.offered_panels();
+        if !offered_panels.is_empty() {
             deeds.push(deed(
                 Deed::ToggleSide,
                 self.show_or_hide_side_panel().into(),
                 "side panel 侧栏",
             ));
-            deeds.extend(Panel::of(session).iter().map(|&panel| {
-                let also =
-                    "changes diff review browser items files memory 改动 浏览器 事项 文件 记忆";
+            deeds.extend(offered_panels.iter().map(|&panel| {
+                let also = "changes diff review browser items files memory brief script 改动 浏览器 事项 文件 记忆 任务书 脚本";
                 deed(Deed::Panel(panel), self.panel(panel).into(), also)
             }));
+        }
+        let open_mission = match desk.shown() {
+            Some(super::pane::Content::Mission { mission }) => desk.workbench().mission(mission),
+            Some(super::pane::Content::Session(session)) => desk.workbench().mission_of(session),
+            _ => None,
+        };
+        if let Some(mission) = open_mission.filter(|it| !it.is_over()) {
+            let pause = mission.is_at_work();
+            let label = match pause {
+                true => self.pause_the_mission(),
+                false => self.let_the_mission_go_on(),
+            };
+            let also = "pause resume stop continue mission 暂停 继续 任务";
+            deeds.push(deed(
+                Deed::SteerMission(mission.id, pause),
+                label.into(),
+                also,
+            ));
         }
         deeds.push(deed(
             Deed::Divide,
@@ -809,8 +837,8 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             Deed::SwitchMode(_) => Icon::Terminal,
             Deed::Appearance(_) => Icon::Appearance,
             Deed::Speak(_) => Icon::Language,
-            Deed::Pause(_, true) => Icon::Pause,
-            Deed::Pause(_, false) => Icon::Play,
+            Deed::Pause(_, true) | Deed::SteerMission(_, true) => Icon::Pause,
+            Deed::Pause(_, false) | Deed::SteerMission(_, false) => Icon::Play,
             Deed::Quit => Icon::Quit,
         },
     };

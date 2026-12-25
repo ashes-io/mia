@@ -121,6 +121,15 @@ impl Render for Inbox {
             .map(|card| div().child(card.wide()))
             .collect();
         let how = l.needs_you(needs.len());
+        let is_in_mission = |work: &&Work| match work {
+            Work::Session(session) => workbench
+                .mission_of(session.id)
+                .is_some_and(|mission| !mission.is_over()),
+            Work::Item { item, .. } => workbench
+                .mission_with(item)
+                .is_some_and(|mission| mission.terms.goal != item.id),
+        };
+        let works: Vec<_> = works.iter().filter(|work| !is_in_mission(work)).collect();
         let in_progress: Vec<_> = works.iter().flat_map(|work| rows(desk, work, cx)).collect();
         let in_progress =
             (!works.is_empty()).then(|| group(l.in_progress(), works.len(), in_progress, cx));

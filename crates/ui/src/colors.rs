@@ -189,6 +189,14 @@ pub(crate) const fn agent_color(color: TileColor) -> Rgba {
     }
 }
 
+/// For a bar of an agent's share, where Graphite would sink into a dark track.
+pub(crate) const fn agent_bar(color: TileColor, is_dark: bool) -> Rgba {
+    match (color, is_dark) {
+        (TileColor::Graphite, true) => hex(0x64748B),
+        _ => agent_color(color),
+    }
+}
+
 const fn tone(text: u32, sign: u32) -> Tone {
     Tone {
         text: hex(text),
@@ -325,6 +333,18 @@ mod tests {
                     let ratio = contrast(tone.sign, surface);
                     assert!(ratio >= 2.8, "{mode:?}, {tone:?}: {ratio}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn an_agents_bar_stands_out_from_its_track() {
+        use mia_domain::TileColor::*;
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::of(mode);
+            for color in [Orange, Graphite, Violet, Sky] {
+                let ratio = contrast(super::agent_bar(color, p.is_dark), p.track);
+                assert!(ratio >= 2.4, "{mode:?}, {color:?}: {ratio}");
             }
         }
     }

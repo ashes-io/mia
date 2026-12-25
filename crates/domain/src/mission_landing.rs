@@ -68,13 +68,31 @@ impl Workbench {
                 let round = goal
                     .and_then(|goal| goal.part.as_ref())
                     .and_then(|part| last_judged_round(part.gate.rounds()));
-                let auditor_judge = round.and_then(|round| {
+                let with_findings = |round: &'a Round| {
                     round
                         .judges()
                         .iter()
-                        .rfind(|judge| judge.said.is_some())
+                        .rfind(|judge| {
+                            judge
+                                .said
+                                .as_ref()
+                                .is_some_and(|said| !said.requirements.is_empty())
+                        })
                         .map(|judge| (round.by, judge))
-                });
+                };
+                let auditor_judge = round
+                    .and_then(with_findings)
+                    .or_else(|| {
+                        self.milestones_of(mission)
+                            .filter_map(|item| last_judged_round(item.part.as_ref()?.gate.rounds()))
+                            .filter_map(with_findings)
+                            .last()
+                    })
+                    .or_else(|| {
+                        let round = round?;
+                        let judge = round.judges().iter().rfind(|judge| judge.said.is_some())?;
+                        Some((round.by, judge))
+                    });
                 let findings = auditor_judge
                     .and_then(|(_, judge)| judge.said.as_ref())
                     .map_or(&[][..], |said| &said.requirements);

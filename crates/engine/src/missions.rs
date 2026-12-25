@@ -9,9 +9,9 @@ use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
     Act, AgentChoice, Appointment, Cancel, Course, Delivery, Duty, Ending, Gate, Hurdle, Item,
     ItemId, ItemState, Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand,
-    MissionId, MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait,
-    Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill, Terms, Usage,
-    Verdict, Worktree,
+    MissionId, MissionLimits, MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode,
+    Portrait, Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill,
+    Terms, Usage, Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -46,7 +46,7 @@ impl Core {
     pub fn mission_command(&mut self, command: MissionCommand, receipt: Receipt) {
         use MissionCommand::*;
         let id = match &command {
-            Continue(id) | Stop(id) | Cancel(id) | SetTeam(id, _) => Some(*id),
+            Continue(id) | Stop(id) | Cancel(id) | SetTeam(id, _) | SetLimits(id, _) => Some(*id),
             Reassign { member, .. } => {
                 let mission = self.ledger.workbench().mission_of(*member);
                 mission.map(|mission| mission.id)
@@ -72,6 +72,10 @@ impl Core {
                 if let Some(mission) = self.ledger.edit::<Mission>(id) {
                     mission.terms.team = Some(team);
                 }
+                Ok(())
+            }
+            SetLimits(_, limits) => {
+                self.set_mission_limits(id, limits);
                 Ok(())
             }
             Reassign { member, runs } => self.reassign(member, runs),
@@ -150,14 +154,32 @@ impl Core {
                 }
             }
         }
+        self.nudge_interrupted(&members);
+    }
+
+    fn set_mission_limits(&mut self, id: MissionId, limits: MissionLimits) {
+        let now = self.now();
+        let Some(mission) = self.ledger.edit::<Mission>(id) else {
+            return;
+        };
+        let may_go_on = mission.set_limits(limits, now);
+        let members = mission.members.clone();
+        self.stirred = true;
+        if may_go_on {
+            self.nudge_interrupted(&members);
+        }
+    }
+
+    fn nudge_interrupted(&mut self, members: &[Member]) {
         let was_interrupted = |session: &Session| {
             session.has_open_job()
                 && session.state == SessionState::Idle(Some(Outcome::Interrupted))
         };
         for Member { session, .. } in members {
-            if self.known(session).is_ok_and(was_interrupted) && self.connection(session).is_some()
+            if self.known(*session).is_ok_and(was_interrupted)
+                && self.connection(*session).is_some()
             {
-                self.send_nudge(session, Nudge::GoOn);
+                self.send_nudge(*session, Nudge::GoOn);
             }
         }
     }

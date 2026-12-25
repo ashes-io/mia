@@ -29,7 +29,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
     Sign, Surfaces as _, TextSize as _,
     bot::{join, spaces},
-    colors::agent_color,
+    colors::agent_bar,
     count_badge, height, icon_button, mark,
     mission::{Everybody, MissionStands},
     portrait, pt, radius, sign, spoken, user_picture,
@@ -384,7 +384,15 @@ impl Column {
         let members = members.filter(|one| is_at_it && mission.member(one.session.id).is_some());
         let members = members.map(|one| {
             let name = l.session(one.session, workbench);
-            let presence = Presence::of(&one.session.state, now);
+            let mut presence = Presence::of(&one.session.state, now);
+            let waits_for_others = one
+                .session
+                .item()
+                .and_then(|item| workbench.item(item))
+                .is_some_and(|item| workbench.still_before(item).next().is_some());
+            if Sign::of(presence).is_none() && waits_for_others {
+                presence = Presence::Waiting;
+            }
             Entry {
                 content: one.session.id.into(),
                 picture: portrait(one.portrait, pt(18.)).into_any_element(),
@@ -603,7 +611,10 @@ impl Column {
             let color = agents
                 .profile(&agent)
                 .map_or(TileColor::Graphite, |it| it.tile.color);
-            let mut share = div().h_full().rounded_full().bg(agent_color(color));
+            let mut share = div()
+                .h_full()
+                .rounded_full()
+                .bg(agent_bar(color, p.is_dark));
             share.style().flex_grow = Some(tokens as f32);
             share
         });

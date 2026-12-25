@@ -11,13 +11,14 @@ use mia_domain::{
     SessionId, Workbench,
 };
 
-use super::bot_items::BotItems;
+use super::{bot_items::BotItems, mission_panel::MissionPanel};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, HEADING, Icon, Language, STRONG, TextSize as _,
     button, main_button, pt, section_label, sign, spoken,
     window::{
         desk::{Desk, Shown},
         entries, landing,
+        pane::Content,
         words::joined,
     },
 };
@@ -30,6 +31,7 @@ pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
         Items {
             desk: desk.clone(),
             all: None,
+            mission: None,
         }
     })
     .into()
@@ -49,6 +51,7 @@ struct Items {
     desk: Entity<Desk>,
     /// Kept while an item is open, so that the list is found as it was left.
     all: Option<Entity<BotItems>>,
+    mission: Option<Entity<MissionPanel>>,
 }
 
 /// How the user ends the work on an item.
@@ -314,6 +317,13 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
 
 impl Render for Items {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if matches!(self.desk.read(cx).shown(), Some(Content::Mission { .. })) {
+            let panel = self
+                .mission
+                .get_or_insert_with(|| cx.new(|cx| MissionPanel::new(&self.desk, cx)))
+                .clone();
+            return div().size_full().child(panel).into_any_element();
+        }
         let desk = self.desk.read(cx);
         let workbench = desk.workbench().clone();
         let space = desk.space();
