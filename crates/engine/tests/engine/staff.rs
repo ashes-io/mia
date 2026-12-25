@@ -116,9 +116,8 @@ fn at_a_limit_the_next_in_the_team_goes_on_in_the_same_worktree() {
         (Duty::Review, &[runs(SUPPLE), Who::AsTheBot]),
     ]);
     let (led, first, folder) = bench.builds();
-    led.adds("Scout", "explore", None).unwrap();
-    led.adds("Critic", "review", None).unwrap();
-    for agent in [SCRIPTED, SUPPLE] {
+    for (name, duty, agent) in [("Scout", "explore", SCRIPTED), ("Critic", "review", SUPPLE)] {
+        led.adds(name, duty, None).unwrap();
         let (other, _) = bench.next_member();
         assert_eq!(other.agent, agent);
         other.finishes(true);
@@ -152,14 +151,36 @@ fn at_a_limit_the_next_in_the_team_goes_on_in_the_same_worktree() {
 #[test]
 fn a_member_waits_for_the_end_of_a_limit_if_nobody_else_can_go_on() {
     let bench = Bench::new();
+    bench.at("2026-12-25T09:00:00Z");
     bench.sets_up(&[(Duty::Build, &[runs(OTHER), runs("gone")])]);
-    let (_led, builder, _) = bench.builds();
-    builder.ends(limited(60_000));
+    let (led, builder, _) = bench.builds();
+    let ends = "2026-12-25T09:05:00Z".parse().unwrap();
+    builder.ends(Outcome::Failed {
+        reason: "429".into(),
+        retry_at: Some(ends),
+    });
+    bench.at("2026-12-25T09:04:59Z");
     a_while();
     assert!(bench.stage.is_empty());
     assert_eq!(bench.mission().members.len(), 1);
     let session = bench.last_member().session;
-    assert!(bench.now().session(session).unwrap().has_open_job());
+    let waiting = bench.now().session(session).unwrap().clone();
+    assert!(waiting.has_open_job());
+    assert!(
+        !waiting
+            .state
+            .needs_user("2026-12-25T09:04:59Z".parse().unwrap())
+    );
+
+    bench.at("2026-12-25T09:05:00Z");
+    let nudged = builder.begins();
+    assert!(
+        nudged.contains("cut off in the middle of your last turn"),
+        "{nudged}"
+    );
+    builder.finishes(true);
+    led.passes(2).unwrap();
+    bench.sees_done(2);
 }
 
 #[test]

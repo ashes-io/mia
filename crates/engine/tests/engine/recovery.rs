@@ -83,3 +83,20 @@ fn quitting_in_the_middle_of_a_turn_marks_the_session_too() {
     let bench = bench.restart();
     bench.sees_state(session, &SessionState::Stopped { interrupted: true });
 }
+
+#[test]
+fn a_worker_cut_off_before_its_agent_named_the_conversation_gets_its_job_again() {
+    let bench = Bench::new();
+    let (home, worker) = bench.bot_with_worker("Write codec");
+    bench.sees_state(bench.worker("Write codec"), &SessionState::Working);
+    let after = bench.after_power_cut();
+    let id = after.worker("Write codec");
+    after.sees_state(id, &SessionState::Stopped { interrupted: true });
+
+    after.does(SessionCommand::Resume(id));
+    let resumed = after.stage.enter();
+    assert!(resumed.begins().contains("Write codec"));
+    resumed.finishes(true);
+    assert_eq!(after.sees_verdict(id), Verdict::Succeeded);
+    drop((home, worker));
+}

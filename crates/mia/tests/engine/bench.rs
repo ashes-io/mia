@@ -36,6 +36,7 @@ pub struct Bench {
     pub engine: Engine,
     workbench: Mutex<(Receiver<Arc<Workbench>>, Arc<Workbench>)>,
     root: TempDir,
+    time: Arc<Mutex<Option<Timestamp>>>,
 }
 
 impl Bench {
@@ -44,7 +45,7 @@ impl Bench {
         let home = root.path().join("home");
         fs::create_dir(&home).unwrap();
         let mock = MockApi::start();
-        let bench = Self::open(mock, root);
+        let bench = Self::open(mock, root, Arc::default());
         fs::create_dir(home.join(".codex")).unwrap();
         let config = format!(
             r#"
@@ -57,6 +58,8 @@ impl Bench {
             env_key = "MOCK_API_KEY"
             wire_api = "responses"
             supports_websockets = false
+            request_max_retries = 0
+            stream_max_retries = 1
             [analytics]
             enabled = false
             [feedback]
@@ -73,7 +76,16 @@ impl Bench {
             "apiKey": "dummy",
             "models": [{"id": "usual"}],
         });
-        let usual = json!({"defaultProvider": "mock", "defaultModel": "usual"});
+        let usual = json!({
+            "defaultProvider": "mock",
+            "defaultModel": "usual",
+            "retry": {"maxRetries": 1, "baseDelayMs": 10},
+        });
+        let onboarding = json!({
+            "consumerOnboardingComplete": true,
+            "enterpriseOnboardingComplete": false,
+            "onboardingComplete": true,
+        });
         for (file, content) in [
             (
                 ".pi/agent/models.json",
@@ -84,6 +96,7 @@ impl Bench {
                 ".gemini/antigravity-cli/settings.json",
                 json!({"modelProvider": "gemini"}),
             ),
+            (".gemini/antigravity-cli/cache/onboarding.json", onboarding),
         ] {
             let file = home.join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -104,6 +117,7 @@ impl Bench {
             ("GEMINI_API_KEY", "dummy".into()),
             ("GOOGLE_GEMINI_BASE_URL", bench.mock.url()),
             ("AGY_CLI_DISABLE_AUTO_UPDATE", "true".into()),
+            ("AGY_CLI_MODEL_API_MAX_RETRIES", "1".into()),
         ];
         let environment: BTreeMap<_, _> = environment
             .into_iter()
@@ -131,7 +145,8 @@ impl Bench {
         bench
     }
 
-    fn open(mock: MockApi, root: TempDir) -> Self {
+    fn open(mock: MockApi, root: TempDir, time: Arc<Mutex<Option<Timestamp>>>) -> Self {
+        let clock = time.clone();
         let engine = Engine::start(World {
             data: root.path().join("data"),
             run: root.path().join("run"),
@@ -141,7 +156,7 @@ impl Bench {
             environment: env::vars_os().collect(),
             keyring: Arc::new(mia_engine::MemoryKeyring::new()),
             listens_in: false,
-            clock: Box::new(Timestamp::now),
+            clock: Box::new(move || clock.lock().unwrap().unwrap_or_else(Timestamp::now)),
         });
         let engine = engine.expect("the engine starts");
         let news = follow(engine.workbench());
@@ -151,17 +166,49 @@ impl Bench {
             engine,
             workbench: Mutex::new((news, latest)),
             root,
+            time,
         }
+    }
+
+    /// Sets the engine's clock, which stands still from then on, and has it look there.
+    pub fn at(&self, time: &str) -> Timestamp {
+        let parsed: Timestamp = time.parse().unwrap();
+        *self.time.lock().unwrap() = Some(parsed);
+        self.does(Command::Retry);
+        parsed
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        self.root.path().join("data")
+    }
+
+    /// Sets the default mode of these agents while keeping their mock environment variables.
+    pub fn set_agent_modes(&self, modes: &[(&str, Mode)]) {
+        let mut value = self
+            .sees(|wb| wb.settings.contains_key(AgentSettings::NAME))
+            .settings[AgentSettings::NAME]
+            .clone();
+        for (name, mode) in modes {
+            value["agents"][*name]["mode"] = serde_json::to_value(mode).unwrap();
+        }
+        self.does(Command::Set {
+            name: AgentSettings::NAME.into(),
+            value,
+        });
     }
 
     /// Quits mia and starts it again.
     pub fn restart(self) -> Self {
         let Self {
-            mock, engine, root, ..
+            mock,
+            engine,
+            root,
+            time,
+            ..
         } = self;
         assert!(engine.quit(PATIENCE), "every agent ends");
         drop(engine);
-        Self::open(mock, root)
+        Self::open(mock, root, time)
     }
 
     #[track_caller]

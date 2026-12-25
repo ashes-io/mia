@@ -9,6 +9,7 @@ mod messages;
 mod missions;
 #[path = "../processes/mod.rs"]
 mod processes;
+mod proving;
 mod sessions;
 mod spaces;
 mod workers;

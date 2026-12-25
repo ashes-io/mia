@@ -383,7 +383,8 @@ impl Core {
             .ok_or_else(|| format!("Nothing was done: `{name}` is no member of the mission."))?;
         let item = old.item().and_then(|item| workbench.item(item));
         let part = item.and_then(|item| item.part.as_ref());
-        if self.deeds.contains_key(&old.id) || part.is_some_and(|part| part.gate.is_passed()) {
+        let busy_here = old.worktree.is_some() && self.deeds.contains_key(&old.id);
+        if busy_here || part.is_some_and(|part| part.gate.is_passed()) {
             return Err(format!(
                 "Nothing was done: mia is just joining the work of `{name}`."
             ));
