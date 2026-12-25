@@ -11,6 +11,8 @@ mod missions;
 mod pictures;
 mod talks;
 
+use std::{path::PathBuf, sync::Arc};
+
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::*;
 use mia_ui::Language;
@@ -319,6 +321,7 @@ pub fn workbench(l: Language) -> Workbench {
                 path: "/work/shop-web".into(),
                 trusted: true,
                 lasting_logins: false,
+                leftovers: Default::default(),
             },
             Project {
                 id: id(2),
@@ -326,6 +329,7 @@ pub fn workbench(l: Language) -> Workbench {
                 path: "/work/stream-kit".into(),
                 trusted: false,
                 lasting_logins: false,
+                leftovers: Default::default(),
             },
         ],
         bots,
@@ -462,6 +466,45 @@ pub fn browsing(l: Language) -> Workbench {
         session.page_requests.ask(wish, ago(minutes));
     }
     workbench
+}
+
+/// What two deleted workers have left in a project.
+pub fn leftovers() -> Vec<Arc<Leftover>> {
+    let commit = |subject: &str| Commit {
+        id: CommitId("4e1d".repeat(10)),
+        subject: subject.into(),
+    };
+    let cart = Loss {
+        files: vec!["src/cart.ts".into(), "src/cart.test.ts".into()],
+        ..Loss::default()
+    };
+    let search = Loss {
+        files: vec!["README.md".into()],
+        commits: vec![
+            commit("Keep the index in memory"),
+            commit("Index all names"),
+        ],
+        repositories: vec!["vendor/search".into()],
+        ..Loss::default()
+    };
+    let left = [
+        ("fix-the-cart-00a1f3", cart),
+        ("try-a-faster-search-07c2b9", search),
+    ];
+    let left = left.map(|(name, loss)| {
+        let path = PathBuf::from("/data/worktrees/shop-web").join(name);
+        let worktree = Worktree {
+            repository: "/work/shop-web/.git".into(),
+            folder: path.clone(),
+            path,
+            branch: format!("mia/{name}"),
+            start: CommitId("0c21".repeat(10)),
+            target: None,
+            left_out: 0,
+        };
+        Arc::new(Leftover { worktree, loss })
+    });
+    left.into()
 }
 
 fn merge_title(l: Language) -> &'static str {

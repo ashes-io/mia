@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 
 use common::{User, project, read, session, write};
-use mia_domain::{CommitId, TrustedFolder};
+use mia_domain::{CommitId, TrustedFolder, Worktree};
 use mia_git::{Checkout, Error};
 
 #[test]
@@ -53,6 +53,36 @@ fn what_the_user_has_not_committed_is_counted_and_left_out() {
     let git = user.mia();
     let worktree = git.plan(&project, session(2), "Go on", &user.worktrees);
     assert_eq!(worktree.unwrap().left_out, 3);
+}
+
+#[test]
+fn the_worktrees_of_a_project_are_found_whoever_they_were_for() {
+    for has_own_mia in [false, true] {
+        let user = User::new();
+        let git = user.mia();
+        let decoder = project(&user.project);
+        let find = || {
+            let mut found = git.worktrees(&decoder, &user.worktrees).unwrap();
+            found.sort_by(|a, b| a.path.cmp(&b.path));
+            found
+        };
+        assert!(find().is_empty());
+        if has_own_mia {
+            user.git(&user.project, &["branch", "mia"]);
+        }
+        let first = user.worktree();
+        // The agent has gone to a branch of its own.
+        user.git(&first.path, &["switch", "--quiet", "--create", "other"]);
+        let second = git.plan(&decoder, session(2), "Write it", &user.worktrees);
+        let second = second.unwrap();
+        git.ensure(&second).unwrap();
+        fs::remove_dir_all(&second.path).unwrap();
+        user.git(&user.project, &["worktree", "add", "--quiet", "../own"]);
+
+        let known = |it: Worktree| (it.repository, it.path, it.branch);
+        let found: Vec<_> = find().into_iter().map(known).collect();
+        assert_eq!(found, [first, second].map(known));
+    }
 }
 
 #[test]

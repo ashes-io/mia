@@ -23,6 +23,7 @@ fn project(name: &str) -> Project {
         path: "/work".into(),
         trusted: false,
         lasting_logins: false,
+        leftovers: Default::default(),
     }
 }
 

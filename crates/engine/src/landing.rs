@@ -182,7 +182,9 @@ impl Core {
             move || git.remove(&worktree, &accepted(&git)?),
             move |core, removed| {
                 core.release_worktree(id);
-                if removed.is_err() || core.reviews.is_followed(id) {
+                if core.known(id).is_err() {
+                    core.look_for_leftovers();
+                } else if removed.is_err() || core.reviews.is_followed(id) {
                     core.look(id);
                 }
             },

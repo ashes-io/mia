@@ -94,6 +94,7 @@ impl Work {
             path: folder.clone(),
             trusted: true,
             lasting_logins: false,
+            leftovers: Vec::new(),
         };
         let claude = AgentChoice {
             agent: AgentId("claude".into()),

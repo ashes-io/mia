@@ -167,6 +167,7 @@ pub fn project(path: &Path) -> TrustedFolder {
         path: path.into(),
         trusted: true,
         lasting_logins: false,
+        leftovers: Default::default(),
     };
     project.folder().unwrap()
 }

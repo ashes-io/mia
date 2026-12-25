@@ -1,17 +1,19 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use gpui_kit::{
     component::{
-        StyledExt as _, WindowExt as _,
-        dialog::DialogButtonProps,
+        StyledExt as _,
         input::{InputEvent, InputState},
     },
     prelude::*,
     *,
 };
-use mia_domain::{Project, ProjectCommand};
+use mia_domain::{Leftover, Loss, Project, ProjectCommand, ProjectId};
 
-use super::{head, page};
+use super::{head, page, settings::ask_once};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
     button, icon_button, main_button, pt, spoken, text_field,
@@ -139,35 +141,22 @@ impl Projects {
                         _ => l.project_goes_with(&l.contents(workbench.contents_of(&spaces))),
                     }
                 };
-                let (desk, name) = (desk.clone(), name.clone());
-                window.open_alert_dialog(cx, move |dialog, _, _| {
-                    let desk = desk.clone();
-                    dialog
-                        .confirm()
-                        .title(l.remove_from_mia(&name))
-                        .description(goes.clone())
-                        .button_props(
-                            DialogButtonProps::default()
-                                .ok_text(l.remove_this(&name))
-                                .cancel_text(l.keep_it()),
-                        )
-                        .on_ok(move |_, _, cx| {
-                            let command = ProjectCommand::Remove(id);
-                            desk.update(cx, |desk, cx| desk.send(command, cx));
-                            true
-                        })
-                });
+                let desk = desk.clone();
+                let remove = move |_: &mut Window, cx: &mut App| {
+                    let command = ProjectCommand::Remove(id);
+                    desk.update(cx, |desk, cx| desk.send(command, cx));
+                };
+                let (question, deed) = (l.remove_from_mia(&name), l.remove_this(&name));
+                ask_once(question, goes, deed, remove, window, cx);
             })
         };
         let standing = match project.trusted {
             true => l.trusted(),
             false => l.not_trusted(),
         };
-        div()
-            .id(ElementId::Uuid(id.into()))
-            .role(Role::Group)
-            .aria_label(project.name.clone())
-            .test_support()
+        let leftovers = project.leftovers.iter();
+        let leftovers = leftovers.map(|leftover| self.leftover(id, leftover, cx));
+        let row = div()
             .flex()
             .items_center()
             .gap(pt(12.))
@@ -196,7 +185,82 @@ impl Projects {
                     .child(spoken(standing).label().text_color(p.soft)),
             )
             .children((!project.trusted).then_some(trust))
-            .child(remove)
+            .child(remove);
+        div()
+            .id(ElementId::Uuid(id.into()))
+            .role(Role::Group)
+            .aria_label(project.name.clone())
+            .test_support()
+            .v_flex()
+            .child(row)
+            .children(leftovers)
+    }
+
+    /// What a deleted worker has left in a project, and what the user can do about it.
+    fn leftover(
+        &self,
+        project: ProjectId,
+        leftover: &Arc<Leftover>,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let l = cx.language();
+        let p = cx.palette();
+        let Leftover { worktree, loss } = &**leftover;
+        let branch = SharedString::from(worktree.branch.clone());
+        let loss = l.loss(loss);
+        let path = worktree.path.clone();
+        let open = button("open", l.open_the_folder())
+            .on_click(move |_, _, cx| cx.open_with_system(&path));
+        let delete = {
+            let (desk, leftover) = (self.desk.clone(), leftover.clone());
+            let (question, loss) = (l.delete_worktree_question(&branch), loss.clone());
+            let deed = l.delete_for_good();
+            button("delete", l.delete_worktree()).on_click(move |_, window, cx| {
+                let (desk, leftover) = (desk.clone(), leftover.clone());
+                let delete = move |_: &mut Window, cx: &mut App| {
+                    let leftover = leftover.clone();
+                    let command = ProjectCommand::Clear { project, leftover };
+                    desk.update(cx, |desk, cx| desk.send(command, cx));
+                };
+                ask_once(question.clone(), loss.clone(), deed, delete, window, cx);
+            })
+        };
+        div()
+            .id(branch.clone())
+            .role(Role::Group)
+            .aria_label(branch.clone())
+            .test_support()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(pt(8.))
+            // It stands below the name of its project.
+            .pl(pt(40.))
+            .pr(pt(12.))
+            .pb(pt(12.))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    // Below this, the buttons go to a line of their own.
+                    .min_w(pt(260.))
+                    .gap(pt(2.))
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap(pt(6.))
+                            .list()
+                            .child(Icon::Branch.regular().flex_none().text_color(p.soft))
+                            .child(div().truncate().child(branch)),
+                    )
+                    .child(
+                        spoken(l.and_then(l.left_by_a_worker(), &loss))
+                            .label()
+                            .text_color(p.soft),
+                    ),
+            )
+            .child(open)
+            .child(delete)
     }
 }
 
@@ -264,5 +328,19 @@ impl Language {
             Problem::NoFolder => self.no_such_folder(),
             Problem::Known => self.folder_is_a_project_already(),
         }
+    }
+
+    /// What is nowhere else, so that it is gone once this is.
+    fn loss(self, loss: &Loss) -> String {
+        let named = |files: &[PathBuf]| (!files.is_empty()).then(|| self.files(files));
+        let last = loss.commits.first();
+        let losses = [
+            named(&loss.files).map(|files| self.changes_in_no_commit(&files)),
+            last.map(|last| self.commits_on_no_other_branch(loss.commits.len(), &last.subject)),
+            named(&loss.repositories).map(|folders| self.repositories_not_looked_into(&folders)),
+        ];
+        let losses = losses.into_iter().flatten();
+        let losses = losses.reduce(|first, next| self.and_then(&first, &next));
+        losses.unwrap_or_default()
     }
 }

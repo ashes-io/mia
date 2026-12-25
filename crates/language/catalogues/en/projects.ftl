@@ -10,3 +10,19 @@ no-such-folder = There is no such folder. Give its full path, such as /home/you/
 folder-is-a-project-already = This folder is already one of your projects.
 remove-this = Remove { $name }
 remove-from-mia = Remove { $name } from mia?
+
+# What deleted workers have left in a project.
+
+left-by-a-worker = Left by a deleted worker.
+changes-in-no-commit = Changes to { $files } are in no commit.
+commits-on-no-other-branch = { $count ->
+    [one] The commit “{ $last }” is on no other branch.
+   *[other] { $count } commits are on no other branch, the last being “{ $last }”.
+}
+repositories-not-looked-into = mia has not looked into the repositories inside it: { $folders }.
+# One sentence after another.
+and-then = { $first } { $next }
+
+delete-worktree = Delete…
+delete-worktree-question = Delete { $branch } with its folder?
+delete-for-good = Delete for good

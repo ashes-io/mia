@@ -16,9 +16,11 @@ impl Core {
             ProjectCommand::Trust { project, trusted } => {
                 let known: &mut Project = self.ledger.edit(project).ok_or(Refused::Gone)?;
                 known.trusted = trusted;
+                known.leftovers.clear();
                 if trusted {
                     self.retry_sessions_of(project);
                     self.retry_automations_of(project);
+                    self.look_for_leftovers_of(project);
                 } else {
                     self.end_programs_of(project);
                 }
@@ -39,6 +41,7 @@ impl Core {
                 self.end_programs_of(project);
                 Ok(())
             }
+            ProjectCommand::Clear { project, leftover } => self.clear_leftover(project, leftover),
         }
     }
 
@@ -62,6 +65,7 @@ impl Core {
             path,
             trusted: false,
             lasting_logins: false,
+            leftovers: Vec::new(),
         });
         Ok(())
     }

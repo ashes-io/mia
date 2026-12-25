@@ -214,9 +214,32 @@ pub const SCENES: &[Scene] = &[
     },
     Scene {
         name: "projects",
-        state: usual,
+        state: |l| {
+            let mut state = usual(l);
+            let workbench = state.workbench.as_mut().unwrap();
+            workbench.projects[0].leftovers = sample::leftovers();
+            state
+        },
         memory: || json!({ "page": "Projects" }),
         acts: &[],
+    },
+    Scene {
+        name: "clearing",
+        state: |l| {
+            let mut state = usual(l);
+            let workbench = state.workbench.as_mut().unwrap();
+            workbench.projects[0].leftovers = sample::leftovers();
+            state
+        },
+        memory: || json!({ "page": "Projects" }),
+        acts: &[|window, cx| {
+            let project = ElementId::Uuid(Uuid::from_u128(1));
+            window
+                .within("projects")
+                .within(project)
+                .within("mia/try-a-faster-search-07c2b9")
+                .click("delete", cx);
+        }],
     },
     Scene {
         name: "removal",
@@ -961,7 +984,7 @@ pub const SCENES: &[Scene] = &[
         acts: &[|window, cx| window.within("profile").click("change-looks", cx)],
     },
     Scene {
-        name: "projects",
+        name: "bot-projects",
         state: |l| working_in(2, l),
         memory: || json!({ "panes": sample::panes(&[&[1000 + 10 * CELIA + 2]]) }),
         acts: &[],
