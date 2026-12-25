@@ -15,7 +15,7 @@ use crate::{
 const WISH: &str = "Two columns for the checkout";
 
 /// mia with the projects of the user, in which nothing has happened yet.
-fn fresh() -> Workbench {
+pub fn fresh() -> Workbench {
     Workbench {
         projects: sample::workbench(Language::English).projects,
         ..Workbench::default()
@@ -23,7 +23,7 @@ fn fresh() -> Workbench {
 }
 
 /// The session that was begun, and what else was asked for.
-fn begun(user: &User) -> (NewSession, Vec<Command>) {
+pub fn begun(user: &User) -> (NewSession, Vec<Command>) {
     let mut asked = user.asked();
     match asked.remove(0) {
         Command::Session(SessionCommand::Start(session)) => (session, asked),

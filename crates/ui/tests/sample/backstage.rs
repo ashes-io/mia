@@ -238,6 +238,10 @@ impl Host for Backstage {
             seen,
             text,
         } = (match command {
+            Command::KeepPicture { id, picture } => {
+                self.pictures.borrow_mut().push((id, picture));
+                return Task::ready(Ok(()));
+            }
             Command::Bot(command) => command,
             _ => return Task::ready(Ok(())),
         })
@@ -320,20 +324,20 @@ impl Host for Backstage {
         Task::ready(Ok(format!("/pictures/{}.png", pictures.len()).into()))
     }
 
-    /// All of the user's own show the same.
+    /// All of the user's own that were not kept here show the same.
     fn picture(
         &self,
         session: Option<SessionId>,
         id: PictureId,
         _: &mut App,
     ) -> Task<Result<Picture, Refused>> {
-        if session.is_none() {
-            let own = Picture::new(include_bytes!("picture.png").to_vec());
-            return Task::ready(own.ok_or(Refused::PictureGone));
-        }
         let pictures = self.pictures.borrow();
         let found = pictures.iter().find(|(known, _)| *known == id);
-        let picture = found.map(|(_, picture)| picture.clone());
+        let picture = match (found, session) {
+            (Some((_, picture)), _) => Some(picture.clone()),
+            (None, None) => Picture::new(include_bytes!("picture.png").to_vec()),
+            (None, Some(_)) => None,
+        };
         Task::ready(picture.ok_or(Refused::PictureGone))
     }
 

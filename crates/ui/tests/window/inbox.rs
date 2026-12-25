@@ -29,7 +29,7 @@ async fn what_waits_is_answered_there_and_what_goes_on_is_below(cx: &mut TestApp
     user.click("Merge");
     let answer = ItemCommand::Answer {
         item: id(12),
-        text: "Merge".into(),
+        words: "Merge".into(),
     };
     assert_eq!(user.asked(), [answer.into()]);
 }

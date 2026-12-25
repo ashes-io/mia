@@ -51,6 +51,19 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
+        name: "decision-picture",
+        state: usual,
+        memory: || opened(12),
+        acts: &[
+            |window, cx| click("window", cx.language().in_your_own_words(), window, cx),
+            |window, cx| paste_picture(sample::chart(2, 900, 600).content(), window, cx),
+            |window, cx| {
+                let words = "Neither, more like this";
+                window.input(cx.language().pick(words, "都不是，更像这样"), cx)
+            },
+        ],
+    },
+    Scene {
         name: "changes-asked",
         state: |l| landed(l, true),
         memory: || opened(13),
@@ -333,6 +346,19 @@ pub const SCENES: &[Scene] = &[
                 )
             },
             |window, cx| window.within("start").click("setup", cx),
+        ],
+    },
+    Scene {
+        name: "start-pictures",
+        state: nobody_yet,
+        memory: || json!({}),
+        acts: &[
+            |window, cx| paste_picture(sample::chart(1, 960, 600).content(), window, cx),
+            |window, cx| paste_picture(sample::chart(4, 500, 700).content(), window, cx),
+            |window, cx| {
+                let wish = "Why do these two reports not agree?";
+                window.input(cx.language().pick(wish, "这两份报表为什么对不上？"), cx)
+            },
         ],
     },
     // Everybody, and what waits
@@ -822,6 +848,27 @@ pub const SCENES: &[Scene] = &[
             let release = cx.language().pick("Get 0.9 ready", "把 0.9");
             open_row("conversations", release, window, cx)
         }],
+    },
+    Scene {
+        name: "messages-pictures",
+        state: exchanges_with_a_picture,
+        memory: || json!({ "page": "Messages" }),
+        acts: &[
+            |window, cx| {
+                let release = cx.language().pick("Get 0.9 ready", "把 0.9");
+                open_row("conversations", release, window, cx)
+            },
+            |window, cx| {
+                let l = cx.language();
+                let field = l.tell_something(l.pick("Iris", "小雨"));
+                click("talk", &field, window, cx)
+            },
+            |window, cx| paste_picture(sample::chart(2, 900, 600).content(), window, cx),
+            |window, cx| {
+                let words = "And this one goes below it";
+                window.input(cx.language().pick(words, "这张放在它下面"), cx)
+            },
+        ],
     },
     Scene {
         name: "messages-limit",
@@ -1876,6 +1923,31 @@ fn with_exchanges(l: Language) -> State {
         workbench: Ok(sample::exchanges(l)),
         ..usual(l)
     }
+}
+
+/// The user has shown a bot something in one of them.
+fn exchanges_with_a_picture(l: Language) -> State {
+    let mut state = with_exchanges(l);
+    let words = l.pick(
+        "Put this chart into the release notes",
+        "把这张图放进发布说明",
+    );
+    let pictures = vec![id(901)];
+    if let Ok(workbench) = &mut state.workbench {
+        let release = workbench.chains.edit(|it| it.id == id(sample::RELEASE));
+        release.expect("it is there").user_spoke(Word {
+            to: Party::Bot(sample::space(sample::IRIS)),
+            words: Words {
+                text: words.into(),
+                pictures,
+                ..Words::default()
+            },
+            at: sample::ago(2),
+        });
+    }
+    let chart = (id(901), sample::chart(1, 960, 600));
+    state.backstage.pictures.replace(vec![chart]);
+    state
 }
 
 /// The bots have been at work for a while, and have written down what they learned.

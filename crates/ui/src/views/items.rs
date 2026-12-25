@@ -238,7 +238,7 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
         .map(|(state, at, answer)| {
             let words = l.what_happened(state, has_begun);
             has_begun |= *state == ItemState::InProgress;
-            (words, at, answer.map(|answer| l.you_said(answer)))
+            (words, at, answer.map(|answer| l.you_decided(answer)))
         })
         .collect();
     steps.reverse();

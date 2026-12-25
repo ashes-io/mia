@@ -7,7 +7,6 @@ use gpui_kit::{
         animation::ease_out_cubic,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
-        input::Textarea,
         radio::Radio,
     },
     prelude::*,
@@ -20,6 +19,7 @@ use super::{button, button::tall_button, icon_button, reply::Question, reply::Re
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Called, Icon, KeyboardRing as _, PLAIN, Sign,
     Stands, Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
+    words_field::WordsField,
 };
 
 /// What an answer would mean is told in so many characters where answers stand side by side.
@@ -428,14 +428,15 @@ fn question(
     evidence: Option<Div>,
     wide: bool,
     disabled: bool,
-    cx: &App,
-) -> impl IntoElement {
+    cx: &mut App,
+) -> impl IntoElement + use<> {
+    let words = reply.read(cx).questions()[nth].words.clone();
+    let pictures = WordsField::pictures(&words, cx);
     let state = reply.read(cx);
     let quick = state.is_quick();
     let Question {
         decision,
         picked,
-        words,
         is_writing,
         ..
     } = &state.questions()[nth];
@@ -468,23 +469,24 @@ fn question(
         )),
     };
     let field = is_writing.then(|| {
-        let field = Textarea::new(words)
+        let field = WordsField::text(&words, cx)
             .aria_label(own_words)
             .disabled(disabled)
             .bg(cx.palette().card)
             .list();
-        let has_words = !words.read(cx).value().trim().is_empty();
+        let has_words = !words.read(cx).is_empty(cx);
         let send = (quick && has_words).then(|| {
             let reply = reply.clone();
             send_button(disabled, cx)
                 .on_click(move |_, _, cx| reply.update(cx, |reply, cx| reply.give(cx)))
         });
-        div()
+        let row = div()
             .flex()
             .items_end()
             .gap(pt(6.))
             .child(div().flex_1().min_w_0().child(field))
-            .children(send)
+            .children(send);
+        div().v_flex().gap(pt(8.)).children(pictures).child(row)
     });
     div()
         .id(nth)

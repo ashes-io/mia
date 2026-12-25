@@ -64,7 +64,7 @@ async fn a_question_is_answered_on_its_card(cx: &mut TestAppContext) {
     user.click("Merge");
     let answer = ItemCommand::Answer {
         item: id(12),
-        text: "Merge".into(),
+        words: "Merge".into(),
     };
     assert_eq!(user.asked(), [answer.into()]);
 }

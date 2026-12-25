@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,
-    album::small_picture, button, closeup::Place, mission::begun, portrait, pt, radius, spoken,
+    album::shown_pictures, button, closeup::Place, mission::begun, portrait, pt, radius, spoken,
     window::words::joined,
 };
 
@@ -26,10 +26,6 @@ use crate::{
 /// here for what came of it.
 const LINES: usize = 12;
 const CHARACTERS: usize = 1200;
-
-/// How high a picture is that the user has shown alone, and beside others.
-const ONE_PICTURE: Rems = pt(150.);
-const PICTURES: Rems = pt(90.);
 
 impl Conversation {
     pub(super) fn entry(&mut self, place: Place, cx: &mut Context<Self>) -> AnyElement {
@@ -101,28 +97,7 @@ impl Conversation {
         let has_marks = !self.marks(place, Part::Words).is_empty();
         let words = with_links(shown, words, has_marks);
         let words = (!text.is_empty()).then_some(words);
-        let height = match said.pictures.len() {
-            1 => ONE_PICTURE,
-            _ => PICTURES,
-        };
-        let mut pictures = Vec::new();
-        for (nth, id) in (1..).zip(said.pictures.iter().copied()) {
-            pictures.push(small_picture(
-                &self.album,
-                id,
-                l.picture_number(nth),
-                height,
-                cx,
-            ));
-        }
-        let pictures = (!pictures.is_empty()).then(|| {
-            div()
-                .h_flex()
-                .flex_wrap()
-                .gap(pt(6.))
-                .py(pt(4.))
-                .children(pictures)
-        });
+        let pictures = shown_pictures(&self.album, said, cx);
         let read = is_last.then(|| spoken(l.was_read()).label().text_color(cx.palette().faint));
         div()
             .id("user")

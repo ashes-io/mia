@@ -1,7 +1,7 @@
 //! Pictures of the user: those that they give an agent, each a file among those of its session that
 //! goes with them, and those of the user's own.
 
-use std::{fs, path::PathBuf};
+use std::{collections::HashSet, fs, path::PathBuf};
 
 use mia_agents::{Author, Input};
 use mia_domain::{Picture, PictureId, Prompt, Refused, Session, SessionId, Words};
@@ -37,23 +37,29 @@ impl Core {
         id: PictureId,
         answer: Sender<Picture>,
     ) {
-        let own = || self.ledger.pictures();
-        let folder = session.map_or_else(own, |session| self.pictures(session));
+        let folders = session.map(|session| self.pictures(session));
+        // What the user is about to show in a session is still their own.
+        let folders = folders.into_iter().chain([self.ledger.pictures()]);
+        let folders: Vec<_> = folders.collect();
         self.in_background(
             move || {
-                let content = find_picture(&folder, id).and_then(|file| fs::read(file).ok());
+                let file = folders.iter().find_map(|folder| find_picture(folder, id));
+                let content = file.and_then(|file| fs::read(file).ok());
                 content.and_then(Picture::new).ok_or(Refused::PictureGone)
             },
             move |_, picture| drop(answer.try_send(picture)),
         );
     }
 
-    /// Fails if a picture is gone that the user speaks of.
-    pub fn check_pictures(&self, session: SessionId, words: &Words) -> Result<(), Refused> {
-        let folder = self.pictures(session);
-        let mut pictures = words.pictures.iter();
-        let are_there = pictures.all(|id| find_picture(&folder, *id).is_some());
-        are_there.then_some(()).ok_or(Refused::PictureGone)
+    /// Gives a session the pictures that the user shows there. If one is gone it gets none.
+    pub fn take_pictures(&self, session: SessionId, words: &Words) -> Result<(), Refused> {
+        let (own, folder) = (self.ledger.pictures(), self.pictures(session));
+        let pictures = words.pictures.iter();
+        let missing = pictures.filter(|id| find_picture(&folder, **id).is_none());
+        let found: Option<HashSet<_>> = missing.map(|id| find_picture(&own, *id)).collect();
+        let found = found.ok_or(Refused::PictureGone)?;
+        let shared = mia_store::share_pictures(found, &folder);
+        shared.map_err(|error| Refused::NotWritten(error.to_string()))
     }
 
     /// What the user has said, in the way in which the agent of the session can be told.

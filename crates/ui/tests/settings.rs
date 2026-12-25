@@ -1462,11 +1462,9 @@ async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
     (user.cx).simulate_path_prompt_response(|_| Some(vec![photograph]));
     user.wait_to_see("Remove the picture");
     let id = user_settings(&user).picture.unwrap();
-    let kept = user.asked().into_iter().find_map(|command| match command {
-        Command::KeepPicture { id: kept, picture } if kept == id => Some(picture),
-        _ => None,
-    });
-    let kept = image::load_from_memory(kept.unwrap().content()).unwrap();
+    let kept = user.kept_pictures();
+    let (_, kept) = kept.iter().find(|(kept, _)| *kept == id).unwrap();
+    let kept = image::load_from_memory(kept.content()).unwrap();
     assert_eq!((kept.width(), kept.height()), (300, 300));
     assert_eq!(user.names(Role::Alert), [""; 0]);
     assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));

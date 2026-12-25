@@ -148,7 +148,6 @@ impl Core {
             return Err(Refused::Empty);
         }
         self.require_active_bot(id)?;
-        self.check_pictures(id, &words)?;
         let prompt = self.add_prompt(id, words, None)?;
         if steer {
             self.steer(id, prompt);
@@ -156,13 +155,15 @@ impl Core {
         Ok(())
     }
 
-    /// Puts the user's words into the queue of a session. They may be said in a chain.
+    /// Puts the user's words into the queue of a session, which gets their pictures. They may be
+    /// said in a chain.
     pub fn add_prompt(
         &mut self,
         id: SessionId,
         words: Words,
         chain: Option<ChainId>,
     ) -> Result<InputId, Refused> {
+        self.take_pictures(id, &words)?;
         let prompt = new_id();
         let session = self.existing(id)?;
         session.name_after(&words.text);

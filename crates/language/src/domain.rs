@@ -22,6 +22,14 @@ impl Language {
         }
     }
 
+    /// What the user has answered. There is no text if it was all in a picture.
+    pub fn you_decided(self, answer: &str) -> String {
+        match answer {
+            "" => self.you_showed_it().into(),
+            text => self.you_said(text),
+        }
+    }
+
     /// What a session is called where it is listed. A Home goes by the name of its bot.
     pub fn session(self, session: &Session, workbench: &Workbench) -> String {
         if let Role::Home(space) = session.role

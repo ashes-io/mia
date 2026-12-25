@@ -183,7 +183,7 @@ fn what_bots_did_before_they_had_spaces_in_projects_belongs_to_no_project() {
     let sent: Vec<_> = state.messages.iter().map(|it| (it.from, it.to)).collect();
     assert_eq!(sent, [(ada, worker), (worker, ada), (ada, grace)]);
     let words = state.chains[0].words.iter();
-    let words: Vec<_> = words.map(|word| (word.to, &*word.text)).collect();
+    let words: Vec<_> = words.map(|word| (word.to, &*word.words.text)).collect();
     assert_eq!(words, [(ada, "Fix it"), (worker, "Hurry"), (ada, "Well?")]);
 
     let transcript = store.transcript(sessions[0].id, None, 9).unwrap();

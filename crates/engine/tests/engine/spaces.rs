@@ -247,10 +247,10 @@ fn a_space_that_is_paused_rests_while_the_others_go_on() {
     bench.does(pause(true));
     home.leaves();
     worker.leaves();
-    let text = "Go on".to_owned();
+    let words = "Go on".into();
     let tell = BotCommand::Tell {
         space: decoder,
-        text,
+        words,
     };
     assert_eq!(bench.tries(tell), Err(Refused::BotPaused));
     assert!(other.is_left_alone());
@@ -320,7 +320,7 @@ fn a_project_takes_along_what_bots_had_there_and_nothing_else() {
     assert_eq!(spaces, [space(ada), encoder]);
     let tell = BotCommand::Tell {
         space: decoder,
-        text: "Hello?".into(),
+        words: "Hello?".into(),
     };
     assert_eq!(bench.tries(tell), Err(Refused::Gone));
 }

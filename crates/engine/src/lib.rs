@@ -21,8 +21,8 @@
 //! }
 //!
 //! // Nobody has to wait for the answer, but it says why something was not done.
-//! let (space, text) = (Space::without_project(bot), "Good morning".into());
-//! engine.send(BotCommand::Tell { space, text }).get().await?;
+//! let (space, words) = (Space::without_project(bot), "Good morning".into());
+//! engine.send(BotCommand::Tell { space, words }).get().await?;
 //! # Ok(())
 //! # }
 //! ```

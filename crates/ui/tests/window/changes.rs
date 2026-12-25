@@ -124,7 +124,7 @@ async fn a_bot_that_asks_about_changes_can_also_be_answered_in_words(cx: &mut Te
     user.press("enter");
     let answer = ItemCommand::Answer {
         item: id(12),
-        text: "Is it fast enough?".into(),
+        words: "Is it fast enough?".into(),
     };
     assert_eq!(user.asked(), [answer.into()]);
 }

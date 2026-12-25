@@ -79,7 +79,7 @@ async fn a_decision_is_made_on_the_spot_and_makes_room_for_the_next(cx: &mut Tes
     user.click("Merge");
     let answer = ItemCommand::Answer {
         item: id(12),
-        text: "Merge".into(),
+        words: "Merge".into(),
     };
     assert_eq!(user.asked(), [answer.into()]);
 
@@ -724,7 +724,7 @@ async fn the_palette_passes_a_word_on_to_a_bot(cx: &mut TestAppContext) {
     user.press("enter");
     let tell = BotCommand::Tell {
         space: sample::space(CELIA),
-        text: "look at the failing build".into(),
+        words: "look at the failing build".into(),
     };
     assert_eq!(user.asked(), [tell.into()]);
 }
@@ -742,7 +742,7 @@ async fn enter_means_what_is_typed_also_before_the_palette_shows_it(cx: &mut Tes
     });
     let tell = BotCommand::Tell {
         space: sample::space(CELIA),
-        text: "look at it".into(),
+        words: "look at it".into(),
     };
     assert_eq!(user.asked(), [tell.into()]);
 }

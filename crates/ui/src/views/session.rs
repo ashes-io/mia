@@ -1,14 +1,15 @@
 //! One session in the mode that it has: as a conversation, or in the agent's own interface.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{
     component::{ActiveTheme as _, StyledExt as _, WindowExt as _},
     prelude::*,
     *,
 };
-use mia_domain::{Mode, SessionId};
+use mia_domain::{Mode, Refused, SessionId};
 use mia_terminal::Terminal;
+use uuid::Uuid;
 
 use crate::{
     ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane, TerminalPaneEvent, TerminalTheme,
@@ -79,7 +80,7 @@ impl SessionView {
             session,
             setup: cx.new(|cx| Setup::new(session, desk, &closeup, cx)),
             closeup,
-            album: cx.new(|_| Album::new(session, host)),
+            album: cx.new(|_| Album::new(Some(session), host)),
             conversation: None,
             pane: None,
             shown: None,
@@ -144,7 +145,7 @@ impl SessionView {
         };
         let places = things.into_iter().map(|thing| match thing.other_file() {
             Some(file) => Task::ready(Ok(file.to_owned())),
-            None => self.album.update(cx, |album, cx| album.add(thing, cx)).1,
+            None => self.file(thing, cx),
         });
         let (places, desk) = (places.collect::<Vec<_>>(), self.desk.clone());
         cx.spawn(async move |_, cx| {
@@ -156,6 +157,17 @@ impl SessionView {
             }
         })
         .detach();
+    }
+
+    /// Makes a file of a picture, among those of the session.
+    fn file(&self, picture: Thing, cx: &mut Context<Self>) -> Task<Result<PathBuf, Refused>> {
+        let (host, session) = (self.desk.read(cx).host().clone(), self.session);
+        let read = picture.read(cx);
+        cx.spawn(async move |_, cx| {
+            let (id, picture) = (Uuid::now_v7().into(), read.await?);
+            cx.update(|cx| host.keep_picture(session, id, picture, cx))
+                .await
+        })
     }
 }
 

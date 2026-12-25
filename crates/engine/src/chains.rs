@@ -7,7 +7,7 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use mia_domain::{
     BotId, Cause, Chain, ChainCommand, ChainId, Delivery, Item, ItemState, Kind, Limit, Limits,
     Message, MessageCommand, MessageId, NoReport, Outcome, Party, Refused, Session, SessionId,
-    SessionState, Space, Spent, Word,
+    SessionState, Space, Spent, Word, Words,
 };
 
 use crate::{
@@ -21,8 +21,8 @@ impl Core {
         match command {
             ChainCommand::Continue(chain) => self.let_go_on(chain, None),
             ChainCommand::Stop(chain) => self.stop_chain(chain),
-            ChainCommand::Say { chain, to, text } => {
-                if text.trim().is_empty() {
+            ChainCommand::Say { chain, to, words } => {
+                if words.is_empty() {
                     return Err(Refused::Empty);
                 }
                 self.chain(chain).ok_or(Refused::Gone)?;
@@ -36,9 +36,9 @@ impl Core {
                     Party::Worker(worker) => self.known(worker)?.id,
                 };
                 self.require_active_bot(session)?;
-                self.add_prompt(session, text.clone().into(), Some(chain))?;
+                self.add_prompt(session, words.clone(), Some(chain))?;
                 let at = self.now();
-                self.let_go_on(chain, Some(Word { to, text, at }))
+                self.let_go_on(chain, Some(Word { to, words, at }))
             }
         }
     }
@@ -170,7 +170,7 @@ impl Core {
     /// The agent has begun with something the user has said, whose words are not known if they
     /// were typed on a terminal. That begins a new chain, unless it was said in one, or the one
     /// that the session is in waits for a word from the user.
-    pub fn user_spoke(&mut self, id: SessionId, said_in: Option<ChainId>, text: Option<String>) {
+    pub fn user_spoke(&mut self, id: SessionId, said_in: Option<ChainId>, words: Option<Words>) {
         let Ok(session) = self.known(id) else {
             return;
         };
@@ -180,7 +180,7 @@ impl Core {
         let own = session.cause.and_then(|cause| self.chain(cause.chain));
         let paused = own.filter(|chain| chain.paused().is_some());
         let at = self.now();
-        let word = text.map(|text| Word { to, text, at });
+        let word = words.map(|words| Word { to, words, at });
         let (chain, word) = match (said_in, paused.map(|chain| chain.id)) {
             // It is noted there already.
             (Some(chain), _) => (Some(chain), None),

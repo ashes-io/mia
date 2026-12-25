@@ -15,6 +15,13 @@ use mia_domain::{
 };
 use mia_ui::*;
 
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "each test program uses a part of this"
+)]
+mod sample;
+
 /// What the controls reported, in order.
 type Reports = Rc<RefCell<Vec<String>>>;
 
@@ -269,13 +276,20 @@ async fn a_card_says_what_it_is_about_also_where_nothing_opens(cx: &mut TestAppC
 /// Opens a window with questions, and reports each answer that is given.
 fn ask(cx: &mut TestAppContext, decisions: Vec<Decision>) -> (WindowHandle<Root>, Reports) {
     let kept = Rc::new(RefCell::new(None));
+    let host: Rc<dyn Host> = Rc::new(sample::Backstage::default());
     show(cx, move |report, window, cx| {
         let mut kept = kept.borrow_mut();
         let (reply, _) = kept.get_or_insert_with(|| {
-            let reply = cx.new(|cx| Reply::new(decisions.clone(), window, cx));
-            let given = cx.subscribe(&reply, move |_, Replied(answers), _| {
-                let answers: Vec<_> = answers.iter().map(|it| it.join(" + ")).collect();
-                report(answers.join(" / "));
+            let reply = cx.new(|cx| Reply::new(decisions.clone(), &host, window, cx));
+            let given = cx.subscribe(&reply, move |_, replied, _| {
+                let Replied::Answers(answers) = replied else {
+                    panic!("{replied:?}");
+                };
+                let texts = answers.iter().map(|answer| {
+                    let texts: Vec<_> = answer.iter().map(|words| &*words.text).collect();
+                    texts.join(" + ")
+                });
+                report(texts.collect::<Vec<_>>().join(" / "));
             });
             (reply, given)
         });

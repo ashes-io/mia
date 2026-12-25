@@ -227,8 +227,8 @@ impl Bench {
     }
 
     pub fn tell_in(&self, space: Space, text: &str) {
-        let text = text.into();
-        self.does(BotCommand::Tell { space, text });
+        let words = text.into();
+        self.does(BotCommand::Tell { space, words });
     }
 
     /// A bot that runs Claude Code and need not ask before it does something.

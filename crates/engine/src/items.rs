@@ -2,7 +2,8 @@
 
 use mia_bridge::{ItemChange, ItemUpdate, UserQuestion};
 use mia_domain::{
-    Act, Item, ItemCommand, ItemError, ItemId, ItemState, Party, Refused, Session, SessionId, Space,
+    Act, Item, ItemCommand, ItemError, ItemId, ItemState, Party, Refused, Session, SessionId,
+    Space, Words,
 };
 
 use crate::{
@@ -24,7 +25,7 @@ impl Core {
                 Ok(())
             }
             ItemCommand::Begin(item) => self.begin_item(item),
-            ItemCommand::Answer { item, text } => self.answer(item, &text),
+            ItemCommand::Answer { item, words } => self.answer(item, words),
             ItemCommand::Finish(item) => {
                 self.require_no_goal(item)?;
                 self.pass(item).map(drop)
@@ -95,28 +96,31 @@ impl Core {
     }
 
     /// The user has decided. Whoever asked hears it as the user's own words.
-    fn answer(&mut self, id: ItemId, text: &str) -> Result<(), Refused> {
-        if text.trim().is_empty() {
+    fn answer(&mut self, id: ItemId, words: Words) -> Result<(), Refused> {
+        if words.is_empty() {
             return Err(Refused::Empty);
         }
-        let now = self.now();
-        let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
-        let decision = item.decide(text.trim(), now)?;
+        let item = self.ledger.workbench().item(id).ok_or(Refused::Gone)?;
         let (owner, number, asker) = (item.owner, item.number, item.asker);
         let asker = asker.filter(|asker| {
             let session = self.ledger.workbench().session(*asker);
             session.is_some_and(|it| it.has_open_job() || !it.is_worker())
         });
-        for worker in self.workers_of_item(id) {
-            self.leave_to_bot(worker);
-        }
         let session = match asker {
             Some(session) => session,
             None => self.home(owner)?,
         };
+        // Without its pictures nothing is decided.
+        self.take_pictures(session, &words)?;
+        let now = self.now();
+        let item = self.ledger.edit::<Item>(id).ok_or(Refused::Gone)?;
+        let decision = item.decide(words.text.trim(), now)?;
+        for worker in self.workers_of_item(id) {
+            self.leave_to_bot(worker);
+        }
         let question = decision.question.replace('\n', "\n> ");
-        let words = format!("> {question}\n> (#{number})\n\n{text}");
-        self.add_prompt(session, words.into(), None)?;
+        let text = format!("> {question}\n> (#{number})\n\n{}", words.text);
+        self.add_prompt(session, Words { text, ..words }, None)?;
         Ok(())
     }
 

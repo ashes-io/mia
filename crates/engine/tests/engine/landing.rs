@@ -93,8 +93,8 @@ impl Bench {
 
     fn answer(&self, text: &str) {
         let item = self.now().items[0].id;
-        let text = text.into();
-        self.does(ItemCommand::Answer { item, text });
+        let words = text.into();
+        self.does(ItemCommand::Answer { item, words });
     }
 }
 

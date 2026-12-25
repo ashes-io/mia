@@ -116,8 +116,8 @@ fn a_decision_of_the_user_reaches_the_bot_that_asked() {
             && home.is_some_and(|it| it.state == SessionState::Idle(Some(Outcome::Completed)))
     });
     let item = workbench.items[0].id;
-    let text = "No".into();
-    bench.does(ItemCommand::Answer { item, text });
+    let words = "No".into();
+    bench.does(ItemCommand::Answer { item, words });
     let home = workbench.home(space(bot)).unwrap().id;
     bench.sees_entry(home, &text_entry("Then I wait."));
     let requests = bench.mock.agent.requests();

@@ -53,6 +53,7 @@ thinking = 正在思考
 answered = 询问你：{ $title }
 more-lines = 另有{ $count }行
 you-said = 你：{ $text }
+you-showed-it = 你用图片作答
 cannot-go-back = 无法加载更早的内容：{ $reason }
 
 read-files = 读取了{ $count }个文件

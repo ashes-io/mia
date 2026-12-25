@@ -63,8 +63,8 @@ async fn a_bot_can_be_told_something_before_it_is_ready(cx: &mut TestAppContext)
     let Command::Bot(BotCommand::Create { bot, .. }) = create else {
         panic!("a bot is created first, and not {create:#?}");
     };
-    let (space, text) = (Space::without_project(bot.id), "prepare the release".into());
-    assert_eq!(tell, [BotCommand::Tell { space, text }.into()]);
+    let (space, words) = (Space::without_project(bot.id), "prepare the release".into());
+    assert_eq!(tell, [BotCommand::Tell { space, words }.into()]);
 }
 
 #[gpui_kit::test]
@@ -97,8 +97,11 @@ async fn a_bot_that_is_ready_late_does_not_take_the_keyboard_from_the_palette(
     user.show(with(celia));
     user.type_in(" the release");
     user.press("enter");
-    let (space, text) = (Space::without_project(id), "prepare the release".into());
-    assert_eq!(user.asked()[1..], [BotCommand::Tell { space, text }.into()]);
+    let (space, words) = (Space::without_project(id), "prepare the release".into());
+    assert_eq!(
+        user.asked()[1..],
+        [BotCommand::Tell { space, words }.into()]
+    );
 
     // Then it is the turn of the conversation.
     user.type_in("And tell everybody");
@@ -402,9 +405,7 @@ async fn a_bot_can_have_a_picture_of_the_users_own(cx: &mut TestAppContext) {
     let Portrait::Own { picture, tones } = bot.portrait else {
         panic!("{:?}", bot.portrait);
     };
-    let is_kept =
-        |command: &Command| matches!(command, Command::KeepPicture { id, .. } if *id == picture);
-    assert!(user.asked().iter().any(is_kept));
+    assert!(user.kept_pictures().iter().any(|(id, _)| *id == picture));
     // It gets the colours of whoever goes best with it.
     assert_eq!(tones, Character::Person(Person::Raincoat));
 }

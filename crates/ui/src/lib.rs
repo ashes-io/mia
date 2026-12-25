@@ -33,6 +33,7 @@ mod terminal;
 mod theme;
 mod views;
 mod window;
+mod words_field;
 mod work;
 
 pub use agents::Agents;

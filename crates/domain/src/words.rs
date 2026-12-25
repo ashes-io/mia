@@ -6,7 +6,7 @@ use crate::{PictureId, WishedMission};
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Words {
     pub text: String,
-    /// mia keeps them with the session in which this is said.
+    /// They are the user's own until this is said, and every session that hears it gets them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<PictureId>,
     /// How to work on it, if the user has chosen that. A bot is told, and proposes such a mission.

@@ -60,12 +60,12 @@ impl Core {
                 Ok(())
             }
             BotCommand::Delete(bot) => self.delete_bot(bot),
-            BotCommand::Tell { space, text } => {
-                if text.trim().is_empty() {
+            BotCommand::Tell { space, words } => {
+                if words.is_empty() {
                     return Err(Refused::Empty);
                 }
                 let home = self.home(space)?;
-                self.say(home, text.into(), false)
+                self.say(home, words, false)
             }
         }
     }

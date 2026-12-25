@@ -279,7 +279,7 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         Goal::Chain(id) => desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
         Goal::NewAutomation => desk.update(cx, |desk, cx| desk.begin_automation(None, cx)),
         Goal::Tell(bot, text) => {
-            desk.update(cx, |desk, cx| desk.tell(bot, text, cx).detach());
+            desk.update(cx, |desk, cx| desk.tell(bot, text.into(), cx).detach());
         }
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
         Goal::NewSession => new_session::open(desk, window, cx),
@@ -538,7 +538,7 @@ impl Language {
         let mut said = conversation.said.iter().rev();
         let (said, about) = said.find_map(|said| {
             let text = match said {
-                Said::Word(word) => &word.text,
+                Said::Word(word) => &word.words.text,
                 Said::Message(message) => &message.text,
             };
             Some((said, around(query, text)?))

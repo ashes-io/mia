@@ -621,8 +621,8 @@ async fn what_a_bot_asks_about_an_item_stands_at_its_field_once_it_has_stopped(
     }));
     user.press("alt-3");
     let item = id(12);
-    let text = "Not yet".into();
-    assert_eq!(user.asked(), [ItemCommand::Answer { item, text }.into()]);
+    let words = "Not yet".into();
+    assert_eq!(user.asked(), [ItemCommand::Answer { item, words }.into()]);
 }
 
 #[gpui_kit::test]
