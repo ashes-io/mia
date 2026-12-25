@@ -228,27 +228,15 @@ impl RenderOnce for EntryControl {
         let why_not = people.staff().why_not(&entry.who);
         let why_not = why_not.map(|why| (sign_of(&why), l.why_not(&why)));
 
-        let mut words = look.words();
-        words.extend(good_for.clone());
-        words.extend(why_not.as_ref().map(|(_, words)| words.clone()));
-        let words: Vec<&str> = words.iter().map(|it| it.as_ref()).collect();
-        let trigger = picture_button("entry", l.row(&words))
-            .child(look.drawn(cx))
-            .child(Icon::Down.regular().size(pt(11.)).text_color(p.faint));
+        let beside = [good_for.clone(), why_not.as_ref().map(|it| it.1.clone())];
         let aside = |words: SharedString| div().second().text_color(p.faint).child(words);
-        let id = ("entry", chosen.nth);
         div()
             .h_flex()
             .flex_wrap()
             .min_w_0()
             .max_w_full()
             .gap_x(pt(6.))
-            .child(
-                Popover::new(id)
-                    .trigger(trigger)
-                    .p(pt(10.))
-                    .content(move |_, window, cx| chosen.draw(window, cx)),
-            )
+            .child(chosen.pill(look, beside.into_iter().flatten(), cx))
             .children(good_for.map(aside))
             .children(why_not.map(|(what, words)| {
                 div()
@@ -260,9 +248,53 @@ impl RenderOnce for EntryControl {
     }
 }
 
+/// The one of these entries who does the duty, as what `runs` then. Pressed, it opens the control
+/// for that entry.
+pub fn whoever_does_it(
+    desk: &Entity<Desk>,
+    people: &Rc<People>,
+    entries: &[TeamEntry],
+    (nth, runs): (usize, Option<&AgentChoice>),
+    on_change: impl Fn(Vec<TeamEntry>, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Popover {
+    let chosen = Chosen {
+        desk: desk.clone(),
+        people: people.clone(),
+        entries: entries.to_vec(),
+        nth,
+        on_change: Rc::new(on_change),
+    };
+    let look = match (&chosen.entry().who, runs) {
+        (Who::AsTheBot | Who::Agent(_), Some(runs)) => {
+            Look::of(&Who::Agent(runs.clone()), people, cx)
+        }
+        (who, _) => Look::of(who, people, cx),
+    };
+    chosen.pill(look, [], cx)
+}
+
 impl Chosen {
     fn entry(&self) -> &TeamEntry {
         &self.entries[self.nth]
+    }
+
+    /// The button that opens the control. Its name ends with what stands `beside` it.
+    fn pill(self, look: Look, beside: impl IntoIterator<Item = SharedString>, cx: &App) -> Popover {
+        let words: Vec<_> = look.words().into_iter().chain(beside).collect();
+        let words: Vec<&str> = words.iter().map(|it| it.as_ref()).collect();
+        let trigger = picture_button("entry", cx.language().row(&words))
+            .child(look.drawn(cx))
+            .child(
+                Icon::Down
+                    .regular()
+                    .size(pt(11.))
+                    .text_color(cx.palette().faint),
+            );
+        Popover::new(("entry", self.nth))
+            .trigger(trigger)
+            .p(pt(10.))
+            .content(move |_, window, cx| self.draw(window, cx))
     }
 
     /// Tells how the entries are to be.
@@ -472,7 +504,7 @@ impl GoodFor {
     }
 }
 
-fn sign_of(why: &WhyNot) -> Sign {
+pub fn sign_of(why: &WhyNot) -> Sign {
     match why {
         WhyNot::Limited(_) => Sign::Waiting,
         WhyNot::BotPaused | WhyNot::Shares(_) => Sign::Stopped,
@@ -484,7 +516,7 @@ fn sign_of(why: &WhyNot) -> Sign {
 
 impl Language {
     /// What somebody is called who can be chosen.
-    fn somebody(self, who: &Who, people: &People) -> SharedString {
+    pub fn somebody(self, who: &Who, people: &People) -> SharedString {
         match who {
             Who::AsTheBot => self.as_the_bot().into(),
             Who::Agent(choice) => match people.profile(&choice.agent) {
@@ -498,8 +530,13 @@ impl Language {
         }
     }
 
+    /// Why somebody else does a duty that was meant for `who`.
+    pub fn instead_of(self, who: &Who, why: &WhyNot, people: &People) -> String {
+        self.in_place_of(&self.somebody(who, people), &self.why_not(why))
+    }
+
     /// Why somebody does not do a duty.
-    fn why_not(self, why: &WhyNot) -> SharedString {
+    pub fn why_not(self, why: &WhyNot) -> SharedString {
         match why {
             WhyNot::CannotStart(obstacle) => self.short_obstacle(obstacle).into(),
             WhyNot::NoTools => self.cannot_use_tools_of_mia().into(),

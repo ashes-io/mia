@@ -6,10 +6,10 @@ mod of_bot;
 mod people;
 
 use gpui_kit::*;
-use mia_domain::{CustomDuty, MissionSettings, TeamSettings};
+use mia_domain::TeamSettings;
 
 pub use duty::duty_tag;
-pub use entry::entries;
+pub use entry::{entries, sign_of, whoever_does_it};
 pub use of_bot::team_line;
 pub use people::People;
 
@@ -28,27 +28,4 @@ pub fn change_teams(desk: &Entity<Desk>, change: impl FnOnce(&mut TeamSettings),
         let value = serde_json::to_value(teams).expect("it consists of plain values");
         desk.update(cx, |desk, cx| desk.set(TeamSettings::NAME, value, cx));
     }
-}
-
-/// The duties that the user has added to those that mia knows.
-pub fn own_duties(desk: &Entity<Desk>, cx: &App) -> Vec<CustomDuty> {
-    missions(desk, cx).duties
-}
-
-pub fn change_own_duties(
-    desk: &Entity<Desk>,
-    change: impl FnOnce(&mut Vec<CustomDuty>),
-    cx: &mut App,
-) {
-    let old = missions(desk, cx);
-    let mut settings = old.clone();
-    change(&mut settings.duties);
-    if settings != old {
-        let value = serde_json::to_value(settings).expect("it consists of plain values");
-        desk.update(cx, |desk, cx| desk.set(MissionSettings::NAME, value, cx));
-    }
-}
-
-fn missions(desk: &Entity<Desk>, cx: &App) -> MissionSettings {
-    desk.read(cx).part(MissionSettings::NAME)
 }

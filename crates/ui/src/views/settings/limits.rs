@@ -2,15 +2,17 @@
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::SignedDuration;
-use mia_domain::Limits;
+use mia_domain::{Limits, MissionLimits};
 
 use super::{
     page::{group, page},
     words::{Problem, read_tokens, whole},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form, pt,
-    spoken, text_field, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
+    mission::{MissionBounds, change_missions, missions},
+    pt, spoken, text_field,
+    window::desk::Desk,
 };
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -44,7 +46,19 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
             LiveText::new(now.unwrap_or_default(), no_limit, use_text, window, cx)
         };
         cx.observe(&tokens, |_, _, cx| cx.notify()).detach();
-        Page { fields, tokens }
+        let of_missions = {
+            let limits = missions(desk, cx).limits;
+            let desk = desk.clone();
+            let keep = move |limits: &MissionLimits, cx: &mut App| {
+                change_missions(&desk, |missions| missions.limits.clone_from(limits), cx);
+            };
+            MissionBounds::new(limits, keep, window, cx)
+        };
+        Page {
+            fields,
+            tokens,
+            of_missions,
+        }
     })
     .into()
 }
@@ -68,6 +82,7 @@ struct Page {
     fields: [Entity<LiveText<Problem>>; Bound::ALL.len()],
     /// The only one that need not be there.
     tokens: Entity<LiveText<Problem>>,
+    of_missions: Entity<MissionBounds>,
 }
 
 /// A number the user can set.
@@ -220,7 +235,10 @@ impl Render for Page {
         let messages =
             [Bound::RepeatSeconds, Bound::ReplyHours].map(|bound| self.line(bound, l, cx));
         page(l.limits(), l.about_limits())
-            .left([group(l.how_much_they_do(), form(by_themselves, cx))])
+            .left([
+                group(l.how_much_they_do(), form(by_themselves, cx)),
+                group(l.missions(), self.of_missions.clone()).about(l.at_a_limit_of_a_mission()),
+            ])
             .right([
                 group(l.among_bots(), form(among_bots, cx)).about(l.at_one_of_these_limits()),
                 group(l.messages(), form(messages, cx)),

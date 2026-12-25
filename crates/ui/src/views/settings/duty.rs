@@ -1,7 +1,7 @@
 //! A duty that the user adds to those that mia knows.
 
 use gpui_kit::{component::input::Textarea, prelude::*, *};
-use mia_domain::{CustomDuty, Duty, DutyId, Manner};
+use mia_domain::{CustomDuty, Duty, DutyId, Manner, MissionSettings};
 use uuid::Uuid;
 
 use super::{
@@ -11,8 +11,8 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, FormLine, Language, LiveLines, LiveText, Tile, button, form, main_button,
-    pt,
-    team::{change_own_duties, change_teams, own_duties},
+    mission::{change_missions, missions},
+    team::change_teams,
     tiles,
     window::desk::{Desk, Spot},
 };
@@ -36,12 +36,12 @@ pub fn open(duty: CustomDuty, desk: &Entity<Desk>, window: &mut Window, cx: &mut
     let keep = {
         let desk = desk.clone();
         move |duty: &CustomDuty, cx: &mut App| {
-            let replace = |duties: &mut Vec<CustomDuty>| {
-                if let Some(it) = duties.iter_mut().find(|it| it.id == duty.id) {
+            let replace = |missions: &mut MissionSettings| {
+                if let Some(it) = missions.duties.iter_mut().find(|it| it.id == duty.id) {
                     it.clone_from(duty);
                 }
             };
-            change_own_duties(&desk, replace, cx);
+            change_missions(&desk, replace, cx);
         }
     };
     let form = DutyForm::new(duty, desk, keep, window, cx);
@@ -65,7 +65,7 @@ impl NewDuty {
             return;
         }
         let duty = self.form.read(cx).duty.clone();
-        change_own_duties(&self.desk, |duties| duties.push(duty), cx);
+        change_missions(&self.desk, |missions| missions.duties.push(duty), cx);
         back(&self.desk, cx);
     }
 }
@@ -101,7 +101,7 @@ impl OwnDuty {
         let remove = move |_: &mut Window, cx: &mut App| {
             back(&desk, cx);
             change_teams(&desk, |teams| teams.forget_duty(id), cx);
-            change_own_duties(&desk, |duties| duties.retain(|it| it.id != id), cx);
+            change_missions(&desk, |it| it.duties.retain(|duty| duty.id != id), cx);
         };
         let loss = l.what_removing_a_duty_does();
         ask_once(
@@ -163,7 +163,7 @@ impl DutyForm {
                 if name.is_empty() {
                     return Err(Problem::Missing);
                 }
-                if is_taken(name, id, &own_duties(&desk, cx), cx.language()) {
+                if is_taken(name, id, &missions(&desk, cx).duties, cx.language()) {
                     return Err(Problem::Taken);
                 }
                 rename(&|duty| duty.name = name.into(), cx);
@@ -179,7 +179,8 @@ impl DutyForm {
             let l = cx.language();
             let name = LiveText::new(duty.name.clone(), "", use_name, window, cx);
             let example = l.text_of_a_duty_example();
-            let text = LiveLines::with_lines(duty.text.clone(), example, use_text, window, cx);
+            let text =
+                LiveLines::with_lines(duty.text.clone(), example, 5..=16, use_text, window, cx);
             cx.observe(&name, |_, _, cx| cx.notify()).detach();
             cx.observe(&text, |_, _, cx| cx.notify()).detach();
             Self {
@@ -243,9 +244,7 @@ impl Render for DutyForm {
         );
         let text = self.text.read(cx);
         let problem = text.problem().map(|problem| l.complaint(problem));
-        let lines = Textarea::new(text.input())
-            .aria_label(l.text_of_a_duty())
-            .h(pt(110.));
+        let lines = Textarea::new(text.input()).aria_label(l.text_of_a_duty());
         form(
             [
                 live_line(l.name(), &self.name, l, cx),

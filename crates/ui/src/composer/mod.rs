@@ -14,7 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Entry, PictureId, Prompt, Refused, Session, SessionCommand, SessionId, SessionState, Words,
+    Bot, Entry, PictureId, Prompt, Refused, Role, Session, SessionCommand, SessionId, SessionState,
+    WishedMission, Words,
 };
 
 pub use self::queue::queue;
@@ -25,9 +26,12 @@ use crate::{
     album::{Album, Thing, in_words, small_picture},
     asking, circle,
     closeup::Place,
-    icon_button, main_icon_button, pt,
+    icon_button, main_icon_button,
+    mission::wish_choice,
+    pt,
     setup::{Room, Setup},
     small_button, spoken,
+    team::teams,
     window::{
         desk::{Asked, Desk, Shown},
         entries,
@@ -48,6 +52,8 @@ pub struct Composer {
     album: Entity<Album>,
     /// What the user is about to show with the words.
     pictures: Vec<PictureId>,
+    /// How the bot is to work on what the user says, until a mission has come of it.
+    wish: Option<WishedMission>,
     /// Those of them that are still being read or kept.
     coming: HashSet<PictureId>,
     /// The user has sent what waits for the last picture. If this is true, it goes at once.
@@ -69,9 +75,20 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(desk, |this, _, cx| {
+            if this.wish.is_some() && this.may_wish(cx).is_none() {
+                this.wish = None;
+                this.keep(cx);
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(album, |_, _, cx| cx.notify()).detach();
-        let Words { text, pictures, .. } = desk.read(cx).draft(session);
+        let Words {
+            text,
+            pictures,
+            wish,
+        } = desk.read(cx).draft(session);
         let words = cx.new(|cx| {
             let end = text.len();
             let mut words = TextareaState::new(window, cx)
@@ -102,6 +119,7 @@ impl Composer {
             words,
             album: album.clone(),
             pictures,
+            wish,
             coming: HashSet::new(),
             goes: None,
             setup,
@@ -234,7 +252,7 @@ impl Composer {
         let words = Words {
             text: self.words.read(cx).value().into(),
             pictures: self.pictures.clone(),
-            ..Words::default()
+            wish: self.wish,
         };
         if words.is_empty() {
             return;
@@ -310,7 +328,7 @@ impl Composer {
         let draft = Words {
             text: self.words.read(cx).value().into(),
             pictures: self.pictures.iter().copied().filter(is_there).collect(),
-            ..Words::default()
+            wish: self.wish,
         };
         self.desk
             .update(cx, |desk, cx| desk.set_draft(self.session, draft, cx));
@@ -346,6 +364,30 @@ impl Composer {
             (Some(now), true) => said.rfind(|(place, _)| *place < now),
             (Some(now), false) => said.find(|(place, _)| *place > now),
         }
+    }
+
+    /// The bot that can begin a mission because of what the user says here. It needs a project for
+    /// that, and has one mission at a time in it.
+    fn may_wish<'a>(&self, cx: &'a App) -> Option<&'a Bot> {
+        let workbench = self.desk.read(cx).workbench();
+        let Role::Home(space) = workbench.session(self.session)?.role else {
+            return None;
+        };
+        let has_room = space.project.is_some() && workbench.mission_in(space).is_none();
+        has_room.then(|| workbench.bot(space.bot)).flatten()
+    }
+
+    fn wish(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let bot = self.may_wish(cx)?;
+        let this = cx.weak_entity();
+        let set = move |wish, _: &mut Window, cx: &mut App| {
+            let set = |composer: &mut Self, cx: &mut Context<Self>| {
+                composer.wish = wish;
+                composer.keep(cx);
+            };
+            this.update(cx, set).ok();
+        };
+        Some(wish_choice(bot, self.wish, &teams(&self.desk, cx), set, cx))
     }
 
     fn field(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -499,6 +541,7 @@ impl Composer {
             .gap(pt(2.))
             .child(add)
             .child(div().flex_none().child(permission))
+            .children(self.wish(cx).map(|wish| div().flex_none().child(wish)))
             .child(
                 div()
                     .flex()

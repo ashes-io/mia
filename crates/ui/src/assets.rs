@@ -1,4 +1,4 @@
-//! What mia brings along: its fonts, its icons, the signs of states and the dots of banners.
+//! What mia brings along: its fonts, its icons, the signs of states, the drawings of formations and the dots of banners.
 
 use std::borrow::Cow;
 
@@ -28,9 +28,13 @@ const SIGNS: [(&str, &[u8]); 9] = drawings![
     "ring",
 ];
 
+const FORMATIONS: [(&str, &[u8]); 4] =
+    drawings!["formations": "orchestrator", "swarm", "teamwork", "workflow"];
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        let own = SIGNS.iter().find(|(name, _)| *name == path);
+        let mut own = SIGNS.iter().chain(&FORMATIONS);
+        let own = own.find(|(name, _)| *name == path);
         if let Some(dots) = portrait::dots(path) {
             return Ok(Some(Cow::Owned(dots.into_bytes())));
         }

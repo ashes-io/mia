@@ -3,12 +3,13 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
+    Act, Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
     Subject, Verdict, Words,
 };
 
 use super::{
     Conversation, TextOf,
+    acts::Acts,
     bar::{Bar, SAID},
     find::Part,
     links::with_links,
@@ -17,7 +18,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,
-    album::small_picture, button, closeup::Place, portrait, pt, radius, spoken,
+    album::small_picture, button, closeup::Place, mission::begun, portrait, pt, radius, spoken,
     window::words::joined,
 };
 
@@ -55,11 +56,29 @@ impl Conversation {
             }
             Entry::Notice(notice) => self.notice(place, &notice, cx),
             Entry::Ended { outcome, .. } => self.ended(place, &outcome, cx),
+            Entry::Act(act) => self.mission(place, &act, cx),
             // These are steps.
-            Entry::Passage(Passage::Reasoning(_)) | Entry::Tool { .. } | Entry::Act(_) => {
-                div().into_any_element()
-            }
+            Entry::Passage(Passage::Reasoning(_)) | Entry::Tool { .. } => div().into_any_element(),
         }
+    }
+
+    /// The card of a mission that the bot has proposed or begun. Of one that was given up, or that
+    /// is no longer there, a line is left.
+    fn mission(&mut self, place: Place, act: &Act, cx: &mut Context<Self>) -> AnyElement {
+        let (Act::Proposed(id, _) | Act::Began(id)) = *act else {
+            // The others are steps.
+            return div().into_any_element();
+        };
+        let waiting = self.proposal.as_ref().filter(|(it, _)| *it == id);
+        let card = match waiting {
+            Some((_, card)) => Some(card.clone().into_any_element()),
+            None => begun(id, &self.desk, cx).map(IntoElement::into_any_element),
+        };
+        if let Some(card) = card {
+            return div().py(pt(8.)).child(card).into_any_element();
+        }
+        let line = Acts::new(place, act, cx.language(), self.desk.read(cx).workbench());
+        self.acts(line, cx)
     }
 
     /// At the right in the colour of the bot, letter by letter as it was typed.

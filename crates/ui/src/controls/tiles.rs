@@ -36,6 +36,7 @@ pub fn choice_card(
 
 /// One of several things to choose from, with a line that explains it.
 pub struct Tile {
+    /// It stands above the words.
     pub picture: Option<AnyElement>,
     pub title: SharedString,
     pub detail: SharedString,
@@ -62,9 +63,9 @@ pub fn tiles(
             .checked(is_chosen)
             .on_change(move |_, _, window, cx| on_choose(nth, window, cx))
             .keyboard_ring(cx)
-            .flex()
+            .v_flex()
             .min_w_0()
-            .gap(pt(8.))
+            .gap(pt(6.))
             .px(pt(8.))
             .py(pt(6.))
             .rounded(radius::CONTROL)
@@ -80,7 +81,7 @@ pub fn tiles(
             .child(
                 div()
                     .v_flex()
-                    .flex_1()
+                    .w_full()
                     .min_w_0()
                     .gap(pt(2.))
                     .child(

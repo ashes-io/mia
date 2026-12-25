@@ -1,0 +1,154 @@
+use gpui_kit::{component::StyledExt as _, prelude::*, *};
+use jiff::SignedDuration;
+use mia_domain::MissionLimits;
+
+use crate::{
+    ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form, pt,
+    text_field,
+    views::settings::{Problem, read_tokens, whole},
+};
+
+type Keep = Box<dyn Fn(&MissionLimits, &mut App)>;
+
+/// The fields for how far a mission goes before it asks the user. An empty one stands for what is
+/// usual.
+pub struct MissionBounds {
+    limits: MissionLimits,
+    fields: [(Bound, Entity<LiveText<Problem>>); Bound::ALL.len()],
+    keep: Keep,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Bound {
+    Members,
+    Turns,
+    Tokens,
+    Hours,
+}
+
+impl Bound {
+    const ALL: [Self; 4] = [Self::Members, Self::Turns, Self::Tokens, Self::Hours];
+
+    /// `None` is no limit.
+    fn get(self, limits: &MissionLimits) -> Option<u64> {
+        match self {
+            Self::Members => Some(limits.members as u64),
+            Self::Turns => Some(limits.turns.into()),
+            Self::Tokens => limits.tokens,
+            Self::Hours => Some(limits.time.as_hours().unsigned_abs()),
+        }
+    }
+
+    /// Takes over what the user has written.
+    fn read(self, text: &str, limits: &mut MissionLimits) -> Result<(), Problem> {
+        let usual = MissionLimits::default();
+        let is_empty = text.is_empty();
+        match self {
+            Self::Members if is_empty => limits.members = usual.members,
+            Self::Turns if is_empty => limits.turns = usual.turns,
+            Self::Hours if is_empty => limits.time = usual.time,
+            Self::Members => limits.members = whole(text, 1, 64)? as usize,
+            Self::Turns => limits.turns = whole(text, 1, 10_000)?,
+            Self::Tokens => limits.tokens = read_tokens(text)?,
+            Self::Hours => {
+                limits.time = SignedDuration::from_hours(whole(text, 1, 24 * 30)?.into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl MissionBounds {
+    /// `keep` gets the limits with every change that makes sense.
+    pub fn new(
+        limits: MissionLimits,
+        keep: impl Fn(&MissionLimits, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let fields = Bound::ALL.map(|bound| {
+                let this = cx.weak_entity();
+                let use_text = move |text: &str, cx: &mut App| {
+                    let read = |it: &mut Self, cx: &mut Context<Self>| it.read(bound, text, cx);
+                    this.update(cx, read).unwrap_or(Ok(()))
+                };
+                let written = |limits: &_| bound.get(limits).map(|it| it.to_string());
+                let usual = written(&MissionLimits::default());
+                let usual = usual.unwrap_or_else(|| cx.language().no_limit().into());
+                let now = written(&limits).unwrap_or_default();
+                let field = LiveText::new(now, usual, use_text, window, cx);
+                cx.observe(&field, |_, _, cx| cx.notify()).detach();
+                (bound, field)
+            });
+            Self {
+                limits,
+                fields,
+                keep: Box::new(keep),
+            }
+        })
+    }
+
+    fn read(&mut self, bound: Bound, text: &str, cx: &mut Context<Self>) -> Result<(), Problem> {
+        let mut limits = self.limits.clone();
+        bound.read(text, &mut limits)?;
+        if limits != self.limits {
+            self.limits = limits;
+            (self.keep)(&self.limits, cx);
+            cx.notify();
+        }
+        Ok(())
+    }
+}
+
+impl Render for MissionBounds {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = cx.language();
+        let lines = self.fields.iter().map(|(bound, field)| {
+            let (name, unit, hint) = l.mission_bound(*bound);
+            let text = field.read(cx);
+            let width = if *bound == Bound::Tokens { 100. } else { 60. };
+            let unit = div().list().text_color(cx.palette().soft).child(unit);
+            let field = div()
+                .h_flex()
+                .gap(pt(6.))
+                .child(div().w(pt(width)).child(text_field(text.input(), name, cx)))
+                .child(unit);
+            let line = FormLine::new(name, field).small().hint(hint);
+            line.problem(text.problem().map(|problem| l.complaint(problem)))
+        });
+        form(lines, cx)
+    }
+}
+
+impl Language {
+    /// What a bound is called, what stands after its number, and what it is for.
+    fn mission_bound(self, bound: Bound) -> (&'static str, &'static str, &'static str) {
+        match bound {
+            Bound::Members => (
+                self.members_at_once(),
+                self.unit_members(),
+                self.other_members_wait(),
+            ),
+            Bound::Turns => (
+                self.turns_of_a_mission(),
+                self.turns(),
+                self.whose_turns_count(),
+            ),
+            Bound::Tokens => (
+                self.tokens_of_a_mission(),
+                self.unit_tokens(),
+                self.which_tokens_count(),
+            ),
+            Bound::Hours => (
+                self.time_of_a_mission(),
+                self.unit_hours(),
+                self.when_that_time_begins(),
+            ),
+        }
+    }
+
+    pub fn mission_bounds(self) -> [&'static str; Bound::ALL.len()] {
+        Bound::ALL.map(|bound| self.mission_bound(bound).0)
+    }
+}
