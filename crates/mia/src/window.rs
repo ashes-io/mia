@@ -268,7 +268,7 @@ impl Link {
         cx.spawn(async move |cx| {
             while let Some(count) = waiting.next().await {
                 link.waiting.set(count);
-                link.with_window(cx, |_, cx| cx.notify());
+                link.with_window(cx, |window, cx| window.note_waiting(cx));
             }
         })
         .detach();

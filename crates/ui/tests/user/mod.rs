@@ -7,8 +7,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, Pixels, Point, Role,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+    AnyWindowHandle, AppContext as _, Entity, LayoutStats, Modifiers, MouseButton, Pixels, Point,
+    Role, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use mia_domain::{Command, Picture, PictureId, Trouble, Workbench};
@@ -92,6 +92,14 @@ impl<'a> User<'a> {
         seen.expect("the window is open")
     }
 
+    /// Looks at the last frame as mia drew it by itself, without forcing a fresh draw.
+    pub fn as_drawn<R>(&mut self, look: impl FnOnce(&mut gpui_kit::Window) -> R) -> R {
+        self.cx.run_until_parked();
+        self.cx
+            .update_window(self.handle, |_, window, _| look(window))
+            .expect("the window is open")
+    }
+
     /// The control that goes by this name.
     pub fn find(&mut self, name: &str) -> ElementSnapshot {
         self.see(|window| {
@@ -114,6 +122,16 @@ impl<'a> User<'a> {
                 .iter()
                 .find_map(|it| it.description().map(str::to_owned))
         })
+    }
+
+    /// What was built and laid out since this was asked last.
+    pub fn drawn(&mut self) -> LayoutStats {
+        let drawn = self.cx.update_window(self.handle, |_, window, _| {
+            let drawn = window.layout_stats();
+            window.reset_layout_stats();
+            drawn
+        });
+        drawn.expect("the window is open")
     }
 
     /// Lets the user think for a second.

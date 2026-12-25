@@ -100,6 +100,7 @@ pub struct Backstage {
     pub uploaded_files: Rc<RefCell<Vec<UploadedFile>>>,
     pub remote: Rc<RefCell<RemoteStatus>>,
     pub remote_line: Rc<RefCell<Option<RemoteLine>>>,
+    pub clock_offset: Rc<Cell<jiff::SignedDuration>>,
     pub waiting: Rc<Cell<usize>>,
     pub remote_folders: Rc<RefCell<HashMap<PathBuf, Vec<FolderEntry>>>>,
     pub expected_pairing_code: Rc<RefCell<Option<String>>>,
@@ -148,6 +149,7 @@ impl Default for Backstage {
                 devices: Vec::new(),
             })),
             remote_line: Rc::default(),
+            clock_offset: Rc::default(),
             waiting: Rc::default(),
             remote_folders: Rc::default(),
             expected_pairing_code: Rc::default(),
@@ -330,6 +332,10 @@ impl Host for Backstage {
 
     fn is_here(&self) -> bool {
         self.remote_line.borrow().is_none()
+    }
+
+    fn clock_offset(&self) -> jiff::SignedDuration {
+        self.clock_offset.get()
     }
 
     fn remote_line(&self) -> Option<RemoteLine> {

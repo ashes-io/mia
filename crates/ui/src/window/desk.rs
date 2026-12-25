@@ -1008,6 +1008,12 @@ impl Desk {
         }
     }
 
+    pub fn note_covers(desk: &Entity<Self>, covers: Covers, cx: &mut App) {
+        if desk.read(cx).covers != covers {
+            desk.update(cx, |desk, cx| desk.set_covers(covers, cx));
+        }
+    }
+
     pub fn is_column_drawn(&self) -> bool {
         self.column_drawn
     }
@@ -1076,6 +1082,12 @@ impl Desk {
     /// Takes note of the place there is for the panes.
     pub fn set_room(&mut self, room: Room) {
         self.room = Some(room);
+    }
+
+    pub fn note_room(desk: &Entity<Self>, room: Room, cx: &mut App) {
+        if desk.read(cx).room != Some(room) {
+            desk.update(cx, |desk, _| desk.set_room(room));
+        }
     }
 
     /// Changes the arrangement, unless there is no room for what comes of it.

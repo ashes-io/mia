@@ -1128,3 +1128,232 @@ async fn the_whole_window_is_made_larger_and_smaller_with_keys(cx: &mut TestAppC
     user.open("Waits for you");
     assert_eq!((height(&mut user) / usual * 100.).round(), 90.);
 }
+
+#[gpui_kit::test]
+async fn the_column_and_the_panel_follow_changes_while_kept_between_words(cx: &mut TestAppContext) {
+    let mut workbench = english();
+    let language = cx.update(|cx| {
+        mia_ui::init(cx);
+        cx.language()
+    });
+    let (review, lines) = sample::changes::review(language);
+    let worker = (workbench.sessions.iter_mut())
+        .find(|it| it.id == id(12))
+        .unwrap();
+    worker.state = SessionState::Working;
+    worker.since = sample::ago(3);
+    sample::changes::leave(worker, review.changes.extent());
+    let memory = json!({
+        "panes": sample::panes(&[&[12]]),
+        "panel": "Items",
+        "side_open": true,
+    });
+    workbench.settings.insert("window".into(), memory);
+    let backstage = Backstage::default();
+    let compared = lines.clone();
+    backstage.compares(move |file| Ok(compared[&file.path].clone()));
+    let mut user = User::with(Ok(std::sync::Arc::new(workbench.clone())), backstage, cx).await;
+    user.resize(1400., 900.);
+
+    // While words arrive, neither the column nor the side panel is built anew.
+    let live = |text: &str| mia_domain::Live {
+        writing: Some(mia_domain::Passage::Text(text.into())),
+        ..Default::default()
+    };
+    user.cx
+        .update(|cx| user.backstage.tell(id(12), Vec::new(), live("One"), cx));
+    user.cx.run_until_parked();
+    user.drawn();
+    for word in ["One two", "One two three", "One two three four"] {
+        user.cx
+            .update(|cx| user.backstage.tell(id(12), Vec::new(), live(word), cx));
+        user.cx.run_until_parked();
+    }
+    let streamed = user.drawn();
+    assert!(streamed.views_reused >= 18, "{streamed:?}");
+
+    // Hovering over controls in the cached column and panel redraws them without User::see.
+    let (search_center, tabs_center) = user.as_drawn(|window| {
+        let search = window.within("column").find("search").bounds().center();
+        let tab = window
+            .within("side")
+            .find_all_by_role(Role::Tab)
+            .into_iter()
+            .next()
+            .expect("panel tab")
+            .bounds()
+            .center();
+        (search, tab)
+    });
+    user.drawn();
+    user.point_at(search_center);
+    user.cx.run_until_parked();
+    assert!(user.drawn().views_built > 0, "hovering in column redraws");
+    user.point_at(tabs_center);
+    user.cx.run_until_parked();
+    assert!(user.drawn().views_built > 0, "hovering in panel redraws");
+
+    // Scrolling in the cached column and panel moves their rows without User::see.
+    user.resize(1400., 500.);
+    let (column_center, column_before, side_center, side_before) = user.as_drawn(|window| {
+        let lists = window.find("column").bounds().center();
+        let bot_top = window.within("of-projects").find_all_by_role(Role::Button)[0]
+            .bounds()
+            .top();
+        let item = window.within("side").find("item").bounds().center();
+        let side_top = window.within("side").find("history").bounds().top();
+        (lists, bot_top, item, side_top)
+    });
+    user.turn_wheel(column_center, -120.);
+    let column_after = user.as_drawn(|window| {
+        window.within("of-projects").find_all_by_role(Role::Button)[0]
+            .bounds()
+            .top()
+    });
+    assert!(
+        column_after < column_before,
+        "{column_after:?} vs {column_before:?}"
+    );
+
+    user.turn_wheel(side_center, -120.);
+    let side_after = user.as_drawn(|window| window.within("side").find("history").bounds().top());
+    assert!(
+        side_after < side_before,
+        "{side_after:?} vs {side_before:?}"
+    );
+    user.resize(1400., 1600.);
+
+    // Theme switching redraws the cached column and panel immediately.
+    user.drawn();
+    user.cx
+        .update(|cx| choose_appearance(Some(ThemeMode::Dark), cx));
+    user.cx.run_until_parked();
+    assert!(
+        user.drawn().views_built >= 3,
+        "theme change redraws cached views"
+    );
+    assert!(user.cx.read(|cx| cx.palette().is_dark));
+
+    // Live language switching updates labels in both cached subtrees without User::see.
+    let current = user.cx.read(|cx| cx.language());
+    let other = Language::ALL
+        .into_iter()
+        .find(|&it| it != current)
+        .expect("another language");
+    let (column_before, side_before) = user.as_drawn(|window| {
+        (
+            window.find("column").label().map(str::to_owned),
+            window.find("side").label().map(str::to_owned),
+        )
+    });
+    user.cx.update(|cx| choose_language(Some(other), cx));
+    let (column_after, side_after) = user.as_drawn(|window| {
+        (
+            window.find("column").label().map(str::to_owned),
+            window.find("side").label().map(str::to_owned),
+        )
+    });
+    assert_ne!(column_after, column_before);
+    assert_ne!(side_after, side_before);
+    user.cx.update(|cx| choose_language(Some(current), cx));
+
+    // Advancing the clock refreshes elapsed times in the cached column on the periodic timer.
+    let has_label_containing =
+        |window: &mut gpui_kit::Window, scope: &'static str, needle: &str| {
+            window
+                .within(scope)
+                .elements()
+                .into_iter()
+                .any(|it| it.label().is_some_and(|label| label.contains(needle)))
+        };
+    assert!(user.as_drawn(|w| has_label_containing(w, "column", "3 min")));
+    user.backstage
+        .clock_offset
+        .set(SignedDuration::from_mins(5));
+    user.cx.executor().advance_clock(Duration::from_secs(21));
+    assert!(user.as_drawn(|w| has_label_containing(w, "column", "8 min")));
+
+    // Status, item, live inquiry, and review changes refresh column and panel without User::see.
+    let all_items = user.as_drawn(|window| window.within("side").find("all").bounds().center());
+    user.click_at(gpui_kit::MouseButton::Left, all_items);
+    let mut later = workbench.clone();
+    later
+        .items
+        .push(sample::item(999, "Cache the side parts", CELIA));
+    let asking = (later.sessions.iter_mut())
+        .find(|it| it.id == id(12))
+        .unwrap();
+    asking.state = SessionState::Asking(Dialog::Approval);
+    user.show(Ok(later));
+    assert!(user.as_drawn(|w| has_label_containing(w, "column", "Three things need you")));
+    let unfold_planned = user.as_drawn(|window| {
+        window
+            .within("side")
+            .find_all_by_role(Role::Button)
+            .into_iter()
+            .find(|it| it.label().is_some_and(|l| l.starts_with("Planned")))
+            .expect("planned group")
+            .bounds()
+            .center()
+    });
+    user.click_at(gpui_kit::MouseButton::Left, unfold_planned);
+    assert!(user.as_drawn(|w| has_label_containing(w, "side", "Cache the side parts")));
+
+    let inquiry = sample::publish(current)
+        .live
+        .inquiries
+        .into_iter()
+        .next()
+        .unwrap();
+    let asking_live = mia_domain::Live {
+        inquiries: vec![inquiry],
+        ..Default::default()
+    };
+    user.cx
+        .update(|cx| user.backstage.tell(id(12), Vec::new(), asking_live, cx));
+    assert!(user.as_drawn(|w| has_label_containing(w, "side", "npm publish")));
+
+    let changes_tab = user.as_drawn(|window| {
+        window
+            .within("side")
+            .find_all_by_role(Role::Tab)
+            .into_iter()
+            .find(|it| it.label() == Some("Changes"))
+            .expect("Changes tab")
+            .bounds()
+            .center()
+    });
+    user.click_at(gpui_kit::MouseButton::Left, changes_tab);
+    let expected_file = review.changes.files[0]
+        .path
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let sent_review = review.clone();
+    let backstage = user.backstage.clone();
+    user.cx
+        .update(|cx| backstage.changes(id(12), Ok(sent_review), cx));
+    assert!(
+        user.as_drawn(|w| has_label_containing(w, "side", &expected_file)),
+        "expected {expected_file} in side panel without User::see"
+    );
+
+    // Remote queued-command counts refresh the badge in the kept column via note_waiting.
+    user.backstage
+        .remote_line
+        .replace(Some(mia_domain::RemoteLine {
+            device_id: id(1),
+            service_name: "studio.example".into(),
+            address: "studio.example:7443".into(),
+        }));
+    user.backstage.waiting.set(2);
+    user.window
+        .update(user.cx, |window, cx| window.note_waiting(cx));
+    assert!(user.as_drawn(|w| has_label_containing(w, "column", "studio.example · 2")));
+    user.backstage.waiting.set(0);
+    user.window
+        .update(user.cx, |window, cx| window.note_waiting(cx));
+    assert!(!user.as_drawn(|w| has_label_containing(w, "column", "studio.example · 2")));
+    assert!(user.as_drawn(|w| has_label_containing(w, "column", "studio.example")));
+}

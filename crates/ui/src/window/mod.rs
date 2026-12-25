@@ -278,6 +278,12 @@ impl MainWindow {
         self.at_desk(cx, |desk, cx| desk.miss_service(away, cx));
     }
 
+    /// Notes that the number of commands waiting on a remote line has changed.
+    pub fn note_waiting(&mut self, cx: &mut Context<Self>) {
+        self.at_desk(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
     /// Shows a page, such as the projects after one was added from outside.
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.at_desk(cx, |desk, cx| desk.go(page, cx));
@@ -303,6 +309,12 @@ impl MainWindow {
     fn desk(&self) -> Option<&Entity<Desk>> {
         Some(&self.content.as_ref().ok()?.desk)
     }
+}
+
+/// A part of the window that is drawn anew only when something in it has changed, and not with
+/// every word that an agent writes elsewhere.
+fn kept<V: Render>(part: &Entity<V>) -> impl IntoElement {
+    part.clone().cached(StyleRefinement::default().size_full())
 }
 
 fn frame(window: &Window) -> Frame {
@@ -402,7 +414,7 @@ impl Parts {
             column: room < MEDIUM,
             side: room < WIDE,
         };
-        self.desk.update(cx, |desk, cx| desk.set_covers(covers, cx));
+        Desk::note_covers(&self.desk, covers, cx);
         let state = self.desk.read(cx);
         let page = state.page();
         let has_side = page.is_none() && state.side().is_some();
@@ -435,7 +447,7 @@ impl Parts {
             }
         };
         let content = match is_wide {
-            true => (self.part(SIDE).pane(cx).overflow_hidden()).child(self.side.clone()),
+            true => (self.part(SIDE).pane(cx).overflow_hidden()).child(kept(&self.side)),
             false => self.part(STAGE).child(content),
         };
         let content = content.flex_1().min_w_0();
@@ -474,7 +486,7 @@ impl Parts {
         let measure = canvas(
             move |area, _, cx| {
                 let room = stage::room(area, cx);
-                desk.update(cx, |desk, _| desk.set_room(room));
+                Desk::note_room(&desk, room, cx);
             },
             |_, (), _, _| {},
         );
@@ -505,7 +517,7 @@ impl Parts {
         );
         let column = self.part(COLUMN).flex_none().w(pt(width));
         [
-            column.child(self.column.clone()).into_any_element(),
+            column.child(kept(&self.column)).into_any_element(),
             edge.into_any_element(),
         ]
     }
@@ -538,7 +550,7 @@ impl Parts {
         [
             edge.into_any_element(),
             side.overflow_hidden()
-                .child(self.side.clone())
+                .child(kept(&self.side))
                 .into_any_element(),
         ]
     }
@@ -547,7 +559,7 @@ impl Parts {
     fn cover_with(&self, part: usize, cx: &App) -> Vec<AnyElement> {
         let p = cx.palette();
         let state = self.desk.read(cx);
-        let place = |width: f32, view: AnyView| {
+        let place = |width: f32, view: AnyElement| {
             let content = div().size_full().child(view);
             div()
                 .absolute()
@@ -561,7 +573,7 @@ impl Parts {
                 .child(content.focus_trap("covering", &self.focus[part]))
         };
         if part == SIDE {
-            let side = place(state.side_width(), self.side.clone().into());
+            let side = place(state.side_width(), kept(&self.side).into_any_element());
             let side = side.right(pt(MARGIN)).bg(p.pane);
             return vec![side.into_any_element()];
         }
@@ -575,7 +587,7 @@ impl Parts {
             .on_click(move |_, _, cx| desk.update(cx, Desk::put_column_away));
         let column = place(
             state.column_width() + 2. * MARGIN,
-            self.column.clone().into(),
+            kept(&self.column).into_any_element(),
         );
         let column = column.left(pt(MARGIN)).bg(p.ground).p(pt(MARGIN));
         vec![curtain.into_any_element(), column.into_any_element()]

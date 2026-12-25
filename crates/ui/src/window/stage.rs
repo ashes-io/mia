@@ -288,7 +288,7 @@ impl Stage {
         cx: &mut Context<Self>,
     ) -> Vec<Placed> {
         let room = room(area, cx);
-        self.desk.update(cx, |desk, _| desk.set_room(room));
+        Desk::note_room(&self.desk, room, cx);
         let (panes, is_dragging) = self.arrangement(&room, cx);
         let layout = panes.layout(&room);
         // Who changes the size of the window or drags a border wants to see it follow at once.
