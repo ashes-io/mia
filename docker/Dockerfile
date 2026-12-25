@@ -67,6 +67,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       librsvg2-bin desktop-file-utils appstream \
     && rm -rf /var/lib/apt/lists/*
 
+# Packs mia for Arch Linux. makepkg stops without a word where pacman is missing, and asks it what
+# is installed; checking pacman's database makes it first.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      makepkg pacman-package-manager libarchive-tools zstd \
+    && rm -rf /var/lib/apt/lists/* && pacman --database --check
+
 # The browser that mia drives, as if it were installed, and the libraries it links or looks for.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       unzip libnss3 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libgtk-3-0t64 \

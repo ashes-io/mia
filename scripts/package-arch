@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Packs the archive that scripts/package has made, for Arch Linux and the systems made from it.
+# Meant for use inside the test image: scripts/box scripts/package-arch out/mia-VERSION-linux-x86_64.tar.gz
+set -euo pipefail
+
+archive=$(realpath "$1")
+cd "$(dirname "$0")/.."
+version=$(basename "$archive" -linux-x86_64.tar.gz)
+version=${version#mia-}
+
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+sed "s/@VERSION@/$version/" packaging/PKGBUILD > "$work/PKGBUILD"
+cp "$archive" "$work/"
+out=$PWD/out
+# Whether its libraries are there is for the computer to say that installs it, not for this one.
+cd "$work"
+CARCH=x86_64 PKGDEST=$out PKGEXT=.pkg.tar.zst \
+    PACKAGER='ashes-io <ashes-io@users.noreply.github.com>' makepkg --nodeps

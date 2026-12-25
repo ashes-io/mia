@@ -55,9 +55,14 @@ cd mia-*-linux-x86_64
 sudo ./install.sh /usr/local    # 为所有用户安装
 ```
 
-Debian和Ubuntu也可以使用安装包：`sudo apt install ./mia_*_amd64.deb`。
+也可以使用安装包：
 
-卸载时运行`sh ~/.local/share/mia/uninstall.sh`。你的数据会保留，脚本最后一行说明它的位置。
+```sh
+sudo apt install ./mia_*_amd64.deb           # Debian、Ubuntu
+sudo pacman -U mia-*-x86_64.pkg.tar.zst      # Arch
+```
+
+卸载时运行`sh ~/.local/share/mia/uninstall.sh`，或移除软件包`mia`。你的数据会保留在`~/.local/share/mia`。
 
 ## 开始使用
 
@@ -95,7 +100,7 @@ mia service       # 不打开窗口，在没有显示器的环境中也能工作
 scripts/setup                 # 首次，以及docker/或patches/有变化之后
 scripts/check                 # 格式、lint和所有测试
 scripts/box <命令>            # 在镜像中运行任意命令，例如 cargo test -p mia-ui
-scripts/box scripts/package   # 压缩包和Debian安装包，输出到 out/
+scripts/box scripts/package   # 压缩包和安装包，输出到 out/
 
 # 所有控件的图片，两种主题、两种语言
 scripts/box cargo run -p mia-ui --example gallery -- out/gallery

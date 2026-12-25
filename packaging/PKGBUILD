@@ -1,0 +1,31 @@
+# For Arch Linux and the systems made from it. scripts/package fills in the version and puts the
+# archive that it has made beside this file.
+pkgname=mia
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Workbench in which lasting bots put your coding agents to work'
+arch=(x86_64)
+url=https://github.com/ashes-io/mia
+license=(MIT)
+depends=(gcc-libs git glibc libxcb libxkbcommon libxkbcommon-x11 vulkan-icd-loader wayland)
+optdepends=(
+    'vulkan-driver: to draw, one that suits the graphics card'
+    'noto-fonts-cjk: to read Chinese and Japanese'
+    'github-cli: pull requests and events of GitHub'
+    'chromium: the browser that agents use, unless mia downloads one'
+)
+source=("mia-$pkgver-linux-x86_64.tar.gz")
+sha256sums=(SKIP)
+# The names of functions stay, for the report of a crash.
+options=(!strip !debug)
+
+package() {
+    cd "mia-$pkgver-linux-x86_64"
+    install -d "$pkgdir/usr"
+    cp -r bin share "$pkgdir/usr/"
+    # A package is installed and removed by the system's own tools, so it needs none of mia's.
+    rm -r "$pkgdir/usr/share/mia"
+    sed -i 's|@PREFIX@|/usr|g' "$pkgdir/usr/share/applications/mia.desktop"
+    install -d "$pkgdir/usr/share/licenses/mia"
+    mv "$pkgdir/usr/share/doc/mia/LICENSE" "$pkgdir/usr/share/licenses/mia/"
+}

@@ -55,9 +55,14 @@ cd mia-*-linux-x86_64
 sudo ./install.sh /usr/local    # or for everyone
 ```
 
-On Debian and Ubuntu there is a package too: `sudo apt install ./mia_*_amd64.deb`.
+There are packages too:
 
-To remove mia again, run `sh ~/.local/share/mia/uninstall.sh`. That leaves your data; its last line says where it is.
+```sh
+sudo apt install ./mia_*_amd64.deb           # Debian, Ubuntu
+sudo pacman -U mia-*-x86_64.pkg.tar.zst      # Arch
+```
+
+To remove mia again, run `sh ~/.local/share/mia/uninstall.sh`, or remove the package `mia`. Your data stays in `~/.local/share/mia`.
 
 ## Begin
 
@@ -95,7 +100,7 @@ Everything is built and tested in a container without a network. You need Docker
 scripts/setup                 # once, and after docker/ or patches/ have changed
 scripts/check                 # formatting, lints and all tests
 scripts/box <command>         # any command in the image, e.g. cargo test -p mia-ui
-scripts/box scripts/package   # the archive and the Debian package, in out/
+scripts/box scripts/package   # the archive and the packages, in out/
 
 # pictures of every control in both themes and languages
 scripts/box cargo run -p mia-ui --example gallery -- out/gallery
