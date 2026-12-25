@@ -1,7 +1,7 @@
 //! A service, and the windows it has.
 
 use std::{
-    io::{self, Read as _, Write as _},
+    io,
     os::unix::net::UnixStream,
     path::Path,
     sync::{
@@ -13,8 +13,9 @@ use std::{
 use mia_domain::Workbench;
 use mia_engine::Follower;
 use mia_link::{Build, Called, Caller, Heard, Reply, Service, WindowId, Windows, call};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
+use tungstenite::{Message, WebSocket};
 
 use crate::{
     agent::PATIENCE,
@@ -155,23 +156,26 @@ pub fn sees_the_same(window: &Service, house: &Bench) -> Arc<Workbench> {
     seen.unwrap()
 }
 
-/// A caller that does as it likes. The first two lines are said already.
-pub fn rude(run: &Path, purpose: &str) -> UnixStream {
-    let mut stream = UnixStream::connect(run.join("window.sock")).unwrap();
+/// A caller that says of itself what it likes, and wants this.
+pub fn rude(run: &Path, build: &Build, purpose: &str) -> WebSocket<UnixStream> {
+    let stream = UnixStream::connect(run.join("window.sock")).unwrap();
     stream.set_read_timeout(Some(PATIENCE)).unwrap();
-    let build = serde_json::to_string(&build()).unwrap();
-    // In one piece, because the other end may hang up before it has read all of it.
-    let hello = format!("{{\"mia\":{build}}}\n{purpose}\n");
-    stream.write_all(hello.as_bytes()).unwrap();
-    stream
+    let (mut socket, _) = tungstenite::client("ws://mia", stream).unwrap();
+    let hello = json!({ "mia": build }).to_string();
+    for said in [hello.as_str(), purpose] {
+        socket.send(frame(0, said.as_bytes())).unwrap();
+    }
+    socket
 }
 
-/// Reads until the other end hangs up.
-pub fn rest(mut stream: UnixStream) -> Vec<u8> {
-    let mut rest = Vec::new();
-    // It may hang up with something unread, which is an error here.
-    let _ = stream.read_to_end(&mut rest);
-    rest
+/// One message of the link.
+pub fn frame(number: u64, said: &[u8]) -> Message {
+    [&number.to_le_bytes()[..], said].concat().into()
+}
+
+/// Waits until the other end hangs up.
+pub fn is_left(mut socket: WebSocket<UnixStream>) {
+    while socket.read().is_ok() {}
 }
 
 /// Something to be passed on once, from a closure that can be called often.

@@ -3,16 +3,13 @@
 use std::{
     fs,
     io::Write as _,
-    os::unix::{
-        fs::PermissionsExt as _,
-        net::{UnixListener, UnixStream},
-    },
+    os::unix::{fs::PermissionsExt as _, net::UnixListener},
 };
 
 use mia_link::{Build, Called, End, Heard, call, end};
 use serde_json::json;
 
-use crate::house::{House, admit, build, rest, rude};
+use crate::house::{House, admit, build, frame, is_left, rude};
 
 #[test]
 fn nobody_answers_where_no_service_is() {
@@ -42,9 +39,7 @@ fn another_build_learns_which_one_it_has_met_and_can_have_it_end() {
     }
 
     // If it goes on nevertheless, it is no window.
-    let mut stream = UnixStream::connect(house.run.path().join("window.sock")).unwrap();
-    writeln!(stream, "{{\"mia\":\"another\"}}\n\"Window\"").unwrap();
-    rest(stream);
+    is_left(rude(house.run.path(), &other, "\"Window\""));
     assert!(house.windows.open().is_empty());
 }
 
@@ -53,17 +48,29 @@ fn whoever_does_not_speak_like_a_window_is_hung_up_on_and_disturbs_nobody() {
     let house = House::new();
     let window = house.window();
     let run = house.run.path();
-    rest(rude(run, "\"Something else\""));
-    rest(rude(run, &"x".repeat(5000)));
-    let mut stream = rude(run, "\"Window\"");
+    let build = build();
+    is_left(rude(run, &build, "\"Something else\""));
+    // Nobody has so much to say before the two know each other.
+    is_left(rude(
+        run,
+        &build,
+        &format!("\"Window\"{}", " ".repeat(5000)),
+    ));
+    // A message of 1 TiB is announced, with a mask of four bytes.
+    let huge = [&[0x82, 0xff][..], &(1_u64 << 40).to_be_bytes()[..], &[0; 4]].concat();
+    for nonsense in [&[b'x'; 200][..], &huge] {
+        let mut socket = rude(run, &build, "\"Window\"");
+        let rude = house.opens();
+        socket.get_mut().write_all(nonsense).unwrap();
+        is_left(socket);
+        assert_eq!(house.closes(), rude);
+    }
+    let mut socket = rude(run, &build, "\"Window\"");
     let rude = house.opens();
-    // A frame of seven bytes, with the number 1.
-    stream
-        .write_all(&[7, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
-        .unwrap();
-    stream.write_all(b"\"What?\"").unwrap();
-    rest(stream);
+    socket.send(frame(1, b"\"What?\"")).unwrap();
+    is_left(socket);
     assert_eq!(house.closes(), rude);
+
     assert_eq!(house.windows.open().len(), 1);
     window.ask(json!("still here"));
     assert!(matches!(house.hears(), Heard::Word { from: Some(_), .. }));

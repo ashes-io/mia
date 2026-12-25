@@ -3,17 +3,13 @@
 use std::{
     future::poll_fn,
     io,
-    net::Shutdown,
-    os::{fd::OwnedFd, unix::net::UnixStream},
     pin::{Pin, pin},
     sync::{Arc, mpsc},
     task::{Context, Poll, Wake, Waker},
     thread::{self, Thread},
 };
 
-use serde::Serialize;
-
-use crate::frames::{Frame, Number};
+use crate::frames::{Frame, Number, Voice};
 
 /// Waits for what the window has asked for under one number, and says it.
 pub type Errand = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -30,6 +26,7 @@ enum Task {
     Begin(Number, Errand),
     Drop(Number),
     Say(Frame),
+    PassOn(Vec<u8>),
     /// Says what has come up to now, then this, and hangs up.
     Leave(Frame),
     Stop,
@@ -56,6 +53,11 @@ impl Errands {
 
     pub fn say(&self, frame: Frame) {
         self.give(Task::Say(frame));
+    }
+
+    /// What the listening end has to [answer](crate::frames::Frames::answer_through).
+    pub fn pass_on(&self, answer: &[u8]) {
+        self.give(Task::PassOn(answer.to_vec()));
     }
 
     pub fn leave(&self, last: Frame) {
@@ -110,6 +112,7 @@ fn run(tasks: &mpsc::Receiver<Task>, voice: &Voice) {
                 }
                 Task::Drop(number) => errands.retain(|(it, _)| *it != number),
                 Task::Say(frame) => voice.send(&frame),
+                Task::PassOn(answer) => voice.pass_on(&answer),
                 Task::Leave(frame) => last = Some(frame),
                 Task::Stop => return,
             }
@@ -121,36 +124,5 @@ fn run(tasks: &mpsc::Receiver<Task>, voice: &Voice) {
             voice.hang_up();
         }
         thread::park();
-    }
-}
-
-/// Speaks to a window. Once that has gone, nothing said is heard, and nobody minds.
-pub struct Voice(UnixStream);
-
-impl Voice {
-    pub fn new(stream: UnixStream) -> Self {
-        Self(stream)
-    }
-
-    pub fn say(&self, number: Number, said: &impl Serialize) {
-        let frame = Frame::new(number, said).expect("what mia can save, it can say");
-        self.send(&frame);
-    }
-
-    pub fn send(&self, frame: &Frame) {
-        if frame.send(&self.0).is_err() {
-            self.hang_up();
-        }
-    }
-
-    /// Hands over a file with it.
-    pub fn send_with(&self, file: &OwnedFd, frame: &Frame) {
-        if frame.send_with(file, &self.0).is_err() {
-            self.hang_up();
-        }
-    }
-
-    pub fn hang_up(&self) {
-        let _ = self.0.shutdown(Shutdown::Both);
     }
 }

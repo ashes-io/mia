@@ -2,9 +2,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, Permissions},
     future::pending,
-    io::{self, BufReader},
-    mem,
-    net::Shutdown,
+    io, mem,
     os::unix::{
         fs::PermissionsExt as _,
         net::{UnixListener, UnixStream},
@@ -24,16 +22,18 @@ use mia_engine::{Answer, Engine, Follower, News};
 use mia_terminal::{Relay, Terminal};
 use serde::Serialize;
 use serde_json::Value;
+use tungstenite::protocol::Role;
 use uuid::Uuid;
 
 use crate::{
     Build, End, Reply,
+    carrier::{Carrier, of_this_user},
     download::Download,
     edits::Edits,
-    errands::{Errand, Errands, Voice, either},
-    frames::{Frame, Frames, Number},
-    meeting::{Purpose, greet, read_line, socket},
-    pages,
+    errands::{Errand, Errands, either},
+    frames::{Frame, Frames, Number, Voice},
+    meeting::{Purpose, greet, hear, socket},
+    pages::{self, SharedMemory},
     questions::{Ask, Browsed, Question, Remark, Seen, SessionNews, TerminalNews},
 };
 
@@ -84,7 +84,7 @@ struct Callers {
     /// Nobody is let in any more.
     closed: bool,
     /// Everyone there is, to hang up on.
-    streams: BTreeMap<u64, UnixStream>,
+    carriers: BTreeMap<u64, Arc<dyn Carrier>>,
     /// Those of them that have said what they want.
     known: BTreeMap<u64, Arc<Caller>>,
 }
@@ -212,21 +212,21 @@ impl Shared {
             let callers = self.callers();
             let goodbye = callers.known.values().filter(|_| with_goodbye);
             goodbye.for_each(|it| it.errands.leave(frame(0, &Remark::Goodbye)));
-            for (id, stream) in &callers.streams {
+            for (id, carrier) in &callers.carriers {
                 if !with_goodbye || !callers.known.contains_key(id) {
-                    let _ = stream.shutdown(Shutdown::Both);
+                    carrier.hang_up();
                 }
             }
         }
 
-        let is_someone_there = |callers: &mut Callers| !callers.streams.is_empty();
+        let is_someone_there = |callers: &mut Callers| !callers.carriers.is_empty();
         let callers = self.callers();
         let waited = self
             .left
             .wait_timeout_while(callers, PARTING, is_someone_there);
         let (callers, _) = waited.unwrap_or_else(PoisonError::into_inner);
-        for stream in callers.streams.values() {
-            let _ = stream.shutdown(Shutdown::Both);
+        for carrier in callers.carriers.values() {
+            carrier.hang_up();
         }
         drop(self.left.wait_while(callers, is_someone_there));
         let shown = self
@@ -241,22 +241,25 @@ impl Shared {
         for stream in listener.incoming() {
             let id = self.next.fetch_add(1, Ordering::Relaxed);
             let served = stream.and_then(|stream| {
+                let Ok(carrier) = of_this_user(stream) else {
+                    return Ok(true);
+                };
                 let mut callers = self.callers();
                 if callers.closed {
                     return Ok(false);
                 }
-                callers.streams.insert(id, stream.try_clone()?);
+                callers.carriers.insert(id, carrier.clone());
                 drop(callers);
                 let shared = self.clone();
                 let thread = thread::Builder::new().name("caller".into());
                 let spawned = thread.spawn(move || {
                     // Whatever was wrong, there is nobody left to tell.
-                    let _ = shared.serve(id, stream);
-                    shared.callers().streams.remove(&id);
+                    let _ = shared.serve(id, carrier);
+                    shared.callers().carriers.remove(&id);
                     shared.left.notify_all();
                 });
                 if spawned.is_err() {
-                    self.callers().streams.remove(&id);
+                    self.callers().carriers.remove(&id);
                 }
                 spawned.map(|_| true)
             });
@@ -269,9 +272,9 @@ impl Shared {
         }
     }
 
-    fn serve(&self, id: u64, stream: UnixStream) -> io::Result<()> {
-        let (build, mut reader) = greet(stream, &self.build)?;
-        let is_window = match read_line(&mut reader)? {
+    fn serve(&self, id: u64, carrier: Arc<dyn Carrier>) -> io::Result<()> {
+        let (build, voice, mut frames) = greet(carrier, Role::Server, &self.build)?;
+        let is_window = match hear(&mut frames)? {
             Purpose::End(when) => {
                 (self.hear)(Heard::End(when));
                 return Ok(());
@@ -279,10 +282,11 @@ impl Shared {
             _ if build != self.build => return Ok(()),
             Purpose::Window => true,
             Purpose::Word => false,
-            Purpose::Page(page, size) => return self.show_page(page, size, reader),
+            Purpose::Page(page, size, memory) => {
+                return self.show_page(page, size, memory, voice, frames);
+            }
         };
-        let stream = lasting(&reader)?;
-        let voice = Arc::new(Voice::new(stream));
+        frames.settle()?;
         let caller = Arc::new(Caller {
             id,
             is_window,
@@ -304,7 +308,10 @@ impl Shared {
             (self.hear)(Heard::Opened(window));
         }
 
-        let mut frames = Frames::new(reader);
+        frames.answer_through({
+            let caller = caller.clone();
+            move |answer| caller.errands.pass_on(answer)
+        });
         while let Ok((number, said)) = frames.next()
             && let Ok(question) = serde_json::from_slice(&said)
         {
@@ -323,8 +330,14 @@ impl Shared {
     }
 
     /// Shows a page until the window has enough. If there is none, this hangs up.
-    fn show_page(&self, page: PageId, size: Size, reader: BufReader<UnixStream>) -> io::Result<()> {
-        let stream = lasting(&reader)?;
+    fn show_page(
+        &self,
+        page: PageId,
+        size: Size,
+        memory: Option<SharedMemory>,
+        voice: Arc<Voice>,
+        frames: Frames,
+    ) -> io::Result<()> {
         let (events, browser) = match &*self.shown() {
             // Nothing is drawn unseen before there is a view.
             Some(Ok(engine)) => (
@@ -334,7 +347,7 @@ impl Shared {
             _ => return Ok(()),
         };
         match wait_for_view(page, size, &browser, &events) {
-            Some(view) => pages::show(page, view, events, stream, Frames::new(reader)),
+            Some(view) => pages::show(page, view, events, memory, voice, frames),
             None => Ok(()),
         }
     }
@@ -613,14 +626,6 @@ impl Drop for Shown {
     fn drop(&mut self) {
         lock(&self.all).remove(&self.name);
     }
-}
-
-/// The stream to write to, now that the other end may take its time.
-fn lasting(reader: &BufReader<UnixStream>) -> io::Result<UnixStream> {
-    let stream = reader.get_ref();
-    stream.set_read_timeout(None)?;
-    stream.set_write_timeout(None)?;
-    stream.try_clone()
 }
 
 /// A page is known a moment before it can be shown. `None` if it has gone.
