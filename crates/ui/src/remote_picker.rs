@@ -10,11 +10,11 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::FolderListing;
+use mia_domain::{FolderListing, Refused};
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Icon, Row, STRONG, Surfaces as _, TextSize as _,
-    button, main_button, pt, spoken, text_field,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, Row, Surfaces as _,
+    TextSize as _, button, main_button, problem_note, pt, spoken, text_field,
 };
 
 type Chosen = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
@@ -33,7 +33,8 @@ pub fn open(
     window.open_dialog(cx, move |dialog, _, cx| {
         dialog
             .title(cx.language().choose_on_service())
-            .w(px(520.))
+            .w(cx.pixels(pt(520.)))
+            .on_ok(|_, _, _| false)
             .child(picker.clone())
     });
 }
@@ -44,7 +45,7 @@ struct Picker {
     chosen: Chosen,
     path_input: Entity<InputState>,
     listing: Option<FolderListing>,
-    problem: Option<String>,
+    problem: Option<Refused>,
     _loading: Option<Task<()>>,
 }
 
@@ -96,7 +97,7 @@ impl Picker {
                         this.listing = Some(listing);
                     }
                     Err(refused) => {
-                        this.problem = Some(cx.language().refused(&refused));
+                        this.problem = Some(refused);
                     }
                 }
                 cx.notify();
@@ -186,12 +187,11 @@ impl Render for Picker {
                     cx,
                 )),
             ))
-            .children(self.problem.as_ref().map(|problem| {
-                spoken(problem.clone())
-                    .list()
-                    .font_weight(STRONG)
-                    .text_color(p.red.text)
-            }))
+            .children(
+                self.problem
+                    .as_ref()
+                    .map(|problem| problem_note(l.refused(problem), cx)),
+            )
             .child(
                 div()
                     .id("remote-entries")

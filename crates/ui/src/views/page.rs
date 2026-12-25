@@ -11,7 +11,7 @@ use gpui_kit::{
     *,
 };
 use mia_browser::{Control, Dialog, DialogKind, Go, Page, PageId, WantsFiles};
-use mia_domain::{Answer, Session};
+use mia_domain::{Answer, Refused, Session};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, Language, Surfaces as _,
@@ -157,10 +157,63 @@ impl PageView {
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(files))) = chosen.await {
-                this.update(cx, |this, cx| this.give_files(&files, cx)).ok();
+                this.update(cx, |this, cx| this.send_files(files, cx)).ok();
             }
         })
         .detach();
+    }
+
+    fn send_files(&self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        if host.is_here() || files.is_empty() {
+            self.give_files(&files, cx);
+            return;
+        }
+        let session = self.web.read(cx).find(self.page).map(|(id, _)| id);
+        let read = cx.background_spawn(async move {
+            files
+                .into_iter()
+                .map(|file| {
+                    let name = file
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "file".into());
+                    std::fs::read(&file)
+                        .map(|bytes| (name, bytes))
+                        .map_err(|error| Refused::Unreadable(error.to_string()))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let loaded = match read.await {
+                Ok(loaded) => loaded,
+                Err(refused) => {
+                    this.update(cx, |this, cx| this.refuse_files(refused, cx))
+                        .ok();
+                    return;
+                }
+            };
+            let mut remote_paths = Vec::with_capacity(loaded.len());
+            for (name, bytes) in loaded {
+                let upload = cx.update(|cx| host.keep_file(session, name, bytes, cx));
+                match upload.await {
+                    Ok(path) => remote_paths.push(path),
+                    Err(refused) => {
+                        this.update(cx, |this, cx| this.refuse_files(refused, cx))
+                            .ok();
+                        return;
+                    }
+                }
+            }
+            this.update(cx, |this, cx| this.give_files(&remote_paths, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn refuse_files(&self, refused: Refused, cx: &mut Context<Self>) {
+        self.give_files(&[], cx);
+        self.desk.update(cx, |desk, cx| desk.refuse(refused, cx));
     }
 
     fn give_files(&self, files: &[PathBuf], cx: &App) {
@@ -421,7 +474,7 @@ impl PageView {
             // Files can also be dropped on the page once it has asked for them.
             .on_drop(cx.listener(move |this, files: &ExternalPaths, _, cx| {
                 if wants.is_some() {
-                    this.give_files(files.paths(), cx);
+                    this.send_files(files.paths().to_vec(), cx);
                 }
             }))
     }

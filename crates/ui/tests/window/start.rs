@@ -212,6 +212,15 @@ async fn remote_window_shows_whose_machine_it_is_what_waits_and_browses_service_
     user.click("shop-web");
     user.click("Choose…");
     assert!(user.everything().contains("orbit"));
+    user.click_in("remote-picker", "Path of the folder");
+    user.press("ctrl-a");
+    user.type_in("/srv/missing");
+    user.press("enter");
+    let shown = user.everything();
+    assert!(shown.contains("this is not a folder"), "{shown}");
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+    assert!(!user.everything().contains("this is not a folder"));
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::EN), cx));
     user.click("orbit");
     user.click("Choose this folder");
     assert_eq!(

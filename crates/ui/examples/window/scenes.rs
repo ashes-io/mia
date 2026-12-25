@@ -1671,11 +1671,11 @@ pub const SCENES: &[Scene] = &[
         state: |l| {
             let asked = l.either(
                 "Ask @Rowan after @Review pull request 214 lands.",
-                "等 @检查 PR 214 合入后，请 @老白 复查。",
+                "等@检查 PR 214 合入后，请@老白复查。",
             );
             let answered = l.either(
                 "@Rowan checked the error names with @Celia:\n\n```text\ntest result: ok. 14 passed\n```",
-                "@老白 已经和 @阿青 核对过错误类型命名：\n\n```text\ntest result: ok. 14 passed\n```",
+                "@老白已经和@阿青核对过错误类型命名：\n\n```text\ntest result: ok. 14 passed\n```",
             );
             let mut talk = sample::Script::since(6)
                 .after(0, sample::user(asked))

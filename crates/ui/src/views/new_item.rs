@@ -33,6 +33,7 @@ pub fn open(space: Space, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         dialog
             .w(cx.pixels(pt(380.)))
             .title(title)
+            .on_ok(|_, _, _| false)
             .child(form.clone())
     });
 }
