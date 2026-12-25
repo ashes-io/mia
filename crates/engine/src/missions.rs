@@ -331,7 +331,7 @@ impl Core {
         let limits: Limits = self.setting(Limits::NAME);
         let latest = self.latest(old, None).unwrap_or_default();
         let mut news = format!(
-            "mia: `{name}` has begun with this job and does not go on with it. You do, in its \
+            "Mia: `{name}` has begun with this job and does not go on with it. You do, in its \
              worktree, where everything is as it was left, committed or not. See what is there \
              before you change anything."
         );
@@ -386,13 +386,13 @@ impl Core {
         let busy_here = old.worktree.is_some() && self.deeds.contains_key(&old.id);
         if busy_here || part.is_some_and(|part| part.gate.is_passed()) {
             return Err(format!(
-                "Nothing was done: mia is just joining the work of `{name}`."
+                "Nothing was done: Mia is just joining the work of `{name}`."
             ));
         }
         if self.item_before(old.id).is_some() {
             return Err(format!(
-                "Nothing was done: `{name}` judges something for mia. If it gets nowhere, stop it \
-                 with `stop_worker`, and mia asks somebody else."
+                "Nothing was done: `{name}` judges something for Mia. If it gets nowhere, stop it \
+                 with `stop_worker`, and Mia asks somebody else."
             ));
         }
         if let Some(item) = item.filter(|item| item.is_closed()) {
@@ -519,7 +519,7 @@ impl Core {
             }
         };
         if let Some(faults) = after.and(item).and_then(|id| self.last_faults(id)) {
-            let note = format!("mia: this was found wrong with the work so far:\n\n{faults}");
+            let note = format!("Mia: this was found wrong with the work so far:\n\n{faults}");
             let _ = self.post(lead, to, Kind::Note, note, item);
         }
         let name = worker.title.clone();
@@ -926,7 +926,7 @@ impl Core {
             let told = match handed_in {
                 Ok(Some(name)) => Ok(format!(
                     "The mission is over. All that was joined waits for the user as one change, \
-                     under the name `{name}`. When you end your turn, mia asks them what becomes \
+                     under the name `{name}`. When you end your turn, Mia asks them what becomes \
                      of it. Tell them in a few sentences what has come of the mission."
                 )),
                 Ok(None) => Ok("The mission is over. There is nothing on its branch.".into()),
@@ -943,7 +943,7 @@ impl Core {
         let open: Vec<_> = open.map(|item| format!("#{}", item.number)).collect();
         if self.is_joining(mission.id) {
             return Err(
-                "Nothing was ended, because mia is just joining the work of a member. Try again \
+                "Nothing was ended, because Mia is just joining the work of a member. Try again \
                  in a moment."
                     .into(),
             );
@@ -1133,7 +1133,7 @@ impl Core {
         });
         let state: &str = match (mission.state(), mission.standstill()) {
             (_, Some(Standstill::Hurdle { hurdle, .. })) => &format!(
-                "at work, but nothing can be joined until the user has mended this: {hurdle}. mia \
+                "at work, but nothing can be joined until the user has mended this: {hurdle}. Mia \
                  has asked them and tries again by itself"
             ),
             (_, Some(Standstill::Script(error))) => &format!(
@@ -1265,7 +1265,7 @@ fn not_joined(error: &Error, worktree: &Worktree) -> String {
             )
         }
         error => format!(
-            "mia could not join your work to `{branch}`, the branch of the mission: {error}. See \
+            "Mia could not join your work to `{branch}`, the branch of the mission: {error}. See \
              to what is in the way in your worktree, and report again."
         ),
     }

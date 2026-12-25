@@ -84,7 +84,7 @@ fn post(desktop: &Proxy, notice: &Notice) -> zbus::Result<u32> {
     let hints = HashMap::from([("desktop-entry", Value::from("mia"))]);
     // It replaces no other one, and stays as long as is usual there.
     let words = (
-        "mia",
+        "Mia",
         0_u32,
         "mia",
         &notice.title,

@@ -141,7 +141,7 @@ impl Core {
             Ok(worktree) if !waits => {
                 let then = match terms.formation.arrangement().lead {
                     Leads::Bot | Leads::Member => {
-                        "End your turn now: mia wakes you at once, with the tools and the \
+                        "End your turn now: Mia wakes you at once, with the tools and the \
                          instructions for leading it."
                     }
                     Leads::Script => {
@@ -430,7 +430,7 @@ impl Core {
             .space()
             .filter(|space| space.project.is_some() && !session.is_worker())?;
         Some(format!(
-            "\n\n(mia: the user wants a mission for this, in the formation `{}`. Create an item for \
+            "\n\n(Mia: the user wants a mission for this, in the formation `{}`. Create an item for \
              the goal and call `begin_mission`. It begins once they have agreed to it.)",
             wish.formation.name()
         ))

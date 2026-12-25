@@ -35,7 +35,7 @@ impl Login {
         let words = format!(
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=mia\n\
+             Name=Mia\n\
              Icon=mia\n\
              Exec=\"{program}\" service\n\
              NoDisplay=true\n"

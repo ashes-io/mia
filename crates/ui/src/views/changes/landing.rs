@@ -48,7 +48,7 @@ enum Goal {
     Merge,
     Commit,
     Propose,
-    /// `None` until mia knows what would be lost.
+    /// `None` until Mia knows what would be lost.
     Discard(Option<Loss>),
 }
 
@@ -328,7 +328,7 @@ impl Review {
             .v_flex()
             .flex_none()
             .gap(pt(10.))
-            .px(pt(14.))
+            .px(pt(10.))
             .py(pt(10.))
             .border_t_1()
             .border_color(p.line)
@@ -349,7 +349,7 @@ impl Review {
     ) -> Option<AnyElement> {
         let l = cx.language();
         let is_busy = self.is_busy();
-        let row = div().flex().flex_wrap().items_center().gap(pt(8.));
+        let row = div().flex().flex_wrap().items_center().gap(pt(6.));
         let workbench = self.desk.read(cx).workbench().clone();
         let landed_mission = workbench.landed_mission(session.id);
         if !self.notes.comments.is_empty() {
@@ -453,7 +453,13 @@ impl Review {
             Some(_) => None,
         };
         let more = self.more(&seen, is_committed, landing.state, cx);
-        let row = row.children(first).children(propose).child(more);
+        let rest = div()
+            .h_flex()
+            .items_center()
+            .gap(pt(6.))
+            .children(propose)
+            .child(more);
+        let row = row.children(first).child(rest);
         Some(row.into_any_element())
     }
 

@@ -225,7 +225,7 @@ impl Core {
         match unread.map_or(0, |(party, board)| board.unread(party).len()) {
             0 => String::new(),
             unread => format!(
-                "\n\n(mia: {unread} on the board of the mission are new to you. `read_board` shows \
+                "\n\n(Mia: {unread} on the board of the mission are new to you. `read_board` shows \
                  them.)"
             ),
         }

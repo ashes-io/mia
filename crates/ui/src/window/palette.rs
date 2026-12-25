@@ -31,7 +31,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
-    TextSize as _, pt, radius, sign, user_picture,
+    TextSize as _, pt, radius, sign, spoken, user_picture,
     views::{new_item, new_session, settings::places},
 };
 
@@ -207,16 +207,35 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
                     .map(|it| item(it, group, &query, &desk, l));
                 CommandGroup::new().label(l.heading_of(group)).items(items)
             });
-        let palette = groups.fold(Palette::new(&state), Palette::group);
+        let palette = groups
+            .enumerate()
+            .fold(Palette::new(&state), |palette, (nth, group)| match nth {
+                0 => palette.group(group),
+                _ => palette.separator().group(group),
+            });
         let desk = desk.clone();
         let palette = palette
             .large()
             .filterable(false)
             .bordered(false)
-            .rounded(radius::CONTROL)
+            .rounded(radius::PANE)
             .max_h(pt(400.))
             .placeholder(l.search_or_tell())
             .aria_label(l.search_or_tell())
+            .footer(move |_, _, cx| {
+                let p = cx.palette();
+                div()
+                    .h_flex()
+                    .w_full()
+                    .px(pt(14.))
+                    .py(pt(7.))
+                    .bg(p.card)
+                    .border_t_1()
+                    .border_color(p.line)
+                    .label()
+                    .text_color(p.faint)
+                    .child(spoken(l.palette_keys()))
+            })
             .on_query(|_, window, _| window.refresh())
             .on_select({
                 let (state, resting) = (state.clone(), resting.clone());
@@ -746,10 +765,14 @@ fn item(entry: Entry, group: Group, query: &str, desk: &Entity<Desk>, l: Languag
                     .text_color(p.faint)
                     .child(marked(&entry.about, &in_about, cx)),
             )
-            .children(
-                time.or(keys)
-                    .map(|end| div().flex_none().label().text_color(p.faint).child(end)),
-            )
+            .children(time.or(keys).map(|end| {
+                div()
+                    .flex_none()
+                    .label()
+                    .tabular()
+                    .text_color(p.faint)
+                    .child(end)
+            }))
             .children(sign_of.map(|it| sign(it, pt(14.), cx)))
     })
 }

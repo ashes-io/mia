@@ -238,7 +238,7 @@ impl Core {
                 self.answer_receipts(&Ok(()));
             }
             Err(error) => {
-                eprintln!("mia cannot save: {error}");
+                eprintln!("Mia cannot save: {error}");
                 self.answer_receipts(&Err(Refused::NotSaved(error.to_string())));
             }
         }
@@ -511,7 +511,7 @@ impl Core {
                 && worker.state == (SessionState::Stopped { interrupted: false })
                 && !self.is_awaiting_something(worker)
             {
-                self.give_up(id, NoReport::MiaEnded, "mia ended while it did nothing.");
+                self.give_up(id, NoReport::MiaEnded, "Mia ended while it did nothing.");
             }
             // Others may have done something in the worktree since, or merged what is there.
             if let Ok(worker) = self.known(id)

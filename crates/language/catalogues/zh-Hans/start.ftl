@@ -8,7 +8,7 @@ when-told-to = 按需启动
 
 work-here = 在这台电脑上工作
 connect-to-another-computer = 连接到另一台电脑
-enter-pairing-code-about = 粘贴另一台电脑在mia设置或终端中显示的一次性配对码。
+enter-pairing-code-about = 粘贴另一台电脑在Mia设置或终端中显示的一次性配对码。
 name-of-this-device = 这台设备的名称
 pairing-code = 配对码
 connect-device = 连接

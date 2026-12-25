@@ -145,7 +145,7 @@ impl OpenCalls {
         self.ids().push(id.clone());
         let calls = self.clone();
         Responder::new(move |result| {
-            let result = result.unwrap_or_else(|| ToolResult::error("mia could not do this"));
+            let result = result.unwrap_or_else(|| ToolResult::error("Mia could not do this"));
             // A client does not expect an answer to a call it has canceled.
             calls.close(&id) && sender.send(&success(id, content(&result)))
         })

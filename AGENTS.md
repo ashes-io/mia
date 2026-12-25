@@ -1,4 +1,4 @@
-# mia
+# Mia
 
 Before deciding what to build, or how it looks or behaves, read `docs/requirements.md`. Before building or changing anything on screen, read `docs/design.md`.
 

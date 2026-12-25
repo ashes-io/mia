@@ -1,15 +1,15 @@
-# mia
+# Mia
 
 A desktop workbench in which lasting bots put coding agents to work and show the user what needs them.
 
 ## Language
 
 **Workbench**:
-Everything mia knows at one moment: **Projects**, **Bots**, **Sessions**, **Items**, **Messages** and **Automations**. The window is a view of it.
+Everything Mia knows at one moment: **Projects**, **Bots**, **Sessions**, **Items**, **Messages** and **Automations**. The window is a view of it.
 _Avoid_: Workspace, store, model
 
 **Service**:
-The part of mia that does the work: it has the data, runs the **Agents**, and goes on without a window. There is one for each data folder.
+The part of Mia that does the work: it has the data, runs the **Agents**, and goes on without a window. There is one for each data folder.
 _Avoid_: Daemon, server, backend
 
 **Device**:
@@ -19,7 +19,7 @@ _Avoid_: Client, remote, host
 ### Who does the work
 
 **Agent**:
-A coding CLI that mia runs, such as Claude Code, Codex, Pi or Antigravity CLI, or one that the user has added by naming its command.
+A coding CLI that Mia runs, such as Claude Code, Codex, Pi or Antigravity CLI, or one that the user has added by naming its command.
 _Avoid_: Harness, provider, model
 
 **Bot**:
@@ -43,7 +43,7 @@ How a **Bot** or a **Session** is getting on, as the sign beside it says: at wor
 _Avoid_: Eyes, mood
 
 **Place**:
-One of the parts of mia that the top of the side column leads to: Waits for you, Overview, Messages, Automations.
+One of the parts of Mia that the top of the side column leads to: Waits for you, Overview, Messages, Automations.
 _Avoid_: Room, tab, section
 
 **Side column**:
@@ -69,7 +69,7 @@ _Avoid_: Context, history
 ### Where it happens
 
 **Project**:
-A folder the user has added to mia and decided whether to trust.
+A folder the user has added to Mia and decided whether to trust.
 _Avoid_: Repo, workspace
 
 **Session**:
@@ -105,7 +105,7 @@ What becomes of the **Changes** of a **Worker** or a **Mission** once the work i
 _Avoid_: Delivery, integration
 
 **Mode**:
-How a **Session** is shown: Chat, mia's own view of the conversation, or Terminal, the **Agent**'s own interface.
+How a **Session** is shown: Chat, Mia's own view of the conversation, or Terminal, the **Agent**'s own interface.
 _Avoid_: Surface, view type
 
 **Turn**:
@@ -121,7 +121,7 @@ To say something to an **Agent** in the middle of its **Turn**, instead of addin
 _Avoid_: Interject, inject
 
 **Picture**:
-An image that the user gives an **Agent** with their words. mia keeps it with the **Session**, and shows the agent the picture itself or tells it where the file is.
+An image that the user gives an **Agent** with their words. Mia keeps it with the **Session**, and shows the agent the picture itself or tells it where the file is.
 _Avoid_: Image, attachment, photo
 
 **Transcript**:
@@ -129,7 +129,7 @@ What has happened in a **Session**, entry by entry. It only grows, and leaves ou
 _Avoid_: History, log
 
 **Browser**:
-The Chrome or Chromium that mia shows in its window and that the **Agents** use through tools.
+The Chrome or Chromium that Mia shows in its window and that the **Agents** use through tools.
 _Avoid_: Webview, preview
 
 **Page**:
@@ -217,7 +217,7 @@ The state of an **Item** or **Session** that cannot go on until the user decides
 _Avoid_: Blocked, pending
 
 **Waiting**:
-The state of an **Item** or **Session** that depends on something outside mia, such as a usage limit that will end, and so interrupts nobody.
+The state of an **Item** or **Session** that depends on something outside Mia, such as a usage limit that will end, and so interrupts nobody.
 _Avoid_: Blocked, paused
 
 **Approval**:
@@ -229,11 +229,11 @@ What an **Agent** asks the user in the middle of a **Turn**: for an **Approval**
 _Avoid_: Prompt, request
 
 **Step**:
-One of the parts into which an **Agent** says it has divided its work: ahead, under way or done. mia shows the steps an agent names, and never works out any by itself.
+One of the parts into which an **Agent** says it has divided its work: ahead, under way or done. Mia shows the steps an agent names, and never works out any by itself.
 _Avoid_: Plan, task, to-do, progress
 
 **Act**:
-What an **Agent** has done with one of mia's own tools, such as creating an **Item** or starting a **Worker**. mia records it itself, so it leads to what it was about.
+What an **Agent** has done with one of Mia's own tools, such as creating an **Item** or starting a **Worker**. Mia records it itself, so it leads to what it was about.
 _Avoid_: Action, deed
 
 **Permission mode**:
@@ -263,11 +263,11 @@ _Avoid_: Notification, webhook
 ### Talking to each other
 
 **Message**:
-Something one **Bot** or **Worker** sends to another through mia. It never counts as the user's word.
+Something one **Bot** or **Worker** sends to another through Mia. It never counts as the user's word.
 _Avoid_: Mail, notification
 
 **Chain**:
-Everything that follows from one word of the user or one **Run**: the **Messages** and the **Turns** they lead to. mia shows it as one conversation.
+Everything that follows from one word of the user or one **Run**: the **Messages** and the **Turns** they lead to. Mia shows it as one conversation.
 _Avoid_: Thread, conversation
 
 **Question**:
@@ -275,7 +275,7 @@ A **Message** that expects a reply, while the job stays with the sender.
 _Avoid_: Request, ask
 
 **Reply**:
-The **Message** that answers a **Question**. mia writes it if whoever was asked cannot.
+The **Message** that answers a **Question**. Mia writes it if whoever was asked cannot.
 _Avoid_: Response, answer
 
 **Handoff**:
@@ -287,7 +287,7 @@ A **Message** that informs its receiver and never wakes it.
 _Avoid_: Status, FYI
 
 **Nudge**:
-What mia itself says to an **Agent**, such as asking a **Worker** for the **Report** it owes.
+What Mia itself says to an **Agent**, such as asking a **Worker** for the **Report** it owes.
 _Avoid_: Reminder, system message
 
 **Report**:
@@ -297,7 +297,7 @@ _Avoid_: Result, summary
 ### Models
 
 **Provider**:
-An AI API that mia itself can call: its protocol, address and key source.
+An AI API that Mia itself can call: its protocol, address and key source.
 _Avoid_: Vendor, account
 
 **Model**:
@@ -309,5 +309,5 @@ A setting that a **Model** accepts, such as reasoning effort, with its own kind 
 _Avoid_: Parameter, knob
 
 **Helper**:
-A small text job mia does for the user, such as drafting a commit message.
+A small text job Mia does for the user, such as drafting a commit message.
 _Avoid_: AI feature, assistant

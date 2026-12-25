@@ -234,12 +234,12 @@ impl Life {
             }
             Happening::Tray(wish, token) => {
                 if let Err(error) = self.start_mia(&wish, token) {
-                    eprintln!("mia cannot follow the tray: {error}");
+                    eprintln!("Mia cannot follow the tray: {error}");
                 }
             }
             Happening::Notice(about, token) => {
                 if let Err(error) = self.follow_notice(about, token) {
-                    eprintln!("mia cannot follow the notice: {error}");
+                    eprintln!("Mia cannot follow the notice: {error}");
                 }
             }
             Happening::Debug(question, answer) => self.debug(question, answer),
@@ -402,7 +402,7 @@ impl Life {
             Err(advice) => return tell(answer, ToolResult::error(advice)),
         };
         let Some(engine) = self.engine.clone() else {
-            let words = "mia knows nothing, because it cannot use its data. Its window says why";
+            let words = "Mia knows nothing, because it cannot use its data. Its window says why";
             return tell(answer, ToolResult::error(words));
         };
         let witness = self.witness.clone();
@@ -412,7 +412,7 @@ impl Life {
     /// Has a window do what whoever debugs mia wants.
     fn pass_on(&self, question: DebugQuestion, answer: Responder<ToolResult>) {
         let Some(window) = self.windows.open().last().copied() else {
-            let words = "mia runs without a window. To open one, start mia again with the same \
+            let words = "Mia runs without a window. To open one, start Mia again with the same \
                  `--data`";
             return tell(answer, ToolResult::error(words));
         };
@@ -515,7 +515,7 @@ impl Life {
             engine.quit(LIMIT);
         }
         match reason {
-            Reason::Broken => Err(io::Error::other("mia's service has stopped working")),
+            Reason::Broken => Err(io::Error::other("Mia's service has stopped working")),
             Reason::Meant | Reason::MakesRoom => Ok(()),
         }
     }

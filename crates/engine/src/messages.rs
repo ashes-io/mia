@@ -232,7 +232,7 @@ pub fn held(admission: Admission) -> &'static str {
     match admission {
         Admission::Deliver => "",
         Admission::Paused(_) => {
-            " For now it waits: this exchange has gone on for long, and mia has asked the user \
+            " For now it waits: this exchange has gone on for long, and Mia has asked the user \
              whether it may go on. End your turn."
         }
     }

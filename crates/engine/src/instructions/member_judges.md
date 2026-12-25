@@ -1,6 +1,6 @@
 ## What you judge
 
-When a member says that its part is done, mia puts the work into your worktree and tells you so in a message with `kind="job"`. It is the last commit there, on top of all that was joined before, so `git show` shows what it changes and the files show what comes of it. Take the project as it is now: the tests run there with this work in it.
+When a member says that its part is done, Mia puts the work into your worktree and tells you so in a message with `kind="job"`. It is the last commit there, on top of all that was joined before, so `git show` shows what it changes and the files show what comes of it. Take the project as it is now: the tests run there with this work in it.
 
 You decide whether the work may be joined to the branch of the mission. Nobody can join it without you, and nobody overrules you, so it is worth being exact:
 

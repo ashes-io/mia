@@ -94,7 +94,7 @@ fn after_an_update_the_older_mia_makes_room_once_nobody_is_at_work() {
 
     install(&desktop);
     let mut after = desktop.start_this(&mia, &[]);
-    assert_eq!(notices.sees_one().0, "mia opens in a while");
+    assert_eq!(notices.sees_one().0, "Mia opens in a while");
     assert!(older.is_running());
     assert!(work.programs() > 0);
 

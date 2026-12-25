@@ -370,7 +370,13 @@ impl Conversation {
                     .child(chevron(is_open, cx)),
             )
             .child(div().flex_1())
-            .children(took.map(|took| spoken(took).flex_none().second().text_color(p.faint)))
+            .children(took.map(|took| {
+                spoken(took)
+                    .flex_none()
+                    .second()
+                    .tabular()
+                    .text_color(p.faint)
+            }))
             .children(state);
         let all = is_open.then(|| {
             div()
@@ -922,7 +928,7 @@ mod tests {
         assert_eq!(few(vec![Counted::Thought]), "thought about it");
         assert_eq!(
             few(vec![Counted::Thought, Counted::Acts(1)]),
-            "did one thing in mia"
+            "did one thing in Mia"
         );
         assert_eq!(
             few(vec![Counted::Browser, Counted::Browser]),

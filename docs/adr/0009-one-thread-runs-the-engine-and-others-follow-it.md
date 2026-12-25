@@ -15,4 +15,4 @@ Whoever looks on follows a value: the workbench as a whole, or one session with 
 - Nothing on the engine's thread may block. Slow work goes to a thread of its own and comes back as a task.
 - A change is shown after it is saved, so on a slow disk a command takes effect some tens of milliseconds later.
 - The workbench is copied when it changes while someone still looks at the one before. The lists that grow without end are shared between copies. With 200 sessions and 20,000 messages a full copy took 8 ms, and one without the messages far less than one.
-- While the disk refuses to save, nothing goes out. mia tries again every second, and whoever gives a command meanwhile is told.
+- While the disk refuses to save, nothing goes out. Mia tries again every second, and whoever gives a command meanwhile is told.

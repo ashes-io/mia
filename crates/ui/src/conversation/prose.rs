@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use super::copy_button;
 use crate::{
-    ActivePalette as _, ActiveZoom as _, Icon, TextSize as _, link::open_link, pt, radius,
+    ActivePalette as _, ActiveZoom as _, Icon, STRONG, TextSize as _, link::open_link, pt, radius,
 };
 
 /// Text that is still being written fades in.
@@ -54,8 +54,17 @@ where
     // Lines of code are not broken. What is too wide is scrolled.
     code_block.overflow.x = Some(Overflow::Scroll);
     code_block.text.white_space = Some(WhiteSpace::Nowrap);
-    let mut table = StyleRefinement::default().detail().rounded(radius::CONTROL);
+    let mut table = StyleRefinement::default()
+        .detail()
+        .rounded(radius::CONTROL)
+        .border_1()
+        .border_color(p.line);
     table.overflow.x = Some(Overflow::Scroll);
+    let table_cell = StyleRefinement::default()
+        .px(pt(12.))
+        .py(pt(7.))
+        .border_b_1()
+        .border_color(p.line);
     let zoom = cx.zoom().factor();
     let style = TextViewStyle::default()
         .paragraph_gap(rems(0.75))
@@ -66,7 +75,8 @@ where
         })
         .code_block(code_block)
         .table(table)
-        .table_head(StyleRefinement::default().bg(p.well))
+        .table_head(StyleRefinement::default().bg(p.well).font_weight(STRONG))
+        .table_cell(table_cell)
         .inline_code(HighlightStyle {
             background_color: Some(p.quiet.into()),
             ..Default::default()

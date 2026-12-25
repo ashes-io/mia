@@ -185,8 +185,8 @@ impl MainWindow {
         };
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             let title = match host.remote_line() {
-                Some(line) => format!("mia — {}", line.service_name),
-                None => "mia".into(),
+                Some(line) => format!("Mia — {}", line.service_name),
+                None => "Mia".into(),
             };
             window.set_window_title(&title);
             // The bounds alone say where the window returns to, but do not maximize it.

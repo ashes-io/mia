@@ -303,5 +303,5 @@ pub fn default_device_name() -> String {
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "mia".into())
+        .unwrap_or_else(|| "Mia".into())
 }

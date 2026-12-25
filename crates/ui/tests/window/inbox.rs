@@ -22,9 +22,30 @@ async fn at_the_inbox(workbench: Workbench, cx: &mut TestAppContext) -> User<'_>
 #[gpui_kit::test]
 async fn what_waits_is_answered_there_and_what_goes_on_is_below(cx: &mut TestAppContext) {
     let mut user = at_the_inbox(sample::workbench(Language::EN), cx).await;
+    user.resize(1400., 1400.);
     assert!(user.sees("Two things need you"));
     assert!(user.sees("May Docs use a tool?"));
     assert!(user.sees("In progress"));
+
+    let merge = user.find("Merge").bounds();
+    let works = user.names(Role::Button);
+    let find_work = |prefix: &str| {
+        works
+            .iter()
+            .find(|name| name.starts_with(prefix))
+            .expect(prefix)
+            .clone()
+    };
+    let emoji = user.find(&find_work("Test four-byte emoji")).bounds();
+    let review = user.find(&find_work("Review pull request 214")).bounds();
+    assert!(
+        emoji.top() - merge.bottom() >= gpui_kit::px(58.),
+        "in-progress group needs breathing room below decisions: merge={merge:?}, emoji={emoji:?}"
+    );
+    assert!(
+        (review.top() - emoji.bottom()).abs() >= gpui_kit::px(1.),
+        "work groups in a long list are separated by a hairline: emoji={emoji:?}, review={review:?}"
+    );
 
     user.click("Merge");
     let answer = ItemCommand::Answer {

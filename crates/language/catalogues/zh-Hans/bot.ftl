@@ -18,7 +18,7 @@ another-bot-has-this-name = 已有同名bot
 what-it-is-for = 职责
 what-it-may-do = 权限
 only-the-agent-decides = 由agent自行决定
-chat-is-mias-own-view = 聊天是mia的界面，终端是agent自带的界面
+chat-is-mias-own-view = 聊天是Mia的界面，终端是agent自带的界面
 asking-for-models = 正在向{ $agent }查询模型…
 
 # Whether its agent can run on this machine.

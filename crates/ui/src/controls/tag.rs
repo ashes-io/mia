@@ -60,6 +60,7 @@ pub fn count_badge(count: usize, cx: &App) -> Div {
         .text_size(pt(9.5))
         .line_height(pt(14.))
         .font_weight(HEADING)
+        .tabular()
         .child(match count {
             ..100 => count.to_string(),
             _ => "99+".into(),

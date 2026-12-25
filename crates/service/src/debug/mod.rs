@@ -115,7 +115,7 @@ impl Witness {
 /// What mia knows at this moment, or the part of it that `at` leads to.
 fn state(engine: &Engine, at: Option<&str>) -> Result<Value, Refusal> {
     let known = engine.workbench().next_blocking();
-    let known = all(&*known.ok_or("mia is about to end")?);
+    let known = all(&*known.ok_or("Mia is about to end")?);
     part(&known, at.unwrap_or_default()).cloned()
 }
 
@@ -173,7 +173,7 @@ fn command(engine: &Engine, command: Value) -> Result<Value, Refusal> {
         format!("{refusal}. All commands and what they hold are in crates/domain/src/command.rs")
     })?;
     let done = engine.send(command).wait();
-    done.map_err(|refused| format!("mia did not do it: {refused}"))?;
+    done.map_err(|refused| format!("Mia did not do it: {refused}"))?;
     Ok(json!({"done": true}))
 }
 

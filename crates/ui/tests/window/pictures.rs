@@ -103,7 +103,7 @@ async fn what_is_no_picture_is_refused_with_a_reason(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), Talk::default(), cx).await;
     user.click("Message");
     user.pastes(image(b"\x89PNG\r\n\x1a\n and then nothing"));
-    let why = "This is no picture that mia knows. Take a PNG, JPEG or WebP.";
+    let why = "This is no picture that Mia knows. Take a PNG, JPEG or WebP.";
     assert!(user.sees(&format!("That was not done: {why}")));
     assert!(!user.sees("Picture 1"));
     user.press("enter");

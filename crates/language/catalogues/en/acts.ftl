@@ -37,8 +37,8 @@ did-close-page = Closed the page
 # As parts of a line that sums up a stretch of work.
 did-use-browser = used the browser
 did-things = { $count ->
-    [one] did one thing in mia
-   *[other] did { $count } things in mia
+    [one] did one thing in Mia
+   *[other] did { $count } things in Mia
 }
 
 # Stand in place of a name.

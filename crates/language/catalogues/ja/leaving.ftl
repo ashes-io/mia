@@ -1,11 +1,11 @@
 close-the-window = ウィンドウを閉じる
-mia-keeps-working = miaは動作を続けます
+mia-keeps-working = Miaは動作を続けます
 sessions-go-on = ウィンドウを閉じても、{ $count }件のセッションは続きます。
 automations-still-run = { $count }件の自動化は予定どおり実行されます。
-how-to-get-the-window-back = miaをもう一度起動すると、ウィンドウが開きます。
+how-to-get-the-window-back = Miaをもう一度起動すると、ウィンドウが開きます。
 quit-in-the-middle-of-work = 作業の途中ですが、終了しますか？
 keep-working = 作業を続ける
 quoted = 「{ $name }」
 sessions-and-more = { $names }ほか{ $count }件
-sessions-are-cut-off = { $names }は中断されます。次にmiaを起動すると続けられます。
+sessions-are-cut-off = { $names }は中断されます。次にMiaを起動すると続けられます。
 until-then-no-automation-runs = それまで自動化は実行されません。

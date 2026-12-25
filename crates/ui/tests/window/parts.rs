@@ -123,7 +123,7 @@ async fn what_cannot_go_on_by_itself_goes_on_as_the_user_says(cx: &mut TestAppCo
     assert!(user.sees("Waits for you, Five things need you"));
     assert!(user.sees("This has gone on for long without you. Go on?"));
     assert!(user.sees("Did Rowan get this message?"));
-    assert!(user.sees("mia ended while 2 workers were at work"));
+    assert!(user.sees("Mia ended while 2 workers were at work"));
     for answer in [
         "Continue",
         "Stop",
@@ -174,7 +174,7 @@ async fn the_user_hears_what_to_do_when_the_work_in_a_mission_cannot_be_joined(
     user.resize(1240., 1600.);
     assert!(user.sees(
         "The reason: git does not know your name and email address, so set user.name and \
-         user.email with git config. mia tries again every minute."
+         user.email with git config. Mia tries again every minute."
     ));
     user.click("Try again");
     assert_eq!(user.asked(), [again.into()]);
@@ -705,7 +705,15 @@ async fn only_a_mouse_that_moves_picks_an_entry_of_the_palette(cx: &mut TestAppC
     let place = point(px(700.), px(300.));
     user.point_at(place);
     user.press("ctrl-k");
+    let keys = "↑↓ choose  ·  Enter open  ·  Escape close";
+    assert!(user.sees(keys));
+    let footer = user.find(keys).bounds();
     let (first, top) = picked(&mut user);
+    let top_bounds = user.find(&top).bounds();
+    assert!(
+        top_bounds.bottom() < footer.top(),
+        "palette footer stands below the list: top={top_bounds:?}, footer={footer:?}"
+    );
     assert_eq!(first, Some(0));
 
     user.turn_wheel(place, -200.);
@@ -836,12 +844,12 @@ async fn what_bots_have_in_a_project_is_said_before_it_is_removed(cx: &mut TestA
     user.click("Remove shop-web");
     let goes = "What the bots have there goes with it: 1 session with everything said there, 1 open \
         item. The folder and everything in it stay as they are, and so do the notes of the bots.";
-    let heard = user.hears_about("Remove shop-web from mia?");
+    let heard = user.hears_about("Remove shop-web from Mia?");
     assert_eq!(heard.as_deref(), Some(goes));
     user.click("Keep it");
     user.click("Remove stream-kit");
     let goes = "The folder and everything in it stay as they are.";
-    let heard = user.hears_about("Remove stream-kit from mia?");
+    let heard = user.hears_about("Remove stream-kit from Mia?");
     assert_eq!(heard.as_deref(), Some(goes));
 }
 
@@ -906,18 +914,18 @@ async fn data_that_cannot_be_used_is_explained_until_it_can(cx: &mut TestAppCont
     };
     let mut user = User::with(Err(trouble(DataError::InUse)), Backstage::default(), cx).await;
     assert_eq!(
-        user.find("mia is already running").role(),
+        user.find("Mia is already running").role(),
         Some(Role::Alert)
     );
     user.click("Try again");
     assert_eq!(user.asked(), [Command::Retry]);
 
     for (cause, what) in [
-        (DataError::Newer, "This mia is too old for its data"),
-        (DataError::Damaged("broken".into()), "mia's data is damaged"),
+        (DataError::Newer, "This Mia is too old for its data"),
+        (DataError::Damaged("broken".into()), "Mia's data is damaged"),
         (
             DataError::Unreachable("no space".into()),
-            "mia cannot reach its data",
+            "Mia cannot reach its data",
         ),
     ] {
         user.show(Err(trouble(cause)));
@@ -1083,7 +1091,7 @@ async fn what_there_is_to_know_about_mia_is_said_one_after_the_other(cx: &mut Te
     let mut user = User::of(english(), cx).await;
     user.warn(Warning::Crashed("/data/last-crash.txt".into()));
     user.warn(Warning::SilentShell("/bin/zsh".into()));
-    let crash = "mia came upon a mistake of its own when it last ran. \
+    let crash = "Mia came upon a mistake of its own when it last ran. \
                  The report about it contains nothing of your work.";
     assert!(user.sees(crash));
     assert!(user.sees("Open the report"));

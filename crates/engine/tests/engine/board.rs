@@ -80,7 +80,7 @@ fn a_post_wakes_whom_it_names_and_the_others_find_it_on_the_board() {
     one.calls("report", report).unwrap();
     let mail = led.home.begins();
     assert!(
-        mail.contains("kind=\"report\"") && mail.contains("(mia: 2 on the board"),
+        mail.contains("kind=\"report\"") && mail.contains("(Mia: 2 on the board"),
         "{mail}"
     );
     let read = led.home.reads_board(json!({}));
@@ -305,7 +305,7 @@ fn only_what_the_user_posts_is_their_word() {
     let word = members[0].is_sent();
     assert_eq!(word.author, Author::User);
     assert!(
-        word.text.starts_with("Keep it small\n\n(mia: "),
+        word.text.starts_with("Keep it small\n\n(Mia: "),
         "{}",
         word.text
     );

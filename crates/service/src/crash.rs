@@ -45,7 +45,7 @@ pub fn left_behind(folder: &Path) -> Option<PathBuf> {
 
 fn report(info: &PanicHookInfo) -> String {
     let version = env!("CARGO_PKG_VERSION");
-    let mut report = format!("mia {version} ({OS} {ARCH}) came upon a mistake of its own.\n\n");
+    let mut report = format!("Mia {version} ({OS} {ARCH}) came upon a mistake of its own.\n\n");
     let mut line = |name: &str, what: &str| report += &format!("{name}: {what}\n");
     line("When", &Timestamp::now().to_string());
     if let Some(location) = info.location() {

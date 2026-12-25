@@ -76,7 +76,7 @@ pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
             }
         }
         if Instant::now() > end {
-            let words = "mia's service does not answer";
+            let words = "Mia's service does not answer";
             return Err(io::Error::new(io::ErrorKind::TimedOut, words));
         }
         thread::sleep(Duration::from_millis(20));
@@ -91,7 +91,7 @@ pub fn log(mia: &Mia) -> PathBuf {
 fn last_line(words: &[u8]) -> String {
     let words = String::from_utf8_lossy(words);
     let last = words.trim().lines().last();
-    last.unwrap_or("mia's service ended at once").to_owned()
+    last.unwrap_or("Mia's service ended at once").to_owned()
 }
 
 /// What `mia service` does: becomes the service in the environment that the user's login shell

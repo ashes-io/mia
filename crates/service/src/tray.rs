@@ -143,7 +143,7 @@ impl ksni::Tray for Item {
     }
 
     fn title(&self) -> String {
-        "mia".into()
+        "Mia".into()
     }
 
     fn status(&self) -> Status {
@@ -171,7 +171,7 @@ impl ksni::Tray for Item {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "mia".into(),
+            title: "Mia".into(),
             description: self.language.state(self.state),
             ..ToolTip::default()
         }

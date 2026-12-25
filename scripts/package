@@ -21,7 +21,7 @@ program=${CARGO_TARGET_DIR:-target}/release/mia
 needed=$(objdump --dynamic-syms "$program" | grep -oP 'GLIBC_\K[0-9.]+' |
     sort --version-sort | tail -1)
 if [[ $(printf '%s\n' "$glibc" "$needed" | sort --version-sort | tail -1) != "$glibc" ]]; then
-    echo "mia needs glibc $needed, but should run with $glibc" >&2
+    echo "Mia needs glibc $needed, but should run with $glibc" >&2
     exit 1
 fi
 version=$("$program" --version | cut -d' ' -f2)
@@ -71,7 +71,7 @@ Depends: $linked, libvulkan1, libwayland-client0
 Recommends: mesa-vulkan-drivers, git, fonts-noto-cjk
 Suggests: gh, chromium
 Description: workbench in which lasting bots put your coding agents to work
- mia runs the coding agents you have installed, such as Claude Code, Codex, Pi
+ Mia runs the coding agents you have installed, such as Claude Code, Codex, Pi
  and Antigravity CLI. Bots with a name, a job and a memory give them work, each
  piece in a git worktree of its own, and show you what needs your decision.
 END

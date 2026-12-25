@@ -93,7 +93,7 @@ impl Server {
             output,
             news: Vec::new(),
         };
-        let mia = json!({"name": "mia", "title": "mia", "version": env!("CARGO_PKG_VERSION")});
+        let mia = json!({"name": "mia", "title": "Mia", "version": env!("CARGO_PKG_VERSION")});
         server.ask(
             "initialize",
             json!({"clientInfo": mia, "capabilities": {"experimentalApi": true}}),

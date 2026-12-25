@@ -38,7 +38,7 @@ impl Place {
     /// The key of a provider of this name.
     pub fn key(provider: ProviderId, name: &str) -> Self {
         Self {
-            label: format!("mia: {name}"),
+            label: format!("Mia: {name}"),
             owner: of_mia([("provider", provider.to_string())]),
             condition: Vec::new(),
         }
@@ -54,7 +54,7 @@ impl Place {
     /// The value of an environment variable for an agent.
     pub fn variable(agent: &AgentId, name: &str) -> Self {
         Self {
-            label: format!("mia: {name} for {}", agent.0),
+            label: format!("Mia: {name} for {}", agent.0),
             owner: of_mia([("agent", agent.0.clone()), ("variable", name.into())]),
             condition: Vec::new(),
         }
@@ -63,7 +63,7 @@ impl Place {
     /// The private key by which this computer proves itself to another computer's service.
     pub fn device_key(device: DeviceId, service_name: &str) -> Self {
         Self {
-            label: format!("mia: device key for {service_name}"),
+            label: format!("Mia: device key for {service_name}"),
             owner: of_mia([("device", device.to_string())]),
             condition: Vec::new(),
         }

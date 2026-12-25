@@ -90,7 +90,7 @@ impl Core {
         let name = self.name_of(Party::Worker(worker));
         if self.deeds.contains_key(&worker) {
             return Err(format!(
-                "Nothing was sent, because mia is just at work in the worktree of `{name}`. Try \
+                "Nothing was sent, because Mia is just at work in the worktree of `{name}`. Try \
                  again in a moment."
             ));
         }
@@ -529,7 +529,7 @@ impl Core {
                 self.close_job(judge, Verdict::Succeeded);
             }
             return Err(format!(
-                "Nothing was judged: {error}. End your turn. mia tells you when there is something \
+                "Nothing was judged: {error}. End your turn. Mia tells you when there is something \
                  for you to judge."
             ));
         }
@@ -594,7 +594,7 @@ impl Core {
                 let name = self.name_of(Party::Worker(worker));
                 let what = format!(
                     "The work on #{number} was sent back again and again, and something is still \
-                     wrong with it. mia does not send it back any more. The judgements say what it \
+                     wrong with it. Mia does not send it back any more. The judgements say what it \
                      is. Decide how it goes on: tell `{name}` with a `question` what to do, give \
                      the work to a fresh member with `replace_member`, or cancel the item and plan \
                      it in another way."

@@ -39,8 +39,8 @@ pub fn hooks(mia: &Path) -> Value {
         "timeout": 2_000_000,
         // What the user sees of it, and what the model reads before the text. Without them both
         // are told that a hook has failed.
-        "rewakeSummary": "Message from mia",
-        "rewakeMessage": "Message from mia:",
+        "rewakeSummary": "Message from Mia",
+        "rewakeMessage": "Message from Mia:",
     });
     // Mail that is delivered counts as a prompt, so there is always a hook that waits.
     json!({

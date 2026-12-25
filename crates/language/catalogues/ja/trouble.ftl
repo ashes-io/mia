@@ -1,9 +1,9 @@
-mia-is-already-running = miaはすでに動いています
-how-to-use-the-running-one = 開いているウィンドウで続けてください。見当たらない場合は、もう一つのmiaを終了してから再試行してください。
-mia-is-too-old = このmiaはデータより古いバージョンです
-what-to-do-when-too-old = ここのデータはより新しいmiaが書いたものです。最新版をインストールしてください。データは変更されていません。
-mias-data-is-damaged = miaのデータが壊れています
+mia-is-already-running = Miaはすでに動いています
+how-to-use-the-running-one = 開いているウィンドウで続けてください。見当たらない場合は、もう一つのMiaを終了してから再試行してください。
+mia-is-too-old = このMiaはデータより古いバージョンです
+what-to-do-when-too-old = ここのデータはより新しいMiaが書いたものです。最新版をインストールしてください。データは変更されていません。
+mias-data-is-damaged = Miaのデータが壊れています
 what-to-do-when-damaged = mia.dbのバックアップをフォルダーに戻してやり直すか、このファイルを移動して最初から始めてください。データは変更されていません。
-mia-cannot-reach-its-data = miaがデータを読み書きできません
+mia-cannot-reach-its-data = Miaがデータを読み書きできません
 what-to-do-when-unreachable = ディスクに空きがあり、フォルダーの所有者があなたであることを確認して、再試行してください。
 quit = 終了

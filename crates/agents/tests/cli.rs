@@ -64,7 +64,7 @@ fn an_agent_that_is_not_installed_is_missing() {
 #[test]
 fn an_agent_that_is_too_old_is_not_used() {
     let error = find("echo 2.0.999").unwrap_err().to_string();
-    let expected = format!("{PROGRAM} has version 2.0.999, but mia needs 2.1.0");
+    let expected = format!("{PROGRAM} has version 2.0.999, but Mia needs 2.1.0");
     assert_eq!(error, expected);
 }
 

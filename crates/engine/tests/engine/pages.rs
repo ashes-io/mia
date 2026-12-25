@@ -132,7 +132,7 @@ fn the_user_says_which_private_hosts_are_opened() {
     agent.begins();
     let open = json!({"address": "http://10.1.2.3/admin"});
     let refused = agent.calls("browser_open", open.clone()).unwrap_err();
-    assert!(refused.contains("mia has asked"), "{refused}");
+    assert!(refused.contains("Mia has asked"), "{refused}");
     agent.calls("browser_open", open.clone()).unwrap_err();
     let (router, printer) = (host("10.1.2.3"), host("10.1.2.4"));
     let other = json!({"address": "http://10.1.2.4/"});

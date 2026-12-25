@@ -12,7 +12,7 @@ optdepends=(
     'vulkan-driver: to draw, one that suits the graphics card'
     'noto-fonts-cjk: to read Chinese and Japanese'
     'github-cli: pull requests and events of GitHub'
-    'chromium: the browser that agents use, unless mia downloads one'
+    'chromium: the browser that agents use, unless Mia downloads one'
 )
 source=("mia-$pkgver-linux-x86_64.tar.gz")
 sha256sums=(SKIP)

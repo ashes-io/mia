@@ -127,6 +127,29 @@ async fn a_template_leads_to_a_new_bot_that_begins_with_it(cx: &mut TestAppConte
     // Another one was looked at before.
     user.click("New bot");
     user.click("Back to the sessions");
+    let buttons = user.names(Role::Button);
+    let named = |prefix: &str| {
+        buttons
+            .iter()
+            .find(|name| name.starts_with(prefix))
+            .expect(prefix)
+            .clone()
+    };
+    let begin = user.find("Begin").bounds();
+    let engineer = user.find(&named("Engineer,")).bounds();
+    let docs = user.find(&named("Docs keeper,")).bounds();
+    let release = user.find(&named("Release manager,")).bounds();
+    let sorter = user.find(&named("Issue sorter,")).bounds();
+    assert!(
+        engineer.top() - begin.bottom() >= gpui_kit::px(60.),
+        "templates should clear the composer field shadow: begin={begin:?}, engineer={engineer:?}"
+    );
+    assert!(
+        (engineer.top() - docs.top()).abs() < gpui_kit::px(2.)
+            && release.top() > engineer.bottom()
+            && (release.top() - sorter.top()).abs() < gpui_kit::px(2.),
+        "start templates should form a balanced 3 + 2 grid: engineer={engineer:?}, docs={docs:?}, release={release:?}, sorter={sorter:?}"
+    );
     let reviewer = "Reviewer, Reads every change before it goes in, and says what has to be \
                     different., Weekdays at 09:00";
     user.click(reviewer);

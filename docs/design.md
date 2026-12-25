@@ -1,10 +1,10 @@
 # Design
 
-What mia looks like and why. Screens are built from these rules; a screen that needs something else changes the rule here first. The drawing behind them, with pictures of the main views in both themes and with every measure, is on the branch `prototype/look-after-orca-and-mira`: where a rule here leaves something open, that drawing decides.
+What Mia looks like and why. Screens are built from these rules; a screen that needs something else changes the rule here first. The drawing behind them, with pictures of the main views in both themes and with every measure, is on the branch `prototype/look-after-orca-and-mira`: where a rule here leaves something open, that drawing decides.
 
 ## Ideas
 
-mia takes Orca and Mira as its models. From Orca come the bones: bots in a list with what they are at, a calm conversation, a panel with the items of a bot, state in colour, panes that can be divided. From Mira comes the skin: content that floats on a quiet ground, and cards. The user has asked for both, for a look that is not plain, for clean colours, for small, fine elements, and for depth: cards with small radii and shadows, in layers. mia's marks, colours and pictures are its own.
+Mia takes Orca and Mira as its models. From Orca come the bones: bots in a list with what they are at, a calm conversation, a panel with the items of a bot, state in colour, panes that can be divided. From Mira comes the skin: content that floats on a quiet ground, and cards. The user has asked for both, for a look that is not plain, for clean colours, for small, fine elements, and for depth: cards with small radii and shadows, in layers. Mia's marks, colours and pictures are its own.
 
 1. **Who is at what.** Bots and workers have a portrait, a name, and one line that says what they are doing right now. Whoever looks at the list knows how things stand.
 2. **Calm where one reads, colour where one looks.** What is said stands as plain text on a quiet pane. State, kinds of work, bots and changes have colour, so that the eye finds them.
@@ -12,7 +12,7 @@ mia takes Orca and Mira as its models. From Orca come the bones: bots in a list 
 4. **What needs the user is loud, and only that.** Coral marks what waits for the user and nothing else: never decoration, never a button. It can be answered on the spot. If nothing on screen is coral, nobody is waiting.
 5. **Clean.** Surfaces are neutral, opaque and few. Colour stands on them full and unmixed: in small places such as signs and icons, and as the bots' own colours. Never as a veil over a surface, as a glow, as a coloured shadow, or as a gradient behind text, because that is what looks dirty.
 6. **Everything answers.** What can be pressed moves when it is touched, what arrives comes in, what is at work can be seen to be at work. Nothing keeps the user waiting for its movement.
-7. **Small and fine.** Text and controls are as small as they can be and still be read with ease, edges are as thin as a hair, type is light, and space, not size, sets things apart. Whoever needs it larger makes the whole of mia larger.
+7. **Small and fine.** Text and controls are as small as they can be and still be read with ease, edges are as thin as a hair, type is light, and space, not size, sets things apart. Whoever needs it larger makes the whole of Mia larger.
 8. **Layers that mean something.** The ground, on it the panes, in them the cards, above all what floats: whatever lies higher is lighter and throws a deeper, softer shadow. Only what is open, what is alive or what can be acted on is raised. The rest is text and space.
 9. **Of today.** Space and weight put things in order, not frames. No box lies in a box, no header is a bar of its own, no button has an outline, no line stands where space does the same.
 
@@ -24,7 +24,7 @@ Portraits are the only pictures of people and animals. No emoji stand as signs.
 
 ```text
 ┌─────────────────────┬──────────────────────────────────────────┬─────────────────────┐
-│ m mia             ▤ │ ▣ who  what it is     Chat|Terminal  ◨ ◫ │ Items Changes – □ × │
+│ m Mia             ▤ │ ▣ who  what it is     Chat|Terminal  ◨ ◫ │ Items Changes – □ × │
 │ search      Ctrl K  │ what the agent says                      │ ▣ bot               │
 │                     │            ╭ what the user said ╮        │   what it is        │
 │ ✉ Waits for you   2 │ ╭ what it did   (item) (worker) ───────╮ │ Waits for you     1 │
@@ -43,12 +43,12 @@ Portraits are the only pictures of people and animals. No emoji stand as signs.
 ```
 
 - **The ground** fills the window in one neutral tone. The side column stands directly on it. The panes and the side panel lie on it, with a radius of 10, 8 from each other and from the edge of the window. There is no bar over them, so that they have the whole height.
-- **Side column**, 232 wide, plain on the ground. From the top: mia's mark and name with the button that folds the column away; the search; the places as four rows one below the other, 30 high, each with its icon, its name and a number at the right: **Waits for you** with a coral one, **Overview**, **Messages** and **Automations** with a faint one; the **bots**; the **projects** with the sessions that the user has begun in them; and at the foot what has been used today, as a bar with a part for each agent, with the button that lets everybody pause, above the user, what is new, and the settings. Bots and projects scroll; the rest stays. In the settings, their groups stand here.
+- **Side column**, 232 wide, plain on the ground. From the top: Mia's mark and name with the button that folds the column away; the search (`Ctrl K` groups what it finds and names its keys at the foot); the places as four rows one below the other, 30 high, each with its icon, its name and a number at the right: **Waits for you** with a coral one, **Overview**, **Messages** and **Automations** with a faint one; the **bots**; the **projects** with the sessions that the user has begun in them; and at the foot what has been used today, as a bar with a part for each agent, with the button that lets everybody pause, above the user, what is new, and the settings. Bots and projects scroll; the rest stays. In the settings, their groups stand here.
 - **A bot in the column** is a row of 44: portrait of 30, name with the position in brackets, below it the one line of what it is at or the question it has, and at the right the time and the sign of its state. The bot that is open has a row of 27 for each project it works in, with the folder, the name of the project, the time and the sign of how it stands there; below that, set in further, its missions and workers in that project. The last row is the one without a project. A bot shows the loudest of its signs. The one session, bot or place that is open lies on a raised card, and nothing else in the column does. Finished ones go after a day, or when their item ends.
 - **Side panel**, 300 wide: the bot of the active session. Its parts are **Items**, **Changes**, **Files**, which are the texts the bot keeps, and **Browser**. Items begins with the banner of the bot, 82 high, with its name, its position and what it is, then the items in groups, each under its name and number: waits for you, in progress, waits for others, planned, done, automations. What waits for the user lies on a card, the rest are plain rows. A session without a bot has a panel with Changes and Browser. The panel opens by itself when something in it matters, closes when that is over, and otherwise does what the user last told it.
-- **Browser**: the pages of the session in a list, then the one that is shown: back, reload, the address; who has control, "北斗 is using this page" with the button "Let me", or "You have control" with "Hand back to 北斗"; then the page. Where there is room, all of that stands in one row. A blue ring shows where the agent clicks. Pressing or typing in the page takes over; moving the mouse and turning the wheel do not. A page can also have a pane of its own, and looks the same there. It is as large as the rest of mia, and one that nobody sees draws nothing.
+- **Browser**: the pages of the session in a list, then the one that is shown: back, reload, the address; who has control, "北斗 is using this page" with the button "Let me", or "You have control" with "Hand back to 北斗"; then the page. Where there is room, all of that stands in one row. A blue ring shows where the agent clicks. Pressing or typing in the page takes over; moving the mouse and turning the wheel do not. A page can also have a pane of its own, and looks the same there. It is as large as the rest of Mia, and one that nobody sees draws nothing.
 - **What a page asks**, for an answer or for files, lies on a card over it, with the name of the site. A file that it has given, and an address that only another program can open, are told below it until the user puts that away. An empty page, one that has crashed, a browser that has ended and one that is missing each say so in place of the page, with the way on.
-- **The window's own buttons**, where the desktop leaves them to mia, stand at the right end of whatever header is at the upper right corner of the window, a little apart from the header's own. The window is moved by the top of the side column, by the header of the side panel or of a page, and by that of a pane that is alone.
+- **The window's own buttons**, where the desktop leaves them to Mia, stand at the right end of whatever header is at the upper right corner of the window, a little apart from the header's own. The window is moved by the top of the side column, by the header of the side panel or of a page, and by that of a pane that is alone.
 - **Content uses the width it has.** A conversation, a list, a page reaches from edge to edge of its pane, with 16 left free at each side. Nothing stands in a narrow column in the middle. Pages such as Waits for you and the settings put their cards in two columns from 900 on, the overview as many as fit at 270 each.
 - **A page** begins with its name in 18 and beside it, faint, how things stand, in one row of 52.
 - Below 1100 pixels the side panel lies over the panes when it is opened. Below 860 the side column folds away; a button in the header at the upper left draws it over the panes, and picking something or Escape puts it away. The smallest window is 420 by 320.
@@ -85,23 +85,23 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 
 ## What needs the user
 
-- **Waits for you** is what mia opens with when something does. Its heading says how many things there are; below it are the cards, and below those what is in progress, with the steps of its plan if the agent declares one.
+- **Waits for you** is what Mia opens with when something does. Its heading says how many things there are; below it are the cards, and below those what is in progress, with the steps of its plan if the agent declares one.
 - **A card that asks** has a banner of 48 with who asks and about which item; then the coral sign with the question in 14, below it what it is about in a well (a branch with its size, a command with the reason for it), and the answers. The one that is meant to be given is in ink; the others are plain. They stand side by side and wrap, no wider than their words, and carry the number that gives them together with `Alt`. What an answer applies to is said in its tooltip. Where the card stands in a list or in the panel, a small button at the end opens a field for the user's own words.
 - **It stands also where it stopped the work**: joined to the top of the field if the agent itself has stopped, and in the panel of its bot. Above the field, what is written in the field answers the question, so the card has no field of its own; for an approval, where only the offered choices apply, what is written waits for the end of the turn as usual. Answering a question in one place answers it everywhere.
-- **A notice of the desktop** calls the user while mia is not in front or has no window, only for what begins to need them. A click on it leads there. What comes within two seconds is one notice, and there is no other for half a minute.
+- **A notice of the desktop** calls the user while Mia is not in front or has no window, only for what begins to need them. A click on it leads there. What comes within two seconds is one notice, and there is no other for half a minute.
 
 ## Coming and going
 
-- There is one mia for each data folder: a service that works, and a window that shows it. Starting mia again brings the window to the front, and `mia <folder>` adds the folder as a project.
-- **However the window goes**, the work goes on: closed, crashed, or with the display it was on. A new window shows everything as it is by then. mia ends with its window only if no agent works, no limit is about to end and no automation is planned, and otherwise as soon as that is so and the user has seen what needs them.
+- There is one Mia for each data folder: a service that works, and a window that shows it. Starting Mia again brings the window to the front, and `mia <folder>` adds the folder as a project.
+- **However the window goes**, the work goes on: closed, crashed, or with the display it was on. A new window shows everything as it is by then. Mia ends with its window only if no agent works, no limit is about to end and no automation is planned, and otherwise as soon as that is so and the user has seen what needs them.
 - **Closing the window** while something goes on is explained the first time, before it closes: what goes on, how to get the window back, and a button to quit instead. After that it closes without a word.
-- **The way back** is to start mia again, which works on every desktop. Where there is a tray, mia's mark is in it for as long as no window is open: a press opens one, and the menu says how things stand, opens and quits.
+- **The way back** is to start Mia again, which works on every desktop. Where there is a tray, Mia's mark is in it for as long as no window is open: a press opens one, and the menu says how things stand, opens and quits.
 - **Starting with the login** is a switch in the settings, off at first. The service then starts without a window, so that automations run on time, and ends again if none is planned.
-- **If the service breaks**, the window stays as it is and says so in the band below the top row, for as long as it lasts. mia starts the service again by itself. If that is not possible, or it breaks once more within a minute, the band says so and has a button. When it is back, the band says what that means for work that was cut off, or leads to the report.
-- **After an update** the mia from before works on until nobody is busy, and then the new one takes over, windows included. Whoever starts mia meanwhile gets a message of the desktop that says what they are waiting for.
-- **Quitting** (`Ctrl Q`, search, the tray, or the menu that a launcher has for mia's icon) asks only if it cuts something off, and names it. When the system or the desktop ends mia, nobody is asked.
-- **When no window can open**, because there is no desktop or no driver to draw with, mia says so where it was started: in the terminal, or else as a message of the desktop. It names what to install.
-- **What the user should know about mia itself** is said once, in a band below the top row that covers nothing: that it crashed the last time, with a button for the report; that the login shell did not get through its profile; and that no font on the system has the characters of the language.
+- **If the service breaks**, the window stays as it is and says so in the band below the top row, for as long as it lasts. Mia starts the service again by itself. If that is not possible, or it breaks once more within a minute, the band says so and has a button. When it is back, the band says what that means for work that was cut off, or leads to the report.
+- **After an update** the Mia from before works on until nobody is busy, and then the new one takes over, windows included. Whoever starts Mia meanwhile gets a message of the desktop that says what they are waiting for.
+- **Quitting** (`Ctrl Q`, search, the tray, or the menu that a launcher has for Mia's icon) asks only if it cuts something off, and names it. When the system or the desktop ends Mia, nobody is asked.
+- **When no window can open**, because there is no desktop or no driver to draw with, Mia says so where it was started: in the terminal, or else as a message of the desktop. It names what to install.
+- **What the user should know about Mia itself** is said once, in a band below the top row that covers nothing: that it crashed the last time, with a button for the report; that the login shell did not get through its profile; and that no font on the system has the characters of the language.
 
 ## Conversation
 
@@ -110,8 +110,8 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 - **Somebody else** who speaks in a session, such as the bot that gave the task or another bot, has their portrait, their name, what this message is, and the time.
 - **What was done** is a card with a row for each, without lines between them: the icon for the kind of work in its colour, few words, and what it was done to. Items, workers and branches in it are pills with their sign, and lead there. More than three rows between two things said become one, "Read 2 files, ran 1 command".
 - **A turn that is over folds** to one line, "› Took 6 min 12 s · changed 3 files, ran 7 commands", with what was said last below it. It opens to everything that was done.
-- **Changes** are a card with the file, how much was added and removed, and the lines in colour. **A command** is a card with the command and its last lines, and for as long as it runs its sign and how long. **A plan** that the agent declares is a card with the step it is at, how many there are, and one thin bar in the bot's colour for how far it is. mia never counts progress that nobody has declared.
-- **What a message of the user has become** stands below the last bubble in a session ("Read", until the agent acts) and below an inter-bot message ("has not arrived", "can be taken back"), small and faint; prompts that wait for the end of a turn stand in the queue joined above the field. These are the states that mia knows of, never an invention.
+- **Changes** are a card with the file, how much was added and removed, and the lines in colour. **A command** is a card with the command and its last lines, and for as long as it runs its sign and how long. **A plan** that the agent declares is a card with the step it is at, how many there are, and one thin bar in the bot's colour for how far it is. Mia never counts progress that nobody has declared.
+- **What a message of the user has become** stands below the last bubble in a session ("Read", until the agent acts) and below an inter-bot message ("has not arrived", "can be taken back"), small and faint; prompts that wait for the end of a turn stand in the queue joined above the field. These are the states that Mia knows of, never an invention.
 - **Long things are cut** after 12 lines, with "Show all" below. Of a command's output the end is kept, because it tells how it went.
 - **Above the field** a line says what is being done, with the sign for work, and for how long. In the same place stands when it is tried again, until when a limit lasts, or what went wrong with a button that leads on.
 - **Under the pointer** a message has a small bar: copy, quote, and what else can be done with it.
@@ -119,7 +119,7 @@ Kinds of work have a colour too, that of their filled icon: reading blue, search
 - Text is Markdown, with code in colour and a button to copy it. Headings in it are 16, 14.5 and 13. An image is a link: showing it would tell its server that the text was read. Only web and mail addresses open. A name with `@` stands in blue, or underlined in the user's own bubble, and opens their session.
 - `Ctrl F` finds text in everything that was said and done, also where it is folded, from the end backwards.
 
-What mia could not do is said in a small notice at the lower edge, which takes no focus and stays until it is closed.
+What Mia could not do is said in a small notice at the lower edge, which takes no focus and stays until it is closed.
 
 ## Writing
 
@@ -134,7 +134,7 @@ What mia could not do is said in a small notice at the lower edge, which takes n
 
 ## Terminal mode
 
-The agent's own interface fills the pane without a frame, in mia's type and colours. The header stays the same; permission, model and context stand in one line below. While no program runs, the place says why and offers the way on.
+The agent's own interface fills the pane without a frame, in Mia's type and colours. The header stays the same; permission, model and context stand in one line below. While no program runs, the place says why and offers the way on.
 
 What is said there is not in the conversation, so a line in it says that it went on elsewhere. An agent that can follow the background of its terminal is told to, because the user may have chosen its colours for another one.
 
@@ -144,9 +144,9 @@ Chat and Terminal cannot be exchanged in the middle of a turn. The choice is dim
 
 - **The position** stands in brackets after the name wherever the name stands for the bot: `阿青（工程师）`, `Qing (Engineer)`, regular and softer than the name. Where there is no room, it is cut first. In running text and in pills only the name stands.
 - **A new bot** needs a name and nothing else; everything has a value that works. Who it is stands at the left, how it works at the right, and below 960 pixels one after the other. Its portrait is picked at once, one that no other bot has, and can be changed. One that is not ready yet waits while the user looks elsewhere.
-- **Templates** come first, as cards with a banner of 74 that has its name and when it starts by itself, and below what it does. Trying another one keeps what was written for the one before.
+- **Templates** come first, up to three side by side on the start page, as cards with a banner of 74 that has its name and when it starts by itself, and below what it does. Trying another one keeps what was written for the one before.
 - **The profile** has the same order, with the character at the left on a banner of 300 by 164, below it the name, what it is, how much it has done, and the way to its Home. What is changed there counts at once. Only the texts of its files are saved with a button, because the bot writes them too. When both have written, both versions stand there as a diff, and nothing is lost until the user has chosen.
-- **Its projects** stand in the profile, each with how the bot is getting on there. It can be paused in one of them, or leaves it once mia has said what goes and what stays. The memory shown is that of the project that the user picks. A faint row below its projects in the side column takes it into another one.
+- **Its projects** stand in the profile, each with how the bot is getting on there. It can be paused in one of them, or leaves it once Mia has said what goes and what stays. The memory shown is that of the project that the user picks. A faint row below its projects in the side column takes it into another one.
 - **An agent that cannot be used** stays among the others, with what is wrong in place of its version and what to do below.
 - **Picking a bot** brings its Home session into the active pane, with the keyboard in the field, and its panel beside it. If it works in several projects, that is where it needs the user, or else where something has happened last. If its session does not run, the first words start it; they stay in the field until the bot has got them. The profile opens from the banner at the top of the panel.
 - **What deleted workers have left** stands below its project, with what is nowhere else, until the user deletes it. What loses nothing is gone before anyone sees it.
@@ -176,14 +176,14 @@ A mission is a team at work on one goal. The user has to see at any moment who i
 ## Portraits
 
 - **A portrait** is a character, head and shoulders, as finely drawn as in a Japanese anime film: thin tapered lines in colour, clear shades with soft transitions, eyes in several layers with lights in them, hair and fur in single strands, cloth and things that tell who it is. Every face is its own, in age, shape and expression, and looks at the user. The ground is the character's colour, lighter towards the upper left, with a few printed dots. The radius is 24 percent of the size.
-- There are two sets of 24: **people** and **animals**. All are drawn for mia, of nobody who exists. A new bot gets one of the people that no bot has yet; the user can pick another from both sets, have one picked at random, or take a picture of their own.
+- There are two sets of 24: **people** and **animals**. All are drawn for Mia, of nobody who exists. A new bot gets one of the people that no bot has yet; the user can pick another from both sets, have one picked at random, or take a picture of their own.
 - Each exists three times: as a whole from 33 on; below that closer, without the dots, so that the face stays readable; and as a **bust** without a ground. All heads begin at the same height. They are pictures of 288 pixels, 128 for the close one, so that no bust is shown larger than 200. Sizes: 52 where one is picked, 30 in the side column, 26 to 32 on cards and beside messages, 20 in a header, 17 to 24 where it only accompanies a name.
 - **A banner** is a surface in the ground of the portrait, in the dark in a deep tone of the same colour, with printed dots that grow towards the upper right corner. The bust is exactly as high as the banner and never reaches beyond it; it covers no text and no control. Text on it is ink in the light and white in the dark, and signs stand on it in a pill.
 - **The bot's own colours**, for each portrait: the ground and the dots of its banner in both themes, the bubble, which in the dark is the ground of the banner, and the bar. `look/portraits/tones.tsv` in the drawing has them all. A picture of the user's own gets the colours of the portrait whose ground is nearest to its own.
 - **The start** has six busts side by side that look over the upper edge of the field.
 - A worker has the portrait of its bot.
 - An agent such as Claude Code is a tile with a white letter, 30 in the settings and 16 beside a model: C on `#E8703A`, X on `#3B4152`, π on `#7C5CFF`, A on `#2F6BFF`. A project is an icon of a folder. The user is a circle, with an initial or a picture.
-- **mia's own mark** is three pieces that interlock to a hexagon: several agents, one whole. All its cuts lie on a grid of 60 degrees, and the opening in the middle is the sign for running. The pieces go from `#5CE1FF` to `#19B5F5`, from `#3F86FF` to `#1F55EE` and from `#9B7BFF` to `#6A3DF5`, the only gradients in mia. In the window it stands without a ground, 20 beside the name; as an icon of the desktop it lies on `#0D0F15` with a radius of 23 percent. Both are in `look/logo` of the drawing.
+- **Mia's own mark** is three pieces that interlock to a hexagon: several agents, one whole. All its cuts lie on a grid of 60 degrees, and the opening in the middle is the sign for running. The pieces go from `#5CE1FF` to `#19B5F5`, from `#3F86FF` to `#1F55EE` and from `#9B7BFF` to `#6A3DF5`, the only gradients in Mia. In the window it stands without a ground, 20 beside the name; as an icon of the desktop it lies on `#0D0F15` with a radius of 23 percent. Both are in `look/logo` of the drawing.
 
 ## Review
 
@@ -208,7 +208,7 @@ What a session has changed in its worktree, in the panel Changes, while it chang
 | well | `#F3F4F6` | `#191A1D` | what lies in a card: a command, a branch |
 | quiet | `#EDEEF1` | `#26272B` | plain buttons, pills, choices, code within a sentence |
 | hover | `#F0F1F4`, on the ground `#E6E8EC` | `#1B1C1F` | rows |
-| line | `#ECEDF0` | `#222327` | between rows of settings and of long lists, nowhere else |
+| line | `#ECEDF0` | `#222327` | between rows of settings, of tables and of long lists, nowhere else |
 | track | `#E4E6EB` | `#303238` | what is left of a bar, the ring of who is at work |
 | place for a pane | `#E3ECFF` | `#1D2A48` | where a dragged pane will stand |
 | ink | `#15171C` | `#F4F4F6` | text |
@@ -243,13 +243,13 @@ A failure that needs the user is shown in coral like any other decision. A failu
 
 ## Icons
 
-**Fluent System Icons**, bundled: *regular* as a rule, *filled* for the place that is selected, for what is switched on, for kinds of work, and in filled buttons. 16 everywhere, in the drawing that was made for that size and never scaled, except with the whole of mia. mia draws its own only where the set has none.
+**Fluent System Icons**, bundled: *regular* as a rule, *filled* for the place that is selected, for what is switched on, for kinds of work, and in filled buttons. 16 everywhere, in the drawing that was made for that size and never scaled, except with the whole of Mia. Mia draws its own only where the set has none.
 
 ## Type
 
 - **Figtree** for the interface and **JetBrains Mono** for code and terminals, both bundled. Chinese and Japanese fall back to the system's Noto Sans CJK or its equivalent, also inside monospaced text, and each language names its own variant first, because they share characters and not their shapes. Code shows its characters as they are, without ligatures.
-- Sizes: 26 for the heading of the start, 18 for the name of a page, 14 for that of a bot on its panel and for a question, 13.5 for the title of a pane, 13 for what is said, 12.5 for names, rows and titles, 12 for buttons and details, 11 to 11.5 for labels, times, second lines and code. Nothing smaller except a number in a badge and a letter on a tile.
-- **The whole of mia** can be made larger or smaller, from 80 to 200 percent, with `Ctrl +`, `Ctrl -` and `Ctrl 0` and in the settings. Every size here goes through that one factor, type, icons, rows and gaps alike.
+- Sizes: 26 for the heading of the start, 18 for the name of a page, 14 for that of a bot on its panel and for a question, 13.5 for the title of a pane, 13 for what is said, 12.5 for names, rows and titles, 12 for buttons and details, 11 to 11.5 for labels, times, second lines and code. Nothing smaller except a number in a badge and a letter on a tile. Times, counts and line numbers use tabular figures.
+- **The whole of Mia** can be made larger or smaller, from 80 to 200 percent, with `Ctrl +`, `Ctrl -` and `Ctrl 0` and in the settings. Every size here goes through that one factor, type, icons, rows and gaps alike.
 - Weights: 400 as a rule, 500 for names, titles, buttons and what is selected, 600 for headings and the titles of panes. Nothing is heavier. Chinese is regular, medium and bold at the same places.
 - What is said has a line height of 22.
 
@@ -285,7 +285,7 @@ Movement is quick and quiet: 140 to 220 milliseconds, slowing down towards the e
 
 ## Keyboard
 
-Everything can be reached without a mouse, and focus is always visible as a ring in blue. Inside a terminal, every key belongs to the program except the few that mia names in its settings, and inside a page of the browser, every key belongs to the page except those of the second column below and the ones that are named for a page.
+Everything can be reached without a mouse, and focus is always visible as a ring in blue. Inside a terminal, every key belongs to the program except the few that Mia names in its settings, and inside a page of the browser, every key belongs to the page except those of the second column below and the ones that are named for a page.
 
 | Key | | In a terminal or a page |
 | --- | --- | --- |
@@ -312,6 +312,6 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Enter`, `Ctrl Enter` | send, or while the agent works, wait and say it at once | |
 | `Escape` | stop the agent's turn | |
 | `Ctrl ,` | settings | |
-| `Ctrl +`, `Ctrl -`, `Ctrl 0` | make mia larger, smaller, or as it was | the same |
-| `Ctrl Q` | quit mia | `Ctrl Shift Q` |
+| `Ctrl +`, `Ctrl -`, `Ctrl 0` | make Mia larger, smaller, or as it was | the same |
+| `Ctrl Q` | quit Mia | `Ctrl Shift Q` |
 | arrow keys | move within a list, or move the edge that has focus | |

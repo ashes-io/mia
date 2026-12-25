@@ -780,7 +780,7 @@ fn decisions(questions: Vec<wire::Question>) -> Vec<Decision> {
 
 /// Codex takes any error for a no.
 fn refusal(request: Value) -> Value {
-    json!({"id": request, "error": {"code": -32601, "message": "mia does not support this"}})
+    json!({"id": request, "error": {"code": -32601, "message": "Mia does not support this"}})
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

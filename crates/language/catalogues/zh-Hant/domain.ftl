@@ -14,7 +14,7 @@ its-program-ended = 程式意外結束
 stopped-by-its-bot = 已由bot停止
 stopped-by-you = 已由你停止
 stopped-for-want-of-trust = 專案未受信任，已停止
-cut-off-when-mia-ended = 因mia結束而中斷
+cut-off-when-mia-ended = 因Mia結束而中斷
 someone-who-is-gone = 已移除的參與者
 at-limit = 已連續往來多次，是否繼續？
 mission-is-proposed = 是否為「{ $goal }」開始任務？
@@ -56,7 +56,7 @@ the-item-is-already-closed = 此事項已結束
 belongs-to-a-mission = 此事項屬於進行中的任務
 nothing-is-left-to-decide = 已無需決定
 workers-are-still-on-it = 仍有worker在處理此事項
-mia-is-about-to-end = mia正在結束
+mia-is-about-to-end = Mia正在結束
 work-is-done = 工作已完成，如何處理這些改動？
 work-ended-early = 工作提前結束，如何處理已有改動？
 chat = 聊天
@@ -68,8 +68,8 @@ asks-first = 先詢問
 edits-files-freely = 可改檔案
 full-access = 完全訪問
 cut-off = { $count ->
-    [1] mia結束時，「{ $title }」已中斷
-   *[other] mia結束時，{ $count }個worker已中斷
+    [1] Mia結束時，「{ $title }」已中斷
+   *[other] Mia結束時，{ $count }個worker已中斷
 }
 can-go-on-in = { $time }後可以繼續
 failed-because = 失敗：{ $reason }
@@ -80,13 +80,13 @@ did-it-arrive = { $count ->
    *[other] { $name }是否已收到這{ $count }則訊息？
 }
 
-project-is-no-longer-here = 專案已從mia移除
+project-is-no-longer-here = 專案已從Mia移除
 project-is-not-trusted = 專案未受信任
-does-not-know-the-agent = mia不支援名為{ $name }的agent
+does-not-know-the-agent = Mia不支援名為{ $name }的agent
 agent-does-not-have-this-mode = 此agent不支援該模式
 is-not-installed = 未安裝{ $program }
 program-does-not-run = 無法執行{ $program }：{ $reason }
-is-too-old = { $program } { $found }版本過低，mia需要{ $needed }
+is-too-old = { $program } { $found }版本過低，Mia需要{ $needed }
 value-is-no-longer-there = 金鑰環中已沒有{ $variable }的值
 keyring-cannot-be-used = 金鑰環無法使用：{ $reason }
 no-worktree-could-be-made = 無法建立worktree：{ $reason }
@@ -114,7 +114,7 @@ files-and-more = { $files }和另外{ $count }個檔案
 its-agent-is-at-its-limit = agent已達到用量上限
 nobody-judges-the-work = 有成果待裁定，但受託成員均未給出結論。
 work-cannot-be-joined = 任務「{ $goal }」的工作無法合併
-why-it-cannot-be-joined = 原因：{ $hurdle }。mia每分鐘重試一次。
+why-it-cannot-be-joined = 原因：{ $hurdle }。Mia每分鐘重試一次。
 mission-lacks-a-lead = 接連兩名領隊未能完成工作。
 mission-does-not-pass = 多次裁定仍未通過。
 others-have-to-judge-it-first = 此成果須先通過其他成員的裁定

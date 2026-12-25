@@ -20,7 +20,7 @@ fn without_a_desktop_mia_says_that_it_needs_one() {
     let output = mia.output().unwrap();
     assert!(!output.status.success());
     let said = String::from_utf8(output.stderr).unwrap();
-    let expected = "mia: There is no desktop here. mia needs one with Wayland or X11.\n";
+    let expected = "mia: There is no desktop here. Mia needs one with Wayland or X11.\n";
     assert_eq!(said, expected);
 }
 
@@ -46,7 +46,7 @@ fn without_a_driver_for_the_graphics_card_mia_names_the_package() {
     }
     desktop.set("LANG", "zh_CN.UTF-8");
     let (title, complaint) = complaint(&desktop);
-    assert_eq!(title, "无法打开 mia 的窗口");
+    assert_eq!(title, "无法打开 Mia 的窗口");
     assert!(complaint.contains("mesa-vulkan-drivers"), "{complaint}");
 }
 

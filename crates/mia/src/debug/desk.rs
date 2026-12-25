@@ -53,7 +53,7 @@ impl Desk {
     ) -> Result<ToolResult, Refusal> {
         match question.read()? {
             DebugCall::Page(call) => self.use_page(call, cx).await,
-            DebugCall::Mia(_) => Err("the service of mia does this, and not its window".into()),
+            DebugCall::Mia(_) => Err("the service of Mia does this, and not its window".into()),
             DebugCall::Window(WindowCall::MiaMouse {
                 at,
                 to,
@@ -186,7 +186,7 @@ impl Desk {
                 self.picture(element, cx).await
             }
             PageCall::BrowserSelect { .. } => {
-                Err("nothing was selected: in mia, click the list and then what it shows".into())
+                Err("nothing was selected: in Mia, click the list and then what it shows".into())
             }
             _ => Err("this can only be done with a page of the browser".into()),
         }
@@ -321,7 +321,7 @@ impl Desk {
             Until::Absent(words) => (words, false),
             Until::Address(_) | Until::Script(_) => {
                 return Err(
-                    "mia's window has neither an address nor scripts; wait with `present`, \
+                    "Mia's window has neither an address nor scripts; wait with `present`, \
                      `absent` or `loaded`"
                         .into(),
                 );
@@ -360,7 +360,7 @@ impl Desk {
             let display = display.and_then(|display| display.into_string().ok());
             let (Some(id), Some(display)) = (x11_window(window), display) else {
                 return Err(
-                    "pictures can only be taken on X11. Start mia with an empty WAYLAND_DISPLAY"
+                    "pictures can only be taken on X11. Start Mia with an empty WAYLAND_DISPLAY"
                         .to_owned(),
                 );
             };
@@ -424,7 +424,7 @@ fn is_window(page: Surface) -> Result<(), Refusal> {
     match page {
         Surface::Window(_) => Ok(()),
         Surface::Page(page) => Err(format!(
-            "there is no page {}; mia's own window is the page `mia`",
+            "there is no page {}; Mia's own window is the page `mia`",
             page.0
         )),
     }

@@ -15,7 +15,7 @@ its-agent-is-at-its-limit = agent已达到用量上限
 stopped-by-its-bot = 已由bot停止
 stopped-by-you = 已由你停止
 stopped-for-want-of-trust = 项目未受信任，已停止
-cut-off-when-mia-ended = 因mia退出而中断
+cut-off-when-mia-ended = 因Mia退出而中断
 someone-who-is-gone = 已移除的参与者
 at-limit = 已连续往来多次，是否继续？
 mission-is-proposed = 是否为“{ $goal }”开始任务？
@@ -29,7 +29,7 @@ mission-out-of-time = 已达到任务的时间上限。
 mission-is-silent = 所有成员均已停下，提醒领队后仍无进展。
 nobody-judges-the-work = 有成果待裁定，但受托成员均未给出结论。
 work-cannot-be-joined = 任务“{ $goal }”的工作无法合并
-why-it-cannot-be-joined = 原因：{ $hurdle }。mia每分钟重试一次。
+why-it-cannot-be-joined = 原因：{ $hurdle }。Mia每分钟重试一次。
 mission-lacks-a-lead = 接连两名领队未能完成工作。
 mission-does-not-pass = 多次裁定仍未通过。
 let-the-mission-go-on = 继续
@@ -63,7 +63,7 @@ belongs-to-a-mission = 此事项属于进行中的任务
 others-have-to-judge-it-first = 此成果须先通过其他成员的裁定
 nothing-is-left-to-decide = 已无需决定
 workers-are-still-on-it = 仍有worker在处理此事项
-mia-is-about-to-end = mia正在退出
+mia-is-about-to-end = Mia正在退出
 secrets-need-an-encrypted-line = 机密仅通过已配对且加密的连接传往另一台电脑
 work-is-done = 工作已完成，如何处理这些改动？
 work-ended-early = 工作提前结束，如何处理已有改动？
@@ -76,8 +76,8 @@ asks-first = 先询问
 edits-files-freely = 可改文件
 full-access = 完全访问
 cut-off = { $count ->
-    [1] mia退出时，“{ $title }”已中断
-   *[other] mia退出时，{ $count }个worker已中断
+    [1] Mia退出时，“{ $title }”已中断
+   *[other] Mia退出时，{ $count }个worker已中断
 }
 can-go-on-in = { $time }后可以继续
 failed-because = 失败：{ $reason }
@@ -88,13 +88,13 @@ did-it-arrive = { $count ->
    *[other] { $name }是否已收到这{ $count }条消息？
 }
 
-project-is-no-longer-here = 项目已从mia移除
+project-is-no-longer-here = 项目已从Mia移除
 project-is-not-trusted = 项目未受信任
-does-not-know-the-agent = mia不支持名为{ $name }的agent
+does-not-know-the-agent = Mia不支持名为{ $name }的agent
 agent-does-not-have-this-mode = 此agent不支持该模式
 is-not-installed = 未安装{ $program }
 program-does-not-run = 无法运行{ $program }：{ $reason }
-is-too-old = { $program } { $found }版本过低，mia需要{ $needed }
+is-too-old = { $program } { $found }版本过低，Mia需要{ $needed }
 value-is-no-longer-there = 密钥环中已没有{ $variable }的值
 keyring-cannot-be-used = 密钥环无法使用：{ $reason }
 no-worktree-could-be-made = 无法创建worktree：{ $reason }

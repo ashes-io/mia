@@ -14,9 +14,10 @@ next-change = Next change
 previous-change = Previous change
 # What a button does, and the keys that do it too.
 with-keys = { $name } ({ $keys })
+palette-keys = ↑↓ choose  ·  Enter open  ·  Escape close
 
 debugging = Debugging
-debugging-lets-others-in = Every program of yours can see and use this window, because mia was started with --debug.
+debugging-lets-others-in = Every program of yours can see and use this window, because Mia was started with --debug.
 
 # A message of the desktop names the first few things that need the user.
 and-more = and { NUMBER($count) } more
