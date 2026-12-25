@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use mia_bridge::Report;
 use mia_domain::{
-    Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState,
+    Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState, Mission,
     NoReport, Outcome, PageAct, Party, Passage, Project, ProjectId, Role, Session, SessionId,
     SessionState, Space, Verdict, Workbench,
 };
@@ -108,12 +108,21 @@ impl Core {
         {
             return self.hand_in(worker, item, report.text);
         }
+        let (item, outcome) = (session.item(), outcome(&report));
+        let led = self.ledger.workbench().mission_led_from(session);
+        if let Some(mission) = led.map(|mission| mission.id) {
+            if report.succeeded {
+                return self.report_milestone(worker, report.text);
+            }
+            if let Some(mission) = self.ledger.edit::<Mission>(mission) {
+                mission.left_behind = report.text.clone();
+            }
+        }
         let verdict = if report.succeeded {
             Verdict::Succeeded
         } else {
             Verdict::Failed
         };
-        let (item, outcome) = (session.item(), outcome(&report));
         let posted = self
             .post(worker, to, Kind::Report(verdict), report.text, item)
             .map_err(|refusal| format!("Your report was not sent: {refusal}."))?;

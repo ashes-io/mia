@@ -253,6 +253,8 @@ pub enum Nudge {
     ReplyMissing(MessageId),
     /// Everybody in the mission that it leads is silent, and the goal is not reached.
     Silence,
+    /// Its memory of the conversation is nearly full, and somebody else could lead the mission.
+    ContextFull,
     /// What has come of what it needed the user for in the browser.
     Pages(Vec<PageNews>),
 }

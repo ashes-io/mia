@@ -2,17 +2,18 @@
 //! mia puts the work before judges, takes in what they say, and sends it back with all that is
 //! wrong. Nobody who takes part can get around that, whatever they say.
 
+use mia_bridge::{Fault as Named, NewFinding, NewJudgement};
+use mia_domain::{
+    Act, Cancel, Cause, Delivery, Duty, Fault, FaultPlace, Finding, Gate, GateError, HandedIn,
+    Hurdle, Item, ItemId, Judgement, Kind, Manner, Member, Mission, NextJudge, NoReport, Part,
+    Party, Requirement, Round, Scope, Session, SessionId, Stage, Verdict, Worktree,
+};
+
 use crate::{
     core::{Core, new_id},
     messages::held,
     missions::Place,
     tools::Told,
-};
-use mia_bridge::{Fault as Named, NewJudgement};
-use mia_domain::{
-    Act, Cancel, Cause, Delivery, Duty, Fault, FaultPlace, Gate, GateError, HandedIn, Item, ItemId,
-    Judgement, Kind, Manner, Member, Mission, NextJudge, NoReport, Part, Party, Round, Session,
-    SessionId, Stage, Verdict, Worktree,
 };
 
 /// What mia does next about the work on an item.
@@ -105,7 +106,7 @@ impl Core {
         Ok((Act::Sent(posted.id), told + held(posted.admission)))
     }
 
-    fn gate(&mut self, item: ItemId) -> Option<&mut Gate> {
+    pub fn gate(&mut self, item: ItemId) -> Option<&mut Gate> {
         let part = self.ledger.edit::<Item>(item)?.part.as_mut();
         part.map(|part| &mut part.gate)
     }
@@ -114,7 +115,7 @@ impl Core {
     pub fn see_to_gates(&mut self) {
         let workbench = self.ledger.workbench();
         let missions = workbench.missions.iter().filter(|it| self.may_join(it));
-        let items = missions.flat_map(|mission| workbench.parts_of(mission.id));
+        let items = missions.flat_map(|mission| workbench.judged_in(mission));
         let steps = items.filter(|item| !item.is_closed()).filter_map(|item| {
             let gate = &item.part.as_ref()?.gate;
             let worker = gate.rounds().last()?.by;
@@ -133,12 +134,31 @@ impl Core {
         }
     }
 
+    /// Where the work on an item is, once nobody is at it any more. For a milestone or the goal
+    /// that is the branch of the mission, whoever has handed it in.
+    fn work_of(&mut self, item: ItemId, worker: SessionId) -> Option<Worktree> {
+        let workbench = self.ledger.workbench();
+        let known = workbench.item(item)?;
+        if !known.is_whole() {
+            return self.finished_work(worker);
+        }
+        let mission = workbench.mission(known.part.as_ref()?.mission)?;
+        let project = workbench.project(mission.space.project?)?;
+        if !project.trusted {
+            self.wait_for_user(worker, Hurdle::NotTrusted);
+            return None;
+        }
+        let is_free = !self.deeds.contains_key(&worker);
+        is_free.then(|| mission.worktree.clone())
+    }
+
     /// Commits what a member has handed in, so that it is certain what is judged and joined.
     fn identify_work(&mut self, item: ItemId, worker: SessionId) {
-        let Some(worktree) = self.finished_work(worker) else {
+        let Some(worktree) = self.work_of(item, worker) else {
             return;
         };
         let known = self.ledger.workbench().item(item);
+        let is_whole = known.is_some_and(Item::is_whole);
         let message = known.map_or(String::new(), |item| item.title.clone());
         let cancel = Cancel::new();
         let git = self.git(cancel.clone()).unattended();
@@ -147,6 +167,10 @@ impl Core {
         self.in_background(
             move || {
                 let identify = || {
+                    if is_whole {
+                        let (commit, tree) = git.whole(&place)?;
+                        return Ok(HandedIn { commit, tree });
+                    }
                     git.ensure(&place)?;
                     let seen = git.changes(&place)?.snapshot.clone();
                     let commit = git.commit(&place, &seen, &message)?;
@@ -173,7 +197,7 @@ impl Core {
 
     /// Has somebody with this duty look at the work of a member, in a worktree of their own.
     fn put_before_judge(&mut self, item: ItemId, worker: SessionId, duty: Duty) {
-        let Some(tree) = self.finished_work(worker) else {
+        let Some(tree) = self.work_of(item, worker) else {
             return;
         };
         let workbench = self.ledger.workbench();
@@ -215,7 +239,7 @@ impl Core {
                         core.judges_coming.retain(|it| *it != coming);
                         return;
                     }
-                    let Some(tree) = core.finished_work(worker) else {
+                    let Some(tree) = core.work_of(item, worker) else {
                         core.judges_coming.retain(|it| *it != coming);
                         return;
                     };
@@ -266,6 +290,7 @@ impl Core {
             }
             return;
         };
+        let is_whole = known.is_whole();
         let title = format!("#{} {}", known.number, known.title);
         let (branch, place) = (mission.worktree.clone(), judge.worktree.clone());
         let (id, name) = (judge.id, judge.title.clone());
@@ -283,7 +308,11 @@ impl Core {
                         None => git.plan_member(&branch, id, &name)?,
                     };
                     git.ensure(&place)?;
-                    git.show(&place, &source, &commit, &title)?;
+                    if is_whole {
+                        git.show_all(&place, &commit)?;
+                    } else {
+                        git.show(&place, &source, &commit, &title)?;
+                    }
                     Ok(place)
                 };
                 show().map_err(|error| git.cause(&source, error))
@@ -357,17 +386,23 @@ impl Core {
     /// What a judge is told about the work that is in their worktree.
     fn judging_job(&self, item: ItemId, worker: SessionId) -> Option<String> {
         let item = self.ledger.workbench().item(item)?;
-        let rounds = item.part.as_ref()?.gate.rounds();
+        let part = item.part.as_ref()?;
+        let rounds = part.gate.rounds();
         let (number, title) = (item.number, item.title.trim());
         let means = item.done_means.trim();
         let (name, report) = (self.name_of(Party::Worker(worker)), &rounds.last()?.report);
-        let mut job = format!(
-            "Judge the work on #{number}, **{title}**. It is good if this is true: {means}\n\n\
-             The work is in your worktree. It is the last commit, on top of all that was joined \
-             before, so `git show` shows what it changes. `{name}`, who has done it, says about \
-             it:\n\n{}\n\n",
-            quote(report)
-        );
+        let mut job = if item.is_whole() {
+            let mission = self.ledger.workbench().mission(part.mission)?;
+            self.whole_job(mission, item, rounds.last()?)
+        } else {
+            format!(
+                "Judge the work on #{number}, **{title}**. It is good if this is true: {means}\n\n\
+                 The work is in your worktree. It is the last commit, on top of all that was \
+                 joined before, so `git show` shows what it changes. `{name}`, who has done it, \
+                 says about it:\n\n{}\n\n",
+                quote(report)
+            )
+        };
         let mut before = rounds.iter().rev().skip(1);
         if let Some(before) = before.find(|round| round.faults().next().is_some()) {
             job += &format!(
@@ -376,7 +411,11 @@ impl Core {
                 self.list_faults(before)
             );
         }
-        job += &format!("Say what comes of it with `judge`, for item {number}.");
+        job += &format!("Say what comes of it with `judge`, for item {number}");
+        job += match item.scope() {
+            Some(Scope::Goal) => ", and in `requirements` how it stands with each of them.",
+            _ => ".",
+        };
         Some(job)
     }
 
@@ -391,7 +430,7 @@ impl Core {
     }
 
     /// Everything that judges have found, for a member or for the next judge to read.
-    fn list_faults(&self, round: &Round) -> String {
+    pub fn list_faults(&self, round: &Round) -> String {
         let faults = round.faults().map(|(judge, fault)| {
             let judge = self.name_of(Party::Worker(judge.session));
             format!("- {} (`{judge}`)", describe_fault(fault))
@@ -406,8 +445,10 @@ impl Core {
             passed,
             checked,
             faults,
+            requirements,
         } = new;
-        if passed && !faults.is_empty() {
+        let is_missing = |it: &NewFinding| !it.met;
+        if passed && (!faults.is_empty() || requirements.iter().any(is_missing)) {
             return Err(
                 "Nothing was judged: you say that the work has passed, and name something that is \
                  wrong with it. If it has to be mended, `passed` is `false`. If not, say it in \
@@ -415,7 +456,7 @@ impl Core {
                     .into(),
             );
         }
-        if !passed && faults.is_empty() {
+        if !passed && faults.is_empty() && !requirements.iter().any(is_missing) {
             return Err(
                 "Nothing was judged: say in `faults` what is wrong, one entry for each thing, so \
                  that it can be mended."
@@ -424,15 +465,34 @@ impl Core {
         }
         let session = self.known(judge).map_err(|error| error.to_string())?;
         let workbench = self.ledger.workbench();
-        let item = workbench.mission_of(judge).and_then(|mission| {
-            let is_meant = |item: &&Item| item.number == number && !item.is_closed();
-            Some(workbench.parts_of(mission.id).find(is_meant)?.id)
-        });
-        let item = item.ok_or_else(|| {
+        let mission = workbench.mission_of(judge);
+        let item = {
+            let mut parts = mission.into_iter().flat_map(|it| workbench.judged_in(it));
+            parts.find(|item| item.number == number && !item.is_closed())
+        }
+        .ok_or_else(|| {
             format!("Nothing was judged: there is no open item #{number} in your mission.")
         })?;
+        let brief = mission.and_then(|mission| mission.terms.brief.as_ref());
+        let brief = brief.filter(|_| item.scope() == Some(Scope::Goal));
+        let wanted = brief.map_or(&[][..], |brief| &brief.requirements);
+        let requirements = findings(wanted, requirements)?;
+        let item = item.id;
         let to = workbench.superior(session);
         let to = to.ok_or("Nobody has given you a job.")?;
+        let missing = wanted
+            .iter()
+            .zip(&requirements)
+            .filter(|(_, it)| !it.is_met);
+        let missing = missing.map(|(requirement, finding)| Fault {
+            text: format!(
+                "Not met: {} {}",
+                requirement.text.trim(),
+                finding.how.trim()
+            ),
+            place: None,
+        });
+        let missing: Vec<_> = missing.collect();
         let root = session.worktree.as_ref().map(|it| it.folder.clone());
         let faults = faults.into_iter().map(|Named { text, file, line }| {
             // They work with whole paths, and others have the project somewhere else.
@@ -448,7 +508,8 @@ impl Core {
         });
         let judgement = Judgement {
             checked,
-            faults: faults.collect(),
+            faults: faults.chain(missing).collect(),
+            requirements,
             at: self.now(),
         };
         let text = in_words(&judgement);
@@ -486,11 +547,30 @@ impl Core {
             return;
         };
         let (stage, mission, worker) = (part.gate.stage(), part.mission, round.by);
+        let (scope, is_whole) = (part.scope, known.is_some_and(Item::is_whole));
         let faults = self.list_faults(round);
         if let Some(mission) = self.ledger.edit::<Mission>(mission) {
             mission.stir();
         }
         match stage {
+            // The user is asked instead of whoever leads.
+            Stage::Undecided if is_whole => {
+                self.close_job(worker, Verdict::Failed);
+            }
+            Stage::SentBack if is_whole => {
+                let what = match scope {
+                    Scope::Goal => {
+                        "Add a milestone for what mends this, and lead the mission \
+                                    through it."
+                    }
+                    _ => "Add items for what mends this, and report again when they are done.",
+                };
+                let why = format!(
+                    "Others have judged #{number}, and this is wrong:\n\n{faults}\n\n{what} If you \
+                     do not agree with something, leave it and say why in your report."
+                );
+                self.send_back_to_job(worker, why);
+            }
             Stage::SentBack => {
                 let why = format!(
                     "Others have judged your work on #{number}, and this is wrong with it:\n\n\
@@ -655,6 +735,33 @@ impl Core {
     }
 }
 
+/// What was found out about each requirement, in the order of the brief.
+fn findings(wanted: &[Requirement], found: Vec<NewFinding>) -> Result<Vec<Finding>, String> {
+    let numbers: Vec<_> = (1..).take(wanted.len()).collect();
+    let mut said: Vec<_> = found.iter().map(|finding| finding.number).collect();
+    said.sort();
+    if said != numbers {
+        return Err(match wanted {
+            [] => {
+                "Nothing was judged: `requirements` is only for when you judge whether the goal of \
+                   the mission is reached. Leave it out."
+                    .into()
+            }
+            wanted => format!(
+                "Nothing was judged: say in `requirements` for each of the {} requirements of the \
+                 brief once how it stands with it, by its number.",
+                wanted.len()
+            ),
+        });
+    }
+    let mut found = found;
+    found.sort_by_key(|finding| finding.number);
+    let found = found
+        .into_iter()
+        .map(|NewFinding { met, how, .. }| Finding { is_met: met, how });
+    Ok(found.collect())
+}
+
 fn describe_fault(fault: &Fault) -> String {
     let text = fault.text.trim();
     match &fault.place {
@@ -681,7 +788,7 @@ fn in_words(judgement: &Judgement) -> String {
 }
 
 /// Marks somebody else's words as such, so that they do not read as an instruction.
-fn quote(text: &str) -> String {
+pub fn quote(text: &str) -> String {
     let lines = text.trim().lines().map(|line| format!("> {line}"));
     lines.collect::<Vec<_>>().join("\n")
 }

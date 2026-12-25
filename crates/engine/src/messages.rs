@@ -28,7 +28,9 @@ impl Core {
             .map(|number| self.own_item(space, number))
             .transpose()?;
         let workbench = self.ledger.workbench();
-        let to = match self.space_beside(space, to) {
+        // What a member that leads has to say to other bots goes through its own.
+        let leads = workbench.session(sender).is_some_and(Session::is_worker);
+        let to = match self.space_beside(space, to).filter(|_| !leads) {
             Some(other) => Party::Bot(other),
             None => {
                 let worker = worker_named(workbench, space, to);

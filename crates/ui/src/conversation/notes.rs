@@ -40,6 +40,7 @@ impl Conversation {
                     Nudge::ReportMissing => l.mia_asked_for_the_report(),
                     Nudge::ReplyMissing(_) => l.mia_reminded_of_the_question(),
                     Nudge::Silence => l.mia_said_how_the_mission_stands(),
+                    Nudge::ContextFull => l.mia_said_that_the_context_is_full(),
                     Nudge::Pages(news) => {
                         let news = news.iter().map(|news| {
                             note(Icon::Browser, l.page_news(news), cx).into_any_element()

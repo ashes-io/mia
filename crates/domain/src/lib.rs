@@ -23,6 +23,7 @@ mod item;
 mod live;
 mod mailbox;
 mod message;
+mod milestone;
 mod mission;
 mod model;
 mod notices;
@@ -70,7 +71,8 @@ pub use conversation::{Conversation, Said};
 pub use duty::{CustomDuty, Duty, Manner};
 pub use formation::{Arrangement, Formation, Leads, NeedsApproval, TalksWith};
 pub use gate::{
-    Fault, FaultPlace, Gate, GateError, HandedIn, Judge, Judgement, NextJudge, Round, Stage,
+    Fault, FaultPlace, Finding, Gate, GateError, HandedIn, Judge, Judgement, NextJudge, Round,
+    Stage,
 };
 pub use github::{Checks, Detail, EventKind, GitHubEvent, PullRequest, PullRequestState, Reviewed};
 pub use id::{
@@ -82,6 +84,7 @@ pub use item::{Answer, Decided, Decision, Item, ItemError, ItemState, Past};
 pub use live::{Activity, Context, Live, Retry, Running, Step, StepState, Update};
 pub use mailbox::{Hold, MailStep, Receiver};
 pub use message::{Delivery, DeliveryError, Kind, Message, MessageId, NoReport, Party, Verdict};
+pub use milestone::{Course, Scope};
 pub use mission::{
     Ending, Halt, Member, Mission, MissionLimit, MissionLimits, MissionSettings, MissionState,
     Standstill, Terms, Used,

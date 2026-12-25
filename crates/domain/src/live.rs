@@ -76,6 +76,15 @@ pub struct Context {
     pub window: Option<u64>,
 }
 
+impl Context {
+    /// Whether it is time to have somebody else go on, as far as the agent says how much there is
+    /// room for.
+    pub fn is_nearly_full(&self) -> bool {
+        self.window
+            .is_some_and(|window| self.used >= window / 4 * 3)
+    }
+}
+
 /// What is going on in a session at this moment. It is shown below the transcript, and never
 /// stored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

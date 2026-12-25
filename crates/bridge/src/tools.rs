@@ -129,6 +129,16 @@ pub enum Call {
     /// see it first and may change it or want something else; you hear from them.
     BeginMission(NewMission),
 
+    /// Add a milestone to the mission that you lead: a part of the goal that is built, joined and
+    /// then judged as a whole before the next one begins. They come in the order in which you add
+    /// them. Returns its number.
+    AddMilestone {
+        /// A few words that tell it apart from others.
+        title: String,
+        /// What must be true of the whole project for it to be reached.
+        done_means: String,
+    },
+
     /// Read how to write the script of a mission in the formation `workflow`, with two examples,
     /// and which duties there are for it. Do this before you write one.
     ReadAboutWorkflows {},
@@ -154,6 +164,15 @@ pub enum Call {
         /// The whole job as it is now, with what is done already and what went wrong. The fresh
         /// member knows nothing else.
         task: String,
+    },
+
+    /// Leave the lead of the mission to a fresh member, which knows only what is in mia: what the
+    /// user has agreed to, the milestones, the items and the judgements. This ends your job. For
+    /// when you have lost the thread, or your context is nearly full.
+    HandOverLead {
+        /// What it has to know beside that: what you were about to do and why, what you have found
+        /// out, and what has not worked.
+        text: String,
     },
 
     /// End the mission that you lead. Members who are still at work are stopped, and the user
@@ -335,6 +354,20 @@ pub struct NewJudgement {
     /// it has passed.
     #[serde(default)]
     pub faults: Vec<Fault>,
+    /// Only if you judge whether the goal of the mission is reached: how it stands with each
+    /// requirement of the user.
+    #[serde(default)]
+    pub requirements: Vec<NewFinding>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewFinding {
+    /// The number of the requirement.
+    pub number: usize,
+    pub met: bool,
+    /// How you know: what you ran and what came out.
+    pub how: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -617,6 +650,18 @@ pub fn names(role: Role, browser: bool, mission: Option<InMission>) -> Vec<&'sta
         Role::Direct => &[],
     };
     let mission: &[_] = match (mission, role) {
+        (Some(InMission::Leads), Role::Worker { .. }) => &[
+            "overview",
+            "send_message",
+            "read_worker",
+            "stop_worker",
+            "update_item",
+            "add_milestone",
+            "add_part",
+            "add_member",
+            "replace_member",
+            "hand_over_lead",
+        ],
         (Some(InMission::Leads), _) => &["add_part", "add_member", "replace_member", "end_mission"],
         (Some(InMission::Judges), _) => &["judge"],
         (None, Role::Home(space) | Role::Run { space, .. }) if space.project.is_some() => {

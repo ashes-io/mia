@@ -49,6 +49,8 @@ pub struct Program {
     pub is_done: bool,
     /// A worker was asked for its report, and has heard nothing else since.
     pub is_reminded: bool,
+    /// It has been told that its context is nearly full.
+    pub knows_it_is_full: bool,
     /// The questions that the agent has read and neither answered nor was reminded of.
     pub questions: Vec<MessageId>,
     /// The first line of what the agent has said last in this turn.
@@ -176,6 +178,7 @@ impl Core {
             outdated: false,
             is_done: false,
             is_reminded: false,
+            knows_it_is_full: false,
             questions: Vec::new(),
             word: None,
             typed: Typed::default(),
@@ -408,6 +411,7 @@ impl Core {
         };
         program.said = None;
         program.is_reminded = matches!(sent, Sent::Nudge(Nudge::ReportMissing));
+        program.knows_it_is_full |= matches!(sent, Sent::Nudge(Nudge::ContextFull));
         if mem::take(&mut program.interrupt_soon)
             && let Some(connection) = self.connection(id)
         {
@@ -443,7 +447,7 @@ impl Core {
                 match &nudge {
                     Nudge::ReplyMissing(question) => self.begins_with(id, *question),
                     Nudge::Pages(news) => session.page_requests.told(news),
-                    Nudge::GoOn | Nudge::ReportMissing | Nudge::Silence => {}
+                    Nudge::GoOn | Nudge::ReportMissing | Nudge::Silence | Nudge::ContextFull => {}
                 }
                 Entry::Notice(Notice::Nudged(nudge))
             }

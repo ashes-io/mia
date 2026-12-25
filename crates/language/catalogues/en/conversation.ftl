@@ -7,6 +7,7 @@ mia-let-it-go-on = mia told the agent to go on where it was cut off
 mia-asked-for-the-report = mia asked the agent for the report that is still missing
 mia-reminded-of-the-question = mia reminded the agent of a question that still waits for its answer
 mia-said-how-the-mission-stands = Nobody in the mission was at work any more, so mia told the agent how it stands
+mia-said-that-the-context-is-full = Its context is nearly full, so mia asked the agent to hand the lead over
 step-failed = Failed
 show-all = Show all
 show-less = Show less

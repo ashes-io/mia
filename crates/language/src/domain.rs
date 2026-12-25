@@ -94,6 +94,8 @@ impl Language {
             Standstill::Limit(MissionLimit::Time) => self.mission_out_of_time().into(),
             Standstill::Silence => self.mission_is_silent().into(),
             Standstill::NoJudge => self.nobody_judges_the_work().into(),
+            Standstill::NoLead => self.mission_lacks_a_lead().into(),
+            Standstill::NotPassed => self.mission_does_not_pass().into(),
             Standstill::Script(error) => self.script_error(error),
             Standstill::Hurdle { hurdle, .. } => self.why_it_cannot_be_joined(&self.hurdle(hurdle)),
         }

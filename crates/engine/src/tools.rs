@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use mia_bridge::{Call, Responder, ToolResult};
-use mia_domain::{Act, Entry, Event, ItemState, SessionId, Space};
+use mia_domain::{Act, Entry, Event, ItemState, Party, SessionId, Space};
 
 use crate::{
     automations,
@@ -70,7 +70,11 @@ impl Core {
             Call::Report(report) => self.report(session, report),
             Call::CreateItem { title, done_means } => self.create_item(space, title, done_means),
             Call::UpdateItem(update) => self.update_item(space, update),
-            Call::AddPart(new) => self.add_part(space, new),
+            Call::AddMilestone { title, done_means } => {
+                self.add_milestone(session, title, done_means)
+            }
+            Call::AddPart(new) => self.add_part(session, new),
+            Call::HandOverLead { text } => self.hand_over_lead(session, text),
             Call::Judge(new) => self.judge(session, new),
             Call::AskUser(question) => self.ask_user(session, question),
             Call::SendMessage {
@@ -153,13 +157,22 @@ impl Core {
         let mut text = String::new();
         if let Some(mission) = workbench.mission_in(space) {
             let team = self.describe_team(mission);
-            let mission = std::iter::once(self.describe_mission(mission));
-            section(&mut text, "The mission that you lead", mission);
-            let team = team.into_iter();
+            let lead = mission
+                .lead()
+                .map(|lead| self.name_of(Party::Worker(lead.session)));
+            let title = match lead {
+                Some(lead) => format!("The mission that `{lead}` leads"),
+                None => "The mission that you lead".into(),
+            };
+            section(
+                &mut text,
+                &title,
+                std::iter::once(self.describe_mission(mission)),
+            );
             section(
                 &mut text,
                 "Who can do which duty in it, the first one first",
-                team,
+                team.into_iter(),
             );
         }
         section(&mut text, "Your workers", workers);

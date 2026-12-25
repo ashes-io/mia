@@ -99,7 +99,7 @@ impl Core {
                         let mission = core.ledger.edit::<Mission>(id);
                         let error = ScriptError {
                             position: None,
-                            fault: ScriptFault::Broken(why),
+                            fault: ScriptFault::Broken(why.to_string()),
                         };
                         if let Some(mission) = mission {
                             mission.fail(error, now);

@@ -7,6 +7,7 @@ mia-let-it-go-on = mia让agent从中断处继续
 mia-asked-for-the-report = mia提醒agent提交报告
 mia-reminded-of-the-question = mia提醒agent回答未答复的问题
 mia-said-how-the-mission-stands = 所有成员均已停下，mia已向领队说明当前情况
+mia-said-that-the-context-is-full = 上下文即将用尽，mia已请领队移交任务
 step-failed = 失败
 show-all = 显示全部
 show-less = 收起

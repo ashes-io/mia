@@ -10,6 +10,9 @@ use crate::{
     SessionId, Space, Team, Usage, Workbench, Workflow, Worktree,
 };
 
+/// So many leads in a row that are lost are a sign that the next one would be, too.
+const LOST_LEADS: u32 = 2;
+
 /// One goal at which several agents work, on a branch that belongs to them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mission {
@@ -32,6 +35,12 @@ pub struct Mission {
     is_roused: bool,
     /// What keeps mia from joining the work of its members, and since when.
     hurdle: Option<(Hurdle, Timestamp)>,
+    /// What the member that led it last has to say to the next one.
+    #[serde(default)]
+    pub left_behind: String,
+    /// How many of those that led it have gone one after the other without having come to an end.
+    #[serde(default)]
+    lost_leads: u32,
 }
 
 /// What a mission is to reach, how, and how far it may go before it asks the user.
@@ -86,6 +95,10 @@ pub enum Halt {
     Script,
     /// Nobody of those who were asked has judged the work of a member.
     NoJudge,
+    /// One member after the other that was to lead it has failed.
+    NoLead,
+    /// Judges have found something wrong with a milestone or the whole again and again.
+    NotPassed,
     User,
 }
 
@@ -98,6 +111,10 @@ pub enum Standstill<'a> {
     Silence,
     /// Nobody of those who were asked has judged the work of a member.
     NoJudge,
+    /// One member after the other that was to lead it has failed.
+    NoLead,
+    /// Judges have found something wrong with a milestone or the whole again and again.
+    NotPassed,
     /// Its script cannot go on.
     Script(&'a ScriptError),
     /// The work of its members cannot be joined until the user has mended this. mia tries again by
@@ -152,6 +169,8 @@ impl Mission {
             used: Used::nothing(now),
             is_roused: false,
             hurdle: None,
+            left_behind: String::new(),
+            lost_leads: 0,
         }
     }
 
@@ -183,6 +202,8 @@ impl Mission {
                 Halt::Limit(limit) => Some(Standstill::Limit(limit)),
                 Halt::Silence => Some(Standstill::Silence),
                 Halt::NoJudge => Some(Standstill::NoJudge),
+                Halt::NoLead => Some(Standstill::NoLead),
+                Halt::NotPassed => Some(Standstill::NotPassed),
                 Halt::Script => {
                     let error = self.workflow.as_ref()?.error.as_ref();
                     error.map(Standstill::Script)
@@ -198,6 +219,12 @@ impl Mission {
 
     pub fn member(&self, session: SessionId) -> Option<&Member> {
         self.members.iter().find(|member| member.session == session)
+    }
+
+    /// The member that leads it, if that is not up to a bot. It may have come to an end already.
+    pub fn lead(&self) -> Option<&Member> {
+        let mut members = self.members.iter();
+        members.rfind(|member| member.duty == Duty::Lead)
     }
 
     /// What a member does to the project.
@@ -291,12 +318,43 @@ impl Mission {
         }
     }
 
+    /// Nobody in the team can lead it, so it cannot get any further by itself.
+    pub fn lack_lead(&mut self, now: Timestamp) {
+        if self.is_at_work() {
+            self.enter(MissionState::Stopped(Halt::NoLead), now);
+        }
+    }
+
+    /// The member that led it has come to an end, so that another one can go on from there.
+    pub fn change_lead(&mut self, left_behind: String) {
+        self.left_behind = left_behind;
+        self.lost_leads = 0;
+    }
+
+    /// The member that led it is gone without having come to an end. `true` means that another one
+    /// is to go on. If that one was lost as well, the user is asked.
+    pub fn lose_lead(&mut self, now: Timestamp) -> bool {
+        self.lost_leads += 1;
+        if self.lost_leads >= LOST_LEADS && self.is_at_work() {
+            self.enter(MissionState::Stopped(Halt::NoLead), now);
+        }
+        self.is_at_work()
+    }
+
+    /// Something is wrong with a milestone or the whole, however often it is sent back.
+    pub fn fail_to_pass(&mut self, now: Timestamp) {
+        if self.is_at_work() {
+            self.enter(MissionState::Stopped(Halt::NotPassed), now);
+        }
+    }
+
     /// The user lets it go on with fresh counts, whatever kept it from that.
     pub fn go_on(&mut self, now: Timestamp) {
         self.enter(MissionState::AtWork, now);
         self.used = Used::nothing(now);
         self.is_roused = false;
         self.pass_hurdle();
+        self.lost_leads = 0;
         if let Some(workflow) = &mut self.workflow {
             workflow.retry();
         }
@@ -351,19 +409,43 @@ impl Workbench {
     }
 
     /// Whoever has given a worker its job and hears what comes of it. For a member that is who
-    /// leads the mission, whichever bot the member is.
+    /// leads the mission, whichever bot the member is, and for a member that leads it the bot that
+    /// the user talks to about it.
     pub fn superior(&self, worker: &Session) -> Option<Party> {
         let Role::Worker { space, .. } = worker.role else {
             return None;
         };
-        let mission = self.mission_of(worker.id);
-        Some(Party::Bot(mission.map_or(space, |mission| mission.space)))
+        let Some(mission) = self.mission_of(worker.id) else {
+            return Some(Party::Bot(space));
+        };
+        let leads = |member: &Member| member.duty == Duty::Lead;
+        let lead = mission
+            .lead()
+            .filter(|_| !mission.member(worker.id).is_some_and(leads));
+        Some(lead.map_or(Party::Bot(mission.space), |lead| {
+            Party::Worker(lead.session)
+        }))
     }
 
-    /// The mission that goes on in a space, if the bot leads it and not a script.
+    /// The mission that somebody leads from a session, as a bot or as a member.
+    pub fn mission_led_from(&self, session: &Session) -> Option<&Mission> {
+        match session.role {
+            Role::Home(space) => {
+                let mission = self.mission_in(space);
+                mission.filter(|it| it.terms.formation.arrangement().lead == Leads::Bot)
+            }
+            Role::Worker { .. } => {
+                let mission = self.mission_of(session.id).filter(|it| !it.is_over());
+                mission.filter(|it| it.lead().is_some_and(|lead| lead.session == session.id))
+            }
+            Role::Run { .. } | Role::Direct => None,
+        }
+    }
+
+    /// The mission that goes on in a space, if the bot leads it.
     pub fn mission_led_in(&self, space: Space) -> Option<&Mission> {
         let mission = self.mission_in(space);
-        mission.filter(|mission| mission.workflow.is_none())
+        mission.filter(|it| it.terms.formation.arrangement().lead == Leads::Bot)
     }
 
     /// The mission that goes on in a space. There is never more than one.
@@ -652,6 +734,71 @@ mod tests {
         assert_eq!(mission.used().turns, 2);
         mission.go_on(at(5));
         assert!(mission.fall_silent(at(6)));
+    }
+
+    #[test]
+    fn after_two_leads_that_were_lost_the_user_is_asked() {
+        let mut mission = mission(1);
+        assert!(mission.lose_lead(at(1)));
+        mission.change_lead("The table is next.".into());
+        assert!(mission.lose_lead(at(2)));
+        assert!(!mission.lose_lead(at(3)));
+        let stopped = MissionState::Stopped(Halt::NoLead);
+        assert_eq!((mission.state(), mission.since()), (stopped, at(3)));
+        assert_eq!(mission.left_behind, "The table is next.");
+        mission.go_on(at(4));
+        assert!(mission.lose_lead(at(5)));
+    }
+
+    #[test]
+    fn members_answer_to_whoever_leads_and_a_member_that_leads_to_the_bot() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let session = |n, role| Session::new(id(n), role, agent.clone(), at(0));
+        let role = Role::Worker {
+            space: space(1),
+            item: None,
+        };
+        let member = |n, duty| Member {
+            session: id(n),
+            duty,
+            portrait: Portrait::for_new_bot(None, &[]),
+            takes_over: None,
+            appointment: Appointment::default(),
+        };
+        let mut mission = mission(1);
+        mission.terms.formation = Formation::Teamwork;
+        mission.members = vec![
+            member(11, Duty::Lead),
+            member(12, Duty::Build),
+            member(13, Duty::Lead),
+        ];
+        let sessions = [11, 12, 13, 14].map(|n| session(n, role));
+        let mut workbench = Workbench {
+            missions: vec![mission],
+            sessions: [&sessions[..], &[session(1, Role::Home(space(1)))]].concat(),
+            ..Workbench::default()
+        };
+        let bot = Party::Bot(space(1));
+        let superiors = sessions
+            .each_ref()
+            .map(|it| workbench.superior(it).unwrap());
+        assert_eq!(superiors, [bot, Party::Worker(id(13)), bot, bot]);
+        let leading = |workbench: &Workbench| -> Vec<SessionId> {
+            let sessions = workbench.sessions.iter();
+            let leading = sessions.filter(|it| workbench.mission_led_from(it).is_some());
+            leading.map(|session| session.id).collect()
+        };
+        assert_eq!(leading(&workbench), [id(13)]);
+        workbench.missions[0].terms.formation = Formation::Swarm;
+        workbench.missions[0]
+            .members
+            .retain(|it| it.duty != Duty::Lead);
+        assert_eq!(leading(&workbench), [id(1)]);
+        workbench.missions[0].end(Ending::Reached, at(9));
+        assert!(leading(&workbench).is_empty());
     }
 
     #[test]

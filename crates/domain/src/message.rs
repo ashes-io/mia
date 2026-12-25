@@ -136,7 +136,10 @@ impl Kind {
             }
             (Party::Bot(_), Party::Worker(_)) => !is_about_work && self != Handoff,
             (Party::Worker(_), Party::Bot(_)) => !matches!(self, Job | Handoff | SentBack),
-            (Party::Worker(_), Party::Worker(_)) => false,
+            // One of them leads the other.
+            (Party::Worker(from), Party::Worker(to)) => {
+                from != to && !matches!(self, Handoff | Landing(_))
+            }
         }
     }
 }
@@ -343,7 +346,12 @@ mod tests {
                 bot(1),
                 [false, true, true, false, true, true, false, true],
             ),
-            (worker(1), worker(2), [false; 8]),
+            (
+                worker(1),
+                worker(2),
+                [true, true, true, false, true, false, true, true],
+            ),
+            (worker(1), worker(1), [false; 8]),
             (bot(1), bot(1), [false; 8]),
         ];
         for (from, to, allowed) in cases {
@@ -361,11 +369,7 @@ mod tests {
     fn only_a_member_tells_whoever_leads_how_its_work_stands() {
         for kind in [Kind::HandedIn, JUDGEMENT, Kind::Joined, Kind::Undecided] {
             assert!(kind.is_allowed(worker(1), bot(1)), "{kind:?}");
-            for (from, to) in [
-                (bot(1), worker(1)),
-                (bot(1), bot(2)),
-                (worker(1), worker(2)),
-            ] {
+            for (from, to) in [(bot(1), worker(1)), (bot(1), bot(2))] {
                 assert!(!kind.is_allowed(from, to), "{kind:?} {from:?} -> {to:?}");
             }
         }

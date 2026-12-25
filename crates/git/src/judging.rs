@@ -3,7 +3,7 @@ use mia_domain::{CommitId, Worktree};
 use crate::{
     Error, Git,
     changes::Contents,
-    git::{Place, commit_id},
+    git::{Place, commit_id, line},
     landing::Outcome,
 };
 
@@ -38,14 +38,34 @@ impl Git {
             .input(message)
             .output()?;
         let shown = commit_id(&shown);
+        self.show_all(judge, &shown)?;
+        Ok(shown)
+    }
+
+    /// Puts a commit before somebody who is to judge all that is in it, in the same way.
+    pub fn show_all(&self, judge: &Worktree, commit: &CommitId) -> Result<(), Error> {
+        let place = Place::Worktree(judge);
         // They may have checked out something else, and no other branch must move.
         let call = self.call(place, "checkout");
         call.args(["--quiet", "--force", "--no-track", "-B", &judge.branch])
-            .arg(&shown.0)
+            .arg(&commit.0)
             .output()?;
         let call = self.call(place, "clean");
         call.args(["--quiet", "--force", "--force", "-d"])
-            .output()?;
-        Ok(shown)
+            .output()
+            .map(drop)
+    }
+
+    /// All that is on the branch of a mission by now: its last commit, and the files together.
+    pub fn whole(&self, mission: &Worktree) -> Result<(CommitId, String), Error> {
+        self.ensure_branch(mission)?;
+        let Worktree {
+            repository, branch, ..
+        } = mission;
+        let commit = self.tip(repository, branch)?.ok_or(Error::NoTarget)?;
+        let call = self.call(Place::Repository(repository), "rev-parse");
+        let call = call.args(["--verify", &format!("{commit}^{{tree}}")]);
+        let tree = String::from_utf8_lossy(line(&call.output()?)).into_owned();
+        Ok((commit, tree))
     }
 }

@@ -105,7 +105,8 @@ pub(super) fn picture(scene: &Scene, cx: &App) -> Option<impl IntoElement + use<
     let how = spoken(l.how_they_work(formation, &bot))
         .label()
         .text_color(p.faint);
-    let judges = match (rules.gate, rules.lead) {
+    let required = rules.judges();
+    let judges = match (&required[..], rules.lead) {
         ([], Leads::Script) => &[][..],
         ([], _) => &[Duty::Lead][..],
         (duties, _) => duties,
