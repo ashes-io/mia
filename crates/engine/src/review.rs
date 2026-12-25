@@ -8,7 +8,10 @@ use std::{
 };
 
 use jiff::{SignedDuration, Timestamp};
-use mia_domain::{Cancel, ChangedFile, Hurdle, Loss, Refused, Review, SessionId, Worktree};
+use mia_domain::{
+    Cancel, ChangedFile, Hurdle, InCommon, Loss, Mission, PartStanding, Party, Refused, Review,
+    SessionId, Worktree,
+};
 use mia_git::{Error, Git, Look};
 use mia_models::{Draft, Helper};
 
@@ -256,19 +259,87 @@ impl Core {
         helper: Helper,
         answer: Sender<Draft>,
     ) {
+        let prefix = self
+            .ledger
+            .workbench()
+            .landed_mission(worker)
+            .cloned()
+            .map(|mission| self.mission_material(&mission))
+            .unwrap_or_default();
         match self.worktree_of(worker) {
             Ok(worktree) => {
                 let git = self.git(Cancel::new());
                 self.in_background(
                     move || material(&git, &worktree, helper),
                     move |core, material| match material {
-                        Ok(material) => core.draft(helper, material, answer),
+                        Ok(material) => core.draft(helper, prefix + &material, answer),
                         Err(error) => drop(answer.try_send(Err(refused(error)))),
                     },
                 );
             }
             Err(refused) => drop(answer.try_send(Err(refused))),
         }
+    }
+
+    /// What a mission set out to do, what each part came to, and how it was judged, for a helper
+    /// that drafts its commit message or pull request.
+    fn mission_material(&self, mission: &Mission) -> String {
+        let workbench = self.ledger.workbench();
+        let report = workbench.mission_report(mission);
+        let custom = &mission.terms.duties;
+        let mut out = String::new();
+        if let Some(goal) = report.goal {
+            out += &format!("Goal: #{}, {}\n", goal.number, goal.title.trim());
+            if !goal.done_means.trim().is_empty() {
+                out += &format!("Done when: {}\n", goal.done_means.trim());
+            }
+        }
+        if !report.requirements.is_empty() {
+            out += "\nBrief:\n";
+            for entry in &report.requirements {
+                let how = match entry.finding {
+                    Some(finding) if finding.is_met => format!("met ({})", finding.how.trim()),
+                    Some(finding) => format!("not met ({})", finding.how.trim()),
+                    None => "not audited".into(),
+                };
+                out += &format!("- {}: {how}\n", entry.requirement.text.trim());
+            }
+        }
+        if !report.parts.is_empty() {
+            out += "\nItems:\n";
+            for part in &report.parts {
+                let status = match part.standing {
+                    PartStanding::Joined => "done",
+                    PartStanding::PutOff => "put off",
+                    PartStanding::StayedOpen => "stayed open",
+                };
+                let mut line = format!(
+                    "- #{} {} ({status})",
+                    part.item.number,
+                    part.item.title.trim()
+                );
+                if let Some(builder) = part.built_by {
+                    line += &format!(", built by `{}`", self.name_of(Party::Worker(builder)));
+                }
+                for judge in &part.judged_by {
+                    let who = self.name_of(Party::Worker(judge.session));
+                    let shared = match judge.shares {
+                        Some(InCommon::AgentAndModel) => ", same agent and model",
+                        Some(InCommon::Agent) => ", same agent",
+                        None => "",
+                    };
+                    line += &format!(
+                        "; {} `{who}`{shared}: {}",
+                        judge.duty.name(custom),
+                        judge.checked.trim()
+                    );
+                }
+                out += &line;
+                out += "\n";
+            }
+        }
+        out += "\n";
+        out
     }
 }
 

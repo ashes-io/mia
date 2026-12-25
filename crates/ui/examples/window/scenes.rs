@@ -453,6 +453,80 @@ pub const SCENES: &[Scene] = &[
         }],
     },
     Scene {
+        name: "mission-landing-passed",
+        state: |l| landed_missions_inbox(l),
+        memory: || at("Inbox"),
+        acts: &[],
+    },
+    Scene {
+        name: "mission-landing-same-agent",
+        state: |l| {
+            landed_mission_scene(
+                l,
+                true,
+                false,
+                Standing::Clean {
+                    target_has_moved: false,
+                },
+            )
+        },
+        memory: mission_changes_open,
+        acts: &[],
+    },
+    Scene {
+        name: "mission-landing-put-off",
+        state: |l| {
+            landed_mission_scene(
+                l,
+                false,
+                true,
+                Standing::Clean {
+                    target_has_moved: false,
+                },
+            )
+        },
+        memory: mission_changes_open,
+        acts: &[
+            |window, cx| open_row("files", "lib.rs", window, cx),
+            |window, cx| window.press("enter", cx),
+            |window, cx| window.press("f7", cx),
+            |window, cx| window.press("c", cx),
+            |window, cx| {
+                let words = "Keep the coupon code trimmed when a line splits.";
+                window.input(
+                    cx.language()
+                        .pick(words, "分片在字符中间断开时，优惠码首尾空格也要去掉。"),
+                    cx,
+                )
+            },
+            |window, cx| window.press("enter", cx),
+        ],
+    },
+    Scene {
+        name: "mission-landing-moved",
+        state: |l| {
+            landed_mission_scene(
+                l,
+                false,
+                false,
+                Standing::Clean {
+                    target_has_moved: true,
+                },
+            )
+        },
+        memory: mission_changes_open,
+        acts: &[|window, cx| window.click("merge", cx)],
+    },
+    Scene {
+        name: "mission-landing-conflict",
+        state: |l| {
+            let files = vec!["README.md".into(), "crates/decoder/src/lib.rs".into()];
+            landed_mission_scene(l, false, false, Standing::Conflicts(files))
+        },
+        memory: mission_changes_open,
+        acts: &[],
+    },
+    Scene {
         name: "overview-crowded",
         state: |l| State {
             workbench: Ok(crowded(l)),
@@ -2194,6 +2268,468 @@ fn crash() -> Crash {
 /// A window with the mission in its only pane.
 fn mission_open() -> Value {
     json!({ "panes": sample::mission_pane(sample::COUPONS) })
+}
+
+/// A window with the mission in its pane and its changes open beside it.
+fn mission_changes_open() -> Value {
+    json!({
+        "panes": sample::mission_pane(sample::COUPONS),
+        "side_open": true,
+        "panel": "Changes",
+        "side_width": 476.,
+    })
+}
+
+const COUPONS_LANDING: u128 = 490;
+const RECEIPTS_MISSION: u128 = 500;
+const RECEIPTS_LANDING: u128 = 590;
+
+fn finished_gate(
+    by: u128,
+    judge: u128,
+    duty: Duty,
+    checked: &str,
+    requirements: Vec<Finding>,
+) -> Gate {
+    let mut gate = Gate::new([duty.clone()]);
+    gate.hand_in(id(by), "Ready.".into(), sample::ago(6));
+    gate.identify(HandedIn {
+        commit: CommitId("c1".into()),
+        tree: "t1".into(),
+    });
+    gate.ask(id(judge), duty).unwrap();
+    gate.judge(
+        id(judge),
+        Judgement {
+            checked: checked.into(),
+            faults: Vec::new(),
+            requirements,
+            at: sample::ago(5),
+        },
+    )
+    .unwrap();
+    gate
+}
+
+/// Finishes the coupons Teamwork mission so its branch waits to be landed.
+fn landed_mission_scene(
+    l: Language,
+    with_same_agent: bool,
+    with_put_off: bool,
+    standing: Standing,
+) -> State {
+    let mut workbench = sample::mission(l, Formation::Teamwork);
+    for item in &mut workbench.items {
+        if matches!(item.state(), ItemState::NeedsYou(_)) {
+            let _ = item.proceed(sample::ago(10));
+        }
+    }
+    for session in &mut workbench.sessions {
+        if session.id == id(17) {
+            session.state = SessionState::Idle(None);
+        }
+        if workbench.missions[0].member(session.id).is_some() {
+            session.state = SessionState::Idle(Some(Outcome::Completed));
+            session.verdict = Some(Verdict::Succeeded);
+            session.worktree = None;
+        }
+        if with_same_agent && session.id == id(sample::JUDGE) {
+            // Shares `codex` with `FIELD` (401), with a distinct model.
+            session.agent = sample::agent("codex", "o4-mini", "high");
+        }
+    }
+
+    let space = sample::in_shop();
+    let auditor_id = 407;
+    let mut auditor = sample::session(
+        auditor_id,
+        Role::Worker {
+            space,
+            item: Some(id(sample::COUPONS)),
+        },
+        l.pick("Auditor", "审计"),
+        SessionState::Idle(Some(Outcome::Completed)),
+        2,
+    );
+    auditor.agent = sample::agent("agy", "gemini neon", "high");
+    auditor.verdict = Some(Verdict::Succeeded);
+    workbench.sessions.push(auditor);
+
+    let findings = vec![
+        Finding {
+            is_met: true,
+            how: l
+                .pick(
+                    "`npm run bench` measured 84 ms at p95.",
+                    "`npm run bench` 测得 p95 为 84 ms。",
+                )
+                .into(),
+        },
+        Finding {
+            is_met: true,
+            how: l
+                .pick(
+                    "182 order snapshots matched without diffs.",
+                    "182 份订单快照全部一致。",
+                )
+                .into(),
+        },
+    ];
+    let goal_gate = finished_gate(
+        sample::LEAD,
+        auditor_id,
+        Duty::Audit,
+        l.pick(
+            "Ran checkout benchmark and snapshot suite.",
+            "运行结算基准与快照测试。",
+        ),
+        findings,
+    );
+    if let Some(goal) = workbench
+        .items
+        .iter_mut()
+        .find(|it| it.id == id(sample::COUPONS))
+    {
+        goal.part = Some(Part::whole(
+            id(sample::COUPONS),
+            Scope::Goal,
+            Vec::new(),
+            goal_gate,
+        ));
+    }
+
+    let parts_spec = [
+        (
+            41,
+            sample::PRICES,
+            "db/coupons.sql",
+            l.pick("Checked schema and rollback.", "核对数据表结构与回滚。"),
+        ),
+        (
+            42,
+            sample::PRICES,
+            "crates/decoder/src/lib.rs",
+            l.pick("Ran 14 price tests.", "运行 14 项价格测试，全部通过。"),
+        ),
+        (
+            43,
+            sample::FIELD,
+            "README.md",
+            l.pick(
+                "Checked keyboard focus and validation.",
+                "检查键盘焦点与输入校验。",
+            ),
+        ),
+    ];
+    for (num, builder, path, checked) in parts_spec {
+        let mut gate = finished_gate(builder, sample::JUDGE, Duty::Review, checked, Vec::new());
+        gate.begin_anew();
+        if let Some(item) = workbench.items.iter_mut().find(|it| it.id == id(num)) {
+            if let Some(part) = &mut item.part {
+                part.gate = gate;
+                part.note_joined(id(builder), vec![path.into()]);
+            }
+            let _ = item.finish(0, sample::ago(4));
+        }
+    }
+
+    if with_put_off {
+        if let Some(item_44) = workbench.items.iter_mut().find(|it| it.id == id(44)) {
+            item_44.reopen(sample::ago(12));
+            item_44.cancel(0, sample::ago(10)).unwrap();
+        }
+        if let Some(item_45) = workbench.items.iter_mut().find(|it| it.id == id(45)) {
+            if let Some(part) = &mut item_45.part {
+                part.left_open = true;
+            }
+            item_45.cancel(0, sample::ago(2)).unwrap();
+        }
+    } else {
+        for (num, builder, checked) in [
+            (
+                44,
+                sample::PRICES,
+                l.pick("Checked admin permissions.", "核对后台发券权限。"),
+            ),
+            (
+                45,
+                sample::CHECKOUT,
+                l.pick("Ran end-to-end checkout flow.", "运行结算端到端测试。"),
+            ),
+        ] {
+            let mut gate = finished_gate(builder, sample::JUDGE, Duty::Review, checked, Vec::new());
+            gate.begin_anew();
+            if let Some(item) = workbench.items.iter_mut().find(|it| it.id == id(num)) {
+                if let Some(part) = &mut item.part {
+                    part.gate = gate;
+                    part.note_joined(id(builder), vec!["crates/decoder/tests/stream.rs".into()]);
+                }
+                let _ = item.finish(0, sample::ago(3));
+            }
+        }
+    }
+
+    let (base_review, lines) = sample::changes::review(l);
+    let review = Review {
+        changes: base_review.changes,
+        standing,
+    };
+    let mut worktree = workbench.missions[0].worktree.clone();
+    worktree.left_out = 0;
+    let mut landing_worker = sample::session(
+        COUPONS_LANDING,
+        Role::Worker {
+            space,
+            item: Some(id(sample::COUPONS)),
+        },
+        l.pick("Coupons at the checkout", "结算页支持优惠券"),
+        SessionState::Stopped { interrupted: false },
+        2,
+    );
+    landing_worker.project = space.project;
+    sample::changes::leave(&mut landing_worker, review.changes.extent());
+    landing_worker.worktree = Some(worktree);
+    workbench.sessions.push(landing_worker);
+
+    let taken: Vec<_> = workbench
+        .bots
+        .iter()
+        .map(|b| b.portrait)
+        .chain(workbench.missions[0].members.iter().map(|m| m.portrait))
+        .collect();
+    let mission = &mut workbench.missions[0];
+    mission.terms.brief = Some(Brief {
+        requirements: vec![
+            Requirement {
+                text: l
+                    .pick("Checkout stays under 120 ms", "结算响应保持在 120 ms 以内")
+                    .into(),
+                check: "`npm run bench`".into(),
+            },
+            Requirement {
+                text: l
+                    .pick("Existing orders keep their totals", "已有订单金额分毫不差")
+                    .into(),
+                check: "`npm test snapshots`".into(),
+            },
+        ],
+        off_limits: Vec::new(),
+    });
+    mission.members.push(Member {
+        session: id(auditor_id),
+        duty: Duty::Audit,
+        portrait: Portrait::for_new_bot(None, &taken),
+        takes_over: None,
+        appointment: Appointment::default(),
+    });
+    let ending = match with_put_off {
+        true => Ending::GivenUp,
+        false => Ending::Reached,
+    };
+    mission.end(ending, sample::ago(2));
+    mission.landing = Some(id(COUPONS_LANDING));
+
+    let state = at_work_together(workbench, l);
+    state
+        .backstage
+        .compares(move |file: &ChangedFile| Ok(lines[&file.path].clone()));
+    state.backstage.has_changed(id(COUPONS_LANDING), Ok(review));
+    state
+}
+
+/// Two landed missions side by side in Waits for you: one where everything passed, and one with a
+/// same-agent judgement and a part put off.
+fn landed_missions_inbox(l: Language) -> State {
+    let mut state = landed_mission_scene(
+        l,
+        false,
+        false,
+        Standing::Clean {
+            target_has_moved: false,
+        },
+    );
+    let Ok(workbench) = &mut state.workbench else {
+        return state;
+    };
+    let rowan_space = Space::in_project(id(ROWAN), id(2));
+    sample::joins(
+        workbench,
+        ROWAN,
+        2,
+        SessionState::Idle(Some(Outcome::Completed)),
+    );
+    let mut goal = Item::new(
+        id(RECEIPTS_MISSION),
+        50,
+        l.pick("Export receipts as PDF", "订单收据导出为 PDF")
+            .into(),
+        String::new(),
+        rowan_space,
+        sample::ago(26),
+    );
+    goal.proceed(sample::ago(25)).unwrap();
+    workbench.items.push(goal);
+
+    let builder_id = 501;
+    let reviewer_id = 502;
+    for (sid, name, model) in [
+        (builder_id, l.pick("Layout", "排版"), "gpt"),
+        (reviewer_id, l.pick("Checker", "复核"), "o4-mini"),
+    ] {
+        let mut s = sample::session(
+            sid,
+            Role::Worker {
+                space: rowan_space,
+                item: Some(id(51)),
+            },
+            name,
+            SessionState::Idle(Some(Outcome::Completed)),
+            4,
+        );
+        s.project = Some(id(2));
+        s.agent = sample::agent("codex", model, "high");
+        s.verdict = Some(Verdict::Succeeded);
+        workbench.sessions.push(s);
+    }
+
+    let mut gate_51 = finished_gate(
+        builder_id,
+        reviewer_id,
+        Duty::Review,
+        l.pick(
+            "Checked A4 and Letter margins.",
+            "检查 A4 与 Letter 页边距。",
+        ),
+        Vec::new(),
+    );
+    gate_51.begin_anew();
+    let mut item_51 = Item::new(
+        id(51),
+        51,
+        l.pick("Layout of the receipt", "收据版式").into(),
+        String::new(),
+        rowan_space,
+        sample::ago(22),
+    );
+    let mut part_51 = Part::new(id(RECEIPTS_MISSION), Vec::new(), Vec::new(), gate_51).unwrap();
+    part_51.note_joined(id(builder_id), vec!["src/receipt.rs".into()]);
+    item_51.part = Some(part_51);
+    item_51.finish(0, sample::ago(6)).unwrap();
+
+    let mut item_52 = Item::new(
+        id(52),
+        52,
+        l.pick("Batch archive download", "批量归档下载").into(),
+        String::new(),
+        rowan_space,
+        sample::ago(20),
+    );
+    item_52.part = Some(
+        Part::new(
+            id(RECEIPTS_MISSION),
+            Vec::new(),
+            Vec::new(),
+            Gate::default(),
+        )
+        .unwrap(),
+    );
+    item_52.cancel(0, sample::ago(8)).unwrap();
+
+    let mut item_53 = Item::new(
+        id(53),
+        53,
+        l.pick("Send receipt by email", "邮件发送收据").into(),
+        String::new(),
+        rowan_space,
+        sample::ago(18),
+    );
+    let mut part_53 = Part::new(
+        id(RECEIPTS_MISSION),
+        Vec::new(),
+        Vec::new(),
+        Gate::default(),
+    )
+    .unwrap();
+    part_53.left_open = true;
+    item_53.part = Some(part_53);
+    item_53.cancel(0, sample::ago(1)).unwrap();
+    workbench.items.extend([item_51, item_52, item_53]);
+
+    let worktree = Worktree {
+        repository: "/work/docs-site/.git".into(),
+        path: "/data/worktrees/docs-site/receipts".into(),
+        folder: "/data/worktrees/docs-site/receipts".into(),
+        branch: "mia/receipts".into(),
+        start: CommitId("1".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    };
+    let mut landing = sample::session(
+        RECEIPTS_LANDING,
+        Role::Worker {
+            space: rowan_space,
+            item: Some(id(RECEIPTS_MISSION)),
+        },
+        l.pick("Export receipts as PDF", "订单收据导出为 PDF"),
+        SessionState::Stopped { interrupted: false },
+        1,
+    );
+    landing.project = Some(id(2));
+    sample::changes::leave(
+        &mut landing,
+        Extent {
+            files: 3,
+            added: 64,
+            removed: 5,
+            snapshot: Snapshot {
+                head: Some(CommitId("5".into())),
+                tree: "6".into(),
+            },
+        },
+    );
+    landing.worktree = Some(worktree.clone());
+    workbench.sessions.push(landing);
+
+    let terms = Terms {
+        goal: id(RECEIPTS_MISSION),
+        formation: Formation::Swarm,
+        limits: MissionLimits::default(),
+        duties: Vec::new(),
+        team: None,
+        brief: None,
+        script: None,
+        args: Default::default(),
+    };
+    let mut second = Mission::new(
+        id(RECEIPTS_MISSION),
+        rowan_space,
+        terms,
+        worktree,
+        sample::ago(26),
+    );
+    second.members = vec![
+        Member {
+            session: id(builder_id),
+            duty: Duty::Build,
+            portrait: Portrait::for_new_bot(None, &[]),
+            takes_over: None,
+            appointment: Appointment::default(),
+        },
+        Member {
+            session: id(reviewer_id),
+            duty: Duty::Review,
+            portrait: Portrait::for_new_bot(None, &[]),
+            takes_over: None,
+            appointment: Appointment {
+                shares: Some(InCommon::Agent),
+                ..Appointment::default()
+            },
+        },
+    ];
+    second.end(Ending::GivenUp, sample::ago(1));
+    second.landing = Some(id(RECEIPTS_LANDING));
+    workbench.missions.push(second);
+    state
 }
 
 /// Members on four agents, each of whom says what it is at.

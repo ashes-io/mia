@@ -7,7 +7,7 @@ use crate::{
     AgentChoice, AutomationId, Bot, BotFile, BotId, ChainId, Hurdle, InputId, InquiryId, ItemError,
     ItemId, KeyringError, Leftover, Loss, MessageId, MissionId, Mode, Named, Obstacle, PageId,
     Party, PermissionMode, Permit, Picture, PictureId, Plan, ProjectId, Response, ScriptError,
-    Selection, SessionId, Snapshot, Space, Team, Terms, Words,
+    Selection, SessionId, Snapshot, Space, Team, Terms, Words, any_path,
 };
 
 /// What the user wants mia to do. Looking around is not among it: which session is on screen
@@ -219,8 +219,19 @@ pub enum Deed {
     Discard(Loss),
     /// Has the worker go on with them, and report again. While it is at work it reads this next.
     SendBack(String),
+    /// Sends comments on single files of a mission back to whoever built each part, or to the lead
+    /// if that one is gone. The mission takes up work again, and what changes is judged again.
+    Revise(Vec<FileNote>),
     /// Tells the bot what the user thinks of them. It has the first word again.
     Discuss(String),
+}
+
+/// What the user has written at lines of one file in a review.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileNote {
+    #[serde(with = "any_path")]
+    pub file: PathBuf,
+    pub text: String,
 }
 
 /// What the user does about a mission.

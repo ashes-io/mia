@@ -16,6 +16,7 @@ mod landing;
 mod leading;
 mod leftovers;
 mod messages;
+mod mission_landing;
 mod missions;
 mod modes;
 mod pages;

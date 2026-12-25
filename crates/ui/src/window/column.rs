@@ -219,9 +219,21 @@ impl Column {
             rows.push(self.bot(bot, &needs, cx));
             if open == Some(bot.id) {
                 let spaces = spaces(bot.id, workbench).into_iter().map(|space| {
-                    let mission = workbench.mission_in(space);
-                    let is_member =
-                        |session| mission.is_some_and(|it| it.member(session).is_some());
+                    let mission = workbench.mission_in(space).or_else(|| {
+                        workbench.missions.iter().rfind(|it| {
+                            it.space == space
+                                && (state.shown() == Some(it.id.into())
+                                    || it
+                                        .landing
+                                        .and_then(|id| workbench.session(id))
+                                        .and_then(|session| session.landing.as_ref())
+                                        .is_some_and(|landing| !landing.is_over()))
+                        })
+                    });
+                    let belongs_to_mission = |session| {
+                        workbench.mission_of(session).is_some()
+                            || workbench.landed_mission(session).is_some()
+                    };
                     let workers = workers_of(space, workbench, now);
                     div()
                         .v_flex()
@@ -234,7 +246,7 @@ impl Column {
                         .children(mission.map(|it| self.mission(it, cx)))
                         .children(
                             workers
-                                .filter(|it| !is_member(it.id))
+                                .filter(|it| !belongs_to_mission(it.id))
                                 .map(|it| self.session(it, pt(47.), cx)),
                         )
                 });

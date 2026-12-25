@@ -401,7 +401,7 @@ impl Parts {
         self.desk.update(cx, |desk, cx| desk.set_covers(covers, cx));
         let state = self.desk.read(cx);
         let page = state.page();
-        let has_side = page.is_none() && state.current().is_some() && state.side().is_some();
+        let has_side = page.is_none() && state.side().is_some();
         let is_wide = has_side && state.is_side_wide();
         let (has_column, is_new) = (state.has_column(), state.is_new());
         let covering = match state.is_column_drawn() {

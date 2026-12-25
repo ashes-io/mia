@@ -1285,10 +1285,38 @@ impl Desk {
 
     // The side panel
 
-    /// What the side panel shows, unless it is closed or there is no session.
+    /// The session whose changes belong in the side panel: that of the active session, or the
+    /// landing session of an active mission.
+    pub fn changes_session(&self) -> Option<&Session> {
+        match self.shown()? {
+            Content::Mission { mission } => {
+                let landing = self.workbench.mission(mission)?.landing?;
+                self.workbench.session(landing)
+            }
+            Content::Session(_) | Content::Page(..) => self.current(),
+        }
+    }
+
+    /// The panels that the side panel can offer for what is in the active pane.
+    pub fn offered_panels(&self) -> &'static [Panel] {
+        match self.shown() {
+            Some(Content::Mission { mission }) => {
+                let has_landing = self
+                    .workbench
+                    .mission(mission)
+                    .and_then(|mission| mission.landing)
+                    .and_then(|id| self.workbench.session(id))
+                    .is_some();
+                if has_landing { &[Panel::Changes] } else { &[] }
+            }
+            _ => self.current().map_or(&[], Panel::of),
+        }
+    }
+
+    /// What the side panel shows, unless it is closed or there is nothing to show beside the pane.
     pub fn side(&self) -> Option<Panel> {
         let open = self.memory.side_open || self.side_opened_itself && !self.covers.side;
-        let offered = Panel::of(self.current()?);
+        let offered = self.offered_panels();
         let last = offered.iter().find(|panel| **panel == self.memory.panel);
         last.or(offered.first()).copied().filter(|_| open)
     }
@@ -1314,7 +1342,7 @@ impl Desk {
 
     /// Whether the side panel has all the room beside the side column.
     pub fn is_side_wide(&self) -> bool {
-        self.side_is_wide && self.side().is_some() && self.current().is_some()
+        self.side_is_wide && self.side().is_some()
     }
 
     pub fn toggle_side_width(&mut self, cx: &mut Context<Self>) {
@@ -1322,9 +1350,16 @@ impl Desk {
         cx.notify();
     }
 
-    /// Shows what a worker has changed, beside its session.
+    /// Shows what a worker or a mission has changed, beside its session or mission pane.
     pub fn show_changes(&mut self, worker: SessionId, cx: &mut Context<Self>) {
-        self.open(worker, cx);
+        match self
+            .workbench
+            .landed_mission(worker)
+            .map(|mission| mission.id)
+        {
+            Some(mission) => self.open(mission, cx),
+            None => self.open(worker, cx),
+        }
         self.open_side(Panel::Changes, cx);
     }
 
@@ -1367,15 +1402,22 @@ impl Desk {
     /// over. What the user did meanwhile stays.
     fn mind_the_side(&mut self, cx: &App) {
         // Beside several panes it stays as the user has it.
-        let alone = match self.shown() {
-            Some(Content::Session(session)) if self.memory.panes.is_alone() => Some(session),
+        let matter = match self.shown().filter(|_| self.memory.panes.is_alone()) {
+            Some(Content::Session(session)) => {
+                self.workbench.session(session).and_then(|session| {
+                    let panel = views::panel_that_matters(session, self, cx)?;
+                    Some((session.id, panel))
+                })
+            }
+            Some(Content::Mission { mission }) => self
+                .workbench
+                .mission(mission)
+                .and_then(|mission| mission.landing)
+                .and_then(|landing| self.workbench.session(landing))
+                .filter(|session| session.is_undecided())
+                .map(|session| (session.id, Panel::Changes)),
             _ => None,
         };
-        let matter = alone.and_then(|session| {
-            let session = self.workbench.session(session)?;
-            let panel = views::panel_that_matters(session, self, cx)?;
-            Some((session.id, panel))
-        });
         if matter == self.matter {
             return;
         }

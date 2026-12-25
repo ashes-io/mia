@@ -188,9 +188,10 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         _ => None,
     };
     let steer = steer.and_then(|mission| pause(desk, mission, l));
+    let has_panels = !state.offered_panels().is_empty();
     let buttons = div().h_flex().flex_none().gap(pt(2.));
     let buttons = if panes.is_alone() {
-        let side = session.is_some().then(side);
+        let side = has_panels.then(side);
         buttons
             .children(back)
             .children(steer)
@@ -207,7 +208,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         }));
         let close =
             icon_button("close", Icon::Close, l.close_pane()).on_click(arrange(Panes::close));
-        let has_side = is_active && session.is_some() && width >= ROOM_FOR_WORDS;
+        let has_side = is_active && has_panels && width >= ROOM_FOR_WORDS;
         let side = has_side.then(side);
         buttons
             .children(back)
