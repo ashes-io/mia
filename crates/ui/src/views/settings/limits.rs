@@ -261,7 +261,7 @@ impl Language {
                 self.messages_within(),
                 self.messages_among_agents(),
             ),
-            Bound::PairMinutes => (self.label_minutes(), self.within_minutes(), ""),
+            Bound::PairMinutes => (self.label_minutes(), self.unit_minutes(), ""),
             Bound::RepeatSeconds => (
                 self.the_same_words_again(),
                 self.unit_seconds(),

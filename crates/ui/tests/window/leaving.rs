@@ -54,8 +54,7 @@ async fn whoever_closes_the_window_during_work_is_told_once_that_mia_goes_on(
     let working = [("Fix the parser", SessionState::Working)];
     let mut first = user(&working, Language::English, cx).await;
     assert!(!close(&mut first));
-    let told =
-        "Without its window too: one session goes on. To get the window back, start mia again.";
+    let told = "One session goes on without the window. To get the window back, start mia again.";
     assert!(says(&mut first, told));
     first.press("escape");
     assert!(!says(&mut first, told));
@@ -86,7 +85,7 @@ async fn quitting_names_what_it_cuts_off(cx: &mut TestAppContext) {
     ];
     let mut user = user(&sessions, Language::Chinese, cx).await;
     user.press("ctrl-q");
-    let question = "“解析器”、“发版说明”、“清理”等 4 个会话会中断，下次打开 mia 后可以继续。";
+    let question = "“解析器”、“发版说明”、“清理”和另外 1 个会话将中断，下次打开 mia 后可以继续。";
     assert!(says(&mut user, question));
     user.click("继续工作");
     assert!(!says(&mut user, question));

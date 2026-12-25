@@ -1158,13 +1158,13 @@ pub const SCENES: &[Scene] = &[
             |window, cx| {
                 reveal(
                     "details",
-                    cx.language().pick("Saturday", "周六"),
+                    cx.language().pick("Saturday", "星期六"),
                     window,
                     cx,
                 )
             },
             |window, cx| {
-                let saturday = cx.language().pick("Saturday", "周六");
+                let saturday = cx.language().pick("Saturday", "星期六");
                 click("details", saturday, window, cx)
             },
         ],

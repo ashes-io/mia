@@ -299,7 +299,7 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
 
     user.press("ctrl-,");
     user.click("简体中文");
-    user.click("离开设置");
+    user.click("退出设置");
     let names = column(&mut user);
     assert_eq!(
         names[3..8],
@@ -641,7 +641,7 @@ async fn the_palette_finds_a_session_by_a_part_of_its_chinese_name(cx: &mut Test
     user.type_in("字节");
     user.press("enter");
     assert_eq!(open(&mut user), ["补四字节表情的测试"]);
-    assert!(!user.sees("搜索或吩咐, 补四"));
+    assert!(!user.sees("搜索，或向 bot 分派工作, 补四"));
 }
 
 #[gpui_kit::test]

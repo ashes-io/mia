@@ -110,7 +110,7 @@ impl Review {
             TextareaState::new(window, cx)
                 .auto_grow(2, 10)
                 .submit_on_enter(true)
-                .placeholder(l.pick("What should be different?", "哪里需要改？"))
+                .placeholder(l.what_should_be_different())
                 .default_value(comment.text.clone())
         });
         let keys = cx.subscribe_in(&field, window, |this, _, event, window, cx| {
@@ -200,19 +200,17 @@ impl Review {
         beside_lines(cx)
             .id(("comment", nth))
             .role(Role::Group)
-            .aria_label(l.pick("Comment", "评论"))
+            .aria_label(l.comment_on_a_line())
             .test_support()
             .flex()
             .items_start()
             .gap(pt(4.))
             .child(div().flex_1().min_w_0().py(pt(4.)).child(text))
+            .child(icon_button("change", Icon::Edit, l.change_this()).on_click(
+                cx.listener(move |this, _, window, cx| this.write(changed.clone(), window, cx)),
+            ))
             .child(
-                icon_button("change", Icon::Edit, l.pick("Change", "修改")).on_click(
-                    cx.listener(move |this, _, window, cx| this.write(changed.clone(), window, cx)),
-                ),
-            )
-            .child(
-                icon_button("delete", Icon::Remove, l.pick("Delete", "删除"))
+                icon_button("delete", Icon::Remove, l.delete_the_comment())
                     .on_click(cx.listener(move |this, _, _, cx| this.delete_comment(&deleted, cx))),
             )
             .into_any_element()
@@ -224,19 +222,19 @@ impl Review {
             return div();
         };
         let field = Textarea::new(&writing.field)
-            .aria_label(l.pick("Comment", "评论"))
+            .aria_label(l.comment_on_a_line())
             .bg(cx.palette().card)
             .list();
         let done = match writing.is_new() {
-            true => l.pick("Add comment", "添加评论"),
-            false => l.pick("Save", "保存"),
+            true => l.add_comment(),
+            false => l.save(),
         };
         let buttons = div()
             .h_flex()
             .justify_end()
             .gap(pt(8.))
             .child(
-                button("cancel", l.pick("Cancel", "取消"))
+                button("cancel", l.cancel())
                     .on_click(cx.listener(|this, _, window, cx| this.leave_comment(window, cx))),
             )
             .child(
@@ -266,10 +264,7 @@ fn beside_lines(cx: &App) -> Div {
 
 /// All comments in one message, which can be understood without mia's window.
 pub fn message(comments: &[Comment], l: Language) -> String {
-    let mut message = String::from(l.pick(
-        "I have looked at your changes. Please see to this:",
-        "我看过你的改动了，请处理下面几点：",
-    ));
+    let mut message = String::from(l.please_see_to_these());
     for comment in comments {
         message += "\n\n";
         message += &l.place(comment);
@@ -290,24 +285,13 @@ impl Language {
     /// Where the lines of a comment are.
     fn place(self, comment: &Comment) -> String {
         let Comment { path, from, to, .. } = comment;
-        let was = |line: Line| match line.is_old {
-            true => self.pick(" (before the change)", "（改动前）"),
-            false => "",
+        let line = |line: Line| match (line.is_old, line.number.to_string()) {
+            (true, number) => self.line_before_the_change(&number),
+            (false, number) => self.line_of_a_file(&number),
         };
-        let (first, last) = (from.number, to.number);
-        match (from == to, self) {
-            (true, Self::English) => format!("`{path}`, line {first}{}:", was(*from)),
-            (true, Self::Chinese) => format!("`{path}` 第 {first} 行{}：", was(*from)),
-            (false, Self::English) => format!(
-                "`{path}`, from line {first}{} to line {last}{}:",
-                was(*from),
-                was(*to)
-            ),
-            (false, Self::Chinese) => format!(
-                "`{path}` 第 {first} 行{}到第 {last} 行{}：",
-                was(*from),
-                was(*to)
-            ),
+        match from == to {
+            true => self.place_of_a_comment(&line(*from), path),
+            false => self.place_of_a_long_comment(&line(*from), path, &line(*to)),
         }
     }
 }

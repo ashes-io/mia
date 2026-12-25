@@ -4,10 +4,7 @@
 identity = 身份
 memory = 记忆
 write-the-file = 编写
-change-this = 修改
 done-with-the-file = 完成
-discard = 放弃修改
-save = 保存
 button-of-file = { $button }{ $file }
 file-changed-while-you-wrote = 编辑期间文件已被修改
 how-versions-differ = 加号为你的版本独有，减号为文件独有。

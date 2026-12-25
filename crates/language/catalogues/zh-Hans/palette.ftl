@@ -1,8 +1,8 @@
-search-or-tell = 搜索或吩咐
+search-or-tell = 搜索，或向bot分派工作
 nothing-by-this-name = 无匹配结果
 go-to = 前往
 items-and-sessions = 事项和会话
-what-was-said = 说过的话
+what-was-said = 对话内容
 commands = 命令
 what-a-profile-holds = 身份、记忆、agent
 profile-of = { $name }的档案

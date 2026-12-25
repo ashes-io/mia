@@ -13,15 +13,15 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{AgentChoice, Selection, TeamEntry, Who, WhyNot};
 
 use super::People;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Effort, Icon, KeyboardRing as _, Language,
     Measures as _, Sign, TextSize as _, agent_tile, bot::models_or_note, icon_button,
-    picture_button, portrait, pt, radius, sign, small_button, spoken, standing::clock,
-    tall_model_control, text_field, under, window::desk::Desk,
+    picture_button, portrait, pt, radius, sign, small_button, spoken, tall_model_control,
+    text_field, under, window::desk::Desk,
 };
 
 type OnChange = Rc<dyn Fn(Vec<TeamEntry>, &mut Window, &mut App)>;
@@ -505,7 +505,7 @@ impl Language {
             WhyNot::NoTools => self.cannot_use_tools_of_mia().into(),
             WhyNot::NoSuchModel(_) => self.model_is_gone().into(),
             WhyNot::Limited(until) => {
-                let until = clock(*until, Timestamp::now());
+                let until = self.soon(*until, Timestamp::now(), &TimeZone::system());
                 self.at_its_limit_until(&until).into()
             }
             WhyNot::BotGone => self.bot_is_gone().into(),

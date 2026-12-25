@@ -67,7 +67,7 @@ impl Standing {
         }
         if let Some(until) = session.state.waits_until(now) {
             let left = l.left(until.duration_since(now));
-            let words = l.limit_ends(&clock(until, now), &left);
+            let words = l.limit_lasts_until(&l.soon(until, now, &TimeZone::system()), &left);
             return Some(Self::new(Sign::Waiting, words));
         }
         let lasts = now.duration_since(session.since);
@@ -197,17 +197,6 @@ pub fn standing(
             .child(line)
             .children(reason),
     )
-}
-
-/// The time of day, with the day if that is not today.
-pub fn clock(at: Timestamp, now: Timestamp) -> String {
-    let zone = TimeZone::system();
-    let [at, now] = [at, now].map(|time| time.to_zoned_datetime(zone.clone()));
-    let form = match at.date() == now.date() {
-        true => "%H:%M",
-        false => "%-m/%-d %H:%M",
-    };
-    at.strftime(form).to_string()
 }
 
 impl Language {

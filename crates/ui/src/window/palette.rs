@@ -638,11 +638,9 @@ impl Language {
                 "theme appearance light dark 主题 浅色 深色",
             ));
         }
-        for (language, name) in [
-            (Some(Language::English), "English"),
-            (Some(Language::Chinese), "简体中文"),
-            (None, self.language_as_the_system()),
-        ] {
+        let languages = Language::ALL.map(|it| (Some(it), it.language_name()));
+        let system = (None, self.language_as_the_system());
+        for (language, name) in languages.into_iter().chain([system]) {
             deeds.push(deed(
                 Deed::Speak(language),
                 name.into(),

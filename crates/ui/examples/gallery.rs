@@ -638,7 +638,7 @@ impl Gallery {
                 row()
                     .child(work_tag(
                         Icon::Read,
-                        l.pick("Read 2 files", "读了 2 个文件"),
+                        l.pick("Read 2 files", "读取了 2 个文件"),
                         cx,
                     ))
                     .child(work_tag(
@@ -648,7 +648,7 @@ impl Gallery {
                     ))
                     .child(work_tag(
                         Icon::Thought,
-                        l.pick("Thought for 8 s", "想了 8 秒"),
+                        l.pick("Thought for 8 s", "思考了 8 秒"),
                         cx,
                     ))
                     .child(tag("worker", cx))

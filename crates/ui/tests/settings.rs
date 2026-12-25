@@ -260,8 +260,8 @@ async fn a_wrong_value_is_said_at_its_field_and_not_kept(cx: &mut TestAppContext
             "A password in the address would be stored as plain text; use the key instead",
             "https://api.example.com/v1",
         ),
-        ("Time limit", "0", &whole("1 to 3600"), "60"),
-        ("Time limit", "soon", &whole("1 to 3600"), "60"),
+        ("Time limit", "0", &whole("1 to 3,600"), "60"),
+        ("Time limit", "soon", &whole("1 to 3,600"), "60"),
         ("Retries", "11", &whole("0 to 10"), "2"),
         (
             "Address of the proxy",
@@ -1017,7 +1017,7 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
 
     user.fill("Messages in a row", "0");
     user.press("enter");
-    let problem = "This must be a whole number from 1 to 10000";
+    let problem = "This must be a whole number from 1 to 10,000";
     assert_eq!(user.names(Role::Alert), [problem]);
     assert_eq!(limits(&user), expected, "a wrong value has no effect");
 

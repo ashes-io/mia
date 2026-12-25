@@ -1,7 +1,7 @@
 //! What the user, other bots and automations say, and how the user has answered.
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
     Detail, Entry, EventKind, Fate, GitHubEvent, Kind, Message, MessageId, Passage, Response,
     Subject, Verdict, Words,
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, STRONG, TextSize as _, Tones,
-    album::small_picture, button, closeup::Place, portrait, pt, radius, spoken, standing::clock,
+    album::small_picture, button, closeup::Place, portrait, pt, radius, spoken,
     window::words::joined,
 };
 
@@ -353,7 +353,9 @@ pub fn speaker<Id: Into<ElementId>>(
 /// The name of somebody who speaks, what this is, and when it came.
 fn said_by(name: impl Into<Called>, how: &str, at: Timestamp, cx: &App) -> Div {
     let p = cx.palette();
-    let clock = clock(at, Timestamp::now());
+    let clock = cx
+        .language()
+        .said_at(at, Timestamp::now(), &TimeZone::system());
     let about = div().flex_none().second().text_color(p.faint);
     div()
         .child(name.into().drawn(p.soft).font_weight(STRONG))
@@ -447,7 +449,7 @@ impl Language {
             Detail::Approved => self.approved().into(),
             Detail::ChangesRequested => self.changes_requested().into(),
             Detail::ChecksPassed => self.checks_passed().into(),
-            Detail::ChecksFailed(checks) => self.checks_failed(&self.row(checks)),
+            Detail::ChecksFailed(checks) => self.checks_failed(&self.list(checks)),
             Detail::Label(label) => label.clone(),
         }
     }

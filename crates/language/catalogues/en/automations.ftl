@@ -83,23 +83,6 @@ this-time-is-over = This time is over already
 choose-what-it-waits-for = Choose what it waits for
 a-number-is-like = The number has to be like 214
 every-hour = Every hour
-monday = Monday
-tuesday = Tuesday
-wednesday = Wednesday
-thursday = Thursday
-friday = Friday
-saturday = Saturday
-sunday = Sunday
-mo = Mo
-tu = Tu
-we = We
-th = Th
-fr = Fr
-sa = Sa
-su = Su
-yesterday = Yesterday
-today = Today
-tomorrow = Tomorrow
 the-precheck-is-running = The precheck is running
 waits-until-the-bot-is-free = Waits until the bot is free
 is-at-work = At work
@@ -118,3 +101,7 @@ failed-and-tries-again = { $times ->
     [one] Failed once. Next try after: { $again }
    *[other] Failed { $times } times in a row. Next try after: { $again }
 }
+days-at = Every { $days } at { $clock }
+expression = Cron { $expression }
+events-about = { $events } ({ $about })
+name-and-time = { $name }: { $time }

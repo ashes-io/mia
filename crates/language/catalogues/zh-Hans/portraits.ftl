@@ -55,4 +55,3 @@ anybody = 随机
 people = 人物
 animals = 动物
 your-own-picture = 自己的图片
-close = 关闭

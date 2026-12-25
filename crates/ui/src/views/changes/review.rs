@@ -281,21 +281,14 @@ impl Review {
         let landing = session.and_then(|session| session.landing.as_ref());
         let fate = landing.filter(|landing| landing.is_over());
         let (title, hint) = match (refused, fate.map(|landing| landing.state)) {
-            (Refused::Landing(Hurdle::Gone), Some(LandingState::Decided(Fate::Merged))) => (
-                l.pick("These changes are merged", "这些改动已经合并"),
-                SharedString::default(),
-            ),
-            (Refused::Landing(Hurdle::Gone), Some(_)) => (
-                l.pick("These changes are discarded", "这些改动已经丢弃"),
-                SharedString::default(),
-            ),
-            (Refused::Landing(Hurdle::Gone), None) => {
-                (l.pick("No changes", "没有改动"), SharedString::default())
+            (Refused::Landing(Hurdle::Gone), Some(LandingState::Decided(Fate::Merged))) => {
+                (l.these_changes_are_merged(), SharedString::default())
             }
-            _ => (
-                l.pick("The changes cannot be shown", "看不到改动"),
-                l.refused(refused).into(),
-            ),
+            (Refused::Landing(Hurdle::Gone), Some(_)) => {
+                (l.these_changes_are_discarded(), SharedString::default())
+            }
+            (Refused::Landing(Hurdle::Gone), None) => (l.no_changes(), SharedString::default()),
+            _ => (l.the_changes_cannot_be_shown(), l.refused(refused).into()),
         };
         empty_state(title, hint, cx).size_full()
     }
@@ -308,7 +301,7 @@ impl Review {
         let session = workbench.session(self.session);
         let worktree = session.and_then(|session| session.worktree.as_ref());
         let extent = review.changes.extent();
-        let seen = (self.seen > 0).then(|| l.seen(self.seen, extent.files));
+        let seen = (self.seen > 0).then(|| l.files_seen(extent.files, self.seen));
         let summary = joined([Some(l.extent(&extent)), seen].into_iter().flatten());
         let standing = worktree.map(|it| l.where_it_stands(&review.standing, it));
         let landing = session.and_then(|session| session.landing.as_ref());
@@ -333,7 +326,7 @@ impl Review {
             .children(standing.map(|text| spoken(text).label().text_color(p.soft)))
             .children(pull_request.map(|it| {
                 let url = it.url.clone();
-                let name = l.pick("Open on GitHub", "在 GitHub 上打开");
+                let name = l.open_on_github();
                 let open = icon_button("open-pull-request", Icon::Open, name);
                 div()
                     .h_flex()
@@ -341,15 +334,17 @@ impl Review {
                     .child(spoken(l.pull_request(it)).label().text_color(p.soft))
                     .child(open.on_click(move |_, _, cx| open_link(&url, cx)))
             }))
-            .children(left_out.map(|count| spoken(l.left_out(count)).label().text_color(p.faint)))
+            .children(
+                left_out.map(|count| spoken(l.files_left_out(count)).label().text_color(p.faint)),
+            )
     }
 
     /// Gives the panel all the room, or puts it back to the side.
     fn widen(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let (icon, name) = match self.desk.read(cx).is_side_wide() {
-            true => (Icon::Shrink, l.pick("Back to the side", "缩回侧边")),
-            false => (Icon::Enlarge, l.pick("Enlarge", "放大")),
+            true => (Icon::Shrink, l.back_to_the_side()),
+            false => (Icon::Enlarge, l.enlarge()),
         };
         let desk = self.desk.clone();
         icon_button("widen-side", icon, name)
@@ -374,7 +369,7 @@ impl Review {
         div()
             .id("files")
             .role(Role::Group)
-            .aria_label(l.pick("Changed files", "改动的文件"))
+            .aria_label(l.files_that_changed())
             .test_support()
             // The tree itself cannot be reached with Tab.
             .when(!is_focused, |files| {
@@ -466,7 +461,7 @@ impl Render for Review {
         self.follow_wish(window, cx);
         let l = cx.language();
         let content = match &self.known {
-            None => empty_state(l.pick("Looking at the changes", "正在查看改动"), "", cx)
+            None => empty_state(l.looking_at_the_changes(), "", cx)
                 .size_full()
                 .into_any_element(),
             Some(Err(refused)) => self.nothing(refused, cx).into_any_element(),
@@ -474,11 +469,8 @@ impl Render for Review {
                 let head = self.head(review, cx).into_any_element();
                 let is_empty = review.changes.files.is_empty();
                 let rest = if is_empty {
-                    let title = l.pick("No changes", "没有改动");
-                    let hint = l.pick(
-                        "What the worker changes appears here at once.",
-                        "worker 一改动文件，这里就会出现。",
-                    );
+                    let title = l.no_changes();
+                    let hint = l.changes_appear_here();
                     empty_state(title, hint, cx).flex_1().into_any_element()
                 } else {
                     self.files_and_lines(window, cx)
@@ -526,63 +518,28 @@ impl Language {
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
-                .join(", "),
+                .join(self.between_clauses()),
         };
         match is_seen {
-            true => words + self.pick(", seen", "，已看"),
-            false => words,
+            true => self.file_that_is_seen(&words).into(),
+            false => words.into(),
         }
-        .into()
-    }
-
-    fn seen(self, seen: usize, count: usize) -> String {
-        match self {
-            Self::English => format!("{seen} of {count} seen"),
-            Self::Chinese => format!("已看 {seen}/{count}"),
-        }
-    }
-
-    fn left_out(self, count: usize) -> SharedString {
-        match (self, count) {
-            (Self::English, 1) => {
-                "1 file you had changed but not committed when it began is not in here".into()
-            }
-            (Self::English, _) => format!(
-                "{count} files you had changed but not committed when it began are not in here"
-            ),
-            (Self::Chinese, _) => {
-                format!("开工时你有 {count} 个文件改了没提交，这里不包含那些改动")
-            }
-        }
-        .into()
     }
 
     /// Whether the changes fit into the branch they are for.
-    fn where_it_stands(self, standing: &Standing, worktree: &Worktree) -> SharedString {
+    fn where_it_stands(self, standing: &Standing, worktree: &Worktree) -> String {
         let target = worktree.target.as_deref().unwrap_or_default();
-        match (standing, self) {
-            (Standing::Nothing, Self::English) => format!("Nothing new for {target}"),
-            (Standing::Nothing, Self::Chinese) => format!("没有要合并到 {target} 的内容"),
-            (Standing::Contained, Self::English) => format!("{target} has all of it already"),
-            (Standing::Contained, Self::Chinese) => format!("{target} 里已经都有了"),
-            (Standing::Clean { target_has_moved }, Self::English) => match target_has_moved {
-                false => format!("Fits into {target}"),
-                true => format!("{target} has moved on, and this still fits into it"),
-            },
-            (Standing::Clean { target_has_moved }, Self::Chinese) => match target_has_moved {
-                false => format!("可以合并到 {target}"),
-                true => format!("{target} 有了新提交，仍然可以合并"),
-            },
-            (Standing::Conflicts(files), Self::English) => {
-                format!("Conflicts with {target} in {}", self.files(files))
-            }
-            (Standing::Conflicts(files), Self::Chinese) => {
-                format!("和 {target} 有冲突：{}", self.files(files))
-            }
-            (Standing::NoTarget, _) => self
-                .pick("There is no branch to merge into", "没有可以合并到的分支")
-                .into(),
+        match standing {
+            Standing::Nothing => self.nothing_new_for(target),
+            Standing::Contained => self.target_has_all_of_it(target),
+            Standing::Clean {
+                target_has_moved: false,
+            } => self.fits_into(target),
+            Standing::Clean {
+                target_has_moved: true,
+            } => self.still_fits_into(target),
+            Standing::Conflicts(files) => self.conflicts_with(&self.files(files), target),
+            Standing::NoTarget => self.target_is_missing().into(),
         }
-        .into()
     }
 }

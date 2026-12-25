@@ -338,10 +338,9 @@ impl Language {
     pub fn files(self, files: &[PathBuf]) -> String {
         const NAMED: usize = 3;
         let named: Vec<_> = files.iter().take(NAMED).map(|file| name(file)).collect();
-        let named = self.row(&named);
         match files.len().saturating_sub(NAMED) {
-            0 => named,
-            more => self.files_and_more(more, &named),
+            0 => self.list(&named),
+            more => self.files_and_more(more, &self.row(&named)),
         }
     }
 
@@ -419,7 +418,7 @@ mod tests {
                 5,
                 "both sides have changed a.rs, b.rs, c.rs and 2 more",
             ),
-            (Language::Chinese, 2, "双方都修改了 a.rs、b.rs，存在冲突"),
+            (Language::Chinese, 2, "双方都修改了 a.rs 和 b.rs，存在冲突"),
             (
                 Language::Chinese,
                 5,

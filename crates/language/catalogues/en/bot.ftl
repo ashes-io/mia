@@ -4,10 +4,7 @@
 identity = Identity
 memory = Memory
 write-the-file = Write
-change-this = Change
 done-with-the-file = Done
-discard = Discard
-save = Save
 button-of-file = { $button } { $file }
 file-changed-while-you-wrote = The file has changed while you were writing
 how-versions-differ = Lines with a plus are only in your version, lines with a minus only in the file.

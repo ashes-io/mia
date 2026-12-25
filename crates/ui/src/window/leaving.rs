@@ -33,11 +33,10 @@ pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool
     window.close_all_dialogs(cx);
     window.open_alert_dialog(cx, move |dialog, _, cx| {
         let (desk, host) = (desk.clone(), desk.read(cx).host().clone());
-        let quit = button("quit", l.pick("Quit mia", "退出 mia"));
-        let close =
-            main_button("close", l.pick("Close the window", "关闭窗口")).track_focus(&close);
+        let quit = button("quit", l.quit_mia());
+        let close = main_button("close", l.close_the_window()).track_focus(&close);
         dialog
-            .title(l.pick("mia keeps working", "mia 会继续工作"))
+            .title(l.mia_keeps_working())
             .description(explanation.clone())
             .footer(
                 DialogFooter::new()
@@ -69,12 +68,12 @@ pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         let host = host.clone();
         dialog
             .confirm()
-            .title(l.pick("Quit in the middle of work?", "工作还没做完，要退出吗？"))
+            .title(l.quit_in_the_middle_of_work())
             .description(loss.clone())
             .button_props(
                 DialogButtonProps::default()
-                    .ok_text(l.pick("Quit mia", "退出 mia"))
-                    .cancel_text(l.pick("Keep working", "继续工作")),
+                    .ok_text(l.quit_mia())
+                    .cancel_text(l.keep_working()),
             )
             .on_ok(move |_, _, cx| {
                 host.quit(cx);
@@ -84,81 +83,34 @@ pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
 }
 
 impl Language {
-    fn goes_on(self, under_way: &UnderWay) -> SharedString {
+    fn goes_on(self, under_way: &UnderWay) -> String {
         let sessions = under_way.at_work.len() + under_way.waiting.len();
         let automations = under_way.planned.len();
-        match self {
-            Self::English => {
-                let count = |count: usize, one: &str, more: &str| match count {
-                    0 => None,
-                    1 => Some(one.to_owned()),
-                    _ => Some(format!("{count} {more}")),
-                };
-                let what: Vec<_> = [
-                    count(sessions, "one session goes on", "sessions go on"),
-                    count(
-                        automations,
-                        "one automation will run",
-                        "automations will run",
-                    ),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                let what = what.join(", and ");
-                format!("Without its window too: {what}. To get the window back, start mia again.")
-            }
-            Self::Chinese => {
-                let count =
-                    |count: usize, what: &str| (count > 0).then(|| format!("{count} {what}"));
-                let what: Vec<_> = [
-                    count(sessions, "个会话还没结束"),
-                    count(automations, "个自动化照常运行"),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                let what = what.join("，");
-                format!("{what}，所以关掉窗口后 mia 还在运行。想找回窗口，再启动一次 mia 就行。")
-            }
+        let mut said = Vec::new();
+        if sessions > 0 {
+            said.push(self.sessions_go_on(sessions));
         }
-        .into()
+        if automations > 0 {
+            said.push(self.automations_still_run(automations));
+        }
+        said.push(self.how_to_get_the_window_back().into());
+        self.sentences(&said)
     }
 
-    fn cuts_off(self, under_way: &UnderWay, workbench: &Workbench) -> SharedString {
+    fn cuts_off(self, under_way: &UnderWay, workbench: &Workbench) -> String {
         let sessions = &under_way.at_work;
         let named = sessions.iter().take(NAMED);
         let names: Vec<_> = named.map(|it| self.session(it, workbench)).collect();
         let more = sessions.len() - names.len();
-        match self {
-            Self::English => {
-                let names: Vec<_> = names.iter().map(|name| format!("“{name}”")).collect();
-                let mut text = names.join(", ");
-                if more > 0 {
-                    text += &format!(" and {more} more");
-                }
-                text += match sessions.len() {
-                    1 => " is cut off and can go on when mia runs again.",
-                    _ => " are cut off and can go on when mia runs again.",
-                };
-                if !under_way.planned.is_empty() {
-                    text += " Until then no automation runs.";
-                }
-                text
-            }
-            Self::Chinese => {
-                let names: Vec<_> = names.iter().map(|name| format!("“{name}”")).collect();
-                let mut text = names.join("、");
-                if more > 0 {
-                    text += &format!("等 {} 个会话", sessions.len());
-                }
-                text += "会中断，下次打开 mia 后可以继续。";
-                if !under_way.planned.is_empty() {
-                    text += "在那之前，自动化不会运行。";
-                }
-                text
-            }
+        let names: Vec<_> = names.iter().map(|name| self.quoted(name)).collect();
+        let names = match more {
+            0 => self.list(&names),
+            _ => self.sessions_and_more(more, &self.row(&names)),
+        };
+        let mut said = vec![self.sessions_are_cut_off(sessions.len(), &names)];
+        if !under_way.planned.is_empty() {
+            said.push(self.until_then_no_automation_runs().into());
         }
-        .into()
+        self.sentences(&said)
     }
 }

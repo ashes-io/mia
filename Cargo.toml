@@ -19,7 +19,15 @@ cursor-icon = "1.2"
 dirs = "6"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
+icu_calendar = "2.4"
+icu_datetime = "2.4"
+icu_decimal = "2.4"
+icu_list = "2.4"
+icu_locale_core = "2.4"
+# Its feature lets the formatters of all threads be the same ones.
+icu_provider = { version = "2.4", features = ["sync"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+intl-memoizer = "0.5"
 jiff = { version = "1", features = ["serde"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 # The protocol layer of ureq writes every byte of a request to the log at the trace level, the key
@@ -48,6 +56,7 @@ two-face = { version = "0.4.5", default-features = false }
 unic-langid = { version = "0.9", features = ["likelysubtags"] }
 ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
+writeable = "0.6"
 x11rb = "0.13"
 # The one that the tray speaks through.
 zbus = "5"

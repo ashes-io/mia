@@ -7,7 +7,7 @@ attempt = Attempt { NUMBER($attempt) }
 attempt-of = Attempt { NUMBER($attempt) } of { NUMBER($last) }
 in-seconds = in { NUMBER($seconds) } s
 
-limit-ends = The limit ends at { $clock }. The agent can go on in { $left }
+limit-lasts-until = The limit lasts until { $clock }. The agent can go on in { $left }
 turn-has-failed = The last turn failed
 cannot-start = The agent cannot start
 was-cut-off = The agent was cut off in the middle of its work

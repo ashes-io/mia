@@ -24,9 +24,11 @@
 
 mod catalogue;
 mod domain;
+mod region;
 mod spacing;
 
 pub use domain::joined;
+pub use region::Day;
 
 use std::borrow::Borrow;
 
@@ -89,6 +91,11 @@ impl Language {
     /// Things in a row, without a sentence around them.
     pub fn row(self, things: &[impl Borrow<str>]) -> String {
         things.join(self.between_things())
+    }
+
+    /// Whole sentences, one after the other.
+    pub fn sentences(self, sentences: &[impl Borrow<str>]) -> String {
+        sentences.join(self.between_sentences())
     }
 
     /// How long ago something happened, or has been going on, in its largest unit.
