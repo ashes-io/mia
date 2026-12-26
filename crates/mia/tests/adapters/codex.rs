@@ -23,7 +23,7 @@ use crate::{bench::*, on_terminal::native_id, scenarios::respond};
 mod with_scripts {
     use super::*;
 
-    const CODEX: Subject = codex(
+    pub(crate) const CODEX: Subject = codex(
         |url, home| configure(url, home, "gpt-6.1-sol"),
         |question, answers| ("message_user__request_user_input", ask(question, answers)),
     );
@@ -35,7 +35,7 @@ mod with_scripts {
 mod with_direct_tools {
     use super::*;
 
-    const CODEX: Subject = codex(
+    pub(crate) const CODEX: Subject = codex(
         |url, home| configure(url, home, "gpt-5.5"),
         |question, answers| ("request_user_input", ask(question, answers)),
     );
@@ -131,7 +131,7 @@ fn selection(model: &str, effort: &str) -> Selection {
 }
 
 /// A model that works with scripts, unless the test says otherwise.
-const CODEX: Subject = codex(
+pub(crate) const CODEX: Subject = codex(
     |url, home| configure(url, home, "gpt-6.1-sol"),
     |question, answers| ("message_user__request_user_input", ask(question, answers)),
 );

@@ -22,7 +22,7 @@ here=/tmp/live
 
 # These two run in the container.
 open_mia() {
-    mkdir -p "$here" out/live ~/.codex
+    mkdir -p "$here" out/live ~/.codex ~/.pi/agent ~/.gemini/antigravity-cli/cache ~/.config/opencode
     git init -q -b main "$here/work"
     git -C "$here/work" -c user.name=Lin -c user.email=lin@example.com commit -q --allow-empty -m Begin
 
@@ -34,7 +34,9 @@ open_mia() {
     echo '{"plain_always": {"steps": [{"text": "Something"}]}}' >&3
 
     export ANTHROPIC_BASE_URL=http://127.0.0.1:4010 ANTHROPIC_API_KEY=dummy MOCK_API_KEY=dummy \
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 \
+        PI_OFFLINE=1 GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4010 \
+        AGY_CLI_DISABLE_AUTO_UPDATE=true OPENCODE_DISABLE_MODELS_FETCH=1
     jq -n --arg work "$here/work" '{hasCompletedOnboarding: true, customApiKeyResponses: {approved: ["dummy"]},
         projects: {($work): {hasTrustDialogAccepted: true}}}' > ~/.claude.json
     cat > ~/.codex/config.toml <<< '
@@ -49,6 +51,23 @@ open_mia() {
         supports_websockets = false
         [features]
         plugins = false'
+    cat > ~/.pi/agent/models.json <<< '{"providers":{"mock":{"baseUrl":"http://127.0.0.1:4010","api":"anthropic-messages","apiKey":"dummy","models":[{"id":"qwen-coder","reasoning":true}]}}}'
+    cat > ~/.pi/agent/settings.json <<< '{"defaultProvider":"mock","defaultModel":"qwen-coder"}'
+    cat > ~/.gemini/antigravity-cli/settings.json <<< '{"modelProvider":"gemini"}'
+    cat > ~/.gemini/antigravity-cli/cache/onboarding.json <<< '{"consumerOnboardingComplete":true,"enterpriseOnboardingComplete":false,"onboardingComplete":true}'
+    cat > ~/.config/opencode/opencode.json <<< '{
+        "model": "anthropic/claude-sonnet-4-6",
+        "update": "disable",
+        "share": "disabled",
+        "automations": false,
+        "warming": false,
+        "lsp": false,
+        "formatter": false,
+        "provider": {
+            "anthropic": {"options": {"apiKey": "dummy", "baseURL": "http://127.0.0.1:4010/v1"}},
+            "openai": {"options": {"apiKey": "dummy", "baseURL": "http://127.0.0.1:4010/v1"}}
+        }
+    }'
 
     export -p > "$here/environment"
     "$programs/mia" --debug --data "$here/data" "$here/work"

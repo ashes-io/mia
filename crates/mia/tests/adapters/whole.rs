@@ -28,6 +28,11 @@ pub struct Whole {
 
 impl Whole {
     pub fn open(subject: &'static Subject) -> Self {
+        Self::open_all(&[subject])
+    }
+
+    pub fn open_all(subjects: &[&'static Subject]) -> Self {
+        let subject = subjects[0];
         let root = tempfile::tempdir().unwrap();
         let [home, folder] = ["home", "work"].map(|name| {
             let path = root.path().join(name);
@@ -36,7 +41,7 @@ impl Whole {
         });
         let agents = mia_agents::agents()
             .into_iter()
-            .filter(|agent| agent.profile().id.0 == subject.agent)
+            .filter(|agent| subjects.iter().any(|it| it.agent == agent.profile().id.0))
             .collect();
         let engine = Engine::start(World {
             data: root.path().join("data"),
@@ -53,15 +58,22 @@ impl Whole {
         let does = |command: Command| engine.send(command).wait().expect("mia does it");
 
         let mock = MockApi::start();
-        let mut environment = (subject.prepare)(&mock.url(), &home);
-        environment.push(("HOME".into(), home.to_str().unwrap().into()));
-        let environment: BTreeMap<_, _> = environment
-            .into_iter()
-            .map(|(name, value)| (name, Variable::Text(value)))
-            .collect();
+        let mut settings = serde_json::Map::new();
+        for item in subjects {
+            if let Some(own) = &item.terminal {
+                (own.set_up)(&home, &folder);
+            }
+            let mut environment = (item.prepare)(&mock.url(), &home);
+            environment.push(("HOME".into(), home.to_str().unwrap().into()));
+            let environment: BTreeMap<_, _> = environment
+                .into_iter()
+                .map(|(name, value)| (name, Variable::Text(value)))
+                .collect();
+            settings.insert(item.agent.into(), json!({"environment": environment}));
+        }
         does(Command::Set {
             name: AgentSettings::NAME.into(),
-            value: json!({"agents": {subject.agent: {"environment": environment}}}),
+            value: json!({"agents": settings}),
         });
         does(ProjectCommand::Add(folder.clone()).into());
         let workbench = engine.workbench().next_blocking().unwrap();

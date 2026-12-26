@@ -11,6 +11,7 @@ mod claude;
 mod codex;
 mod missions;
 mod on_terminal;
+mod opencode;
 mod pages;
 mod pi;
 #[path = "../processes/mod.rs"]

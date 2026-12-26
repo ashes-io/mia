@@ -18,7 +18,7 @@ use crate::{
     scenarios::respond,
 };
 
-const CLAUDE: Subject = Subject {
+pub(crate) const CLAUDE: Subject = Subject {
     agent: "claude",
     prepare: |url, _| {
         [

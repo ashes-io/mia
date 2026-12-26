@@ -71,9 +71,10 @@ Depends: $linked, libvulkan1, libwayland-client0
 Recommends: mesa-vulkan-drivers, git, fonts-noto-cjk
 Suggests: gh, chromium
 Description: workbench in which lasting bots put your coding agents to work
- Mia runs the coding agents you have installed, such as Claude Code, Codex, Pi
- and Antigravity CLI. Bots with a name, a job and a memory give them work, each
- piece in a git worktree of its own, and show you what needs your decision.
+ Mia runs the coding agents you have installed, such as Claude Code, Codex, Pi,
+ Antigravity CLI and OpenCode. Bots with a name, a job and a memory give them
+ work, each piece in a git worktree of its own, and show you what needs your
+ decision.
 END
 dpkg-deb --root-owner-group --build "$root" "out/mia_${version}_amd64.deb"
 

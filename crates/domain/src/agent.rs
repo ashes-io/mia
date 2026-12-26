@@ -55,6 +55,7 @@ pub enum TileColor {
     Graphite,
     Violet,
     Sky,
+    Teal,
 }
 
 /// What an agent can do in one mode.

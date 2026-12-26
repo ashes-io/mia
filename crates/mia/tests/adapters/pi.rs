@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::{bench::*, scenarios::respond};
 
-const MESSAGES: Subject = Subject {
+pub(crate) const MESSAGES: Subject = Subject {
     agent: "pi",
     prepare: |url, home| prepare("anthropic-messages", url, home),
     shell: |command, _| shell(command),

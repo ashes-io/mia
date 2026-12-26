@@ -26,6 +26,7 @@ enum Cli {
     Codex,
     Pi,
     Antigravity,
+    OpenCode,
 }
 
 impl Cli {
@@ -41,6 +42,8 @@ impl Cli {
                 .any(|tool| tool == "exec" || tool == "exec_command")
         {
             Self::Codex
+        } else if request.tools.iter().any(|tool| tool == "shell") {
+            Self::OpenCode
         } else if request.tools.iter().any(|tool| tool == "bash") {
             Self::Pi
         } else {
@@ -58,6 +61,7 @@ impl Cli {
                 "call_mcp_tool".into(),
                 json!({"ServerName": "mia", "ToolName": tool, "Arguments": arguments}),
             ),
+            Self::OpenCode => (format!("mia_{tool}"), arguments),
             _ => (format!("mcp__mia__{tool}"), arguments),
         };
         answer.call(tool, arguments)
@@ -72,6 +76,7 @@ impl Cli {
                 "run_command",
                 json!({"CommandLine": command, "WaitMsBeforeAsync": 5000, "toolSummary": "Run"}),
             ),
+            Self::OpenCode => ("shell", json!({"command": command})),
         };
         Answer::new().call(tool, arguments)
     }
@@ -87,8 +92,8 @@ fn git_in(folder: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// Configures all four real agent CLIs (`claude`, `codex`, `pi`, `antigravity`) against `mock`
-/// and creates a trusted git repository before `mia` starts.
+/// Configures all five real agent CLIs (`claude`, `codex`, `pi`, `antigravity`, `opencode`)
+/// against `mock` and creates a trusted git repository before `mia` starts.
 fn prepare_four_agents(
     desktop: &Desktop,
     mock: &MockApi,
@@ -156,6 +161,23 @@ fn prepare_four_agents(
         "enterpriseOnboardingComplete": false,
         "onboardingComplete": true,
     });
+    let opencode = json!({
+        "model": "anthropic/claude-sonnet-4-6",
+        "update": "disable",
+        "share": "disabled",
+        "automations": false,
+        "warming": false,
+        "lsp": false,
+        "formatter": false,
+        "provider": {
+            "anthropic": {
+                "options": {
+                    "apiKey": "dummy",
+                    "baseURL": format!("{}/v1", mock.url()),
+                },
+            },
+        },
+    });
     for (file, content) in [
         (
             ".pi/agent/models.json",
@@ -170,11 +192,19 @@ fn prepare_four_agents(
             ".gemini/antigravity-cli/cache/onboarding.json",
             agy_onboarding,
         ),
+        (".config/opencode/opencode.json", opencode),
     ] {
         let path = home.join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content.to_string()).unwrap();
     }
+    let opencode_retry = home.join(".config/opencode/plugins/retry");
+    fs::create_dir_all(&opencode_retry).unwrap();
+    fs::write(
+        opencode_retry.join("server.js"),
+        r#"export default { id: "test.retry", setup(ctx) { ctx.session.hook("retry", (e) => { e.decision = e.attempt > 2 ? { retry: false } : { retry: true, delay: 10 }; }); } };"#,
+    )
+    .unwrap();
 
     let environment: BTreeMap<String, Variable> = [
         ("HOME", home.display().to_string()),
@@ -192,6 +222,7 @@ fn prepare_four_agents(
         ("GOOGLE_GEMINI_BASE_URL", mock.url()),
         ("AGY_CLI_DISABLE_AUTO_UPDATE", "true".into()),
         ("AGY_CLI_MODEL_API_MAX_RETRIES", "1".into()),
+        ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
     ]
     .into_iter()
     .map(|(name, value)| (name.into(), Variable::Text(value)))
@@ -202,7 +233,7 @@ fn prepare_four_agents(
         ..Default::default()
     };
     let agents = AgentSettings {
-        agents: ["claude", "codex", "pi", "antigravity"]
+        agents: ["claude", "codex", "pi", "antigravity", "opencode"]
             .into_iter()
             .map(|name| (AgentId(name.into()), preferences.clone()))
             .collect(),
@@ -268,7 +299,7 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
         &mock,
         &[
             (Duty::Build, &["codex", "pi", "antigravity"]),
-            (Duty::Review, &["pi", "claude"]),
+            (Duty::Review, &["opencode", "claude"]),
         ],
     );
     mock.agent.always(Answer::new().text("Standing by."));
@@ -678,6 +709,7 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
             "codex".into(),
             "pi".into(),
             "antigravity".into(),
+            "opencode".into(),
         ])
     );
     assert_eq!(
@@ -1049,7 +1081,7 @@ fn twenty_hard_kills_of_the_service_lose_nothing_join_nothing_twice_and_never_le
         &mock,
         &[
             (Duty::Build, &["codex", "pi", "antigravity"]),
-            (Duty::Review, &["pi", "claude"]),
+            (Duty::Review, &["opencode", "claude"]),
         ],
     );
     let start_head = git_in(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
@@ -1186,6 +1218,7 @@ fn twenty_hard_kills_of_the_service_lose_nothing_join_nothing_twice_and_never_le
             "codex".into(),
             "pi".into(),
             "antigravity".into(),
+            "opencode".into(),
         ])
     );
 

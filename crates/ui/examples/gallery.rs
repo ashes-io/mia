@@ -67,7 +67,7 @@ impl Gallery {
                 InputState::new(window, cx).placeholder(hint)
             }),
             agent: cx.new(|cx| {
-                let agents = vec!["Claude Code", "Codex", "Pi", "Antigravity CLI"];
+                let agents = vec!["Claude Code", "Codex", "Pi", "Antigravity CLI", "OpenCode"];
                 SelectState::new(agents, Some(IndexPath::new(0)), window, cx)
             }),
         }
@@ -393,6 +393,10 @@ impl Gallery {
             AgentTile {
                 letter: 'A',
                 color: TileColor::Sky,
+            },
+            AgentTile {
+                letter: 'O',
+                color: TileColor::Teal,
             },
         ];
         let agents = [16., 30.].map(|size| {

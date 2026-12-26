@@ -86,6 +86,23 @@ impl Bench {
             "enterpriseOnboardingComplete": false,
             "onboardingComplete": true,
         });
+        let opencode = json!({
+            "model": "anthropic/claude-sonnet-4-6",
+            "update": "disable",
+            "share": "disabled",
+            "automations": false,
+            "warming": false,
+            "lsp": false,
+            "formatter": false,
+            "provider": {
+                "anthropic": {
+                    "options": {
+                        "apiKey": "dummy",
+                        "baseURL": format!("{}/v1", bench.mock.url()),
+                    },
+                },
+            },
+        });
         for (file, content) in [
             (
                 ".pi/agent/models.json",
@@ -97,11 +114,19 @@ impl Bench {
                 json!({"modelProvider": "gemini"}),
             ),
             (".gemini/antigravity-cli/cache/onboarding.json", onboarding),
+            (".config/opencode/opencode.json", opencode),
         ] {
             let file = home.join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content.to_string()).unwrap();
         }
+        let opencode_retry = home.join(".config/opencode/plugins/retry");
+        fs::create_dir_all(&opencode_retry).unwrap();
+        fs::write(
+            opencode_retry.join("server.js"),
+            r#"export default { id: "test.retry", setup(ctx) { ctx.session.hook("retry", (e) => { e.decision = e.attempt > 2 ? { retry: false } : { retry: true, delay: 10 }; }); } };"#,
+        )
+        .unwrap();
         let environment = [
             ("HOME", home.display().to_string()),
             ("MOCK_API_KEY", "dummy".into()),
@@ -118,6 +143,7 @@ impl Bench {
             ("GOOGLE_GEMINI_BASE_URL", bench.mock.url()),
             ("AGY_CLI_DISABLE_AUTO_UPDATE", "true".into()),
             ("AGY_CLI_MODEL_API_MAX_RETRIES", "1".into()),
+            ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
         ];
         let environment: BTreeMap<_, _> = environment
             .into_iter()
@@ -138,6 +164,7 @@ impl Bench {
                     "codex": {"environment": environment},
                     "pi": {"environment": environment},
                     "antigravity": {"environment": environment},
+                    "opencode": {"environment": environment},
                 },
                 "custom": [own],
             }),

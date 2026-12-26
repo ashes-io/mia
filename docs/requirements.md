@@ -7,7 +7,7 @@ What the user has asked Mia to be. Changing any of these is the user's decision.
 - A bot can be used by several projects without any of them affecting another.
 - Each bot has a position, which stands in brackets after its name.
 - It is written in Rust with a natively rendered GUI: GPUI or a comparable framework, never a web UI or webview.
-- It supports the mainstream agents: Codex, Claude Code, Pi and Antigravity CLI (`agy`), with room to add more. Every kind of agent has an adapter of its own, and all adapters fit one interface; nothing outside of them knows which agent it deals with.
+- It supports the mainstream agents: Codex, Claude Code, Pi, Antigravity CLI (`agy`) and OpenCode (`opencode`), with room to add more. Every kind of agent has an adapter of its own, and all adapters fit one interface; nothing outside of them knows which agent it deals with.
 - A session has one of two modes, as in Orca. **Chat** is Mia's own conversation view over the agent's structured interface. **Terminal** is the agent CLI's own interface, embedded unchanged. The user chooses per agent, with a global default. Bots, work items, messages and status work the same in both.
 - Agents keep their own sign-in. Mia drives each CLI as the user has already configured it, and has no login or credential screens for them.
 - If any feature of Mia itself calls an AI API, that API is configurable in Mia's settings. This is separate from the agents' own sign-in.

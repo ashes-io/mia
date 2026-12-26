@@ -209,3 +209,297 @@ print("Eva says:", agent("Is it there now?", duty="review", name="Eva"))
     let parser = git(&mia.folder, &["show", &format!("{branch}:parser.txt")]);
     assert_eq!(parser, "parse\n");
 }
+
+#[test]
+fn five_agents_reach_a_goal_together() {
+    use std::collections::BTreeSet;
+
+    use mia_domain::{AgentChoice, AgentId, Limits, Outcome, Selection};
+
+    use crate::{
+        antigravity::ANTIGRAVITY, claude::CLAUDE, codex::CODEX, opencode::OPENCODE, pi::MESSAGES,
+    };
+
+    let subjects = [&OPENCODE, &CLAUDE, &CODEX, &MESSAGES, &ANTIGRAVITY];
+    let mia = Whole::open_all(&subjects);
+    mia.does(MiaCommand::Set {
+        name: Limits::NAME.into(),
+        value: json!({"sessions": 6}),
+    });
+    git(&mia.folder, &["init", "-q", "-b", "main"]);
+    git(&mia.folder, &["config", "user.name", "Lin"]);
+    git(&mia.folder, &["config", "user.email", "lin@example.com"]);
+    git(
+        &mia.folder,
+        &["commit", "-q", "--allow-empty", "-m", "Begin"],
+    );
+
+    let bot: BotId = Uuid::new_v4().into();
+    mia.does(BotCommand::Create {
+        bot: Bot {
+            id: bot,
+            name: "Ada".into(),
+            position: String::new(),
+            job: "Coordinates all five agents.".into(),
+            portrait: Portrait::for_new_bot(None, &[]),
+            agent: mia.agent(),
+            mode: Some(Mode::Chat),
+            permission: PermissionMode::FullAccess,
+            paused: false,
+            paused_in: Default::default(),
+            browser: true,
+        },
+        identity: "You are steady.".into(),
+    });
+    let project = mia.project;
+    mia.does(BotCommand::Join { bot, project });
+    let space = Space::in_project(bot, project);
+
+    let choice = |id: &str| {
+        Who::Agent(AgentChoice {
+            agent: AgentId(id.into()),
+            selection: Selection::default(),
+        })
+        .into()
+    };
+    let team = Team {
+        id: Uuid::new_v4().into(),
+        name: "All five".into(),
+        rows: vec![
+            TeamRow {
+                duty: Duty::Explore,
+                entries: vec![choice("antigravity")],
+                elsewhere: false,
+            },
+            TeamRow {
+                duty: Duty::Build,
+                entries: vec![choice("claude"), choice("codex"), choice("pi")],
+                elsewhere: false,
+            },
+            TeamRow {
+                duty: Duty::Review,
+                entries: vec![choice("antigravity")],
+                elsewhere: false,
+            },
+        ],
+    };
+    let team_id = team.id;
+    mia.does(MiaCommand::Set {
+        name: TeamSettings::NAME.into(),
+        value: serde_json::to_value(TeamSettings {
+            usual: Some(team_id),
+            teams: vec![team],
+            ..TeamSettings::default()
+        })
+        .unwrap(),
+    });
+
+    let says = |who: &str, answer| mia.mock.agent.push_for(who, answer);
+    let calls_on = |subject: &Subject, who: &str, tool: &str, arguments: Value| {
+        let (tool, arguments) = (subject.tool_of_mia)(tool, arguments);
+        says(who, Answer::new().call(tool, arguments))
+    };
+    let runs_on = |subject: &Subject, who: &str, command: &str| {
+        let (tool, arguments) = (subject.shell)(command, PermissionMode::FullAccess);
+        says(who, Answer::new().call(tool, arguments))
+    };
+    let ends = |who: &str| says(who, Answer::new().text("Done for now."));
+
+    // Ada (OpenCode) creates the goal and starts an Orchestrator mission.
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "create_item",
+        json!({"title": "Decoder", "done_means": "alpha, beta and gamma exist."}),
+    );
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "begin_mission",
+        json!({"item": 1, "formation": "orchestrator"}),
+    );
+    ends("# You are Ada");
+
+    // Turn 2: Scout (Antigravity CLI) explores first.
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_member",
+        json!({"name": "Scout", "duty": "explore", "task": "Inspect repo."}),
+    );
+    ends("# You are Ada");
+
+    runs_on(
+        &ANTIGRAVITY,
+        "You are Scout, a worker in Mia",
+        "git status --short",
+    );
+    calls_on(
+        &ANTIGRAVITY,
+        "You are Scout, a worker in Mia",
+        "report",
+        json!({"succeeded": true, "text": "Clean repository."}),
+    );
+    ends("You are Scout, a worker in Mia");
+
+    // Turn 3: Ada plans parts #2 (Claude, reviewed by Antigravity), #3 (Codex), #4 (Pi).
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_part",
+        json!({"title": "alpha", "done_means": "alpha.txt", "owns": ["alpha.txt"], "judges": ["review"]}),
+    );
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_part",
+        json!({"title": "beta", "done_means": "beta.txt", "owns": ["beta.txt"], "after": [2]}),
+    );
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_part",
+        json!({"title": "gamma", "done_means": "gamma.txt", "owns": ["gamma.txt"], "after": [3]}),
+    );
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_member",
+        json!({"name": "Alpha", "duty": "build", "task": "Write alpha.", "item": 2, "who": 1}),
+    );
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_member",
+        json!({"name": "Beta", "duty": "build", "task": "Write beta.", "item": 3, "who": 2}),
+    );
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "add_member",
+        json!({"name": "Gamma", "duty": "build", "task": "Write gamma.", "item": 4, "who": 3}),
+    );
+    ends("# You are Ada");
+
+    // Alpha (Claude Code) builds alpha.txt; Antigravity reviews and approves #2.
+    runs_on(
+        &CLAUDE,
+        "You are Alpha, a worker in Mia",
+        "echo alpha > alpha.txt",
+    );
+    calls_on(
+        &CLAUDE,
+        "You are Alpha, a worker in Mia",
+        "report",
+        json!({"succeeded": true, "text": "alpha written."}),
+    );
+    ends("You are Alpha, a worker in Mia");
+
+    runs_on(&ANTIGRAVITY, "## Your duty: review", "git show --stat");
+    calls_on(
+        &ANTIGRAVITY,
+        "## Your duty: review",
+        "judge",
+        json!({"item": 2, "passed": true, "checked": "alpha.txt verified."}),
+    );
+    ends("## Your duty: review");
+
+    // Ada hears #2 joined.
+    ends("# You are Ada");
+
+    // Beta (Codex) builds beta.txt after #2 joins.
+    runs_on(
+        &CODEX,
+        "You are Beta, a worker in Mia",
+        "echo beta > beta.txt",
+    );
+    let (beta_report, beta_args) = (CODEX.tool_of_mia)(
+        "report",
+        json!({"succeeded": true, "text": "beta written."}),
+    );
+    says(
+        "You are Beta, a worker in Mia",
+        Answer::new()
+            .hold("alpha-joined")
+            .call(beta_report, beta_args),
+    );
+    ends("You are Beta, a worker in Mia");
+
+    // Ada marks #3 done, unblocking Gamma (Pi).
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "update_item",
+        json!({"item": 3, "state": "done"}),
+    );
+    ends("# You are Ada");
+
+    // Gamma (Pi) builds gamma.txt after #3 is done.
+    runs_on(
+        &MESSAGES,
+        "You are Gamma, a worker in Mia",
+        "echo gamma > gamma.txt",
+    );
+    calls_on(
+        &MESSAGES,
+        "You are Gamma, a worker in Mia",
+        "report",
+        json!({"succeeded": true, "text": "gamma written."}),
+    );
+    ends("You are Gamma, a worker in Mia");
+
+    // Ada marks #4 done and closes the mission when silent.
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "update_item",
+        json!({"item": 4, "state": "done"}),
+    );
+    ends("# You are Ada");
+    calls_on(
+        &OPENCODE,
+        "# You are Ada",
+        "end_mission",
+        json!({"reached": true}),
+    );
+    ends("# You are Ada");
+
+    begins(&mia, space, Formation::Orchestrator, Some(team_id));
+    wait_until(|| {
+        let wb = mia.now();
+        let alpha_done = wb
+            .items
+            .iter()
+            .any(|it| it.number == 2 && *it.state() == ItemState::Done);
+        let ada_idle = wb
+            .home(space)
+            .is_some_and(|s| s.state == SessionState::Idle(Some(Outcome::Completed)));
+        alpha_done && ada_idle
+    });
+    mia.mock.release("alpha-joined");
+    wait_until(|| mia.now().sessions.iter().any(Session::is_undecided));
+
+    let wb = mia.now();
+    let mission = &wb.missions[0];
+    assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
+    let mut seen_agents = BTreeSet::from([wb.home(space).unwrap().agent.agent.0.clone()]);
+    for member in &mission.members {
+        let session = wb.session(member.session).unwrap();
+        seen_agents.insert(session.agent.agent.0.clone());
+    }
+    assert_eq!(
+        seen_agents,
+        BTreeSet::from([
+            "claude".into(),
+            "codex".into(),
+            "pi".into(),
+            "antigravity".into(),
+            "opencode".into(),
+        ])
+    );
+    let branch = &mission.worktree.branch;
+    for name in ["alpha", "beta", "gamma"] {
+        let shown = git(&mia.folder, &["show", &format!("{branch}:{name}.txt")]);
+        assert_eq!(shown, format!("{name}\n"));
+    }
+}
