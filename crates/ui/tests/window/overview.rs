@@ -147,3 +147,57 @@ async fn whoever_finds_nobody_at_work_can_begin_something(cx: &mut TestAppContex
     user.click("Begin a session");
     assert!(user.sees("New session"));
 }
+
+#[gpui_kit::test]
+async fn a_tall_question_does_not_stretch_its_neighbour(cx: &mut TestAppContext) {
+    let mut workbench = english();
+    let long_question = (1..=18)
+        .map(|n| format!("Line {n}: verify migration step and rollback plan before cutover."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let item = workbench
+        .items
+        .iter_mut()
+        .find(|it| it.id == id(12))
+        .unwrap();
+    let _ = item.proceed(ago(2));
+    item.ask(
+        mia_domain::Decision {
+            question: long_question,
+            answers: vec![mia_domain::Answer {
+                text: "Proceed".into(),
+                recommended: true,
+                ..Default::default()
+            }],
+            several: false,
+            changes_of: None,
+        },
+        ago(1),
+    )
+    .unwrap();
+
+    let mut user = at_the_overview(workbench, cx).await;
+    user.resize(1400., 900.);
+    let (tall, neighbour) = user.see(|window| {
+        let find_card = |label: &str| {
+            window
+                .find_all_by_label(label)
+                .into_iter()
+                .find(|it| it.role() == Some(Role::Article))
+                .expect(label)
+                .bounds()
+        };
+        (
+            find_card("Fix the stream decoder"),
+            find_card("Test four-byte emoji"),
+        )
+    });
+    assert!(
+        tall.size.height - neighbour.size.height > gpui_kit::px(30.),
+        "cards align to top without stretching neighbours: tall={tall:?}, neighbour={neighbour:?}"
+    );
+    assert!(
+        tall.size.height <= gpui_kit::px(390.),
+        "tall card body stays bounded: tall={tall:?}"
+    );
+}

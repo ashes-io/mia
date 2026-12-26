@@ -101,3 +101,47 @@ async fn when_nothing_waits_the_page_says_so(cx: &mut TestAppContext) {
     let mut user = at_the_inbox(Workbench::default(), cx).await;
     assert!(user.sees("All quiet"));
 }
+
+#[gpui_kit::test]
+async fn empty_pages_keep_their_header_and_lead_back_to_the_sessions_in_a_narrow_window(
+    cx: &mut TestAppContext,
+) {
+    let mut quiet = sample::workbench(Language::EN);
+    quiet.items.clear();
+    quiet.automations.clear();
+    quiet.missions.clear();
+    quiet.messages = Default::default();
+    quiet.sessions.retain(|it| it.id == id(14));
+    quiet.sessions[0].state = mia_domain::SessionState::Idle(None);
+
+    let mut user = User::of(quiet, cx).await;
+    user.open("214");
+    user.resize(780., 600.);
+
+    for place in ["Waits for you", "Overview", "Automations"] {
+        user.open(place);
+        assert!(
+            user.sees(place),
+            "{place} keeps its page heading when empty"
+        );
+        assert!(
+            user.sees("Side column"),
+            "{place} keeps the side column drawer button when empty"
+        );
+        assert!(
+            user.sees("Back to the sessions"),
+            "{place} offers a direct way back to sessions below 860 pt"
+        );
+    }
+
+    user.click("Back to the sessions");
+    assert!(user.sees("Review pull request 214"));
+
+    user.open("Overview");
+    assert!(user.sees("Nobody is at work"));
+    user.press("escape");
+    assert!(
+        user.sees("Review pull request 214"),
+        "Escape leaves an idle top-level page back to the open panes"
+    );
+}

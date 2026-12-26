@@ -9,8 +9,8 @@ use gpui_kit::{
 
 use super::{Away, desk::Desk, keys::Shortcut, leaving};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Icon, Sign, TextSize as _, heading, height,
-    icon_button, pt, radius, sign, spoken,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, KeyboardRing as _, STRONG, Sign,
+    TextSize as _, heading, height, icon_button, mark, pt, radius, sign, spoken,
 };
 
 /// The window is moved by this part of it, and a double click makes it as large as the screen.
@@ -200,12 +200,36 @@ impl RenderOnce for PageHeader {
                 .text_color(cx.palette().faint)
         });
         let column = column_button(&self.desk, cx);
+        let show_back = {
+            let state = self.desk.read(cx);
+            column.is_some()
+                && !state.is_column_drawn()
+                && state.page().is_some()
+                && !state.is_new()
+        };
+        let back = show_back.then(|| {
+            let desk = self.desk.clone();
+            let p = cx.palette();
+            base::Button::new("back-to-sessions")
+                .accessibility_label(cx.language().back_to_sessions())
+                .on_click(move |_, _, cx| desk.update(cx, Desk::show_panes))
+                .keyboard_ring(cx)
+                .h(pt(26.))
+                .px(pt(6.))
+                .gap(pt(6.))
+                .rounded(radius::CONTROL)
+                .hover(move |it| it.bg(p.quiet))
+                .child(Icon::Back.regular().text_color(p.soft))
+                .child(mark(pt(18.)))
+                .child(spoken("Mia").list().font_weight(STRONG))
+        });
         let content = div()
             .h_flex()
             .size_full()
             .gap(pt(8.))
             .pl(if column.is_some() { pt(10.) } else { pt(16.) })
             .children(column)
+            .children(back)
             .children(
                 self.title
                     .map(|title| div().flex_none().child(heading(title))),

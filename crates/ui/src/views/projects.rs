@@ -10,10 +10,10 @@ use gpui_kit::{
 };
 use mia_domain::{Leftover, Loss, Project, ProjectCommand, ProjectId};
 
-use super::{head, page, settings::ask_once};
+use super::{head, new_session, page, settings::ask_once};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
-    button, icon_button, main_button, pt,
+    ActiveLanguage as _, ActivePalette as _, Icon, Language, MONO, STRONG, Surfaces as _,
+    TextSize as _, button, icon_button, main_button, pt,
     service_files::{self, PathTarget},
     spoken, text_field,
     window::desk::{Desk, Page},
@@ -173,6 +173,24 @@ impl Projects {
             true => l.trusted(),
             false => l.not_trusted(),
         };
+        let next_steps = project.trusted.then(|| {
+            let desk_session = self.desk.clone();
+            let desk_bot = self.desk.clone();
+            div()
+                .h_flex()
+                .flex_none()
+                .gap(pt(6.))
+                .child(
+                    button("new-session", l.new_session()).on_click(move |_, window, cx| {
+                        new_session::open(&desk_session, window, cx)
+                    }),
+                )
+                .child(
+                    button("new-bot", l.page(Page::NewBot)).on_click(move |_, _, cx| {
+                        desk_bot.update(cx, |desk, cx| desk.go(Page::NewBot, cx));
+                    }),
+                )
+        });
         let leftovers = project.leftovers.iter();
         let leftovers = leftovers.map(|leftover| self.leftover(id, leftover, cx));
         let row = div()
@@ -203,6 +221,7 @@ impl Projects {
                     )
                     .child(spoken(standing).label().text_color(p.soft)),
             )
+            .children(next_steps)
             .children((!project.trusted).then_some(trust))
             .child(remove);
         div()
@@ -226,9 +245,39 @@ impl Projects {
         let p = cx.palette();
         let Leftover { worktree, loss } = &**leftover;
         let branch = SharedString::from(worktree.branch.clone());
-        let loss = l.loss(loss);
+        let commit_lines: Vec<_> = loss
+            .commits
+            .iter()
+            .map(|commit| {
+                let short: String = commit.id.0.chars().take(7).collect();
+                div()
+                    .h_flex()
+                    .gap(pt(6.))
+                    .label()
+                    .text_color(p.faint)
+                    .child(div().font_family(MONO).child(short))
+                    .child(spoken(commit.subject.clone()).text_color(p.soft))
+            })
+            .collect();
+        let file_pills: Vec<_> = loss
+            .files
+            .iter()
+            .map(|file| {
+                spoken(file.display().to_string())
+                    .label()
+                    .font_family(MONO)
+                    .text_color(p.faint)
+            })
+            .collect();
+        let loss_summary = l.loss(loss);
         let is_here = self.desk.read(cx).host().is_here();
         let path = worktree.path.clone();
+        let copy = {
+            let copied = format!("{}\n{}", worktree.branch, worktree.path.display());
+            button("copy", l.copy_branch_and_path()).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+            })
+        };
         let open = is_here.then(|| {
             button("open", l.open_the_folder()).on_click(move |_, _, cx| cx.open_with_system(&path))
         });
@@ -285,11 +334,26 @@ impl Projects {
                             .child(div().truncate().child(branch)),
                     )
                     .child(
-                        spoken(l.and_then(l.left_by_a_worker(), &loss))
+                        spoken(l.and_then(l.left_by_a_worker(), &loss_summary))
                             .label()
                             .text_color(p.soft),
-                    ),
+                    )
+                    .when(!commit_lines.is_empty(), |col| {
+                        col.child(div().v_flex().gap(pt(1.)).pt(pt(2.)).children(commit_lines))
+                    })
+                    .when(!file_pills.is_empty(), |col| {
+                        col.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_x(pt(8.))
+                                .gap_y(pt(2.))
+                                .pt(pt(2.))
+                                .children(file_pills),
+                        )
+                    }),
             )
+            .child(copy)
             .children(open)
             .child(delete)
     }

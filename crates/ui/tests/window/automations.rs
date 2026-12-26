@@ -329,3 +329,36 @@ async fn the_user_decides_whether_what_fails_goes_on(cx: &mut TestAppContext) {
     user.click("Iris (Release manager)  ·  Watch the release branch");
     assert!(user.sees("Delete…"));
 }
+
+#[gpui_kit::test]
+async fn manual_runs_explain_the_precheck_and_long_notes_unfold_in_the_history(
+    cx: &mut TestAppContext,
+) {
+    let l = Language::EN;
+    let (automations, mut runs) = automations(l);
+    runs.get_mut(&id(MORNING)).unwrap()[0].said = Some(
+        "Three pull requests wait for you.\n- #214 needs a benchmark check\n- #219 is ready".into(),
+    );
+    let workbench = Workbench {
+        automations,
+        ..sample::workbench(l)
+    };
+    let mut user = User::of(workbench, cx).await;
+    user.backstage.runs.replace(runs);
+    user.resize(1400., 2400.);
+    user.click("Automations");
+    click_on(&mut user, "Morning look, Weekdays at 08:30");
+
+    let about_run = user.hears_about("Run it now").unwrap_or_default();
+    assert!(
+        about_run.to_lowercase().contains("precheck"),
+        "Run it now tooltip explains that manual runs skip the precheck: {about_run:?}"
+    );
+
+    assert!(
+        user.sees("Show more"),
+        "multi-line run summary offers an unfold button"
+    );
+    user.click("Show more");
+    assert!(user.sees("Show less"));
+}

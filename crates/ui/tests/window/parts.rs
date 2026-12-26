@@ -1597,3 +1597,65 @@ async fn controls_name_their_active_keys_in_chat_and_in_terminals(cx: &mut TestA
         "Ctrl+Shift+E folds the side column even while a terminal session is open"
     );
 }
+
+#[gpui_kit::test]
+async fn projects_offer_next_steps_and_show_every_commit_and_file_of_a_leftover(
+    cx: &mut TestAppContext,
+) {
+    let leftovers = sample::leftovers();
+    let mut workbench = english();
+    workbench.projects[0].leftovers = leftovers;
+    let mut user = User::of(workbench, cx).await;
+    user.open("214");
+
+    user.click_in("column", "shop-web");
+    assert!(user.sees("The folders your bots may work in"));
+    user.click_in("column", "shop-web");
+    assert!(
+        user.sees("Review pull request 214"),
+        "clicking an open project row in the side column leaves Projects back to the sessions"
+    );
+
+    user.click_in("column", "shop-web");
+    assert!(
+        user.sees("src/cart.ts") && user.sees("src/cart.test.ts"),
+        "leftover rows list full uncommitted file paths"
+    );
+    assert!(
+        user.sees("Keep the index in memory") && user.sees("Index all names"),
+        "leftover rows list every unmerged commit subject"
+    );
+    user.act(|window, cx| {
+        let project = gpui_kit::ElementId::Uuid(uuid::Uuid::from_u128(1));
+        window
+            .within("projects")
+            .within(project)
+            .within("mia/try-a-faster-search-07c2b9")
+            .click("copy", cx);
+    });
+    let copied = user
+        .cx
+        .read(|cx| cx.read_from_clipboard().and_then(|it| it.text()))
+        .unwrap_or_default();
+    assert!(
+        copied.contains("mia/try-a-faster-search-07c2b9")
+            && copied.contains("/data/worktrees/shop-web/try-a-faster-search-07c2b9"),
+        "copied={copied:?}"
+    );
+
+    user.act(|window, cx| {
+        let project = gpui_kit::ElementId::Uuid(uuid::Uuid::from_u128(1));
+        window
+            .within("projects")
+            .within(project)
+            .click("new-session", cx);
+    });
+    assert!(user.sees("Start the session"));
+    user.press("escape");
+
+    user.click_in("column", "shop-web");
+    user.press("ctrl-shift-w");
+    assert!(user.sees("No session open"));
+    user.click_in("stage", "New bot");
+    assert!(user.sees("A teammate that stays, with a job, a memory and a way of working"));
+}

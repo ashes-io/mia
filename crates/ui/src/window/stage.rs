@@ -8,14 +8,14 @@ use std::{
 
 use gpui_kit::{
     Along as _,
-    component::{StyledExt as _, WindowExt as _},
+    component::{StyledExt as _, WindowExt as _, input::InputState},
     prelude::*,
     *,
 };
 use mia_domain::{MissionId, Mode, PageId, SessionId};
 
 use super::{
-    desk::Desk,
+    desk::{Desk, Page},
     divider::GAP,
     frame::moves_window,
     keys::Shortcut,
@@ -24,7 +24,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
-    empty_state, height, pt, radius, spoken,
+    button, empty_state, height, main_button, pt, radius, spoken,
     views::{self, MissionView, PageView, SessionView},
 };
 
@@ -46,6 +46,7 @@ pub struct Stage {
     sessions: HashMap<SessionId, Entity<SessionView>>,
     pages: HashMap<(SessionId, PageId), Entity<PageView>>,
     missions: HashMap<MissionId, Entity<MissionView>>,
+    filters: HashMap<PaneId, Entity<InputState>>,
     panes: HashMap<PaneId, Frame>,
     /// The active pane with what it shows.
     active: (PaneId, Option<(Content, Option<Mode>)>),
@@ -128,6 +129,7 @@ impl Stage {
             sessions: HashMap::new(),
             pages: HashMap::new(),
             missions: HashMap::new(),
+            filters: HashMap::new(),
             panes: HashMap::new(),
             active: (desk.read(cx).panes().active(), None),
             has_moved: false,
@@ -152,6 +154,10 @@ impl Stage {
         self.pages
             .retain(|(session, page), _| has_pane(Content::Page(*session, *page)));
         (self.missions).retain(|mission, _| has_pane((*mission).into()));
+        (self.filters).retain(|pane, _| {
+            all.iter()
+                .any(|(id, _)| id == pane && panes.shown(*id).is_none())
+        });
         (self.panes).retain(|pane, _| all.iter().any(|(id, _)| id == pane));
         let mode = desk.current().map(|session| session.mode);
         let shown = desk.shown().map(|content| (content, mode));
@@ -411,11 +417,39 @@ impl Stage {
                     Some(keys) => l.pick_or_search(&keys.to_string()).into(),
                     None => SharedString::from(l.pick_session()),
                 };
+                let desk_session = self.desk.clone();
+                let desk_bot = self.desk.clone();
+                let actions = div()
+                    .h_flex()
+                    .gap(pt(8.))
+                    .mt(pt(8.))
+                    .child(main_button("empty-new-session", l.new_session()).on_click(
+                        move |_, window, cx| {
+                            views::new_session::open(&desk_session, window, cx);
+                        },
+                    ))
+                    .child(button("empty-new-bot", l.page(Page::NewBot)).on_click(
+                        move |_, _, cx| {
+                            desk_bot.update(cx, |desk, cx| desk.go(Page::NewBot, cx));
+                        },
+                    ));
                 empty_state(l.no_session_open(), where_they_are, cx)
                     .size_full()
+                    .child(actions)
                     .into_any_element()
             }
-            None => pane::chooser(&self.desk, pane, cx).into_any_element(),
+            None => {
+                let filter = self
+                    .filters
+                    .entry(pane)
+                    .or_insert_with(|| {
+                        let input = cx.new(|cx| InputState::new(window, cx));
+                        cx.observe(&input, |_, _, cx| cx.notify()).detach();
+                        input
+                    })
+                    .clone();
+                pane::chooser(&self.desk, pane, &filter, cx).into_any_element()
+            }
         };
         let frame = self.frame(pane, window, cx);
         let (focus, below) = (frame.focus.clone(), frame.content.clone());

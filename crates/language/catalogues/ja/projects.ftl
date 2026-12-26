@@ -19,3 +19,4 @@ and-then = { $first }{ $next }
 delete-worktree = 削除…
 delete-worktree-question = { $branch }とそのフォルダーを削除しますか？
 delete-for-good = 完全に削除
+copy-branch-and-path = ブランチとパスをコピー

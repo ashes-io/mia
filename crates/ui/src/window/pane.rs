@@ -5,7 +5,10 @@ use std::cmp::Reverse;
 
 use gpui_kit::{
     component::{
-        ActiveTheme as _, Selectable as _, StyledExt as _, button::Button, tooltip::Tooltip,
+        ActiveTheme as _, Selectable as _, StyledExt as _, WindowExt as _,
+        button::Button,
+        input::{Escape, InputState},
+        tooltip::Tooltip,
     },
     prelude::*,
     *,
@@ -27,7 +30,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
     Surfaces as _, TextSize as _, button, choice, height, icon_button, mission::MissionStands,
-    portrait, pt, sign, spoken, views::new_session,
+    portrait, pt, sign, spoken, text_field, views::new_session,
 };
 
 /// From this width on, in points, there is room for the choice between Chat and Terminal.
@@ -137,8 +140,11 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let session = content.and_then(Content::session);
     let session = session.and_then(|session| workbench.session(session));
     let modes = session
-        .filter(|session| content == Some(session.id.into()) && width >= ROOM_FOR_MODES)
-        .map(|session| modes(desk, session, cx));
+        .filter(|session| {
+            content == Some(session.id.into())
+                && (width >= ROOM_FOR_MODES || is_active || is_pointed)
+        })
+        .map(|session| modes(desk, session, width < ROOM_FOR_MODES, cx));
     let column = seat.is_first.then(|| column_button(desk, cx)).flatten();
     // What asks what to show, though there is nothing else, says so below.
     let has_name = content.is_some() || !panes.is_alone();
@@ -233,7 +239,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             .children(steer)
             .children(side)
             .child(divide)
-    } else if is_active || is_pointed {
+    } else if is_active || is_pointed || content.is_none() {
         let (icon, words) = match panes.is_filled() {
             true => (Icon::Shrink, l.back_to_its_place()),
             false => (Icon::Enlarge, l.fill_the_area()),
@@ -435,7 +441,12 @@ fn standing(
     )
 }
 
-fn modes(desk: &Entity<Desk>, session: &Session, cx: &App) -> impl IntoElement + use<> {
+fn modes(
+    desk: &Entity<Desk>,
+    session: &Session,
+    compact: bool,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let l = cx.language();
     let chosen = match session.mode {
         Mode::Chat => 0,
@@ -445,15 +456,32 @@ fn modes(desk: &Entity<Desk>, session: &Session, cx: &App) -> impl IntoElement +
         session.id,
         [Mode::Chat, Mode::Terminal].map(|it| l.mode(it)),
     );
-    let choose = {
-        let desk = desk.clone();
-        move |nth, _: &mut Window, cx: &mut App| {
-            let mode = [Mode::Chat, Mode::Terminal][nth];
-            desk.update(cx, |desk, cx| desk.switch_mode(id, mode, cx));
+    let control = match compact {
+        false => {
+            let desk = desk.clone();
+            let choose = move |nth, _: &mut Window, cx: &mut App| {
+                let mode = [Mode::Chat, Mode::Terminal][nth];
+                desk.update(cx, |desk, cx| desk.switch_mode(id, mode, cx));
+            };
+            choice("mode", words, chosen, choose, cx).into_any_element()
+        }
+        true => {
+            let other = session.mode.other();
+            let icon = match other {
+                Mode::Terminal => Icon::Terminal,
+                Mode::Chat => Icon::Messages,
+            };
+            let label: SharedString = l.switch_to(l.mode(other)).into();
+            let desk = desk.clone();
+            icon_button("mode", icon, label.clone())
+                .accessibility_label(label)
+                .on_click(move |_, _, cx| {
+                    desk.update(cx, |desk, cx| desk.switch_mode(id, other, cx));
+                })
+                .into_any_element()
         }
     };
-    let choice = choice("mode", words, chosen, choose, cx);
-    let modes = div().id("switch").flex_none().child(choice);
+    let modes = div().id("switch").flex_none().child(control);
     let state = desk.read(cx);
     let agents = state.agents().read(cx);
     match l.cannot_switch(session, agents.profile(&session.agent.agent)) {
@@ -484,12 +512,21 @@ fn modes(desk: &Entity<Desk>, session: &Session, cx: &App) -> impl IntoElement +
 
 /// Asks what a pane should show. Missions come first, then sessions that need the user, then those
 /// at work.
-pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement + use<> {
+pub fn chooser(
+    desk: &Entity<Desk>,
+    pane: PaneId,
+    filter: &Entity<InputState>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    const FILTER_THRESHOLD: usize = 6;
+
     let l = cx.language();
     let state = desk.read(cx);
+    let workbench = state.workbench();
     let now = state.now();
-    let sessions = state.workbench().sessions.iter();
-    let mut sessions: Vec<_> = sessions
+    let mut sessions: Vec<_> = workbench
+        .sessions
+        .iter()
         .filter(|session| state.panes().pane_of(&session.id.into()).is_none())
         .collect();
     sessions.sort_by_key(|session| {
@@ -497,6 +534,16 @@ pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement 
         let is_running = session.state.is_running();
         (!needs_user, !is_running, Reverse(session.since))
     });
+    let missions: Vec<_> = workbench
+        .missions
+        .iter()
+        .filter(|mission| !mission.is_over() && state.panes().pane_of(&mission.id.into()).is_none())
+        .collect();
+    let total_offered = missions.len() + sessions.len();
+    let has_filter = total_offered >= FILTER_THRESHOLD;
+    let query = filter.read(cx).value();
+    let trimmed = query.trim();
+
     let show = |content: Content| {
         let desk = desk.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -505,18 +552,54 @@ pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement 
             });
         }
     };
-    let missions = state.workbench().missions.iter();
-    let missions = missions.filter(|mission| {
-        !mission.is_over() && state.panes().pane_of(&mission.id.into()).is_none()
-    });
-    let missions =
-        missions.map(|mission| entries::mission_that(desk, mission, show(mission.id.into()), cx));
-    let sessions = sessions
+    let missions: Vec<_> = missions
         .into_iter()
+        .filter(|mission| {
+            !has_filter
+                || trimmed.is_empty()
+                || super::search::fit(
+                    trimmed,
+                    &l.mission(mission, workbench),
+                    &l.about_mission(mission, workbench),
+                )
+                .is_some()
+        })
+        .collect();
+    let sessions: Vec<_> = sessions
+        .into_iter()
+        .filter(|session| {
+            if !has_filter || trimmed.is_empty() {
+                return true;
+            }
+            let title = Called::session(session, workbench, l).spoken();
+            let bot = session
+                .bot()
+                .and_then(|bot| workbench.bot(bot))
+                .map(|bot| l.bot(bot));
+            let project = workbench.project_name(session.project);
+            let about = joined([bot, project].into_iter().flatten());
+            super::search::fit(trimmed, &title, &about).is_some()
+        })
         .take(OFFERED)
-        .filter_map(|session| entries::session_that(desk, session.id, show(session.id.into()), cx));
-    let rows: Vec<_> = missions.chain(sessions).collect();
-    let question = match rows.is_empty() {
+        .collect();
+    let first_content = missions
+        .first()
+        .map(|mission| Content::from(mission.id))
+        .or_else(|| sessions.first().map(|session| Content::from(session.id)));
+    let mission_rows = missions
+        .into_iter()
+        .map(|mission| entries::mission_that(desk, mission, show(mission.id.into()), cx));
+    let session_rows = sessions.into_iter().filter_map(|session| {
+        let row = entries::session_that(desk, session.id, show(session.id.into()), cx)?;
+        let is_projectless_home =
+            matches!(session.role, SessionRole::Home(space) if space.project.is_none());
+        Some(match is_projectless_home {
+            true => row.detail(joined([l.no_project(), &l.progress(session, now)])),
+            false => row,
+        })
+    });
+    let rows: Vec<_> = mission_rows.chain(session_rows).collect();
+    let question = match total_offered == 0 {
         true => l.no_other_session(),
         false => l.what_to_show(),
     };
@@ -525,6 +608,42 @@ pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement 
         button("new", l.new_session_dialog())
             .on_click(move |_, window, cx| new_session::open(&desk, window, cx))
     };
+    let filter_bar = has_filter.then(|| {
+        let desk = desk.clone();
+        div()
+            .flex_none()
+            .px(pt(8.))
+            .pb(pt(6.))
+            .capture_key_down(move |event, _, cx| {
+                if event.keystroke.key == "enter"
+                    && !event.keystroke.modifiers.modified()
+                    && let Some(content) = first_content
+                {
+                    cx.stop_propagation();
+                    desk.update(cx, |desk, cx| {
+                        desk.arrange(|panes, _| panes.bring(content, Target::Into(pane)), cx);
+                    });
+                }
+            })
+            .child(text_field(filter, l.filter_sessions(), cx))
+    });
+    let cancel_or_clear = {
+        let (desk, filter) = (desk.clone(), filter.clone());
+        move |window: &mut Window, cx: &mut App| -> bool {
+            if window.has_active_dialog(cx) {
+                return false;
+            }
+            if !filter.read(cx).value().is_empty() {
+                filter.update(cx, |input, cx| input.set_value("", window, cx));
+            } else {
+                desk.update(cx, |desk, cx| {
+                    desk.arrange(|panes, _| panes.close(pane), cx);
+                });
+            }
+            true
+        }
+    };
+    let on_input_escape = cancel_or_clear.clone();
     div()
         .id("chooser")
         .v_flex()
@@ -533,6 +652,16 @@ pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement 
         .px(pt(8.))
         .pb(pt(12.))
         .gap(pt(2.))
+        .on_action(move |_: &Escape, window, cx| {
+            if on_input_escape(window, cx) {
+                cx.stop_propagation();
+            }
+        })
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.key == "escape" && cancel_or_clear(window, cx) {
+                cx.stop_propagation();
+            }
+        })
         .child(
             div()
                 .h_flex()
@@ -543,6 +672,7 @@ pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement 
                 .child(spoken(question).title())
                 .child(new),
         )
+        .children(filter_bar)
         .children(rows.into_iter().map(|row| div().flex_none().child(row)))
 }
 
