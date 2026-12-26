@@ -185,6 +185,95 @@ async fn a_new_bot_can_have_the_habit_of_its_template(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn built_in_templates_localize_chrome_while_keeping_english_prompts(cx: &mut TestAppContext) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2400.);
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+    user.click_in("of-bots", "新建 bot");
+    user.type_in("阿青");
+    let keeper = user
+        .names(gpui_kit::Role::RadioButton)
+        .into_iter()
+        .find(|name| name.starts_with("文档管理员,"))
+        .expect("the docs keeper template is shown in Simplified Chinese");
+    user.click(&keeper);
+    user.click("核对文档");
+    user.click("创建阿青");
+
+    let asked = user.asked();
+    let [
+        Command::Bot(BotCommand::Create { bot, identity }),
+        Command::Automation(AutomationCommand::Create { plan, .. }),
+    ] = &asked[..]
+    else {
+        panic!("a bot is created with its automation, and not {asked:#?}");
+    };
+    assert_eq!(&*bot.position, "文档管理员");
+    assert_eq!(&*bot.job, "随代码更新文档，保持一致。");
+    assert_eq!(&*plan.name, "核对文档");
+    assert!(
+        identity.starts_with("You see to it that what is written is true."),
+        "{identity}"
+    );
+    assert!(
+        identity.contains("always the same word for the same thing: the one the interface uses"),
+        "{identity}"
+    );
+    assert_eq!(
+        plan.instructions,
+        "Compare the documentation with everything that has been merged since your last visit. \
+         Put right what is clear, and ask me about the rest all at once."
+    );
+}
+
+#[gpui_kit::test]
+async fn built_in_templates_localize_japanese_chrome_while_keeping_english_prompts(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2400.);
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::JA), cx));
+    user.click_in("of-bots", "ボットを作成");
+    user.type_in("葵");
+    let reviewer = user
+        .names(gpui_kit::Role::RadioButton)
+        .into_iter()
+        .find(|name| name.starts_with("レビュアー,"))
+        .expect("the reviewer template is shown in Japanese");
+    user.click(&reviewer);
+    user.click("未完了のプルリクエスト");
+    user.click("葵を作成");
+
+    let asked = user.asked();
+    let [
+        Command::Bot(BotCommand::Create {
+            bot: ja_bot,
+            identity: ja_identity,
+        }),
+        Command::Automation(AutomationCommand::Create { plan: ja_plan, .. }),
+    ] = &asked[..]
+    else {
+        panic!("a bot is created with its automation, and not {asked:#?}");
+    };
+    assert_eq!(&*ja_bot.position, "レビュアー");
+    assert_eq!(
+        &*ja_bot.job,
+        "取り込む前にすべての変更を読み、何を直すべきかを伝えます。"
+    );
+    assert_eq!(&*ja_plan.name, "未完了のプルリクエスト");
+    assert!(
+        ja_identity
+            .contains("Leave to the linter what the linter can say. Taste is not a finding."),
+        "{ja_identity}"
+    );
+    assert_eq!(
+        ja_plan.instructions,
+        "Look at the pull requests that are open, in every project you know. Review those that \
+         have changed since you last looked, and tell me which of them wait for me."
+    );
+}
+
+#[gpui_kit::test]
 async fn a_bot_without_a_name_is_not_created(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     user.click("New bot");

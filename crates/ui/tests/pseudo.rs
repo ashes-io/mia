@@ -51,7 +51,8 @@ fn all_that_is_open_changes_its_language() {
         include_str!("sample/pictures.rs"),
         include_str!("sample/talks.rs"),
         include_str!("../../models/src/presets.rs"),
-        // What an identity says when a bot is created is written by the user from then on.
+        // What an identity or habit prompt says when a bot is created stays in verbatim English.
+        include_str!("../src/bot/templates.rs"),
         include_str!("../../language/catalogues/en/templates.ftl"),
     ];
     // As the compiler joins the lines of a long text, and as Markdown is read without its marks.

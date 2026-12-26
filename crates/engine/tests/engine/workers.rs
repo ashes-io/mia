@@ -457,6 +457,61 @@ fn a_worker_knows_its_job_and_the_rules_of_its_bot_but_not_its_memory() {
     }
 }
 
+#[test]
+fn a_worker_inherits_the_broader_permission_of_the_session_that_started_it() {
+    let bench = Bench::new();
+    bench.repository("decoder");
+    let bot = bench.bot("Ada");
+    bench.tell(bot, "Begin");
+    let home = bench.stage.enter();
+    home.begins();
+    let home_id = bench.home(bot);
+    bench.does(SessionCommand::Change {
+        session: home_id,
+        selection: Selection::default(),
+        permission: PermissionMode::FullAccess,
+    });
+    assert_eq!(
+        bench.now().bot(bot).unwrap().permission,
+        PermissionMode::Ask
+    );
+
+    let job = json!({"project": "decoder", "task": "Fix the parser"});
+    home.calls("start_worker", job).unwrap();
+    let worker = bench.stage.enter();
+    assert_eq!(worker.setup.settings.permission, PermissionMode::FullAccess);
+    assert_eq!(
+        bench
+            .now()
+            .session(bench.worker("Fix the parser"))
+            .unwrap()
+            .permission,
+        PermissionMode::FullAccess
+    );
+    worker.begins();
+    worker
+        .calls("report", json!({"succeeded": true, "text": "Done"}))
+        .unwrap();
+    worker.ends(Outcome::Completed);
+    worker.leaves();
+
+    let mut ada = bench.now().bot(bot).unwrap().clone();
+    ada.permission = PermissionMode::FullAccess;
+    bench.does(BotCommand::Edit(ada));
+    bench.does(SessionCommand::Change {
+        session: home_id,
+        selection: Selection::default(),
+        permission: PermissionMode::Ask,
+    });
+    let second = json!({"project": "decoder", "task": "Write the manual"});
+    home.calls("start_worker", second).unwrap();
+    let second_worker = bench.stage.enter();
+    assert_eq!(
+        second_worker.setup.settings.permission,
+        PermissionMode::FullAccess
+    );
+}
+
 impl Bench {
     /// A bot in the middle of a turn in its Home, with a worker in the middle of its job.
     pub fn bot_with_worker(&self, task: &str) -> (Actor, Actor) {

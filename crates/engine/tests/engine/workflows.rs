@@ -303,6 +303,9 @@ fn a_bot_reads_how_to_write_a_script() {
         told.contains("`parallel(items, function)`") && told.contains("- `review`"),
         "{told}"
     );
+    for expected in ["parallel", "fresh worktree", "schema"] {
+        assert!(told.contains(expected), "missing `{expected}` in:\n{told}");
+    }
     // The examples in it are scripts that run.
     let goal = json!({"title": "Fast decoder", "done_means": "It takes half the time."});
     home.calls("create_item", goal).unwrap();

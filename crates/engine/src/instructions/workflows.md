@@ -3,8 +3,8 @@
 The script is written in Starlark, a small dialect of Python, and leads the mission in your place. It has these building blocks and nothing else: no files, no network, no clock, no `import`, no `while`, no `try`.
 
 - `agent(prompt, duty="review")` has a member of the mission do something and gives its result, a text. The member knows the goal of the mission, but nothing of you, of the script or of other members, so the prompt says all that it needs.
-  - `schema={…}`: a JSON Schema. The result then has that form. Use it whenever the script goes on with the result.
-  - `name="Eva"`: all calls with this name go to the same member, one after the other, and it remembers the earlier ones.
+  - `schema={…}`: a JSON Schema. The result then has that form. Mia checks `report` `result` against `schema` and lets the member retry when the form does not match before failing the call. Use it whenever the script goes on with the result.
+  - `name="Eva"`: all calls with this name go to the same member, one after the other, and must keep the same `duty` and `entry`. Do not share one `name` across concurrent branches of `parallel(…)`, or they cannot run at the same time. On a later call with the same `name`, the member keeps its conversation history while Mia starts a fresh worktree from the latest mission branch, so uncommitted scratch files from its earlier call do not carry over.
   - `entry="hard parts"`: the entry of the team that is to do it, in the words that the user has given it.
   - `on_failure=None`: what the script goes on with if the member fails. Without it, the script stops there and the user is asked.
 - `parallel(items, function)` calls the function with every item at the same time and gives the results in the order of the items. `pipeline(items, function)` does the same with one item after the other.

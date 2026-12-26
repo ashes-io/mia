@@ -108,7 +108,7 @@ impl NewBot {
             })
             .detach();
             let job = template.map_or("", |template| template.job(l));
-            let identity = template.map_or("", |template| template.identity(l));
+            let identity = template.map_or("", |template| template.identity());
             let job = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(1, 4)

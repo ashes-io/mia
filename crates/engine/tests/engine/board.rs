@@ -395,3 +395,56 @@ fn a_mission_without_a_board_says_nothing_of_one() {
         actor.calls("read_board", json!({})).unwrap_err();
     }
 }
+
+#[test]
+fn mission_instructions_teach_wakeup_discipline_slice_sizing_and_caller_verification() {
+    let bench = Bench::new();
+    let led = bench.led_as("swarm");
+    let lead_instructions = &led.home.setup.instructions;
+    for expected in [
+        "`wakes` is a wakeup doorbell, never a CC",
+        "do not wake `Ada` on intermediate updates",
+        "`read_board` `around: 12`",
+        "Give each `build` member its whole part, reading included",
+        "Do not edit code or run long builds yourself while leading",
+    ] {
+        assert!(
+            lead_instructions.contains(expected),
+            "missing `{expected}` in:\n{lead_instructions}"
+        );
+    }
+    assert!(!lead_instructions.contains('{'), "{lead_instructions}");
+
+    let part = json!({
+        "title": "Parser",
+        "done_means": "Tests pass.",
+        "owns": ["src/parser.rs"],
+        "judges": ["review"],
+    });
+    led.home.calls("add_part", part).unwrap();
+    let build = json!({"name": "Builder", "duty": "build", "task": "Build it", "item": 2});
+    led.home.calls("add_member", build).unwrap();
+    let (builder, folder) = bench.next_member();
+    assert!(
+        builder
+            .setup
+            .instructions
+            .contains("depends on every changed file"),
+        "{}",
+        builder.setup.instructions
+    );
+    assert!(!builder.setup.instructions.contains('{'));
+
+    std::fs::write(folder.join("parser.rs"), "pub fn parse() {}\n").unwrap();
+    builder.finishes(true);
+    let judge = bench.stage.enter();
+    assert!(
+        judge
+            .setup
+            .instructions
+            .contains("Find the code that depends on every changed file and run its tests too"),
+        "{}",
+        judge.setup.instructions
+    );
+    assert!(!judge.setup.instructions.contains('{'));
+}
