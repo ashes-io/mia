@@ -136,11 +136,11 @@ impl Connection for Chat {
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
-        let asker = lock(&self.asked).remove(inquiry);
-        let Some(asker) = asker else { return };
         if !self.reporter.answer(inquiry, response.clone()) {
             return;
         }
+        let asker = lock(&self.asked).remove(inquiry);
+        let Some(asker) = asker else { return };
         let answer = match response {
             Response::Approval(id) => id,
             Response::Answers(answers) => answers.concat().join(", "),
@@ -355,11 +355,7 @@ impl Reader {
         } else {
             ToolEnd::Failed
         };
-        let output = if end == ToolEnd::Succeeded && !call.changes.is_empty() {
-            String::new()
-        } else {
-            tools::output(result)
-        };
+        let output = tools::output(result);
         self.tell(Update::Entry(Entry::Tool { call, end, output }));
     }
 

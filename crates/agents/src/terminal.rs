@@ -13,7 +13,7 @@ use mia_terminal::{Event, Hold, Key, Need, State as Declared, Status, Terminal, 
 use crate::{Author, Input, reporter::Reporter};
 
 /// How long an agent may take to end once it is asked to.
-const GRACE: Duration = Duration::from_secs(5);
+pub(crate) const GRACE: Duration = Duration::from_secs(5);
 
 /// The time between two keys of a person who is in a hurry.
 const PACE: Duration = Duration::from_millis(100);

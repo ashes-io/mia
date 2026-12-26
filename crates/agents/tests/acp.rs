@@ -615,6 +615,14 @@ fn the_answers_that_an_agent_offers_are_those_it_gets() {
     ];
     assert_eq!(approvals, expected);
 
+    session
+        .connection
+        .answer(&inquiry.id, Response::Answers(Vec::new()));
+    session
+        .connection
+        .answer(&inquiry.id, Response::Approval("no-such-option".into()));
+    session.peer.hears_nothing();
+
     let answer = Response::Approval("reject_always-id".into());
     session.connection.answer(&inquiry.id, answer);
     let outcome = json!({"outcome": "selected", "optionId": "reject_always-id"});
@@ -804,6 +812,10 @@ fn a_form_is_filled_in_with_the_answers() {
         json!({"tests": {"type": "boolean"}}),
     );
     let inquiry = session.asks();
+    session
+        .connection
+        .answer(&inquiry.id, Response::Answers(Vec::new()));
+    session.peer.hears_nothing();
     let answers = Response::Answers(vec![vec!["Perhaps".into()]]);
     session.connection.answer(&inquiry.id, answers);
     assert_eq!(

@@ -1,6 +1,6 @@
 //! What an agent does with its tools, in mia's words.
 
-use mia_domain::{Approval, ChangeKind, Effect, FileChange, Hunk, ToolCall, ToolEnd, ToolKind};
+use mia_domain::{Approval, ChangeKind, Effect, FileChange, Hunk, ToolCall, ToolKind};
 
 use super::wire::{Block, Kind, PermissionKind, PermissionOption, Status, Tool, ToolContent};
 use crate::describe;
@@ -29,15 +29,8 @@ pub fn call(tool: &Tool) -> ToolCall {
     }
 }
 
-/// What the tool has given back, in the form in which the user is to see it. `end` is `None` as
-/// long as it runs.
-pub fn output(tool: &Tool, call: &ToolCall, end: Option<ToolEnd>) -> String {
-    match end {
-        // All there is then is an instruction to the model.
-        Some(ToolEnd::Denied) => return String::new(),
-        Some(ToolEnd::Succeeded) if !call.changes.is_empty() => return String::new(),
-        _ => {}
-    }
+/// What the tool has given back, in the form in which the user is to see it.
+pub fn output(tool: &Tool) -> String {
     let texts = contents(tool).filter_map(|content| match content {
         ToolContent::Content {
             content: Block::Text { text },

@@ -4,7 +4,6 @@ use std::{
     collections::{HashMap, VecDeque},
     mem, slice,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
-    thread,
 };
 
 use mia_bridge::{HookInput, HookOutput, Responder};
@@ -23,7 +22,7 @@ use super::{
     server::{Client, Server, request},
     wire::{self, Limits, Message, News, Request, Tokens, TurnStatus},
 };
-use crate::{Author, Connection, Input, Settings, describe, program::Said, reporter::Reporter};
+use crate::{Author, Connection, Input, Settings, describe, reporter::Reporter, terminal::GRACE};
 
 pub struct Conversation {
     client: Arc<Client>,
@@ -157,24 +156,23 @@ impl Conversation {
                 );
             }
         }
-        thread::spawn(move || {
-            let crash = loop {
-                match output.next() {
-                    // Lines of a kind that is not known are of no use to mia.
-                    Said::Line(line) => {
-                        let _ = serde_json::from_str(&line).map(|message| reader.read(message));
-                    }
-                    Said::End(crash) => break crash,
+        let terminal = reader.interface.as_ref().map(|it| it.terminal.clone());
+        let shared = conversation.shared.clone();
+        output.follow_then(
+            move |line| {
+                // Lines of a kind that is not known are of no use to mia.
+                if let Ok(message) = serde_json::from_str(line) {
+                    reader.read(message);
                 }
-            };
-            if let Some(interface) = &reader.interface {
-                interface.end();
-            }
-            if let Some(crash) = crash {
-                reader.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
-            }
-            reader.tell(Update::Signal(Signal::Exited));
-        });
+            },
+            move |crash| {
+                if let Some(terminal) = terminal {
+                    terminal.stop(GRACE);
+                    terminal.wait();
+                }
+                shared.reporter.exited(crash);
+            },
+        );
         conversation
     }
 

@@ -1,6 +1,6 @@
 //! Codex's own interface, which shares the server with mia.
 
-use std::{collections::HashSet, sync::Arc, thread, time::Duration};
+use std::{collections::HashSet, sync::Arc, thread};
 
 use mia_domain::PermissionMode;
 use mia_terminal::{Event, State, Status, Terminal};
@@ -8,11 +8,8 @@ use serde_json::{Value, json};
 
 use super::{permission, server::request, wire};
 
-/// How long it may take to end once it is asked to.
-const GRACE: Duration = Duration::from_secs(5);
-
 pub struct Interface {
-    terminal: Arc<Terminal>,
+    pub(super) terminal: Arc<Terminal>,
     /// What the model of a new thread is told.
     instructions: String,
     /// Those of the thread it shows.
@@ -59,12 +56,6 @@ impl Interface {
             terminal.wait();
             ended();
         });
-    }
-
-    /// Ends it and waits for that.
-    pub fn end(&self) {
-        self.terminal.stop(GRACE);
-        self.terminal.wait();
     }
 
     /// Takes note of the settings, and returns the permission mode if it has changed.

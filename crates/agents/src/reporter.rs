@@ -4,8 +4,8 @@ use std::{
 };
 
 use mia_domain::{
-    AgentId, Entry, InquiryId, Live, Mode, Outcome, Passage, Response, Running, Signal, ToolCall,
-    ToolEnd, ToolKind, Update, Usage,
+    AgentId, Crash, Entry, InquiryId, Live, Mode, Notice, Outcome, Passage, Response, Running,
+    Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
 };
 
 use crate::{OpenError, Updates};
@@ -25,6 +25,8 @@ use crate::{OpenError, Updates};
 /// - A conversation is open only once at any time.
 /// - The use of mia's own tools is left out, because mia records what was done. Only a call that
 ///   failed is told.
+/// - What a tool printed has plain line endings, and is left out where the call was denied or its
+///   file changes say it all.
 /// - In a terminal, what the agent shows there itself is left out: the transcript, and the work
 ///   that goes on. Only an [`Entry::Ended`] that tells the usage is passed on.
 pub struct Reporter(Mutex<State>);
@@ -75,13 +77,17 @@ impl Reporter {
         self.state().finish_passage();
     }
 
-    /// Closes an inquiry that the user has answered. False if it was not open.
+    /// Closes an inquiry that the user has answered. False if it was not open or does not take
+    /// this answer.
     pub fn answer(&self, id: &InquiryId, response: Response) -> bool {
         let mut state = self.state();
         let mut inquiries = state.live.inquiries.iter();
         let Some(inquiry) = inquiries.find(|inquiry| inquiry.id == *id).cloned() else {
             return false;
         };
+        if !takes_response(&inquiry.subject, &response) {
+            return false;
+        }
         let closed = match state.mode {
             Mode::Chat => Update::Entry(Entry::Answered { inquiry, response }),
             // This entry would be left out.
@@ -101,9 +107,18 @@ impl Reporter {
     pub fn printed(&self, id: &str, more: &str) {
         let mut state = self.state();
         if let Some(mut running) = state.running(id) {
-            running.output.push_str(more);
+            running.output.push_str(&more.replace("\r\n", "\n"));
             state.pass_on(Update::Running(running));
         }
+    }
+
+    /// The program is gone, and has crashed if `crash` says so.
+    pub fn exited(&self, crash: Option<Crash>) {
+        let mut state = self.state();
+        if let Some(crash) = crash {
+            state.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
+        }
+        state.tell(Update::Signal(Signal::Exited));
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -145,12 +160,13 @@ impl State {
                 }
                 self.pass_on(Update::Writing(more));
             }
-            Update::Running(running) => {
+            Update::Running(mut running) => {
                 let mut known = self.live.running.iter();
                 if !known.any(|known| known.call.id == running.call.id) {
                     self.finish_passage();
                 }
                 self.busy = true;
+                running.output = running.output.replace("\r\n", "\n");
                 self.pass_on(Update::Running(running));
             }
             Update::Asking(inquiry) => {
@@ -173,6 +189,11 @@ impl State {
                 if !is_blank(&passage) {
                     self.pass_on(Update::Entry(Entry::Passage(passage)));
                 }
+            }
+            Update::Entry(Entry::Tool { call, end, output }) => {
+                self.finish_passage();
+                let output = tool_output(&call, end, output);
+                self.pass_on(Update::Entry(Entry::Tool { call, end, output }));
             }
             Update::Entry(Entry::Ended { outcome, usage }) => self.end(outcome, usage),
             Update::Entry(entry) => {
@@ -254,10 +275,11 @@ impl State {
             _ => ToolEnd::Canceled,
         };
         for running in self.live.running.clone() {
+            let output = tool_output(&running.call, end, running.output);
             self.pass_on(Update::Entry(Entry::Tool {
                 call: running.call,
                 end,
-                output: running.output,
+                output,
             }));
         }
         self.withdraw_inquiries();
@@ -286,6 +308,26 @@ impl State {
         if self.mode == Mode::Chat || !is_on_screen {
             (self.updates)(update);
         }
+    }
+}
+
+fn tool_output(call: &ToolCall, end: ToolEnd, output: String) -> String {
+    if end == ToolEnd::Denied || (end == ToolEnd::Succeeded && !call.changes.is_empty()) {
+        String::new()
+    } else {
+        output.replace("\r\n", "\n").trim_end().to_owned()
+    }
+}
+
+fn takes_response(subject: &Subject, response: &Response) -> bool {
+    match (subject, response) {
+        (Subject::Tool { approvals, .. }, Response::Approval(chosen)) => {
+            approvals.iter().any(|approval| approval.id == *chosen)
+        }
+        (Subject::Decisions(decisions), Response::Answers(answers)) => {
+            decisions.len() == answers.len()
+        }
+        _ => false,
     }
 }
 
@@ -471,6 +513,134 @@ mod tests {
             Update::Signal(Signal::Working),
         ];
         assert_eq!(heard.take(), expected);
+    }
+
+    #[test]
+    fn an_answer_that_does_not_fit_the_inquiry_changes_nothing() {
+        let (reporter, heard) = new();
+        let tool = Inquiry {
+            id: InquiryId("tool".into()),
+            subject: Subject::Tool {
+                call: running("a").call,
+                reason: None,
+                approvals: vec![mia_domain::Approval {
+                    id: "allow".into(),
+                    effect: mia_domain::Effect::AllowOnce,
+                    scope: None,
+                }],
+            },
+        };
+        let elsewhere = Inquiry {
+            id: InquiryId("elsewhere".into()),
+            subject: Subject::Elsewhere {
+                dialog: Dialog::Approval,
+                words: None,
+            },
+        };
+        for asked in [tool.clone(), inquiry("question"), elsewhere] {
+            reporter.tell(Update::Asking(asked));
+        }
+        heard.take();
+
+        assert!(!reporter.answer(&tool.id, Response::Answers(Vec::new())));
+        assert!(!reporter.answer(&tool.id, Response::Approval("other".into())));
+        assert!(!reporter.answer(
+            &InquiryId("question".into()),
+            Response::Approval("allow".into()),
+        ));
+        assert!(!reporter.answer(
+            &InquiryId("question".into()),
+            Response::Answers(vec![vec!["extra".into()]]),
+        ));
+        assert!(!reporter.answer(
+            &InquiryId("elsewhere".into()),
+            Response::Approval("allow".into()),
+        ));
+        assert!(!reporter.answer(
+            &InquiryId("elsewhere".into()),
+            Response::Answers(Vec::new())
+        ));
+        assert_eq!(heard.take(), []);
+
+        let allow = Response::Approval("allow".into());
+        assert!(reporter.answer(&tool.id, allow.clone()));
+        assert_eq!(
+            heard.take(),
+            [
+                Update::Entry(Entry::Answered {
+                    inquiry: tool,
+                    response: allow,
+                }),
+                Update::Signal(Signal::Asking(Dialog::Question)),
+            ]
+        );
+    }
+
+    #[test]
+    fn tool_output_is_clean_and_left_out_where_changes_or_denial_say_it_all() {
+        let (reporter, heard) = new();
+        let edit = ToolCall {
+            id: "edit".into(),
+            kind: ToolKind::Edit,
+            title: "a.txt".into(),
+            input: String::new(),
+            changes: vec![mia_domain::FileChange {
+                path: "a.txt".into(),
+                kind: mia_domain::ChangeKind::Created,
+                hunks: Vec::new(),
+            }],
+        };
+        reporter.tell(Update::Entry(Entry::Tool {
+            call: running("denied").call,
+            end: ToolEnd::Denied,
+            output: "The user denied this.\r\n".into(),
+        }));
+        reporter.tell(Update::Entry(Entry::Tool {
+            call: edit.clone(),
+            end: ToolEnd::Succeeded,
+            output: "Created file a.txt\r\n".into(),
+        }));
+        reporter.tell(Update::Entry(Entry::Tool {
+            call: edit.clone(),
+            end: ToolEnd::Failed,
+            output: "disk\r\nfull\r\n\n".into(),
+        }));
+        let tool = |call, end, output: &str| {
+            Update::Entry(Entry::Tool {
+                call,
+                end,
+                output: output.into(),
+            })
+        };
+        assert_eq!(
+            heard.take(),
+            [
+                tool(running("denied").call, ToolEnd::Denied, ""),
+                tool(edit.clone(), ToolEnd::Succeeded, ""),
+                tool(edit, ToolEnd::Failed, "disk\nfull"),
+            ]
+        );
+
+        let mut run = running("stream");
+        run.output = "one\r\n".into();
+        reporter.tell(Update::Running(run.clone()));
+        reporter.printed("stream", "two\r\n");
+        reporter.tell(ended(Outcome::Completed));
+        assert_eq!(
+            heard.take(),
+            [
+                Update::Running(Running {
+                    call: run.call.clone(),
+                    output: "one\n".into(),
+                }),
+                Update::Running(Running {
+                    call: run.call.clone(),
+                    output: "one\ntwo\n".into(),
+                }),
+                tool(run.call, ToolEnd::Succeeded, "one\ntwo"),
+                ended(Outcome::Completed),
+            ]
+        );
     }
 
     #[test]

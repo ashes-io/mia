@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mia_domain::{Crash, Entry, Notice, Update};
+use mia_domain::Crash;
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
 };
@@ -200,18 +200,26 @@ fn signal(child: &Option<Child>, signal: Signal) {
 impl Output {
     /// Has the program say these lines, instead of what it writes to its standard output.
     pub fn instead(self, lines: impl Iterator<Item = String> + Send + 'static) -> Self {
-        let (sender, said) = mpsc::sync_channel(PENDING);
-        let (last, tap) = (sender.clone(), self.tap.clone());
+        let Self { said: stdout, tap } = self;
+        let (end_tx, end_rx) = mpsc::sync_channel(1);
         thread::spawn(move || {
-            let mut lines = lines.map(Said::Line);
-            lines.try_for_each(|line| sender.send(line))
-        });
-        thread::spawn(move || {
-            let mut said = self.next();
-            while let Said::Line(_) = said {
-                said = self.next();
+            while let Ok(said) = stdout.recv() {
+                if let Said::End(crash) = said {
+                    let _ = end_tx.send(crash);
+                    return;
+                }
             }
-            let _ = last.send(said);
+            let _ = end_tx.send(None);
+        });
+        let (sender, said) = mpsc::sync_channel(PENDING);
+        thread::spawn(move || {
+            for line in lines {
+                if sender.send(Said::Line(line)).is_err() {
+                    return;
+                }
+            }
+            let crash = end_rx.recv().unwrap_or(None);
+            let _ = sender.send(Said::End(crash));
         });
         Self { said, tap }
     }
@@ -229,7 +237,17 @@ impl Output {
 
     /// Has every line read from now on, and tells the reporter in the end that the program is
     /// gone. This does not wait for any of it.
-    pub fn follow(self, reporter: Arc<Reporter>, mut read: impl FnMut(&str) + Send + 'static) {
+    pub fn follow(self, reporter: Arc<Reporter>, read: impl FnMut(&str) + Send + 'static) {
+        self.follow_then(read, move |crash| reporter.exited(crash));
+    }
+
+    /// Has every line read from now on, and calls `finish` once the program is gone. This does not
+    /// wait for any of it.
+    pub fn follow_then(
+        self,
+        mut read: impl FnMut(&str) + Send + 'static,
+        finish: impl FnOnce(Option<Crash>) + Send + 'static,
+    ) {
         thread::spawn(move || {
             let crash = loop {
                 match self.next() {
@@ -237,10 +255,7 @@ impl Output {
                     Said::End(crash) => break crash,
                 }
             };
-            if let Some(crash) = crash {
-                reporter.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
-            }
-            reporter.tell(Update::Signal(mia_domain::Signal::Exited));
+            finish(crash);
         });
     }
 
@@ -336,5 +351,35 @@ mod tests {
         while rustix::process::test_kill_process(child).is_ok() {
             thread::yield_now();
         }
+    }
+
+    #[test]
+    fn another_stream_is_heard_to_its_end_without_what_standard_output_says() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo stdout-noise; echo 'boom' >&2; exit 7"]);
+        let tap = Tap::open();
+        let leash = Leash {
+            tap: tap.clone(),
+            ..Leash::default()
+        };
+        let (_program, output) = Program::start(command, &leash).unwrap();
+        let lines = (0..2).map(|nth| {
+            if nth == 1 {
+                thread::sleep(Duration::from_millis(80));
+            }
+            format!("event-{nth}")
+        });
+        let output = output.instead(lines);
+        assert_eq!(line(&output), "event-0");
+        assert_eq!(line(&output), "event-1");
+        assert_eq!(
+            end(&output),
+            Some(Crash {
+                code: Some(7),
+                words: "boom".into(),
+            })
+        );
+        let heard: Vec<_> = tap.since(0).into_iter().map(|it| it.text).collect();
+        assert_eq!(heard, ["event-0", "event-1"]);
     }
 }
