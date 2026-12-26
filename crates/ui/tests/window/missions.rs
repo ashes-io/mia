@@ -618,3 +618,63 @@ async fn the_board_of_a_swarm_holds_hundreds_of_posts_and_lets_the_user_speak(
     user.resize(360., 1100.);
     assert!(user.sees("Write to everybody, or mention someone with @…"));
 }
+
+#[gpui_kit::test]
+async fn a_mention_on_the_board_leads_to_whoever_joins_or_takes_over_later(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::swarm_with_board(Language::EN, 0);
+    workbench.posts.push(mia_domain::Post {
+        id: mia_domain::MessageId(9_000),
+        mission: id(COUPONS),
+        from: mia_domain::Speaker::Party(Party::Worker(id(FIELD))),
+        words: "@Auditor please verify the rounding.".into(),
+        wakes: Vec::new(),
+        item: None,
+        answers: None,
+        at: sample::ago(0),
+        hop: 0,
+    });
+    let mut user = at_the_mission(workbench.clone(), cx).await;
+    user.resize(1400., 900.);
+
+    let post = user.find("@Auditor please verify the rounding.").bounds();
+    let at_mention = gpui_kit::point(post.origin.x + gpui_kit::px(14.), post.center().y);
+    user.click_at(gpui_kit::MouseButton::Left, at_mention);
+    assert!(!panes(&mut user).contains(&"Auditor".into()));
+
+    let mission = workbench
+        .missions
+        .iter_mut()
+        .find(|it| it.id == id(COUPONS))
+        .unwrap();
+    let space = mission.space;
+    let portrait = mission.members[0].portrait;
+    mission.members.push(mia_domain::Member {
+        session: id(999),
+        duty: mia_domain::Duty::Review,
+        portrait,
+        takes_over: None,
+        appointment: mia_domain::Appointment::default(),
+    });
+    workbench.sessions.push(sample::session(
+        999,
+        mia_domain::Role::Worker {
+            space,
+            item: Some(mission.terms.goal),
+        },
+        "Auditor",
+        SessionState::Working,
+        0,
+    ));
+    user.show(Ok(workbench));
+
+    let post = user.find("@Auditor please verify the rounding.").bounds();
+    let at_mention = gpui_kit::point(post.origin.x + gpui_kit::px(14.), post.center().y);
+    user.click_at(gpui_kit::MouseButton::Left, at_mention);
+    assert!(
+        panes(&mut user).contains(&GOAL.into()) && panes(&mut user).contains(&"Auditor".into()),
+        "{:?}",
+        panes(&mut user)
+    );
+}

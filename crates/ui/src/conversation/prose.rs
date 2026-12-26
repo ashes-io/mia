@@ -30,19 +30,6 @@ pub enum Flow {
 /// The text of `state`, in the size and colour of what is around it. Screen readers find it whole
 /// and as it is read, without the signs of Markdown.
 pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> impl IntoElement + use<> {
-    prose_with_links(state, flow, |url, _, _, cx| open_link(url, cx), cx)
-}
-
-/// Like [`prose`], with `on_link` deciding how pressed links open.
-pub fn prose_with_links<F>(
-    state: &Entity<TextViewState>,
-    flow: Flow,
-    on_link: F,
-    cx: &App,
-) -> impl IntoElement + use<F>
-where
-    F: Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
-{
     let p = cx.palette();
     let mut code_block = StyleRefinement::default()
         .bg(p.well)
@@ -93,7 +80,7 @@ where
         .markdown_extensions(EXTENSIONS.clone())
         .selectable(true)
         .stream_fade(flow == Flow::Streaming)
-        .on_link_click(on_link)
+        .on_link_click(|url, _, _, cx| open_link(url, cx))
         .code_block_actions(|block, _, cx| copy_button("copy", block.code(), cx));
     let words = state.read(cx).rendered_text();
     div()

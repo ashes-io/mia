@@ -1,10 +1,9 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
 use gpui_kit::{
     base::{ScrollBounce, SelectableText},
     component::{
         StyledExt as _, Theme, WindowExt as _, dialog::DialogButtonProps, scroll::Scrollbar,
-        text::TextViewState,
     },
     prelude::*,
     *,
@@ -22,12 +21,10 @@ use crate::{
     album::{Album, Thing, shown_pictures},
     button, choice, circle,
     conversation::{
-        Bar, Flow, MENTION_LINK, SPEAKS, bubble, general_mentions, pictured, prepare_markdown,
-        prose_with_links, speaker, with_links_and_mentions,
+        Bar, Prose, ProseBook, SPEAKS, bubble, general_mentions, pictured, speaker,
+        with_links_and_mentions,
     },
-    empty_state, height, icon_button,
-    link::open_link,
-    main_icon_button, portrait, pt, small_button, spoken, tag,
+    empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken, tag,
     window::{
         desk::{Desk, Page, Shown},
         entries::{self, PICTURE},
@@ -253,7 +250,7 @@ struct Talk {
     chain: ChainId,
     lines: Vec<Line>,
     list: ListState,
-    texts: HashMap<MessageId, (Entity<TextViewState>, Arc<Vec<SessionId>>)>,
+    texts: ProseBook<MessageId>,
     /// Whom the user speaks to, once they have chosen.
     to: Option<Party>,
     tell: Option<Entity<Tell>>,
@@ -288,10 +285,12 @@ impl Talk {
         cx.observe_in(desk, window, |talk, _, window, cx| talk.follow(window, cx))
             .detach();
         // Everything may have another height now.
-        cx.observe_global::<Theme>(|talk, _| talk.list.remeasure())
-            .detach();
+        cx.observe_global::<Theme>(|talk, cx| {
+            talk.list.remeasure();
+            cx.notify();
+        })
+        .detach();
         cx.observe_global::<Language>(|talk, cx| {
-            talk.texts.clear();
             talk.list.remeasure();
             cx.notify();
         })
@@ -302,7 +301,7 @@ impl Talk {
             lines: Vec::new(),
             // The newest stays in sight.
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
-            texts: HashMap::new(),
+            texts: ProseBook::default(),
             to: None,
             tell: None,
             albums: HashMap::new(),
@@ -505,29 +504,20 @@ impl Talk {
         let project = workbench
             .space_of(message.from)
             .and_then(|space| space.project);
-        let (text, mentioned) = self
-            .texts
-            .entry(message.id)
-            .or_insert_with(|| {
-                let found = general_mentions(&message.text, project, workbench, l);
-                let prepared = prepare_markdown(&message.text, &found);
-                let state = cx.new(|cx| TextViewState::markdown(&prepared.markdown, cx));
-                (state, prepared.sessions)
-            })
-            .clone();
+        let mentions = general_mentions(&message.text, project, workbench, l);
         let desk = self.desk.clone();
-        let on_link =
-            move |url: &SharedString, event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                if let Some(nth) = url.strip_prefix(MENTION_LINK) {
-                    if let Ok(nth) = nth.parse::<usize>()
-                        && let Some(&session) = mentioned.get(nth)
-                    {
-                        (entries::opens(&desk, session.into()))(event, window, cx);
-                    }
-                    return;
-                }
-                open_link(url, cx);
-            };
+        let prose = self.texts.draw(
+            message.id,
+            Prose::still(&message.text, mentions),
+            |this, _, cx| {
+                this.list.remeasure();
+                cx.notify();
+            },
+            move |session, event, window, cx| {
+                (entries::opens(&desk, session.into()))(event, window, cx);
+            },
+            cx,
+        );
         let is_canceled = way == Way::Going(Delivery::Canceled);
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
@@ -556,7 +546,7 @@ impl Talk {
             .card(cx)
             .reading()
             .when(is_canceled, |it| it.text_color(p.faint))
-            .child(prose_with_links(&text, Flow::Still, on_link, cx));
+            .child(prose);
         let id = ("message", message.id.0);
         speaker(id, l.said_to(&from, how, &to), picture, head)
             // Only as wide as what is said.
@@ -736,6 +726,7 @@ impl Talk {
 
 impl Render for Talk {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.texts.begin_frame();
         let has_list = has_room_for_both(window, cx);
         let talk = cx.weak_entity();
         let lines = list(self.list.clone(), move |nth, _, cx| {

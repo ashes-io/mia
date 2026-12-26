@@ -264,3 +264,40 @@ async fn work_that_others_judge_is_followed_until_it_is_joined(cx: &mut TestAppC
         assert!(user.sees(words), "{words}");
     }
 }
+
+#[gpui_kit::test]
+async fn a_mention_in_a_message_between_bots_leads_to_a_worker_that_starts_later(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = exchanges(Language::EN);
+    workbench.messages.push(Message {
+        id: MessageId(9_001),
+        chain: id(RELEASE),
+        hop: 3,
+        from: Party::Bot(sample::space(IRIS)),
+        to: Party::Bot(sample::space(CELIA)),
+        kind: Kind::Note,
+        text: "@Verifier please check the changelog.".into(),
+        item: None,
+        sent_at: ago(0),
+        delivery: Delivery::Delivered,
+    });
+    let mut user = User::of(workbench.clone(), cx).await;
+    user.resize(1400., 2000.);
+    user.click("Messages");
+    assert!(user.sees("@Verifier please check the changelog."));
+
+    workbench.sessions.push(sample::session(
+        998,
+        sample::worker(CELIA, 12),
+        "Verifier",
+        SessionState::Working,
+        0,
+    ));
+    user.show(Ok(workbench));
+
+    let bounds = user.find("@Verifier please check the changelog.").bounds();
+    let at_mention = gpui_kit::point(bounds.origin.x + gpui_kit::px(14.), bounds.center().y);
+    user.click_at(gpui_kit::MouseButton::Left, at_mention);
+    assert!(user.names(Role::Group).contains(&"Verifier".into()));
+}
