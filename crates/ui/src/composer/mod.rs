@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, Entry, Prompt, Role, Session, SessionCommand, SessionId, SessionState, Subject,
-    WishedMission, Words,
+    Bot, Entry, Prompt, Role, Session, SessionCommand, SessionId, SessionState, WishedMission,
+    Words,
 };
 
 pub use self::queue::queue;
@@ -32,10 +32,7 @@ use crate::{
     setup::{Room, Setup},
     small_button, spoken,
     team::teams,
-    window::{
-        desk::{Asked, Desk, Shown},
-        entries,
-    },
+    window::desk::Desk,
     words_field::{WordsField, Wrote},
 };
 
@@ -128,7 +125,7 @@ impl Composer {
 
     /// Gives the agent what is written and shown. `at_once` does not wait for the end of its turn.
     fn say(&mut self, at_once: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(asked) = self.answers_question(cx) {
+        if let Some(asked) = self.desk.read(cx).text_question(self.session, cx) {
             let words = self.words.read(cx).said(cx);
             self.write(Words::default(), window, cx);
             let answered = self.desk.update(cx, |desk, cx| {
@@ -285,31 +282,9 @@ impl Composer {
         Some(pictures.px(pt(13.)).pt(pt(12.)))
     }
 
-    /// The question standing above the field that takes what is written here as its answer.
-    fn answers_question(&self, cx: &App) -> Option<Asked> {
-        let asked = self.desk.read(cx).question(self.session, cx)?;
-        match &asked {
-            Asked::ByItem(_) => Some(asked),
-            Asked::BySession(_, id) => {
-                let inquiry = self.closeup.read(cx).inquiry(id)?;
-                matches!(inquiry.subject, Subject::Decisions(_)).then_some(asked)
-            }
-        }
-    }
-
     /// What the agent has stopped for, because the user can answer it or write something else.
     fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let desk = &self.desk;
-        let card = match desk.read(cx).question(self.session, cx)? {
-            Asked::BySession(session, id) => {
-                let inquiry = self.closeup.read(cx).inquiry(&id).cloned()?;
-                asking::card(desk, session, &inquiry, Shown::InPlace, window, cx)
-            }
-            Asked::ByItem(item) => {
-                let item = desk.read(cx).workbench().item(item).cloned()?;
-                entries::decision(desk, &item, Shown::InPlace, window, cx)?
-            }
-        };
+        let card = asking::in_session(&self.desk, self.session, window, cx)?;
         let question = div()
             .id("question")
             // It may be a long command, and what was said before belongs to it.
@@ -327,7 +302,7 @@ impl Composer {
         let l = cx.language();
         let hint = if self.is_empty(cx) {
             return None;
-        } else if self.answers_question(cx).is_some() {
+        } else if self.desk.read(cx).text_question(self.session, cx).is_some() {
             l.answers_the_question()
         } else if in_turn(session) {
             l.waits_for_the_end_of_the_turn()
@@ -348,7 +323,7 @@ impl Composer {
     fn foot(&self, session: &Session, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let (is_empty, in_turn) = (self.is_empty(cx), in_turn(session));
-        let answers_question = self.answers_question(cx).is_some();
+        let answers_question = self.desk.read(cx).text_question(self.session, cx).is_some();
         let stop = in_turn.then(|| {
             let (icon, name) = (Icon::Stop.filled(), l.stop_with_escape());
             // Beside another main button it steps back.
@@ -428,8 +403,8 @@ impl Composer {
     /// Says to whom the user speaks here.
     fn name_the_reader(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.language();
-        let answers = self.answers_question(cx);
         let desk = self.desk.read(cx);
+        let answers = desk.text_question(self.session, cx);
         let who = desk.who(session, cx);
         let is_member = desk.workbench().mission_of(session.id).is_some();
         let invitation = SharedString::from(match answers {

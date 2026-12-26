@@ -11,14 +11,15 @@ use mia_domain::{
 };
 
 use super::{
-    desk::{Asked, Desk, Shown},
+    desk::{Desk, Shown},
     landing,
     pane::{Content, Ghost, Held},
     words::joined,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, DecisionCard, Icon, Language, Row, Sign,
-    Tones, asking,
+    Tones,
+    asking::{self, Asked},
     declared::steps_bar,
     mission::{MissionStands, Progress},
     portrait, pt, sign,
@@ -69,7 +70,7 @@ pub fn decision(
     let asked = Asked::ByItem(id);
     let is_answered = desk.read(cx).is_answered(&asked);
     let reply = desk.update(cx, |desk, cx| {
-        desk.reply(asked, shown, std::slice::from_ref(decision), window, cx)
+        desk.reply(asked, std::slice::from_ref(decision), window, cx)
     });
     let now = desk.read(cx).now();
     let card = DecisionCard::questions(ElementId::Uuid(id.into()), &reply)

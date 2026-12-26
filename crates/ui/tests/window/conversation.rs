@@ -587,6 +587,48 @@ async fn several_questions_are_answered_where_the_work_stopped(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+async fn questions_shown_in_the_side_panel_and_above_the_field_share_one_reply(
+    cx: &mut TestAppContext,
+) {
+    let home = 100 + sample::CELIA;
+    let mut workbench = sample::workbench(Language::EN);
+    workbench.items.clear();
+    let session = workbench
+        .sessions
+        .iter_mut()
+        .find(|it| it.id == id(home))
+        .unwrap();
+    session.state = SessionState::Asking(Dialog::Question);
+    let memory = json!({
+        "language": "English",
+        "panes": sample::panes(&[&[home]]),
+        "panel": "Items",
+        "side_open": true,
+    });
+    workbench.settings.insert("window".into(), memory);
+    let live = Live {
+        inquiries: vec![sample::questions(Language::EN)],
+        ..Live::default()
+    };
+    let talk = Script::since(9).after(0, user("Fix it")).now(live);
+    let backstage = Backstage::with([(id(home), talk)]);
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+
+    user.click_in("side", "An error of its own");
+    user.click("Message");
+    user.type_in("0.9");
+    user.press("enter");
+
+    let answers = vec![vec!["An error of its own".into()], vec!["0.9".into()]];
+    let answer = SessionCommand::Answer {
+        session: id(home),
+        inquiry: InquiryId("questions".into()),
+        response: Response::Answers(answers),
+    };
+    assert_eq!(user.asked(), [answer.into()]);
+}
+
+#[gpui_kit::test]
 async fn a_number_gives_an_answer(cx: &mut TestAppContext) {
     let talk = sample::publish(Language::EN);
     let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
@@ -647,6 +689,52 @@ async fn what_a_bot_asks_about_an_item_stands_at_its_field_once_it_has_stopped(
     let item = id(12);
     let words = "Not yet".into();
     assert_eq!(user.asked(), [ItemCommand::Answer { item, words }.into()]);
+}
+
+#[gpui_kit::test]
+async fn an_item_decision_in_flight_stays_guarded_across_unrelated_updates(
+    cx: &mut TestAppContext,
+) {
+    let home = id(100 + sample::CELIA);
+    let mut workbench = sample::workbench(Language::EN);
+    workbench
+        .items
+        .iter_mut()
+        .find(|item| item.id == id(12))
+        .unwrap()
+        .asker = Some(home);
+    let panes = sample::panes(&[&[100 + sample::CELIA]]);
+    let memory = json!({ "language": "English", "panes": panes });
+    workbench.settings.insert("window".into(), memory);
+    let talk = Script::since(9).after(0, user("Fix it")).over();
+    let backstage = Backstage::with([(home, talk)]);
+    let mut user = User::with(Ok(Arc::new(workbench.clone())), backstage, cx).await;
+
+    let release = user.backstage.hold_next();
+    user.press("alt-3");
+    let first: Command = ItemCommand::Answer {
+        item: id(12),
+        words: "Not yet".into(),
+    }
+    .into();
+    assert_eq!(user.asked(), std::slice::from_ref(&first));
+
+    // Another workbench update while the answer is still on its way must not re-enable it.
+    user.show(Ok(workbench.clone()));
+    user.press("alt-1");
+    assert_eq!(user.asked(), std::slice::from_ref(&first));
+
+    // Once the command has arrived and mia still asks on the item, a fresh answer is allowed.
+    release.send_blocking(Ok(())).unwrap();
+    user.cx.run_until_parked();
+    user.show(Ok(workbench));
+    user.press("alt-1");
+    let second: Command = ItemCommand::Answer {
+        item: id(12),
+        words: "Merge".into(),
+    }
+    .into();
+    assert_eq!(user.asked(), [first, second]);
 }
 
 #[gpui_kit::test]
