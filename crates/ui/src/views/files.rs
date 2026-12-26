@@ -8,8 +8,8 @@ use mia_domain::{BotFile, BotId, Space};
 use super::section;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, KeyboardRing as _, Surfaces as _, TextSize as _,
-    bot::{Files, spaces},
-    form_name, height, long_choice, problem_note, pt, radius, spoken,
+    bot::{Files, show_instructions, spaces},
+    button, form_name, height, long_choice, problem_note, pt, radius, spoken,
     window::{desk::Desk, words::joined},
 };
 
@@ -222,6 +222,18 @@ fn sheet(text: Stateful<Div>, cx: &App) -> Stateful<Div> {
 impl Render for BotFiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
+        let active_session = (!self.has_choice)
+            .then(|| self.desk.read(cx).current().map(|session| session.id))
+            .flatten();
+        let instructions = active_session.map(|session| {
+            let desk = self.desk.clone();
+            let open = button("view-instructions", l.view_instructions()).on_click(
+                move |_, window, cx| {
+                    show_instructions(&desk, session, window, cx);
+                },
+            );
+            section(l.instructions(), l.what_instructions_are(), Some(open), cx)
+        });
         let identity = self.file(
             &BotFile::Identity,
             l.identity(),
@@ -251,6 +263,7 @@ impl Render for BotFiles {
             .v_flex()
             .gap(pt(12.))
             .children(problem.map(|problem| problem_note(problem, cx)))
+            .children(instructions)
             .child(identity)
             .child(memory)
             .children(topics)

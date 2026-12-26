@@ -28,9 +28,9 @@ use jiff::SignedDuration;
 use mia_bridge::{DebugCall, DebugQuestion, Debugging, Responder, ToolResult};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, DataError, Event,
-    FolderListing, Installation, Loss, Matter, ModelSpec, Obstacle, OptionValue, Picture,
-    PictureId, Profile, Refused, RemoteChange, RemoteLine, RemoteStatus, Run, Secret, SessionId,
-    Space, Trouble, Workbench, Written,
+    FolderListing, Installation, KeptWorkflow, Loss, Matter, ModelSpec, Obstacle, OptionValue,
+    Picture, PictureId, Profile, Refused, RemoteChange, RemoteLine, RemoteStatus, Run, Secret,
+    SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Position};
 use mia_keyring::SystemKeyring;
@@ -899,6 +899,31 @@ impl Host for Behind {
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>> {
         let files = self.0.service.files(space);
         cx.spawn(async move |_| Ok(files.get().await?.into_iter().collect()))
+    }
+
+    fn instructions(
+        &self,
+        session: SessionId,
+        cx: &mut App,
+    ) -> Task<Result<SessionInstructions, Refused>> {
+        let instructions = self.0.service.instructions(session);
+        cx.spawn(async move |_| instructions.get().await)
+    }
+
+    fn workflows(&self, space: Space, cx: &mut App) -> Task<Result<Vec<KeptWorkflow>, Refused>> {
+        let workflows = self.0.service.workflows(space);
+        cx.spawn(async move |_| workflows.get().await)
+    }
+
+    fn keep_workflow(
+        &self,
+        space: Space,
+        name: String,
+        script: String,
+        cx: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        let kept = self.0.service.keep_workflow(space, name, script);
+        cx.spawn(async move |_| kept.get().await)
     }
 
     fn browser(&self) -> Rc<dyn mia_ui::Browser> {

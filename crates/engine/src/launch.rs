@@ -6,10 +6,11 @@ use std::{io, path::PathBuf, sync::Arc};
 use mia_agents::{
     Agent, Cli, CliError, Connection, Leash, Mia, OpenError, Settings, Setup, Updates, View,
 };
-use mia_bridge::Bridge;
+use mia_bridge::{Bridge, Offers};
 use mia_domain::{
     AgentId, AgentPreferences, AgentSettings, Cancel, Installation, Mode, ModelSpec, Obstacle,
-    Refused, Role, Session, SessionId, Space, TrustedFolder, Variable, Worktree,
+    Refused, Role, Session, SessionId, SessionInstructions, Space, TrustedFolder, Variable,
+    Worktree,
 };
 use mia_git::Git;
 use mia_keyring::{Keyring, Place};
@@ -38,8 +39,8 @@ pub struct Launch {
     who: Option<Who>,
     session: SessionId,
     role: Role,
-    /// What the agent writes to the user in.
-    language: &'static str,
+    pub instructions: String,
+    pub tools: Vec<String>,
     mode: Mode,
     private: PathBuf,
     resume: Option<String>,
@@ -92,13 +93,7 @@ impl Launch {
             self.bridge.offer_board(self.session);
         }
         let setup = Setup {
-            instructions: instructions::of(
-                self.role,
-                self.who.as_ref(),
-                self.browser,
-                self.language,
-            )
-            .map_err(|error| Obstacle::Failed(error.to_string()))?,
+            instructions: self.instructions,
             folder,
             private: self.private,
             resume: self.resume,
@@ -137,6 +132,11 @@ impl Core {
         }
         let mut agents: AgentSettings = self.setting(AgentSettings::NAME);
         let leash = Leash::default();
+        let who = self.who(session).map_err(failed)?;
+        let browser = self.has_browser(session);
+        let instructions = instructions::of(session.role, who.as_ref(), browser, self.language())
+            .map_err(|error| Obstacle::Failed(error.to_string()))?;
+        let tools = session_tools(session.role, who.as_ref(), browser);
         Ok(Launch {
             git: self.git(leash.cancel.clone()),
             leash,
@@ -146,18 +146,44 @@ impl Core {
             installation: agents.agents.remove(id).unwrap_or_default(),
             keyring: self.keyring.clone(),
             folder: self.folder(session)?,
-            who: self.who(session).map_err(failed)?,
+            who,
             session: session.id,
             role: session.role,
-            language: self.language(),
+            instructions,
+            tools,
             mode: session.mode,
             private: self.private.join(session.id.to_string()),
             resume: session.native_id.clone(),
             settings: self.settings_for(session),
-            browser: self.has_browser(session),
+            browser,
             bridge: self.bridge.clone(),
             program: self.program.clone(),
         })
+    }
+
+    /// The exact startup instructions and Mia tools of a session, as launched when its program
+    /// runs now, or assembled from current state when idle.
+    pub fn instructions(&self, id: SessionId) -> Result<SessionInstructions, Refused> {
+        let session = self.ledger.workbench().session(id).ok_or(Refused::Gone)?;
+        if let Some(program) = self.programs.get(&id) {
+            return Ok(SessionInstructions {
+                text: program.instructions.clone(),
+                tools: program.tools.clone(),
+            });
+        }
+        let who = self
+            .who(session)
+            .map_err(|error| Refused::Unreadable(error.to_string()))?;
+        let browser = self.has_browser(session);
+        let text = instructions::of(session.role, who.as_ref(), browser, self.language())
+            .map_err(|error| Refused::Unreadable(error.to_string()))?;
+        let tools = session_tools(session.role, who.as_ref(), browser);
+        Ok(SessionInstructions { text, tools })
+    }
+
+    pub fn session_tools(&self, session: &Session, browser: bool) -> Vec<String> {
+        let who = self.who(session).ok().flatten();
+        session_tools(session.role, who.as_ref(), browser)
     }
 
     /// The bot that works or talks in a session, if there is one.
@@ -327,4 +353,16 @@ fn no_worktree(error: mia_git::Error) -> Obstacle {
 
 fn failed(error: io::Error) -> Obstacle {
     Obstacle::Failed(error.to_string())
+}
+
+pub fn session_tools(role: Role, who: Option<&Who>, browser: bool) -> Vec<String> {
+    let offers = Offers {
+        browser,
+        mission: who.and_then(Who::in_mission),
+        board: who.is_some_and(|who| who.has_board),
+    };
+    mia_bridge::names(role, offers)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }

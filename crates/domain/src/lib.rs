@@ -115,7 +115,9 @@ pub use review::{
 };
 pub use schedule::{Cron, CronError, Due, Schedule, Weekly};
 pub use secret::{KeyringError, Secret};
-pub use session::{Dialog, Obstacle, Outcome, Role, Session, SessionState, Signal, Spent};
+pub use session::{
+    Dialog, Obstacle, Outcome, Role, Session, SessionInstructions, SessionState, Signal, Spent,
+};
 pub use settings::{AgentPreferences, AgentSettings, BrowserSettings, Variable};
 pub use shared_list::SharedList;
 pub use space::{Contents, Space};
@@ -132,7 +134,7 @@ pub use user::UserSettings;
 pub use words::Words;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
 pub use workflow::{
-    CallState, ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine, ScriptPosition,
-    Workflow,
+    CallState, KeptWorkflow, ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine,
+    ScriptPosition, Workflow,
 };
 pub use worktree::{CommitId, Worktree};

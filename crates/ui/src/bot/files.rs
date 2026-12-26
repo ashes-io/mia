@@ -1,21 +1,32 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
+    time::Duration,
 };
 
 use gpui_kit::{
-    component::{Disableable as _, StyledExt as _, button::ButtonVariants as _},
+    base::SelectableText,
+    component::{Disableable as _, StyledExt as _, WindowExt as _, button::ButtonVariants as _},
     prelude::*,
     *,
 };
 use jiff::Timestamp;
-use mia_domain::{BotCommand, BotFile, ChangeKind, FileChange, Hunk, Refused, Space, Written};
+use mia_domain::{
+    BotCommand, BotFile, ChangeKind, FileChange, Hunk, Refused, SessionId, SessionInstructions,
+    Space, Written,
+};
 
 use super::Paper;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Host, Language, STRONG, Surfaces as _, TextSize as _,
-    button, diff, pt, spoken,
+    ActiveLanguage as _, ActivePalette as _, Host, Icon, Language, Measures as _, STRONG,
+    Surfaces as _, TextSize as _, agent_tile, button, diff, problem_note, pt, small_button, spoken,
+    window::{desk::Desk, words::joined},
 };
+
+/// Read-only files longer than this fold behind a quiet "Show all" toggle so later sections stay
+/// in sight. Long lines count by how they wrap across the narrow side panel.
+const PREVIEW_LINES: usize = 8;
+const PREVIEW_COLS: usize = 44;
 
 /// The files of a bot in one of its spaces, and what the user is writing into them.
 ///
@@ -26,6 +37,7 @@ pub struct Files {
     host: Rc<dyn Host>,
     space: Space,
     sheets: BTreeMap<BotFile, Sheet>,
+    unfolded: BTreeSet<BotFile>,
     /// Why the files cannot be read, or the last thing could not be written.
     problem: Option<Refused>,
     /// There is at most one of each, and the later one gives up the earlier.
@@ -36,6 +48,8 @@ pub struct Files {
 /// One file.
 struct Sheet {
     paper: Entity<Paper>,
+    preview: Entity<Paper>,
+    has_more: bool,
     /// What the text on the paper was made from. `None` if there was no such file.
     seen: Option<String>,
     changed_at: Option<Timestamp>,
@@ -57,6 +71,7 @@ impl Files {
             host,
             space,
             sheets: BTreeMap::new(),
+            unfolded: BTreeSet::new(),
             problem: None,
             reading: None,
             saving: None,
@@ -120,6 +135,8 @@ impl Files {
         for file in &all {
             self.sheets.entry(file.clone()).or_insert_with(|| Sheet {
                 paper: cx.new(|cx| Paper::new(l.file(file), "", cx)),
+                preview: cx.new(|cx| Paper::new(l.file(file), "", cx)),
+                has_more: false,
                 seen: None,
                 changed_at: None,
                 other: None,
@@ -145,7 +162,7 @@ impl Files {
         if let Some(sheet) = self.sheets.get_mut(file) {
             sheet.other = None;
             let text = sheet.seen.clone().unwrap_or_default();
-            sheet.paper.update(cx, |paper, cx| paper.replace(text, cx));
+            sheet.replace_text(text, cx);
         }
         self.look(cx);
         cx.notify();
@@ -201,9 +218,7 @@ impl Files {
         sheet.seen = other;
         match way {
             Way::KeepMine => self.save(file, cx),
-            Way::TakeOther => sheet
-                .paper
-                .update(cx, |paper, cx| paper.replace(theirs, cx)),
+            Way::TakeOther => sheet.replace_text(theirs, cx),
             Way::PutTogether => sheet.paper.update(cx, |paper, cx| {
                 let mine = paper.text(cx);
                 paper.replace(format!("{}\n\n{mine}", theirs.trim_end()), cx);
@@ -262,11 +277,35 @@ impl Files {
 
     /// The text of a file, or where it is written, below what has to be decided first.
     pub fn text(&self, file: &BotFile, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let l = cx.language();
         let sheet = self.sheets.get(file)?;
         let by_key = file.clone();
+        let can_fold = sheet.has_more && !sheet.paper.read(cx).is_edited() && sheet.other.is_none();
+        let is_unfolded = self.unfolded.contains(file);
+        let shown_paper = match can_fold && !is_unfolded {
+            true => sheet.preview.clone(),
+            false => sheet.paper.clone(),
+        };
+        let toggle = can_fold.then(|| {
+            let label = match is_unfolded {
+                false => l.show_all(),
+                true => l.show_less(),
+            };
+            let target = file.clone();
+            div().h_flex().child(
+                button((ElementId::from("rest"), l.file(file)), label)
+                    .ghost()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.unfolded.remove(&target) {
+                            this.unfolded.insert(target.clone());
+                        }
+                        cx.notify();
+                    })),
+            )
+        });
         Some(
             div()
-                .id((ElementId::from("text"), cx.language().file(file)))
+                .id((ElementId::from("text"), l.file(file)))
                 .v_flex()
                 .gap(pt(8.))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
@@ -281,7 +320,8 @@ impl Files {
                     }
                 }))
                 .children(self.difference(file, sheet, cx))
-                .child(sheet.paper.clone()),
+                .child(shown_paper)
+                .children(toggle),
         )
     }
 
@@ -339,11 +379,26 @@ impl Sheet {
         self.paper.read(cx).text(cx) == self.seen.as_deref().unwrap_or_default()
     }
 
+    fn replace_text(&mut self, text: String, cx: &mut App) {
+        match excerpt(&text) {
+            Some(short) => {
+                self.has_more = true;
+                self.preview
+                    .update(cx, |preview, cx| preview.replace(short, cx));
+            }
+            None => {
+                self.has_more = false;
+                self.preview
+                    .update(cx, |preview, cx| preview.replace("", cx));
+            }
+        }
+        self.paper.update(cx, |paper, cx| paper.replace(text, cx));
+    }
+
     /// The file holds what was on the paper when it was saved. The user may have gone on writing.
     fn settle(&mut self, text: String, cx: &mut App) {
         if self.paper.read(cx).text(cx) == text {
-            self.paper
-                .update(cx, |paper, cx| paper.replace(text.clone(), cx));
+            self.replace_text(text.clone(), cx);
         }
         self.seen = Some(text);
     }
@@ -365,7 +420,257 @@ impl Sheet {
         }
         self.other = None;
         self.seen = now;
-        self.paper.update(cx, |paper, cx| paper.replace(text, cx));
+        self.replace_text(text, cx);
+    }
+}
+
+fn excerpt(text: &str) -> Option<String> {
+    let mut head = Vec::new();
+    let mut visual_lines = 0usize;
+    let mut truncated = false;
+
+    for line in text.lines() {
+        if visual_lines >= PREVIEW_LINES {
+            truncated = true;
+            break;
+        }
+        let needed = visual_cols(line).max(1).div_ceil(PREVIEW_COLS);
+        let left = PREVIEW_LINES - visual_lines;
+        if needed <= left {
+            head.push(line.to_owned());
+            visual_lines += needed;
+        } else {
+            head.push(shorten_line(line, left * PREVIEW_COLS));
+            truncated = true;
+            break;
+        }
+    }
+    if !truncated {
+        return None;
+    }
+    let mut preview = head.join("\n");
+    let fences = preview
+        .lines()
+        .filter(|line| line.trim_start().starts_with("```"))
+        .count();
+    if fences % 2 == 1 {
+        preview.push_str("\n```");
+    }
+    Some(preview)
+}
+
+fn visual_cols(line: &str) -> usize {
+    line.chars()
+        .map(|ch| if ch.is_ascii() { 1 } else { 2 })
+        .sum()
+}
+
+fn shorten_line(line: &str, max_cols: usize) -> String {
+    let mut cols = 0usize;
+    let mut end = line.len();
+    for (idx, ch) in line.char_indices() {
+        cols += if ch.is_ascii() { 1 } else { 2 };
+        if cols > max_cols {
+            end = idx;
+            break;
+        }
+    }
+    let prefix = &line[..end];
+    let cut = prefix
+        .rfind(char::is_whitespace)
+        .filter(|&idx| idx > end / 2)
+        .unwrap_or(end);
+    format!("{}…", line[..cut].trim_end())
+}
+
+/// Opens a dialog showing the exact raw startup instructions and Mia MCP tools of `session`.
+pub fn show_instructions(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(known) = desk.read(cx).workbench().session(session).cloned() else {
+        return;
+    };
+    let who = desk.read(cx).who(&known, cx);
+    let view = cx.new(|cx| InstructionsDialog::new(desk, session, cx));
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let l = cx.language();
+        let title: SharedString = match who.trim().is_empty() {
+            true => l.instructions().into(),
+            false => l.instructions_of(&who).into(),
+        };
+        dialog
+            .w(cx.pixels(pt(640.)))
+            .title(title)
+            .child(view.clone())
+    });
+}
+
+struct InstructionsDialog {
+    desk: Entity<Desk>,
+    session: SessionId,
+    loaded: Option<Result<SessionInstructions, Refused>>,
+    copied: bool,
+    _loading: Task<()>,
+    _reset_copied: Option<Task<()>>,
+}
+
+impl InstructionsDialog {
+    fn new(desk: &Entity<Desk>, session: SessionId, cx: &mut Context<Self>) -> Self {
+        let host = desk.read(cx).host().clone();
+        let fetched = host.instructions(session, cx);
+        let loading = cx.spawn(async move |this, cx| {
+            let outcome = fetched.await;
+            this.update(cx, |this, cx| {
+                this.loaded = Some(outcome);
+                cx.notify();
+            })
+            .ok();
+        });
+        Self {
+            desk: desk.clone(),
+            session,
+            loaded: None,
+            copied: false,
+            _loading: loading,
+            _reset_copied: None,
+        }
+    }
+
+    fn copy(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.copied = true;
+        self._reset_copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                this.copied = false;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    fn metadata(&self, cx: &App) -> Div {
+        let p = cx.palette();
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let Some(known) = workbench.session(self.session) else {
+            return div();
+        };
+        let profile = state.agents().read(cx).profile(&known.agent.agent).cloned();
+        let agent_name = profile
+            .as_ref()
+            .map_or_else(|| known.agent.agent.0.clone(), |it| it.name.clone());
+        let parts = [Some(agent_name)]
+            .into_iter()
+            .chain([known.agent.selection.model.clone()])
+            .chain([workbench.project_name(known.project)])
+            .flatten();
+        div()
+            .h_flex()
+            .min_w_0()
+            .gap(pt(6.))
+            .children(profile.map(|it| agent_tile(it.tile, pt(16.))))
+            .child(spoken(joined(parts)).detail().truncate().text_color(p.soft))
+    }
+}
+
+impl Render for InstructionsDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = cx.language();
+        let p = cx.palette();
+        let raw_text = match &self.loaded {
+            Some(Ok(instructions)) => instructions.text.clone(),
+            _ => String::new(),
+        };
+        let tools = match &self.loaded {
+            Some(Ok(instructions)) => instructions.tools.clone(),
+            _ => Vec::new(),
+        };
+        let (copy_icon, copy_label) = match self.copied {
+            false => (Icon::Copy, l.copy()),
+            true => (Icon::Done, l.copied_instructions()),
+        };
+        let text_to_copy = raw_text.clone();
+        let copy = small_button("copy-instructions", copy_label)
+            .icon(copy_icon)
+            .accessibility_label(l.copy())
+            .disabled(raw_text.is_empty())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.copy(text_to_copy.clone(), cx);
+            }));
+
+        let tools_section = (!tools.is_empty()).then(|| {
+            let chips = tools.into_iter().map(|tool| {
+                div()
+                    .px(pt(6.))
+                    .py(pt(2.))
+                    .rounded(pt(5.))
+                    .bg(p.quiet)
+                    .code()
+                    .text_color(p.soft)
+                    .child(spoken(tool))
+            });
+            div()
+                .v_flex()
+                .gap(pt(5.))
+                .child(spoken(l.mia_tools()).label().text_color(p.faint))
+                .child(div().h_flex().flex_wrap().gap(pt(4.)).children(chips))
+        });
+
+        let body = match &self.loaded {
+            None => div().into_any_element(),
+            Some(Err(refused)) => problem_note(l.refused(refused), cx).into_any_element(),
+            Some(Ok(instructions)) if instructions.text.trim().is_empty() => {
+                spoken(l.no_instructions_for_session())
+                    .list()
+                    .text_color(p.faint)
+                    .into_any_element()
+            }
+            Some(Ok(instructions)) => div()
+                .id("raw-instructions-text")
+                .role(Role::Label)
+                .aria_label(instructions.text.clone())
+                .test_support()
+                .code()
+                .line_height(relative(1.55))
+                .text_color(p.ink)
+                .child(
+                    SelectableText::new("raw-instructions", instructions.text.clone())
+                        .in_paint_order(),
+                )
+                .into_any_element(),
+        };
+
+        div()
+            .id("session-instructions")
+            .test_support()
+            .v_flex()
+            .gap(pt(10.))
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(pt(8.))
+                    .child(self.metadata(cx))
+                    .child(copy.flex_none()),
+            )
+            .children(tools_section)
+            .child(
+                div()
+                    .id("raw-instructions-well")
+                    .max_h(pt(420.))
+                    .overflow_y_scroll()
+                    .p(pt(12.))
+                    .well(cx)
+                    .child(body),
+            )
     }
 }
 

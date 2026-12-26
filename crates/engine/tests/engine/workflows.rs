@@ -630,3 +630,75 @@ fn ending_mia_while_a_script_call_probes_the_team_leaves_the_call_open() {
     let told = later.stage.enter().begins();
     assert!(told.contains("checked"), "{told}");
 }
+
+#[test]
+fn engine_lists_and_keeps_workflows_for_project_and_global_spaces_and_rejects_traversal() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    let project = bench.repository("decoder");
+    let in_project = bench.joins(bot, project);
+    let global = space(bot);
+
+    bench
+        .engine
+        .keep_workflow(
+            global,
+            "triage".into(),
+            "# Triage issues\nprint('global')\n".into(),
+        )
+        .wait()
+        .unwrap();
+    bench
+        .engine
+        .keep_workflow(
+            in_project,
+            "release".into(),
+            "# Check release\nprint('project')\n".into(),
+        )
+        .wait()
+        .unwrap();
+    assert!(
+        bench
+            .engine
+            .keep_workflow(in_project, "../escape".into(), "print('bad')\n".into())
+            .wait()
+            .is_err()
+    );
+
+    let listed_project = bench.engine.workflows(in_project).wait().unwrap();
+    assert_eq!(
+        listed_project,
+        vec![
+            KeptWorkflow {
+                name: "release".into(),
+                description: Some("Check release".into()),
+                script: "# Check release\nprint('project')\n".into(),
+                is_project: true,
+            },
+            KeptWorkflow {
+                name: "triage".into(),
+                description: Some("Triage issues".into()),
+                script: "# Triage issues\nprint('global')\n".into(),
+                is_project: false,
+            },
+        ]
+    );
+    let listed_global = bench.engine.workflows(global).wait().unwrap();
+    assert_eq!(listed_global.len(), 1);
+    assert_eq!(listed_global[0].name, "triage");
+    assert!(!listed_global[0].is_project);
+
+    bench.does(ProjectCommand::Trust {
+        project,
+        trusted: false,
+    });
+    assert_eq!(
+        bench
+            .engine
+            .keep_workflow(in_project, "untrusted".into(), "print(1)\n".into())
+            .wait(),
+        Err(Refused::Agent(Obstacle::NotTrusted))
+    );
+    let untrusted_list = bench.engine.workflows(in_project).wait().unwrap();
+    assert_eq!(untrusted_list, listed_global);
+}

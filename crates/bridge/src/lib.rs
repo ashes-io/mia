@@ -28,6 +28,6 @@ pub use program::{debug, debug_with, hook, hook_with, mcp, mcp_with};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
 pub use tools::{
     Call, Fault, FormationName, InMission, ItemChange, ItemUpdate, NewAutomation, NewFinding,
-    NewJudgement, NewMember, NewMission, NewPart, NewPost, NewRequirement, NewWake, Reading,
-    Report, SendKind, UserQuestion, may_be_mias,
+    NewJudgement, NewMember, NewMission, NewPart, NewPost, NewRequirement, NewWake, Offers,
+    Reading, Report, SendKind, UserQuestion, may_be_mias, names,
 };

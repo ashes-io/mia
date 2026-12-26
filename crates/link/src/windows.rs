@@ -614,6 +614,13 @@ impl Caller {
                     voice.send(&answer(number, &files));
                 })
             }
+            Ask::Instructions(session) => self.once(number, engine.instructions(session)),
+            Ask::Workflows(space) => self.once(number, engine.workflows(space)),
+            Ask::KeepWorkflow {
+                space,
+                name,
+                script,
+            } => self.once(number, engine.keep_workflow(space, name, script)),
             Ask::KeepPicture {
                 session,
                 id,

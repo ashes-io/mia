@@ -11,8 +11,9 @@ use gpui_kit::{App, Task, WeakEntity};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, FolderListing,
-    Installation, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId, Profile, Refused,
-    RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId, Space, Written,
+    Installation, KeptWorkflow, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId,
+    Profile, Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId,
+    SessionInstructions, Space, Written,
 };
 use mia_models::{CallError, Draft, Helper, Model, Provider};
 
@@ -246,6 +247,31 @@ pub trait Host: 'static {
         space: Space,
         cx: &mut App,
     ) -> Task<Result<BTreeMap<BotFile, Written>, Refused>>;
+
+    /// The exact startup instructions and Mia tools of a session.
+    fn instructions(
+        &self,
+        _session: SessionId,
+        _cx: &mut App,
+    ) -> Task<Result<SessionInstructions, Refused>> {
+        Task::ready(Ok(SessionInstructions::default()))
+    }
+
+    /// The workflow scripts kept for a bot in this space, project scripts and shared ones.
+    fn workflows(&self, _space: Space, _cx: &mut App) -> Task<Result<Vec<KeptWorkflow>, Refused>> {
+        Task::ready(Ok(Vec::new()))
+    }
+
+    /// Saves a workflow script in `.mia/workflows` of the space's project, or for all projects.
+    fn keep_workflow(
+        &self,
+        _space: Space,
+        _name: String,
+        _script: String,
+        _cx: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        Task::ready(Ok(()))
+    }
 
     /// The browser that agents and the user see pages with.
     fn browser(&self) -> Rc<dyn Browser>;

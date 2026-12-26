@@ -13,8 +13,8 @@ use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Cancel, ChangedFile, Command, Event, FolderListing,
-    Installation, Live, Loss, ModelSpec, OptionValue, Picture, PictureId, Profile, Refused, Review,
-    Run, Secret, SessionId, Space, Workbench,
+    Installation, KeptWorkflow, Live, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId,
+    Profile, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Workbench,
 };
 use mia_keyring::Keyring;
 use mia_models::{CallError, Draft, Helper, Model, Provider};
@@ -322,6 +322,67 @@ impl Engine {
             }
             let folder = core.ledger.space_folder(space);
             folder.map_err(|error| Refused::Unreadable(error.to_string()))
+        })
+    }
+
+    /// The exact startup instructions and Mia tools of a session, as launched if its program runs
+    /// now, or as it would start next.
+    pub fn instructions(&self, session: SessionId) -> Answer<SessionInstructions> {
+        self.ask(move |core| core.instructions(session))
+    }
+
+    /// The workflow scripts kept for a bot in this space, in its trusted project and for all
+    /// projects.
+    pub fn workflows(&self, space: Space) -> Answer<Vec<KeptWorkflow>> {
+        self.ask_for(move |core, answer| {
+            if core.ledger.workbench().bot(space.bot).is_none() {
+                let _ = answer.try_send(Err(Refused::Gone));
+                return;
+            }
+            let has_project = space
+                .project
+                .and_then(|id| core.ledger.workbench().project(id))
+                .is_some_and(|project| project.trusted);
+            let shelf = core.shelf(Some(space));
+            core.in_background(
+                move || shelf.kept(has_project),
+                move |_, kept| {
+                    let _ = answer.try_send(Ok(kept));
+                },
+            );
+        })
+    }
+
+    /// Saves a workflow script in `.mia/workflows` of the space's project, or for all projects
+    /// when the space belongs to none.
+    pub fn keep_workflow(&self, space: Space, name: String, script: String) -> Answer<()> {
+        self.ask_for(move |core, answer| {
+            if core.ledger.workbench().bot(space.bot).is_none() {
+                let _ = answer.try_send(Err(Refused::Gone));
+                return;
+            }
+            if let Some(project_id) = space.project {
+                let Some(project) = core.ledger.workbench().project(project_id) else {
+                    let _ = answer.try_send(Err(Refused::Gone));
+                    return;
+                };
+                if !project.trusted {
+                    let _ = answer.try_send(Err(Obstacle::NotTrusted.into()));
+                    return;
+                }
+            }
+            let shelf = core.shelf(Some(space));
+            core.in_background(
+                move || {
+                    shelf
+                        .keep(&name, &script)
+                        .map(|_| ())
+                        .map_err(Refused::NotWritten)
+                },
+                move |_, outcome| {
+                    let _ = answer.try_send(outcome);
+                },
+            );
         })
     }
 

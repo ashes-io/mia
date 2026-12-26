@@ -3,6 +3,13 @@
 # The files that the user and the bot both write.
 identity = 身份
 memory = 記憶
+instructions = 工作階段指令
+what-instructions-are = 工作階段啟動時傳送給agent的完整英文系統提示詞原文與Mia工具。
+view-instructions = 檢視指令原文
+instructions-of = 工作階段指令 · { $session }
+mia-tools = Mia工具
+no-instructions-for-session = Mia未向該工作階段附加額外指令。
+copied-instructions = 已複製
 write-the-file = 編寫
 done-with-the-file = 完成
 button-of-file = { $button }{ $file }
