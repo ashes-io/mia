@@ -26,3 +26,4 @@ and-then = { $first } { $next }
 delete-worktree = Delete…
 delete-worktree-question = Delete { $branch } with its folder?
 delete-for-good = Delete for good
+copy-branch-and-path = Copy branch and path

@@ -344,3 +344,84 @@ async fn eight_agents_write_at_the_same_time(cx: &mut TestAppContext) {
     // Far more than it takes, because other programs may be at work on this machine as well.
     assert!(took[1] < Duration::from_millis(500), "{took:?}");
 }
+
+#[gpui_kit::test]
+async fn a_new_pane_filters_many_sessions_names_a_home_without_project_and_closes_on_escape(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = english();
+    let projectless = mia_domain::Space::without_project(id(sample::CELIA));
+    workbench.sessions.push(session(
+        301,
+        mia_domain::Role::Home(projectless),
+        "",
+        SessionState::Idle(None),
+        2,
+    ));
+    for extra in 0..3 {
+        workbench.sessions.push(session(
+            310 + extra,
+            mia_domain::Role::Direct,
+            &format!("Investigate cache shard {extra}"),
+            SessionState::Idle(None),
+            5 + extra as i64,
+        ));
+    }
+    let memory = json!({ "language": "English", "panes": sample::panes(&[&[13]]) });
+    workbench.settings.insert("window".into(), memory);
+    let mut user = User::with(Ok(Arc::new(workbench)), Backstage::default(), cx).await;
+
+    user.press("ctrl-\\");
+    assert!(user.sees("Filter sessions"));
+    assert!(
+        user.see(|window| {
+            window
+                .within("chooser")
+                .find_all_by_role(Role::Button)
+                .into_iter()
+                .any(|it| it.label().is_some_and(|l| l.contains("No project")))
+        }),
+        "projectless Home row in chooser names 'No project'"
+    );
+
+    user.fill("Filter sessions", "shard 2");
+    let rows: Vec<_> = user.see(|window| {
+        window
+            .within("chooser")
+            .find_all_by_role(Role::Button)
+            .into_iter()
+            .filter_map(|it| it.label().map(str::to_owned))
+            .filter(|l| l != "New session…")
+            .collect()
+    });
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].starts_with("Investigate cache shard 2"));
+
+    user.press("escape");
+    assert_eq!(
+        user.find("Filter sessions").value().unwrap_or_default(),
+        "",
+        "first Escape clears the chooser filter"
+    );
+    assert_eq!(panes(&mut user), ["Test four-byte emoji", "New pane"]);
+
+    user.press("escape");
+    assert_eq!(
+        panes(&mut user),
+        ["Test four-byte emoji"],
+        "Escape in an empty New pane cancels the split"
+    );
+
+    let mut narrow = with_panes(&[&[14], &[13]], cx).await;
+    narrow.resize(680., 600.);
+    narrow.click("Switch to Terminal");
+    assert_eq!(
+        narrow.asked(),
+        [mia_domain::SessionCommand::SwitchMode {
+            session: id(14),
+            mode: mia_domain::Mode::Terminal,
+        }
+        .into()],
+        "narrow panes below 380 pt still offer a compact mode switch button"
+    );
+}

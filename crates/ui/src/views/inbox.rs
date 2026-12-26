@@ -10,7 +10,7 @@ use super::{beside_each_other, head, page};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Measures as _, Surfaces as _, empty_state, pt,
     section_label,
-    window::{desk::Desk, entries},
+    window::{PageHeader, desk::Desk, entries},
 };
 
 pub fn open(desk: &Entity<Desk>, cx: &mut App) -> AnyView {
@@ -129,8 +129,16 @@ impl Render for Inbox {
         let today = now.start_of_day().unwrap_or(now).timestamp();
         let decided = workbench.decided(today);
         if needs.is_empty() && works.is_empty() && decided.is_empty() {
-            return empty_state(l.all_quiet(), l.what_shows_up_here(), cx)
+            return div()
+                .v_flex()
                 .size_full()
+                .child(PageHeader::new(desk, l.waits_for_you()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(empty_state(l.all_quiet(), l.what_shows_up_here(), cx).size_full()),
+                )
                 .into_any_element();
         }
         let cards: Vec<_> = (needs.iter())

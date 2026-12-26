@@ -60,6 +60,8 @@ pub struct PageView {
     filled: Option<String>,
     /// The user is typing an address.
     is_edited: bool,
+    /// What was entered is plain words rather than an address.
+    invalid_address: bool,
     /// In which the field says what belongs into it.
     language: Option<Language>,
     /// What the user answers when the page asks for a text.
@@ -80,10 +82,13 @@ impl PageView {
         cx.observe(&web, |_, _, cx| cx.notify()).detach();
         let address = cx.new(|cx| InputState::new(window, cx));
         let answer = cx.new(|cx| InputState::new(window, cx));
-        cx.subscribe_in(&address, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.follow_address(window, cx);
+        cx.subscribe_in(&address, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } => this.follow_address(window, cx),
+            InputEvent::Change if this.invalid_address => {
+                this.invalid_address = false;
+                cx.notify();
             }
+            _ => {}
         })
         .detach();
         cx.subscribe_in(&answer, window, |this, _, event, _, cx| {
@@ -100,6 +105,7 @@ impl PageView {
             address,
             filled: None,
             is_edited: false,
+            invalid_address: false,
             language: None,
             answer,
             asked: None,
@@ -123,9 +129,16 @@ impl PageView {
 
     fn follow_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.address.read(cx).value();
-        if typed.trim().is_empty() {
+        let trimmed = typed.trim();
+        if trimmed.is_empty() {
             return;
         }
+        if !looks_like_address(trimmed) {
+            self.invalid_address = true;
+            cx.notify();
+            return;
+        }
+        self.invalid_address = false;
         window.focus(&self.canvas.focus_handle(cx), cx);
         // It stays until the page has another address.
         self.is_edited = false;
@@ -203,6 +216,7 @@ impl PageView {
         // What was typed and not followed is given up.
         let is_given_up = std::mem::replace(&mut self.is_edited, is_edited) && !is_edited;
         if is_given_up || !is_edited && self.filled.as_ref() != Some(&page.address) {
+            self.invalid_address = false;
             let address = match is_empty(page) {
                 true => String::new(),
                 false => page.address.clone(),
@@ -267,6 +281,19 @@ impl PageView {
             .children(forward)
             .child(again)
             .child(div().flex_1().min_w_0().pl(pt(4.)).child(address));
+        let problem = self.invalid_address.then(|| {
+            let message = l.not_an_address();
+            div()
+                .id("address-problem")
+                .role(Role::Alert)
+                .aria_label(message)
+                .test_support()
+                .w_full()
+                .px(pt(4.))
+                .label()
+                .text_color(cx.palette().red.text)
+                .child(message)
+        });
         div()
             .relative()
             .flex()
@@ -278,6 +305,7 @@ impl PageView {
             .pb(pt(6.))
             .child(ways)
             .children(self.control(session, page, cx))
+            .children(problem)
             .children(page.loading.then(|| loading(cx)))
     }
 
@@ -554,4 +582,52 @@ impl Render for PageView {
         .children(self.request(&session, &page, cx))
         .child(self.content(&page, cx))
     }
+}
+
+fn looks_like_address(typed: &str) -> bool {
+    let typed = typed.trim();
+    if typed.is_empty() || typed.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if ["about:", "blob:", "data:", "javascript:"]
+        .iter()
+        .any(|prefix| typed.starts_with(prefix))
+    {
+        return true;
+    }
+    let rest = match typed.split_once("://") {
+        Some((scheme, rest)) => {
+            let ok_scheme = !scheme.is_empty()
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
+            if !ok_scheme || rest.is_empty() {
+                return false;
+            }
+            rest
+        }
+        None => {
+            if let Some((scheme, target)) = typed.split_once(':')
+                && !scheme.is_empty()
+                && scheme.chars().all(|c| c.is_ascii_alphabetic())
+                && !target.starts_with(|c: char| c.is_ascii_digit())
+            {
+                return !target.is_empty();
+            }
+            typed
+        }
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    if host_port.starts_with('[') && host_port.contains(']') {
+        return true;
+    }
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (h, Some(p)),
+        _ => (host_port, None),
+    };
+    if host.is_empty() {
+        return false;
+    }
+    host.eq_ignore_ascii_case("localhost") || host.contains('.') || port.is_some()
 }

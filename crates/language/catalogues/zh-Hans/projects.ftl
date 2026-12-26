@@ -25,3 +25,4 @@ and-then = { $first }{ $next }
 delete-worktree = 删除…
 delete-worktree-question = 删除{ $branch }及其文件夹？
 delete-for-good = 彻底删除
+copy-branch-and-path = 复制分支和路径

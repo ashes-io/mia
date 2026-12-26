@@ -378,7 +378,7 @@ impl Parts {
     }
 
     /// Puts away what covers the stage, unless the keyboard is somewhere else.
-    fn escape(&self, window: &Window, cx: &mut App) {
+    fn escape(&self, window: &mut Window, cx: &mut App) {
         if self.desk.read(cx).is_side_wide() {
             if self.focus[SIDE].contains_focused(window, cx) {
                 self.desk.update(cx, Desk::toggle_side_width);
@@ -387,8 +387,18 @@ impl Parts {
         }
         if self.covering == Some(SIDE) && self.focus[SIDE].contains_focused(window, cx) {
             self.desk.update(cx, Desk::uncover_sessions);
+            return;
         }
-        self.desk.update(cx, Desk::put_column_away);
+        if self.desk.read(cx).is_column_drawn() {
+            self.desk.update(cx, Desk::put_column_away);
+            return;
+        }
+        if !window.has_active_dialog(cx)
+            && self.desk.read(cx).page().is_some()
+            && !self.desk.read(cx).is_new()
+        {
+            self.desk.update(cx, Desk::show_panes);
+        }
     }
 
     /// Notes which part covers the stage now, and gives it the keyboard when it is new there. That

@@ -1,7 +1,9 @@
 pages = 網頁
 new-page = 新頁面
 open-a-page = 開啟一個網頁
+open-page-in-pane = 在窗格中開啟{ $page }
 close-page = 關閉{ $page }
+not-an-address = 請輸入完整的網址或網域，例如example.com或localhost:3000。
 
 page-address = 位址
 type-an-address = 輸入位址

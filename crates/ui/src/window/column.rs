@@ -570,7 +570,9 @@ impl Column {
         let desk = self.desk.clone();
         let row = base::Button::new(ElementId::Uuid(project.id.into()))
             .accessibility_label(name.clone())
-            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::Projects, cx)))
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.go_or_leave(Page::Projects, cx))
+            })
             .keyboard_ring(cx)
             .flex_none()
             .w_full()

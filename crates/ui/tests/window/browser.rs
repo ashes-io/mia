@@ -59,8 +59,11 @@ impl User<'_> {
                 (it.label().unwrap().to_owned(), it.selected() == Some(true))
             };
             let rows = rows.iter().map(row);
-            rows.filter(|(name, _)| !name.starts_with("Close "))
-                .collect()
+            rows.filter(|(name, _)| {
+                !name.starts_with("Close ")
+                    && !(name.starts_with("Open ") && name.ends_with(" in a pane"))
+            })
+            .collect()
         })
     }
 
@@ -829,4 +832,43 @@ async fn a_page_is_seen_as_soon_as_it_can_be(cx: &mut TestAppContext) {
     user.turns(1, |page| page.loading = true);
     user.see(|_| ());
     assert!(user.browser().seen().is_some());
+}
+
+#[gpui_kit::test]
+async fn plain_words_are_not_sent_as_an_address_and_a_row_opens_in_a_pane(cx: &mut TestAppContext) {
+    let mut user = beside(cx, [docs(), page(2, "https://b.example/", "Second")]).await;
+    user.browser().done();
+
+    user.fill("Address", "check build status");
+    user.press("enter");
+    assert_eq!(
+        user.browser().done(),
+        [],
+        "plain words with spaces must not be navigated as an address"
+    );
+    let alert = "Enter a full address or domain, such as example.com or localhost:3000.";
+    assert_eq!(user.find(alert).role(), Some(Role::Alert));
+
+    user.fill("Address", "测试搜索");
+    user.press("enter");
+    assert_eq!(
+        user.browser().done(),
+        [],
+        "bare non-domain words must not be auto-punycoded"
+    );
+    assert!(user.sees(alert));
+
+    user.fill("Address", "news.example");
+    user.press("enter");
+    assert!(!user.sees(alert));
+    assert_eq!(
+        user.browser().done(),
+        [Did::Go(Go::To("news.example".into()))]
+    );
+
+    user.click("Open Second in a pane");
+    assert!(
+        user.sees("Close the pane"),
+        "visible 'Open in a pane' button opens the page beside the session"
+    );
 }

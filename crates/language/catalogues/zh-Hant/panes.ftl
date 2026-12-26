@@ -5,6 +5,7 @@ new-pane = 新窗格
 what-to-show = 選擇要顯示的工作階段
 no-other-session = 沒有其他工作階段
 new-session-dialog = 新工作階段…
+filter-sessions = 篩選工作階段
 
 divide = 拆分窗格，按住Shift向下拆分
 fill-the-area = 佔滿整個區域

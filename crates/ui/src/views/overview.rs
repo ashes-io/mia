@@ -324,7 +324,15 @@ impl Card<'_> {
                     .px(pt(14.))
                     .pt(pt(12.))
                     .pb(pt(14.))
-                    .children(self.body)
+                    .child(
+                        div()
+                            .id("card-body")
+                            .v_flex()
+                            .gap(pt(10.))
+                            .max_h(pt(280.))
+                            .overflow_y_scroll()
+                            .children(self.body),
+                    )
                     .children(self.foot.map(|foot| {
                         let foot = spoken(foot).detail().text_color(p.faint);
                         div().truncate().mt_auto().child(foot)
@@ -396,15 +404,22 @@ impl Render for Overview {
             return div()
                 .v_flex()
                 .size_full()
-                .items_center()
-                .justify_center()
-                .gap(pt(4.))
-                .child(empty_state(
-                    l.nobody_is_at_work(),
-                    l.who_is_shown_here(),
-                    cx,
-                ))
-                .child(main_button("begin", begins).on_click(begin))
+                .child(PageHeader::new(&self.desk, l.overview()))
+                .child(
+                    div()
+                        .v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .items_center()
+                        .justify_center()
+                        .gap(pt(4.))
+                        .child(empty_state(
+                            l.nobody_is_at_work(),
+                            l.who_is_shown_here(),
+                            cx,
+                        ))
+                        .child(main_button("begin", begins).on_click(begin)),
+                )
                 .into_any_element();
         }
         let top = self.top(&shown, at_work, cx);
@@ -428,7 +443,7 @@ impl Render for Overview {
         let view = cx.entity_id();
         self.desk
             .update(cx, |desk, cx| desk.oversee(view, sessions, cx));
-        let cards = beside_each_other(cards, NARROWEST, BESIDE);
+        let cards = beside_each_other(cards, NARROWEST, BESIDE).items_start();
         let begin = button("begin", begins).self_start().on_click(begin);
         let below = div().gap(pt(16.)).child(cards).child(begin);
         page("overview", top, below).into_any_element()

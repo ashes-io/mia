@@ -3,7 +3,9 @@
 pages = Pages
 new-page = New page
 open-a-page = Open a page
+open-page-in-pane = Open { $page } in a pane
 close-page = Close { $page }
+not-an-address = Enter a full address or domain, such as example.com or localhost:3000.
 
 page-address = Address
 type-an-address = Type an address

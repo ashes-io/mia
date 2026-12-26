@@ -142,10 +142,22 @@ impl Pages {
         .on_drag(Held::Content(content), move |grip, _, cx| {
             Ghost::new(&dragged, Some(content), None, grip.x, cx)
         });
+        let beside = (!has_pane).then(|| {
+            let desk_beside = self.desk.clone();
+            icon_button(
+                ("beside", id.0),
+                Icon::SplitRight,
+                l.open_page_in_pane(&name),
+            )
+            .on_click(move |_, _, cx| {
+                desk_beside.update(cx, |desk, cx| desk.open_beside(content, cx));
+            })
+        });
         div()
             .h_flex()
             .gap(pt(2.))
             .child(div().flex_1().min_w_0().child(row))
+            .children(beside)
             .child(
                 icon_button(("close", id.0), Icon::Close, l.close_page(&name))
                     .on_click(move |_, _, cx| web.read(cx).close(id)),

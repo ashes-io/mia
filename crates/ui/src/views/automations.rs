@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{
     component::{StyledExt as _, WindowExt as _, dialog::DialogButtonProps},
@@ -16,8 +16,9 @@ use super::{has_room_for_both, head, side_by_side};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Icon, Row, Sign, Stands, Surfaces as _,
     TextSize as _, Tones, button, empty_state, form_name, height, icon_button, main_button,
-    problem_note, pt, section_label, sign, small_heading, spoken,
+    problem_note, pt, section_label, sign, small_button, small_heading, spoken,
     window::{
+        PageHeader,
         desk::{Desk, Page, Subject},
         entries,
         words::joined,
@@ -151,7 +152,13 @@ impl Render for Automations {
         let workbench = state.workbench().clone();
         let subject = state.subject();
         if workbench.automations.is_empty() && subject.is_none() {
-            return self.nothing(cx).into_any_element();
+            let l = cx.language();
+            return div()
+                .v_flex()
+                .size_full()
+                .child(PageHeader::new(&self.desk, l.page(Page::Automations)))
+                .child(div().flex_1().min_h_0().child(self.nothing(cx)))
+                .into_any_element();
         }
         let has_room = has_room_for_both(window, cx);
         let zone = TimeZone::system();
@@ -243,6 +250,7 @@ struct Detail {
     subject: Subject,
     editor: Entity<Editor>,
     runs: Vec<Run>,
+    unfolded: HashSet<Timestamp>,
     /// The latest run when `runs` were asked for.
     latest: Option<Run>,
     looking: Option<Task<()>>,
@@ -267,6 +275,7 @@ impl Detail {
             subject,
             editor,
             runs: Vec::new(),
+            unfolded: HashSet::new(),
             latest: None,
             looking: None,
         };
@@ -388,6 +397,8 @@ impl Detail {
         };
         let run = button("run-now", l.run_it_now())
             .icon(Icon::Play.regular())
+            .tooltip(l.run_now_skips_precheck())
+            .accessibility_label(l.run_it_now())
             .on_click(send(AutomationCommand::RunNow(id)));
         let (icon, words) = match paused {
             true => (Icon::Play, l.let_it_go_on()),
@@ -514,7 +525,37 @@ impl Detail {
                 (Sign::Done, Some(said)) => (said, None),
                 (_, said) => (result.clone(), said),
             };
-            let said = said.map(|said| spoken(said).list().text_color(p.soft).truncate());
+            let is_long = words.contains('\n')
+                || words.chars().count() > 120
+                || said
+                    .as_ref()
+                    .is_some_and(|it| it.contains('\n') || it.chars().count() > 120);
+            let is_unfolded = self.unfolded.contains(&run.at);
+            let words_view = match is_unfolded {
+                true => spoken(words).list().into_any_element(),
+                false => spoken(words).list().truncate().into_any_element(),
+            };
+            let said = said.map(|said| match is_unfolded {
+                true => spoken(said).list().text_color(p.soft).into_any_element(),
+                false => spoken(said)
+                    .list()
+                    .text_color(p.soft)
+                    .truncate()
+                    .into_any_element(),
+            });
+            let unfold = is_long.then(|| {
+                let at = run.at;
+                let label = match is_unfolded {
+                    true => l.show_less(),
+                    false => l.show_full_run(),
+                };
+                small_button(("more", nth), label).on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.unfolded.remove(&at) {
+                        this.unfolded.insert(at);
+                    }
+                    cx.notify();
+                }))
+            });
             let took = run.took.and_then(|took| l.lasted(took));
             let took = took.map(|took| {
                 let took = spoken(took).label().text_color(p.faint);
@@ -568,8 +609,9 @@ impl Detail {
                                 .min_w_0()
                                 .pt(pt(4.))
                                 .gap(pt(2.))
-                                .child(spoken(words).list().truncate())
+                                .child(words_view)
                                 .children(said)
+                                .children(unfold.map(|btn| div().flex().pt(pt(2.)).child(btn)))
                                 .children(about),
                         )
                         .children(took)

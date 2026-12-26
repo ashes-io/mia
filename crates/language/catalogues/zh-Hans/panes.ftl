@@ -5,6 +5,7 @@ new-pane = 新窗格
 what-to-show = 选择要显示的内容
 no-other-session = 没有其他会话
 new-session-dialog = 新会话…
+filter-sessions = 筛选会话
 
 divide = 拆分窗格，按住Shift向下拆分
 fill-the-area = 占满整个区域

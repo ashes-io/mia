@@ -7,6 +7,7 @@ new-pane = New pane
 what-to-show = What should be here?
 no-other-session = There is no other session
 new-session-dialog = New session…
+filter-sessions = Filter sessions
 
 # Buttons in the header of a pane.
 divide = Divide. With Shift: downwards

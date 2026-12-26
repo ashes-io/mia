@@ -1,7 +1,9 @@
 pages = ページ
 new-page = 新しいページ
 open-a-page = ページを開く
+open-page-in-pane = { $page }をペインで開く
 close-page = { $page }を閉じる
+not-an-address = example.comやlocalhost:3000のように、完全なアドレスまたはドメインを入力してください。
 page-address = アドレス
 type-an-address = アドレスを入力
 page-back = 戻る
