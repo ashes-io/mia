@@ -1,5 +1,10 @@
 what-should-be-different = 需要如何修改？
 comment-on-a-line = 留言
+comment-on-change = 留言此處改動（C）
+finish-comment-before-landing = 請先完成或取消正在撰寫的留言。
+set-up-helpers = 設定自動撰寫
+show-or-hide-changed-files = 顯示或隱藏檔案清單
+file-with-comments = { $file }，{ $count }則留言
 delete-the-comment = 刪除
 add-comment = 新增留言
 please-see-to-these = 已看過你的改動，請處理以下幾點：

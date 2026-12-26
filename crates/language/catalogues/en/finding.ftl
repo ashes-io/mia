@@ -22,6 +22,7 @@ to-find-the-side-panel = side panel
 to-find-items-panel = items tasks todos
 to-find-changes-panel = changes diff review git commits
 to-find-files-panel = files identity memory notes prompt
+to-find-session-instructions = instructions system prompt verbatim tools rules
 to-find-browser-panel = browser web page url
 to-find-brief-panel = brief requirements goal
 to-find-script-panel = script workflow starlark

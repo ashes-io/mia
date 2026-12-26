@@ -1,5 +1,10 @@
 what-should-be-different = どこを直しますか？
 comment-on-a-line = コメント
+comment-on-change = この変更にコメント（C）
+finish-comment-before-landing = 書きかけのコメントを先に追加するかキャンセルしてください。
+set-up-helpers = 代筆を設定
+show-or-hide-changed-files = ファイル一覧の表示を切り替え
+file-with-comments = { $file }、コメント{ $count }件
 delete-the-comment = 削除
 add-comment = コメントを追加
 please-see-to-these = 変更を確認しました。次の点に対応してください：

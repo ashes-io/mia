@@ -351,14 +351,44 @@ async fn ten_thousand_files_and_fifty_thousand_lines_are_no_trouble(cx: &mut Tes
 #[gpui_kit::test]
 async fn the_changes_can_have_all_the_room(cx: &mut TestAppContext) {
     let mut user = open(cx).await.user;
+    let is_side_by_side = |user: &mut User| {
+        user.see(|window| {
+            let line = |text| {
+                window
+                    .find_all_by_role(Part::Label)
+                    .into_iter()
+                    .find(|it| it.visible() && it.value() == Some(text))
+                    .unwrap_or_else(|| panic!("missing diff line {text:?}"))
+                    .bounds()
+            };
+            let before = line("use crate::frame::Frame;");
+            let after = line("use crate::{frame::Frame, tail::Tail};");
+            after.left() > before.right() && (after.top() - before.top()).abs() < gpui_kit::px(4.)
+        })
+    };
     assert!(
         user.sees("Waits for you, Two things need you")
-            && !user.sees("Before and after side by side")
+            && user.sees("Before and after side by side")
     );
-    // The keyboard was in what is gone now, and leads back all the same.
-    user.click("Enlarge");
+    assert!(
+        !is_side_by_side(&mut user),
+        "narrow side panel starts in unified mode while keeping the toggle visible"
+    );
+    // Clicking the side-by-side toggle in a narrow panel widens the panel automatically.
+    user.click("Before and after side by side");
+    assert!(user.sees("Back to the side"));
+    assert!(is_side_by_side(&mut user));
+
+    // In the wide view the changed-files tree can be tucked away and brought back.
+    user.click("Show or hide changed files");
+    assert!(!user.sees("lib.rs, 14 added, 5 removed"));
+    user.click("Show or hide changed files");
+    assert!(user.sees("lib.rs, 14 added, 5 removed"));
+
     user.press("escape");
     assert!(user.sees("Enlarge"));
+    assert!(!is_side_by_side(&mut user));
+
     user.click("Enlarge");
     user.wait_to_see("Before and after side by side");
     // The keyboard finds nothing that is out of sight.
@@ -366,9 +396,98 @@ async fn the_changes_can_have_all_the_room(cx: &mut TestAppContext) {
     assert!(user.sees("Back to the side"));
     user.click("lib.rs, 14 added, 5 removed");
     user.press("escape");
-    assert!(user.sees("Enlarge") && !user.sees("Before and after side by side"));
+    assert!(user.sees("Enlarge"));
     // Whoever goes somewhere else sees where they are.
     user.click("Enlarge");
     user.press("ctrl-2");
     assert!(!user.sees("Back to the side"));
+}
+
+#[gpui_kit::test]
+async fn f7_opens_the_changes_panel_and_space_wraps_to_the_next_unseen_file(
+    cx: &mut TestAppContext,
+) {
+    let mut user = open(cx).await.user;
+    user.click("Side panel");
+    assert!(!user.sees("7 files  ·  +39 −9"));
+
+    user.press("f7");
+    assert!(
+        user.sees("7 files  ·  +39 −9"),
+        "F7 opens the Changes panel when the active session has changes"
+    );
+    assert_eq!(user.selected(), "lib.rs, 14 added, 5 removed");
+
+    // Mark tail.rs through stream.rs seen, leave lib.rs and lossy.rs unseen, then mark README.md seen.
+    for file in [
+        "tail.rs, new, 15 added, 0 removed",
+        "stream.rs, 9 added, 0 removed",
+        "README.md, 1 added, 1 removed",
+    ] {
+        user.click(file);
+        user.press("space");
+    }
+    assert_eq!(
+        user.selected(),
+        "lib.rs, 14 added, 5 removed",
+        "Space on the last file wraps around to the first remaining unseen file"
+    );
+    user.press("space");
+    assert_eq!(
+        user.selected(),
+        "lossy.rs, deleted, 0 added, 3 removed",
+        "Space advances to the next unseen file, skipping any already seen"
+    );
+}
+
+#[gpui_kit::test]
+async fn commenting_without_a_selection_holds_back_merge_counts_drafts_and_leads_to_helpers(
+    cx: &mut TestAppContext,
+) {
+    let mut user = open(cx).await.user;
+    user.click("lib.rs, 14 added, 5 removed");
+    user.press("enter c");
+    assert!(
+        user.sees("Add comment"),
+        "pressing C without a line selection opens an inline comment on the current change"
+    );
+    assert!(user.sees("Finish or cancel your comment first."));
+    assert_eq!(
+        user.find("Merge into main").disabled(),
+        Some(true),
+        "Merge is held back while an unsaved inline comment editor is open"
+    );
+    assert_eq!(user.find("Open a pull request").disabled(), Some(true));
+    user.click("Cancel");
+
+    // The toolbar button opens the same inline comment without requiring a line selection.
+    user.click("Comment on change (C)");
+    assert!(user.sees("Add comment"));
+
+    user.type_in("Check empty chunk boundary");
+    user.press("enter");
+    assert!(
+        user.sees("lib.rs, 14 added, 5 removed, 1 comment"),
+        "file tree shows the pending draft comment count for the file"
+    );
+
+    user.click("Delete");
+    assert!(user.sees("lib.rs, 14 added, 5 removed"));
+    assert!(user.find("Merge into main").disabled() != Some(true));
+
+    user.backstage.drafts.borrow_mut().insert(
+        mia_models::Helper::PullRequest,
+        mia_models::Draft {
+            text: String::new(),
+            fallback: None,
+        },
+    );
+    user.click("Open a pull request");
+    user.click("Have it written");
+    assert!(user.sees("Set up Helpers"));
+    user.click("Set up Helpers");
+    assert!(
+        user.sees("Who writes the small texts around your work. An agent uses its own sign-in, a model one of your providers."),
+        "Set up Helpers opens Settings -> Helpers directly"
+    );
 }

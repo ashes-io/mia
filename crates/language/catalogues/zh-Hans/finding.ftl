@@ -19,6 +19,7 @@ to-find-the-side-panel = side panel 侧栏
 to-find-items-panel = items tasks todos 事项 待办
 to-find-changes-panel = changes diff review git commits 改动 差异 审阅 审查
 to-find-files-panel = files identity memory notes prompt 文件 身份 记忆 笔记
+to-find-session-instructions = instructions system prompt verbatim tools rules 系统提示词 提示词 指令 工具
 to-find-browser-panel = browser web page url 浏览器 网页
 to-find-brief-panel = brief requirements goal 任务书 需求
 to-find-script-panel = script workflow starlark 脚本 工作流
