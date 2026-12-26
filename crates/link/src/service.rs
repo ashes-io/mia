@@ -13,8 +13,9 @@ use mia_browser::{
 };
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, Event,
-    FolderListing, Installation, Loss, ModelSpec, OptionValue, Picture, PictureId, Profile,
-    Refused, Review, Run, Secret, SessionId, Space, Trouble, Workbench, Written,
+    FolderListing, Installation, KeptWorkflow, Loss, ModelSpec, OptionValue, Picture, PictureId,
+    Profile, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble,
+    Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
 use mia_models::{CallError, Draft, Helper, Model, Provider};
@@ -382,6 +383,28 @@ impl Service {
     /// What is in the files of a bot now, as seen from this space.
     pub fn files(&self, space: Space) -> Answer<Vec<(BotFile, Written)>> {
         self.look(Ask::Files(space))
+    }
+
+    /// The exact startup instructions and Mia tools of a session.
+    pub fn instructions(&self, session: SessionId) -> Answer<SessionInstructions> {
+        self.look(Ask::Instructions(session))
+    }
+
+    /// The workflow scripts kept for a bot in this space.
+    pub fn workflows(&self, space: Space) -> Answer<Vec<KeptWorkflow>> {
+        self.look(Ask::Workflows(space))
+    }
+
+    /// Saves a workflow script in `.mia/workflows` of the space's project, or for all projects.
+    pub fn keep_workflow(&self, space: Space, name: String, script: String) -> Answer<()> {
+        self.0.ask(
+            Ask::KeepWorkflow {
+                space,
+                name,
+                script,
+            },
+            Refused::Unknown,
+        )
     }
 
     /// Keeps a picture with a session, so that the user can speak of it there. Returns its file on

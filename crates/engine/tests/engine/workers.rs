@@ -512,6 +512,106 @@ fn a_worker_inherits_the_broader_permission_of_the_session_that_started_it() {
     );
 }
 
+#[test]
+fn session_instructions_preserve_launched_xml_tags_tools_and_exclude_memory_on_workers() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    let project = bench.repository("decoder");
+    let in_project = bench.joins(bot, project);
+    let global_folder = bench.engine.space_folder(space(bot)).wait().unwrap();
+    let initial_identity = global_folder.read(&BotFile::Identity).unwrap();
+    global_folder
+        .write(
+            &BotFile::Identity,
+            initial_identity.as_deref(),
+            "Never push to main.",
+        )
+        .unwrap();
+    global_folder
+        .write(&BotFile::Memory, None, "Prefers concise diffs.")
+        .unwrap();
+    let project_folder = bench.engine.space_folder(in_project).wait().unwrap();
+    project_folder
+        .write(&BotFile::Memory, None, "Decoder uses cents.")
+        .unwrap();
+
+    let home_id = bench
+        .now()
+        .home(in_project)
+        .expect("project home exists")
+        .id;
+    let idle_home = bench.engine.instructions(home_id).wait().unwrap();
+    assert!(
+        idle_home
+            .text
+            .contains("<identity>\nNever push to main.\n</identity>"),
+        "{}",
+        idle_home.text
+    );
+    assert!(
+        idle_home.text.contains(
+            "<memory-of-all-projects>\nPrefers concise diffs.\n</memory-of-all-projects>"
+        ),
+        "{}",
+        idle_home.text
+    );
+    assert!(
+        idle_home
+            .text
+            .contains("<memory>\nDecoder uses cents.\n</memory>"),
+        "{}",
+        idle_home.text
+    );
+    assert!(idle_home.tools.contains(&"start_worker".to_owned()));
+    assert!(idle_home.tools.contains(&"begin_mission".to_owned()));
+
+    bench.tell_in(in_project, "Begin");
+    let home = bench.stage.enter();
+    home.begins();
+    // Editing IDENTITY.md while the program runs does not alter what the running program launched
+    // with, until it stops.
+    global_folder
+        .write(
+            &BotFile::Identity,
+            Some("Never push to main."),
+            "Always run clippy first.",
+        )
+        .unwrap();
+    let running_home = bench.engine.instructions(home_id).wait().unwrap();
+    assert_eq!(running_home.text, home.setup.instructions);
+    assert!(running_home.text.contains("Never push to main."));
+    assert!(!running_home.text.contains("Always run clippy first."));
+
+    let job = json!({"project": "decoder", "task": "Fix the parser"});
+    home.calls("start_worker", job).unwrap();
+    let worker = bench.stage.enter();
+    let worker_id = bench.worker("Fix the parser");
+    let worker_instructions = bench.engine.instructions(worker_id).wait().unwrap();
+    assert_eq!(worker_instructions.text, worker.setup.instructions);
+    assert!(
+        worker_instructions
+            .text
+            .contains("<identity>\nAlways run clippy first.\n</identity>")
+    );
+    assert!(!worker_instructions.text.contains("<memory>"));
+    assert!(
+        !worker_instructions
+            .text
+            .contains("<memory-of-all-projects>")
+    );
+    assert!(worker_instructions.tools.contains(&"report".to_owned()));
+    assert!(
+        !worker_instructions
+            .tools
+            .contains(&"start_worker".to_owned())
+    );
+
+    bench.does(SessionCommand::Stop(home_id));
+    home.leaves();
+    let stopped_home = bench.engine.instructions(home_id).wait().unwrap();
+    assert!(stopped_home.text.contains("Always run clippy first."));
+}
+
 impl Bench {
     /// A bot in the middle of a turn in its Home, with a worker in the middle of its job.
     pub fn bot_with_worker(&self, task: &str) -> (Actor, Actor) {

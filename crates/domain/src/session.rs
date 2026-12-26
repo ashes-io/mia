@@ -60,6 +60,14 @@ pub struct Spent {
     tokens: u64,
 }
 
+/// The full startup text Mia gives an agent when a session starts, and the Mia tools offered to
+/// it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInstructions {
+    pub text: String,
+    pub tools: Vec<String>,
+}
+
 impl Spent {
     pub fn add(&mut self, day: Date, usage: &Usage) {
         let tokens = self.on(day) + usage.input + usage.output;

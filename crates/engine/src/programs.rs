@@ -36,6 +36,8 @@ pub struct Program {
     pub reacts_by: Option<Timestamp>,
     /// The transcript says that the conversation went on there.
     is_noted: bool,
+    pub instructions: String,
+    pub tools: Vec<String>,
     settings: Settings,
     /// What the agent was given and has not begun with.
     sent: HashMap<InputId, Sent>,
@@ -213,6 +215,8 @@ impl Core {
             was_ready: false,
             reacts_by: None,
             is_noted: false,
+            instructions: launch.instructions.clone(),
+            tools: launch.tools.clone(),
             settings: launch.settings.clone(),
             sent: HashMap::new(),
             nudge,
@@ -328,8 +332,13 @@ impl Core {
                 program.state = ProgramState::Open(connection);
                 self.apply_settings(id);
                 // The user may have changed that meanwhile, too.
-                if let Some(session) = self.ledger.workbench().session(id) {
-                    self.bridge.offer_browser(id, self.has_browser(session));
+                if let Some(session) = self.ledger.workbench().session(id).cloned() {
+                    let browser = self.has_browser(&session);
+                    self.bridge.offer_browser(id, browser);
+                    let tools = self.session_tools(&session, browser);
+                    if let Some(program) = self.programs.get_mut(&id) {
+                        program.tools = tools;
+                    }
                 }
             }
             (Ok(_), _) => {}

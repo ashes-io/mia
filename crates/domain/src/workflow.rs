@@ -32,6 +32,15 @@ pub struct ScriptLine {
     pub text: String,
 }
 
+/// A workflow script kept on disk to be run again, in a project or for all projects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptWorkflow {
+    pub name: String,
+    pub description: Option<String>,
+    pub script: String,
+    pub is_project: bool,
+}
+
 /// Something that a script wants from an agent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScriptCall {

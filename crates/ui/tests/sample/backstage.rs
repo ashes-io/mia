@@ -95,6 +95,10 @@ pub struct Backstage {
     pub added: Rc<RefCell<Findings>>,
     /// The files of the bots, as seen from each of their spaces.
     pub files: Rc<RefCell<HashMap<Space, BTreeMap<BotFile, String>>>>,
+    /// The startup instructions and Mia tools of each session.
+    pub instructions: Rc<RefCell<HashMap<SessionId, SessionInstructions>>>,
+    /// Kept workflow scripts, keyed by project (`None` for shared scripts across all projects).
+    pub workflows: Rc<RefCell<HashMap<Option<ProjectId>, Vec<KeptWorkflow>>>>,
     /// What came of the automations, the newest first.
     pub runs: Rc<RefCell<HashMap<AutomationId, Vec<Run>>>>,
     /// What was kept, in the order in which it came.
@@ -136,6 +140,8 @@ impl Default for Backstage {
                 Ok(Vec::new()),
             ))),
             files: Rc::default(),
+            instructions: Rc::default(),
+            workflows: Rc::default(),
             runs: Rc::default(),
             pictures: Rc::default(),
             uploaded_files: Rc::default(),
@@ -683,6 +689,83 @@ impl Host for Backstage {
         };
         let files = files.unwrap_or_default().into_iter().map(written);
         Task::ready(Ok(files.collect()))
+    }
+
+    fn instructions(
+        &self,
+        session: SessionId,
+        _: &mut App,
+    ) -> Task<Result<SessionInstructions, Refused>> {
+        if let Some(refused) = self.refuses.borrow().clone() {
+            return Task::ready(Err(refused));
+        }
+        let found = self
+            .instructions
+            .borrow()
+            .get(&session)
+            .cloned()
+            .unwrap_or_default();
+        Task::ready(Ok(found))
+    }
+
+    fn workflows(&self, space: Space, _: &mut App) -> Task<Result<Vec<KeptWorkflow>, Refused>> {
+        if let Some(refused) = self.refuses.borrow().clone() {
+            return Task::ready(Err(refused));
+        }
+        let all = self.workflows.borrow();
+        let mut out: Vec<KeptWorkflow> = space
+            .project
+            .and_then(|project| all.get(&Some(project)))
+            .cloned()
+            .unwrap_or_default();
+        for shared in all.get(&None).into_iter().flatten() {
+            if out.iter().all(|known| known.name != shared.name) {
+                out.push(shared.clone());
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Task::ready(Ok(out))
+    }
+
+    fn keep_workflow(
+        &self,
+        space: Space,
+        name: String,
+        script: String,
+        _: &mut App,
+    ) -> Task<Result<(), Refused>> {
+        if let Some(refused) = self.refuses.borrow().clone() {
+            return Task::ready(Err(refused));
+        }
+        let trimmed = name.trim();
+        let stem = trimmed.strip_suffix(".star").unwrap_or(trimmed);
+        if stem.is_empty()
+            || stem.starts_with('.')
+            || stem.contains(['/', '\\', '\0'])
+            || stem.contains("..")
+        {
+            return Task::ready(Err(Refused::NotWritten(format!(
+                "`{trimmed}` is not a valid workflow name"
+            ))));
+        }
+        let description = script
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix('#'))
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        let entry = KeptWorkflow {
+            name: stem.to_owned(),
+            description,
+            script,
+            is_project: space.project.is_some(),
+        };
+        let mut workflows = self.workflows.borrow_mut();
+        let bucket = workflows.entry(space.project).or_default();
+        bucket.retain(|known| known.name != entry.name);
+        bucket.push(entry);
+        Task::ready(Ok(()))
     }
 
     fn watch(&self, session: SessionId, closeup: WeakEntity<Closeup>, cx: &mut App) -> Task<()> {

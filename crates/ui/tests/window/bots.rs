@@ -834,3 +834,79 @@ async fn long_names_and_positions_with_line_breaks_become_one_line(cx: &mut Test
     assert_eq!(last.name, "Cecilia II");
     assert_eq!(last.position, "Lead Builder");
 }
+
+#[gpui_kit::test]
+async fn files_panel_collapses_long_previews_and_shows_verbatim_session_instructions_with_xml_tags(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(sample::workbench(Language::EN), cx).await;
+    let wrapped_paragraph = "Careful engineering keeps every module small and every public seam explicit so callers never guess hidden invariants. ".repeat(4);
+    let long_identity = format!(
+        "You build reliable systems.\n\n## How you work\n\n- {wrapped_paragraph}Line twelve stays folded at first."
+    );
+    let files = [
+        (BotFile::Identity, long_identity),
+        (BotFile::Memory, "- Prefers short diffs.\n".into()),
+    ];
+    user.backstage
+        .files
+        .borrow_mut()
+        .insert(sample::space(sample::CELIA), files.into());
+    let home = id::<SessionId>(100 + sample::CELIA);
+    let raw_prompt = "# You are Celia\n\n<identity>\nYou build reliable systems.\n</identity>\n\n\
+                      <memory>\n- Prefers short diffs.\n</memory>\n";
+    user.backstage.instructions.borrow_mut().insert(
+        home,
+        SessionInstructions {
+            text: raw_prompt.into(),
+            tools: vec!["overview".into(), "start_worker".into(), "ask_user".into()],
+        },
+    );
+
+    user.click("Celia (Engineer), Needs you");
+    user.click("Files");
+    let folded = user.everything();
+    assert!(folded.contains("You build reliable systems."), "{folded}");
+    assert!(folded.contains("Prefers short diffs."), "{folded}");
+    assert!(user.sees("Prefers short diffs."));
+    assert!(
+        !folded.contains("Line twelve stays folded at first."),
+        "{folded}"
+    );
+    assert!(user.sees("Show all"));
+
+    user.click("Show all");
+    let expanded = user.everything();
+    assert!(
+        expanded.contains("Line twelve stays folded at first."),
+        "{expanded}"
+    );
+    assert!(user.sees("Show less"));
+    user.click("Show less");
+    assert!(
+        !user
+            .everything()
+            .contains("Line twelve stays folded at first.")
+    );
+
+    user.click("View instructions");
+    let dialog = user.everything();
+    for expected in [
+        "<identity>",
+        "</identity>",
+        "<memory>",
+        "</memory>",
+        "overview",
+        "start_worker",
+        "ask_user",
+    ] {
+        assert!(
+            dialog.contains(expected),
+            "missing `{expected}` in:\n{dialog}"
+        );
+    }
+
+    user.click("Copy");
+    let copied = user.cx.read_from_clipboard().and_then(|it| it.text());
+    assert_eq!(copied.as_deref(), Some(raw_prompt));
+}

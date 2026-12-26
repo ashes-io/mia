@@ -1,5 +1,12 @@
 identity = アイデンティティ
 memory = 記憶
+instructions = セッション指示
+what-instructions-are = セッション起動時にエージェントへ渡される英語の原文指示とMiaツールです。
+view-instructions = 指示の原文を表示
+instructions-of = セッション指示 · { $session }
+mia-tools = Miaツール
+no-instructions-for-session = このセッションにMiaからの追加の指示はありません。
+copied-instructions = コピーしました
 write-the-file = 書く
 done-with-the-file = 完了
 button-of-file = { $file }：{ $button }

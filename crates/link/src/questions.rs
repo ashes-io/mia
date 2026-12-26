@@ -67,6 +67,13 @@ pub enum Ask {
         limit: u32,
     },
     Files(Space),
+    Instructions(SessionId),
+    Workflows(Space),
+    KeepWorkflow {
+        space: Space,
+        name: String,
+        script: String,
+    },
     KeepPicture {
         session: SessionId,
         id: PictureId,

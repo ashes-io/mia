@@ -3,6 +3,13 @@
 # The files that the user and the bot both write.
 identity = Identity
 memory = Memory
+instructions = Instructions
+what-instructions-are = The full verbatim English text and Mia tools given to the agent when this session starts.
+view-instructions = View instructions
+instructions-of = Instructions · { $session }
+mia-tools = Mia tools
+no-instructions-for-session = Mia adds no instructions of its own to this session.
+copied-instructions = Copied
 write-the-file = Write
 done-with-the-file = Done
 button-of-file = { $button } { $file }
