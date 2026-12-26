@@ -6,8 +6,8 @@ use jiff::{SignedDuration, Timestamp};
 use mia_agents::{Author, Connection, Input, Settings};
 use mia_bridge::{HookInput, HookOutput, Responder};
 use mia_domain::{
-    Cancel, Cause, Crash, Delivery, Entry, Event, InputId, Loss, MessageId, NoReport, Notice,
-    Nudge, Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, ToolEnd, ToolKind,
+    Cancel, Cause, Crash, Delivery, Entry, Event, InputId, MessageId, NoReport, Notice, Nudge,
+    Obstacle, Outcome, Passage, Session, SessionId, SessionState, Signal, ToolEnd, ToolKind,
     Update, Word, Worktree,
 };
 use mia_terminal::{Exit, Terminal, Typed};
@@ -65,8 +65,6 @@ pub struct Program {
     crash: Option<Crash>,
     /// Stops what is done for the program before it runs.
     cancel: Cancel,
-    /// Where a worker did its job whose session was deleted meanwhile.
-    pub orphan: Option<Worktree>,
     /// Outputs of mia's own tools in this turn, when the adapter cannot mark those calls itself.
     unmarked_acts: Vec<Option<String>>,
 }
@@ -231,7 +229,6 @@ impl Core {
             crash: None,
             said: None,
             cancel,
-            orphan: None,
             unmarked_acts: Vec::new(),
         };
         self.programs.insert(id, program);
@@ -417,7 +414,7 @@ impl Core {
                 {
                     program.said = first_line(text);
                 }
-                self.reviews.touch(id);
+                self.worktrees.touch(id);
                 if let Entry::Ended {
                     usage: Some(usage), ..
                 } = &entry
@@ -592,12 +589,9 @@ impl Core {
             self.give_up(id, NoReport::ProgramEnded, why.trim());
             self.end_program(id, false);
         }
-        let program = self.programs.get_mut(&id);
-        let orphan = program.and_then(|program| program.orphan.take());
         self.is_over(id);
-        match orphan.filter(|_| !self.quitting) {
-            Some(worktree) => self.clear_away(id, worktree, |_| Ok(Loss::default())),
-            None => self.tidy_up(id),
+        if !self.settle_orphan(id) {
+            self.tidy_up(id);
         }
     }
 

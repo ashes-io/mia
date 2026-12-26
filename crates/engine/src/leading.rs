@@ -64,8 +64,8 @@ impl Core {
             Stage::Open | Stage::SentBack => Some(Next::Lead),
             Stage::Undecided => Some(Next::User),
             Stage::Passed if workbench.course(mission) == Some(Course::Goal) => {
-                let is_ending = lead.is_some_and(|lead| self.deeds.contains_key(&lead));
-                (!is_ending && self.may_join(mission)).then_some(Next::End)
+                (!self.worktrees.is_closing(mission.id) && self.may_join(mission))
+                    .then_some(Next::End)
             }
             Stage::HandedIn | Stage::Judging | Stage::Passed => None,
         }
@@ -253,9 +253,7 @@ impl Core {
         };
         let goal = mission.terms.goal;
         let findings = self.describe_findings(mission);
-        self.hold_worktree(lead, Default::default());
         self.close_mission(id, Ending::Reached, move |core, ended| {
-            core.release_worktree(lead);
             let under = match ended {
                 Ok(Some(name)) => format!(
                     "All that was joined waits for the user as one change, under the name \

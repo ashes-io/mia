@@ -13,8 +13,8 @@ use mia_agents::{Agent, Speaker, Tap};
 use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, BrowserSettings, Cancel, Command, Delivery, Duty, Limits, Live,
-    MissionId, MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
+    AgentId, AgentSettings, BrowserSettings, Command, Delivery, Duty, Limits, Live, MissionId,
+    MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
     SessionState, TeamSettings, UserSettings, Workbench,
 };
 use mia_keyring::Keyring;
@@ -32,7 +32,7 @@ use crate::{
     follower::Feed,
     ledger::{Ledger, Saved},
     programs::Program,
-    review::Reviews,
+    worktrees::Worktrees,
 };
 
 /// Everything the engine is doing. It belongs to one thread, on which all of its methods run, so
@@ -55,8 +55,7 @@ pub struct Core {
     /// For the user's own programs.
     pub environment: Vec<(OsString, OsString)>,
     pub keyring: Arc<dyn Keyring>,
-    /// Where the workers have their worktrees.
-    pub worktrees: PathBuf,
+    pub worktrees: Worktrees,
     /// Where the scripts of workflows are that are kept for all projects.
     pub workflows: PathBuf,
     /// Every agent's program from its start until it is gone.
@@ -69,9 +68,6 @@ pub struct Core {
     pub leaving: Vec<Arc<Terminal>>,
     pub errands: Errands,
     pub drafts: Drafts,
-    pub reviews: Reviews,
-    /// Worktrees that are being changed or removed. Nobody else may do anything there.
-    pub deeds: HashMap<SessionId, Cancel>,
     /// Missions for which a fresh lead member is being chosen in the background.
     pub leads_coming: Vec<MissionId>,
     /// The missions whose scripts run just now, or have come to their end.
@@ -175,8 +171,7 @@ impl Core {
     fn is_alone(&self) -> bool {
         self.programs.is_empty()
             && self.drafts.open.is_empty()
-            && self.reviews.is_empty()
-            && self.deeds.is_empty()
+            && self.worktrees.is_idle()
             && self.scripts.is_empty()
             && self.appointing.is_empty()
             && self.leads_coming.is_empty()
@@ -476,9 +471,11 @@ impl Core {
     pub fn quit(&mut self) {
         self.quitting = true;
         self.errands.cancel();
-        self.drafts.open.values().for_each(Cancel::cancel);
-        self.reviews.cancel();
-        self.deeds.values().for_each(Cancel::cancel);
+        self.drafts
+            .open
+            .values()
+            .for_each(mia_domain::Cancel::cancel);
+        self.worktrees.cancel();
         let sessions: Vec<_> = self.programs.keys().copied().collect();
         for session in sessions {
             self.end_program(session, false);

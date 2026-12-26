@@ -4,9 +4,9 @@
 
 use mia_bridge::{Fault as Named, NewFinding, NewJudgement};
 use mia_domain::{
-    Act, Cancel, Cause, Delivery, Duty, Fault, FaultPlace, Finding, Gate, GateError, HandedIn,
-    Hurdle, Item, ItemId, Judgement, Kind, Manner, Member, Mission, NextJudge, NoReport, Part,
-    Party, Requirement, Round, Scope, Session, SessionId, Stage, Verdict, Worktree,
+    Act, Cause, Delivery, Duty, Fault, FaultPlace, Finding, Gate, GateError, HandedIn, Hurdle,
+    Item, ItemId, Judgement, Kind, Manner, Member, Mission, NextJudge, NoReport, Part, Party,
+    Requirement, Round, Scope, Session, SessionId, Stage, Verdict, Worktree,
 };
 
 use crate::{
@@ -88,7 +88,7 @@ impl Core {
         text: String,
     ) -> Told {
         let name = self.name_of(Party::Worker(worker));
-        if self.deeds.contains_key(&worker) {
+        if self.worktrees.is_busy(worker) {
             return Err(format!(
                 "Nothing was sent, because Mia is just at work in the worktree of `{name}`. Try \
                  again in a moment."
@@ -148,7 +148,7 @@ impl Core {
             self.wait_for_user(worker, Hurdle::NotTrusted);
             return None;
         }
-        let is_free = !self.deeds.contains_key(&worker);
+        let is_free = !self.worktrees.is_busy(worker);
         is_free.then(|| mission.worktree.clone())
     }
 
@@ -160,12 +160,11 @@ impl Core {
         let known = self.ledger.workbench().item(item);
         let is_whole = known.is_some_and(Item::is_whole);
         let message = known.map_or(String::new(), |item| item.title.clone());
-        let cancel = Cancel::new();
-        let git = self.git(cancel.clone()).unattended();
-        self.hold_worktree(worker, cancel);
         let place = worktree.clone();
-        self.in_background(
-            move || {
+        self.run_deed(
+            [worker],
+            false,
+            move |git| {
                 let identify = || {
                     if is_whole {
                         let (commit, tree) = git.whole(&place)?;
@@ -179,18 +178,15 @@ impl Core {
                 };
                 identify().map_err(|error| git.cause(&place, error))
             },
-            move |core, work| {
-                core.release_worktree(worker);
-                match work {
-                    Ok(work) => {
-                        if let Some(gate) = core.gate(item) {
-                            gate.identify(work);
-                        }
+            move |core, work| match work {
+                Ok(work) => {
+                    if let Some(gate) = core.gate(item) {
+                        gate.identify(work);
                     }
-                    // It goes on with this when it starts again.
-                    Err(_) if core.quitting => {}
-                    Err(error) => core.is_not_joined(item, worker, &worktree, error),
                 }
+                // It goes on with this when it starts again.
+                Err(_) if core.quitting => {}
+                Err(error) => core.is_not_joined(item, worker, &worktree, error),
             },
         );
     }
@@ -236,9 +232,7 @@ impl Core {
                     after: None,
                 };
                 self.judges_coming.push(coming.clone());
-                self.hold_worktree(worker, Cancel::new());
-                self.find_somebody(&place, None, move |core, found| {
-                    core.release_worktree(worker);
+                self.find_with_held_worktree(worker, &place, move |core, found| {
                     if core.quitting {
                         core.judges_coming.retain(|it| *it != coming);
                         return;
@@ -298,14 +292,12 @@ impl Core {
         let title = format!("#{} {}", known.number, known.title);
         let (branch, place) = (mission.worktree.clone(), judge.worktree.clone());
         let (id, name) = (judge.id, judge.title.clone());
-        let cancel = Cancel::new();
-        let git = self.git(cancel.clone()).unattended();
-        self.hold_worktree(worker, cancel.clone());
-        self.hold_worktree(id, cancel);
         let commit = work.commit;
         let source = tree.clone();
-        self.in_background(
-            move || {
+        self.run_deed(
+            [worker, id],
+            false,
+            move |git| {
                 let show = || {
                     let place = match place {
                         Some(place) => place,
@@ -328,8 +320,6 @@ impl Core {
                 if new_member.is_some() {
                     core.judges_coming.retain(|it| *it != coming);
                 }
-                core.release_worktree(worker);
-                core.release_worktree(id);
                 match shown {
                     Ok(place) => {
                         let worktree = Some(place);

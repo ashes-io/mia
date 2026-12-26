@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 
 use mia_domain::{
-    CallState, Cancel, Cause, CommitId, Deed, Fate, FileNote, Item, ItemId, ItemState, Kind,
-    Landing, LandingState, Leads, Loss, MailStep, Manner, Mission, Party, PullRequest, Refused,
-    Review, Scope, Session, SessionId, SessionState, Snapshot, Standing, Worktree,
+    CallState, Cause, CommitId, Deed, Fate, FileNote, Item, ItemId, ItemState, Kind, Landing,
+    LandingState, Leads, Loss, MailStep, Manner, Mission, Party, PullRequest, Refused, Review,
+    Scope, Session, SessionId, SessionState, Snapshot, Standing, Worktree,
 };
 use mia_git::{Error, Git, GitHub};
 
@@ -15,7 +15,7 @@ use crate::{
     core::{Core, Receipt, new_id},
     mail::Waiting,
     programs::Program,
-    review::refused,
+    worktrees::refused,
 };
 
 impl Core {
@@ -104,14 +104,11 @@ impl Core {
             Ok(worktree) => worktree,
             Err(refused) => return self.acknowledge(Err(refused), receipt),
         };
-        let cancel = Cancel::new();
-        let git = self.git(cancel.clone());
-        self.hold_worktree(worker, cancel);
-        let place = worktree.clone();
-        self.in_background(
-            move || work(&git, &place).map_err(|error| git.cause(&place, error)),
+        self.run_deed(
+            [worker],
+            true,
+            move |git| work(git, &worktree).map_err(|error| git.cause(&worktree, error)),
             move |core, outcome| {
-                core.release_worktree(worker);
                 let outcome = match outcome {
                     Ok(done) => {
                         then(core, done);
@@ -124,42 +121,8 @@ impl Core {
                     }
                 };
                 core.acknowledge(outcome, receipt);
-                if core.known(worker).is_err() {
-                    core.clear_away(worker, worktree, |_| Ok(Loss::default()));
-                }
             },
         );
-    }
-
-    pub fn hold_worktree(&mut self, worker: SessionId, cancel: Cancel) {
-        self.reviews.hold(worker);
-        self.deeds.insert(worker, cancel);
-    }
-
-    pub fn release_worktree(&mut self, worker: SessionId) {
-        self.deeds.remove(&worker);
-        self.reviews.release(worker);
-        self.stirred = true;
-    }
-
-    /// The worktree of a worker whose job is over, if nobody is at work in it.
-    pub fn free_worktree(&self, worker: SessionId) -> Result<Worktree, Refused> {
-        let worktree = self.worktree_of(worker)?;
-        match self.is_at_rest(worker) {
-            true => Ok(worktree),
-            false => Err(Refused::AtWork),
-        }
-    }
-
-    /// Whether the job of a worker is over and nobody does anything there.
-    pub fn is_at_rest(&self, worker: SessionId) -> bool {
-        let program = self.programs.get(&worker);
-        self.known(worker).is_ok_and(|session| {
-            !session.has_open_job()
-                && !session.state.is_running()
-                && !self.deeds.contains_key(&worker)
-                && !program.is_some_and(|it| it.is_sent_something() || it.is_done || it.is_ending())
-        })
     }
 
     /// Nobody needs the worktree of a worker any more, so its program ends, too.
@@ -168,46 +131,6 @@ impl Core {
             self.end_program(worker, false);
         } else if let Ok(worktree) = self.worktree_of(worker) {
             self.clear_away(worker, worktree, |_| Ok(Loss::default()));
-        }
-    }
-
-    /// Removes the worktree of a session in the background if no more is lost than what is
-    /// `accepted`. What is left otherwise is for the user to decide on. A session that needs its
-    /// worktree again gets it back. While something else is done in the worktree, it stays.
-    pub fn clear_away(
-        &mut self,
-        id: SessionId,
-        worktree: Worktree,
-        accepted: impl FnOnce(&Git) -> Result<Loss, Error> + Send + 'static,
-    ) {
-        if self.deeds.contains_key(&id) {
-            return;
-        }
-        let git = self.git(Cancel::new());
-        self.hold_worktree(id, Cancel::new());
-        self.in_background(
-            move || git.remove(&worktree, &accepted(&git)?),
-            move |core, removed| {
-                core.release_worktree(id);
-                if core.known(id).is_err() {
-                    core.look_for_leftovers();
-                } else if removed.is_err() || core.reviews.is_followed(id) {
-                    core.look(id);
-                }
-            },
-        );
-    }
-
-    /// Looks at what is left in the worktree of a worker whose job is over and who has gone. If
-    /// that is nothing, the worktree goes, too.
-    pub fn tidy_up(&mut self, worker: SessionId) {
-        let session = self.known(worker);
-        let is_over = session.is_ok_and(|it| it.verdict.is_some() && it.worktree.is_some());
-        if is_over && !self.quitting {
-            self.reviews.spare(worker);
-            if !self.deeds.contains_key(&worker) {
-                self.look(worker);
-            }
         }
     }
 
@@ -298,7 +221,7 @@ impl Core {
 
     /// After a turn that was not for its job, a worker may leave other changes than before.
     pub fn look_after_turn(&mut self, id: SessionId) {
-        self.reviews.touch(id);
+        self.worktrees.touch(id);
         let session = self.known(id);
         let is_over = session.is_ok_and(|it| it.verdict.is_some() && it.worktree.is_some());
         let program = self.programs.get(&id);
@@ -493,7 +416,7 @@ impl Core {
         if !self.known(worker)?.is_worker() {
             return Err(Refused::Gone);
         }
-        if self.deeds.contains_key(&worker) {
+        if self.worktrees.is_busy(worker) {
             return Err(Refused::AtWork);
         }
         self.say(worker, text.into(), false)?;
@@ -524,7 +447,7 @@ impl Core {
         if notes.is_empty() && general.is_none() {
             return Err(Refused::Empty);
         }
-        if self.deeds.contains_key(&worker) {
+        if self.worktrees.is_busy(worker) {
             return Err(Refused::AtWork);
         }
         let session = self.known(worker)?;

@@ -7,11 +7,11 @@ use std::{iter, path::PathBuf};
 use jiff::SignedDuration;
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
-    Act, AgentChoice, Appointment, Cancel, Course, Delivery, Duty, Ending, Gate, Hurdle, Item,
-    ItemId, ItemState, Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand,
-    MissionId, MissionLimits, MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode,
-    Portrait, Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill,
-    Terms, Usage, Verdict, Worktree,
+    Act, AgentChoice, Appointment, Course, Delivery, Duty, Ending, Gate, Hurdle, Item, ItemId,
+    ItemState, Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId,
+    MissionLimits, MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait,
+    Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill, Terms, Usage,
+    Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -79,7 +79,9 @@ impl Core {
                 Ok(())
             }
             Reassign { member, runs } => self.reassign(member, runs),
-            Cancel(_) if self.is_joining(id) => Err(Refused::AtWork),
+            Cancel(_) if self.is_joining(id) || self.worktrees.is_closing(id) => {
+                Err(Refused::AtWork)
+            }
             Cancel(_) => {
                 self.stop_mission(id);
                 return self.close_mission(id, Ending::Canceled, move |core, _| {
@@ -383,7 +385,7 @@ impl Core {
             .ok_or_else(|| format!("Nothing was done: `{name}` is no member of the mission."))?;
         let item = old.item().and_then(|item| workbench.item(item));
         let part = item.and_then(|item| item.part.as_ref());
-        let busy_here = old.worktree.is_some() && self.deeds.contains_key(&old.id);
+        let busy_here = old.worktree.is_some() && self.worktrees.is_busy(old.id);
         if busy_here || part.is_some_and(|part| part.gate.is_passed()) {
             return Err(format!(
                 "Nothing was done: Mia is just joining the work of `{name}`."
@@ -709,7 +711,7 @@ impl Core {
     /// because each changes what the next is joined to.
     pub fn join_what_has_passed(&mut self) {
         let workbench = self.ledger.workbench();
-        let is_busy = |member: &Member| self.deeds.contains_key(&member.session);
+        let is_busy = |member: &Member| self.worktrees.is_busy(member.session);
         let missions = workbench.missions.iter();
         let ready = missions.filter(|it| self.may_join(it) && !it.members.iter().any(is_busy));
         fn gate(item: &Item) -> Option<&Gate> {
@@ -780,7 +782,7 @@ impl Core {
         parts.any(|item| {
             let is_passed = item.part.as_ref().is_some_and(|part| part.gate.is_passed());
             let worker = self.unjoined(item.id).filter(|_| is_passed);
-            worker.is_some_and(|worker| self.deeds.contains_key(&worker.id))
+            worker.is_some_and(|worker| self.worktrees.is_busy(worker.id))
         })
     }
 
@@ -805,12 +807,11 @@ impl Core {
         let message = known.map_or(String::new(), |item| item.title.clone());
         let judged = known.and_then(|item| item.part.as_ref()?.gate.work().cloned());
         let is_judged = judged.is_some();
-        let cancel = Cancel::new();
-        let git = self.git(cancel.clone()).unattended();
-        self.hold_worktree(worker, cancel);
         let place = worktree.clone();
-        self.in_background(
-            move || {
+        self.run_deed(
+            [worker],
+            false,
+            move |git| {
                 let join = || {
                     git.ensure(&place)?;
                     let look = git.changes(&place)?;
@@ -829,15 +830,12 @@ impl Core {
                 };
                 join().map_err(|error| git.cause(&place, error))
             },
-            move |core, joined| {
-                core.release_worktree(worker);
-                match joined {
-                    Ok(changed) => core.is_joined(item, worker, worktree, changed),
-                    // It goes on with this when it starts again.
-                    Err(_) if core.quitting => {}
-                    Err(Error::Changed) if is_judged => core.judge_anew(item),
-                    Err(error) => core.is_not_joined(item, worker, &worktree, error),
-                }
+            move |core, joined| match joined {
+                Ok(changed) => core.is_joined(item, worker, worktree, changed),
+                // It goes on with this when it starts again.
+                Err(_) if core.quitting => {}
+                Err(Error::Changed) if is_judged => core.judge_anew(item),
+                Err(error) => core.is_not_joined(item, worker, &worktree, error),
             },
         );
     }
@@ -941,7 +939,7 @@ impl Core {
         let parts = self.ledger.workbench().parts_of(mission.id);
         let open = parts.filter(|item| !item.is_closed());
         let open: Vec<_> = open.map(|item| format!("#{}", item.number)).collect();
-        if self.is_joining(mission.id) {
+        if self.is_joining(mission.id) || self.worktrees.is_closing(mission.id) {
             return Err(
                 "Nothing was ended, because Mia is just joining the work of a member. Try again \
                  in a moment."
@@ -972,9 +970,10 @@ impl Core {
             let ended = self.is_over_with(id, ending, false);
             return then(self, Ok(ended));
         };
-        let (git, worktree) = (self.git(Cancel::new()), mission.worktree.clone());
-        self.in_background(
-            move || has_changes(&git, &worktree).map_err(|error| git.cause(&worktree, error)),
+        let worktree = mission.worktree.clone();
+        self.run_mission_close(
+            id,
+            move |git| has_changes(git, &worktree).map_err(|error| git.cause(&worktree, error)),
             move |core, has_changes| {
                 let ended = match has_changes {
                     Err(error) if ending == Ending::Reached => Err(error.into()),
@@ -1093,7 +1092,6 @@ impl Core {
         let mut items = workbench.items.iter().filter(|item| item.owner == space);
         let mut messages = workbench.messages.iter();
         let mut questions = workbench.open_questions().into_iter();
-        let mut deeds = self.deeds.keys();
         let is_anything_to_come = workers
             .any(|it| it.id != lead.id && it.has_open_job() && !self.has_others_before(it))
             || items.any(|item| {
@@ -1107,7 +1105,7 @@ impl Core {
                     && (is_member(message.from) || is_member(message.to))
             })
             || questions.any(|question| Some(question.from) == lead.speaks_for())
-            || deeds.any(|worker| mission.member(*worker).is_some())
+            || self.worktrees.is_busy_in(mission)
             || !lead.page_requests.open().is_empty();
         (!is_anything_to_come).then_some(mission.id)
     }

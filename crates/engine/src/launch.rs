@@ -141,7 +141,7 @@ impl Core {
             git: self.git(leash.cancel.clone()),
             leash,
             worktree: session.worktree.clone(),
-            worktrees: self.worktrees.clone(),
+            worktrees: self.worktrees.root().to_owned(),
             agent,
             installation: agents.agents.remove(id).unwrap_or_default(),
             keyring: self.keyring.clone(),

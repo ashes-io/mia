@@ -501,3 +501,66 @@ fn a_fresh_member_that_takes_over_hears_what_judges_found_wrong() {
     bench.sees_done(2);
     assert_eq!(bench.codec_on(&led), "right");
 }
+
+#[test]
+fn both_builder_and_judge_worktrees_stay_held_while_work_is_placed_before_the_judge() {
+    let bench = Bench::new();
+    let led = bench.led();
+    let (builder, _) = led.has_codec_built(&bench, &["review"]);
+    let builder_id = bench.worker("Codec");
+    builder.writes("wrong");
+
+    let (judge, _) = bench.next_judge();
+    let judge_id = bench.worker("review");
+    judge.judges(2, &["It loses a byte."]);
+
+    let (builder, _) = bench.next_mender();
+    let filter = bench.folder.path().join("pause-smudge");
+    let stage = bench.folder.path().display();
+    crate::script::write(
+        &filter,
+        &format!(
+            "trap '' TERM\n\
+             touch \"{stage}/staging\"\n\
+             until [ -e \"{stage}/staged\" ]; do sleep 0.01; done\n\
+             exec cat"
+        ),
+    );
+    fs::create_dir_all(led.project.join(".git/info")).unwrap();
+    fs::write(
+        led.project.join(".git/info/attributes"),
+        "codec.rs filter=pause\n",
+    )
+    .unwrap();
+    git(
+        &led.project,
+        &["config", "filter.pause.smudge", filter.to_str().unwrap()],
+    );
+
+    builder.writes("right");
+    wait_until(|| bench.folder.path().join("staging").exists());
+
+    assert_eq!(
+        bench.tries(SessionCommand::Delete(builder_id)),
+        Err(Refused::AtWork)
+    );
+    assert_eq!(
+        bench.tries(SessionCommand::Delete(judge_id)),
+        Err(Refused::AtWork)
+    );
+    let busy = led
+        .home
+        .calls(
+            "send_message",
+            json!({"to": "Codec", "kind": "question", "text": "Wait."}),
+        )
+        .unwrap_err();
+    assert!(busy.contains("at work in the worktree"), "{busy}");
+
+    fs::write(bench.folder.path().join("staged"), "").unwrap();
+    let (judge, _) = bench.next_judge();
+    assert_eq!(codec_in(judge.setup.folder.path()), "right");
+    judge.judges(2, &[]);
+    bench.sees_done(2);
+    assert_eq!(bench.codec_on(&led), "right");
+}
