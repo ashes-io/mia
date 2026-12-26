@@ -10,14 +10,14 @@ use std::{
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EntityId, EventEmitter, Pixels, Point, SharedString,
-    Subscription, Task, Window, component::ThemeMode,
+    Subscription, Task, component::ThemeMode,
 };
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Decision, Deed, DutyId, InquiryId, Item, ItemCommand, ItemId, ItemState, MissionId,
-    Mode, NewSession, PageId, Presence, Proposal, ProviderId, Refused, Response, Session,
-    SessionCommand, SessionId, SessionState, Space, UserSettings, Words, Workbench,
+    Command, Deed, DutyId, Item, ItemId, MissionId, Mode, NewSession, PageId, Presence, Proposal,
+    ProviderId, Refused, Session, SessionCommand, SessionId, SessionState, Space, UserSettings,
+    Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -29,9 +29,9 @@ use super::{
     warning::{Away, Warning, has_letters},
 };
 use crate::{
-    ActiveLanguage as _, Closeup, Host, Language, Replied, Reply, TerminalTheme, Zoom,
+    ActiveLanguage as _, Closeup, Host, Language, TerminalTheme, Zoom,
     agents::Agents,
-    album::in_text,
+    asking::Asking,
     bot::Files,
     browser::{BrowserProgram, LookedAgain, Web},
     choose_appearance, choose_language, choose_zoom,
@@ -234,13 +234,6 @@ pub struct Covers {
     pub side: bool,
 }
 
-/// Something that waits for an answer from the user.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Asked {
-    ByItem(ItemId),
-    BySession(SessionId, InquiryId),
-}
-
 /// Where a question is shown. The same one can be in both places at once, and is answered in one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shown {
@@ -251,8 +244,8 @@ pub enum Shown {
 }
 
 /// A session that is looked at closely.
-struct Watched {
-    closeup: Entity<Closeup>,
+pub(crate) struct Watched {
+    pub(crate) closeup: Entity<Closeup>,
     _watching: Task<()>,
     _changes: Subscription,
 }
@@ -298,13 +291,10 @@ pub struct Desk {
     kept: Memory,
     keeping: Option<Task<()>>,
     /// The sessions of which more is known than the workbench says.
-    closeups: HashMap<SessionId, Watched>,
+    pub(crate) closeups: HashMap<SessionId, Watched>,
     /// Those that a page shows, by the view that shows them.
     overseen: HashMap<EntityId, HashSet<SessionId>>,
-    /// What the user is about to answer.
-    replies: HashMap<(Asked, Shown), (Entity<Reply>, Subscription)>,
-    /// What the user has answered, but mia has not taken notice of yet.
-    answered: HashSet<Asked>,
+    pub(crate) asking: Asking,
     /// Why the last thing the user wanted was not done.
     refused: Option<Refused>,
     /// The service that does the work is gone.
@@ -330,21 +320,6 @@ pub struct Desk {
 /// The place and size the window had when it was last open.
 pub fn remembered_frame(workbench: &Workbench) -> Option<Frame> {
     Memory::in_settings(workbench).frame
-}
-
-/// Several answers to one question.
-fn together(answers: Vec<Words>) -> Words {
-    let texts = answers.iter().map(|it| &*it.text);
-    let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
-    Words {
-        text: texts.join("\n"),
-        pictures: answers
-            .iter()
-            .flat_map(|it| &it.pictures)
-            .copied()
-            .collect(),
-        ..Words::default()
-    }
 }
 
 fn merge_words(mut first: Words, second: Words) -> Words {
@@ -425,8 +400,7 @@ impl Desk {
             keeping: None,
             closeups: HashMap::new(),
             overseen: HashMap::new(),
-            replies: HashMap::new(),
-            answered: HashSet::new(),
+            asking: Asking::default(),
             refused: None,
             away: None,
             warnings,
@@ -461,8 +435,7 @@ impl Desk {
         let workbench = &self.workbench;
         self.coming.take_if(|bot| workbench.bot(bot.id).is_some());
         // Whatever mia thinks of the answer, it knows it by now.
-        self.answered
-            .retain(|asked| matches!(asked, Asked::BySession(..)));
+        self.asking.on_workbench();
         let known = &self.workbench.settings;
         self.changed_settings
             .retain(|name, value| known.get(*name) != Some(value));
@@ -591,7 +564,7 @@ impl Desk {
 
     /// Tells the user why something was not done.
     pub fn refuse(&mut self, refused: Refused, cx: &mut Context<Self>) {
-        self.answered.clear();
+        self.asking.clear_answered();
         self.changed_settings.clear();
         self.mind_the_agents(cx);
         self.refused = Some(refused);
@@ -642,204 +615,6 @@ impl Desk {
     /// Whether there is nothing yet that the user could look at.
     pub fn is_new(&self) -> bool {
         self.workbench.bots.is_empty() && self.workbench.sessions.is_empty()
-    }
-
-    // Decisions
-
-    /// The questions with what the user is about to answer, which is kept until there is nothing
-    /// more to answer.
-    pub fn reply(
-        &mut self,
-        asked: Asked,
-        shown: Shown,
-        questions: &[Decision],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<Reply> {
-        let key = (asked.clone(), shown);
-        if let Some((reply, _)) = self.replies.get(&key)
-            && reply.read(cx).is_to(questions)
-        {
-            return reply.clone();
-        }
-        let host = self.host.clone();
-        let reply = cx.new(|cx| Reply::new(questions.to_vec(), &host, window, cx));
-        let given = cx.subscribe(&reply, move |desk, _, replied, cx| {
-            match (replied, &asked) {
-                (Replied::Refused(refused), _) => desk.refuse(refused.clone(), cx),
-                (Replied::Answers(answers), Asked::ByItem(item)) => {
-                    desk.decide(*item, together(answers.concat()), cx).detach();
-                }
-                (Replied::Answers(answers), Asked::BySession(session, inquiry)) => {
-                    desk.answer(*session, inquiry, answers.clone(), cx).detach();
-                }
-            }
-        });
-        self.replies.insert(key, (reply.clone(), given));
-        reply
-    }
-
-    /// Sends the user's decision, once: until mia has taken notice, the item counts as decided.
-    fn decide(&mut self, item: ItemId, words: Words, cx: &mut Context<Self>) -> Task<bool> {
-        if !self.answered.insert(Asked::ByItem(item)) {
-            return Task::ready(false);
-        }
-        cx.notify();
-        self.order(ItemCommand::Answer { item, words }, cx)
-    }
-
-    /// Answers questions of an agent, for each in turn. That can only be text, so it names the
-    /// files of the pictures.
-    fn answer(
-        &mut self,
-        session: SessionId,
-        inquiry: &InquiryId,
-        answers: Vec<Vec<Words>>,
-        cx: &mut Context<Self>,
-    ) -> Task<bool> {
-        let (host, inquiry) = (self.host.clone(), inquiry.clone());
-        let texts = cx.spawn(async move |_, cx| {
-            let mut texts = Vec::new();
-            for answer in answers {
-                let mut told = Vec::new();
-                for words in answer {
-                    told.push(in_text(words, session, &host, cx).await?);
-                }
-                texts.push(told);
-            }
-            Ok(texts)
-        });
-        cx.spawn(async move |desk, cx| match texts.await {
-            Ok(texts) => match desk.update(cx, |desk, cx| {
-                desk.respond(session, &inquiry, Response::Answers(texts), cx)
-            }) {
-                Ok(sent) => sent.await,
-                Err(_) => false,
-            },
-            Err(refused) => {
-                desk.update(cx, |desk, cx| desk.refuse(refused, cx)).ok();
-                false
-            }
-        })
-    }
-
-    /// Answers an agent, once.
-    pub fn respond(
-        &mut self,
-        session: SessionId,
-        inquiry: &InquiryId,
-        response: Response,
-        cx: &mut Context<Self>,
-    ) -> Task<bool> {
-        let inquiry = inquiry.clone();
-        if !(self.answered).insert(Asked::BySession(session, inquiry.clone())) {
-            return Task::ready(false);
-        }
-        let answer = SessionCommand::Answer {
-            session,
-            inquiry,
-            response,
-        };
-        cx.notify();
-        self.order(answer, cx)
-    }
-
-    /// Whether the question standing above the field offers choices of its own.
-    pub fn reply_has_choices(&self, asked: &Asked, cx: &App) -> bool {
-        self.replies
-            .get(&(asked.clone(), Shown::InPlace))
-            .is_some_and(|(reply, _)| reply.read(cx).has_choices(cx))
-    }
-
-    /// Gives `words` from the conversation's field to the question standing above it.
-    pub fn answer_in_words(
-        &mut self,
-        asked: &Asked,
-        words: Words,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Task<bool> {
-        if self.is_answered(asked) {
-            return Task::ready(false);
-        }
-        let Some((reply, _)) = self.replies.get(&(asked.clone(), Shown::InPlace)) else {
-            return Task::ready(false);
-        };
-        let reply = reply.clone();
-        let Some((nth, answers)) = reply.update(cx, |reply, cx| reply.say(words, window, cx))
-        else {
-            return Task::ready(false);
-        };
-        let Some(answers) = answers else {
-            return Task::ready(true);
-        };
-        let sent = match asked {
-            Asked::ByItem(item) => self.decide(*item, together(answers.concat()), cx),
-            Asked::BySession(session, inquiry) => self.answer(*session, inquiry, answers, cx),
-        };
-        cx.spawn_in(window, async move |_, cx| {
-            let ok = sent.await;
-            if !ok {
-                cx.update(|window, cx| {
-                    reply.update(cx, |reply, cx| reply.clear_written(nth, window, cx));
-                })
-                .ok();
-            }
-            ok
-        })
-    }
-
-    /// What the agent of a session has stopped for. While it works, no question to the user is in
-    /// its way.
-    pub fn question(&self, session: SessionId, cx: &App) -> Option<Asked> {
-        let closeup = self.close_look(session);
-        let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first());
-        if let Some(inquiry) = inquiry {
-            return Some(Asked::BySession(session, inquiry.id.clone()));
-        }
-        if self.workbench.session(session)?.state.is_running() {
-            return None;
-        }
-        Some(Asked::ByItem(self.workbench.asked_by(session)?.id))
-    }
-
-    /// Gives the answer with this number to a question that is shown in its place.
-    pub fn answer_by_number(&mut self, asked: &Asked, number: usize, cx: &mut Context<Self>) {
-        if self.is_answered(asked) {
-            return;
-        }
-        if let Asked::BySession(session, id) = asked {
-            let closeup = self.close_look(*session);
-            let inquiry = closeup.and_then(|it| it.read(cx).inquiry(id));
-            if let Some(mia_domain::Subject::Tool { approvals, .. }) = inquiry.map(|it| &it.subject)
-            {
-                let approval = number.checked_sub(1).and_then(|nth| approvals.get(nth));
-                if let Some(response) = approval.map(|it| Response::Approval(it.id.clone())) {
-                    self.respond(*session, id, response, cx).detach();
-                }
-                return;
-            }
-        }
-        if let Some((reply, _)) = self.replies.get(&(asked.clone(), Shown::InPlace)) {
-            let reply = reply.clone();
-            reply.update(cx, |reply, cx| reply.pick_by_number(number, cx));
-        }
-    }
-
-    pub fn is_answered(&self, asked: &Asked) -> bool {
-        self.answered.contains(asked)
-    }
-
-    /// Forgets answers to what is no longer asked.
-    fn mind_the_replies(&mut self, cx: &App) {
-        let is_open = |asked: &Asked| match asked {
-            Asked::ByItem(item) => (self.workbench.item(*item))
-                .is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_))),
-            Asked::BySession(session, inquiry) => (self.closeups.get(session))
-                .is_some_and(|it| it.closeup.read(cx).inquiry(inquiry).is_some()),
-        };
-        self.replies.retain(|(asked, _), _| is_open(asked));
-        self.answered.retain(|asked| is_open(asked));
     }
 
     // A closer look at some sessions
@@ -1823,14 +1598,15 @@ mod tests {
     use gpui_kit::{Bounds, TestAppContext, WeakEntity, point, px, size};
     use mia_browser::{DownloadError, NoBrowser, Program, Refusal, Size};
     use mia_domain::{
-        AgentChoice, AgentId, BotFile, ChangedFile, Installation, Item, Loss, ModelSpec, Obstacle,
-        PermissionMode, Picture, PictureId, Portrait, Profile, Role, Run, Written,
+        AgentChoice, AgentId, BotFile, ChangedFile, Decision, Installation, Item, ItemCommand,
+        Loss, ModelSpec, Obstacle, PermissionMode, Picture, PictureId, Portrait, Profile, Role,
+        Run, Written,
     };
     use mia_models::{CallError, Draft, Helper, Model, Provider};
     use uuid::Uuid;
 
     use super::*;
-    use crate::{Browser, BrowserView, TellFetched, TellReview};
+    use crate::{Browser, BrowserView, TellFetched, TellReview, asking::Asked};
 
     type Sent = Rc<RefCell<Vec<Command>>>;
 
@@ -2222,20 +1998,24 @@ mod tests {
     #[gpui_kit::test]
     async fn a_decision_is_sent_once_until_there_is_news(cx: &mut TestAppContext) {
         let (desk, sent) = desk(workbench(), cx);
+        let asked = Asked::ByItem(id(1));
         desk.update(cx, |desk, cx| {
-            let asked = Asked::ByItem(id(1));
             desk.decide(id(1), "Merge".into(), cx).detach();
             desk.decide(id(1), "Wait".into(), cx).detach();
             assert!(desk.is_answered(&asked));
             desk.show(Arc::new(workbench()), cx);
-            assert!(!desk.is_answered(&asked));
+            assert!(desk.is_answered(&asked));
         });
         cx.run_until_parked();
+        desk.update(cx, |desk, cx| {
+            assert!(desk.is_answered(&asked));
+            desk.show(Arc::new(workbench()), cx);
+            assert!(!desk.is_answered(&asked));
+        });
         let expected = ItemCommand::Answer {
             item: id(1),
             words: "Merge".into(),
         };
-        cx.run_until_parked();
         assert_eq!(*sent.borrow(), [expected.into()]);
     }
 
