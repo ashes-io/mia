@@ -13,6 +13,7 @@ use crate::{
     core::{Core, new_id},
     messages::held,
     missions::Place,
+    staff::{DraftedMember, JobSender, Reservation, SlotKey},
     tools::Told,
 };
 
@@ -220,10 +221,7 @@ impl Core {
             NextJudge::Fresh => {
                 let id = mission.id;
                 let name = duty.name(&mission.terms.duties).to_owned();
-                let coming = (id, duty.clone());
-                if self.judges_coming.contains(&coming) {
-                    return;
-                }
+                let slot = SlotKey::Judge(id, duty.clone());
                 let place = Place {
                     mission: id,
                     duty: duty.clone(),
@@ -231,25 +229,26 @@ impl Core {
                     item: Some(item),
                     after: None,
                 };
-                self.judges_coming.push(coming.clone());
-                self.find_with_held_worktree(worker, &place, move |core, found| {
-                    if core.quitting {
-                        core.judges_coming.retain(|it| *it != coming);
-                        return;
-                    }
+                self.appoint_judge_slot(slot, worker, &place, move |core, reservation, found| {
                     let Some(tree) = core.work_of(item, worker) else {
-                        core.judges_coming.retain(|it| *it != coming);
                         return;
                     };
                     let drafted = found.and_then(|found| {
                         core.draft_member(id, &name, duty.clone(), None, None, found)
                     });
                     match drafted {
-                        Ok((judge, member)) => {
-                            core.show_to_judge(item, worker, duty, tree, judge, Some(member));
+                        Ok(DraftedMember { session, member }) => {
+                            core.show_to_judge(
+                                item,
+                                worker,
+                                duty,
+                                tree,
+                                session,
+                                Some((member, reservation)),
+                            );
                         }
                         Err(_) => {
-                            core.judges_coming.retain(|it| *it != coming);
+                            reservation.release(core);
                             core.lack_judge(item);
                         }
                     }
@@ -266,26 +265,16 @@ impl Core {
         duty: Duty,
         tree: Worktree,
         judge: Session,
-        new_member: Option<Member>,
+        new_judge: Option<(Member, Reservation)>,
     ) {
         let workbench = self.ledger.workbench();
         let known = workbench.item(item);
         let part = known.and_then(|item| Some((item, item.part.as_ref()?)));
         let mission = part.and_then(|(_, part)| workbench.mission(part.mission));
         let (Some((known, part)), Some(mission)) = (part, mission) else {
-            if new_member.is_some()
-                && let Some(mission) = part.map(|(_, part)| part.mission)
-            {
-                let coming = (mission, duty);
-                self.judges_coming.retain(|it| *it != coming);
-            }
             return;
         };
-        let coming = (mission.id, duty.clone());
         let Some(work) = part.gate.work().cloned() else {
-            if new_member.is_some() {
-                self.judges_coming.retain(|it| *it != coming);
-            }
             return;
         };
         let is_whole = known.is_whole();
@@ -317,9 +306,10 @@ impl Core {
                 show().map_err(|error| git.cause(&source, error))
             },
             move |core, shown| {
-                if new_member.is_some() {
-                    core.judges_coming.retain(|it| *it != coming);
-                }
+                let new_member = new_judge.map(|(member, reservation)| {
+                    reservation.release(core);
+                    member
+                });
                 match shown {
                     Ok(place) => {
                         let worktree = Some(place);
@@ -342,42 +332,68 @@ impl Core {
         judge: Session,
         new_member: Option<Member>,
     ) {
-        let Some(job) = self.judging_job(item, worker) else {
-            return;
-        };
         let (id, place) = (judge.id, judge.worktree.clone());
-        let gate = self.gate(item);
-        if gate.is_none_or(|gate| gate.ask(id, duty).is_err()) {
-            // Meanwhile it is something else that has to be judged, or nothing.
-            if self.known(id).is_err()
-                && let Some(place) = place
+        let discard_fresh = |core: &mut Self| {
+            if core.known(id).is_err()
+                && let Some(place) = place.clone()
             {
                 let tree = place.clone();
-                self.clear_away(id, place, move |git| git.loss(&tree));
+                core.clear_away(id, place, move |git| git.loss(&tree));
             }
+        };
+        let Some(job) = self.judging_job(item, worker) else {
+            discard_fresh(self);
             return;
-        }
-        if self.known(id).is_ok() {
+        };
+        let mission_id = self
+            .ledger
+            .workbench()
+            .item(item)
+            .and_then(|it| it.part.as_ref())
+            .filter(|part| {
+                let mut gate = part.gate.clone();
+                gate.ask(id, duty.clone()).is_ok()
+            })
+            .map(|part| part.mission);
+        let Some(mission_id) = mission_id else {
+            // Meanwhile it is something else that has to be judged, or nothing.
+            discard_fresh(self);
+            return;
+        };
+        let cause = self.known(worker).ok().and_then(|worker| worker.cause);
+        if let Some(member) = new_member {
+            let drafted = DraftedMember {
+                session: judge,
+                member,
+            };
+            if self
+                .enroll_member(
+                    mission_id,
+                    drafted,
+                    JobSender::Mia(cause),
+                    job,
+                    Some(item),
+                    None,
+                )
+                .is_err()
+            {
+                discard_fresh(self);
+                self.lack_judge(item);
+                return;
+            }
+        } else {
             self.reopen_job(id);
             if let Ok(judge) = self.existing(id) {
                 judge.worktree = place;
             }
-        } else if let Some(member) = new_member {
-            self.add_judge(item, member, judge);
+            if !self.tell_member(id, Kind::Job, job, Some(item), cause) {
+                self.lack_judge(item);
+                return;
+            }
         }
-        let cause = self.known(worker).ok().and_then(|worker| worker.cause);
-        if !self.tell_member(id, Kind::Job, job, Some(item), cause) {
-            self.lack_judge(item);
+        if let Some(gate) = self.gate(item) {
+            let _ = gate.ask(id, duty);
         }
-    }
-
-    fn add_judge(&mut self, item: ItemId, member: Member, judge: Session) {
-        let part = self.ledger.workbench().item(item);
-        let mission = part.and_then(|item| Some(item.part.as_ref()?.mission));
-        if let Some(mission) = mission.and_then(|it| self.ledger.edit::<Mission>(it)) {
-            mission.members.push(member);
-        }
-        self.ledger.add(judge);
     }
 
     /// What a judge is told about the work that is in their worktree.

@@ -17,7 +17,7 @@ use mia_domain::{
 };
 use mia_git::{Error, Git, Look};
 
-use crate::{core::Core, follower::Feed, launch::Sender, missions::Place, staff::Found};
+use crate::{core::Core, follower::Feed, launch::Sender};
 
 /// How long after a look the next one begins if the worker has done something, if somebody
 /// follows the changes, and if nobody follows them while a landing is still open: others can
@@ -143,7 +143,7 @@ impl Worktrees {
         self.watched.entry(worker).or_default().is_spare = true;
     }
 
-    fn hold(&mut self, worker: SessionId, cancel: Cancel) {
+    pub(crate) fn hold(&mut self, worker: SessionId, cancel: Cancel) {
         if let Some(watched) = self.watched.get_mut(&worker) {
             watched.number += 1;
             if let Some(look) = watched.under_way.take() {
@@ -153,7 +153,7 @@ impl Worktrees {
         self.deeds.insert(worker, cancel);
     }
 
-    fn release(&mut self, worker: SessionId) {
+    pub(crate) fn release(&mut self, worker: SessionId) {
         self.deeds.remove(&worker);
     }
 }
@@ -187,23 +187,6 @@ impl Core {
                 }
             },
         );
-    }
-
-    /// Holds a member's worktree while choosing a fresh judge from the team so nothing modifies
-    /// or clears the handed-in worktree before staging begins.
-    pub fn find_with_held_worktree(
-        &mut self,
-        worker: SessionId,
-        place: &Place,
-        then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
-    ) {
-        self.worktrees.hold(worker, Cancel::new());
-        self.find_somebody(place, None, move |core, found| {
-            core.worktrees.release(worker);
-            core.stirred = true;
-            then(core, found);
-            core.after_worktree_released(worker);
-        });
     }
 
     /// Runs background `Git` inspection of a mission's branch while marking the mission as closing.
@@ -253,7 +236,7 @@ impl Core {
         );
     }
 
-    fn after_worktree_released(&mut self, id: SessionId) {
+    pub(crate) fn after_worktree_released(&mut self, id: SessionId) {
         if self.settle_orphan(id) || self.quitting || self.worktrees.is_busy(id) {
             return;
         }

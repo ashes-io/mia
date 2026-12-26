@@ -1,11 +1,15 @@
 //! Who does the duties of a mission.
 
-use std::path::Path;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use mia_domain::*;
 use serde_json::{Value, json};
 
-use crate::{agent::*, bench::*, landing::write, missions::Led};
+use crate::{agent::*, bench::*, landing::write, missions::Led, proposals::as_proposed, script};
 
 fn runs(agent: &str) -> Who {
     Who::Agent(agent_of(agent))
@@ -255,4 +259,158 @@ fn the_user_changes_who_works_while_the_mission_goes_on() {
         runs: agent_of(SUPPLE),
     };
     assert_eq!(bench.tries(nobody), Err(Refused::Gone));
+}
+
+struct ReleaseProbe(PathBuf);
+
+impl Drop for ReleaseProbe {
+    fn drop(&mut self) {
+        let _ = fs::write(&self.0, "");
+    }
+}
+
+#[test]
+fn ending_mia_cancels_in_flight_team_probes_without_waiting_for_them() {
+    let bench = Bench::new();
+    let probe = bench.folder.path().join("slow-probe");
+    let stage = bench.folder.path().display();
+    script::write(
+        &probe,
+        &format!(
+            r#"touch "{stage}/probing"; until [ -e "{stage}/probed" ]; do sleep 0.01; done; exit 1"#
+        ),
+    );
+    let slow_id = AgentId("slow-probe".into());
+    bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!(AgentSettings {
+            custom: vec![CustomAgent {
+                id: slow_id.clone(),
+                name: "Slow".into(),
+                program: probe.to_string_lossy().into_owned(),
+                arguments: Vec::new(),
+                mode: Mode::Chat,
+            }],
+            ..AgentSettings::default()
+        }),
+    });
+    let slow = Who::Agent(AgentChoice {
+        agent: slow_id,
+        selection: Selection {
+            model: Some("m".into()),
+            options: Default::default(),
+        },
+    });
+    bench.sets_up(&[(Duty::Review, std::slice::from_ref(&slow))]);
+
+    let led = bench.led();
+    let space = bench.mission().space;
+    led.home
+        .calls(
+            "add_part",
+            json!({"title": "Codec", "done_means": "Works.", "judges": ["review"]}),
+        )
+        .unwrap();
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (builder, folder) = bench.next_member();
+    write(&folder, &[("codec.rs", "pub fn decode() {}\n")]);
+    let home_id = bench.now().home(space).unwrap().id;
+    bench.does(SessionCommand::Stop(home_id));
+    led.home.leaves();
+    builder.finishes(true);
+
+    wait_until(|| bench.folder.path().join("probing").exists());
+    let _release = ReleaseProbe(bench.folder.path().join("probed"));
+    assert!(bench.engine.quit(Duration::from_secs(2)));
+}
+
+#[test]
+fn a_refused_job_message_leaves_no_orphan_lead_or_judge_and_recovers_when_continued() {
+    // 1. A teamwork lead whose initial job message is refused by limits leaves no orphan member
+    // and starts cleanly once the limit is restored and the mission continues.
+    let bench = Bench::new();
+    let space = bench.joins(bench.bot("Ada"), bench.repository("decoder"));
+    let home = bench.busy_in(space);
+    home.calls(
+        "create_item",
+        json!({"title": "Fast decoder", "done_means": "Half the time."}),
+    )
+    .unwrap();
+    home.calls(
+        "begin_mission",
+        json!({
+            "item": 1,
+            "formation": "teamwork",
+            "requirements": [{"text": "Fast.", "check": "Benchmark."}],
+        }),
+    )
+    .unwrap();
+    home.ends(Outcome::Completed);
+    bench.does(Command::Set {
+        name: Limits::NAME.into(),
+        value: json!(Limits {
+            text_bytes: 20,
+            ..Limits::default()
+        }),
+    });
+    bench.does(as_proposed(&bench.now().proposals[0]));
+    bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Stopped(Halt::NoLead))
+    });
+    assert!(bench.mission().members.is_empty());
+
+    bench.does(Command::Set {
+        name: Limits::NAME.into(),
+        value: json!(Limits::default()),
+    });
+    let mission_id = bench.mission().id;
+    bench.does(MissionCommand::Continue(mission_id));
+    let (lead, _) = bench.next_lead();
+    assert_eq!(bench.mission().members.len(), 1);
+
+    // 2. A fresh judge whose job message is refused leaves neither an orphan member nor a stuck
+    // gate entry, and judges cleanly once the limit is restored and the mission continues.
+    lead.calls(
+        "add_milestone",
+        json!({"title": "Table", "done_means": "Table exists."}),
+    )
+    .unwrap();
+    lead.calls(
+        "add_part",
+        json!({"title": "table.rs", "done_means": "There.", "owns": ["table.rs"]}),
+    )
+    .unwrap();
+    lead.calls(
+        "add_member",
+        json!({"name": "table.rs", "duty": "build", "task": "Write it", "item": 3}),
+    )
+    .unwrap();
+    let (builder, folder) = bench.next_member();
+    write(&folder, &[("table.rs", "pub struct Table;\n")]);
+    bench.does(Command::Set {
+        name: Limits::NAME.into(),
+        value: json!(Limits {
+            text_bytes: 20,
+            ..Limits::default()
+        }),
+    });
+    builder.finishes(true);
+    bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Stopped(Halt::NoJudge))
+    });
+    assert_eq!(bench.mission().members.len(), 2);
+
+    bench.does(Command::Set {
+        name: Limits::NAME.into(),
+        value: json!(Limits::default()),
+    });
+    bench.does(MissionCommand::Continue(mission_id));
+    let judge = bench.stage.enter();
+    let told = judge.begins();
+    assert!(told.contains("Judge the work on #3"), "{told}");
+    assert_eq!(bench.mission().members.len(), 3);
 }
