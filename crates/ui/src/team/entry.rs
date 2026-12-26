@@ -228,7 +228,7 @@ impl RenderOnce for EntryControl {
         let look = Look::of(&entry.who, people, cx);
         let good_for = Some(SharedString::from(&entry.good_for)).filter(|it| !it.is_empty());
         let why_not = people.staff().why_not(&entry.who);
-        let why_not = why_not.map(|why| (sign_of(&why), l.why_not(&why)));
+        let why_not = why_not.map(|why| (sign_of(&why), l.why_not(&why, people.now)));
 
         let beside = [good_for.clone(), why_not.as_ref().map(|it| it.1.clone())];
         let aside = |words: SharedString| div().second().text_color(p.faint).child(words);
@@ -342,7 +342,9 @@ impl Chosen {
                 Who::Bot(_) => Some(l.a_bot()),
                 _ => None,
             };
-            let why_not = staff.why_not(&who).map(|why| l.why_not(&why));
+            let why_not = staff
+                .why_not(&who)
+                .map(|why| l.why_not(&why, self.people.now));
             let note = why_not.or(kind.map(Into::into));
             let picture = Look::of(&who, &self.people, cx).picture;
             let words = [Some(name.clone()), note.clone()];
@@ -531,17 +533,17 @@ impl Language {
 
     /// Why somebody else does a duty that was meant for `who`.
     pub fn instead_of(self, who: &Who, why: &WhyNot, people: &People) -> String {
-        self.in_place_of(&self.somebody(who, people), &self.why_not(why))
+        self.in_place_of(&self.somebody(who, people), &self.why_not(why, people.now))
     }
 
     /// Why somebody does not do a duty.
-    pub fn why_not(self, why: &WhyNot) -> SharedString {
+    pub fn why_not(self, why: &WhyNot, now: Timestamp) -> SharedString {
         match why {
             WhyNot::CannotStart(obstacle) => self.short_obstacle(obstacle).into(),
             WhyNot::NoTools => self.cannot_use_tools_of_mia().into(),
             WhyNot::NoSuchModel(_) => self.model_is_gone().into(),
             WhyNot::Limited(until) => {
-                let until = self.soon(*until, Timestamp::now(), &TimeZone::system());
+                let until = self.soon(*until, now, &TimeZone::system());
                 self.at_its_limit_until(&until).into()
             }
             WhyNot::BotGone => self.bot_is_gone().into(),

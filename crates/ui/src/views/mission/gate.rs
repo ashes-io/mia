@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use jiff::Timestamp;
 use mia_domain::{
     CustomDuty, Duty, Fault, Gate, Item, ItemId, ItemState, Judge, Judgement, Round, Stage,
 };
@@ -167,7 +166,7 @@ fn judgement(nth: usize, judge: &Judge, said: &Judgement, scene: &Scene, cx: &Ap
         Some(one) => l.session(one.session, scene.workbench),
         None => l.duty(&judge.duty, own).to_string(),
     };
-    let when = l.elapsed(Timestamp::now().duration_since(said.at));
+    let when = l.elapsed(scene.people.now.duration_since(said.at));
     let about = joined([l.round(nth), l.judged(sign_of(said)).into(), when]);
     let head = div()
         .h_flex()

@@ -148,7 +148,13 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             true => name(content, state, cx),
             false => div().flex_1(),
         })
-        .children(standing(content, workbench, width >= ROOM_FOR_WORDS, cx))
+        .children(standing(
+            content,
+            workbench,
+            state.now(),
+            width >= ROOM_FOR_WORDS,
+            cx,
+        ))
         .children(modes);
     let arrange = |change: fn(&mut Panes<Content>, PaneId)| {
         let desk = desk.clone();
@@ -360,13 +366,14 @@ fn whose(session: &Session, desk: &Desk, cx: &App) -> String {
 fn standing(
     content: Option<Content>,
     workbench: &Workbench,
+    now: Timestamp,
     has_room: bool,
     cx: &App,
 ) -> Option<Div> {
     let l = cx.language();
     let (state, words) = match content? {
         Content::Session(session) | Content::Page(session, _) => {
-            let (session, now) = (workbench.session(session)?, Timestamp::now());
+            let session = workbench.session(session)?;
             let state = Sign::of(Presence::of(&session.state, now))?;
             (state, l.doing(&session.state, now))
         }
@@ -431,7 +438,7 @@ fn modes(desk: &Entity<Desk>, session: &Session, cx: &App) -> impl IntoElement +
 pub fn chooser(desk: &Entity<Desk>, pane: PaneId, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
     let state = desk.read(cx);
-    let now = Timestamp::now();
+    let now = state.now();
     let sessions = state.workbench().sessions.iter();
     let mut sessions: Vec<_> = sessions
         .filter(|session| state.panes().pane_of(&session.id.into()).is_none())
@@ -530,7 +537,7 @@ impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         const WIDTH: f32 = 320.;
         let state = self.desk.read(cx);
-        let sign = standing(self.content, state.workbench(), false, cx);
+        let sign = standing(self.content, state.workbench(), state.now(), false, cx);
         let view = self.view.clone().map(|Seen { view, size }| {
             let view = div().w(size.width).h(size.height).child(view);
             div().h(pt(200.)).overflow_hidden().child(view)

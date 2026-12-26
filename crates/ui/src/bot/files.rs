@@ -237,7 +237,7 @@ impl Files {
             };
             let edit = act(|this, file, window, cx| this.edit(file, window, cx));
             let changed = sheet.changed_at.map(|at| {
-                let ago = l.elapsed(Timestamp::now().duration_since(at));
+                let ago = l.elapsed(self.host.now().duration_since(at));
                 spoken(ago).label().text_color(cx.palette().faint)
             });
             let edit = button("edit", name).on_click(edit);

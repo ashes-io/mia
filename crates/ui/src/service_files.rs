@@ -1,6 +1,10 @@
-//! Choosing a folder or an executable program on the service's computer from a window elsewhere.
+//! Choosing paths on the service's machine, and staging files from this window's machine so the
+//! service and its agents can read them by path.
 
-use std::{path::PathBuf, rc::Rc};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gpui_kit::{
     component::{
@@ -10,33 +14,139 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{FolderListing, Refused};
+use mia_domain::{FolderListing, Refused, SessionId};
+use uuid::Uuid;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Icon, Measures as _, Row, Surfaces as _,
-    TextSize as _, button, main_button, problem_note, pt, spoken, text_field,
+    TextSize as _, album::Thing, button, main_button, problem_note, pt, spoken, text_field,
 };
 
 type Chosen = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 
-/// Opens a dialog that browses folders (or executable files when `want_executable` is `true`) on
-/// the service's machine and passes the chosen path to `chosen`.
-pub fn open(
+/// What kind of path on the service's machine the user is choosing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PathTarget {
+    Folder,
+    Executable,
+}
+
+/// Lets the user choose a folder or an executable program on the service's machine: through the
+/// system's dialog when window and service share a machine, or by browsing the service's folders.
+pub fn choose_path(
     host: Rc<dyn Host>,
-    want_executable: bool,
+    target: PathTarget,
     chosen: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let chosen: Chosen = Rc::new(chosen);
-    let picker = cx.new(|cx| Picker::new(host, want_executable, chosen, window, cx));
-    window.open_dialog(cx, move |dialog, _, cx| {
-        dialog
-            .title(cx.language().choose_on_service())
-            .w(cx.pixels(pt(520.)))
-            .on_ok(|_, _, _| false)
-            .child(picker.clone())
+    let want_executable = target == PathTarget::Executable;
+    if !host.is_here() {
+        let chosen: Chosen = Rc::new(chosen);
+        let picker = cx.new(|cx| Picker::new(host, want_executable, chosen, window, cx));
+        window.open_dialog(cx, move |dialog, _, cx| {
+            dialog
+                .title(cx.language().choose_on_service())
+                .w(cx.pixels(pt(520.)))
+                .on_ok(|_, _, _| false)
+                .child(picker.clone())
+        });
+        return;
+    }
+    let prompt = cx.prompt_for_paths(PathPromptOptions {
+        files: want_executable,
+        directories: !want_executable,
+        multiple: false,
+        prompt: None,
     });
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(Ok(Some(paths))) = prompt.await else {
+                return;
+            };
+            cx.update(|window, cx| {
+                for path in paths {
+                    chosen(path, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+}
+
+/// Puts a file from this window's machine where the service can read it, and tells its path there.
+pub fn stage_file(
+    host: Rc<dyn Host>,
+    session: Option<SessionId>,
+    file: PathBuf,
+    cx: &App,
+) -> Task<Result<PathBuf, Refused>> {
+    if host.is_here() {
+        return Task::ready(Ok(file));
+    }
+    let read = cx.background_spawn(async move { read_file(&file) });
+    cx.spawn(async move |cx| {
+        let (name, bytes) = read.await?;
+        cx.update(|cx| host.keep_file(session, name, bytes, cx))
+            .await
+    })
+}
+
+/// Puts several files from this window's machine where the service can read them, in order.
+pub fn stage_files(
+    host: Rc<dyn Host>,
+    session: Option<SessionId>,
+    files: Vec<PathBuf>,
+    cx: &App,
+) -> Task<Result<Vec<PathBuf>, Refused>> {
+    if host.is_here() || files.is_empty() {
+        return Task::ready(Ok(files));
+    }
+    let read = cx.background_spawn(async move {
+        files
+            .iter()
+            .map(|file| read_file(file))
+            .collect::<Result<Vec<_>, _>>()
+    });
+    cx.spawn(async move |cx| {
+        let loaded = read.await?;
+        let mut paths = Vec::with_capacity(loaded.len());
+        for (name, bytes) in loaded {
+            let path = cx
+                .update(|cx| host.keep_file(session, name, bytes, cx))
+                .await?;
+            paths.push(path);
+        }
+        Ok(paths)
+    })
+}
+
+/// Puts a file or a picture where an agent in `session` can read it by path.
+pub fn stage_for_session(
+    host: Rc<dyn Host>,
+    session: SessionId,
+    thing: Thing,
+    cx: &App,
+) -> Task<Result<PathBuf, Refused>> {
+    if let Some(file) = thing.other_file() {
+        return stage_file(host, Some(session), file.to_owned(), cx);
+    }
+    let read = thing.read(cx);
+    cx.spawn(async move |cx| {
+        let picture = read.await?;
+        let id = Uuid::now_v7().into();
+        cx.update(|cx| host.keep_picture(session, id, picture, cx))
+            .await
+    })
+}
+
+fn read_file(file: &Path) -> Result<(String, Vec<u8>), Refused> {
+    let name = file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    let bytes = std::fs::read(file).map_err(|error| Refused::Unreadable(error.to_string()))?;
+    Ok((name, bytes))
 }
 
 struct Picker {

@@ -167,7 +167,7 @@ impl Language {
         };
         if let Some(until) = chosen.waits_until {
             let why = WhyNot::Limited(until);
-            return Some((Some(sign_of(&why)), self.why_not(&why).into()));
+            return Some((Some(sign_of(&why)), self.why_not(&why, people.now).into()));
         }
         let cannot = |it: &&PassedOver| !matches!(it.why, WhyNot::Shares(_));
         if let Some(PassedOver { entry, why }) = chosen.passed_over.iter().find(cannot) {

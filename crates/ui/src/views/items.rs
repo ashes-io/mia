@@ -142,7 +142,11 @@ impl Items {
                     .min_w_0()
                     .gap(pt(1.))
                     .child(spoken(item.title.clone()).title().font_weight(HEADING))
-                    .child(spoken(l.standing(item)).second().text_color(p.faint)),
+                    .child(
+                        spoken(l.standing(item, self.desk.read(cx).now()))
+                            .second()
+                            .text_color(p.faint),
+                    ),
             );
         let done_means = item.done_means.trim();
         let done_means = (!done_means.is_empty()).then(|| {
@@ -186,7 +190,7 @@ impl Items {
             .children(changes)
             .child(self.deeds(item, cx))
             .children(sessions)
-            .children(history(item, cx))
+            .children(history(item, self.desk.read(cx).now(), cx))
     }
 
     /// What the user can do about an item beside answering it.
@@ -227,7 +231,7 @@ impl Items {
 }
 
 /// What has happened to an item, the newest first, unless there is nothing to tell.
-fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
+fn history(item: &Item, now: Timestamp, cx: &App) -> Option<impl IntoElement + use<>> {
     let l = cx.language();
     let p = cx.palette();
     if item.past().is_empty() {
@@ -246,7 +250,6 @@ fn history(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
         .collect();
     steps.reverse();
     let last = steps.len() - 1;
-    let now = Timestamp::now();
     let steps = steps
         .into_iter()
         .enumerate()
@@ -351,7 +354,7 @@ impl Render for Items {
 
 impl Language {
     /// Which item it is and how it stands, on one line.
-    fn standing(self, item: &Item) -> SharedString {
+    fn standing(self, item: &Item, now: Timestamp) -> SharedString {
         let state = match item.state() {
             ItemState::Planned => self.planned(),
             ItemState::InProgress => self.in_progress(),
@@ -360,7 +363,7 @@ impl Language {
             ItemState::Done => self.items_done(),
             ItemState::Canceled => self.canceled(),
         };
-        let time = self.elapsed(Timestamp::now().duration_since(item.since()));
+        let time = self.elapsed(now.duration_since(item.since()));
         joined([&format!("#{}", item.number), state, &time]).into()
     }
 

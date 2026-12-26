@@ -134,7 +134,7 @@ impl Overview {
         cx: &mut Context<Self>,
     ) -> Card<'a> {
         let l = cx.language();
-        let now = Timestamp::now();
+        let now = self.desk.read(cx).now();
         let session = active.session();
         let id = session.id;
         let (title, who) = l.card(active, workbench);
@@ -229,7 +229,7 @@ impl Overview {
                 .child(progress.bar(cx))
                 .into_any_element()
         });
-        let now = Timestamp::now();
+        let now = self.desk.read(cx).now();
         let faces = everybody.present().take(FACES).map(|one| {
             let stands = Sign::of(Presence::of(&one.session.state, now));
             div()
@@ -379,8 +379,11 @@ impl<'a> Shows<'a> {
 impl Render for Overview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let workbench = self.desk.read(cx).workbench().clone();
-        let active = workbench.active(Timestamp::now());
+        let (workbench, now) = {
+            let state = self.desk.read(cx);
+            (state.workbench().clone(), state.now())
+        };
+        let active = workbench.active(now);
         let at_work = active.iter().filter(|it| matches!(it, Active::AtWork(_)));
         let at_work = at_work.count();
         let mut shown = Shows::all(active, &workbench);

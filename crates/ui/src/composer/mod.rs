@@ -331,7 +331,7 @@ impl Composer {
             l.answers_the_question()
         } else if in_turn(session) {
             l.waits_for_the_end_of_the_turn()
-        } else if is_limited(session) {
+        } else if is_limited(session, self.desk.read(cx).now()) {
             l.waits_for_the_end_of_the_limit()
         } else {
             return None;
@@ -360,7 +360,8 @@ impl Composer {
                 .accessibility_label(l.stop_the_turn())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
-        let now = (!is_empty && !answers_question && (in_turn || is_limited(session))).then(|| {
+        let limited = is_limited(session, self.desk.read(cx).now());
+        let now = (!is_empty && !answers_question && (in_turn || limited)).then(|| {
             small_button("now", l.say_it_now())
                 .tooltip("Ctrl Enter")
                 .on_click(cx.listener(|this, _, _, cx| this.go(true, cx)))
@@ -477,8 +478,8 @@ fn in_turn(session: &Session) -> bool {
     session.state.is_running() && session.state != SessionState::Starting
 }
 
-fn is_limited(session: &Session) -> bool {
-    session.state.waits_until(Timestamp::now()).is_some()
+fn is_limited(session: &Session, now: Timestamp) -> bool {
+    session.state.waits_until(now).is_some()
 }
 
 impl Focusable for Composer {

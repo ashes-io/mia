@@ -474,6 +474,48 @@ async fn a_session_at_its_limit_says_when_it_can_go_on_and_needs_the_user_then(
 }
 
 #[gpui_kit::test]
+async fn the_service_clock_governs_limits_and_elapsed_time_across_the_window(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = english();
+    workbench.items.clear();
+    let failed = Outcome::Failed {
+        reason: "Usage limit reached".into(),
+        retry_at: Some(Timestamp::now() + SignedDuration::from_mins(30)),
+    };
+    let state = SessionState::Idle(Some(failed));
+    workbench.sessions = vec![sample::session(
+        1,
+        mia_domain::Role::Direct,
+        "Parser",
+        state,
+        5,
+    )];
+
+    let backstage = Backstage::default();
+    backstage.clock_offset.set(SignedDuration::from_hours(1));
+    let mut user = User::with(Ok(std::sync::Arc::new(workbench)), backstage, cx).await;
+
+    assert!(user.sees("Waits for you, One thing needs you"));
+    assert!(user.sees("Parser, Failed: Usage limit reached, 1 h"));
+    assert!(user.sees("Have a look"));
+
+    user.click("Overview");
+    assert!(user.sees("Have a look"));
+
+    user.press("ctrl-k");
+    user.press("enter");
+    assert_eq!(open(&mut user), ["Parser"]);
+
+    assert!(user.sees("Go on"));
+    assert!(!user.sees("30 min"));
+    user.click("Message");
+    user.type_in("Continue");
+    let limit_hint = Language::EN.waits_for_the_end_of_the_limit();
+    assert!(!user.sees(limit_hint));
+}
+
+#[gpui_kit::test]
 async fn the_mode_changes_once_mia_has_changed_it(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
     user.open("214");

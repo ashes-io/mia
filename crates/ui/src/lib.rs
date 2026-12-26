@@ -25,7 +25,7 @@ mod mission;
 mod photograph;
 mod picture;
 mod portrait;
-mod remote_picker;
+mod service_files;
 mod setup;
 mod sign;
 mod standing;

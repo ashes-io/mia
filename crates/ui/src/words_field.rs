@@ -1,6 +1,6 @@
 //! Where the user writes what somebody is to hear, and adds pictures to it.
 
-use std::{collections::HashSet, rc::Rc};
+use std::{collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     component::{
@@ -29,7 +29,10 @@ pub struct WordsField {
     pictures: Vec<PictureId>,
     /// Those of them that are still being read or kept.
     coming: HashSet<PictureId>,
-    /// It goes once the last picture is there. If this is true, at once.
+    /// Files from this machine that are still being sent to the service.
+    coming_files: HashSet<u64>,
+    next_file: u64,
+    /// It goes once the last picture or file is there. If this is true, at once.
     goes: Option<bool>,
 }
 
@@ -79,6 +82,8 @@ impl WordsField {
             album: album.clone(),
             pictures,
             coming: HashSet::new(),
+            coming_files: HashSet::new(),
+            next_file: 0,
             goes: None,
         }
     }
@@ -129,12 +134,14 @@ impl WordsField {
     }
 
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.text.read(cx).value().trim().is_empty() && self.pictures.is_empty()
+        self.text.read(cx).value().trim().is_empty()
+            && self.pictures.is_empty()
+            && self.coming_files.is_empty()
     }
 
-    /// Whether a picture is still being read or kept.
+    /// Whether a picture or file is still being read or kept.
     pub fn is_waiting(&self) -> bool {
-        !self.coming.is_empty()
+        !self.coming.is_empty() || !self.coming_files.is_empty()
     }
 
     /// The user wants it to go, which it does as soon as the last picture is there.
@@ -151,6 +158,7 @@ impl WordsField {
     pub fn write(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
         self.pictures = words.pictures;
         self.coming.clear();
+        self.coming_files.clear();
         self.goes = None;
         self.set_text(words.text, window, cx);
         cx.notify();
@@ -238,35 +246,48 @@ impl WordsField {
         });
     }
 
-    fn upload_file(&self, file: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let album = self.album.clone();
-        let name = file
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "file".into());
-        let read = cx.background_spawn(async move { std::fs::read(&file) });
+    fn upload_file(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.next_file;
+        self.next_file += 1;
+        self.coming_files.insert(id);
+        let staged = self.album.read(cx).stage_file(file, cx);
+        self.changed(cx);
         cx.spawn_in(window, async move |this, cx| {
-            let bytes = match read.await {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    this.update(cx, |_, cx| {
-                        cx.emit(Wrote::Refused(Refused::Unreadable(error.to_string())));
-                    })
-                    .ok();
-                    return;
-                }
-            };
-            let uploaded =
-                cx.update(|_, cx| album.update(cx, |album, cx| album.keep_file(name, bytes, cx)));
-            let Ok(uploaded) = uploaded else { return };
-            let outcome = uploaded.await;
-            this.update_in(cx, |this, window, cx| match outcome {
-                Ok(remote_path) => this.insert_names(in_words(&remote_path), window, cx),
-                Err(refused) => cx.emit(Wrote::Refused(refused)),
+            let outcome = staged.await;
+            this.update_in(cx, |this, window, cx| {
+                this.file_came(id, outcome, window, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    fn file_came(
+        &mut self,
+        id: u64,
+        outcome: Result<PathBuf, Refused>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.coming_files.remove(&id) {
+            return;
+        }
+        match outcome {
+            Ok(remote_path) => {
+                self.insert_names(in_words(&remote_path), window, cx);
+                self.changed(cx);
+                if !self.is_waiting()
+                    && let Some(at_once) = self.goes.take()
+                {
+                    self.go(at_once, cx);
+                }
+            }
+            Err(refused) => {
+                self.goes = None;
+                self.changed(cx);
+                cx.emit(Wrote::Refused(refused));
+            }
+        }
     }
 
     /// Lets the user choose files to add.

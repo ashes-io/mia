@@ -201,7 +201,7 @@ impl Conversation {
         };
         let from = Called::party(message.from, &workbench, l);
         let how = l.message(message);
-        let head = said_by(from, how, message.sent_at, cx);
+        let head = said_by(from, how, message.sent_at, self.desk.read(cx).now(), cx);
         let words = div().reading().child(self.prose(
             TextOf::Message(place, id),
             &message.text,
@@ -268,7 +268,7 @@ impl Conversation {
         let how = l.wakes_the_bot();
         let picture = pictured(Icon::Automations, cx);
         let words = format!("{automation} {how}");
-        let head = said_by(automation, how, at, cx);
+        let head = said_by(automation, how, at, self.desk.read(cx).now(), cx);
         speaker(id, words, picture, head)
             .child(div().reading().child(prose))
             .children(is_long.then(|| {
@@ -381,11 +381,9 @@ pub fn speaker<Id: Into<ElementId>>(
 }
 
 /// The name of somebody who speaks, what this is, and when it came.
-fn said_by(name: impl Into<Called>, how: &str, at: Timestamp, cx: &App) -> Div {
+fn said_by(name: impl Into<Called>, how: &str, at: Timestamp, now: Timestamp, cx: &App) -> Div {
     let p = cx.palette();
-    let clock = cx
-        .language()
-        .said_at(at, Timestamp::now(), &TimeZone::system());
+    let clock = cx.language().said_at(at, now, &TimeZone::system());
     let about = div().flex_none().second().text_color(p.faint);
     div()
         .child(name.into().drawn(p.soft).font_weight(STRONG))

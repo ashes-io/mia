@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui_kit::{App, Task, WeakEntity};
-use jiff::SignedDuration;
+use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, FolderListing,
     Installation, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId, Profile, Refused,
@@ -94,6 +94,11 @@ pub trait Host: 'static {
     /// How far ahead of this window's clock the service's clock is.
     fn clock_offset(&self) -> SignedDuration {
         SignedDuration::ZERO
+    }
+
+    /// Current time on the service's timeline, counted with this window's clock.
+    fn now(&self) -> Timestamp {
+        Timestamp::now() + self.clock_offset()
     }
 
     /// Which other computer this window shows, if it is not on the same machine.

@@ -3,7 +3,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
 use mia_domain::{Bot, BotCommand, Space};
 
 use crate::{
@@ -30,8 +29,9 @@ pub fn projects(bot: &Bot, desk: &Entity<Desk>, cx: &App) -> Div {
 /// How it stands in one of its spaces, with what the user can do about that.
 fn row(space: Space, bot: &Bot, desk: &Entity<Desk>, cx: &App) -> impl IntoElement + use<> {
     let l = cx.language();
-    let now = Timestamp::now();
-    let workbench = desk.read(cx).workbench();
+    let state = desk.read(cx);
+    let now = state.now();
+    let workbench = state.workbench();
     let name = workbench.project_name(space.project);
     let name = name.unwrap_or_else(|| l.no_project().into());
     let icon = match space.project {

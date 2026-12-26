@@ -1,5 +1,4 @@
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use jiff::Timestamp;
 use mia_domain::{Course, Duty, Item, ItemState, Presence, Scope, Stage};
 
 use super::{
@@ -79,7 +78,7 @@ impl MissionView {
             .and_then(|old| scene.workbench.session(old))
             .map(|old| l.took_over_from(&l.session(old, scene.workbench)));
         let second = joined([Some(runs), previous].into_iter().flatten());
-        let stands = Sign::of(Presence::of(&session.state, Timestamp::now()));
+        let stands = Sign::of(Presence::of(&session.state, scene.people.now));
         let left_behind = scene.mission.left_behind.trim();
         let note = (!left_behind.is_empty()).then(|| {
             spoken(left_behind.to_owned())

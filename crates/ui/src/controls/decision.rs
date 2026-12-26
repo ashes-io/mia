@@ -194,8 +194,8 @@ impl DecisionCard {
 
     /// When the question arose. The card slides in while that is news, and not each time it comes
     /// into sight.
-    pub fn since(mut self, since: Timestamp) -> Self {
-        self.slides_in = Timestamp::now().duration_since(since) < SignedDuration::from_secs(1);
+    pub fn since(mut self, since: Timestamp, now: Timestamp) -> Self {
+        self.slides_in = now.duration_since(since) < SignedDuration::from_secs(1);
         self
     }
 

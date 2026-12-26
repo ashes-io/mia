@@ -53,8 +53,13 @@ impl Standing {
     }
 
     /// `None` if there is nothing to say beyond what was said.
-    fn of(session: &Session, closeup: &Closeup, l: Language, cx: &App) -> Option<Self> {
-        let now = Timestamp::now();
+    fn of(
+        session: &Session,
+        closeup: &Closeup,
+        now: Timestamp,
+        l: Language,
+        cx: &App,
+    ) -> Option<Self> {
         let id = session.id;
         let live = closeup.live();
         if let Some(retry) = &live.retrying {
@@ -146,7 +151,7 @@ pub fn standing(
     closeup: &Closeup,
     cx: &App,
 ) -> Option<impl IntoElement + use<>> {
-    let standing = Standing::of(session, closeup, cx.language(), cx)?;
+    let standing = Standing::of(session, closeup, desk.read(cx).now(), cx.language(), cx)?;
     let p = cx.palette();
     let Standing {
         sign: state,

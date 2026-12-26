@@ -373,9 +373,10 @@ async fn questions_that_belong_together_are_answered_together(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 async fn only_a_question_that_has_just_come_up_slides_in(cx: &mut TestAppContext) {
+    let now = Timestamp::now();
     let height_at_first = |since: Timestamp, cx: &mut TestAppContext| {
         let (window, _) = show(cx, move |_, _, _| {
-            DecisionCard::choice("decision", "Merge?", Vec::new(), |_, _, _| {}).since(since)
+            DecisionCard::choice("decision", "Merge?", Vec::new(), |_, _, _| {}).since(since, now)
         });
         let top = |window: &mut Window, _: &mut App| window.find("decision").bounds().top();
         cx.update_window(window.into(), |_, window, cx| {
@@ -384,7 +385,6 @@ async fn only_a_question_that_has_just_come_up_slides_in(cx: &mut TestAppContext
         })
         .expect("the window is open")
     };
-    let now = Timestamp::now();
     assert!(height_at_first(now, cx) > px(0.));
     assert_eq!(
         height_at_first(now - SignedDuration::from_mins(1), cx),

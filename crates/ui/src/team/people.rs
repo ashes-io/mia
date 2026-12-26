@@ -13,6 +13,7 @@ use crate::window::desk::Desk;
 pub struct People {
     pub bots: Vec<Bot>,
     pub profiles: Vec<Profile>,
+    pub now: Timestamp,
     agents: Vec<AgentNow>,
     settings: AgentSettings,
 }
@@ -35,7 +36,7 @@ impl People {
                 Who::Bot(id) => workbench.bot(*id).map(|bot| &bot.agent.agent),
             })
             .collect();
-        let now = Timestamp::now();
+        let now = desk.now();
         desk.agents().clone().update(cx, |known, cx| {
             let profiles = known.profiles().to_vec();
             let agents = profiles.iter().map(|profile| {
@@ -50,6 +51,7 @@ impl People {
                 agents: agents.collect(),
                 bots: workbench.bots.clone(),
                 profiles,
+                now,
                 settings,
             }
         })

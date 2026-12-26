@@ -367,7 +367,7 @@ impl Desk {
     pub fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<Self>) -> Self {
         let mut memory = Memory::in_settings(&workbench);
         memory.forget_the_gone(&workbench);
-        let initial_now = Timestamp::now() + host.clock_offset();
+        let initial_now = host.now();
         if !workbench.overview(None, initial_now).needs_you.is_empty() {
             memory.page = Some(Page::Inbox);
         }
@@ -557,7 +557,7 @@ impl Desk {
 
     /// Current time on the service's timeline, counted with this window's clock.
     pub fn now(&self) -> Timestamp {
-        Timestamp::now() + self.host.clock_offset()
+        self.host.now()
     }
 
     /// Has something done that the user wants.
@@ -1057,7 +1057,7 @@ impl Desk {
     /// Of the Homes of a bot, the one to which the user goes with it: where it waits for them, or
     /// else where something has happened last.
     pub fn home_of(&self, bot: BotId) -> Option<SessionId> {
-        let now = Timestamp::now();
+        let now = self.now();
         let spaces = self.workbench.spaces_of(bot);
         let homes = spaces.filter_map(|space| {
             let needs_user = self.workbench.presence_in(space, now) == Presence::NeedsYou;

@@ -13,7 +13,9 @@ use mia_domain::{Leftover, Loss, Project, ProjectCommand, ProjectId};
 use super::{head, page, settings::ask_once};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, STRONG, Surfaces as _, TextSize as _,
-    button, icon_button, main_button, pt, remote_picker, spoken, text_field,
+    button, icon_button, main_button, pt,
+    service_files::{self, PathTarget},
+    spoken, text_field,
     window::desk::{Desk, Page},
 };
 
@@ -108,39 +110,17 @@ impl Projects {
     /// the service's machine when connected from elsewhere.
     fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let host = self.desk.read(cx).host().clone();
-        if !host.is_here() {
-            let this = cx.weak_entity();
-            remote_picker::open(
-                host,
-                false,
-                move |folder, window, cx| {
-                    this.update(cx, |projects, cx| projects.add_folder(folder, window, cx))
-                        .ok();
-                },
-                window,
-                cx,
-            );
-            return;
-        }
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
-        cx.spawn_in(window, async move |projects, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
-                return;
-            };
-            projects
-                .update_in(cx, |projects, window, cx| {
-                    for path in paths {
-                        projects.add_folder(path, window, cx);
-                    }
-                })
-                .ok();
-        })
-        .detach();
+        let this = cx.weak_entity();
+        service_files::choose_path(
+            host,
+            PathTarget::Folder,
+            move |folder, window, cx| {
+                this.update(cx, |projects, cx| projects.add_folder(folder, window, cx))
+                    .ok();
+            },
+            window,
+            cx,
+        );
     }
 
     fn project(&self, project: &Project, cx: &App) -> impl IntoElement + use<> {

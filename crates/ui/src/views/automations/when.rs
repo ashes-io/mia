@@ -25,6 +25,7 @@ use crate::{
 /// What wakes the bot, as the user is describing it. What was filled in for one kind stays while
 /// they try another.
 pub struct When {
+    desk: Entity<Desk>,
     kind: Kind,
     /// Monday comes first.
     days: [bool; 7],
@@ -169,6 +170,7 @@ impl When {
         let projects = projects(watch.map(|it| it.project).or(only), desk, window, cx);
         cx.observe(&projects, |_, _, cx| cx.notify()).detach();
         Self {
+            desk: desk.clone(),
             kind,
             days: weekly.days,
             time,
@@ -282,7 +284,8 @@ impl When {
         });
         let says = |wake: &Wake| !is_planned || matches!(wake, Wake::On(_));
         let next = wake.ok().filter(says);
-        let next = next.and_then(|wake| l.what_comes_next(&wake));
+        let now = self.desk.read(cx).now();
+        let next = next.and_then(|wake| l.what_comes_next(&wake, now));
         let next = next.map(|next| spoken(next).list().text_color(cx.palette().soft));
         let when = FormLine::new(l.when_it_runs(), control)
             .note(next)
@@ -498,7 +501,7 @@ impl Language {
     }
 
     /// The next three times, if any, or how it learns of what it waits for.
-    fn what_comes_next(self, wake: &Wake) -> Option<SharedString> {
+    fn what_comes_next(self, wake: &Wake, now: Timestamp) -> Option<SharedString> {
         let schedule = match wake {
             Wake::At { schedule, .. } => schedule,
             Wake::On(_) => {
@@ -506,7 +509,7 @@ impl Language {
                 return Some(words.into());
             }
         };
-        let (now, zone) = (Timestamp::now(), TimeZone::system());
+        let zone = TimeZone::system();
         let next = |after: &Timestamp| schedule.next_after(*after, &zone);
         let times = std::iter::successors(next(&now), next).take(3);
         // A line ends between two of them, and not within one.

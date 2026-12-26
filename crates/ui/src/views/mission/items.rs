@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use jiff::Timestamp;
 use mia_domain::{Item, ItemId, ItemState, Manner};
 
 use super::{MissionView, Scene, gate::draw_gate, group_label, members::opens};
@@ -122,7 +121,7 @@ where
     let gate = draw_gate(item, scene, open_gates, toggle_gate, cx);
     let (l, p) = (cx.language(), cx.palette());
     let title = format!("#{} {}", item.number, item.title);
-    let time = l.elapsed(Timestamp::now().duration_since(item.since()));
+    let time = l.elapsed(scene.people.now.duration_since(item.since()));
     let news = match item.state() {
         ItemState::Waiting { on } => Some(l.waiting_for(on)),
         ItemState::NeedsYou(decision) => Some(decision.question.clone()),

@@ -150,7 +150,7 @@ impl MissionView {
             }
             None => part().child(spoken(l.tokens(used.tokens()))),
         };
-        let time = spoken(l.time_of_mission(mission));
+        let time = spoken(l.time_of_mission(mission, scene.people.now));
         let at_once = spoken(l.so_many_at_once(limits.members));
         div()
             .h_flex()

@@ -486,12 +486,22 @@ impl Host for Backstage {
         session: Option<SessionId>,
         name: String,
         content: Vec<u8>,
-        _: &mut App,
+        cx: &mut App,
     ) -> Task<Result<PathBuf, Refused>> {
         self.uploaded_files
             .borrow_mut()
             .push((session, name.clone(), content));
-        Task::ready(Ok(PathBuf::from(format!("/srv/uploads/{name}"))))
+        let path = PathBuf::from(format!("/srv/uploads/{name}"));
+        if let Some(rx) = self.held.borrow_mut().take() {
+            return cx.background_spawn(async move {
+                rx.recv().await.unwrap_or(Ok(()))?;
+                Ok(path)
+            });
+        }
+        if let Some(refused) = self.refuses.borrow().clone() {
+            return Task::ready(Err(refused));
+        }
+        Task::ready(Ok(path))
     }
 
     fn starts_at_login(&self) -> Option<bool> {

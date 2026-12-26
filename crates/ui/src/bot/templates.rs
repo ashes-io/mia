@@ -102,22 +102,28 @@ impl Template {
     }
 
     /// When a bot that begins with it starts to work, in a few words.
-    fn starts(&self, l: Language) -> String {
+    fn starts(&self, l: Language, now: Timestamp) -> String {
         match self.habit().and_then(|habit| habit.plan(l)) {
-            Some(plan) => l.wake(&plan.wake, Timestamp::now(), &TimeZone::system()),
+            Some(plan) => l.wake(&plan.wake, now, &TimeZone::system()),
             None => l.when_told_to().into(),
         }
     }
 
     /// All that its card says.
-    pub fn spoken(&self, l: Language) -> String {
-        let (name, job, starts) = (self.name(l), self.job(l), self.starts(l));
+    pub fn spoken(&self, l: Language, now: Timestamp) -> String {
+        let (name, job, starts) = (self.name(l), self.job(l), self.starts(l, now));
         format!("{name}, {job}, {starts}")
     }
 
     /// Draws it on a card: on the banner of whom it would be, what it is called and when it starts,
     /// and below what it is for.
-    pub fn on_card<T: Styled + ParentElement>(&self, card: T, portrait: Portrait, cx: &App) -> T {
+    pub fn on_card<T: Styled + ParentElement>(
+        &self,
+        card: T,
+        portrait: Portrait,
+        now: Timestamp,
+        cx: &App,
+    ) -> T {
         let l = cx.language();
         let tones = Tones::of(portrait.tones(), cx.palette());
         let starts = div().second().text_color(tones.soft_on_banner());
@@ -132,7 +138,7 @@ impl Template {
                         .v_flex()
                         .min_w_0()
                         .child(div().title().font_weight(HEADING).child(self.name(l)))
-                        .child(starts.child(self.starts(l))),
+                        .child(starts.child(self.starts(l, now))),
                 ),
             )
             .child(
