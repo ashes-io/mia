@@ -15,7 +15,9 @@ use gpui_kit::{
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{Answer, Decision, Portrait};
 
-use super::{button, button::tall_button, icon_button, reply::Question, reply::Reply, spoken};
+use super::{
+    button, button::tall_button, icon_button, pictured_chip, reply::Question, reply::Reply, spoken,
+};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Called, Icon, KeyboardRing as _, PLAIN, Sign,
     Stands, Surfaces as _, TextSize as _, Tones, pt, radius, sign, theme::MOVE,
@@ -224,19 +226,28 @@ impl RenderOnce for DecisionCard {
             .detail
             .map(|it| below(pt(2.)).child(spoken(it).list().text_color(p.soft)));
         let command = self.command.map(|it| {
-            let command = div().well(cx).px(pt(11.)).py(pt(8.));
+            let command = div()
+                .id("command-well")
+                .max_h(pt(180.))
+                .overflow_y_scroll()
+                .well(cx)
+                .px(pt(11.))
+                .py(pt(8.));
             below(pt(10.)).child(command.child(spoken(it).code()))
         });
         let evidence = self.evidence.map(|it| below(pt(10.)).child(it));
         // In a card that is higher than this, the answers stand at its lower edge.
         let evidence = div()
+            .id("decision-evidence")
             .v_flex()
+            .min_h_0()
             .flex_grow(1.)
+            .overflow_y_scroll()
             .children(detail)
             .children(command)
             .children(evidence);
 
-        let body = div().v_flex().flex_grow(1.);
+        let body = div().v_flex().min_h_0().flex_grow(1.);
         let body = match self.bare {
             true => body,
             false => body.px(pt(16.)).pt(pt(14.)).pb(pt(16.)),
@@ -257,9 +268,9 @@ impl RenderOnce for DecisionCard {
                     on_answer,
                     cx,
                 );
-                body.child(asked(question, cx))
+                body.child(div().flex_none().child(asked(question, cx)))
                     .child(evidence)
-                    .child(below(pt(12.)).child(answers))
+                    .child(below(pt(12.)).flex_none().child(answers))
             }
             Matter::Questions(reply) => {
                 let count = reply.read(cx).questions().len();
@@ -285,9 +296,17 @@ impl RenderOnce for DecisionCard {
                     let give = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                         give.update(cx, |reply, cx| reply.give(cx));
                     };
-                    below(pt(14.)).child(send.self_start().on_click(give))
+                    below(pt(14.))
+                        .flex_none()
+                        .child(send.self_start().on_click(give))
                 });
-                let questions = div().v_flex().gap(pt(16.)).children(questions);
+                let questions = div()
+                    .id("decision-questions")
+                    .v_flex()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .gap(pt(16.))
+                    .children(questions);
                 body.child(questions.flex_grow(1.)).children(send)
             }
         };
@@ -295,6 +314,7 @@ impl RenderOnce for DecisionCard {
         let body = body.children(also.map(|(nth, (about, answers, on_answer))| {
             below(pt(12.))
                 .id(("also", nth))
+                .flex_none()
                 .v_flex()
                 .gap(pt(8.))
                 .mt(pt(14.))
@@ -318,6 +338,7 @@ impl RenderOnce for DecisionCard {
             .test_support()
             .relative()
             .v_flex()
+            .min_h_0()
             .map(|it| match self.bare {
                 true => it.flex_grow(1.),
                 false => it.card(cx),
@@ -445,7 +466,7 @@ struct QuestionPlace {
 fn question(
     reply: &Entity<Reply>,
     nth: usize,
-    evidence: Option<Div>,
+    evidence: Option<Stateful<Div>>,
     place: QuestionPlace,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
@@ -469,14 +490,22 @@ fn question(
         let reply = reply.clone();
         Rc::new(move |answer, _, cx| reply.update(cx, |reply, cx| reply.pick(nth, answer, cx)))
     };
-    let own_words = cx.language().in_your_own_words();
+    let l = cx.language();
+    let own_words = l.in_your_own_words();
     let write = (!above_field && !is_writing).then(|| {
         let reply = reply.clone();
-        icon_button("write", Icon::Chat, own_words)
-            .disabled(disabled)
-            .on_click(move |_, window, cx| {
-                reply.update(cx, |reply, cx| reply.start_writing(nth, window, cx));
-            })
+        let control = match quick {
+            true => icon_button(("write", nth), Icon::Chat, own_words),
+            false => pictured_chip(
+                ("write", nth),
+                Some(Icon::Chat.regular()),
+                l.in_your_own_words_more(),
+                cx,
+            ),
+        };
+        control.disabled(disabled).on_click(move |_, window, cx| {
+            reply.update(cx, |reply, cx| reply.start_writing(nth, window, cx));
+        })
     });
     let answers = match (decision.answers.is_empty(), quick) {
         (true, _) => write.map(|write| div().flex().child(write)),
@@ -541,22 +570,32 @@ fn question(
     div()
         .id(nth)
         .v_flex()
+        .min_h_0()
         .flex_grow(1.)
-        .child(asked(decision.question.clone().into(), cx))
+        .child(
+            div()
+                .flex_none()
+                .child(asked(decision.question.clone().into(), cx)),
+        )
         .children(evidence)
-        .children(answers.map(|it| below(pt(12.)).child(it)))
-        .children(field.map(|it| below(pt(10.)).child(it)))
+        .children(answers.map(|it| below(pt(12.)).flex_none().child(it)))
+        .children(field.map(|it| below(pt(10.)).flex_none().child(it)))
 }
 
 /// The number that gives an answer together with Alt. There are nine such keys.
 fn number(first: Option<usize>, nth: usize) -> Option<Div> {
     let number = first? + nth;
     let shown = || {
+        let text: SharedString = match cfg!(target_os = "macos") {
+            true => format!("⌥{number}").into(),
+            false => format!("Alt {number}").into(),
+        };
         div()
             .flex_none()
             .second()
-            .opacity(0.6)
-            .child(number.to_string())
+            .tabular()
+            .opacity(0.65)
+            .child(spoken(text))
     };
     (number <= 9).then(shown)
 }

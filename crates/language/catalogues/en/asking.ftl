@@ -12,6 +12,7 @@ allow-in-this-session = Allow from now on, in this session
 
 has-a-question = { $who } has a question for you
 answer-it = Answer it
+in-your-own-words-more = In your own words…
 asks-elsewhere = { $who } asks something in the agent's own interface
 go-there = Go there
 

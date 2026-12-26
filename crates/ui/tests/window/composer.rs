@@ -1,6 +1,9 @@
 //! What the user writes to an agent, and what waits to be read by it.
 
-use gpui_kit::{TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    TestAppContext,
+    test::{TestQueryExt as _, TestWindowExt as _},
+};
 use mia_domain::*;
 
 use crate::{
@@ -428,4 +431,118 @@ async fn narrow_pane_keeps_model_pill_readable_and_home_shows_git_branch(cx: &mu
             && narrow_model.size.height >= gpui_kit::px(22.),
         "model pill was crushed in narrow pane: {narrow_model:?}"
     );
+}
+
+#[gpui_kit::test]
+async fn narrow_pane_decision_card_scrolls_long_command_and_pins_approval_buttons(
+    cx: &mut TestAppContext,
+) {
+    let long_command = (1..=25)
+        .map(|line| format!("echo 'step {line:02}: verifying schema migration and indexes'"))
+        .collect::<Vec<_>>()
+        .join(" \\\n  && ");
+    let approval = |id: &str, effect, scope: Option<&str>| Approval {
+        id: id.into(),
+        effect,
+        scope: scope.map(Into::into),
+    };
+    let inquiry = Inquiry {
+        id: InquiryId("long-bash".into()),
+        subject: Subject::Tool {
+            call: ToolCall {
+                id: "call-1".into(),
+                kind: ToolKind::Run,
+                title: long_command.clone(),
+                input: format!("command: {long_command}"),
+                changes: Vec::new(),
+            },
+            reason: Some("Runs the 25-step verification script before tagging.".into()),
+            approvals: vec![
+                approval("once", Effect::AllowOnce, None),
+                approval("session", Effect::AllowForSession, Some("echo *")),
+                approval("deny", Effect::Deny, None),
+            ],
+        },
+    };
+    let live = Live {
+        inquiries: vec![inquiry],
+        ..Live::default()
+    };
+    let talk = crate::sample::Script::since(8)
+        .after(0, user("Run the release verification"))
+        .now(live);
+    let mut user = looking_at(SessionState::Asking(Dialog::Approval), talk, cx).await;
+    user.turn(|session| session.queue = queue(&["Tag v0.9 once checks pass"], None));
+    user.resize(360., 560.);
+
+    let allow = user.find("Allow this once").bounds();
+    let deny = user.find("Do not allow").bounds();
+    assert!(
+        allow.size.width > gpui_kit::px(0.)
+            && allow.size.height > gpui_kit::px(0.)
+            && allow.bottom() <= gpui_kit::px(560.)
+            && allow.right() <= gpui_kit::px(360.),
+        "Allow this once clipped in 360x560 narrow pane: {allow:?}"
+    );
+    assert!(
+        deny.size.width > gpui_kit::px(0.)
+            && deny.size.height > gpui_kit::px(0.)
+            && deny.bottom() <= gpui_kit::px(560.)
+            && deny.right() <= gpui_kit::px(360.),
+        "Do not allow clipped in 360x560 narrow pane: {deny:?}"
+    );
+    let badge_one = if cfg!(target_os = "macos") {
+        "⌥1"
+    } else {
+        "Alt 1"
+    };
+    let badge_two = if cfg!(target_os = "macos") {
+        "⌥2"
+    } else {
+        "Alt 2"
+    };
+    let everything = user.everything();
+    assert!(everything.contains(badge_one), "missing {badge_one}");
+    assert!(everything.contains(badge_two), "missing {badge_two}");
+}
+
+#[gpui_kit::test]
+async fn projectless_home_composer_offers_add_to_project_chip_and_opens_joined_home(
+    cx: &mut TestAppContext,
+) {
+    let mut user = looking_at(idle(), Talk::default(), cx).await;
+    let mut workbench = user.workbench();
+    let bot_id = id(crate::sample::CELIA);
+    workbench.sessions[0].role = Role::Home(Space::without_project(bot_id));
+    workbench.sessions[0].project = None;
+    workbench
+        .sessions
+        .retain(|s| s.role != Role::Home(Space::in_project(bot_id, id(1))));
+    user.show(Ok(workbench.clone()));
+
+    assert!(user.sees("Add to project…"));
+    let chip_bounds = user.find("Add to project…").bounds();
+    user.click("Add to project…");
+    // Only trusted projects are offered, and the menu opens cleanly above the bottom Composer chip.
+    assert_eq!(user.names(gpui_kit::Role::MenuItem), ["shop-web"]);
+    let item_bounds =
+        user.see(|window| window.find_all_by_role(gpui_kit::Role::MenuItem)[0].bounds());
+    assert!(
+        item_bounds.bottom() <= chip_bounds.top() + gpui_kit::px(4.),
+        "menu overlapped Add to project… chip: item={item_bounds:?}, chip={chip_bounds:?}"
+    );
+    user.choose("shop-web");
+    assert_eq!(
+        user.asked(),
+        [BotCommand::Join {
+            bot: bot_id,
+            project: id(1),
+        }
+        .into()]
+    );
+
+    crate::sample::joins(&mut workbench, crate::sample::CELIA, 1, idle());
+    user.show(Ok(workbench));
+    assert!(!user.sees("Add to project…"));
+    assert!(user.sees("shop-web"));
 }

@@ -656,3 +656,93 @@ async fn without_a_model_only_what_all_of_them_take_can_be_chosen(cx: &mut TestA
         "Which options this model takes is not known"
     ));
 }
+
+#[gpui_kit::test]
+async fn numbered_decisions_show_alt_badges_and_multi_question_cards_label_own_words(
+    cx: &mut TestAppContext,
+) {
+    let answers = vec![
+        answer("Allow this once", None, true),
+        answer("Do not allow", None, false),
+    ];
+    let (window, _) = show(cx, move |_, _, _| {
+        DecisionCard::choice(
+            "decision",
+            "May Celia run this?",
+            answers.clone(),
+            |_, _, _| {},
+        )
+        .numbered()
+    });
+    let expected_first = if cfg!(target_os = "macos") {
+        "⌥1"
+    } else {
+        "Alt 1"
+    };
+    let expected_second = if cfg!(target_os = "macos") {
+        "⌥2"
+    } else {
+        "Alt 2"
+    };
+    let dump = cx
+        .update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            format!("{:#?}", window.elements())
+        })
+        .unwrap();
+    assert!(
+        dump.contains(expected_first),
+        "expected {expected_first} in {dump}"
+    );
+    assert!(
+        dump.contains(expected_second),
+        "expected {expected_second} in {dump}"
+    );
+
+    // Multi-question Inquiry cards show a visible "In your own words…" button.
+    let first = Decision {
+        question: "Which platforms?".into(),
+        answers: vec![answer("Linux", None, false), answer("macOS", None, false)],
+        several: true,
+        changes_of: None,
+    };
+    let second = Decision {
+        question: "Which version?".into(),
+        answers: vec![answer("0.9", None, true), answer("1.0", None, false)],
+        several: false,
+        changes_of: None,
+    };
+    let (window, reports) = ask(cx, vec![first, second]);
+    let multi_dump = cx
+        .update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            format!("{:#?}", window.elements())
+        })
+        .unwrap();
+    assert!(
+        multi_dump.contains("In your own words…"),
+        "expected visible 'In your own words…' label in {multi_dump}"
+    );
+    click(window, cx, "Linux");
+    act(window, cx, |window, _| {
+        let second_write = window.find_all_by_label("In your own words…")[1]
+            .bounds()
+            .center();
+        assert!(second_write.x > px(0.) && second_write.y > px(0.));
+    });
+    let second_write = cx
+        .update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.find_all_by_label("In your own words…")[1]
+                .bounds()
+                .center()
+        })
+        .unwrap();
+    VisualTestContext::from_window(window.into(), cx)
+        .simulate_click(second_write, Modifiers::none());
+    act(window, cx, |window, cx| {
+        window.input("1.0-rc1", cx);
+    });
+    click(window, cx, "Answer");
+    assert_eq!(*reports.borrow(), ["Linux / 1.0-rc1"]);
+}

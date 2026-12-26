@@ -134,11 +134,12 @@ pub fn setup_lines(
         on_change.clone(),
         cx,
     );
+    let agent_label = cx.language().agent();
     let chosen = profiles
         .iter()
         .find(|profile| profile.id == setup.agent.agent);
     let Some(profile) = chosen.cloned() else {
-        return vec![FormLine::new("Agent", agent)];
+        return vec![FormLine::new(agent_label, agent)];
     };
     let below = model_part(
         "model",
@@ -149,7 +150,7 @@ pub fn setup_lines(
         window,
         cx,
     );
-    let mut lines = vec![FormLine::new("Agent", agent).note(Some(below))];
+    let mut lines = vec![FormLine::new(agent_label, agent).note(Some(below))];
     let usual = settings.mode(&profile.id);
     lines.extend(way_lines(setup, &profile, usual, narrow, on_change, cx));
     lines
@@ -280,7 +281,7 @@ fn agent_control(
     let (setup, profiles) = (setup.clone(), profiles.to_vec());
     tiles(
         "agent",
-        "Agent",
+        l.agent(),
         shown,
         chosen,
         columns,

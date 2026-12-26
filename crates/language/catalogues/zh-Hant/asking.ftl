@@ -10,6 +10,7 @@ allow-in-this-session = 在此工作階段中始終允許
 
 has-a-question = { $who }有問題需要你回答
 answer-it = 回答
+in-your-own-words-more = 自行填寫…
 asks-elsewhere = { $who }在agent內建的介面中提問
 go-there = 前往
 

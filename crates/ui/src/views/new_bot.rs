@@ -1,22 +1,27 @@
+use std::collections::BTreeSet;
+
 use gpui_kit::{
     base,
     component::{
         StyledExt as _, WindowExt as _,
+        checkbox::Checkbox,
         input::{InputEvent, TextareaState},
     },
     prelude::*,
     *,
 };
 use jiff::tz::TimeZone;
-use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, Refused, Space};
+use mia_domain::{
+    AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, ProjectId, Refused, Space,
+};
 use uuid::Uuid;
 
 use super::{beside_each_other, head};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Measures as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, Measures as _,
     Surfaces as _, TextSize as _,
     bot::{Paper, Setup, TEMPLATES, Who, free_portraits, one_line, setup_lines},
-    button, form, form_name, height, hint, main_button, pt, radius, spoken, switch,
+    button, form, form_name, height, hint, main_button, pt, radius, small_button, spoken, switch,
     window::{
         desk::{Desk, Page},
         words::joined,
@@ -36,10 +41,18 @@ pub fn open(id: BotId, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -
 struct NewBot {
     desk: Entity<Desk>,
     id: BotId,
+    language: Language,
     name: Entity<TextareaState>,
     /// What is wrong with the name.
     problem: Option<Refused>,
     creating: Option<Task<()>>,
+    created_ok: bool,
+    joins_sent: bool,
+    pending_joins: Vec<ProjectId>,
+    awaited_space: Option<Space>,
+    /// Trusted projects the new bot will join when created.
+    selected_projects: BTreeSet<ProjectId>,
+    projects_customized: bool,
     /// `None` while the portrait goes with the template.
     portrait: Option<Portrait>,
     /// `None` while the user has chosen nothing.
@@ -65,6 +78,11 @@ impl NewBot {
         let l = cx.language();
         cx.observe_in(desk, window, |this, _, window, cx| {
             this.follow(window, cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe_global_in::<Language>(window, |this, window, cx| {
+            this.refresh_language(window, cx);
             cx.notify();
         })
         .detach();
@@ -122,12 +140,27 @@ impl NewBot {
                 identity: cx.new(|cx| Paper::new(l.identity(), identity, cx)),
             }
         });
+        let selected_projects = desk
+            .read(cx)
+            .workbench()
+            .projects
+            .iter()
+            .filter(|project| project.trusted)
+            .map(|project| project.id)
+            .collect();
         let mut new_bot = Self {
             desk: desk.clone(),
             id,
+            language: l,
             name,
             problem: None,
             creating: None,
+            created_ok: false,
+            joins_sent: false,
+            pending_joins: Vec::new(),
+            awaited_space: None,
+            selected_projects,
+            projects_customized: false,
             portrait: None,
             setup: None,
             template: Some(0),
@@ -137,6 +170,30 @@ impl NewBot {
         new_bot
     }
 
+    fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let old = self.language;
+        let new = cx.language();
+        if old == new {
+            return;
+        }
+        self.language = new;
+        for (nth, draft) in self.drafts.iter().enumerate() {
+            let Some(template) = TEMPLATES.get(nth) else {
+                continue;
+            };
+            if draft.position.read(cx).value().as_ref() == template.name(old) {
+                draft.position.update(cx, |state, cx| {
+                    state.set_value(template.name(new), window, cx)
+                });
+            }
+            if draft.job.read(cx).value().as_ref() == template.job(old) {
+                draft.job.update(cx, |state, cx| {
+                    state.set_value(template.job(new), window, cx)
+                });
+            }
+        }
+    }
+
     /// Takes the template that the user has picked elsewhere. Goes to the bot once it is there,
     /// unless they are elsewhere by now.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -144,15 +201,77 @@ impl NewBot {
             self.template = Some(template);
             self.name.update(cx, |name, cx| name.focus(window, cx));
         }
+        if !self.projects_customized && self.creating.is_none() {
+            self.selected_projects = self
+                .desk
+                .read(cx)
+                .workbench()
+                .projects
+                .iter()
+                .filter(|project| project.trusted)
+                .map(|project| project.id)
+                .collect();
+        }
         let (desk, id) = (self.desk.clone(), self.id);
-        let state = desk.read(cx);
-        if state.workbench().bot(id).is_none() || self.creating.take().is_none() {
+        if !self.created_ok || desk.read(cx).workbench().bot(id).is_none() {
             return;
         }
-        if state.page() != Some(Page::NewBot) {
+        if !self.joins_sent {
+            self.joins_sent = true;
+            let valid: Vec<ProjectId> = {
+                let workbench = desk.read(cx).workbench();
+                self.pending_joins
+                    .iter()
+                    .copied()
+                    .filter(|&project_id| {
+                        workbench
+                            .projects
+                            .iter()
+                            .any(|project| project.id == project_id && project.trusted)
+                    })
+                    .collect()
+            };
+            self.awaited_space = valid.first().map(|&project| Space::in_project(id, project));
+            let host = desk.read(cx).host().clone();
+            let first = valid.first().copied();
+            for project in valid {
+                let sent = host.send(BotCommand::Join { bot: id, project }.into(), cx);
+                if Some(project) == first {
+                    cx.spawn_in(window, async move |this, cx| {
+                        if sent.await.is_err() {
+                            this.update_in(cx, |this, window, cx| {
+                                this.awaited_space = None;
+                                this.follow(window, cx);
+                            })
+                            .ok();
+                        }
+                    })
+                    .detach();
+                } else {
+                    sent.detach();
+                }
+            }
+        }
+        let target_home = match self.awaited_space {
+            Some(space) => {
+                let Some(home) = desk.read(cx).workbench().home(space).map(|it| it.id) else {
+                    return;
+                };
+                Some(home)
+            }
+            None => None,
+        };
+        self.creating = None;
+        self.created_ok = false;
+        if desk.read(cx).page() != Some(Page::NewBot) {
             return;
         }
-        cx.defer(move |cx| desk.update(cx, |desk, cx| desk.pick(id, false, cx)));
+        cx.defer(move |cx| {
+            desk.update(cx, |desk, cx| match target_home {
+                Some(home) => desk.open(home, cx),
+                None => desk.pick(id, false, cx),
+            });
+        });
     }
 
     fn draft(&self) -> &Draft {
@@ -203,6 +322,47 @@ impl NewBot {
         Some(FormLine::new(l.by_itself(), control).hint(hint))
     }
 
+    fn projects_line(&self, cx: &mut Context<Self>) -> Option<FormLine> {
+        let l = cx.language();
+        let trusted: Vec<(ProjectId, String)> = self
+            .desk
+            .read(cx)
+            .workbench()
+            .projects
+            .iter()
+            .filter(|project| project.trusted)
+            .map(|project| (project.id, project.name.clone()))
+            .collect();
+        if trusted.is_empty() {
+            return None;
+        }
+        let controls = trusted
+            .into_iter()
+            .enumerate()
+            .map(|(nth, (project_id, name))| {
+                let checked = self.selected_projects.contains(&project_id);
+                Checkbox::new(("project", nth))
+                    .label(name)
+                    .checked(checked)
+                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        this.projects_customized = true;
+                        if *checked {
+                            this.selected_projects.insert(project_id);
+                        } else {
+                            this.selected_projects.remove(&project_id);
+                        }
+                        cx.notify();
+                    }))
+            });
+        let row = div()
+            .h_flex()
+            .flex_wrap()
+            .gap_x(pt(14.))
+            .gap_y(pt(8.))
+            .children(controls);
+        Some(FormLine::new(l.projects(), row).hint(l.what_projects_are()))
+    }
+
     fn setup(&self, cx: &mut App) -> Option<Setup> {
         self.setup.clone().or_else(|| Setup::usual(&self.desk, cx))
     }
@@ -220,6 +380,19 @@ impl NewBot {
         let Some(setup) = self.setup(cx) else {
             return;
         };
+        let selected_projects: Vec<ProjectId> = self
+            .desk
+            .read(cx)
+            .workbench()
+            .projects
+            .iter()
+            .filter(|project| project.trusted && self.selected_projects.contains(&project.id))
+            .map(|project| project.id)
+            .collect();
+        let habit_space = selected_projects.first().map_or_else(
+            || Space::without_project(self.id),
+            |&project| Space::in_project(self.id, project),
+        );
         let draft = self.draft();
         let bot = Bot {
             id: self.id,
@@ -241,9 +414,13 @@ impl NewBot {
         let habit = self.habit(cx).filter(|_| draft.has_habit);
         let habit = habit.map(|plan| AutomationCommand::Create {
             id: Uuid::now_v7().into(),
-            space: Space::without_project(self.id),
+            space: habit_space,
             plan,
         });
+        self.created_ok = false;
+        self.joins_sent = false;
+        self.awaited_space = None;
+        self.pending_joins = selected_projects;
         let host = self.desk.read(cx).host().clone();
         let created = host.send(command.into(), cx);
         self.desk.update(cx, |desk, _| desk.await_bot(Some(bot)));
@@ -253,12 +430,16 @@ impl NewBot {
                 let Err(refused) = created else {
                     // Once the bot is there, the user is taken to it.
                     let (desk, id) = (&this.desk, this.id);
-                    return desk.update(cx, |desk, cx| {
+                    desk.update(cx, |desk, cx| {
                         habit.into_iter().for_each(|habit| desk.send(habit, cx));
                         desk.tell_waiting(id, cx);
                     });
+                    this.created_ok = true;
+                    this.follow(window, cx);
+                    return;
                 };
                 this.creating = None;
+                this.pending_joins.clear();
                 this.desk.update(cx, |desk, _| desk.fail_bot());
                 if refused == Refused::NameTaken {
                     this.problem = Some(refused);
@@ -373,7 +554,19 @@ impl NewBot {
         let p = cx.palette();
         let paper = self.draft().identity.clone();
         let is_edited = paper.read(cx).is_edited();
-        let is_empty = paper.read(cx).text(cx).trim().is_empty();
+        let current_text = paper.read(cx).text(cx);
+        let is_empty = current_text.trim().is_empty();
+        let reset = self.template.and_then(|nth| {
+            let template_text = TEMPLATES[nth].identity();
+            (current_text.trim() != template_text.trim()).then(|| {
+                let paper = paper.clone();
+                small_button("reset-identity", l.edited_reset_to_template()).on_click(
+                    move |_, _, cx| {
+                        paper.update(cx, |paper, cx| paper.replace(template_text, cx));
+                    },
+                )
+            })
+        });
         let toggle = {
             let paper = paper.clone();
             let name = match (is_edited, is_empty) {
@@ -399,7 +592,14 @@ impl NewBot {
                     .justify_between()
                     .gap(pt(12.))
                     .child(form_name(l.identity(), Some(about), cx).min_w_0())
-                    .child(toggle.flex_none()),
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_none()
+                            .gap(pt(6.))
+                            .children(reset)
+                            .child(toggle),
+                    ),
             )
             .child(match (is_edited, is_empty) {
                 (true, _) => paper.into_any_element(),
@@ -442,6 +642,7 @@ impl Render for NewBot {
                 window,
                 cx,
             );
+            lines.extend(self.projects_line(cx));
             lines.extend(self.habit_line(cx));
             form(lines, cx)
         });

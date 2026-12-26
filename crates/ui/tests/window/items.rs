@@ -208,3 +208,21 @@ async fn no_session_starts_in_a_project_that_is_not_trusted(cx: &mut TestAppCont
     };
     assert_eq!(user.asked(), [trust.into()]);
 }
+
+#[gpui_kit::test]
+async fn empty_bot_items_offers_create_an_item_button(cx: &mut TestAppContext) {
+    let mut user = user(cx).await;
+    user.click("Otto (Engineer), Paused");
+    if !user.sees("No items yet") {
+        user.click("Side panel");
+    }
+    assert!(user.sees("No items yet"));
+    user.click("Create an item");
+    user.type_in("Audit dependencies");
+    user.press("enter");
+    let asked = user.asked();
+    assert!(
+        matches!(&asked[..], [Command::Item(ItemCommand::Create(item))] if item.title == "Audit dependencies"),
+        "{asked:#?}"
+    );
+}

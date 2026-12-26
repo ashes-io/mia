@@ -50,7 +50,9 @@ impl Who<'_> {
             Refused::NameTaken => l.another_bot_has_this_name(),
             _ => l.bot_needs_a_name(),
         });
-        // Both look like what they say, and like fields under the pointer.
+        let has_problem = self.problem.is_some();
+        let name_empty = self.name.read(cx).value().trim().is_empty();
+        // Fields look like what they say, while subtle borders and hover reveal they can be edited.
         let name = Textarea::new(self.name)
             .aria_label(name)
             .appearance(false)
@@ -66,18 +68,29 @@ impl Who<'_> {
             .appearance(false)
             .reading()
             .text_color(p.soft);
-        let editable = || {
-            let field = div().rounded(radius::CONTROL);
-            field.hover(|field| field.bg(p.hover))
+        let editable = |border: Option<Rgba>| {
+            let color: Hsla = border.map_or_else(transparent_black, Into::into);
+            div()
+                .rounded(radius::CONTROL)
+                .border_1()
+                .border_color(color)
+                .hover(|field| field.bg(p.hover).border_color(p.line))
+        };
+        let name_border = if has_problem {
+            Some(p.coral.sign)
+        } else if name_empty {
+            Some(p.line)
+        } else {
+            None
         };
         let words = div()
             .v_flex()
             .min_w_0()
             .gap(pt(2.))
-            .child(editable().child(name))
+            .child(editable(name_border).child(name))
             .children(problem.map(|problem| problem_note(problem, cx)))
-            .child(editable().child(position))
-            .child(editable().child(job))
+            .child(editable(None).child(position))
+            .child(editable(None).child(job))
             .child(
                 div()
                     .v_flex()

@@ -2,12 +2,13 @@
 
 mod queue;
 
-use std::{collections::HashSet, rc::Rc};
+use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use gpui_kit::{
     component::{
         Disableable as _, StyledExt as _,
         input::{MoveDown, MoveUp},
+        menu::{DropdownMenu as _, PopupMenuItem},
     },
     prelude::*,
     *,
@@ -286,16 +287,71 @@ impl Composer {
     }
 
     fn wish(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let bot = self.may_wish(cx)?;
-        let this = cx.weak_entity();
-        let set = move |wish, _: &mut Window, cx: &mut App| {
-            let set = |composer: &mut Self, cx: &mut Context<Self>| {
-                composer.wish = wish;
-                composer.keep(cx);
+        if let Some(bot) = self.may_wish(cx) {
+            let this = cx.weak_entity();
+            let set = move |wish, _: &mut Window, cx: &mut App| {
+                let set = |composer: &mut Self, cx: &mut Context<Self>| {
+                    composer.wish = wish;
+                    composer.keep(cx);
+                };
+                this.update(cx, set).ok();
             };
-            this.update(cx, set).ok();
+            return Some(wish_choice(bot, self.wish, &teams(&self.desk, cx), set, cx));
+        }
+        let workbench = self.desk.read(cx).workbench();
+        let Role::Home(space) = workbench.session(self.session)?.role else {
+            return None;
         };
-        Some(wish_choice(bot, self.wish, &teams(&self.desk, cx), set, cx))
+        if space.project.is_some() {
+            return None;
+        }
+        let trusted: Vec<_> = workbench
+            .projects
+            .iter()
+            .filter(|it| {
+                it.trusted && !workbench.has_space(mia_domain::Space::in_project(space.bot, it.id))
+            })
+            .map(|it| (it.id, it.name.clone()))
+            .collect();
+        if trusted.is_empty() {
+            return None;
+        }
+        let desk = self.desk.clone();
+        let bot = space.bot;
+        let chip = crate::pictured_chip(
+            "join-project",
+            Some(Icon::Projects.regular()),
+            cx.language().add_to_project_more(),
+            cx,
+        )
+        .child(Icon::Down.regular().size(pt(12.)).flex_none())
+        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            trusted.iter().fold(menu, |menu, (project, name)| {
+                let (desk, project) = (desk.clone(), *project);
+                menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                    let target = mia_domain::Space::in_project(bot, project);
+                    let command = mia_domain::BotCommand::Join { bot, project };
+                    desk.update(cx, |desk, cx| desk.send(command, cx));
+                    if let Some(home) = desk.read(cx).workbench().home(target).map(|it| it.id) {
+                        desk.update(cx, |desk, cx| desk.open(home, cx));
+                        return;
+                    }
+                    let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
+                    let slot = held.clone();
+                    let sub = cx.observe(&desk, move |desk, cx| {
+                        let home = desk.read(cx).workbench().home(target).map(|it| it.id);
+                        if let Some(home) = home {
+                            slot.borrow_mut().take();
+                            if desk.read(cx).page().is_none() {
+                                desk.update(cx, |desk, cx| desk.open(home, cx));
+                            }
+                        }
+                    });
+                    *held.borrow_mut() = Some(sub);
+                }))
+            })
+        });
+        Some(chip.into_any_element())
     }
 
     fn field(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -324,11 +380,14 @@ impl Composer {
     /// What the agent has stopped for, because the user can answer it or write something else.
     fn question(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let card = asking::in_session(&self.desk, self.session, window, cx)?;
+        // Leave enough height for queued prompts, input field, and footer so approval buttons stay
+        // pinned inside short or narrow panes while long command/diff previews scroll inside the card.
+        let max_h = (window.viewport_size().height - px(215.)).max(px(180.));
         let question = div()
             .id("question")
-            // It may be a long command, and what was said before belongs to it.
-            .max_h(window.viewport_size().height / 2.)
-            .overflow_y_scroll()
+            .v_flex()
+            .max_h(max_h)
+            .overflow_hidden()
             .px(pt(13.))
             .pt(pt(12.))
             .pb(pt(4.))

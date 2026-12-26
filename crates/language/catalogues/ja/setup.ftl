@@ -1,4 +1,7 @@
 add-files = ファイルを追加
+agent = エージェント
+add-to-project-more = プロジェクトに追加…
+edited-reset-to-template = 編集済み・テンプレートに戻す
 model-is = モデル：{ $model }
 permission-is = 権限：{ $permission }
 starts-again-with-this = エージェントは手が空きしだい、この設定で再起動します。会話は残ります。
