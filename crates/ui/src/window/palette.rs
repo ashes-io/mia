@@ -24,14 +24,15 @@ use super::{
     Quit,
     desk::{Desk, Page, Panel, Spot},
     entries::{self, PICTURE, owner},
-    keys::Shortcut,
+    keys::{Chord, Shortcut, place_chord},
+    pane::Content,
     panes::Edge,
     search::{fit, found},
     words::joined,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
-    TextSize as _, pt, radius, sign, spoken, user_picture,
+    TextSize as _, Zoom, pt, radius, sign, spoken, user_picture,
     views::{new_item, new_session, settings::places},
 };
 
@@ -74,15 +75,21 @@ impl From<Matter> for Goal {
 /// What the window itself can do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Deed {
+    ToggleColumn,
     ToggleSide,
     Panel(Panel),
     Divide,
+    DivideDown,
     ClosePane,
     Fill,
+    Larger,
+    Smaller,
+    UsualSize,
     SwitchMode(Mode),
     Appearance(Option<ThemeMode>),
     Speak(Option<Language>),
     Pause(BotId, bool),
+    PauseAll(bool),
     SteerMission(MissionId, bool),
     Quit,
 }
@@ -112,11 +119,28 @@ impl Goal {
     fn shortcut(&self) -> Option<Shortcut> {
         match self {
             Self::Go(Page::Settings) => Some(Shortcut::Settings),
+            Self::Do(Deed::ToggleColumn) => Some(Shortcut::SideColumn),
             Self::Do(Deed::ToggleSide) => Some(Shortcut::SidePanel),
             Self::Do(Deed::Divide) => Some(Shortcut::DivideRight),
+            Self::Do(Deed::DivideDown) => Some(Shortcut::DivideDown),
             Self::Do(Deed::ClosePane) => Some(Shortcut::ClosePane),
             Self::Do(Deed::Fill) => Some(Shortcut::FillArea),
+            Self::Do(Deed::Larger) => Some(Shortcut::Larger),
+            Self::Do(Deed::Smaller) => Some(Shortcut::Smaller),
+            Self::Do(Deed::UsualSize) => Some(Shortcut::UsualSize),
             Self::Do(Deed::Quit) => Some(Shortcut::Quit),
+            _ => None,
+        }
+    }
+
+    /// The keys for one of the numbered places (`Ctrl 1` for what waits, `Ctrl 2..9` for the bots).
+    fn place_keys(&self, workbench: &Workbench) -> Option<Chord> {
+        match self {
+            Self::Go(Page::Inbox) => place_chord(0),
+            Self::Home(bot) => {
+                let nth = workbench.bots.iter().position(|it| it.id == *bot)?;
+                place_chord(nth + 1)
+            }
             _ => None,
         }
     }
@@ -197,23 +221,24 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
         }
         let query = state.read(cx).query(cx);
         let l = cx.language();
+        let (found_groups, auto_select) = entries(&query, &desk, cx);
         let mut goals: Vec<Vec<_>> = Vec::new();
-        let groups = entries(&query, &desk, cx)
-            .into_iter()
-            .map(|(group, entries)| {
-                goals.push(entries.iter().map(|entry| entry.goal.clone()).collect());
-                let items = entries
-                    .into_iter()
-                    .map(|it| item(it, group, &query, &desk, l));
-                CommandGroup::new().label(l.heading_of(group)).items(items)
-            });
+        let groups = found_groups.into_iter().map(|(group, entries)| {
+            goals.push(entries.iter().map(|entry| entry.goal.clone()).collect());
+            let items = entries
+                .into_iter()
+                .map(|it| item(it, group, &query, &desk, l));
+            CommandGroup::new().label(l.heading_of(group)).items(items)
+        });
         let palette = groups
             .enumerate()
             .fold(Palette::new(&state), |palette, (nth, group)| match nth {
                 0 => palette.group(group),
                 _ => palette.separator().group(group),
             });
-        let desk = desk.clone();
+        let goals = Rc::new(goals);
+        let desk_confirm = desk.clone();
+        let goals_confirm = goals.clone();
         let palette = palette
             .large()
             .filterable(false)
@@ -236,25 +261,50 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
                     .text_color(p.faint)
                     .child(spoken(l.palette_keys()))
             })
-            .on_query(|_, window, _| window.refresh())
+            .on_query({
+                let (state, desk) = (state.clone(), desk.clone());
+                move |query, window, cx| {
+                    let (_, auto_select) = entries(query, &desk, cx);
+                    if !auto_select {
+                        state.update(cx, |state, cx| {
+                            state.set_selected_index(None, window, cx);
+                        });
+                    } else if state.read(cx).selected_index().is_none() {
+                        let state = state.clone();
+                        window.defer(cx, move |window, cx| {
+                            state.update(cx, |state, cx| {
+                                if state.selected_index().is_none() {
+                                    state.set_selected_index(
+                                        Some(IndexPath::default()),
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            });
+                        });
+                    }
+                    window.refresh();
+                }
+            })
             .on_select({
                 let (state, resting) = (state.clone(), resting.clone());
                 move |_, window, cx| {
                     let rests = resting.get() == Some(window.mouse_position());
                     if rests && !window.last_input_was_keyboard() {
+                        let pick = auto_select.then(IndexPath::default);
                         state.update(cx, |state, cx| {
-                            state.set_selected_index(Some(IndexPath::default()), window, cx);
+                            state.set_selected_index(pick, window, cx);
                         });
                     }
                 }
             })
             .on_confirm(move |index, window, cx| {
                 window.close_dialog(cx);
-                let goal = goals
+                let goal = goals_confirm
                     .get(index.section)
                     .and_then(|group| group.get(index.row));
                 if let Some(goal) = goal {
-                    pursue(goal.clone(), &desk, window, cx);
+                    pursue_with(goal.clone(), false, &desk_confirm, window, cx);
                 }
             })
             .empty(move |_, _, cx| {
@@ -265,6 +315,29 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
                     .text_color(cx.palette().faint)
                     .child(l.nothing_by_this_name())
             });
+        let beside_state = state.clone();
+        let beside_goals = goals.clone();
+        let beside_desk = desk.clone();
+        let palette = div()
+            .w_full()
+            .capture_key_down(move |event, window, cx| {
+                let mods = event.keystroke.modifiers;
+                if (mods.control || mods.platform) && event.keystroke.key == "enter" {
+                    let selected = beside_state.read(cx).selected_index();
+                    let goal = selected.and_then(|index| {
+                        beside_goals
+                            .get(index.section)
+                            .and_then(|group| group.get(index.row))
+                            .cloned()
+                    });
+                    if let Some(goal) = goal {
+                        cx.stop_propagation();
+                        window.close_dialog(cx);
+                        pursue_with(goal, true, &beside_desk, window, cx);
+                    }
+                }
+            })
+            .child(palette);
         // The list keeps the wheel to itself, so this listens before it does.
         let resting = resting.clone();
         let wheel = canvas(
@@ -285,16 +358,30 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
 }
 
 pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
+    pursue_with(goal, false, desk, window, cx);
+}
+
+fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     match goal {
         Goal::Go(page) => desk.update(cx, |desk, cx| desk.go(page, cx)),
-        Goal::Home(bot) => desk.update(cx, |desk, cx| desk.pick(bot, false, cx)),
+        Goal::Home(bot) => desk.update(cx, |desk, cx| desk.pick(bot, beside, cx)),
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
-        Goal::Session(session) => desk.update(cx, |desk, cx| desk.open(session, cx)),
-        Goal::Mission(mission) => desk.update(cx, |desk, cx| desk.open(mission, cx)),
-        Goal::Page(session, page) => {
-            desk.update(cx, |desk, cx| desk.open_page(session, page, cx));
-        }
-        Goal::Item(item) => desk.update(cx, |desk, cx| desk.open_item(item, cx)),
+        Goal::Session(session) => desk.update(cx, |desk, cx| match beside {
+            true => desk.open_beside(session, cx),
+            false => desk.open(session, cx),
+        }),
+        Goal::Mission(mission) => desk.update(cx, |desk, cx| match beside {
+            true => desk.open_beside(mission, cx),
+            false => desk.open(mission, cx),
+        }),
+        Goal::Page(session, page) => desk.update(cx, |desk, cx| match beside {
+            true => desk.open_beside(Content::Page(session, page), cx),
+            false => desk.open_page(session, page, cx),
+        }),
+        Goal::Item(item) => desk.update(cx, |desk, cx| match beside {
+            true => desk.open_item_beside(item, cx),
+            false => desk.open_item(item, cx),
+        }),
         Goal::Automation(id) => desk.update(cx, |desk, cx| desk.open_automation(id, cx)),
         Goal::Chain(id) => desk.update(cx, |desk, cx| desk.open_chain(id, cx)),
         Goal::NewAutomation => desk.update(cx, |desk, cx| desk.begin_automation(None, cx)),
@@ -304,11 +391,26 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
         Goal::NewSession => new_session::open(desk, window, cx),
         Goal::Do(deed) => desk.update(cx, |desk, cx| match deed {
-            Deed::ToggleSide => desk.toggle_side(cx),
-            Deed::Panel(panel) => desk.open_side(panel, cx),
+            Deed::ToggleColumn => desk.toggle_column(cx),
+            Deed::ToggleSide => {
+                if desk.page().is_some() {
+                    desk.show_panes(cx);
+                }
+                desk.toggle_side(cx);
+            }
+            Deed::Panel(panel) => {
+                if desk.page().is_some() {
+                    desk.show_panes(cx);
+                }
+                desk.open_side(panel, cx);
+            }
             Deed::Divide => {
                 let pane = desk.panes().active();
                 desk.divide(pane, [Edge::Right, Edge::Bottom], cx);
+            }
+            Deed::DivideDown => {
+                let pane = desk.panes().active();
+                desk.divide(pane, [Edge::Bottom, Edge::Right], cx);
             }
             Deed::ClosePane => {
                 desk.arrange(|panes, _| panes.close(panes.active()), cx);
@@ -316,6 +418,9 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
             Deed::Fill => {
                 desk.arrange(|panes, _| panes.toggle_filled(), cx);
             }
+            Deed::Larger => desk.set_zoom(desk.zoom().larger(), cx),
+            Deed::Smaller => desk.set_zoom(desk.zoom().smaller(), cx),
+            Deed::UsualSize => desk.set_zoom(Zoom::default(), cx),
             Deed::SwitchMode(mode) => {
                 if let Some(session) = desk.current().map(|session| session.id) {
                     desk.switch_mode(session, mode, cx);
@@ -324,6 +429,7 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
             Deed::Appearance(mode) => desk.set_appearance(mode, cx),
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
+            Deed::PauseAll(paused) => desk.pause_all(paused, cx),
             Deed::SteerMission(id, pause) => {
                 let command = match pause {
                     true => MissionCommand::Stop(id),
@@ -336,8 +442,9 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
     }
 }
 
-/// What there is to choose from, best first. Without a query, what needs the user comes first.
-fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>)> {
+/// What there is to choose from, best first, and whether `Enter` should act on the first item
+/// right away. Without a query, what needs the user comes first.
+fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> (Vec<(Group, Vec<Entry>)>, bool) {
     let l = cx.language();
     let state = desk.read(cx);
     let workbench = state.workbench();
@@ -386,8 +493,15 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
         let others = l.bot_entries(workbench).chain(l.place_entries());
         let others = grouped(others.chain(l.deed_entries(state)));
         let needs = (!needs.is_empty()).then_some((Group::NeedsYou, needs));
-        return needs.into_iter().chain(others).collect();
+        return (needs.into_iter().chain(others).collect(), true);
     }
+
+    let prefixed = query.starts_with(['@', '>']);
+    let search_query = query
+        .strip_prefix('>')
+        .map(str::trim_start)
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(query);
 
     let mut entries: Vec<_> = l
         .bot_entries(workbench)
@@ -421,7 +535,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
             workbench
                 .conversations()
                 .iter()
-                .filter_map(|conversation| l.said_entry(query, conversation, workbench)),
+                .filter_map(|conversation| l.said_entry(search_query, conversation, workbench)),
         )
         .chain(workbench.projects.iter().map(|project| {
             let path = project.path.display().to_string();
@@ -432,24 +546,49 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
         .chain(settings(state, l, cx))
         .filter_map(|entry| {
             let about = format!("{} {}", entry.about, entry.also);
-            Some((fit(query, &entry.name, &about)?, entry))
+            Some((fit(search_query, &entry.name, &about)?, entry))
         })
         .collect();
+    let has_shortcut_command = entries
+        .iter()
+        .any(|(_, entry)| entry.goal.shortcut().is_some());
     // Of two that fit alike, the one with less besides what was typed is meant. Settings are
-    // changed more seldom than anything else is done.
+    // changed more seldom than anything else is done, and the keys of a command that already
+    // fits stand behind the command itself.
     entries.sort_by_key(|(fit, entry)| {
         let is_setting = matches!(entry.goal, Goal::Setting(_));
-        (Reverse(*fit), is_setting, entry.name.chars().count())
+        let rebinds_matched = has_shortcut_command
+            && matches!(entry.goal, Goal::Setting(Spot::Keys))
+            && entry.about.as_ref() != l.settings();
+        (
+            rebinds_matched,
+            Reverse(*fit),
+            is_setting,
+            entry.name.chars().count(),
+        )
     });
     entries.truncate(SHOWN);
 
     let mut entries: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
-    match addressed(query, state.bots_to_tell(), l) {
+    let has_matches = !entries.is_empty();
+    let explicit_tell = match addressed(query, state.bots_to_tell(), l) {
         // Whoever begins with the name of a bot speaks to it.
-        Some((bot, text)) => entries.insert(0, l.tell_entry(bot, text)),
-        None => entries.extend(workbench.bots.iter().map(|bot| l.tell_entry(bot, query))),
-    }
-    grouped(entries)
+        Some((bot, text)) => {
+            entries.insert(0, l.tell_entry(bot, text));
+            true
+        }
+        None => {
+            let words = query
+                .strip_prefix(['@', '>'])
+                .map(str::trim_start)
+                .filter(|rest| !rest.is_empty())
+                .unwrap_or(query);
+            entries.extend(workbench.bots.iter().map(|bot| l.tell_entry(bot, words)));
+            prefixed
+        }
+    };
+    let auto_select = has_matches || explicit_tell;
+    (grouped(entries), auto_select)
 }
 
 /// The group of the first entry comes first, so that the best one stays at the top.
@@ -611,12 +750,29 @@ impl Language {
             let also = self.to_find_a_pause();
             deeds.push(deed(Deed::Pause(bot.id, !bot.paused), name.into(), also));
         }
+        if !desk.workbench().bots.is_empty() {
+            let are_paused = desk.workbench().bots.iter().all(|bot| bot.paused);
+            let label = match are_paused {
+                true => self.let_all_bots_go_on(),
+                false => self.pause_all_bots(),
+            };
+            deeds.push(deed(
+                Deed::PauseAll(!are_paused),
+                label.into(),
+                self.to_find_pausing_all(),
+            ));
+        }
         if let Some(session) = desk.current() {
             let other = session.mode.other();
             let name = self.switch_to(self.mode(other));
             let also = self.to_find_the_mode();
             deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
         }
+        deeds.push(deed(
+            Deed::ToggleColumn,
+            self.show_or_hide_side_column().into(),
+            self.to_find_the_side_column(),
+        ));
         let offered_panels = desk.offered_panels();
         if !offered_panels.is_empty() {
             deeds.push(deed(
@@ -625,13 +781,13 @@ impl Language {
                 self.to_find_the_side_panel(),
             ));
             deeds.extend(offered_panels.iter().map(|&panel| {
-                let also = self.to_find_a_panel();
+                let also = self.panel_words(panel);
                 deed(Deed::Panel(panel), self.panel(panel).into(), also)
             }));
         }
         let open_mission = match desk.shown() {
-            Some(super::pane::Content::Mission { mission }) => desk.workbench().mission(mission),
-            Some(super::pane::Content::Session(session)) => desk.workbench().mission_of(session),
+            Some(Content::Mission { mission }) => desk.workbench().mission(mission),
+            Some(Content::Session(session)) => desk.workbench().mission_of(session),
             _ => None,
         };
         if let Some(mission) = open_mission.filter(|it| !it.is_over()) {
@@ -652,6 +808,11 @@ impl Language {
             self.divide_the_pane().into(),
             self.to_find_dividing(),
         ));
+        deeds.push(deed(
+            Deed::DivideDown,
+            self.divide_pane_down().into(),
+            self.to_find_dividing_down(),
+        ));
         if !desk.panes().is_alone() {
             let fill = match desk.panes().is_filled() {
                 true => self.put_pane_back(),
@@ -668,25 +829,49 @@ impl Language {
                 self.to_find_closing_a_pane(),
             ));
         }
-        for (mode, name) in [
-            (Some(ThemeMode::Light), self.light_theme()),
-            (Some(ThemeMode::Dark), self.dark_theme()),
-            (None, self.theme_like_the_system()),
+        for (zoom, name, also) in [
+            (
+                Deed::Larger,
+                self.make_mia_larger(),
+                self.to_find_making_larger(),
+            ),
+            (
+                Deed::Smaller,
+                self.make_mia_smaller(),
+                self.to_find_making_smaller(),
+            ),
+            (
+                Deed::UsualSize,
+                self.usual_size(),
+                self.to_find_usual_size(),
+            ),
         ] {
-            deeds.push(deed(
-                Deed::Appearance(mode),
-                name.into(),
-                self.to_find_a_theme(),
-            ));
+            deeds.push(deed(zoom, name.into(), also));
+        }
+        for (mode, name, also) in [
+            (
+                Some(ThemeMode::Light),
+                self.light_theme(),
+                self.to_find_light_theme(),
+            ),
+            (
+                Some(ThemeMode::Dark),
+                self.dark_theme(),
+                self.to_find_dark_theme(),
+            ),
+            (
+                None,
+                self.theme_like_the_system(),
+                self.to_find_system_theme(),
+            ),
+        ] {
+            deeds.push(deed(Deed::Appearance(mode), name.into(), also));
         }
         let languages = Language::all().map(|it| (Some(it), it.language_name()));
         let system = (None, self.language_as_the_system());
         for (language, name) in languages.chain([system]) {
-            deeds.push(deed(
-                Deed::Speak(language),
-                name.into(),
-                self.to_find_a_language(),
-            ));
+            let also = self.language_words(language);
+            deeds.push(deed(Deed::Speak(language), name.into(), also));
         }
         deeds.push(deed(
             Deed::Quit,
@@ -694,6 +879,27 @@ impl Language {
             self.to_find_quitting(),
         ));
         deeds
+    }
+
+    fn panel_words(self, panel: Panel) -> &'static str {
+        match panel {
+            Panel::Items => self.to_find_items_panel(),
+            Panel::Changes => self.to_find_changes_panel(),
+            Panel::Files => self.to_find_files_panel(),
+            Panel::Browser => self.to_find_browser_panel(),
+            Panel::Brief => self.to_find_brief_panel(),
+            Panel::Script => self.to_find_script_panel(),
+        }
+    }
+
+    fn language_words(self, language: Option<Language>) -> &'static str {
+        match language.map(|it| it.tag()) {
+            Some("en") => self.to_find_english(),
+            Some("zh-Hans") => self.to_find_simplified_chinese(),
+            Some("zh-Hant") => self.to_find_traditional_chinese(),
+            Some("ja") => self.to_find_japanese(),
+            _ => self.to_find_system_language(),
+        }
     }
 
     fn tell_entry(self, bot: &mia_domain::Bot, text: &str) -> Entry {
@@ -737,8 +943,12 @@ fn item(entry: Entry, group: Group, query: &str, desk: &Entity<Desk>, l: Languag
         let state = desk.read(cx);
         let now = state.now();
         let time = entry.said.map(|(_, at)| l.elapsed(now.duration_since(at)));
-        let keys = entry.goal.shortcut().map(|shortcut| state.keys(shortcut));
-        let keys = keys.and_then(|keys| keys.first().map(ToString::to_string));
+        let keys = entry
+            .goal
+            .shortcut()
+            .and_then(|shortcut| state.active_chord(shortcut))
+            .or_else(|| entry.goal.place_keys(state.workbench()))
+            .map(|keys| keys.to_string());
         let sign_of = sign_of(&entry.goal, state.workbench(), now);
         div()
             .h_flex()
@@ -766,12 +976,11 @@ fn item(entry: Entry, group: Group, query: &str, desk: &Entity<Desk>, l: Languag
                     .child(marked(&entry.about, &in_about, cx)),
             )
             .children(time.or(keys).map(|end| {
-                div()
+                spoken(end)
                     .flex_none()
                     .label()
                     .tabular()
                     .text_color(p.faint)
-                    .child(end)
             }))
             .children(sign_of.map(|it| sign(it, pt(14.), cx)))
     })
@@ -846,15 +1055,21 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
         },
         Goal::Setting(_) => Icon::Settings,
         Goal::Do(deed) => match deed {
+            Deed::ToggleColumn => Icon::SideColumn,
             Deed::ToggleSide | Deed::Panel(_) => Icon::SidePane,
-            Deed::Divide => Icon::SplitRight,
+            Deed::Divide | Deed::DivideDown => Icon::SplitRight,
             Deed::ClosePane => Icon::Close,
-            Deed::Fill => Icon::Enlarge,
+            Deed::Fill | Deed::Larger | Deed::UsualSize => Icon::Enlarge,
+            Deed::Smaller => Icon::Shrink,
             Deed::SwitchMode(_) => Icon::Terminal,
             Deed::Appearance(_) => Icon::Appearance,
             Deed::Speak(_) => Icon::Language,
-            Deed::Pause(_, true) | Deed::SteerMission(_, true) => Icon::Pause,
-            Deed::Pause(_, false) | Deed::SteerMission(_, false) => Icon::Play,
+            Deed::Pause(_, true) | Deed::PauseAll(true) | Deed::SteerMission(_, true) => {
+                Icon::Pause
+            }
+            Deed::Pause(_, false) | Deed::PauseAll(false) | Deed::SteerMission(_, false) => {
+                Icon::Play
+            }
             Deed::Quit => Icon::Quit,
         },
     };
