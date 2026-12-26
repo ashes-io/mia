@@ -345,22 +345,6 @@ pub fn extract_output(content: &Value) -> String {
     texts.join("\n").replace("\r\n", "\n").trim_end().to_owned()
 }
 
-pub fn error_text(error: &Value) -> String {
-    for candidate in [
-        &error["data"]["message"],
-        &error["message"],
-        &error["error"],
-        error,
-    ] {
-        if let Some(text) = candidate.as_str()
-            && !text.is_empty()
-        {
-            return text.replace("\r\n", "\n").trim_end().to_owned();
-        }
-    }
-    String::new()
-}
-
 #[cfg(test)]
 mod tests {
     use mia_domain::Line;
