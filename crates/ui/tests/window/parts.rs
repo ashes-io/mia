@@ -1659,3 +1659,28 @@ async fn projects_offer_next_steps_and_show_every_commit_and_file_of_a_leftover(
     user.click_in("stage", "New bot");
     assert!(user.sees("A teammate that stays, with a job, a memory and a way of working"));
 }
+
+#[gpui_kit::test]
+async fn the_palette_opens_the_verbatim_instructions_of_the_open_session(cx: &mut TestAppContext) {
+    let mut user = User::of(english(), cx).await;
+    user.backstage.instructions.borrow_mut().insert(
+        id(14),
+        mia_domain::SessionInstructions {
+            text: "<identity>\nReview every diff carefully.\n</identity>".into(),
+            tools: vec!["mia_report".into()],
+        },
+    );
+    user.open("214");
+    user.open("instructions");
+    assert!(user.sees("mia_report"));
+    assert!(
+        user.everything().contains("<identity>"),
+        "Ctrl+K 'instructions' opens the verbatim English session instructions dialog"
+    );
+    user.press("escape");
+
+    user.cx
+        .update(|cx| choose_language(Some(Language::ZH_HANS), cx));
+    user.open("系统提示词");
+    assert!(user.sees("mia_report"));
+}

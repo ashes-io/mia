@@ -1,5 +1,13 @@
 what-should-be-different = What should be different?
 comment-on-a-line = Comment
+comment-on-change = Comment on change (C)
+finish-comment-before-landing = Finish or cancel your comment first.
+set-up-helpers = Set up Helpers
+show-or-hide-changed-files = Show or hide changed files
+file-with-comments = { $count ->
+    [one] { $file }, 1 comment
+   *[other] { $file }, { $count } comments
+}
 delete-the-comment = Delete
 add-comment = Add comment
 please-see-to-these = I have looked at your changes. Please see to this:

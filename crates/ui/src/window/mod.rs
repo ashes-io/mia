@@ -33,7 +33,7 @@ use mia_domain::{Matter, Trouble, Workbench};
 
 use self::{
     column::Column,
-    desk::{Covers, Desk, Frame, Steps, remembered_frame},
+    desk::{Covers, Desk, Frame, remembered_frame},
     divider::Divider,
     palette::Goal,
     pane::Content,
@@ -722,10 +722,10 @@ impl Render for MainWindow {
             }))
             .on_action(cx.listener(|this, _: &FindText, _, cx| this.at_desk(cx, Desk::find)))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| {
-                this.at_desk(cx, |_, cx| cx.emit(Steps(1)))
+                this.at_desk(cx, |desk, cx| desk.step_change(1, cx))
             }))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| {
-                this.at_desk(cx, |_, cx| cx.emit(Steps(-1)))
+                this.at_desk(cx, |desk, cx| desk.step_change(-1, cx))
             }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {

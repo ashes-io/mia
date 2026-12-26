@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// From this width in points on both sides of a change can stand beside each other.
-const ROOM_FOR_TWO: f32 = 840.;
+const ROOM_FOR_TWO: f32 = 680.;
 /// Unchanged lines in sight around a change.
 const CONTEXT: usize = 3;
 /// Lines longer than this are not broken, but scrolled sideways.
@@ -133,14 +133,29 @@ impl Lines {
     }
 
     fn set_mode(&self, cx: &mut App) {
-        // A file that is all new or all gone has only one side.
-        let has_two = (self.text.files.iter())
-            .all(|file| file.original_path().is_some() && file.modified_path().is_some());
-        let mode = match self.has_room_for_two && !self.is_joined && has_two {
+        let mode = match self.is_split() {
             true => DiffMode::Split,
             false => DiffMode::Unified,
         };
         self.diff.update(cx, |diff, cx| diff.set_mode(mode, cx));
+    }
+
+    /// A file that is all new or all gone has only one side.
+    pub fn has_two_sides(&self) -> bool {
+        !self.text.files.is_empty()
+            && self
+                .text
+                .files
+                .iter()
+                .all(|file| file.original_path().is_some() && file.modified_path().is_some())
+    }
+
+    pub fn is_split(&self) -> bool {
+        self.has_room_for_two && !self.is_joined && self.has_two_sides()
+    }
+
+    pub fn is_ready(&self) -> bool {
+        matches!(self.state, State::Read) && !self.text.changes.is_empty()
     }
 
     fn set_whole(&mut self, is_whole: bool, cx: &mut App) {
@@ -197,12 +212,52 @@ impl Lines {
             diff.scroll_to_line(before, cx);
         });
     }
+
+    /// Brings an annotated line on the screen, with room below it for the comment field.
+    pub fn reveal_annotation(&self, line: &DiffLinePosition, cx: &mut App) {
+        let mut after = line.clone();
+        for offset in 1..=CONTEXT {
+            let candidate =
+                DiffLinePosition::new(line.path().clone(), line.side(), line.line() + offset);
+            if self.diff.read(cx).has_line(&candidate) {
+                after = candidate;
+            }
+        }
+        self.diff.update(cx, |diff, cx| {
+            diff.scroll_to_line(after, cx);
+            diff.scroll_to_line(line.clone(), cx);
+        });
+    }
 }
 
 impl Lines {
     /// The lines that are selected.
     pub fn selected(&self, cx: &App) -> Option<DiffLineRange> {
         self.diff.read(cx).selected_lines()
+    }
+
+    /// The selected lines, or else the current or nearest change in sight.
+    pub fn selected_or_current(&self, cx: &App) -> Option<DiffLineRange> {
+        if let Some(selected) = self.selected(cx) {
+            return Some(selected);
+        }
+        if let Some(change) = self.at.and_then(|nth| self.text.changes.get(nth)) {
+            return Some(change.lines.clone());
+        }
+        if !self.text.changes.is_empty() {
+            let nth = self
+                .nearest(1, cx)
+                .filter(|&nth| nth < self.text.changes.len())
+                .unwrap_or(self.text.changes.len() - 1);
+            return Some(self.text.changes[nth].lines.clone());
+        }
+        let (place, _) = self.text.files.first()?.source_lines().next()?;
+        Some(DiffLineRange::new(
+            place.path().clone(),
+            place.side(),
+            place.line(),
+            place.line(),
+        ))
     }
 
     /// What stands in these lines.
@@ -550,8 +605,12 @@ impl Review {
                 div().flex_1().min_h_0().child(diff).into_any_element()
             }
         };
+        let find_top = match self.is_wide(cx) || self.lines.text.changes.is_empty() {
+            true => pt(44.),
+            false => pt(68.),
+        };
         let find = self.lines.finding.as_ref().map(|finding| {
-            let bar = div().absolute().top(pt(44.)).right(pt(10.)).left(pt(10.));
+            let bar = div().absolute().top(find_top).right(pt(10.)).left(pt(10.));
             bar.flex().justify_end().child(finding.bar.clone())
         });
         pane.child(self.file_head(file, cx))
@@ -570,11 +629,21 @@ impl Review {
             Content::Text { added, removed } => line_counts((added, removed), cx),
             _ => div(),
         };
+        let toggle_tree = self.is_wide(cx).then(|| {
+            icon_button(
+                "toggle-files",
+                Icon::SideColumn.when_on(!self.tree_hidden),
+                l.show_or_hide_changed_files(),
+            )
+            .selected(!self.tree_hidden)
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_tree(cx)))
+        });
         let title = div()
             .h_flex()
             .flex_1()
             .min_w_0()
             .gap(pt(8.))
+            .children(toggle_tree)
             .child(
                 div()
                     .min_w_0()
@@ -628,19 +697,32 @@ impl Review {
                         cx.notify();
                     })),
                 )
-                .children(lines.has_room_for_two.then(|| {
+                .children(lines.has_two_sides().then(|| {
+                    let is_split = lines.is_split();
                     icon_button(
                         "side-by-side",
-                        Icon::TwoPanes.when_on(!lines.is_joined),
+                        Icon::TwoPanes.when_on(is_split),
                         l.side_by_side(),
                     )
-                    .selected(!lines.is_joined)
+                    .selected(is_split)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.lines.is_joined = !this.lines.is_joined;
+                        if this.lines.is_split() {
+                            this.lines.is_joined = true;
+                        } else {
+                            this.lines.is_joined = false;
+                            if !this.lines.has_room_for_two {
+                                this.desk
+                                    .update(cx, |desk, cx| desk.set_side_wide(true, cx));
+                            }
+                        }
                         this.lines.set_mode(cx);
                         cx.notify();
                     }))
                 }))
+                .child(
+                    icon_button("add-comment", Icon::Messages, l.comment_on_change())
+                        .on_click(cx.listener(|this, _, window, cx| this.comment_here(window, cx))),
+                )
                 .child(
                     icon_button("find", Icon::Search, l.find_in_the_file())
                         .on_click(cx.listener(|this, _, window, cx| this.open_find(window, cx))),
@@ -655,18 +737,32 @@ impl Review {
                 true => l.mark_as_not_seen(),
             })
             .on_click(cx.listener(|this, _, _, cx| this.see(cx)));
+        if self.is_wide(cx) || tools.is_none() {
+            return div()
+                .h_flex()
+                .flex_none()
+                .h(pt(40.))
+                .gap(pt(8.))
+                .pl(pt(14.))
+                .pr(pt(8.))
+                .border_b_1()
+                .border_color(p.line)
+                .child(title)
+                .children(tools)
+                .child(see);
+        }
         div()
-            .h_flex()
+            .v_flex()
             .flex_none()
-            .h(pt(40.))
-            .gap(pt(8.))
+            .gap(pt(2.))
+            .pt(pt(6.))
+            .pb(pt(4.))
             .pl(pt(14.))
             .pr(pt(8.))
             .border_b_1()
             .border_color(p.line)
-            .child(title)
-            .children(tools)
-            .child(see)
+            .child(div().h_flex().gap(pt(8.)).child(title).child(see))
+            .children(tools.map(|tools| div().h_flex().justify_end().child(tools)))
     }
 }
 

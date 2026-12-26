@@ -8,6 +8,7 @@ what-a-profile-holds = 身份、記憶、agent
 profile-of = { $name }的個人檔案
 show-or-hide-side-column = 顯示或隱藏左側邊欄
 show-or-hide-side-panel = 顯示或隱藏側邊欄
+show-session-instructions = 檢視工作階段系統提示詞
 divide-pane-down = 向下拆分目前窗格
 make-mia-larger = 放大介面
 make-mia-smaller = 縮小介面

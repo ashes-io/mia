@@ -24,7 +24,7 @@ const QUOTED: usize = 12;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Comment {
     /// What the file is called in the tree.
-    file: String,
+    pub(super) file: String,
     /// Where it is, for whoever reads the message.
     path: String,
     from: Line,
@@ -94,7 +94,7 @@ impl Review {
 
     /// Has the user write about the lines they have selected, or else about the change they are at.
     pub(super) fn comment_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(lines) = self.lines.selected(cx) {
+        if let Some(lines) = self.lines.selected_or_current(cx) {
             self.comment_on(&lines, window, cx);
         }
     }
@@ -117,6 +117,9 @@ impl Review {
                 this.finish_comment(window, cx);
             }
         });
+        if let Some(place) = self.lines.nearest_line(|path| comment.to.at(path), cx) {
+            self.lines.reveal_annotation(&place, cx);
+        }
         field.update(cx, |field, cx| field.focus(window, cx));
         self.writing = Some(Writing {
             comment,
@@ -145,6 +148,7 @@ impl Review {
             (Some(nth), false) => comments[nth] = comment,
         }
         self.notes.keep(self.session, &self.desk, cx);
+        self.list(cx);
         self.leave_comment(window, cx);
     }
 
@@ -158,6 +162,7 @@ impl Review {
     fn delete_comment(&mut self, comment: &Comment, cx: &mut Context<Self>) {
         self.notes.comments.retain(|it| it != comment);
         self.notes.keep(self.session, &self.desk, cx);
+        self.list(cx);
         cx.notify();
     }
 

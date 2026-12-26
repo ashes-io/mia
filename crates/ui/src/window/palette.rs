@@ -90,6 +90,7 @@ pub enum Deed {
     Speak(Option<Language>),
     Pause(BotId, bool),
     PauseAll(bool),
+    ShowInstructions,
     SteerMission(MissionId, bool),
     Quit,
 }
@@ -390,6 +391,12 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
         }
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
         Goal::NewSession => new_session::open(desk, window, cx),
+        Goal::Do(Deed::ShowInstructions) => {
+            let session = desk.read(cx).current().map(|session| session.id);
+            if let Some(session) = session {
+                crate::bot::show_instructions(desk, session, window, cx);
+            }
+        }
         Goal::Do(deed) => desk.update(cx, |desk, cx| match deed {
             Deed::ToggleColumn => desk.toggle_column(cx),
             Deed::ToggleSide => {
@@ -430,6 +437,7 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
             Deed::PauseAll(paused) => desk.pause_all(paused, cx),
+            Deed::ShowInstructions => {}
             Deed::SteerMission(id, pause) => {
                 let command = match pause {
                     true => MissionCommand::Stop(id),
@@ -767,6 +775,11 @@ impl Language {
             let name = self.switch_to(self.mode(other));
             let also = self.to_find_the_mode();
             deeds.push(deed(Deed::SwitchMode(other), name.into(), also));
+            deeds.push(deed(
+                Deed::ShowInstructions,
+                self.show_session_instructions().into(),
+                self.to_find_session_instructions(),
+            ));
         }
         deeds.push(deed(
             Deed::ToggleColumn,
@@ -1070,6 +1083,7 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             Deed::Pause(_, false) | Deed::PauseAll(false) | Deed::SteerMission(_, false) => {
                 Icon::Play
             }
+            Deed::ShowInstructions => Icon::Read,
             Deed::Quit => Icon::Quit,
         },
     };

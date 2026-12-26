@@ -19,7 +19,8 @@ use mia_models::{Draft, Helper};
 use super::{comments, review::Review};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, button,
-    hint, icon_button, main_button, problem_note, pt, spoken, text_field, window::words::joined,
+    hint, icon_button, main_button, problem_note, pt, small_button, spoken, text_field,
+    window::{desk::Spot, words::joined},
 };
 
 /// What the user is about to do with the changes, and what goes with it.
@@ -272,6 +273,7 @@ impl Review {
                         this.doing = Doing::Nothing;
                         then(this);
                         this.notes.keep(this.session, &this.desk, cx);
+                        this.list(cx);
                     }
                     Err(refused) => this.doing = Doing::Failed(refused),
                 }
@@ -349,6 +351,8 @@ impl Review {
     ) -> Option<AnyElement> {
         let l = cx.language();
         let is_busy = self.is_busy();
+        let is_writing_comment = self.writing.is_some();
+        let held_back = is_busy || is_writing_comment;
         let row = div().flex().flex_wrap().items_center().gap(pt(6.));
         let workbench = self.desk.read(cx).workbench().clone();
         let landed_mission = workbench.landed_mission(session.id);
@@ -390,56 +394,53 @@ impl Review {
                 this.open_form(goal.clone(), seen.clone(), window, cx);
             })
         };
-        let first = match &review.standing {
-            Standing::Clean { target_has_moved } => {
-                let merge = main_button("merge", l.merge_into(&target)).disabled(is_busy);
-                // Without a commit to be made there is nothing to write.
-                let needs_words = !is_committed || *target_has_moved;
-                Some(if needs_words {
-                    merge.on_click(open(Goal::Merge))
-                } else {
-                    let seen = seen.clone();
-                    let message = default_message.clone();
-                    merge.on_click(cx.listener(move |this, _, _, cx| {
-                        let (seen, message) = (seen.clone(), message.clone());
-                        this.act(Deed::Merge { seen, message }, |_| {}, cx);
-                    }))
-                })
-            }
-            Standing::Conflicts(files) => {
-                let text = l.resolve_conflicts(&target, files);
-                let label = match landed_mission.is_some() {
-                    true => l.have_the_mission_resolve_it(),
-                    false => l.have_the_worker_resolve_it(),
-                };
-                let resolve = main_button("resolve", label);
-                Some(
-                    resolve
-                        .disabled(is_busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.act(Deed::SendBack(text.clone()), |_| {}, cx)
-                        })),
-                )
-            }
-            Standing::NoTarget if !is_committed => {
-                let commit = main_button("commit", l.commit_the_changes()).disabled(is_busy);
-                Some(commit.on_click(open(Goal::Commit)))
-            }
-            Standing::NoTarget | Standing::Nothing | Standing::Contained => None,
-        };
+        let first =
+            match &review.standing {
+                Standing::Clean { target_has_moved } => {
+                    let merge = main_button("merge", l.merge_into(&target)).disabled(held_back);
+                    // Without a commit to be made there is nothing to write.
+                    let needs_words = !is_committed || *target_has_moved;
+                    Some(if needs_words {
+                        merge.on_click(open(Goal::Merge))
+                    } else {
+                        let seen = seen.clone();
+                        let message = default_message.clone();
+                        merge.on_click(cx.listener(move |this, _, _, cx| {
+                            let (seen, message) = (seen.clone(), message.clone());
+                            this.act(Deed::Merge { seen, message }, |_| {}, cx);
+                        }))
+                    })
+                }
+                Standing::Conflicts(files) => {
+                    let text = l.resolve_conflicts(&target, files);
+                    let label = match landed_mission.is_some() {
+                        true => l.have_the_mission_resolve_it(),
+                        false => l.have_the_worker_resolve_it(),
+                    };
+                    let resolve = main_button("resolve", label);
+                    Some(resolve.disabled(held_back).on_click(cx.listener(
+                        move |this, _, _, cx| this.act(Deed::SendBack(text.clone()), |_| {}, cx),
+                    )))
+                }
+                Standing::NoTarget if !is_committed => {
+                    let commit = main_button("commit", l.commit_the_changes()).disabled(held_back);
+                    Some(commit.on_click(open(Goal::Commit)))
+                }
+                Standing::NoTarget | Standing::Nothing | Standing::Contained => None,
+            };
         let proposed = landing.state == LandingState::Decided(Fate::Proposed);
         let pull_request = landing.pull_request.as_ref().filter(|_| proposed);
         let propose = match pull_request {
             None => Some(
                 button("propose", l.open_a_pull_request())
-                    .disabled(is_busy)
+                    .disabled(held_back)
                     .on_click(open(Goal::Propose)),
             ),
             Some(it) if landing.extent.snapshot != seen => {
                 let (seen, number) = (seen.clone(), it.number);
                 let message = session.title.clone();
-                let update =
-                    button("update", l.update_pull_request(&number.to_string())).disabled(is_busy);
+                let update = button("update", l.update_pull_request(&number.to_string()))
+                    .disabled(held_back);
                 Some(update.on_click(cx.listener(move |this, _, _, cx| {
                     let deed = Deed::Propose {
                         seen: seen.clone(),
@@ -452,7 +453,7 @@ impl Review {
             }
             Some(_) => None,
         };
-        let more = self.more(&seen, is_committed, landing.state, cx);
+        let more = self.more(&seen, is_committed, landing.state, held_back, cx);
         let rest = div()
             .h_flex()
             .items_center()
@@ -460,7 +461,19 @@ impl Review {
             .children(propose)
             .child(more);
         let row = row.children(first).child(rest);
-        Some(row.into_any_element())
+        Some(match is_writing_comment {
+            true => div()
+                .v_flex()
+                .gap(pt(6.))
+                .child(
+                    spoken(l.finish_comment_before_landing())
+                        .label()
+                        .text_color(cx.palette().soft),
+                )
+                .child(row)
+                .into_any_element(),
+            false => row.into_any_element(),
+        })
     }
 
     /// What is wanted less often.
@@ -469,6 +482,7 @@ impl Review {
         seen: &Snapshot,
         is_committed: bool,
         state: LandingState,
+        disabled: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let l = cx.language();
@@ -476,7 +490,7 @@ impl Review {
         let seen = seen.clone();
         let is_open = !matches!(state, LandingState::Decided(_));
         let menu = icon_button("more", Icon::More, l.more_choices());
-        menu.disabled(self.is_busy()).dropdown_menu_with_anchor(
+        menu.disabled(disabled).dropdown_menu_with_anchor(
             Anchor::BottomRight,
             crate::live_menu(move |menu, l, _, cx| {
                 let item = |name: &'static str, goal: Goal| {
@@ -564,7 +578,19 @@ impl Review {
                     Note::Failed(error) => l.writer_failed(error).into(),
                     Note::NoWriter => l.no_writer(),
                 };
-                spoken(words).label().text_color(p.soft)
+                let setup = matches!(note, Note::NoWriter | Note::Failed(_)).then(|| {
+                    let desk = self.desk.clone();
+                    small_button("setup-helpers", l.set_up_helpers()).on_click(move |_, _, cx| {
+                        desk.update(cx, |desk, cx| desk.open_settings(Spot::Helpers, cx));
+                    })
+                });
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(pt(8.))
+                    .child(spoken(words).label().text_color(p.soft))
+                    .children(setup)
             }))
             .child(
                 div()

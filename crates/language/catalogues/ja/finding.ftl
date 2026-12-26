@@ -19,6 +19,7 @@ to-find-the-side-panel = side panel サイドパネル
 to-find-items-panel = items tasks todos アイテム タスク
 to-find-changes-panel = changes diff review git commits 変更 差分 レビュー
 to-find-files-panel = files identity memory notes prompt ファイル アイデンティティ 記憶 メモ
+to-find-session-instructions = instructions system prompt verbatim tools rules 指示 システムプロンプト プロンプト ツール
 to-find-browser-panel = browser web page url ブラウザー ページ
 to-find-brief-panel = brief requirements goal 仕様書 要件
 to-find-script-panel = script workflow starlark スクリプト ワークフロー

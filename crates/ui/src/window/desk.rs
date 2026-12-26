@@ -315,6 +315,8 @@ pub struct Desk {
     side_is_wide: bool,
     /// The worker whose changes the user wants to put into a pull request.
     proposal: Option<SessionId>,
+    /// A step into the first (1) or last (-1) change that opened `Changes`.
+    pending_step: Option<(SessionId, isize)>,
 }
 
 /// The place and size the window had when it was last open.
@@ -412,6 +414,7 @@ impl Desk {
             side_opened_itself: false,
             side_is_wide: false,
             proposal: None,
+            pending_step: None,
         };
         desk.mind_the_pages(cx);
         desk.mind_the_side(cx);
@@ -1299,6 +1302,42 @@ impl Desk {
     pub fn toggle_side_width(&mut self, cx: &mut Context<Self>) {
         self.side_is_wide = !self.side_is_wide;
         cx.notify();
+    }
+
+    pub fn set_side_wide(&mut self, wide: bool, cx: &mut Context<Self>) {
+        if self.side_is_wide != wide {
+            self.side_is_wide = wide;
+            cx.notify();
+        }
+    }
+
+    /// Goes to the next (1) or previous (-1) change, opening `Changes` first if the active
+    /// session has changes and the panel is not open yet.
+    pub fn step_change(&mut self, steps: isize, cx: &mut Context<Self>) {
+        if self.page().is_some() {
+            return;
+        }
+        if self.side() == Some(Panel::Changes) {
+            cx.emit(Steps(steps));
+            return;
+        }
+        let worker = self
+            .changes_session()
+            .filter(|it| it.worktree.is_some())
+            .map(|it| it.id);
+        if let Some(worker) = worker
+            && self.offered_panels().contains(&Panel::Changes)
+        {
+            self.pending_step = Some((worker, steps));
+            self.open_side(Panel::Changes, cx);
+        }
+    }
+
+    /// Any change step that opened `Changes` for `worker`, told once.
+    pub fn take_pending_step(&mut self, worker: SessionId) -> Option<isize> {
+        self.pending_step
+            .take_if(|(id, _)| *id == worker)
+            .map(|(_, steps)| steps)
     }
 
     /// Shows what a worker or a mission has changed, beside its session or mission pane.

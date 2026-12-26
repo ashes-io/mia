@@ -8,6 +8,7 @@ what-a-profile-holds = 身分、記憶、エージェント
 profile-of = { $name }のプロフィール
 show-or-hide-side-column = サイドバーの表示を切り替える
 show-or-hide-side-panel = サイドパネルの表示を切り替える
+show-session-instructions = セッションの指示を表示
 divide-pane-down = ペインを上下に分割
 make-mia-larger = 画面を大きくする
 make-mia-smaller = 画面を小さくする

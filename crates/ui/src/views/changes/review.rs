@@ -73,6 +73,7 @@ pub struct Review {
     tree: Entity<TreeState>,
     /// The folders whose files the user does not want to see.
     folded: HashSet<SharedString>,
+    pub(super) tree_hidden: bool,
     pub(super) notes: Notes,
     pub(super) lines: Lines,
     pub(super) writing: Option<Writing>,
@@ -119,6 +120,7 @@ impl Review {
             seen: 0,
             tree,
             folded: HashSet::new(),
+            tree_hidden: false,
             notes: Notes::of(session, desk.read(cx)),
             lines: Lines::new(cx),
             writing: None,
@@ -130,6 +132,15 @@ impl Review {
 
     /// Hears of every change for as long as the user is here.
     pub fn follow(&mut self, is_here: bool, cx: &mut Context<Self>) {
+        if is_here && self.lines.is_ready() {
+            let session = self.session;
+            if let Some(steps) = self
+                .desk
+                .update(cx, |desk, _| desk.take_pending_step(session))
+            {
+                self.step(steps, cx);
+            }
+        }
         if is_here == self.following.is_some() {
             return;
         }
@@ -144,19 +155,31 @@ impl Review {
     }
 
     fn hear(&mut self, known: Result<domain::Review, Refused>, cx: &mut Context<Self>) {
+        let session = self.session;
+        let pending = self
+            .desk
+            .update(cx, |desk, _| desk.take_pending_step(session));
         let files = known.as_ref().map(|it| it.changes.files.as_slice());
         let files = files.unwrap_or_default();
         if files != self.files.all {
             self.files = Files::new(files);
+            if let Some(steps) = pending {
+                self.lines.enter_from(steps);
+            }
             // The user stays with the file they read, for as long as there is something to it.
             let open = self.lines.file().map(files::id);
             let open = open.and_then(|id| self.files.get(&id));
-            let first = || self.files.get(self.files.first()?);
-            match open.or_else(first).cloned() {
+            let initial = || match pending {
+                Some(steps) if steps < 0 => self.files.get(self.files.last()?),
+                _ => self.files.get(self.files.first()?),
+            };
+            match open.or_else(initial).cloned() {
                 Some(file) => self.read(file, cx),
                 None => self.lines.close(cx),
             }
             self.list(cx);
+        } else if let Some(steps) = pending {
+            self.step(steps, cx);
         }
         self.known = Some(known);
         cx.notify();
@@ -176,8 +199,16 @@ impl Review {
         let l = cx.language();
         let seen = self.files.all.iter().filter(|it| self.notes.is_seen(it));
         self.seen = seen.count();
-        let entries =
-            (self.files).tree(&self.folded, |file| l.entry(file, self.notes.is_seen(file)));
+        let notes = &self.notes;
+        let entries = (self.files).tree(&self.folded, |file| {
+            let id = files::id(file);
+            let comments = notes
+                .comments
+                .iter()
+                .filter(|it| it.file == id.as_ref())
+                .count();
+            l.entry(file, notes.is_seen(file), comments)
+        });
         let open = self.lines.file().map(files::id);
         self.tree.update(cx, |tree, cx| {
             tree.set_items(entries, cx);
@@ -217,7 +248,7 @@ impl Review {
         self.lines.file().is_some_and(|it| self.notes.is_seen(it))
     }
 
-    /// Marks the open file as seen and goes on to the next one, or takes the mark off again.
+    /// Marks the open file as seen and goes on to the next unseen one, or takes the mark off again.
     pub(super) fn see(&mut self, cx: &mut Context<Self>) {
         let Some(file) = self.lines.file().cloned() else {
             return;
@@ -226,9 +257,21 @@ impl Review {
         self.notes.see(&file, seen);
         self.notes.keep(self.session, &self.desk, cx);
         self.list(cx);
-        if seen && let Some(next) = self.files.next(&files::id(&file), 1).cloned() {
+        let next = seen.then(|| {
+            let notes = &self.notes;
+            self.files
+                .next_unseen(&files::id(&file), |it| notes.is_seen(it))
+                .cloned()
+        });
+        if let Some(Some(next)) = next {
             self.select(&next, cx);
         }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_tree(&mut self, cx: &mut Context<Self>) {
+        self.tree_hidden = !self.tree_hidden;
+        self.lines.arrange(self.room_for_lines(cx), cx);
         cx.notify();
     }
 
@@ -241,12 +284,12 @@ impl Review {
         }
     }
 
-    fn is_wide(&self, cx: &App) -> bool {
+    pub(super) fn is_wide(&self, cx: &App) -> bool {
         cx.points(self.size.width) >= WIDE
     }
 
     fn room_for_lines(&self, cx: &App) -> Pixels {
-        match self.is_wide(cx) {
+        match self.is_wide(cx) && !self.tree_hidden {
             true => self.size.width - cx.pixels(FILES_WIDTH),
             false => self.size.width,
         }
@@ -255,9 +298,12 @@ impl Review {
     fn files_and_lines(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = cx.palette();
         let line = p.line;
-        let files = self.files(window, cx).flex_none().border_color(line);
         let lines = self.open_file(cx).flex_1().min_w_0().min_h_0();
         let both = div().flex_1().min_h_0();
+        if self.is_wide(cx) && self.tree_hidden {
+            return both.flex().child(lines.h_full()).into_any_element();
+        }
+        let files = self.files(window, cx).flex_none().border_color(line);
         let both = if self.is_wide(cx) {
             both.flex()
                 .child(files.w(FILES_WIDTH).h_full().border_r_1())
@@ -418,6 +464,27 @@ impl Review {
             Some(file) => name(file),
             None => entry.item().label.clone(),
         };
+        let comments = file
+            .map(|file| {
+                let id = files::id(file);
+                self.notes
+                    .comments
+                    .iter()
+                    .filter(|it| it.file == id.as_ref())
+                    .count()
+            })
+            .unwrap_or(0);
+        let comment_badge = (comments > 0).then(|| {
+            div()
+                .flex_none()
+                .px(pt(5.))
+                .rounded(radius::CONTROL)
+                .bg(p.quiet)
+                .label()
+                .tabular()
+                .text_color(p.blue.text)
+                .child(comments.to_string())
+        });
         let counts = file.map(|file| match file.content {
             Content::Text { added, removed } => line_counts((added, removed), cx),
             _ => div(),
@@ -444,6 +511,7 @@ impl Review {
             })
             .child(icon.regular().flex_none().text_color(color))
             .child(div().flex_1().min_w_0().truncate().child(name))
+            .children(comment_badge)
             .children(counts)
             .children(is_seen.then(|| {
                 let check = Icon::Done.regular();
@@ -526,7 +594,7 @@ impl Render for Review {
 
 impl Language {
     /// A file in the tree as it is read out: also whether the user has seen it.
-    fn entry(self, file: &ChangedFile, is_seen: bool) -> SharedString {
+    fn entry(self, file: &ChangedFile, is_seen: bool, comments: usize) -> SharedString {
         let what = self.change(&file.kind);
         let words = match file.content {
             Content::Text { added, removed } => {
@@ -537,6 +605,10 @@ impl Language {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(self.between_clauses()),
+        };
+        let words = match comments > 0 {
+            true => self.file_with_comments(comments, &words),
+            false => words,
         };
         match is_seen {
             true => self.file_that_is_seen(&words).into(),

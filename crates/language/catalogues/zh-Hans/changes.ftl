@@ -1,5 +1,10 @@
 what-should-be-different = 需要如何修改？
 comment-on-a-line = 评论
+comment-on-change = 评论此处改动（C）
+finish-comment-before-landing = 请先完成或取消正在撰写的评论。
+set-up-helpers = 设置自动撰写
+show-or-hide-changed-files = 显示或隐藏文件列表
+file-with-comments = { $file }，{ $count }条评论
 delete-the-comment = 删除
 add-comment = 添加评论
 please-see-to-these = 已看过你的改动，请处理以下几点：

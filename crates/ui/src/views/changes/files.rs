@@ -59,10 +59,27 @@ impl Files {
         self.order.first()
     }
 
+    pub fn last(&self) -> Option<&SharedString> {
+        self.order.last()
+    }
+
     /// The file that is `steps` further down the tree, if there is one.
     pub fn next(&self, from: &SharedString, steps: isize) -> Option<&SharedString> {
         let here = self.order.iter().position(|id| id == from)?;
         self.order.get(here.checked_add_signed(steps)?)
+    }
+
+    /// The next file in tree order that has not been seen yet, wrapping around to the top.
+    pub fn next_unseen(
+        &self,
+        from: &SharedString,
+        mut is_seen: impl FnMut(&ChangedFile) -> bool,
+    ) -> Option<&SharedString> {
+        let here = self.order.iter().position(|id| id == from)?;
+        let indices = (here + 1..self.order.len()).chain(0..here);
+        indices
+            .map(|idx| &self.order[idx])
+            .find(|id| self.get(id).is_some_and(|file| !is_seen(file)))
     }
 }
 

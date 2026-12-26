@@ -10,6 +10,7 @@ what-a-profile-holds = Identity, memory, agent
 profile-of = Profile of { $name }
 show-or-hide-side-column = Show or hide the side column
 show-or-hide-side-panel = Show or hide the side panel
+show-session-instructions = Show session instructions
 divide-pane-down = Divide the pane downwards
 make-mia-larger = Make Mia larger
 make-mia-smaller = Make Mia smaller
