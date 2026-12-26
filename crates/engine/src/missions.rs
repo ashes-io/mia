@@ -7,11 +7,10 @@ use std::{iter, path::PathBuf};
 use jiff::SignedDuration;
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
-    Act, AgentChoice, Appointment, Course, Delivery, Duty, Ending, Gate, Hurdle, Item, ItemId,
-    ItemState, Kind, Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId,
-    MissionLimits, MissionState, NoReport, Nudge, Outcome, Part, Party, PermissionMode, Portrait,
-    Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill, Terms, Usage,
-    Verdict, Worktree,
+    Act, AgentChoice, Course, Delivery, Duty, Ending, Gate, Hurdle, Item, ItemId, ItemState, Kind,
+    Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId, MissionLimits,
+    MissionState, NoReport, Nudge, Outcome, Part, Party, Refused, Role, Scope, Session, SessionId,
+    SessionState, Space, Stage, Standstill, Terms, Usage, Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -21,7 +20,7 @@ use crate::{
     instructions::Membership,
     messages::held,
     proposals::describe_brief,
-    staff::Found,
+    staff::{Found, Handoff, JobSender, Preference},
     tools::Told,
     workers::{open_jobs, worker_named, workers_in},
     workflows::last_words,
@@ -31,6 +30,7 @@ use crate::{
 const TRY_AGAIN: SignedDuration = SignedDuration::from_mins(1);
 
 /// Where a mission needs somebody.
+#[derive(Clone)]
 pub struct Place {
     pub mission: MissionId,
     pub duty: Duty,
@@ -271,7 +271,8 @@ impl Core {
             Ok(here) => here,
             Err(why) => return self.answer_call(lead, Err(why), answer),
         };
-        self.find_somebody(&here, number, move |core, found| {
+        let preference = number.map_or(Preference::First, Preference::EntryNumber);
+        self.select_for(&here, preference, move |core, found| {
             let told = found
                 .map_err(|why| format!("Nothing was done: {why}."))
                 .and_then(|found| core.join_mission(lead, place(core)?, found, task));
@@ -292,7 +293,7 @@ impl Core {
         let Some(here) = place(self) else {
             return;
         };
-        self.find_somebody(&here, None, move |core, found| {
+        self.select_for(&here, Preference::First, move |core, found| {
             let found = found.ok().filter(|found| found.waits_until.is_none());
             if let Some((place, found)) = place(core).zip(found) {
                 core.go_on_with_job(place, found);
@@ -305,13 +306,15 @@ impl Core {
         let place = self.place_of(worker, NoReport::StoppedByUser);
         let place = place.map_err(|_| Refused::AtWork)?;
         self.mode(&runs.agent, None)?;
-        let found = Found {
-            runs,
-            waits_until: None,
-            mode: None,
-            appointment: Appointment::default(),
-        };
-        self.go_on_with_job(place, found).ok_or(Refused::Gone)
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = place.clone();
+        self.select_for(&place, Preference::Exact(runs), move |core, found| {
+            let done = found
+                .ok()
+                .and_then(|found| core.go_on_with_job(target, found));
+            let _ = tx.send(done);
+        });
+        rx.try_recv().ok().flatten().ok_or(Refused::Gone)
     }
 
     /// Somebody goes on with the job of a member, without a word of whoever leads.
@@ -413,14 +416,6 @@ impl Core {
         })
     }
 
-    /// A portrait for one more member, if possible one that neither a bot nor a member has.
-    pub fn unused_portrait(&self, mission: &Mission) -> Portrait {
-        let bots = self.ledger.workbench().bots.iter();
-        let bots = bots.map(|bot| bot.portrait);
-        let members = mission.members.iter().map(|member| member.portrait);
-        Portrait::for_new_bot(None, &bots.chain(members).collect::<Vec<_>>())
-    }
-
     /// Whoever changes something does it for an item that nobody else works on.
     fn require_free_part(&self, mission: &Mission, item: Option<ItemId>) -> Result<(), String> {
         let item = item.and_then(|item| self.ledger.workbench().item(item));
@@ -442,43 +437,6 @@ impl Core {
         }
     }
 
-    /// Prepares a session and its entry in the mission for somebody who was chosen from the team.
-    pub fn draft_member(
-        &self,
-        mission: MissionId,
-        name: &str,
-        duty: Duty,
-        item: Option<ItemId>,
-        takes_over: Option<SessionId>,
-        found: Found,
-    ) -> Result<(Session, Member), String> {
-        let workbench = self.ledger.workbench();
-        let mission = workbench.mission(mission).ok_or("The mission is gone.")?;
-        let project = mission.space.project.ok_or("The project is gone.")?;
-        let old = takes_over.and_then(|old| workbench.session(old));
-        let mode = self.mode(&found.runs.agent, found.mode);
-        let mut worker = Session {
-            worktree: old.and_then(|old| old.worktree.clone()),
-            mode: mode.map_err(|obstacle| format!("Nothing was done: {obstacle}."))?,
-            agent: found.runs,
-            ..self.new_worker(mission.space, project, name, item)?
-        };
-        let agent = &worker.agent.agent;
-        if (self.check_permission(agent, worker.mode, worker.permission)).is_err() {
-            // Not every agent knows every mode, and nobody may do more than whoever leads.
-            worker.permission = PermissionMode::Ask;
-        }
-        let bot = found.appointment.bot.and_then(|bot| workbench.bot(bot));
-        let member = Member {
-            session: worker.id,
-            duty,
-            portrait: bot.map_or_else(|| self.unused_portrait(mission), |bot| bot.portrait),
-            takes_over: old.map(|old| old.id),
-            appointment: found.appointment,
-        };
-        Ok((worker, member))
-    }
-
     /// Adds a member with its job, which it begins as soon as it can.
     fn join_mission(&mut self, lead: SessionId, place: Place, found: Found, task: String) -> Told {
         let Place {
@@ -489,56 +447,18 @@ impl Core {
             after,
         } = place;
         let takes_over = after.map(|(old, _)| old);
-        let is_lead = duty == Duty::Lead;
-        let (worker, member) = self.draft_member(id, &name, duty, item, takes_over, found)?;
-
-        let mission = self.ledger.edit::<Mission>(id);
-        let mission = mission.ok_or("The mission is gone.")?;
-        // What it is told is a message of the mission already.
-        mission.members.push(member);
-        if let Some((old, _)) = after
-            && let Some(call) = mission.workflow.as_mut().and_then(|it| it.call_of(old))
-        {
-            call.member = Some(worker.id);
-        }
-        mission.stir();
-        let to = Party::Worker(worker.id);
-        let posted = match self.post(lead, to, Kind::Job, task, item) {
-            Ok(posted) => posted,
-            Err(refusal) => {
-                if let Some(mission) = self.ledger.edit::<Mission>(id) {
-                    mission.members.pop();
-                    if let Some((old, _)) = after
-                        && let Some(call) = mission
-                            .workflow
-                            .as_mut()
-                            .and_then(|it| it.call_of(worker.id))
-                    {
-                        call.member = Some(old);
-                    }
+        let drafted = self.draft_member(id, &name, duty, item, takes_over, found)?;
+        let title = drafted.session.title.clone();
+        let handoff = after.map(|(old, reason)| Handoff::TakeOver { old, reason });
+        let posted = self
+            .enroll_member(id, drafted, JobSender::Session(lead), task, item, handoff)
+            .map_err(|why| {
+                if why.starts_with("The ") {
+                    why
+                } else {
+                    format!("Nothing was done: {why}.")
                 }
-                return Err(format!("Nothing was done: {refusal}."));
-            }
-        };
-        if let Some(faults) = after.and(item).and_then(|id| self.last_faults(id)) {
-            let note = format!("Mia: this was found wrong with the work so far:\n\n{faults}");
-            let _ = self.post(lead, to, Kind::Note, note, item);
-        }
-        let name = worker.title.clone();
-        self.ledger.add(worker);
-        if let Some((old, reason)) = after {
-            if let Some(item) = item {
-                self.withdraw_work(item);
-            }
-            if is_lead {
-                self.redirect_mail(Party::Worker(old), to);
-            }
-            self.give_up(old, reason, &format!("Its work was given to `{name}`."));
-            self.end_program(old, false);
-            if let Ok(old) = self.existing(old) {
-                old.worktree = None;
-            }
-        }
+            })?;
         let workbench = self.ledger.workbench();
         let item = item.and_then(|item| workbench.item(item));
         let before: Vec<_> = item
@@ -552,7 +472,7 @@ impl Core {
             format!("begins as soon as this is done: {}", before.join(", "))
         };
         let told = format!(
-            "`{name}` {begins}. Its report will come to you as a message, so end your turn unless \
+            "`{title}` {begins}. Its report will come to you as a message, so end your turn unless \
              you have something else to do."
         ) + held(posted.admission)
             + self.waits_for_user(id);

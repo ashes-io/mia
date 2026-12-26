@@ -12,6 +12,7 @@ use crate::{
     judging::quote,
     missions::Place,
     proposals::describe_brief,
+    staff::{Handoff, JobSender, Preference, SlotKey},
     tools::{Told, in_words},
 };
 
@@ -73,7 +74,7 @@ impl Core {
 
     /// Gives the lead of a mission to a fresh member, which learns from mia how things stand.
     fn appoint_lead(&mut self, id: MissionId) {
-        if self.leads_coming.contains(&id) {
+        if self.staffing.is_reserved(&SlotKey::Lead(id)) {
             return;
         }
         let now = self.now();
@@ -100,44 +101,34 @@ impl Core {
             item: None,
             after: None,
         };
-        self.leads_coming.push(id);
-        self.find_somebody(&place, None, move |core, found| {
-            core.leads_coming.retain(|it| *it != id);
-            if core.quitting {
-                return;
-            }
-            let Some(mission) = core.ledger.workbench().mission(id) else {
-                return;
-            };
-            if !mission.is_at_work() || core.next_for(mission) != Some(Next::Lead) {
-                return;
-            }
-            let before = mission.lead().map(|lead| lead.session);
-            let job = core.leading_job(mission);
-            let drafted =
-                found.and_then(|found| core.draft_member(id, &name, Duty::Lead, None, None, found));
-            match drafted {
-                Ok((lead, member)) => {
-                    let session = lead.id;
-                    core.ledger.add(lead);
-                    if let Some(mission) = core.ledger.edit::<Mission>(id) {
-                        mission.members.push(member);
-                        mission.stir();
-                    }
-                    if let Some(old) = before {
-                        core.redirect_mail(Party::Worker(old), Party::Worker(session));
-                    }
-                    core.tell_member(session, Kind::Job, job, None, None);
+        self.appoint_slot(
+            SlotKey::Lead(id),
+            &place,
+            Preference::First,
+            move |core, found| {
+                let Some(mission) = core.ledger.workbench().mission(id) else {
+                    return;
+                };
+                if !mission.is_at_work() || core.next_for(mission) != Some(Next::Lead) {
+                    return;
                 }
-                Err(_) => {
+                let before = mission.lead().map(|lead| lead.session);
+                let job = core.leading_job(mission);
+                let enrolled = found
+                    .and_then(|found| core.draft_member(id, &name, Duty::Lead, None, None, found))
+                    .and_then(|drafted| {
+                        let handoff = before.map(Handoff::RedirectMailFrom);
+                        core.enroll_member(id, drafted, JobSender::Mia(None), job, None, handoff)
+                    });
+                if enrolled.is_err() {
                     let now = core.now();
                     if let Some(mission) = core.ledger.edit::<Mission>(id) {
                         mission.lack_lead(now);
                         core.stirred = true;
                     }
                 }
-            }
-        });
+            },
+        );
     }
 
     /// What somebody has not read yet is for somebody else.

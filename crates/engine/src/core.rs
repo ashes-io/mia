@@ -13,7 +13,7 @@ use mia_agents::{Agent, Speaker, Tap};
 use mia_bridge::{Ask, Bridge, Call, HookInput, Request};
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, BrowserSettings, Command, Delivery, Duty, Limits, Live, MissionId,
+    AgentId, AgentSettings, BrowserSettings, Command, Delivery, Limits, Live, MissionId,
     MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
     SessionState, TeamSettings, UserSettings, Workbench,
 };
@@ -32,6 +32,7 @@ use crate::{
     follower::Feed,
     ledger::{Ledger, Saved},
     programs::Program,
+    staff::Staffing,
     worktrees::Worktrees,
 };
 
@@ -68,14 +69,9 @@ pub struct Core {
     pub leaving: Vec<Arc<Terminal>>,
     pub errands: Errands,
     pub drafts: Drafts,
-    /// Missions for which a fresh lead member is being chosen in the background.
-    pub leads_coming: Vec<MissionId>,
+    pub staffing: Staffing,
     /// The missions whose scripts run just now, or have come to their end.
     pub scripts: HashSet<MissionId>,
-    /// Calls of scripts for which mia is just finding somebody in the team.
-    pub appointing: HashSet<(MissionId, String)>,
-    /// Judging duties for which a fresh member is being chosen and set up in the background.
-    pub judges_coming: Vec<(MissionId, Duty)>,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,
@@ -172,10 +168,8 @@ impl Core {
         self.programs.is_empty()
             && self.drafts.open.is_empty()
             && self.worktrees.is_idle()
+            && self.staffing.is_idle()
             && self.scripts.is_empty()
-            && self.appointing.is_empty()
-            && self.leads_coming.is_empty()
-            && self.judges_coming.is_empty()
     }
 
     /// How long to wait for the next task at most. `None` is as long as it takes.
@@ -476,6 +470,7 @@ impl Core {
             .values()
             .for_each(mia_domain::Cancel::cancel);
         self.worktrees.cancel();
+        self.staffing.cancel();
         let sessions: Vec<_> = self.programs.keys().copied().collect();
         for session in sessions {
             self.end_program(session, false);

@@ -5,10 +5,10 @@ use std::path::Path;
 
 use mia_bridge::{Report, Responder, ToolResult};
 use mia_domain::{
-    Act, BotId, CallState, Cause, Delivery, Duty, Ending, Gate, Item, ItemId, Kind, Manner, Member,
-    MessageId, Mission, MissionId, MissionSettings, NoReport, Part, Party, PermissionMode, Role,
-    ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine, ScriptPosition, Session,
-    SessionId, Space, TeamSettings, Terms, Verdict, Workflow,
+    Act, BotId, CallState, Cause, Delivery, Duty, Ending, Gate, Item, ItemId, Kind, Manner,
+    MessageId, Mission, MissionId, MissionSettings, NoReport, Part, Party, Role, ScriptCall,
+    ScriptError, ScriptFault, ScriptJob, ScriptLine, ScriptPosition, Session, SessionId, Space,
+    TeamSettings, Terms, Verdict, Workflow,
 };
 use mia_workflow::{
     Answer, Answers, Call, Error, Fault, Input, Job, Next, Place, Progress, check_apart, run_apart,
@@ -21,7 +21,7 @@ use crate::{
     instructions,
     missions::{Place as MissionPlace, find_duty},
     shelf::Shelf,
-    staff::Found,
+    staff::{Found, JobSender, Preference, SlotKey},
 };
 
 impl Core {
@@ -205,9 +205,6 @@ impl Core {
             }
             return;
         };
-        if !self.appointing.insert((id, call_place.clone())) {
-            return;
-        }
         let place = MissionPlace {
             mission: id,
             duty: duty.clone(),
@@ -215,10 +212,12 @@ impl Core {
             item: None,
             after: None,
         };
-        let entry = job.entry.clone();
-        self.find_for_script(&place, entry.as_deref(), move |core, found| {
-            core.appointing.remove(&(id, call_place.clone()));
-            core.stirred = true;
+        let preference = job
+            .entry
+            .clone()
+            .map_or(Preference::First, Preference::GoodFor);
+        let slot = SlotKey::ScriptCall(id, call_place.clone());
+        self.appoint_slot(slot, &place, preference, move |core, found| {
             let is_waiting = core
                 .ledger
                 .workbench()
@@ -230,7 +229,7 @@ impl Core {
             if !is_waiting {
                 return;
             }
-            let given = found.and_then(|found| core.new_member(id, &job, duty, found));
+            let given = found.and_then(|found| core.enroll_script_member(id, &job, duty, found));
             let mission = core.ledger.edit::<Mission>(id);
             let workflow = mission.and_then(|mission| mission.workflow.as_mut());
             let call =
@@ -244,59 +243,29 @@ impl Core {
         });
     }
 
-    fn new_member(
+    fn enroll_script_member(
         &mut self,
         id: MissionId,
         job: &ScriptJob,
         duty: Duty,
         found: Found,
     ) -> Result<SessionId, String> {
-        let workbench = self.ledger.workbench();
-        let mission = workbench.mission(id).ok_or("The mission is gone.")?;
+        let mission = self
+            .ledger
+            .workbench()
+            .mission(id)
+            .ok_or("The mission is gone.")?;
         let space = mission.space;
-        let project = space.project.ok_or("The project is gone.")?;
         let changes = duty.manner(&mission.terms.duties) == Manner::Changes;
         // Whatever changes something is an item of the mission, by which its work is joined.
         let item = changes.then(new_id);
         let name = job.name.as_ref().unwrap_or(&job.prompt);
-        let mode = self
-            .mode(&found.runs.agent, found.mode)
-            .map_err(|obstacle| obstacle.to_string())?;
-        let mut worker = Session {
-            mode,
-            agent: found.runs,
-            ..self.new_worker(space, project, name, item)?
-        };
-        if self
-            .check_permission(&worker.agent.agent, worker.mode, worker.permission)
-            .is_err()
-        {
-            worker.permission = PermissionMode::Ask;
-        }
-        let bot = found.appointment.bot.and_then(|bot| workbench.bot(bot));
-        let portrait = bot.map_or_else(|| self.unused_portrait(mission), |bot| bot.portrait);
-        let member = worker.id;
+        let drafted = self.draft_member(id, name, duty, item, None, found)?;
+        let member = drafted.session.id;
         if let Some(item) = item {
-            self.add_part_for_script(id, space, item, worker.title.clone())?;
+            self.add_part_for_script(id, space, item, drafted.session.title.clone())?;
         }
-        if let Some(mission) = self.ledger.edit::<Mission>(id) {
-            mission.members.push(Member {
-                session: member,
-                duty,
-                portrait,
-                takes_over: None,
-                appointment: found.appointment,
-            });
-        }
-        let (from, to) = (Party::Bot(space), Party::Worker(member));
-        let cause = Cause::new(new_id());
-        if let Err(refusal) = self.store(from, to, Kind::Job, task(job), item, cause) {
-            if let Some(mission) = self.ledger.edit::<Mission>(id) {
-                mission.members.pop();
-            }
-            return Err(refusal.to_string());
-        }
-        self.ledger.add(worker);
+        self.enroll_member(id, drafted, JobSender::Mia(None), task(job), item, None)?;
         Ok(member)
     }
 

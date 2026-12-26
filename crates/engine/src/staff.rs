@@ -1,21 +1,71 @@
-//! Who does the duties of a mission: for each the first in its team that can work now.
+//! Mission staffing and member enrollment: team entry selection, cancellable CLI/model probing,
+//! exclusive duty-slot reservations, session drafting, and atomic member enrollment.
 
-use std::{collections::BTreeMap, thread};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::mpsc,
+    thread,
+};
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentChoice, AgentId, AgentNow, AgentSettings, Appointment, Bot, Duty, Installation, Manner,
-    Mission, Mode, PassedOver, Selection, Staff, TeamRow, Who, WhyNot,
+    AgentChoice, AgentId, AgentNow, AgentSettings, Appointment, Bot, Cancel, Cause, Duty,
+    Installation, ItemId, Kind, Manner, Member, Mission, MissionId, Mode, NoReport, Party,
+    PassedOver, PermissionMode, Portrait, Refusal, Selection, Session, SessionId, Space, Staff,
+    TeamRow, Who, WhyNot,
 };
 
 use crate::{
     bots::is_same_name,
-    core::{Core, all_agents},
+    core::{Core, Inbox, all_agents, new_id},
     launch::find,
+    mail::Posted,
     missions::Place,
 };
 
-/// Who does it.
+/// A mission duty slot that at most one background appointment may fill at a time.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SlotKey {
+    Lead(MissionId),
+    Judge(MissionId, Duty),
+    ScriptCall(MissionId, String),
+}
+
+/// Exclusive hold on a [`SlotKey`]. Releasing or dropping it frees the slot so early returns
+/// cannot leave a mission duty permanently wedged.
+pub struct Reservation {
+    held: Option<(SlotKey, u64)>,
+    inbox: Inbox,
+}
+
+impl Reservation {
+    pub fn release(mut self, core: &mut Core) {
+        if let Some((key, ticket)) = self.held.take() {
+            core.staffing.release_slot(&key, ticket);
+        }
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if let Some((key, ticket)) = self.held.take() {
+            self.inbox.put(move |core| {
+                core.staffing.release_slot(&key, ticket);
+                core.stirred = true;
+            });
+        }
+    }
+}
+
+/// Which entry of a team row to try first.
+pub enum Preference {
+    First,
+    EntryNumber(u32),
+    GoodFor(String),
+    Exact(AgentChoice),
+}
+
+/// Who does a duty.
 pub struct Found {
     pub runs: AgentChoice,
     /// It is at a usage limit until then.
@@ -24,47 +74,169 @@ pub struct Found {
     pub appointment: Appointment,
 }
 
-impl Core {
-    /// Finds somebody for a place in a mission: the one with this `number` in the team, counted from
-    /// 1, if they can, and otherwise the first who can. If there is a choice, the programs of agents
-    /// are run to find that out, which can take seconds.
-    pub fn find_somebody(
-        &mut self,
-        place: &Place,
-        number: Option<u32>,
-        then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
-    ) {
-        let workbench = self.ledger.workbench();
-        let mission = workbench.mission(place.mission);
-        let bot = mission.and_then(|mission| workbench.bot(mission.space.bot));
-        let Some((mission, bot)) = mission.zip(bot.cloned()) else {
-            return then(self, Err("the mission is gone".into()));
-        };
-        let mut row = self.row(mission, &bot, &place.duty);
-        if let Some(number) = number {
-            let count = number as usize;
-            if !(1..=row.entries.len()).contains(&count) {
-                let there = self.describe_row(mission, &row);
-                return then(self, Err(format!("there is no {number} for {there}")));
-            }
-            row.entries[..count].rotate_right(1);
+impl Found {
+    fn exact(runs: AgentChoice) -> Self {
+        Self {
+            runs,
+            waits_until: None,
+            mode: None,
+            appointment: Appointment::default(),
         }
-        self.appoint_from(
-            mission.space,
-            self.judged(mission, &bot, place),
-            bot,
-            row,
-            then,
-        );
+    }
+}
+
+/// A drafted worker session and its mission membership record, ready to be staged or enrolled.
+pub struct DraftedMember {
+    pub session: Session,
+    pub member: Member,
+}
+
+/// Who sends the `Kind::Job` message that enrolls a member.
+pub enum JobSender {
+    /// Sent by a running lead or home session.
+    Session(SessionId),
+    /// Stored directly by Mia on behalf of the member's superior in the mission.
+    Mia(Option<Cause>),
+}
+
+/// Mail redirection or takeover actions performed atomically when enrolling a replacement member.
+pub enum Handoff {
+    /// Redirects unread mail from a previous lead that has already stopped or ended.
+    RedirectMailFrom(SessionId),
+    /// Takes over an open or stopped member's worktree, workflow call slot, mail, and item work.
+    TakeOver { old: SessionId, reason: NoReport },
+}
+
+/// Owns in-flight team CLI probes and mission slot reservations.
+#[derive(Default)]
+pub struct Staffing {
+    slots: HashMap<SlotKey, (u64, Cancel)>,
+    probes: HashMap<u64, Cancel>,
+    next_ticket: u64,
+}
+
+impl Staffing {
+    pub fn is_idle(&self) -> bool {
+        self.slots.is_empty() && self.probes.is_empty()
     }
 
-    /// The same for a script, which asks for an entry of the team by the words on it.
-    pub fn find_for_script(
+    pub fn cancel(&self) {
+        self.slots.values().for_each(|(_, cancel)| cancel.cancel());
+        self.probes.values().for_each(Cancel::cancel);
+    }
+
+    pub fn is_reserved(&self, key: &SlotKey) -> bool {
+        self.slots.contains_key(key)
+    }
+
+    fn reserve(&mut self, key: SlotKey, inbox: Inbox) -> Option<(Reservation, Cancel)> {
+        if self.slots.contains_key(&key) {
+            return None;
+        }
+        self.next_ticket += 1;
+        let ticket = self.next_ticket;
+        let cancel = Cancel::new();
+        self.slots.insert(key.clone(), (ticket, cancel.clone()));
+        let reservation = Reservation {
+            held: Some((key, ticket)),
+            inbox,
+        };
+        Some((reservation, cancel))
+    }
+
+    fn release_slot(&mut self, key: &SlotKey, ticket: u64) {
+        if self.slots.get(key).is_some_and(|(id, _)| *id == ticket) {
+            self.slots.remove(key);
+        }
+    }
+
+    fn track_probe(&mut self, cancel: Cancel) -> u64 {
+        self.next_ticket += 1;
+        let ticket = self.next_ticket;
+        self.probes.insert(ticket, cancel);
+        ticket
+    }
+
+    fn finish_probe(&mut self, ticket: u64) {
+        self.probes.remove(&ticket);
+    }
+}
+
+impl Core {
+    /// Selects somebody for a place in a mission according to `preference`. When probing agent
+    /// programs is needed, it runs in the background and aborts promptly if Mia quits.
+    pub fn select_for(
         &mut self,
         place: &Place,
-        entry: Option<&str>,
+        preference: Preference,
         then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
     ) {
+        self.select_for_with_cancel(place, preference, Cancel::new(), then);
+    }
+
+    /// Reserves `slot`, selects somebody for `place`, and releases `slot` before running `then`.
+    /// Does nothing if `slot` is already reserved or Mia is quitting.
+    pub fn appoint_slot(
+        &mut self,
+        slot: SlotKey,
+        place: &Place,
+        preference: Preference,
+        then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
+    ) {
+        if self.quitting {
+            return;
+        }
+        let Some((reservation, cancel)) = self.staffing.reserve(slot, self.inbox.clone()) else {
+            return;
+        };
+        self.select_for_with_cancel(place, preference, cancel, move |core, found| {
+            reservation.release(core);
+            core.stirred = true;
+            if !core.quitting {
+                then(core, found);
+            }
+        });
+    }
+
+    /// Reserves a judge `slot` while holding `worker`'s worktree during team selection, then hands
+    /// the [`Reservation`] to `then` so the slot stays reserved until the judge's worktree staging
+    /// finishes.
+    pub fn appoint_judge_slot(
+        &mut self,
+        slot: SlotKey,
+        worker: SessionId,
+        place: &Place,
+        then: impl FnOnce(&mut Self, Reservation, Result<Found, String>) + Send + 'static,
+    ) {
+        if self.quitting {
+            return;
+        }
+        let Some((reservation, cancel)) = self.staffing.reserve(slot, self.inbox.clone()) else {
+            return;
+        };
+        self.worktrees.hold(worker, cancel.clone());
+        self.select_for_with_cancel(place, Preference::First, cancel, move |core, found| {
+            core.worktrees.release(worker);
+            core.stirred = true;
+            if core.quitting {
+                reservation.release(core);
+            } else {
+                then(core, reservation, found);
+            }
+            core.after_worktree_released(worker);
+        });
+    }
+
+    fn select_for_with_cancel(
+        &mut self,
+        place: &Place,
+        preference: Preference,
+        cancel: Cancel,
+        then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
+    ) {
+        if let Preference::Exact(runs) = preference {
+            return then(self, Ok(Found::exact(runs)));
+        }
         let workbench = self.ledger.workbench();
         let mission = workbench.mission(place.mission);
         let bot = mission.and_then(|mission| workbench.bot(mission.space.bot));
@@ -72,35 +244,48 @@ impl Core {
             return then(self, Err("the mission is gone".into()));
         };
         let mut row = self.row(mission, &bot, &place.duty);
-        if let Some(words) = entry {
-            if !row
-                .entries
-                .iter()
-                .any(|it| is_same_name(&it.good_for, words))
-            {
-                return then(
-                    self,
-                    Err(format!("the team has no entry `{words}` for this duty")),
-                );
+        match preference {
+            Preference::First | Preference::Exact(_) => {}
+            Preference::EntryNumber(number) => {
+                let count = number as usize;
+                if !(1..=row.entries.len()).contains(&count) {
+                    let there = self.describe_row(mission, &row);
+                    return then(self, Err(format!("there is no {number} for {there}")));
+                }
+                row.entries[..count].rotate_right(1);
             }
-            row.entries
-                .sort_by_key(|it| !is_same_name(&it.good_for, words));
+            Preference::GoodFor(words) => {
+                if !row
+                    .entries
+                    .iter()
+                    .any(|it| is_same_name(&it.good_for, &words))
+                {
+                    return then(
+                        self,
+                        Err(format!("the team has no entry `{words}` for this duty")),
+                    );
+                }
+                row.entries
+                    .sort_by_key(|it| !is_same_name(&it.good_for, &words));
+            }
         }
         self.appoint_from(
             mission.space,
             self.judged(mission, &bot, place),
             bot,
             row,
+            cancel,
             then,
         );
     }
 
     fn appoint_from(
         &mut self,
-        space: mia_domain::Space,
+        space: Space,
         judged: Option<AgentChoice>,
         bot: Bot,
         row: TeamRow,
+        cancel: Cancel,
         then: impl FnOnce(&mut Self, Result<Found, String>) + Send + 'static,
     ) {
         let workbench = self.ledger.workbench();
@@ -119,7 +304,11 @@ impl Core {
             Who::Bot(id) => workbench.bot(*id).map(|bot| &bot.agent),
         });
         let choices = choices.cloned().collect();
-        self.look_into(choices, move |core, agents| {
+        self.look_into(choices, cancel, move |core, agents| {
+            let agents = match agents {
+                Ok(agents) => agents,
+                Err(why) => return then(core, Err(why)),
+            };
             let workbench = core.ledger.workbench();
             // Whoever does not work in this project does not take part there either.
             let bots = workbench.bots.iter().map(|bot| Bot {
@@ -135,6 +324,148 @@ impl Core {
             let found = found.map_err(|passed_over| core.nobody(&row, &passed_over));
             then(core, found);
         });
+    }
+
+    /// A portrait for one more member, if possible one that neither a bot nor a member has.
+    pub fn unused_portrait(&self, mission: &Mission) -> Portrait {
+        let bots = self.ledger.workbench().bots.iter();
+        let bots = bots.map(|bot| bot.portrait);
+        let members = mission.members.iter().map(|member| member.portrait);
+        Portrait::for_new_bot(None, &bots.chain(members).collect::<Vec<_>>())
+    }
+
+    /// Prepares a session and its entry in the mission for somebody who was chosen from the team.
+    pub fn draft_member(
+        &self,
+        mission: MissionId,
+        name: &str,
+        duty: Duty,
+        item: Option<ItemId>,
+        takes_over: Option<SessionId>,
+        found: Found,
+    ) -> Result<DraftedMember, String> {
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission(mission).ok_or("The mission is gone.")?;
+        let project = mission.space.project.ok_or("The project is gone.")?;
+        let old = takes_over.and_then(|old| workbench.session(old));
+        let mode = self.mode(&found.runs.agent, found.mode);
+        let mut session = Session {
+            worktree: old.and_then(|old| old.worktree.clone()),
+            mode: mode.map_err(|obstacle| format!("Nothing was done: {obstacle}."))?,
+            agent: found.runs,
+            ..self.new_worker(mission.space, project, name, item)?
+        };
+        let agent = &session.agent.agent;
+        if self
+            .check_permission(agent, session.mode, session.permission)
+            .is_err()
+        {
+            // Not every agent knows every mode, and nobody may do more than whoever leads.
+            session.permission = PermissionMode::Ask;
+        }
+        let bot = found.appointment.bot.and_then(|bot| workbench.bot(bot));
+        let member = Member {
+            session: session.id,
+            duty,
+            portrait: bot.map_or_else(|| self.unused_portrait(mission), |bot| bot.portrait),
+            takes_over: old.map(|old| old.id),
+            appointment: found.appointment,
+        };
+        Ok(DraftedMember { session, member })
+    }
+
+    /// Atomically adds a drafted member to `mission_id`, delivers its `Kind::Job` message, records
+    /// its session in the ledger, and performs any mail or worktree takeover—rolling back the
+    /// mission membership if the job message is refused.
+    pub fn enroll_member(
+        &mut self,
+        mission_id: MissionId,
+        drafted: DraftedMember,
+        sender: JobSender,
+        job: String,
+        item: Option<ItemId>,
+        handoff: Option<Handoff>,
+    ) -> Result<Posted, String> {
+        let DraftedMember {
+            session: worker,
+            member,
+        } = drafted;
+        let is_lead = member.duty == Duty::Lead;
+        let worker_id = worker.id;
+        let name = worker.title.clone();
+
+        let mission = self
+            .ledger
+            .edit::<Mission>(mission_id)
+            .ok_or("The mission is gone.")?;
+        // What it is told is a message of the mission already.
+        mission.members.push(member);
+        if let Some(Handoff::TakeOver { old, .. }) = handoff
+            && let Some(call) = mission.workflow.as_mut().and_then(|it| it.call_of(old))
+        {
+            call.member = Some(worker_id);
+        }
+        mission.stir();
+
+        let to = Party::Worker(worker_id);
+        let posted = match &sender {
+            JobSender::Session(lead) => self.post(*lead, to, Kind::Job, job, item),
+            JobSender::Mia(cause) => {
+                let from = self
+                    .ledger
+                    .workbench()
+                    .superior(&worker)
+                    .ok_or(Refusal::NotAllowed);
+                let cause = cause.unwrap_or_else(|| Cause::new(new_id()));
+                from.and_then(|from| self.store(from, to, Kind::Job, job, item, cause))
+            }
+        };
+        let posted = match posted {
+            Ok(posted) => posted,
+            Err(refusal) => {
+                if let Some(mission) = self.ledger.edit::<Mission>(mission_id) {
+                    mission.members.pop();
+                    if let Some(Handoff::TakeOver { old, .. }) = handoff
+                        && let Some(call) = mission
+                            .workflow
+                            .as_mut()
+                            .and_then(|it| it.call_of(worker_id))
+                    {
+                        call.member = Some(old);
+                    }
+                }
+                return Err(refusal.to_string());
+            }
+        };
+
+        if let (JobSender::Session(lead), Some(Handoff::TakeOver { .. })) = (&sender, &handoff)
+            && let Some(faults) = item.and_then(|id| self.last_faults(id))
+        {
+            let note = format!("Mia: this was found wrong with the work so far:\n\n{faults}");
+            let _ = self.post(*lead, to, Kind::Note, note, item);
+        }
+
+        self.ledger.add(worker);
+        match handoff {
+            Some(Handoff::RedirectMailFrom(old)) => {
+                self.redirect_mail(Party::Worker(old), to);
+            }
+            Some(Handoff::TakeOver { old, reason }) => {
+                if let Some(item) = item {
+                    self.withdraw_work(item);
+                }
+                if is_lead {
+                    self.redirect_mail(Party::Worker(old), to);
+                }
+                self.give_up(old, reason, &format!("Its work was given to `{name}`."));
+                self.end_program(old, false);
+                if let Ok(old) = self.existing(old) {
+                    old.worktree = None;
+                }
+            }
+            None => {}
+        }
+        Ok(posted)
     }
 
     /// What has done the work that somebody is to judge there.
@@ -176,12 +507,13 @@ impl Core {
         staff.usual_row(bot, duty.clone(), judges)
     }
 
-    /// Finds out whether these can work now, all at the same time. Only an agent of which something
-    /// special is wanted is asked for its models.
+    /// Finds out whether these can work now, all at the same time, aborting waiting immediately if
+    /// `cancel` fires. Only an agent of which something special is wanted is asked for its models.
     fn look_into(
         &mut self,
         choices: Vec<AgentChoice>,
-        then: impl FnOnce(&mut Self, Vec<AgentNow>) + Send + 'static,
+        cancel: Cancel,
+        then: impl FnOnce(&mut Self, Result<Vec<AgentNow>, String>) + Send + 'static,
     ) {
         let mut settings: AgentSettings = self.setting(AgentSettings::NAME);
         let mut agents = BTreeMap::<AgentId, bool>::new();
@@ -196,37 +528,57 @@ impl Core {
         let agents: Vec<_> = agents.collect();
         let keyring = self.keyring.clone();
         let folder = self.private.join("nobody");
+        let ticket = self.staffing.track_probe(cancel.clone());
         let look = move || {
+            if cancel.is_canceled() {
+                return None;
+            }
             let _ = mia_store::create_folder(&folder);
-            thread::scope(|scope| {
-                let looks = agents
-                    .into_iter()
-                    .map(|(agent, profile, preferences, is_special)| {
-                        let (folder, keyring) = (&folder, &*keyring);
-                        scope.spawn(move || {
-                            let cli = find(&*agent, preferences, keyring);
-                            let models = cli.as_ref().ok().filter(|_| is_special);
-                            let models = models.and_then(|cli| agent.models(cli, folder).ok());
-                            let found = cli.map(|cli| Installation {
-                                program: cli.program,
-                                version: cli.version,
+            let (tx, rx) = mpsc::channel();
+            cancel.on_cancel({
+                let tx = tx.clone();
+                move || drop(tx.send(None))
+            });
+            thread::spawn(move || {
+                let found = thread::scope(|scope| {
+                    let looks =
+                        agents
+                            .into_iter()
+                            .map(|(agent, profile, preferences, is_special)| {
+                                let (folder, keyring) = (&folder, &*keyring);
+                                scope.spawn(move || {
+                                    let cli = find(&*agent, preferences, keyring);
+                                    let models = cli.as_ref().ok().filter(|_| is_special);
+                                    let models =
+                                        models.and_then(|cli| agent.models(cli, folder).ok());
+                                    let found = cli.map(|cli| Installation {
+                                        program: cli.program,
+                                        version: cli.version,
+                                    });
+                                    (profile, found, models)
+                                })
                             });
-                            (profile, found, models)
-                        })
-                    });
-                let looks: Vec<_> = looks.collect();
-                let found = looks.into_iter().filter_map(|look| look.join().ok());
-                found.collect::<Vec<_>>()
-            })
+                    let looks: Vec<_> = looks.collect();
+                    looks
+                        .into_iter()
+                        .filter_map(|look| look.join().ok())
+                        .collect::<Vec<_>>()
+                });
+                let _ = tx.send(Some(found));
+            });
+            rx.recv().ok().flatten()
         };
         self.in_background(look, move |core, found| {
+            core.staffing.finish_probe(ticket);
+            let Some(found) = found.filter(|_| !core.quitting) else {
+                return then(core, Err("Mia is ending".into()));
+            };
             let now = core.now();
             let agents = found.into_iter().map(|(profile, found, models)| {
                 let limited_until = core.ledger.workbench().limited_until(&profile.id, now);
                 AgentNow::new(&profile, Some(&found), models, limited_until)
             });
-            let agents = agents.collect();
-            then(core, agents);
+            then(core, Ok(agents.collect()));
         });
     }
 

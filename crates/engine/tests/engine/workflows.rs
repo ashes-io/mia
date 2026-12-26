@@ -1,5 +1,7 @@
 //! Missions that a script leads.
 
+use std::{fs, time::Duration};
+
 use mia_domain::*;
 use serde_json::{Value, json};
 
@@ -7,6 +9,7 @@ use crate::{
     agent::*,
     bench::*,
     landing::{git, write},
+    script,
 };
 
 impl Bench {
@@ -556,4 +559,71 @@ fn an_automation_starts_a_kept_script_and_untrusted_ones_stay_hidden() {
     run.ends(Outcome::Completed);
     let told = home.begins();
     assert!(told.contains("Nightly Monday"), "{told}");
+}
+
+#[test]
+fn ending_mia_while_a_script_call_probes_the_team_leaves_the_call_open() {
+    let bench = Bench::new();
+    let probe = bench.folder.path().join("slow-script-probe");
+    let stage = bench.folder.path().display();
+    script::write(
+        &probe,
+        &format!(
+            r#"touch "{stage}/probing"; until [ -e "{stage}/probed" ]; do sleep 0.01; done; touch "{stage}/probe-done"; exit 1"#
+        ),
+    );
+    let slow_id = AgentId("slow-script-probe".into());
+    bench.does(Command::Set {
+        name: AgentSettings::NAME.into(),
+        value: json!(AgentSettings {
+            custom: vec![CustomAgent {
+                id: slow_id.clone(),
+                name: "Slow".into(),
+                program: probe.to_string_lossy().into_owned(),
+                arguments: Vec::new(),
+                mode: Mode::Chat,
+            }],
+            ..AgentSettings::default()
+        }),
+    });
+    let slow = Who::Agent(AgentChoice {
+        agent: slow_id,
+        selection: Selection {
+            model: Some("m".into()),
+            options: Default::default(),
+        },
+    });
+    let team = Team {
+        id: new_id(),
+        name: "Slow explore".into(),
+        rows: vec![TeamRow {
+            duty: Duty::Explore,
+            entries: vec![slow.into(), Who::Agent(agent_of(OTHER)).into()],
+            elsewhere: true,
+        }],
+    };
+    bench.does(Command::Set {
+        name: TeamSettings::NAME.into(),
+        value: json!(TeamSettings {
+            usual: Some(team.id),
+            teams: vec![team],
+            ..TeamSettings::default()
+        }),
+    });
+
+    let home = bench.led_by("print(agent('Check.', duty='explore'))");
+    home.exits();
+    wait_until(|| bench.folder.path().join("probing").exists());
+    assert!(bench.engine.quit(Duration::from_secs(2)));
+    fs::write(bench.folder.path().join("probed"), "").unwrap();
+    wait_until(|| bench.folder.path().join("probe-done").exists());
+    fs::remove_file(&probe).unwrap();
+
+    let later = bench.after_power_cut();
+    let (member, told) = later.next_job();
+    assert_eq!(member.agent, OTHER);
+    assert!(told.contains("Check."), "{told}");
+    gives(member, json!("checked"));
+    let told = later.stage.enter().begins();
+    assert!(told.contains("checked"), "{told}");
 }
