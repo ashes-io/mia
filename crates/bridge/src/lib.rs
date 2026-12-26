@@ -24,7 +24,7 @@ pub use debugging::{
 };
 pub use mia_domain::Until;
 pub use pages::{PageCall, PageNumber, Wait};
-pub use program::{debug, hook, mcp};
+pub use program::{debug, debug_with, hook, hook_with, mcp, mcp_with};
 pub use request::{Ask, Gone, HookInput, HookOutput, Request, Responder, ToolResult};
 pub use tools::{
     Call, Fault, FormationName, InMission, ItemChange, ItemUpdate, NewAutomation, NewFinding,
