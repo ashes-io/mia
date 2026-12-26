@@ -4,8 +4,8 @@ use jiff::Timestamp;
 use mia_bridge::Report;
 use mia_domain::{
     Act, ChainId, Delivery, Entry, Event, Fate, Item, ItemId, Kind, Landing, LandingState, Mission,
-    NoReport, Outcome, PageAct, Party, Passage, Project, ProjectId, Role, Session, SessionId,
-    SessionState, Space, Verdict, Workbench,
+    NoReport, Outcome, PageAct, Party, Passage, PermissionMode, Project, ProjectId, Role, Session,
+    SessionId, SessionState, Space, Verdict, Workbench,
 };
 
 use crate::{
@@ -34,7 +34,16 @@ impl Core {
         let item = item
             .map(|number| self.open_item(space, number))
             .transpose()?;
-        let worker = self.new_worker(space, project, &task, item)?;
+        let mut worker = self.new_worker(space, project, &task, item)?;
+        if let Some(sender) = self.ledger.workbench().session(sender) {
+            let wanted = broader_permission(sender.permission, worker.permission);
+            if self
+                .check_permission(&worker.agent.agent, worker.mode, wanted)
+                .is_ok()
+            {
+                worker.permission = wanted;
+            }
+        }
         let (id, name) = (worker.id, worker.title.clone());
         let posted = self.post(sender, Party::Worker(id), Kind::Job, task, item);
         let posted = posted.map_err(|refusal| format!("Nothing was started: {refusal}."))?;
@@ -59,14 +68,26 @@ impl Core {
         text: &str,
         item: Option<ItemId>,
     ) -> Result<Session, String> {
-        let bot = self.ledger.workbench().bot(space.bot);
+        let workbench = self.ledger.workbench();
+        let bot = workbench.bot(space.bot);
         let bot = bot.ok_or("this bot was deleted")?;
-        let mode = self.mode(&bot.agent.agent, bot.mode);
+        let mode = self
+            .mode(&bot.agent.agent, bot.mode)
+            .map_err(|obstacle| obstacle.to_string())?;
+        let mut permission = workbench.home(space).map_or(bot.permission, |home| {
+            broader_permission(home.permission, bot.permission)
+        });
+        if self
+            .check_permission(&bot.agent.agent, mode, permission)
+            .is_err()
+        {
+            permission = bot.permission;
+        }
         let (id, role) = (new_id(), Role::Worker { space, item });
         let mut worker = Session {
             project: Some(project),
-            mode: mode.map_err(|obstacle| obstacle.to_string())?,
-            permission: bot.permission,
+            mode,
+            permission,
             ..Session::new(id, role, bot.agent.clone(), self.now())
         };
         worker.name_after(text);
@@ -443,4 +464,17 @@ pub fn trusted_project<'a>(
 pub fn open_jobs(workbench: &Workbench, item: ItemId) -> usize {
     let workers = workbench.workers(item);
     workers.filter(|worker| worker.has_open_job()).count()
+}
+
+fn broader_permission(first: PermissionMode, second: PermissionMode) -> PermissionMode {
+    let rank = |mode| match mode {
+        PermissionMode::Ask => 0,
+        PermissionMode::AcceptEdits => 1,
+        PermissionMode::FullAccess => 2,
+    };
+    if rank(first) >= rank(second) {
+        first
+    } else {
+        second
+    }
 }

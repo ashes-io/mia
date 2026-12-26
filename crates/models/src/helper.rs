@@ -300,3 +300,26 @@ fn first_line(text: &str) -> String {
         .unwrap_or_default()
         .into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commit_and_pull_request_prompts_follow_repository_history_language_before_ui_language() {
+        for helper in [Helper::CommitMessage, Helper::PullRequest] {
+            let prompt = helper.prompt();
+            assert!(
+                prompt.contains(
+                    "Match the language and style of the recent commit messages when any are \
+                     given; otherwise write in {language}."
+                ),
+                "{helper:?}: {prompt}"
+            );
+            assert!(!prompt.contains("\n- Write in {language}."), "{prompt}");
+        }
+        for helper in [Helper::Title, Helper::RunSummary] {
+            assert!(helper.prompt().contains("{language}"));
+        }
+    }
+}

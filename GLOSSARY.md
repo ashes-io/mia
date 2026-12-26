@@ -66,6 +66,10 @@ _Avoid_: Soul, system prompt
 The notes a **Bot** keeps between **Sessions**, separately in each **Space**. They inform it and never instruct it.
 _Avoid_: Context, history
 
+**Instructions**:
+The full text Mia gives an **Agent** when a **Session** starts: its role, its tools, its **Identity** and whatever **Memory** applies to it.
+_Avoid_: System prompt, soul
+
 ### Where it happens
 
 **Project**:
