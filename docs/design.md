@@ -182,7 +182,7 @@ A mission is a team at work on one goal. The user has to see at any moment who i
 - **The bot's own colours**, for each portrait: the ground and the dots of its banner in both themes, the bubble, which in the dark is the ground of the banner, and the bar. `look/portraits/tones.tsv` in the drawing has them all. A picture of the user's own gets the colours of the portrait whose ground is nearest to its own.
 - **The start** has six busts side by side that look over the upper edge of the field.
 - A worker has the portrait of its bot.
-- An agent such as Claude Code is a tile with a white letter, 30 in the settings and 16 beside a model: C on `#E8703A`, X on `#3B4152`, π on `#7C5CFF`, A on `#2F6BFF`. A project is an icon of a folder. The user is a circle, with an initial or a picture.
+- An agent such as Claude Code is a tile with a white letter, 30 in the settings and 16 beside a model: C on `#E8703A`, X on `#3B4152`, π on `#7C5CFF`, A on `#2F6BFF`, O on `#0A7D8C`. A project is an icon of a folder. The user is a circle, with an initial or a picture.
 - **Mia's own mark** is three pieces that interlock to a hexagon: several agents, one whole. All its cuts lie on a grid of 60 degrees, and the opening in the middle is the sign for running. The pieces go from `#5CE1FF` to `#19B5F5`, from `#3F86FF` to `#1F55EE` and from `#9B7BFF` to `#6A3DF5`, the only gradients in Mia. In the window it stands without a ground, 20 beside the name; as an icon of the desktop it lies on `#0D0F15` with a radius of 23 percent. Both are in `look/logo` of the drawing.
 
 ## Review

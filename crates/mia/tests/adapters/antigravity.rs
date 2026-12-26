@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::{bench::*, on_terminal::native_id, scenarios::respond};
 
-const ANTIGRAVITY: Subject = Subject {
+pub(crate) const ANTIGRAVITY: Subject = Subject {
     agent: "antigravity",
     prepare: |url, home| {
         let folder = home.join(".gemini/antigravity-cli");

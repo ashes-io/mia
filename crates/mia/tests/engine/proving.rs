@@ -1,5 +1,5 @@
-//! End-to-end mission proofs across all four real agent CLIs (`claude`, `codex`, `pi`,
-//! `antigravity`), both `Chat` and `Terminal` modes, usage limits with and without team fallback,
+//! End-to-end mission proofs across all five real agent CLIs (`claude`, `codex`, `pi`,
+//! `antigravity`, `opencode`), both `Chat` and `Terminal` modes, usage limits with and without team fallback,
 //! eight concurrent members with four places and two missions in one project, misbehaving agents,
 //! and a full-day mission on a controlled clock with memory and storage measured.
 
@@ -30,6 +30,7 @@ enum Cli {
     Codex,
     Pi,
     Antigravity,
+    OpenCode,
 }
 
 impl Cli {
@@ -43,6 +44,7 @@ impl Cli {
                 "call_mcp_tool".into(),
                 json!({"ServerName": "mia", "ToolName": tool, "Arguments": arguments}),
             ),
+            Self::OpenCode => (format!("mia_{tool}"), arguments),
             _ => (format!("mcp__mia__{tool}"), arguments),
         };
         answer.call(tool, arguments)
@@ -57,6 +59,7 @@ impl Cli {
                 "run_command",
                 json!({"CommandLine": command, "WaitMsBeforeAsync": 5000, "toolSummary": "Run"}),
             ),
+            Self::OpenCode => ("shell", json!({"command": command})),
         };
         Answer::new().call(tool, arguments)
     }
@@ -122,13 +125,14 @@ fn folder_bytes(path: &Path) -> u64 {
 }
 
 #[test]
-fn orchestrator_with_four_agents_on_terminals() {
+fn orchestrator_with_five_agents_on_terminals() {
     let bench = Bench::new();
     bench.set_agent_modes(&[
         ("claude", Mode::Terminal),
         ("codex", Mode::Terminal),
         ("pi", Mode::Terminal),
         ("antigravity", Mode::Terminal),
+        ("opencode", Mode::Terminal),
     ]);
     bench.does(Command::Set {
         name: Limits::NAME.into(),
@@ -142,7 +146,7 @@ fn orchestrator_with_four_agents_on_terminals() {
     bench.has_team(&[
         (Duty::Explore, &["antigravity"]),
         (Duty::Build, &["codex", "pi"]),
-        (Duty::Review, &["antigravity"]),
+        (Duty::Review, &["opencode"]),
     ]);
 
     let mock = &bench.mock.agent;
@@ -250,11 +254,11 @@ fn orchestrator_with_four_agents_on_terminals() {
 
     push(
         "## Your duty: review",
-        Cli::Antigravity.shell("git show --stat"),
+        Cli::OpenCode.shell("git show --stat"),
     );
     push(
         "## Your duty: review",
-        Cli::Antigravity.mia(
+        Cli::OpenCode.mia(
             "judge",
             json!({"item": 2, "passed": true, "checked": "Checked parser.txt via git show."}),
         ),
@@ -339,6 +343,7 @@ fn orchestrator_with_four_agents_on_terminals() {
             "codex".into(),
             "pi".into(),
             "antigravity".into(),
+            "opencode".into(),
         ])
     );
 

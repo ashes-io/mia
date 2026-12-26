@@ -21,7 +21,7 @@ struct Cli {
     write: fn(file: &str, content: &str) -> (&'static str, Value),
 }
 
-const CLIS: [Cli; 8] = [
+const CLIS: [Cli; 9] = [
     Cli {
         name: "claude",
         launch: claude,
@@ -69,6 +69,12 @@ const CLIS: [Cli; 8] = [
         launch: agy,
         arguments: &[],
         write: agy_write,
+    },
+    Cli {
+        name: "opencode",
+        launch: opencode,
+        arguments: &[],
+        write: pi_write,
     },
 ];
 
@@ -183,6 +189,47 @@ fn agy_write(file: &str, content: &str) -> (&'static str, Value) {
         "write_file",
         json!({"Path": file, "Content": content, "Overwrite": true}),
     )
+}
+
+fn opencode(url: &str, home: &Path) -> Command {
+    let config = json!({
+        "model": "anthropic/claude-sonnet-4-6",
+        "update": "disable",
+        "share": "disabled",
+        "automations": false,
+        "warming": false,
+        "lsp": false,
+        "formatter": false,
+        "provider": {
+            "anthropic": {
+                "options": {
+                    "apiKey": "dummy",
+                    "baseURL": format!("{url}/v1"),
+                },
+            },
+        },
+    });
+    write_config(
+        &home.join(".config/opencode/opencode.json"),
+        config.to_string(),
+    );
+    let retry = r#"export default {
+        id: "test.retry",
+        setup(ctx) {
+            ctx.session.hook("retry", (event) => {
+                event.decision = event.attempt > 2 ? { retry: false } : { retry: true, delay: 10 };
+            });
+        },
+    };"#;
+    write_config(
+        &home.join(".config/opencode/plugins/retry/server.js"),
+        retry,
+    );
+    let mut opencode = command("opencode");
+    opencode
+        .arg("run")
+        .env("OPENCODE_DISABLE_MODELS_FETCH", "1");
+    opencode
 }
 
 /// Runs a test with every CLI side by side, each with its own server and an empty home folder.

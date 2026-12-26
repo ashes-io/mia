@@ -33,7 +33,12 @@ RUN curl -fsSL -o /tmp/agy.tgz https://github.com/google-antigravity/antigravity
     && mkdir /tmp/agy && tar -xzf /tmp/agy.tgz -C /tmp/agy \
     && install -m 755 "$(find /tmp/agy -type f -size +10M | head -1)" /usr/local/bin/agy \
     && rm -r /tmp/agy /tmp/agy.tgz
-RUN claude --version && codex --version && pi --version && agy --version
+RUN curl -fsSL -o /tmp/opencode.tgz https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-x64.tar.gz \
+    && echo "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217  /tmp/opencode.tgz" | sha256sum --check - \
+    && tar -xzf /tmp/opencode.tgz -C /usr/local/bin opencode \
+    && chmod 755 /usr/local/bin/opencode \
+    && rm /tmp/opencode.tgz
+RUN claude --version && codex --version && pi --version && agy --version && opencode --version
 
 # A real system keyring to store keys in. Only its daemon is wanted, so the packages are unpacked
 # without the desktop that installing them would bring along.

@@ -186,6 +186,7 @@ pub(crate) const fn agent_color(color: TileColor) -> Rgba {
         TileColor::Graphite => hex(0x3B4152),
         TileColor::Violet => hex(0x7C5CFF),
         TileColor::Sky => hex(0x2F6BFF),
+        TileColor::Teal => hex(0x0A7D8C),
     }
 }
 
@@ -342,10 +343,17 @@ mod tests {
         use mia_domain::TileColor::*;
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = Palette::of(mode);
-            for color in [Orange, Graphite, Violet, Sky] {
+            for color in [Orange, Graphite, Violet, Sky, Teal] {
                 let ratio = contrast(super::agent_bar(color, p.is_dark), p.track);
                 assert!(ratio >= 2.4, "{mode:?}, {color:?}: {ratio}");
             }
         }
+    }
+
+    #[test]
+    fn a_white_letter_is_readable_on_an_agents_tile() {
+        let white = super::hex(0xFFFFFF);
+        let ratio = contrast(white, super::agent_color(mia_domain::TileColor::Teal));
+        assert!(ratio >= 4.5, "{ratio}");
     }
 }

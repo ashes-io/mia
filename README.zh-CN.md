@@ -43,6 +43,7 @@ Mia适合已经在终端里使用编程agent、希望同时使用多个、又不
 | [Codex](https://github.com/openai/codex) | 0.180.0 | 支持 | 支持 |
 | [Pi](https://pi.dev) | 1.11.0 | 支持 | 支持 |
 | [Antigravity CLI](https://antigravity.google/cli) | 1.6.3 | 支持 | 支持 |
+| [OpenCode](https://opencode.ai) | 2.6.7 | 支持 | 支持 |
 
 其他agent可以在设置中添加：支持[Agent Client Protocol](https://agentclientprotocol.com)的程序，或任何在终端中运行的程序。
 

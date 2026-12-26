@@ -1,0 +1,252 @@
+//! `opencode serve --stdio`, spoken to over loopback HTTP and Server-Sent Events.
+
+use std::{
+    io::{BufRead as _, BufReader},
+    path::Path,
+    process::Command,
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::{Duration, Instant},
+};
+
+use base64::{Engine as _, prelude::BASE64_STANDARD};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use serde_json::{Value, json};
+use ureq::{
+    Agent,
+    http::{HeaderValue, Request, Uri},
+};
+use uuid::Uuid;
+
+use crate::{
+    Leash, OpenError, Speaker, Tap,
+    program::{Output, PATIENCE, Program, Said},
+};
+
+const CONNECTING: Duration = Duration::from_secs(10);
+const PENDING: usize = 256;
+
+pub struct Server {
+    pub client: Client,
+    pub output: Output,
+    pub password: String,
+    pub base: String,
+}
+
+pub struct Client {
+    program: Program,
+    http: Agent,
+    sse: Agent,
+    base: String,
+    directory: String,
+    auth: HeaderValue,
+    tap: Tap,
+}
+
+impl Server {
+    /// Starts a loopback OpenCode server that exits when dropped or canceled.
+    pub fn start(mut command: Command, folder: &Path, leash: &Leash) -> Result<Self, OpenError> {
+        let password = Uuid::new_v4().to_string();
+        command
+            .args(["serve", "--stdio", "--port", "0", "--hostname", "127.0.0.1"])
+            .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
+            .env("OPENCODE_PASSWORD", &password);
+        let (program, output) = Program::start(command, leash)?;
+        let end = Instant::now() + PATIENCE;
+        let base = loop {
+            let said = output.next_until(end).ok_or(OpenError::TimedOut)?;
+            let line = match said {
+                Said::Line(line) => line,
+                Said::End(crash) => return Err(OpenError::Crashed(crash.unwrap_or_default())),
+            };
+            if let Ok(parsed) = serde_json::from_str::<Value>(&line)
+                && let Some(url) = parsed["url"].as_str()
+            {
+                break url.trim_end_matches('/').to_owned();
+            }
+        };
+
+        let http: Agent = Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .proxy(None)
+            .timeout_global(Some(PATIENCE))
+            .timeout_connect(Some(CONNECTING))
+            .build()
+            .into();
+        let sse: Agent = Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .proxy(None)
+            .timeout_global(None)
+            .timeout_connect(Some(CONNECTING))
+            .build()
+            .into();
+        leash.cancel.on_cancel({
+            let (http, sse) = (http.clone(), sse.clone());
+            move || {
+                http.shutdown();
+                sse.shutdown();
+            }
+        });
+
+        let basic = BASE64_STANDARD.encode(format!("opencode:{password}"));
+        let mut auth = HeaderValue::try_from(format!("Basic {basic}"))
+            .expect("base64 fits into an HTTP header");
+        auth.set_sensitive(true);
+        let folder = folder.to_string_lossy();
+        let directory = utf8_percent_encode(&folder, NON_ALPHANUMERIC).to_string();
+        let client = Client {
+            program,
+            http,
+            sse,
+            base: base.clone(),
+            directory,
+            auth,
+            tap: leash.tap.clone(),
+        };
+        Ok(Self {
+            client,
+            output,
+            password,
+            base,
+        })
+    }
+
+    /// Connects to `/api/event` before any turn runs and streams every event followed by `Said::End`.
+    pub fn events(self) -> Result<(Client, Receiver<Said>), OpenError> {
+        let Self { client, output, .. } = self;
+        let uri: Uri = format!("{}/api/event", client.base)
+            .parse()
+            .map_err(|_| OpenError::Refused("invalid server address".into()))?;
+        let mut request = Request::builder()
+            .method("GET")
+            .uri(&uri)
+            .header("accept", "text/event-stream")
+            .body(())
+            .expect("valid request");
+        request
+            .headers_mut()
+            .insert("authorization", client.auth.clone());
+        let response = client
+            .sse
+            .run(request)
+            .map_err(|error| OpenError::Refused(error.to_string()))?;
+        let (parts, body) = response.into_parts();
+        if !parts.status.is_success() {
+            return Err(OpenError::Refused(format!(
+                "event stream returned {}",
+                parts.status
+            )));
+        }
+        let (end_tx, end_rx) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            loop {
+                if let Said::End(crash) = output.next() {
+                    let _ = end_tx.send(crash);
+                    break;
+                }
+            }
+        });
+        let tap = client.tap.clone();
+        let (sender, events) = mpsc::sync_channel(PENDING);
+        thread::spawn(move || {
+            let reader = BufReader::new(body.into_reader());
+            for line in reader.split(b'\n').map_while(Result::ok) {
+                let line = String::from_utf8_lossy(&line);
+                let line = line.trim_end_matches('\r');
+                if let Some(rest) = line.strip_prefix("data:") {
+                    let payload = rest.strip_prefix(' ').unwrap_or(rest).to_owned();
+                    if !payload.is_empty() {
+                        tap.hear(Speaker::Agent, || payload.clone());
+                        if sender.send(Said::Line(payload)).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+            let crash = end_rx.recv().unwrap_or(None);
+            let _ = sender.send(Said::End(crash));
+        });
+        Ok((client, events))
+    }
+}
+
+impl Client {
+    pub fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), OpenError> {
+        self.program
+            .is_told(&json!({"method": method, "path": path, "body": body}));
+        let join = if path.contains('?') { '&' } else { '?' };
+        let url = format!("{}{path}{join}directory={}", self.base, self.directory);
+        let uri: Uri = url
+            .parse()
+            .map_err(|_| OpenError::Refused("invalid request address".into()))?;
+        let mut request = Request::builder()
+            .method(method)
+            .uri(&uri)
+            .header("content-type", "application/json")
+            .body(())
+            .expect("valid request");
+        request
+            .headers_mut()
+            .insert("authorization", self.auth.clone());
+        let response = match body {
+            Some(body) => self.http.run(request.map(|()| body.to_string())),
+            None => self.http.run(request),
+        };
+        let response = response.map_err(|error| OpenError::Refused(error.to_string()))?;
+        let (parts, mut body) = response.into_parts();
+        let bytes = body
+            .read_to_vec()
+            .map_err(|error| OpenError::Refused(error.to_string()))?;
+        let parsed = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+            let text = String::from_utf8_lossy(&bytes).trim().to_owned();
+            if text.is_empty() {
+                Value::Null
+            } else {
+                Value::String(text)
+            }
+        });
+        Ok((parts.status.as_u16(), parsed))
+    }
+
+    pub fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, OpenError> {
+        let (status, parsed) = self.call(method, path, body)?;
+        if (200..300).contains(&status) {
+            Ok(parsed)
+        } else {
+            Err(OpenError::Refused(error_message(status, &parsed)))
+        }
+    }
+
+    pub fn end(&self) {
+        self.http.clone().shutdown();
+        self.sse.clone().shutdown();
+        self.program.end();
+    }
+}
+
+pub fn error_message(status: u16, body: &Value) -> String {
+    for candidate in [
+        &body["error"]["data"]["message"],
+        &body["error"]["message"],
+        &body["data"]["message"],
+        &body["message"],
+        &body["error"],
+    ] {
+        if let Some(text) = candidate.as_str()
+            && !text.is_empty()
+        {
+            return text.to_owned();
+        }
+    }
+    match body {
+        Value::String(text) if !text.is_empty() => text.clone(),
+        _ => format!("OpenCode server returned HTTP {status}"),
+    }
+}

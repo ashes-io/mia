@@ -43,6 +43,7 @@ Mia is for people who already work with a coding agent in a terminal and want mo
 | [Codex](https://github.com/openai/codex) | 0.180.0 | yes | yes |
 | [Pi](https://pi.dev) | 1.11.0 | yes | yes |
 | [Antigravity CLI](https://antigravity.google/cli) | 1.6.3 | yes | yes |
+| [OpenCode](https://opencode.ai) | 2.6.7 | yes | yes |
 
 You can add others in the settings: any program that speaks the [Agent Client Protocol](https://agentclientprotocol.com), or any that runs in a terminal.
 

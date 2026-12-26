@@ -67,6 +67,7 @@ mod cli;
 mod codex;
 mod custom;
 mod describe;
+mod opencode;
 mod pi;
 mod program;
 mod reporter;
@@ -88,6 +89,7 @@ pub fn agents() -> Vec<Box<dyn Agent>> {
         Box::new(codex::Codex),
         Box::new(pi::Pi),
         Box::new(antigravity::Antigravity),
+        Box::new(opencode::OpenCode),
     ]
 }
 

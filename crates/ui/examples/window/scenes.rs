@@ -2908,7 +2908,7 @@ fn with_teams(teams: Vec<Team>, l: Language) -> State {
     with_all_agents(state)
 }
 
-/// Four agents, each with a model that can think harder or less hard.
+/// Five agents, each with a model that can think harder or less hard.
 fn with_all_agents(state: State) -> State {
     let mut agents = sample::cast();
     let version = Version(1, 11, 0);
@@ -2936,6 +2936,14 @@ fn with_all_agents(state: State) -> State {
             'A',
             "Gemini Neon",
             &["low", "high"],
+        ),
+        (
+            "opencode",
+            "OpenCode",
+            TileColor::Teal,
+            'O',
+            "Sonnet",
+            &["off", "low", "medium", "high", "max"],
         ),
     ]
     .map(|(id, name, color, letter, model, all)| {
