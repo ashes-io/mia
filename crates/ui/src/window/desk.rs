@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use super::{
-    keys::{self, Chosen, Keys, Shortcut},
+    keys::{self, Chord, Chosen, Keys, Shortcut},
     pane::Content,
     panes::{Edge, PaneId, Panes, Room, Target},
     warning::{Away, Warning, has_letters},
@@ -1465,6 +1465,43 @@ impl Desk {
     /// The keys for a shortcut as the user has them.
     pub fn keys(&self, shortcut: Shortcut) -> Keys {
         shortcut.keys(&self.memory.keys)
+    }
+
+    /// The keys that trigger `shortcut` where the user currently is.
+    pub fn active_chord(&self, shortcut: Shortcut) -> Option<Chord> {
+        let in_program = self.page().is_none()
+            && match self.shown() {
+                Some(Content::Page(..)) => true,
+                Some(Content::Session(id)) => {
+                    !self.takes_keys()
+                        && self
+                            .workbench
+                            .session(id)
+                            .is_some_and(|session| session.mode == Mode::Terminal)
+                }
+                _ => false,
+            };
+        let keys = self.keys(shortcut);
+        match in_program {
+            true => keys.anywhere,
+            false => keys.first().cloned(),
+        }
+    }
+
+    /// Names what a control does together with the keys that currently do it.
+    pub fn tip_with_keys(&self, name: &str, shortcut: Shortcut, l: Language) -> SharedString {
+        match self.active_chord(shortcut) {
+            Some(keys) => l.with_keys(&keys.to_string(), name).into(),
+            None => name.to_owned().into(),
+        }
+    }
+
+    /// Pauses every bot, or lets every bot go on.
+    pub fn pause_all(&self, paused: bool, cx: &mut Context<Self>) {
+        let bots: Vec<BotId> = self.workbench.bots.iter().map(|bot| bot.id).collect();
+        for bot in bots {
+            self.send(BotCommand::Pause { bot, paused }, cx);
+        }
     }
 
     pub fn chosen_keys(&self) -> &Chosen {
