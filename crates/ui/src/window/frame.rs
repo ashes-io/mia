@@ -7,7 +7,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Away, desk::Desk, keys::Shortcut, leaving};
+use super::{Away, desk::Desk, leaving};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Icon, Sign, TextSize as _, heading, height,
     icon_button, pt, radius, sign, spoken,
@@ -106,39 +106,17 @@ pub fn remote_badge(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + 
     )
 }
 
-/// An icon button whose tooltip names its active shortcut while keeping its spoken name plain.
-pub fn shortcut_icon_button(
-    id: impl Into<ElementId>,
-    icon: impl Into<gpui_kit::component::Icon>,
-    name: impl Into<SharedString>,
-    shortcut: Shortcut,
-    desk: &Desk,
-    cx: &App,
-) -> gpui_kit::component::button::Button {
-    let name: SharedString = name.into();
-    let tip = desk.tip_with_keys(&name, shortcut, cx.language());
-    icon_button(id, icon, tip).accessibility_label(name)
-}
-
 /// Brings back the side column where it is not on screen, and says in its place what is said there.
 pub fn column_button(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
-    let state = desk.read(cx);
-    if state.has_column() {
+    if desk.read(cx).has_column() {
         return None;
     }
-    let debugged = debugged(&**state.host(), cx);
+    let debugged = debugged(&**desk.read(cx).host(), cx);
     let remote = remote_badge(desk, cx);
-    let name = cx.language().side_column();
-    let show = shortcut_icon_button(
-        "side-column",
-        Icon::SideColumn,
-        name,
-        Shortcut::SideColumn,
-        state,
-        cx,
-    );
     let desk = desk.clone();
-    let show = show.on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
+    let name = cx.language().side_column();
+    let show = icon_button("side-column", Icon::SideColumn, name)
+        .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
     Some(
         div()
             .h_flex()

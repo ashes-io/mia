@@ -2,12 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{
-    AppContext as _, Focusable as _, HeadlessAppContext, TestAppContext,
-    component::ThemeMode,
-    platform, px, size,
-    test::{TestQueryExt as _, TestWindowExt as _},
-};
+use gpui_kit::{AppContext as _, HeadlessAppContext, component::ThemeMode, platform, px, size};
 use mia_terminal::{Command, Palette, Size as TerminalSize, Terminal};
 use mia_ui::{ActiveLanguage as _, Assets, TerminalPane, TerminalTheme};
 
@@ -59,57 +54,4 @@ fn every_letter_has_the_same_place_in_its_cell() {
             "the letter in column {column} is off"
         );
     }
-}
-
-#[gpui_kit::test]
-async fn finding_in_a_terminal_counts_the_matches_in_sight(cx: &mut TestAppContext) {
-    let command = Command::new("printf").args(["alpha beta alpha\ngamma alpha\n"]);
-    let terminal = Terminal::spawn(&command, TerminalSize::default(), Palette::light())
-        .expect("printf starts");
-    terminal.wait();
-
-    cx.update(mia_ui::init);
-    let handle = cx.add_window(|window, cx| {
-        let theme = TerminalTheme::of(ThemeMode::Light, cx.language());
-        let pane = TerminalPane::new(Arc::new(terminal), theme, window, cx);
-        window.focus(&pane.focus_handle(cx), cx);
-        pane
-    });
-    cx.run_until_parked();
-
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.render_frame(cx);
-        window.press("ctrl-shift-f", cx);
-        window.render_frame(cx);
-        window.input("alpha", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    let labels = |cx: &mut TestAppContext| {
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.render_frame(cx);
-            window
-                .elements()
-                .into_iter()
-                .filter_map(|it| it.label().map(str::to_owned))
-                .collect::<Vec<_>>()
-        })
-        .unwrap()
-    };
-    let seen = labels(cx);
-    assert!(
-        seen.iter().any(|it| it == "3 of 3"),
-        "expected '3 of 3' in terminal find bar, saw {seen:?}"
-    );
-
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.press("enter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    let seen = labels(cx);
-    assert!(
-        seen.iter().any(|it| it == "2 of 3"),
-        "expected '2 of 3' after pressing Enter, saw {seen:?}"
-    );
 }

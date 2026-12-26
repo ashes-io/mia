@@ -33,10 +33,11 @@ use gpui_kit::{
 };
 use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
 
+pub(crate) use self::names::protected_ranges;
 pub use self::{
     bar::Bar,
     links::with_links_and_mentions,
-    names::{board_mentions, composer_targets, general_mentions},
+    names::{board_mentions, composer_targets, general_mention_candidates, general_mentions},
     notes::rounded,
     prose::{Flow, prose},
     said::{SPEAKS, bubble, pictured, speaker},

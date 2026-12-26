@@ -1,4 +1,5 @@
 what-to-say = メッセージ
+mention-someone = メンション候補
 write-to = { $name }にメッセージを送信…
 write-to-a-worker-of = { $name }のワーカーにメッセージを送信…
 send = 送信
@@ -14,6 +15,8 @@ waits-for-the-end-of-the-limit = 制限の終了後に送信
 answers-the-question = 質問への回答として送信
 waiting-to-be-read = 未読のメッセージ
 send-the-first-one = 最初のメッセージを送信
+move-prompt-up = 上へ移動
+move-prompt-down = 下へ移動
 take-back = 取り消す
 prompt-waits = 待機中
 prompt-is-held-back = 保留中

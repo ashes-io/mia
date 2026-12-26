@@ -2,6 +2,7 @@
 
 # The field to write in, and what waits there.
 what-to-say = 訊息
+mention-someone = 提及對象
 write-to = 傳送訊息給{ $name }…
 write-to-a-worker-of = 傳送訊息給{ $name }的worker…
 send = 傳送
@@ -17,6 +18,8 @@ waits-for-the-end-of-the-limit = 用量限制結束後傳送
 answers-the-question = 這是對問題的回答
 waiting-to-be-read = 等待agent讀取
 send-the-first-one = 傳送第一則
+move-prompt-up = 上移
+move-prompt-down = 下移
 take-back = 撤回
 prompt-waits = 等待中
 prompt-is-held-back = 已暫緩

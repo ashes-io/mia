@@ -36,11 +36,6 @@ const PLACES: [&str; 9] = [
     "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
 ];
 
-/// The keys for one of the numbered places (`Ctrl 1` for what waits, `Ctrl 2..9` for the bots).
-pub fn place_chord(nth: usize) -> Option<Chord> {
-    PLACES.get(nth)?.parse().ok()
-}
-
 /// Keys that go to the pane on this side, and keys that move the active pane there. Terminals and
 /// pages want them for themselves, so there each has a longer form. They stay as they are, because
 /// the arrow says where they lead.
@@ -162,7 +157,7 @@ impl Shortcut {
             Self::DivideRight => (Some("ctrl-\\"), Some("ctrl-|")),
             Self::DivideDown => (Some("ctrl-|"), None),
             Self::FillArea => (None, Some("ctrl-shift-enter")),
-            Self::SideColumn => (Some("ctrl-b"), Some("ctrl-shift-e")),
+            Self::SideColumn => (Some("ctrl-b"), None),
             Self::SidePanel => (None, Some("ctrl-shift-b")),
             Self::NextPart => (Some("f6"), Some("ctrl-f6")),
             Self::PreviousPart => (Some("shift-f6"), None),
@@ -399,13 +394,12 @@ mod tests {
     impl Render for Shell {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let (window, program) = (self.heard.clone(), self.heard.clone());
-            let (next, pane, column) = (self.heard.clone(), self.heard.clone(), self.heard.clone());
+            let (next, pane) = (self.heard.clone(), self.heard.clone());
             div()
                 .key_context(self.keys)
                 .on_action(move |_: &Search, _, _| window.borrow_mut().push("search".into()))
                 .on_action(move |_: &NextPart, _, _| next.borrow_mut().push("next part".into()))
                 .on_action(move |_: &ToPane, _, _| pane.borrow_mut().push("to pane".into()))
-                .on_action(move |_: &ToggleColumn, _, _| column.borrow_mut().push("column".into()))
                 .child(
                     div()
                         .key_context("Terminal")
@@ -444,8 +438,6 @@ mod tests {
             "ctrl-f6",
             "alt-left",
             "ctrl-shift-left",
-            "ctrl-b",
-            "ctrl-shift-e",
         ] {
             cx.update_window(window.into(), |_, window, cx| {
                 window.render_frame(cx);
@@ -474,16 +466,16 @@ mod tests {
     ) {
         let heard = press(KEYS, &[], cx);
         let program = ["k", "f", "f6", "escape"];
-        let mia = ["search", "next part", "left", "to pane", "b", "column"];
-        assert_eq!(heard, [program.as_slice(), mia.as_slice()].concat());
+        let mia = ["search", "next part", "left", "to pane"];
+        assert_eq!(heard, [program, mia].concat());
     }
 
     #[gpui_kit::test]
     async fn the_user_can_have_the_short_keys_work_in_a_terminal(cx: &mut TestAppContext) {
         let heard = press(ALL_KEYS, &[], cx);
         let short = ["search", "f", "next part", "escape"];
-        let others = ["search", "next part", "left", "to pane", "column", "column"];
-        let expected = [short.as_slice(), others.as_slice()].concat();
+        let others = ["search", "next part", "left", "to pane"];
+        let expected = [short, others].concat();
         assert_eq!(heard, expected);
     }
 

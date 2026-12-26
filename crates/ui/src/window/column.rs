@@ -12,14 +12,14 @@ use gpui_kit::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 use mia_domain::{
-    Bot, BotId, Item, Mission, Need, Presence, Project, Role as SessionRole, Session, Space,
-    TileColor, Workbench,
+    Bot, BotCommand, BotId, Item, Mission, Need, Presence, Project, Role as SessionRole, Session,
+    Space, TileColor, Workbench,
 };
 
 use super::{
     desk::{Desk, Page},
     entries,
-    frame::{debugged, moves_window, remote_badge, shortcut_icon_button},
+    frame::{debugged, moves_window, remote_badge},
     keys::Shortcut,
     news::news,
     palette,
@@ -74,17 +74,9 @@ impl Column {
     /// any page back to the panes.
     fn head(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let state = self.desk.read(cx);
         let desk = self.desk.clone();
-        let fold = shortcut_icon_button(
-            "fold",
-            Icon::SideColumn,
-            l.fold_side_column(),
-            Shortcut::SideColumn,
-            state,
-            cx,
-        )
-        .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
+        let fold = icon_button("fold", Icon::SideColumn, l.fold_side_column())
+            .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_column));
         let desk = self.desk.clone();
         let name = base::Button::new("back-to-sessions")
             .accessibility_label(l.back_to_sessions())
@@ -644,9 +636,15 @@ impl Column {
             false => (Icon::Pause, l.all_pause()),
         };
         let desk = self.desk.clone();
-        let pause = (!workbench.bots.is_empty()).then(|| {
+        let bots: Vec<BotId> = workbench.bots.iter().map(|bot| bot.id).collect();
+        let pause = (!bots.is_empty()).then(|| {
             icon_button("pause", icon, name).on_click(move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.pause_all(!are_paused, cx));
+                desk.update(cx, |desk, cx| {
+                    for bot in &bots {
+                        let paused = !are_paused;
+                        desk.send(BotCommand::Pause { bot: *bot, paused }, cx);
+                    }
+                });
             })
         });
         Some(
@@ -681,18 +679,14 @@ impl Column {
 
     fn user(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let state = self.desk.read(cx);
-        let in_settings = state.page() == Some(Page::Settings);
-        let user = state.user();
+        let in_settings = self.desk.read(cx).page() == Some(Page::Settings);
+        let user = self.desk.read(cx).user();
         let you = SharedString::from(user.name.unwrap_or_else(|| l.you().into()));
         let desk = self.desk.clone();
-        let settings = shortcut_icon_button(
+        let settings = icon_button(
             "settings",
             Icon::Settings.when_on(in_settings),
             l.page(Page::Settings),
-            Shortcut::Settings,
-            state,
-            cx,
         )
         .on_click(move |_, _, cx| {
             desk.update(cx, |desk, cx| desk.go_or_leave(Page::Settings, cx));

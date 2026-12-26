@@ -50,8 +50,8 @@ Portraits are the only pictures of people and animals. No emoji stand as signs.
 - **What a page asks**, for an answer or for files, lies on a card over it, with the name of the site. A file that it has given, and an address that only another program can open, are told below it until the user puts that away. An empty page, one that has crashed, a browser that has ended and one that is missing each say so in place of the page, with the way on.
 - **The window's own buttons**, where the desktop leaves them to Mia, stand at the right end of whatever header is at the upper right corner of the window, a little apart from the header's own. The window is moved by the top of the side column, by the header of the side panel or of a page, and by that of a pane that is alone.
 - **Content uses the width it has.** A conversation, a list, a page reaches from edge to edge of its pane, with 16 left free at each side. Nothing stands in a narrow column in the middle. Pages such as Waits for you and the settings put their cards in two columns from 900 on, the overview as many as fit at 270 each.
-- **A page** begins with its name in 18 and beside it, faint, how things stand, in one row of 52, also when the page is empty.
-- Below 1100 pixels the side panel lies over the panes when it is opened. Below 860 the side column folds away; a button in the header at the upper left draws it over the panes, with a button beside it on a page that leads back to the sessions, and picking something or Escape puts it away. The smallest window is 420 by 320.
+- **A page** begins with its name in 18 and beside it, faint, how things stand, in one row of 52.
+- Below 1100 pixels the side panel lies over the panes when it is opened. Below 860 the side column folds away; a button in the header at the upper left draws it over the panes, and picking something or Escape puts it away. The smallest window is 420 by 320.
 - The window opens as it was left: its size, the panes, dragged widths, theme and language.
 
 ## Several agents at once
@@ -191,11 +191,11 @@ What a session has changed in its worktree, in the panel Changes, while it chang
 
 - **On top** stands how much it is and whether it fits into the branch it is for. What the user had not committed when the work began is not in it: one faint line says so here, and nothing else does.
 - **The files** are a tree: folders first, and folders that hold nothing but a folder share a line with it. A sign tells what happened to a file, and the colour of added or removed only goes with it.
-- **One file is open**, line by line. What is the same is folded, and long lines are broken. Its bar has the choice between one column and before and after side by side: from 720 pixels on the files stand beside the lines instead of above them, and from 680 pixels for the lines alone, before and after stand side by side, enlarging the panel if it is narrower.
+- **One file is open**, line by line. What is the same is folded, and long lines are broken. From 720 pixels on the files stand beside the lines instead of above them, and from 840 pixels for the lines alone, before and after stand side by side.
 - **Seen** is a mark on exactly this content. Once the worker changes the file again, the mark is gone.
 - **The user stays where they are**, at their file and line, while the worker goes on.
 - **Comments** stand below the lines they are about, and wait there. They go out together, as one message to the worker or to its bot, and while there are any, nothing else is offered.
-- **At the foot** stands what can be done now, the likely thing first: merge, or have a conflict resolved, then a pull request, and the rest behind "More", held back while a comment is still being written. What needs words opens a form in the same place, where a helper can write them and the user has the last word. Why something was not done stands there too.
+- **At the foot** stands what can be done now, the likely thing first: merge, or have a conflict resolved, then a pull request, and the rest behind "More". What needs words opens a form in the same place, where a helper can write them and the user has the last word. Why something was not done stands there too.
 - **Discarding** says what would be lost for good, counted, before the button that does it.
 
 ## Colour
@@ -289,13 +289,13 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 
 | Key | | In a terminal or a page |
 | --- | --- | --- |
-| `Ctrl K` | search and commands; `Ctrl Enter` opens beside the active pane | `Ctrl Shift K` |
+| `Ctrl K` | search and commands | `Ctrl Shift K` |
 | `Ctrl 1` | what waits for you | |
 | `Ctrl 2` … `Ctrl 9` | the bots, in the order of the list | |
 | `F6`, `Shift F6` | the next or previous part of the window: side column, each pane, side panel | `Ctrl F6` |
 | `Ctrl Tab`, `Ctrl Shift Tab` | the pane that was active before, and further back | the same |
 | `Ctrl Shift W` | close the pane | the same |
-| `Ctrl B` | fold the side column away, and back | `Ctrl Shift E` |
+| `Ctrl B` | fold the side column away, and back | |
 | `Ctrl Shift B` | open or close the side panel | the same |
 | `Ctrl \`, `Ctrl Shift \` | divide the pane to the right, or downwards | `Ctrl Shift \` to the right |
 | `Alt` with an arrow | the pane in that direction | `Ctrl Shift` with it |
@@ -303,7 +303,7 @@ Everything can be reached without a mouse, and focus is always visible as a ring
 | `Alt 1` … `Alt 9` | the answer with that number | |
 | `Ctrl Shift Enter` | let the pane fill the content area, and back | the same |
 | `Ctrl F` | find in the session, or in the open file of a review | `Ctrl Shift F` |
-| `F7`, `Shift F7` | the next or previous change of the review beside the session, opening Changes if there are any, and on into the next file | |
+| `F7`, `Shift F7` | the next or previous change of the review beside the session, and on into the next file | |
 | `Space` | in a review, the file is seen, and the next one opens | |
 | `Enter` | in the files of a review, to the lines | |
 | `C` | in the lines of a review, a comment on the selected lines or on the current change | |

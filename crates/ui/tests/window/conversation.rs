@@ -1207,3 +1207,37 @@ async fn a_table_in_markdown_gives_its_cells_breathing_room(cx: &mut TestAppCont
         "table cells should have vertical padding and row borders: {prose:?}"
     );
 }
+
+#[gpui_kit::test]
+async fn closing_search_with_escape_returns_the_keyboard_to_the_field(cx: &mut TestAppContext) {
+    let talk = Script::since(9).after(0, says("Hello there"));
+    let mut user = looking_at(idle(), talk.over(), cx).await;
+    user.press("ctrl-f");
+    user.type_in("Hello");
+    assert!(user.sees("1 of 1"));
+    user.press("escape");
+    user.type_in("Follow up");
+    assert_eq!(user.find("Message").value(), Some("Follow up"));
+}
+
+#[gpui_kit::test]
+async fn chinese_step_titles_leave_no_ascii_space_between_chinese_words(cx: &mut TestAppContext) {
+    let page = call("p", ToolKind::Fetch, "网页标题", "");
+    let cmd = call("c", ToolKind::Run, "cargo test", "");
+    let talk = Script::since(9)
+        .after(0, user("检查"))
+        .after(1, tool(page, ToolEnd::Succeeded, ""))
+        .after(1, tool(cmd, ToolEnd::Succeeded, ""))
+        .after(1, says("完成"));
+    let mut workbench = sample::workbench(Language::ZH_HANS);
+    workbench.items.clear();
+    workbench.sessions.retain(|it| it.id == id(SESSION));
+    workbench.sessions[0].mode = Mode::Chat;
+    workbench.sessions[0].state = idle();
+    let memory = json!({ "language": "zh-Hans", "panes": sample::panes(&[&[SESSION]]) });
+    workbench.settings.insert("window".into(), memory);
+    let backstage = Backstage::with([(id(SESSION), talk.over())]);
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    assert!(user.sees("打开网页标题"));
+    assert!(user.sees("运行 cargo test"));
+}

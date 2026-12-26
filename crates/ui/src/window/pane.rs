@@ -164,15 +164,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             });
         }
     };
-    let divide = super::frame::shortcut_icon_button(
-        "divide",
-        Icon::SplitRight,
-        l.divide(),
-        super::keys::Shortcut::DivideRight,
-        state,
-        cx,
-    )
-    .on_click({
+    let divide = icon_button("divide", Icon::SplitRight, l.divide()).on_click({
         let desk = desk.clone();
         move |event, _, cx| {
             let edges = match event.modifiers().shift {
@@ -184,16 +176,9 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     });
     let side = || {
         let desk = desk.clone();
-        super::frame::shortcut_icon_button(
-            "side-panel",
-            Icon::SidePane,
-            l.side_panel(),
-            super::keys::Shortcut::SidePanel,
-            state,
-            cx,
-        )
-        .selected(state.side().is_some())
-        .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side))
+        icon_button("side-panel", Icon::SidePane, l.side_panel())
+            .selected(state.side().is_some())
+            .on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side))
     };
     // Where there is no room for both, the session of a member has taken the place of its mission.
     let led_from = session.and_then(|session| workbench.mission_of(session.id));
@@ -238,27 +223,12 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             true => (Icon::Shrink, l.back_to_its_place()),
             false => (Icon::Enlarge, l.fill_the_area()),
         };
-        let fill = super::frame::shortcut_icon_button(
-            "fill",
-            icon,
-            words,
-            super::keys::Shortcut::FillArea,
-            state,
-            cx,
-        )
-        .on_click(arrange(|panes, pane| {
+        let fill = icon_button("fill", icon, words).on_click(arrange(|panes, pane| {
             panes.activate(pane);
             panes.toggle_filled();
         }));
-        let close = super::frame::shortcut_icon_button(
-            "close",
-            Icon::Close,
-            l.close_pane(),
-            super::keys::Shortcut::ClosePane,
-            state,
-            cx,
-        )
-        .on_click(arrange(Panes::close));
+        let close =
+            icon_button("close", Icon::Close, l.close_pane()).on_click(arrange(Panes::close));
         let has_side = is_active && has_panels && width >= ROOM_FOR_WORDS;
         let side = has_side.then(side);
         buttons
@@ -454,30 +424,11 @@ fn modes(desk: &Entity<Desk>, session: &Session, cx: &App) -> impl IntoElement +
     };
     let choice = choice("mode", words, chosen, choose, cx);
     let modes = div().id("switch").flex_none().child(choice);
-    let state = desk.read(cx);
-    let agents = state.agents().read(cx);
+    let agents = desk.read(cx).agents().read(cx);
     match l.cannot_switch(session, agents.profile(&session.agent.agent)) {
         // It can be pressed all the same, and says then why nothing happens.
         Some(why) => (modes.opacity(0.6))
             .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
-        None if session.mode == Mode::Terminal && !state.takes_keys() => {
-            use super::keys::Shortcut;
-            let key = |shortcut| {
-                state
-                    .keys(shortcut)
-                    .anywhere
-                    .map_or_else(String::new, |it| it.to_string())
-            };
-            let tip: SharedString = l
-                .terminal_shortcuts(
-                    &key(Shortcut::SideColumn),
-                    &key(Shortcut::NextPart),
-                    &key(Shortcut::SidePanel),
-                    &key(Shortcut::Search),
-                )
-                .into();
-            modes.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        }
         None => modes,
     }
 }

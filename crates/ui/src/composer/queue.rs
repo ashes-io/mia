@@ -7,7 +7,9 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{Outcome, Prompt, PromptState, Session, SessionCommand, SessionState};
+use mia_domain::{
+    InputId, Outcome, Prompt, PromptState, Session, SessionCommand, SessionState, Words,
+};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, TextSize as _, button, height,
@@ -38,7 +40,10 @@ pub fn queue(
         on_change,
     };
     let held = prompts.iter().find(|it| it.state == PromptState::Held);
-    let lines = prompts.iter().map(|it| queue.line(it, cx));
+    let lines = prompts
+        .iter()
+        .enumerate()
+        .map(|(idx, it)| queue.line(idx, it, cx));
     Some(
         div()
             .v_flex()
@@ -86,7 +91,7 @@ impl Queue<'_> {
             .child(send.flex_none().on_click(self.send_now(first)))
     }
 
-    fn line(&self, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
+    fn line(&self, idx: usize, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
         let words = l.words(&prompt.words);
@@ -122,18 +127,98 @@ impl Queue<'_> {
             .children(
                 says_state.then(|| div().flex_none().label().text_color(p.faint).child(state)),
             )
-            .children((prompt.state != PromptState::Sent).then(|| self.acts(prompt, cx)))
+            .children((prompt.state != PromptState::Sent).then(|| self.acts(idx, prompt, cx)))
+    }
+
+    fn can_swap(&self, first_idx: usize, cx: &App) -> bool {
+        let now = self.desk.read(cx).now();
+        let holds_waiting = (self.session.state.is_running()
+            && self.session.state != SessionState::Starting)
+            || self.session.state.waits_until(now).is_some();
+        if !holds_waiting {
+            return false;
+        }
+        let prompts = self.session.queue.prompts();
+        if first_idx + 1 >= prompts.len() {
+            return false;
+        }
+        prompts[first_idx..].iter().all(|prompt| {
+            prompt.state == PromptState::Waiting && prompt.chain.is_none() && prompt.post.is_none()
+        })
+    }
+
+    /// Swaps `prompts[first_idx]` with `prompts[first_idx + 1]` by taking back `prompts[first_idx]`
+    /// (and any prompts after `first_idx + 1`) and re-queueing them after `prompts[first_idx + 1]`,
+    /// preserving `Words.wish` and `Words.pictures`.
+    fn swap(
+        &self,
+        first_idx: usize,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static + use<> {
+        let desk = self.desk.clone();
+        let session = self.session.id;
+        let prompts = self.session.queue.prompts();
+        let mut to_move: Vec<(InputId, Words)> = Vec::new();
+        if let Some(first) = prompts.get(first_idx) {
+            to_move.push((first.id, first.words.clone()));
+            if let Some(tail) = prompts.get(first_idx + 2..) {
+                to_move.extend(tail.iter().map(|it| (it.id, it.words.clone())));
+            }
+        }
+        move |_, _, cx| {
+            if to_move.is_empty() {
+                return;
+            }
+            let to_move = to_move.clone();
+            desk.update(cx, |_, cx| {
+                cx.spawn(async move |desk, cx| {
+                    let mut removed: Vec<Words> = Vec::with_capacity(to_move.len());
+                    for (prompt, words) in to_move {
+                        let task = desk.update(cx, |desk, cx| {
+                            desk.order(SessionCommand::TakeBack { session, prompt }, cx)
+                        });
+                        if let Ok(task) = task
+                            && task.await
+                        {
+                            removed.push(words);
+                        } else {
+                            break;
+                        }
+                    }
+                    for words in removed {
+                        let task = desk.update(cx, |desk, cx| {
+                            desk.order(
+                                SessionCommand::Say {
+                                    session,
+                                    words,
+                                    steer: false,
+                                },
+                                cx,
+                            )
+                        });
+                        if let Ok(task) = task {
+                            task.await;
+                        }
+                    }
+                })
+                .detach();
+            });
+        }
     }
 
     /// What the user can do with a prompt that the agent has not been given.
-    fn acts(&self, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
+    fn acts(&self, idx: usize, prompt: &Prompt, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let act = |id: &'static str, icon: Icon, name: &'static str| {
             icon_button(id, icon.regular(), name)
                 .small()
-                .size(pt(20.))
+                .size(pt(24.))
                 .accessibility_label(format!("{name}: {}", l.words(&prompt.words)))
         };
+        let move_up = (idx > 0 && self.can_swap(idx - 1, cx))
+            .then(|| act("move-up", Icon::Up, l.move_prompt_up()).on_click(self.swap(idx - 1)));
+        let move_down = self
+            .can_swap(idx, cx)
+            .then(|| act("move-down", Icon::Down, l.move_prompt_down()).on_click(self.swap(idx)));
         let change = self.on_change.clone().map(|on_change| {
             let prompt = prompt.clone();
             act("change", Icon::Edit, l.change_this())
@@ -146,6 +231,9 @@ impl Queue<'_> {
         div()
             .h_flex()
             .flex_none()
+            .gap(pt(4.))
+            .children(move_up)
+            .children(move_down)
             .child(act("now", Icon::Send, l.say_it_now()).on_click(self.send_now(prompt)))
             .children(change)
             .child(act("take back", Icon::Close, l.take_back()).on_click(self.order(take_back)))

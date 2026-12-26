@@ -1,6 +1,13 @@
 //! How the agent of a session works: its model and what it may do without asking, which the user
 //! can change, how full its context is, and where it works.
 
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
 use gpui_kit::{
     component::{
         StyledExt as _,
@@ -19,8 +26,8 @@ use mia_domain::{
 };
 
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, TextSize as _, agent_tile,
-    button, chip,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, Language, Measures as _, TextSize as _,
+    agent_tile, button, chip,
     closeup::Change,
     height, model_control, pictured_chip, pt, spoken,
     team::People,
@@ -37,6 +44,8 @@ pub struct Setup {
     fill: Option<Fill>,
     /// What the user is choosing. It is sent once they are done.
     choosing: Option<Selection>,
+    room: Room,
+    checked_out_branch: RefCell<Option<(PathBuf, Instant, Option<SharedString>)>>,
 }
 
 impl Setup {
@@ -62,6 +71,8 @@ impl Setup {
             session,
             fill: closeup.read(cx).live().context.clone(),
             choosing: None,
+            room: Room::Enough,
+            checked_out_branch: RefCell::new(None),
         }
     }
 
@@ -395,10 +406,15 @@ impl Setup {
                 .child(icon.regular().flex_none())
                 .child(spoken(text).truncate())
         };
-        let project = session.project.and_then(|id| workbench.project(id));
-        let project = project.map(|it| part(Icon::Projects, it.name.clone().into()));
-        let branch = session.worktree.as_ref();
-        let branch = branch.map(|it| part(Icon::Branch, it.branch.clone().into()));
+        let project_ref = session.project.and_then(|id| workbench.project(id));
+        let project = project_ref.map(|it| part(Icon::Projects, it.name.clone().into()));
+        let branch = match session.worktree.as_ref() {
+            Some(worktree) => Some(SharedString::from(worktree.branch.clone())),
+            None => project_ref
+                .filter(|_| self.desk.read(cx).host().is_here())
+                .and_then(|proj| self.branch_of(&proj.path)),
+        };
+        let branch = branch.map(|branch| part(Icon::Branch, branch));
         let mail = workbench.waiting_mail(session);
         let mail = (mail > 0).then(|| {
             let words = cx.language().waiting_mail(mail, &session.state);
@@ -416,6 +432,65 @@ impl Setup {
                 .children(parts),
         )
     }
+
+    fn branch_of(&self, path: &Path) -> Option<SharedString> {
+        let now = Instant::now();
+        if let Some((cached_path, checked_at, cached)) = &*self.checked_out_branch.borrow()
+            && cached_path == path
+            && now.duration_since(*checked_at) < Duration::from_secs(2)
+        {
+            return cached.clone();
+        }
+        let branch = read_checked_out_branch(path).map(SharedString::from);
+        *self.checked_out_branch.borrow_mut() = Some((path.to_path_buf(), now, branch.clone()));
+        branch
+    }
+
+    fn mind_the_room(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static + use<> {
+        let (setup, known) = (cx.weak_entity(), self.room);
+        move |parts, window, cx| {
+            let width = parts.first().map(|part| cx.points(part.size.width));
+            let room = width.map_or(known, Room::of);
+            if room == known {
+                return;
+            }
+            let setup = setup.clone();
+            window.defer(cx, move |_, cx| {
+                setup
+                    .update(cx, |setup, cx| {
+                        setup.room = room;
+                        cx.notify();
+                    })
+                    .ok();
+            });
+        }
+    }
+}
+
+fn read_checked_out_branch(folder: &Path) -> Option<String> {
+    for ancestor in folder.ancestors() {
+        let dot_git = ancestor.join(".git");
+        let head_path = if dot_git.is_dir() {
+            dot_git.join("HEAD")
+        } else if dot_git.is_file() {
+            let content = fs::read_to_string(&dot_git).ok()?;
+            let git_dir = content.trim().strip_prefix("gitdir:")?.trim();
+            let resolved = Path::new(git_dir);
+            match resolved.is_absolute() {
+                true => resolved.join("HEAD"),
+                false => ancestor.join(resolved).join("HEAD"),
+            }
+        } else {
+            continue;
+        };
+        let head = fs::read_to_string(head_path).ok()?;
+        let branch = head.trim().strip_prefix("ref: refs/heads/")?.trim();
+        return (!branch.is_empty()).then(|| branch.to_owned());
+    }
+    None
 }
 
 /// How much room there is beside each other.
@@ -444,8 +519,10 @@ impl Render for Setup {
             return div().into_any_element();
         };
         let session = session.clone();
+        let room = self.room;
         let place = self.place(&session, cx);
         div()
+            .on_children_prepainted(self.mind_the_room(cx))
             .id("setup")
             .h_flex()
             .flex_none()
@@ -455,11 +532,7 @@ impl Render for Setup {
             .gap(pt(4.))
             .child(div().flex_1().min_w_0().children(place))
             .child(self.permission(&session, cx))
-            .child(
-                div()
-                    .min_w_0()
-                    .child(self.model(&session, Room::Enough, cx)),
-            )
+            .child(div().min_w_0().child(self.model(&session, room, cx)))
             .children(self.fill(cx))
             .into_any_element()
     }

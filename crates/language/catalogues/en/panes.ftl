@@ -27,4 +27,3 @@ border-between-panes = Border between two panes
 divide-the-pane = Divide the pane
 let-pane-fill-the-area = Let the pane fill the whole area
 put-pane-back = Put the pane back in its place
-terminal-shortcuts = In a terminal: { $search } search  ·  { $next } next part  ·  { $column } side column  ·  { $panel } side panel

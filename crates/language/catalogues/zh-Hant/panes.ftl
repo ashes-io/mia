@@ -23,4 +23,3 @@ border-between-panes = 窗格之間的邊界
 divide-the-pane = 拆分目前窗格
 let-pane-fill-the-area = 目前窗格佔滿整個區域
 put-pane-back = 還原目前窗格的位置
-terminal-shortcuts = 終端機內快速鍵：{ $search }搜尋  ·  { $next }切換區域  ·  { $column }左側邊欄  ·  { $panel }側邊欄

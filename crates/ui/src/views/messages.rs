@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    base::{ScrollBounce, SelectableText},
+    base::{self, ScrollBounce, SelectableText},
     component::{
         StyledExt as _, Theme, WindowExt as _, dialog::DialogButtonProps, scroll::Scrollbar,
     },
@@ -16,15 +16,16 @@ use mia_domain::{
 
 use super::{has_room_for_both, head, side_by_side};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Row, STRONG, Sign,
-    Surfaces as _, TextSize as _, Tones,
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, Row,
+    STRONG, Sign, Surfaces as _, TextSize as _, Tones,
     album::{Album, Thing, shown_pictures},
     button, choice, circle,
     conversation::{
-        Bar, Prose, ProseBook, SPEAKS, bubble, general_mentions, pictured, speaker,
-        with_links_and_mentions,
+        Bar, Prose, ProseBook, SPEAKS, bubble, general_mention_candidates, general_mentions,
+        pictured, speaker, with_links_and_mentions,
     },
-    empty_state, height, icon_button, main_icon_button, portrait, pt, small_button, spoken, tag,
+    empty_state, height, icon_button, main_icon_button, portrait, pt, radius, small_button, spoken,
+    tag,
     window::{
         desk::{Desk, Page, Shown},
         entries::{self, PICTURE},
@@ -387,8 +388,36 @@ impl Talk {
         match &self.tell {
             Some(tell) => tell.update(cx, |tell, cx| tell.address(to, window, cx)),
             None => {
-                let new = |cx: &mut Context<_>| Tell::new(self.chain, to, &self.desk, window, cx);
-                self.tell = Some(cx.new(new));
+                let tell = cx.new(|cx| Tell::new(self.chain, to, &self.desk, window, cx));
+                let words = tell.read(cx).words().clone();
+                let (desk, chain) = (self.desk.clone(), self.chain);
+                words.update(cx, |words, _| {
+                    words.set_mentions(move |cx| {
+                        let workbench = desk.read(cx).workbench();
+                        let mut parties = Vec::new();
+                        let mut project = None;
+                        for message in workbench.messages.iter().filter(|it| it.chain == chain) {
+                            if project.is_none() {
+                                project = workbench
+                                    .space_of(message.from)
+                                    .and_then(|space| space.project);
+                            }
+                            for party in [message.from, message.to] {
+                                if !parties.contains(&party) && workbench.listens(party) {
+                                    parties.push(party);
+                                }
+                            }
+                        }
+                        general_mention_candidates(
+                            project,
+                            None,
+                            &parties,
+                            workbench,
+                            cx.language(),
+                        )
+                    });
+                });
+                self.tell = Some(tell);
             }
         }
     }
@@ -522,11 +551,45 @@ impl Talk {
         let from = l.party(message.from, workbench);
         let to = l.party(message.to, workbench);
         let how = l.message(message);
+        let session_of = |party| match party {
+            Party::Bot(space) => workbench.home(space).map(|home| home.id),
+            Party::Worker(session) => workbench.session(session).map(|it| it.id),
+        };
         let picture = match workbench.portrait_of(message.from) {
             Some(whose) => portrait(whose, SPEAKS).into_any_element(),
             None => pictured(Icon::Agent, cx),
         };
-        let called = |party| Called::party(party, workbench, l).drawn(p.soft);
+        let picture = match session_of(message.from) {
+            Some(session) => base::Button::new(("message-portrait", message.id.0 as usize))
+                .accessibility_label(Called::party(message.from, workbench, l).spoken())
+                .on_click(entries::opens(&self.desk, session.into()))
+                .keyboard_ring(cx)
+                .rounded(SPEAKS * 0.24)
+                .child(picture)
+                .into_any_element(),
+            None => picture,
+        };
+        let party_header = |slot: &'static str, party: Party, strong: bool| {
+            let called = Called::party(party, workbench, l);
+            let label = called.spoken();
+            let drawn = called
+                .drawn(p.soft)
+                .when(strong, |it| it.font_weight(STRONG))
+                .when(!strong, |it| it.text_color(p.soft));
+            match session_of(party) {
+                Some(session) => base::Button::new((slot, message.id.0 as usize))
+                    .accessibility_label(label)
+                    .on_click(entries::opens(&self.desk, session.into()))
+                    .keyboard_ring(cx)
+                    .min_w_0()
+                    .rounded(radius::CONTROL)
+                    .px(pt(2.))
+                    .hover(|it| it.bg(p.hover).text_color(p.ink))
+                    .child(drawn)
+                    .into_any_element(),
+                None => drawn.into_any_element(),
+            }
+        };
         let arrow = Icon::Arrow.regular().size(pt(12.)).flex_none();
         let clock = cx.language().said_at(
             message.sent_at,
@@ -534,9 +597,9 @@ impl Talk {
             &TimeZone::system(),
         );
         let head = div()
-            .child(called(message.from).font_weight(STRONG))
+            .child(party_header("party-from", message.from, true))
             .child(arrow.text_color(p.faint))
-            .child(called(message.to).text_color(p.soft))
+            .child(party_header("party-to", message.to, false))
             .child(tag(how, cx))
             .child(div().flex_none().second().text_color(p.faint).child(clock));
         let words = div()
@@ -548,16 +611,21 @@ impl Talk {
             .when(is_canceled, |it| it.text_color(p.faint))
             .child(prose);
         let id = ("message", message.id.0);
+        let bar = Bar::new(message.text.clone()).key(("bar", message.id.0));
+        let bar = match self.tell.clone() {
+            Some(tell) => {
+                let quoted = message.text.clone();
+                bar.on_quote(move |window, cx| {
+                    let words = tell.read(cx).words().clone();
+                    words.update(cx, |field, cx| field.quote(&quoted, window, cx));
+                })
+            }
+            None => bar,
+        };
         speaker(id, l.said_to(&from, how, &to), picture, head)
             // Only as wide as what is said.
             .child(div().flex().child(words))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .child(Bar::new(message.text.clone())),
-            )
+            .child(div().absolute().top_0().right_0().child(bar))
             .children(self.way(message.id, way, &to, cx))
     }
 

@@ -7,7 +7,7 @@ use mia_domain::{
     Board, Duty, Leads, Mission, Named, Party, ProjectId, SessionId, Space, Workbench,
 };
 
-use crate::Language;
+use crate::{Language, words_field::MentionCandidate};
 
 /// One `@` mention found in text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,6 +175,105 @@ pub fn general_mentions(
     scan_mentions(text, &candidates)
 }
 
+/// Candidates offered when completing `@` in a conversation or message chain.
+pub fn general_mention_candidates(
+    project: Option<ProjectId>,
+    space: Option<Space>,
+    prioritized: &[Party],
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<MentionCandidate> {
+    let mut out = Vec::new();
+    let mut push_unique = |candidate: MentionCandidate| {
+        let duplicate = out.iter().any(|existing: &MentionCandidate| {
+            existing.handle.eq_ignore_ascii_case(&candidate.handle)
+        });
+        if !candidate.handle.trim().is_empty() && !duplicate {
+            out.push(candidate);
+        }
+    };
+
+    for &party in prioritized {
+        match party {
+            Party::Bot(bot_space) => {
+                if let Some(bot) = workbench.bot(bot_space.bot) {
+                    let name = l.bot(bot);
+                    let detail =
+                        (!bot.position.trim().is_empty()).then(|| bot.position.trim().to_owned());
+                    push_unique(MentionCandidate {
+                        handle: name.clone(),
+                        label: name,
+                        detail,
+                        portrait: Some(bot.portrait),
+                    });
+                }
+            }
+            Party::Worker(session_id) => {
+                if let Some(session) = workbench.session(session_id) {
+                    let title = l.session(session, workbench);
+                    let detail = session
+                        .bot()
+                        .and_then(|id| workbench.bot(id))
+                        .map(|bot| l.bot(bot));
+                    push_unique(MentionCandidate {
+                        handle: title.clone(),
+                        label: title,
+                        detail,
+                        portrait: workbench.portrait_of(party),
+                    });
+                }
+            }
+        }
+    }
+
+    for in_same_project in [true, false] {
+        for bot in &workbench.bots {
+            let has_in_project = project
+                .is_some_and(|proj| workbench.home(Space::in_project(bot.id, proj)).is_some());
+            if in_same_project != (project.is_none() || has_in_project) {
+                continue;
+            }
+            let name = l.bot(bot);
+            let detail = (!bot.position.trim().is_empty()).then(|| bot.position.trim().to_owned());
+            push_unique(MentionCandidate {
+                handle: name.clone(),
+                label: name,
+                detail,
+                portrait: Some(bot.portrait),
+            });
+        }
+    }
+
+    for tier in 0..3 {
+        for session in workbench.sessions.iter().rev() {
+            if !session.has_open_job() {
+                continue;
+            }
+            let matches_tier = match tier {
+                0 => space.is_some() && session.space() == space,
+                1 => project.is_some() && session.project == project,
+                _ => true,
+            };
+            if !matches_tier {
+                continue;
+            }
+            let title = l.session(session, workbench);
+            let detail = session
+                .bot()
+                .and_then(|id| workbench.bot(id))
+                .map(|bot| l.bot(bot));
+            push_unique(MentionCandidate {
+                handle: title.clone(),
+                label: title,
+                detail,
+                portrait: workbench.portrait_of(Party::Worker(session.id)),
+            });
+        }
+    }
+
+    out
+}
+
 /// Whom a user post written in the board composer wakes: whoever is `@`-named and still listens on
 /// `board`, or `Named::Everybody` when nobody specific is named.
 pub fn composer_targets(
@@ -306,7 +405,7 @@ fn starts_with_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
 
 /// Ranges of fenced code blocks, inline code spans and Markdown links inside which `@` is left
 /// untouched.
-fn protected_ranges(text: &str) -> Vec<Range<usize>> {
+pub(crate) fn protected_ranges(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let bytes = text.as_bytes();
     let mut i = 0;

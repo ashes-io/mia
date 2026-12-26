@@ -2,7 +2,7 @@
 
 mod queue;
 
-use std::rc::Rc;
+use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::{
     component::{
@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, Entry, Prompt, Role, Session, SessionCommand, SessionId, SessionState, WishedMission,
-    Words,
+    Bot, Entry, PictureId, Prompt, Role, Session, SessionCommand, SessionId, SessionState,
+    WishedMission, Words,
 };
 
 pub use self::queue::queue;
@@ -26,6 +26,7 @@ use crate::{
     album::{Album, Thing},
     asking, circle,
     closeup::Place,
+    conversation::general_mention_candidates,
     icon_button, main_icon_button,
     mission::wish_choice,
     pt,
@@ -50,6 +51,8 @@ pub struct Composer {
     room: Room,
     /// Which of the user's earlier words stand in the field, until they are changed.
     recalled: Option<Place>,
+    /// Pictures brought back with recalled words, cleared if the recalled words are erased.
+    recalled_pictures: HashSet<PictureId>,
     /// What the empty field says.
     invitation: SharedString,
 }
@@ -73,11 +76,29 @@ impl Composer {
         .detach();
         let draft = desk.read(cx).draft(session);
         let wish = draft.wish;
-        let words = cx.new(|cx| WordsField::new(LINES, draft, album, window, cx));
+        let words = cx.new(|cx| {
+            let mut field = WordsField::new(LINES, draft, album, window, cx);
+            let desk = desk.clone();
+            field.set_mentions(move |cx| {
+                let workbench = desk.read(cx).workbench();
+                let current = workbench.session(session);
+                let project = current.and_then(|it| it.project);
+                let space = current.and_then(Session::space);
+                general_mention_candidates(project, space, &[], workbench, cx.language())
+            });
+            field
+        });
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&words, window, |this, _, event, window, cx| match event {
             Wrote::Change => {
                 this.recalled = None;
+                if !this.recalled_pictures.is_empty()
+                    && this.words.read(cx).words(cx).text.is_empty()
+                {
+                    let ids = std::mem::take(&mut this.recalled_pictures);
+                    this.words
+                        .update(cx, |field, cx| field.remove_pictures(&ids, cx));
+                }
                 this.keep(cx);
             }
             Wrote::Go { at_once } => this.say(*at_once, window, cx),
@@ -97,6 +118,7 @@ impl Composer {
             setup,
             room: Room::Enough,
             recalled: None,
+            recalled_pictures: HashSet::new(),
             invitation: SharedString::default(),
         }
     }
@@ -182,13 +204,20 @@ impl Composer {
         .detach();
     }
 
-    fn put_back(&self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
+    fn put_back(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(wish) = words.wish
+            && self.may_wish(cx).is_some()
+        {
+            self.wish = Some(wish);
+        }
         self.words
             .update(cx, |field, cx| field.put_back(words, window, cx));
+        self.keep(cx);
     }
 
     fn write(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
         self.recalled = None;
+        self.recalled_pictures.clear();
         self.words
             .update(cx, |field, cx| field.write(words, window, cx));
         self.keep(cx);
@@ -207,14 +236,24 @@ impl Composer {
 
     /// Goes through what the user has said here, unless something new was begun.
     fn recall(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.words.read(cx).has_mentions_open(window, cx) {
+            return;
+        }
         if self.recalled.is_none() && (!self.is_empty(cx) || !back) {
             return;
         }
         cx.stop_propagation();
         match self.said(back, cx) {
             Some((place, words)) => {
+                let tracked_pictures =
+                    if !words.text.trim().is_empty() && !words.pictures.is_empty() {
+                        words.pictures.iter().copied().collect::<HashSet<_>>()
+                    } else {
+                        HashSet::new()
+                    };
                 self.write(words, window, cx);
                 self.recalled = Some(place);
+                self.recalled_pictures = tracked_pictures;
             }
             None if back => self.closeup.update(cx, Closeup::load_earlier),
             None => self.write(Words::default(), window, cx),
@@ -343,7 +382,15 @@ impl Composer {
         });
         // While there is nothing to send, all that can be done is to stop.
         let send = (!is_empty || !in_turn).then(|| {
-            circle(main_icon_button("send", Icon::Send.filled(), l.send()))
+            let tooltip: SharedString = if !is_empty && in_turn && !answers_question {
+                format!("{} · Enter", l.waits_for_the_end_of_the_turn()).into()
+            } else if !is_empty && limited && !answers_question {
+                format!("{} · Enter", l.waits_for_the_end_of_the_limit()).into()
+            } else {
+                l.send().into()
+            };
+            circle(main_icon_button("send", Icon::Send.filled(), tooltip))
+                .accessibility_label(l.send())
                 .disabled(is_empty)
                 .on_click(cx.listener(|this, _, _, cx| this.go(false, cx)))
         });
@@ -364,39 +411,45 @@ impl Composer {
             Room::Enough => (None, hint),
             Room::Little => (hint, None),
         };
-        let row = div()
+        let left = div()
             .h_flex()
+            .min_w_0()
             .gap(pt(2.))
             .child(add)
-            .child(div().flex_none().child(permission))
-            .children(self.wish(cx).map(|wish| div().flex_none().child(wish)))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .justify_end()
-                    .px(pt(6.))
-                    .children(beside),
-            )
+            .child(div().min_w_0().child(permission))
+            .children(self.wish(cx).map(|wish| div().min_w_0().child(wish)));
+        let right = div()
+            .h_flex()
+            .ml_auto()
+            .max_w_full()
+            .min_w_0()
+            .gap(pt(4.))
             .children(fill)
-            .child(div().min_w_0().child(model))
+            .child(div().min_w(pt(64.)).child(model))
+            .children(beside.map(|hint| div().flex_none().px(pt(2.)).child(hint)))
             .child(
                 div()
                     .h_flex()
                     .flex_none()
-                    .ml(pt(4.))
                     .gap(pt(6.))
                     .children(stop)
                     .children(now)
                     .children(send),
             );
+        let row = div()
+            .h_flex()
+            .flex_wrap()
+            .gap_x(pt(6.))
+            .gap_y(pt(4.))
+            .child(left)
+            .child(right);
         div()
             .v_flex()
             .gap(pt(4.))
             .px(pt(7.))
             .pt(pt(3.))
             .pb(pt(7.))
-            .children(above.map(|hint| div().px(pt(7.)).child(hint)))
+            .children(above.map(|hint| div().px(pt(7.)).text_right().child(hint)))
             .child(row)
     }
 
