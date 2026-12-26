@@ -262,14 +262,12 @@ impl DebugQuestion {
     pub fn read(self) -> Result<DebugCall, String> {
         let Self { tool, arguments } = self;
         let definition = definitions().iter().find(|it| it["name"] == tool);
-        match &*tool {
-            "mia_mouse" | "mia_resize" | "mia_frames" => {
-                tools::read(&tool, arguments, definition).map(DebugCall::Window)
-            }
-            page if page.starts_with("browser_") => {
-                tools::read(page, arguments, definition).map(DebugCall::Page)
-            }
-            _ => tools::read(&tool, arguments, definition).map(DebugCall::Mia),
+        if TOOLS_THERE_ARE.window.iter().any(|name| name == &tool) {
+            tools::read(&tool, arguments, definition).map(DebugCall::Window)
+        } else if tool.starts_with("browser_") {
+            tools::read(&tool, arguments, definition).map(DebugCall::Page)
+        } else {
+            tools::read(&tool, arguments, definition).map(DebugCall::Mia)
         }
     }
 }
@@ -341,15 +339,26 @@ fn is_mine(stream: &UnixStream) -> Option<bool> {
     Some(false)
 }
 
+struct DebugTools {
+    all: Vec<Value>,
+    window: Vec<String>,
+}
+
+static TOOLS_THERE_ARE: LazyLock<DebugTools> = LazyLock::new(|| {
+    let mut all = tools::describe::<PageCall<Surface>>();
+    all.retain(|tool| PAGE_TOOLS.iter().any(|name| tool["name"] == *name));
+    let window_tools = tools::describe::<WindowCall>();
+    let window = window_tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+        .collect();
+    all.extend(window_tools);
+    all.extend(tools::describe::<MiaCall>());
+    DebugTools { all, window }
+});
+
 fn definitions() -> &'static [Value] {
-    static TOOLS_THERE_ARE: LazyLock<Vec<Value>> = LazyLock::new(|| {
-        let mut tools = tools::describe::<PageCall<Surface>>();
-        tools.retain(|tool| PAGE_TOOLS.iter().any(|name| tool["name"] == *name));
-        tools.extend(tools::describe::<WindowCall>());
-        tools.extend(tools::describe::<MiaCall>());
-        tools
-    });
-    &TOOLS_THERE_ARE
+    &TOOLS_THERE_ARE.all
 }
 
 /// An MCP server for whoever debugs mia. It looks for the mia anew with each call, so that this

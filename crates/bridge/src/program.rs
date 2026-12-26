@@ -2,12 +2,12 @@
 
 use std::{
     env,
-    io::{self, BufRead, BufReader, Read as _, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
     path::PathBuf,
     process::ExitCode,
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     thread,
     time::Duration,
 };
@@ -31,16 +31,34 @@ pub fn mcp(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> ExitCo
     if env::var_os(SOCKET).is_none() {
         return debug(folders);
     }
-    let Some(lines) = within(LIMIT, || say(Purpose::Mcp)).flatten() else {
-        eprintln!("Mia is not running, or this is not one of its sessions");
-        return ExitCode::FAILURE;
-    };
-    relay(lines.into_rest())
+    mcp_with(&env_access(), io::stdin(), io::stdout(), io::stderr())
 }
 
-/// An MCP server on standard input and output, with the tools that show and operate the mia that
-/// can be debugged and listens in one of the folders.
-pub fn debug(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> ExitCode {
+/// Runs an MCP connection to [`Bridge`](crate::Bridge) over `input` and `output` using the
+/// variables from [`Bridge::grant`](crate::Bridge::grant).
+pub fn mcp_with(
+    access: &[(&str, String)],
+    input: impl Read + Send + 'static,
+    output: impl Write,
+    mut stderr: impl Write,
+) -> ExitCode {
+    let Some(lines) = greet(access, || Purpose::Mcp) else {
+        let _ = writeln!(
+            stderr,
+            "Mia is not running, or this is not one of its sessions"
+        );
+        let _ = stderr.flush();
+        return ExitCode::FAILURE;
+    };
+    relay(lines.into_rest(), input, output)
+}
+
+/// Runs the debug MCP server over `input` and `output` against any Mia listening in `folders`.
+pub fn debug_with(
+    folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static,
+    input: impl Read + Send + 'static,
+    output: impl Write,
+) -> ExitCode {
     let Ok((client, server)) = UnixStream::pair() else {
         return ExitCode::FAILURE;
     };
@@ -52,20 +70,62 @@ pub fn debug(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> Exit
         sender.close();
         io::Result::Ok(())
     });
-    relay(BufReader::new(client))
+    relay(BufReader::new(client), input, output)
+}
+
+/// Runs a session hook over `input`, `stdout` and `stderr` using the variables from
+/// [`Bridge::grant`](crate::Bridge::grant).
+pub fn hook_with(
+    access: &[(&str, String)],
+    event: &str,
+    wait: bool,
+    input: impl Read + Send + 'static,
+    mut stdout: impl Write,
+    mut stderr: impl Write,
+) -> ExitCode {
+    let event = event.to_owned();
+    let output = if wait {
+        greet(access, move || {
+            Purpose::WaitingHook(read_input(event, input))
+        })
+        .and_then(|mut lines| lines.receive())
+    } else {
+        call_hook(access, event, input)
+    };
+    let HookOutput {
+        stdout: out,
+        stderr: err,
+        code,
+    } = output.unwrap_or_default();
+    let _ = stdout.write_all(out.as_bytes());
+    let _ = stdout.flush();
+    let _ = stderr.write_all(err.as_bytes());
+    let _ = stderr.flush();
+    ExitCode::from(code)
+}
+
+/// An MCP server on standard input and output, with the tools that show and operate the mia that
+/// can be debugged and listens in one of the folders.
+pub fn debug(folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) -> ExitCode {
+    debug_with(folders, io::stdin(), io::stdout())
 }
 
 /// Passes on what the client and the server say, until either of them leaves.
-fn relay(server: BufReader<UnixStream>) -> ExitCode {
+fn relay(
+    mut server: BufReader<UnixStream>,
+    input: impl Read + Send + 'static,
+    output: impl Write,
+) -> ExitCode {
     let Ok(mut to_server) = server.get_ref().try_clone() else {
         return ExitCode::FAILURE;
     };
     thread::spawn(move || {
-        let _ = pass_on(io::stdin().lock(), &mut to_server);
+        let _ = pass_on(BufReader::new(input), &mut to_server);
         // The client has left. The server hangs up once it has said everything.
         let _ = to_server.shutdown(Shutdown::Write);
     });
-    let _ = pass_on(server, io::stdout().lock());
+    let _ = pass_on(&mut server, output);
+    let _ = server.get_ref().shutdown(Shutdown::Both);
     ExitCode::SUCCESS
 }
 
@@ -90,42 +150,102 @@ fn pass_on(mut from: impl BufRead, mut to: impl Write) -> io::Result<()> {
 /// the session, it soon ends in silence and with success: agents take anything else for an
 /// objection.
 pub fn hook(event: &str, wait: bool) -> ExitCode {
-    let event = event.to_owned();
-    let output = if wait {
-        within(LIMIT, move || say(Purpose::WaitingHook(input(event))))
-            .flatten()
-            .and_then(|mut lines| lines.receive())
-    } else {
-        within(LIMIT, move || say(Purpose::Hook(input(event)))?.receive()).flatten()
-    };
-    let HookOutput {
-        stdout,
-        stderr,
-        code,
-    } = output.unwrap_or_default();
-    let _ = io::stdout().write_all(stdout.as_bytes());
-    let _ = io::stdout().flush();
-    let _ = io::stderr().write_all(stderr.as_bytes());
-    ExitCode::from(code)
+    hook_with(
+        &env_access(),
+        event,
+        wait,
+        io::stdin(),
+        io::stdout(),
+        io::stderr(),
+    )
 }
 
-fn input(event: String) -> HookInput {
+fn read_input(event: String, mut stream: impl Read) -> HookInput {
     let mut input = Vec::new();
-    let _ = io::stdin().read_to_end(&mut input);
+    let _ = stream.read_to_end(&mut input);
     HookInput {
         event,
         input: String::from_utf8_lossy(&input).into_owned(),
     }
 }
 
-/// Greets mia. `None` if it is gone or does not know the session.
-fn say(purpose: Purpose) -> Option<Lines> {
-    let stream = UnixStream::connect(env::var_os(SOCKET)?).ok()?;
+/// Greets mia within [`LIMIT`], closing any half-open socket if time runs out.
+fn greet(
+    access: &[(&str, String)],
+    purpose: impl FnOnce() -> Purpose + Send + 'static,
+) -> Option<Lines> {
+    let (socket, token) = access_pair(access)?;
+    let opened = Arc::new(Mutex::new(None));
+    let slot = opened.clone();
+    let result = within(LIMIT, move || say_to(&socket, token, purpose(), &slot));
+    if result.is_none() {
+        close_opened(&opened);
+    }
+    result.flatten()
+}
+
+fn call_hook(
+    access: &[(&str, String)],
+    event: String,
+    input: impl Read + Send + 'static,
+) -> Option<HookOutput> {
+    let (socket, token) = access_pair(access)?;
+    let opened = Arc::new(Mutex::new(None));
+    let slot = opened.clone();
+    let result = within(LIMIT, move || {
+        say_to(
+            &socket,
+            token,
+            Purpose::Hook(read_input(event, input)),
+            &slot,
+        )?
+        .receive()
+    });
+    if result.is_none() {
+        close_opened(&opened);
+    }
+    result.flatten()
+}
+
+fn close_opened(opened: &Mutex<Option<UnixStream>>) {
+    let guard = opened.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(stream) = guard.as_ref() {
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+}
+
+fn say_to(
+    socket: &str,
+    token: String,
+    purpose: Purpose,
+    opened: &Mutex<Option<UnixStream>>,
+) -> Option<Lines> {
+    let stream = UnixStream::connect(socket).ok()?;
+    *opened.lock().unwrap_or_else(PoisonError::into_inner) = stream.try_clone().ok();
     let mut lines = Lines::new(stream.try_clone().ok()?);
-    let token = env::var(TOKEN).ok()?;
     Sender::new(stream).send(&Hello { token, purpose });
     lines.receive::<Welcome>()?;
     Some(lines)
+}
+
+fn env_access() -> Vec<(&'static str, String)> {
+    let mut access = Vec::with_capacity(2);
+    if let Ok(socket) = env::var(SOCKET) {
+        access.push((SOCKET, socket));
+    }
+    if let Ok(token) = env::var(TOKEN) {
+        access.push((TOKEN, token));
+    }
+    access
+}
+
+fn access_pair(access: &[(&str, String)]) -> Option<(String, String)> {
+    let find = |name| {
+        access
+            .iter()
+            .find_map(|(key, value)| (*key == name).then(|| value.clone()))
+    };
+    Some((find(SOCKET)?, find(TOKEN)?))
 }
 
 /// Does `work` on a thread of its own, and no longer waits for it after `limit`.
