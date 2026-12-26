@@ -8,6 +8,7 @@ drop-it = 取りやめる
 no-items-yet = アイテムはまだありません
 what-an-item-is = アイテムは、終わるまで見届ける仕事です。ボットもあなたも作成できます。
 new-item = 新しいアイテム
+create-an-item = アイテムを作成
 waits-for-others = 待機中
 canceled = 取りやめ
 noted-down = 書き留めました

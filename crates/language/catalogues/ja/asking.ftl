@@ -9,6 +9,7 @@ allow-once = 今回だけ許可
 allow-in-this-session = このセッションでは常に許可
 has-a-question = { $who }から質問があります
 answer-it = 回答する
+in-your-own-words-more = 自分の言葉で…
 asks-elsewhere = { $who }がエージェント自身の画面で質問しています
 go-there = 見に行く
 tries-again-now = 再試行しています。

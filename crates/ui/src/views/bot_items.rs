@@ -18,8 +18,9 @@ use super::{automations, new_item};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Called, DecisionCard, Icon, KeyboardRing as _,
     Language, STRONG, Stands, TextSize as _, Tones,
+    asking::Asked,
     bot::pause_in,
-    empty_state, height, icon_button, pt, radius, section_label,
+    button, empty_state, height, icon_button, pt, radius, section_label,
     window::{
         desk::{Desk, Page, Shown},
         entries, landing,
@@ -230,6 +231,13 @@ impl BotItems {
     ) -> Option<AnyElement> {
         let desk = &self.desk.clone();
         let l = cx.language();
+        let active_in_chat = {
+            let state = desk.read(cx);
+            state
+                .current()
+                .filter(|session| session.mode == mia_domain::Mode::Chat)
+                .and_then(|session| state.question(session.id, cx))
+        };
         let card = |card: DecisionCard| div().pb(pt(6.)).child(card).into_any_element();
         let line = match line {
             Line::Bot => {
@@ -240,12 +248,23 @@ impl BotItems {
                 .justify_between()
                 .into_any_element(),
             Line::Decision(item) => {
-                let workbench = desk.read(cx).workbench().clone();
-                let item = workbench.item(*item)?;
-                card(entries::decision(desk, item, Shown::InList, window, cx)?)
+                if active_in_chat == Some(Asked::ByItem(*item)) {
+                    self.collapsed_decision(*item, cx)?
+                } else {
+                    let workbench = desk.read(cx).workbench().clone();
+                    let item = workbench.item(*item)?;
+                    card(entries::decision(desk, item, Shown::InList, window, cx)?)
+                }
             }
             Line::Changes(worker) => card(landing::changes(desk, *worker, cx)?),
-            Line::Dialog(session) => card(entries::dialog(desk, *session, window, cx)?),
+            Line::Dialog(session) => {
+                if matches!(&active_in_chat, Some(Asked::BySession(active, _)) if active == session)
+                {
+                    self.collapsed_dialog(*session, cx)?
+                } else {
+                    card(entries::dialog(desk, *session, window, cx)?)
+                }
+            }
             Line::Page(session, wish) => card(entries::page(desk, *session, wish, cx)?),
             Line::Failing(automation) => card(entries::automation(desk, *automation, cx)?),
             Line::Chain(chain) => card(entries::chain(desk, *chain, Shown::InList, cx)?),
@@ -384,11 +403,79 @@ impl BotItems {
         )
     }
 
+    fn collapsed_decision(&self, item_id: ItemId, cx: &App) -> Option<AnyElement> {
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let item = workbench.item(item_id)?;
+        let mia_domain::ItemState::NeedsYou(decision) = item.state() else {
+            return None;
+        };
+        let l = cx.language();
+        let title = format!("#{} {}", item.number, item.title);
+        let since = l.elapsed(state.now().duration_since(item.since()));
+        let desk = self.desk.clone();
+        Some(
+            crate::Row::new(ElementId::Uuid(item.id.into()), title, move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_item(item_id, cx));
+            })
+            .detail(decision.question.clone())
+            .time(since)
+            .sign(Some(crate::Sign::NeedsYou))
+            .selected(true)
+            .into_any_element(),
+        )
+    }
+
+    fn collapsed_dialog(&self, session_id: SessionId, cx: &App) -> Option<AnyElement> {
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let session = workbench.session(session_id)?;
+        let l = cx.language();
+        let title = l.session(session, workbench);
+        let detail = state
+            .close_look(session_id)
+            .and_then(|closeup| closeup.read(cx).live().inquiries.first().cloned())
+            .map(|inquiry| match &inquiry.subject {
+                mia_domain::Subject::Tool { call, .. } => {
+                    call.title.lines().next().unwrap_or_default().to_owned()
+                }
+                mia_domain::Subject::Decisions(decisions) => decisions
+                    .first()
+                    .map(|it| it.question.clone())
+                    .unwrap_or_default(),
+                mia_domain::Subject::Elsewhere { words, .. } => words
+                    .clone()
+                    .unwrap_or_else(|| l.asks_elsewhere(&state.who(session, cx))),
+            })
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or_else(|| l.progress(session, state.now()));
+        let since = l.elapsed(state.now().duration_since(session.since));
+        let desk = self.desk.clone();
+        Some(
+            crate::Row::new(
+                ElementId::Uuid(session_id.into()),
+                title,
+                move |_, _, cx| {
+                    desk.update(cx, |desk, cx| desk.open(session_id, cx));
+                },
+            )
+            .detail(detail)
+            .time(since)
+            .sign(Some(crate::Sign::NeedsYou))
+            .selected(true)
+            .into_any_element(),
+        )
+    }
+
     fn nothing(&self, cx: &App) -> impl IntoElement {
         let l = cx.language();
+        let (space, desk) = (self.space, self.desk.clone());
+        let action = button("create-item", l.create_an_item())
+            .on_click(move |_, window, cx| new_item::open(space, &desk, window, cx));
         empty_state(l.no_items_yet(), l.what_an_item_is(), cx)
             .w_full()
             .pt(pt(48.))
+            .child(div().pt(pt(8.)).child(action))
     }
 }
 

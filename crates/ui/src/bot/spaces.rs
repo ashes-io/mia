@@ -1,3 +1,5 @@
+use std::{cell::RefCell, rc::Rc};
+
 use gpui_kit::{
     component::{
         button::Button,
@@ -38,8 +40,28 @@ pub fn join(
             let (desk, project) = (desk.clone(), *project);
             let item = PopupMenuItem::new(name.clone());
             menu.item(item.on_click(move |_, _, cx| {
+                let open_when_ready = desk.read(cx).page().is_none();
                 let command = BotCommand::Join { bot, project };
                 desk.update(cx, |desk, cx| desk.send(command, cx));
+                if open_when_ready {
+                    let target = Space::in_project(bot, project);
+                    if let Some(home) = desk.read(cx).workbench().home(target).map(|it| it.id) {
+                        desk.update(cx, |desk, cx| desk.open(home, cx));
+                        return;
+                    }
+                    let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
+                    let slot = held.clone();
+                    let sub = cx.observe(&desk, move |desk, cx| {
+                        let home = desk.read(cx).workbench().home(target).map(|it| it.id);
+                        if let Some(home) = home {
+                            slot.borrow_mut().take();
+                            if desk.read(cx).page().is_none() {
+                                desk.update(cx, |desk, cx| desk.open(home, cx));
+                            }
+                        }
+                    });
+                    *held.borrow_mut() = Some(sub);
+                }
             }))
         })
     }))

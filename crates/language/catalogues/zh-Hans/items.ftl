@@ -10,6 +10,7 @@ drop-it = 放弃
 no-items-yet = 暂无事项
 what-an-item-is = 事项是持续跟进直至完成的工作，bot和你都可以创建。
 new-item = 新建事项
+create-an-item = 创建事项
 waits-for-others = 等待外部
 canceled = 已取消
 noted-down = 已记录

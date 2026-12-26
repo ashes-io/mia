@@ -599,9 +599,11 @@ async fn questions_shown_in_the_side_panel_and_above_the_field_share_one_reply(
         .find(|it| it.id == id(home))
         .unwrap();
     session.state = SessionState::Asking(Dialog::Question);
+    // Split worker #12 (active) beside Home so both the side panel's BotItems card and Home's
+    // Composer card are visible simultaneously and share one Reply.
     let memory = json!({
         "language": "English",
-        "panes": sample::panes(&[&[home]]),
+        "panes": sample::panes(&[&[12, home]]),
         "panel": "Items",
         "side_open": true,
     });
@@ -613,9 +615,24 @@ async fn questions_shown_in_the_side_panel_and_above_the_field_share_one_reply(
     let talk = Script::since(9).after(0, user("Fix it")).now(live);
     let backstage = Backstage::with([(id(home), talk)]);
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.resize(1500., 900.);
 
     user.click_in("side", "An error of its own");
-    user.click("Message");
+
+    // Once Home itself becomes the focused pane, BotItems collapses the duplicate card in "side"
+    // to a compact linked row while Home's Composer keeps the shared draft reply.
+    let home_field = user.see(|window| window.find_all_by_label("Message")[1].bounds().center());
+    user.click_at(gpui_kit::MouseButton::Left, home_field);
+    assert!(
+        !user.see(|window| {
+            !window
+                .within("side")
+                .find_all_by_label("An error of its own")
+                .is_empty()
+        }),
+        "focused session's duplicate inquiry card in BotItems should collapse to a compact row"
+    );
+
     user.type_in("0.9");
     user.press("enter");
 

@@ -10,6 +10,7 @@ drop-it = Drop it
 no-items-yet = No items yet
 what-an-item-is = An item is work that is followed until it is done. Your bot creates them, and so can you.
 new-item = New item
+create-an-item = Create an item
 waits-for-others = Waiting
 canceled = Canceled
 noted-down = Noted down

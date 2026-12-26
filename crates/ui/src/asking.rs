@@ -427,7 +427,12 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
         Shown::InPlace => IN_PLACE,
     };
     if !call.changes.is_empty() {
-        let ground = div().well(cx).py(pt(6.)).overflow_hidden();
+        let ground = div()
+            .id("diff-well")
+            .max_h(pt(180.))
+            .overflow_y_scroll()
+            .well(cx)
+            .py(pt(6.));
         return Some(
             ground
                 .child(diff(&call.changes, lines, cx))
@@ -448,6 +453,8 @@ fn evidence(call: &ToolCall, shown: Shown, cx: &App) -> Option<AnyElement> {
             .role(Role::Label)
             .aria_label(text.clone())
             .test_support()
+            .max_h(pt(180.))
+            .overflow_y_scroll()
             .px(pt(8.))
             .py(pt(6.))
             .well(cx)

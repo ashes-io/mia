@@ -251,3 +251,105 @@ async fn remote_window_shows_whose_machine_it_is_what_waits_and_browses_service_
         [ProjectCommand::Add(PathBuf::from("/srv/projects/orbit")).into()]
     );
 }
+
+#[gpui_kit::test]
+async fn new_bot_joins_trusted_project_and_refreshes_unmodified_template_fields_on_language_switch(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::test::TestWindowExt as _;
+    use mia_domain::{BotCommand, Role as SessionRole, Session, Space};
+
+    let mut user = User::of(fresh(), cx).await;
+    user.resize(1400., 2200.);
+    user.click("New bot");
+
+    // Trusted projects are checked by default under Projects; untrusted projects are excluded.
+    assert_eq!(
+        user.see(|window| window.within("details").find_by_label("shop-web").checked()),
+        Some(true)
+    );
+    assert!(user.see(|window| {
+        window
+            .within("details")
+            .find_all_by_label("stream-kit")
+            .is_empty()
+    }));
+    user.click_in("details", "shop-web");
+    assert_eq!(
+        user.see(|window| window.within("details").find_by_label("shop-web").checked()),
+        Some(false)
+    );
+    user.click_in("details", "shop-web");
+    assert_eq!(
+        user.see(|window| window.within("details").find_by_label("shop-web").checked()),
+        Some(true)
+    );
+
+    // Switching UI language updates unmodified template Position and Job fields live.
+    assert_eq!(user.find("Position").value(), Some("Engineer"));
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+    assert_eq!(user.find("职位").value(), Some("工程师"));
+    assert_eq!(
+        user.find("职责").value(),
+        Some("实现功能、修复问题，交付可合并的改动。")
+    );
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::EN), cx));
+    assert_eq!(user.find("Position").value(), Some("Engineer"));
+
+    // Editing Identity reveals "Edited · Reset to template", which restores the template identity.
+    user.click("Change");
+    user.press("ctrl-a");
+    user.type_in("You only write poems.");
+    assert!(user.sees("Edited · Reset to template"));
+    user.click("Edited · Reset to template");
+    assert!(!user.sees("Edited · Reset to template"));
+
+    // Creating the bot joins shop-web and opens its project Home directly.
+    user.click("Name");
+    user.type_in("Rowan");
+    user.click("Create Rowan");
+
+    let asked = user.asked();
+    let [Command::Bot(BotCommand::Create { bot, identity })] = &asked[..] else {
+        panic!("expected BotCommand::Create first, got {asked:#?}");
+    };
+    assert!(
+        identity.starts_with("You turn a wish into finished code"),
+        "expected reset template identity, got {identity:?}"
+    );
+    let bot = bot.clone();
+
+    let mut workbench = fresh();
+    let without_project = Session::new(
+        id(901),
+        SessionRole::Home(Space::without_project(bot.id)),
+        bot.agent.clone(),
+        sample::ago(0),
+    );
+    workbench.bots.push(bot.clone());
+    workbench.sessions.push(without_project);
+    user.backstage.sent.borrow_mut().clear();
+    user.show(Ok(workbench.clone()));
+
+    assert_eq!(
+        user.asked(),
+        [BotCommand::Join {
+            bot: bot.id,
+            project: id(1)
+        }
+        .into()]
+    );
+
+    let mut project_home = Session::new(
+        id(902),
+        SessionRole::Home(Space::in_project(bot.id, id(1))),
+        bot.agent.clone(),
+        sample::ago(0),
+    );
+    project_home.project = Some(id(1));
+    workbench.sessions.push(project_home);
+    user.show(Ok(workbench));
+
+    assert!(user.sees("Rowan (Engineer)"));
+    assert!(user.sees("shop-web, Waits for your first word, now"));
+}

@@ -10,6 +10,7 @@ allow-in-this-session = 在此会话中始终允许
 
 has-a-question = { $who }有问题需要你回答
 answer-it = 回答
+in-your-own-words-more = 自行填写…
 asks-elsewhere = { $who }在agent自带的界面中提问
 go-there = 前往
 
