@@ -36,17 +36,18 @@ use mia_domain::{Entry, MissionId, Passage, Session, SessionId, SessionState};
 pub use self::{
     bar::Bar,
     links::with_links_and_mentions,
-    names::{MENTION_LINK, board_mentions, composer_targets, general_mentions, prepare_markdown},
+    names::{board_mentions, composer_targets, general_mentions},
     notes::rounded,
-    prose::{Flow, prose, prose_with_links},
+    prose::{Flow, prose},
     said::{SPEAKS, bubble, pictured, speaker},
+    texts::{Prose, ProseBook},
 };
 
 use self::{
     bar::SAID,
     find::Finding,
     rows::{Earlier, Row, Rows, Step},
-    texts::{TextOf, Texts},
+    texts::TextOf,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Closeup, Surfaces as _, TextSize as _,
@@ -88,7 +89,7 @@ pub struct Conversation {
     rows: Rows,
     scroller: Entity<MessageScrollerState>,
     composer: Entity<Composer>,
-    texts: Texts,
+    texts: ProseBook<TextOf>,
     /// Steps that the user has opened or closed. All others do that by themselves.
     opened: HashMap<Step, bool>,
     /// Stretches of work that show all their steps, by the place of the first.
@@ -153,7 +154,7 @@ impl Conversation {
             rows: Rows::default(),
             scroller,
             composer,
-            texts: Texts::default(),
+            texts: ProseBook::default(),
             opened: HashMap::new(),
             open_work: HashSet::new(),
             unabridged: HashSet::new(),
@@ -245,7 +246,8 @@ impl Conversation {
             }
         }
         if let Some((place, text)) = written {
-            self.texts.settle(place, &text, cx);
+            self.texts
+                .move_entry(&TextOf::Writing, TextOf::Entry(place), &text, cx);
         }
     }
 

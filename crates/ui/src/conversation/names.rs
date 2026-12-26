@@ -1,7 +1,7 @@
 //! Names written with `@` in a post or message: whom they mean, how they stand out in blue, and
 //! which session opens when one is pressed.
 
-use std::{cmp::Reverse, fmt::Write as _, ops::Range, sync::Arc};
+use std::{cmp::Reverse, ops::Range};
 
 use mia_domain::{
     Board, Duty, Leads, Mission, Named, Party, ProjectId, SessionId, Space, Workbench,
@@ -9,23 +9,12 @@ use mia_domain::{
 
 use crate::Language;
 
-/// Prefix of internal Markdown links generated for clickable `@` mentions.
-pub const MENTION_LINK: &str = "mia-mention://";
-
 /// One `@` mention found in text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mention {
     pub range: Range<usize>,
     pub session: Option<SessionId>,
     pub named: Named,
-}
-
-/// Markdown text with clickable `@` mentions turned into internal links and non-clickable ones
-/// (such as `@everybody`) tracked for blue highlighting.
-pub struct PreparedMentions {
-    pub markdown: String,
-    pub sessions: Arc<Vec<SessionId>>,
-    pub plain_blue: Vec<Range<usize>>,
 }
 
 struct Candidate {
@@ -244,48 +233,6 @@ pub fn composer_targets(
     targets
 }
 
-/// Rewrites clickable `@` mentions into internal Markdown links while tracking non-clickable ones
-/// so they still stand in blue.
-pub fn prepare_markdown(text: &str, mentions: &[Mention]) -> PreparedMentions {
-    if mentions.is_empty() {
-        return PreparedMentions {
-            markdown: text.to_owned(),
-            sessions: Arc::new(Vec::new()),
-            plain_blue: Vec::new(),
-        };
-    }
-    let mut markdown = String::with_capacity(text.len() + mentions.len() * 24);
-    let mut sessions = Vec::new();
-    let mut plain_blue = Vec::new();
-    let mut last = 0;
-    for mention in mentions {
-        if mention.range.start < last || mention.range.end > text.len() {
-            continue;
-        }
-        markdown.push_str(&text[last..mention.range.start]);
-        let slice = &text[mention.range.clone()];
-        match mention.session {
-            Some(session) => {
-                let nth = sessions.len();
-                sessions.push(session);
-                let _ = write!(markdown, "[{slice}]({MENTION_LINK}{nth})");
-            }
-            None => {
-                let start = markdown.len();
-                markdown.push_str(slice);
-                plain_blue.push(start..markdown.len());
-            }
-        }
-        last = mention.range.end;
-    }
-    markdown.push_str(&text[last..]);
-    PreparedMentions {
-        markdown,
-        sessions: Arc::new(sessions),
-        plain_blue,
-    }
-}
-
 fn sort_candidates(candidates: &mut Vec<Candidate>) {
     candidates.retain(|it| !it.name.trim().is_empty());
     candidates.sort_by_key(|it| {
@@ -483,7 +430,7 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{board_mentions, composer_targets, general_mentions, prepare_markdown};
+    use super::{board_mentions, composer_targets, general_mentions};
     use crate::Language;
 
     fn id<T: From<Uuid>>(n: u128) -> T {
@@ -589,15 +536,6 @@ mod tests {
         assert_eq!(found[2].session, Some(id(3)));
         assert_eq!(found[3].session, Some(id(3)));
 
-        let prepared = prepare_markdown(text, &found);
-        assert!(prepared.markdown.contains("[@End to end](mia-mention://0)"));
-        assert!(prepared.markdown.contains("[@Prices](mia-mention://1)"));
-        assert_eq!(prepared.plain_blue.len(), 1);
-        assert_eq!(
-            &prepared.markdown[prepared.plain_blue[0].clone()],
-            "@everybody"
-        );
-
         let board = workbench.board(id(10)).unwrap();
         assert_eq!(
             composer_targets(
@@ -661,17 +599,6 @@ mod tests {
         let found = board_mentions(cjk, mission, &workbench, Language::ZH_HANS);
         let slices: Vec<_> = found.iter().map(|it| &cjk[it.range.clone()]).collect();
         assert_eq!(slices, ["@Prices", "@Celia"]);
-        let prepared = prepare_markdown(cjk, &found);
-        assert!(
-            prepared
-                .markdown
-                .contains("https://example.com/@Celia/spec")
-                && prepared
-                    .markdown
-                    .contains("<https://npmjs.com/package/@Prices>"),
-            "{}",
-            prepared.markdown
-        );
 
         for (text, language, tag) in [
             ("請@Prices確認，並通知@全體", Language::ZH_HANT, "@全體"),

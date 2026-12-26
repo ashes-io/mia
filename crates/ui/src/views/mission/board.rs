@@ -2,15 +2,11 @@
 //! faults and rounds, the user's own remarks, and the field below to write to everybody or to
 //! those named with `@`.
 
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::collections::HashMap;
 
 use gpui_kit::{
     base::{self, Disableable as _, ScrollBounce, SelectableText},
-    component::{
-        StyledExt as _, Theme,
-        scroll::Scrollbar,
-        text::{RangeHighlight, TextViewState},
-    },
+    component::{StyledExt as _, Theme, scroll::Scrollbar},
     prelude::*,
     *,
 };
@@ -27,12 +23,10 @@ use crate::{
     album::{Album, Thing, shown_pictures},
     circle,
     conversation::{
-        Bar, Flow, MENTION_LINK, SPEAKS, board_mentions, bubble, composer_targets, pictured,
-        prepare_markdown, prose_with_links, speaker, with_links_and_mentions,
+        Bar, Prose, ProseBook, SPEAKS, board_mentions, bubble, composer_targets, pictured, speaker,
+        with_links_and_mentions,
     },
-    icon_button,
-    link::open_link,
-    main_icon_button, portrait, pt, radius, sign, spoken, tag,
+    icon_button, main_icon_button, portrait, pt, radius, sign, spoken, tag,
     team::duty_tag,
     window::{desk::Desk, words::joined},
     words_field::{WordsField, Wrote},
@@ -46,7 +40,7 @@ pub(super) struct BoardView {
     mission: MissionId,
     lines: Vec<BoardLine>,
     list: ListState,
-    texts: HashMap<MessageId, PreparedBoardText>,
+    texts: ProseBook<MessageId>,
     albums: HashMap<Option<SessionId>, Entity<Album>>,
     words: Entity<WordsField>,
     posting: Option<Task<()>>,
@@ -68,14 +62,6 @@ struct EntryFrame<'a> {
     label: String,
 }
 
-struct PreparedBoardText {
-    raw: String,
-    language: Language,
-    state: Entity<TextViewState>,
-    sessions: Arc<Vec<SessionId>>,
-    plain_blue: Vec<Range<usize>>,
-}
-
 impl BoardView {
     pub fn new(
         mission: MissionId,
@@ -85,13 +71,11 @@ impl BoardView {
     ) -> Self {
         cx.observe(desk, |board, _, cx| board.follow(cx)).detach();
         cx.observe_global::<Language>(|board, cx| {
-            board.texts.clear();
             board.list.remeasure();
             cx.notify();
         })
         .detach();
         cx.observe_global::<Theme>(|board, cx| {
-            board.refresh_highlights(cx);
             board.list.remeasure();
             cx.notify();
         })
@@ -115,20 +99,13 @@ impl BoardView {
             mission,
             lines: Vec::new(),
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
-            texts: HashMap::new(),
+            texts: ProseBook::default(),
             albums: HashMap::new(),
             words,
             posting: None,
         };
         board.follow(cx);
         board
-    }
-
-    fn refresh_highlights(&mut self, cx: &mut App) {
-        let blue = cx.palette().blue.text;
-        for entry in self.texts.values() {
-            apply_plain_blue(&entry.state, &entry.plain_blue, blue, cx);
-        }
     }
 
     fn follow(&mut self, cx: &mut Context<Self>) {
@@ -210,54 +187,21 @@ impl BoardView {
         workbench: &Workbench,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (l, p) = (cx.language(), cx.palette());
-        let needs_build = self
-            .texts
-            .get(&id)
-            .is_none_or(|kept| kept.raw != raw || kept.language != l);
-        if needs_build {
-            let mentions = board_mentions(raw, mission, workbench, l);
-            let prepared = prepare_markdown(raw, &mentions);
-            let state = cx.new(|cx| TextViewState::markdown(&prepared.markdown, cx));
-            apply_plain_blue(&state, &prepared.plain_blue, p.blue.text, cx);
-            let plain_blue = prepared.plain_blue.clone();
-            if state.read(cx).is_parsing() {
-                let state_clone = state.clone();
-                let ranges = plain_blue.clone();
-                cx.observe(&state, move |_, _, cx| {
-                    apply_plain_blue(&state_clone, &ranges, cx.palette().blue.text, cx);
-                })
-                .detach();
-            }
-            self.texts.insert(
-                id,
-                PreparedBoardText {
-                    raw: raw.to_owned(),
-                    language: l,
-                    state,
-                    sessions: prepared.sessions,
-                    plain_blue,
-                },
-            );
-        }
-        let kept = self.texts.get(&id).expect("inserted above");
-        let state = kept.state.clone();
-        let sessions = kept.sessions.clone();
+        let mentions = board_mentions(raw, mission, workbench, cx.language());
         let desk = self.desk.clone();
         let mission_ref = mission.clone();
-        let on_link =
-            move |url: &SharedString, event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                if let Some(nth) = url.strip_prefix(MENTION_LINK) {
-                    if let Ok(nth) = nth.parse::<usize>()
-                        && let Some(&session) = sessions.get(nth)
-                    {
-                        opens(&desk, session, &mission_ref)(event, window, cx);
-                    }
-                    return;
-                }
-                open_link(url, cx);
-            };
-        prose_with_links(&state, Flow::Still, on_link, cx).into_any_element()
+        self.texts.draw(
+            id,
+            Prose::still(raw, mentions),
+            |this, _, cx| {
+                this.list.remeasure();
+                cx.notify();
+            },
+            move |session, event, window, cx| {
+                opens(&desk, session, &mission_ref)(event, window, cx);
+            },
+            cx,
+        )
     }
 
     fn line(&mut self, entry: BoardLine, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -708,6 +652,7 @@ impl BoardView {
 impl Render for BoardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (l, p) = (cx.language(), cx.palette());
+        self.texts.begin_frame();
         let is_empty = self.lines.is_empty();
         let view = cx.weak_entity();
         let entries = list(self.list.clone(), move |nth, _, cx| {
@@ -756,28 +701,6 @@ impl Render for BoardView {
             .child(middle)
             .children(self.composer(cx))
     }
-}
-
-fn apply_plain_blue(
-    state: &Entity<TextViewState>,
-    ranges: &[Range<usize>],
-    blue: Rgba,
-    cx: &mut App,
-) {
-    if ranges.is_empty() {
-        return;
-    }
-    let rendered = state.read(cx).rendered_text();
-    let highlights: Vec<_> = ranges
-        .iter()
-        .filter_map(|range| {
-            let range = rendered.range_for_source(range.clone())?;
-            Some(RangeHighlight::new(range, gpui_kit::transparent_black()).with_foreground(blue))
-        })
-        .collect();
-    state.update(cx, |state, cx| {
-        state.set_range_highlights(highlights, cx).ok();
-    });
 }
 
 /// Finds the round and structured judgement on `gate` that corresponds to `message`.
