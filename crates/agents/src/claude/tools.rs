@@ -122,11 +122,10 @@ pub fn end(is_error: bool, meta: Option<&ResultMeta>) -> ToolEnd {
 }
 
 /// What a tool gave back, for the user to read. Pictures are left out.
-pub fn output(call: &ToolCall, end: ToolEnd, content: &Value, result: &Value) -> String {
+pub fn output(end: ToolEnd, content: &Value, result: &Value) -> String {
     match (end, content) {
         // All there is then is an instruction to the model.
         (ToolEnd::Denied | ToolEnd::Canceled, _) => String::new(),
-        (ToolEnd::Succeeded, _) if !call.changes.is_empty() => String::new(),
         // The content has tags around it that are meant for the model.
         (ToolEnd::Failed, _) if result.is_string() => result.as_str().unwrap_or_default().into(),
         // Of a command the model is even told that it printed nothing.

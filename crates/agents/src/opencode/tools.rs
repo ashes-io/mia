@@ -251,9 +251,6 @@ pub fn finish_success(
     } else {
         ToolEnd::Succeeded
     };
-    if end == ToolEnd::Succeeded && !call.changes.is_empty() {
-        return (end, String::new());
-    }
     (end, text)
 }
 
@@ -428,8 +425,8 @@ mod tests {
         });
         let (mut call, snapshot) = call("c2".into(), "write", &input, dir.path(), &[]);
         let content = json!([{"type": "text", "text": "Created file successfully: new.txt"}]);
-        let (end, output) = finish_success(&mut call, snapshot, &content, &json!({}));
-        assert_eq!((end, output.as_str()), (ToolEnd::Succeeded, ""));
+        let (end, _) = finish_success(&mut call, snapshot, &content, &json!({}));
+        assert_eq!(end, ToolEnd::Succeeded);
         assert_eq!(
             call.changes,
             vec![FileChange {

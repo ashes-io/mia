@@ -133,11 +133,11 @@ impl Connection for Chat {
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
-        let request = lock(&self.requests).remove(inquiry);
-        let Some(request) = request else { return };
         if !self.reporter.answer(inquiry, response.clone()) {
             return;
         }
+        let request = lock(&self.requests).remove(inquiry);
+        let Some(request) = request else { return };
         let is_question = request.tool_name == tools::ASK_USER;
         let answer = match &response {
             Response::Answers(answers) if is_question => {
@@ -368,7 +368,7 @@ impl Reader {
             if let Some(done) = done {
                 call.changes = vec![done];
             }
-            let output = tools::output(&call, end, &content, &results.tool_use_result);
+            let output = tools::output(end, &content, &results.tool_use_result);
             self.tell(Update::Entry(Entry::Tool { call, end, output }));
         }
     }
@@ -393,6 +393,7 @@ impl Reader {
 
     fn end(&mut self, result: TurnResult) {
         self.steps.end_turn();
+        lock(&self.requests).clear();
         let windows = result.model_usage.iter();
         self.windows
             .extend(windows.map(|(model, usage)| (model.clone(), usage.context_window)));

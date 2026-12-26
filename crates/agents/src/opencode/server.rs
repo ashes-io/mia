@@ -4,8 +4,6 @@ use std::{
     io::{BufRead as _, BufReader},
     path::Path,
     process::Command,
-    sync::mpsc::{self, Receiver},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -19,12 +17,11 @@ use ureq::{
 use uuid::Uuid;
 
 use crate::{
-    Leash, OpenError, Speaker, Tap,
+    Leash, OpenError,
     program::{Output, PATIENCE, Program, Said},
 };
 
 const CONNECTING: Duration = Duration::from_secs(10);
-const PENDING: usize = 256;
 
 pub struct Server {
     pub client: Client,
@@ -40,7 +37,6 @@ pub struct Client {
     base: String,
     directory: String,
     auth: HeaderValue,
-    tap: Tap,
 }
 
 impl Server {
@@ -103,7 +99,6 @@ impl Server {
             base: base.clone(),
             directory,
             auth,
-            tap: leash.tap.clone(),
         };
         Ok(Self {
             client,
@@ -114,7 +109,7 @@ impl Server {
     }
 
     /// Connects to `/api/event` before any turn runs and streams every event followed by `Said::End`.
-    pub fn events(self) -> Result<(Client, Receiver<Said>), OpenError> {
+    pub fn events(self) -> Result<(Client, Output), OpenError> {
         let Self { client, output, .. } = self;
         let uri: Uri = format!("{}/api/event", client.base)
             .parse()
@@ -139,36 +134,16 @@ impl Server {
                 parts.status
             )));
         }
-        let (end_tx, end_rx) = mpsc::sync_channel(1);
-        thread::spawn(move || {
-            loop {
-                if let Said::End(crash) = output.next() {
-                    let _ = end_tx.send(crash);
-                    break;
-                }
-            }
-        });
-        let tap = client.tap.clone();
-        let (sender, events) = mpsc::sync_channel(PENDING);
-        thread::spawn(move || {
-            let reader = BufReader::new(body.into_reader());
-            for line in reader.split(b'\n').map_while(Result::ok) {
+        let lines = BufReader::new(body.into_reader())
+            .split(b'\n')
+            .map_while(Result::ok)
+            .filter_map(|line| {
                 let line = String::from_utf8_lossy(&line);
-                let line = line.trim_end_matches('\r');
-                if let Some(rest) = line.strip_prefix("data:") {
-                    let payload = rest.strip_prefix(' ').unwrap_or(rest).to_owned();
-                    if !payload.is_empty() {
-                        tap.hear(Speaker::Agent, || payload.clone());
-                        if sender.send(Said::Line(payload)).is_err() {
-                            return;
-                        }
-                    }
-                }
-            }
-            let crash = end_rx.recv().unwrap_or(None);
-            let _ = sender.send(Said::End(crash));
-        });
-        Ok((client, events))
+                let rest = line.trim_end_matches('\r').strip_prefix("data:")?;
+                let payload = rest.strip_prefix(' ').unwrap_or(rest);
+                (!payload.is_empty()).then(|| payload.to_owned())
+            });
+        Ok((client, output.instead(lines)))
     }
 }
 

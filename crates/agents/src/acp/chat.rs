@@ -249,12 +249,12 @@ impl Connection for Chat {
 impl Shared {
     fn answer(&self, inquiry: &InquiryId, response: Response) {
         let mut state = self.state();
-        let Some(asked) = state.asked.remove(inquiry) else {
-            return;
-        };
         if !self.reporter.answer(inquiry, response.clone()) {
             return;
         }
+        let Some(asked) = state.asked.remove(inquiry) else {
+            return;
+        };
         let result = match (&asked.matter, response) {
             (Matter::Permission { tool, options }, Response::Approval(id)) => {
                 let chosen = options.iter().find(|option| option.option_id == id);
@@ -472,7 +472,7 @@ impl Shared {
         };
         call.is_over = end.is_some();
         let call = tools::call(&tool);
-        let output = tools::output(&tool, &call, end);
+        let output = tools::output(&tool);
         self.tell(match end {
             Some(end) => Update::Entry(Entry::Tool { call, end, output }),
             None => Update::Running(Running { call, output }),

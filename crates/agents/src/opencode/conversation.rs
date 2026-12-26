@@ -26,9 +26,10 @@ use super::{
     server::Client,
     tools::{self, Snapshot},
 };
-use crate::{Author, Connection, Input, Settings, Setup, program::Said, reporter::Reporter};
-
-const GRACE: Duration = Duration::from_secs(5);
+use crate::{
+    Author, Connection, Input, Settings, Setup, program::Output, reporter::Reporter,
+    terminal::GRACE,
+};
 
 pub struct Conversation {
     client: Arc<Client>,
@@ -113,7 +114,7 @@ struct RunningShell {
 
 pub(crate) struct Opened {
     pub client: Client,
-    pub events: Receiver<Said>,
+    pub events: Output,
     pub session: String,
     pub defaults: Defaults,
     pub terminal: Option<Arc<Terminal>>,
@@ -171,49 +172,37 @@ impl Conversation {
         }
 
         let reader_terminal = terminal.clone();
-        let reader_orders = orders_tx.clone();
-        let reader_shared = shared.clone();
-        let reader_client = Arc::downgrade(&client);
-        thread::spawn(move || {
-            let mut reader = Reader {
-                client: reader_client,
-                shared: reader_shared,
-                orders: reader_orders,
-                is_terminal,
-                model: String::new(),
-                attempts: 0,
-                used: Usage::default(),
-                tool_names: HashMap::new(),
-                known_calls: HashMap::new(),
-                snapshots: HashMap::new(),
-                running_shells: HashMap::new(),
-                call_to_shell: HashMap::new(),
-                background_calls: HashMap::new(),
-                subagent_sessions: HashSet::new(),
-            };
-            let crash = loop {
-                match events.recv() {
-                    Ok(Said::Line(line)) => {
-                        if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                            reader.hear(event);
-                        }
-                    }
-                    Ok(Said::End(crash)) => break crash,
-                    Err(_) => break None,
+        let finish_shared = shared.clone();
+        let mut reader = Reader {
+            client: Arc::downgrade(&client),
+            shared: shared.clone(),
+            orders: orders_tx.clone(),
+            is_terminal,
+            model: String::new(),
+            attempts: 0,
+            used: Usage::default(),
+            tool_names: HashMap::new(),
+            known_calls: HashMap::new(),
+            snapshots: HashMap::new(),
+            running_shells: HashMap::new(),
+            call_to_shell: HashMap::new(),
+            background_calls: HashMap::new(),
+            subagent_sessions: HashSet::new(),
+        };
+        events.follow_then(
+            move |line| {
+                if let Ok(event) = serde_json::from_str::<Value>(line) {
+                    reader.hear(event);
                 }
-            };
-            if let Some(term) = reader_terminal {
-                term.stop(GRACE);
-                term.wait();
-            }
-            if let Some(crash) = crash {
-                reader
-                    .shared
-                    .reporter
-                    .tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
-            }
-            reader.shared.reporter.tell(Update::Signal(Signal::Exited));
-        });
+            },
+            move |crash| {
+                if let Some(term) = reader_terminal {
+                    term.stop(GRACE);
+                    term.wait();
+                }
+                finish_shared.reporter.exited(crash);
+            },
+        );
 
         Self {
             client,
@@ -495,7 +484,8 @@ fn spawn_worker(
                                 lock(&shared.state).denied_calls.insert(call_id);
                                 "reject"
                             }
-                            _ => "once",
+                            "once" => "once",
+                            _ => continue,
                         };
                         let _ = client.call(
                             "POST",
@@ -606,21 +596,10 @@ impl Connection for Conversation {
     }
 
     fn answer(&self, inquiry: &InquiryId, response: Response) {
-        let compatible = {
-            let asked = lock(&self.shared.asked);
-            matches!(
-                (asked.get(inquiry), &response),
-                (Some(Asked::Permission { .. }), Response::Approval(_))
-                    | (Some(Asked::Form { .. }), Response::Answers(_))
-            )
-        };
-        if !compatible {
+        if !self.shared.reporter.answer(inquiry, response.clone()) {
             return;
         }
-        let Some(asked) = lock(&self.shared.asked).remove(inquiry) else {
-            return;
-        };
-        if self.shared.reporter.answer(inquiry, response.clone()) {
+        if let Some(asked) = lock(&self.shared.asked).remove(inquiry) {
             let _ = self.orders.send(Order::Answer { asked, response });
         }
     }
@@ -1060,14 +1039,18 @@ impl Reader {
                         || lower.contains("interrupted")
                         || lower.contains("cancelled")
                         || lower.contains("canceled"));
-                let (end, output) = if is_denied {
-                    (ToolEnd::Denied, String::new())
+                let end = if is_denied {
+                    ToolEnd::Denied
                 } else if is_canceled {
-                    (ToolEnd::Canceled, reason)
+                    ToolEnd::Canceled
                 } else {
-                    (ToolEnd::Failed, reason)
+                    ToolEnd::Failed
                 };
-                self.tell(Update::Entry(Entry::Tool { call, end, output }));
+                self.tell(Update::Entry(Entry::Tool {
+                    call,
+                    end,
+                    output: reason,
+                }));
             }
             "permission.asked" => {
                 let Some(sid) = data["sessionID"].as_str() else {
