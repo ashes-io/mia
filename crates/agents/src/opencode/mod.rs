@@ -4,6 +4,7 @@
 mod conversation;
 mod server;
 mod tools;
+mod wire;
 
 use std::{
     collections::HashMap,
@@ -17,6 +18,7 @@ use mia_domain::{
     AgentId, AgentTile, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec, OptionValue,
     PermissionMode, Profile, Selection, TileColor, Version,
 };
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::{
@@ -25,6 +27,7 @@ use crate::{
 };
 use conversation::{Conversation, Opened};
 use server::{Client, Server};
+use wire::{ConfigEnvelope, DefaultModelEnvelope, ModelList, PluginList, RawModel};
 
 pub struct OpenCode;
 
@@ -213,8 +216,6 @@ fn session_config(setup: &Setup, is_terminal: bool) -> io::Result<Value> {
 }
 
 fn open_session(client: &Client, setup: &Setup, defaults: &Defaults) -> Result<String, OpenError> {
-    let rules = permission_rules(setup.settings.permission, &[]);
-    let chosen_model = model_ref(defaults, &setup.settings.selection);
     let session = match &setup.resume {
         Some(existing) => {
             if !existing.starts_with("ses_") {
@@ -225,58 +226,28 @@ fn open_session(client: &Client, setup: &Setup, defaults: &Defaults) -> Result<S
                 return Err(OpenError::ConversationLost);
             }
             if !(200..300).contains(&status) {
-                let reason = server::error_message(status, &body);
+                let reason = wire::error_message(status, &body);
                 if status == 400 && reason.contains("sessionID") {
                     return Err(OpenError::ConversationLost);
                 }
                 return Err(OpenError::Refused(reason));
             }
-            client.ask(
-                "PATCH",
-                &format!("/api/session/{existing}"),
-                Some(&json!({"permissions": rules})),
-            )?;
-            if let Some(model) = chosen_model {
-                let _ = client.call(
-                    "POST",
-                    &format!("/api/session/{existing}/model"),
-                    Some(&json!({"model": model})),
-                );
-            }
             existing.clone()
         }
         None => {
-            let mut body = json!({
-                "agent": "build",
-                "permissions": rules,
-            });
-            if let Some(model) = chosen_model {
-                body["model"] = model;
-            }
-            let created = client.ask("POST", "/api/session", Some(&body))?;
-            created["data"]["id"]
-                .as_str()
-                .or_else(|| created["id"].as_str())
+            let created = client.ask("POST", "/api/session", Some(&json!({"agent": "build"})))?;
+            wire::session_id(&created)
                 .ok_or_else(|| OpenError::Refused("OpenCode returned no session ID".into()))?
-                .to_owned()
         }
     };
-    apply_instructions(client, &session, &setup.instructions)?;
+    client.configure_session(
+        &session,
+        &setup.settings,
+        &[],
+        defaults,
+        Some(&setup.instructions),
+    )?;
     Ok(session)
-}
-
-pub(crate) fn apply_instructions(
-    client: &Client,
-    session: &str,
-    instructions: &str,
-) -> Result<(), OpenError> {
-    let path = format!("/api/experimental/session/{session}/instructions/entries/mia");
-    if instructions.is_empty() {
-        let _ = client.call("DELETE", &path, None)?;
-    } else {
-        client.ask("PUT", &path, Some(&json!({"value": instructions})))?;
-    }
-    Ok(())
 }
 
 pub(crate) fn permission_rules(mode: PermissionMode, session_allows: &[(String, String)]) -> Value {
@@ -350,50 +321,6 @@ pub(crate) fn model_ref(defaults: &Defaults, selection: &Selection) -> Option<Va
     Some(model)
 }
 
-struct RawModel {
-    provider_id: String,
-    provider_name: String,
-    id: String,
-    name: String,
-    context: Option<u64>,
-    output: Option<u64>,
-    variants: Vec<String>,
-    default_variant: Option<String>,
-}
-
-impl RawModel {
-    fn from_json(value: &Value) -> Option<Self> {
-        let provider_id = value["providerID"].as_str()?.to_owned();
-        let id = value["id"].as_str()?.to_owned();
-        let name = value["name"].as_str().unwrap_or(&id).to_owned();
-        let provider_name = value["providerName"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let variants = match &value["variants"] {
-            Value::Array(items) => items
-                .iter()
-                .filter_map(|it| it.as_str().or_else(|| it["id"].as_str()).map(str::to_owned))
-                .collect(),
-            Value::Object(map) => map.keys().cloned().collect(),
-            _ => Vec::new(),
-        };
-        let default_variant = value["experimental"]["defaultVariant"]
-            .as_str()
-            .map(str::to_owned);
-        Some(Self {
-            provider_id,
-            provider_name,
-            id,
-            name,
-            context: value["limit"]["context"].as_u64(),
-            output: value["limit"]["output"].as_u64(),
-            variants,
-            default_variant,
-        })
-    }
-}
-
 pub(crate) struct Catalog {
     models: Vec<RawModel>,
     pub default_model: Option<String>,
@@ -405,18 +332,15 @@ pub(crate) fn load_catalog(client: &Client) -> Result<Catalog, OpenError> {
     let deadline = Instant::now() + PATIENCE;
     let mut plugins_ready_at: Option<Instant> = None;
     let models = loop {
-        let plugins = client.ask("GET", "/api/plugin", None)?;
-        let has_plugins = plugins["data"].as_array().is_some_and(|it| !it.is_empty());
+        let plugins =
+            PluginList::deserialize(client.ask("GET", "/api/plugin", None)?).unwrap_or_default();
+        let has_plugins = !plugins.data.is_empty();
         if has_plugins && plugins_ready_at.is_none() {
             plugins_ready_at = Some(Instant::now());
         }
-        let raw = client.ask("GET", "/api/model", None)?;
-        let list: Vec<RawModel> = raw["data"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(RawModel::from_json)
-            .collect();
+        let raw =
+            ModelList::deserialize(client.ask("GET", "/api/model", None)?).unwrap_or_default();
+        let list: Vec<RawModel> = raw.data.iter().filter_map(RawModel::from_json).collect();
         if has_plugins
             && (!list.is_empty()
                 || plugins_ready_at.is_some_and(|since| since.elapsed() >= Duration::from_secs(2)))
@@ -429,38 +353,24 @@ pub(crate) fn load_catalog(client: &Client) -> Result<Catalog, OpenError> {
         thread::sleep(Duration::from_millis(20));
     };
 
-    let config = client.ask("GET", "/api/config", None)?;
-    let cfg_model = &config["data"]["model"];
-    let model_name = cfg_model["model"]
-        .as_str()
-        .or_else(|| cfg_model["id"].as_str());
-    let configured = match (cfg_model["providerID"].as_str(), model_name) {
-        (Some(provider), Some(model)) if !provider.is_empty() && !model.is_empty() => {
-            Some(format!("{provider}/{model}"))
-        }
-        _ => None,
-    };
-    let default_variant = cfg_model["variant"]
-        .as_str()
+    let config =
+        ConfigEnvelope::deserialize(client.ask("GET", "/api/config", None)?).unwrap_or_default();
+    let configured = config.data.model.full_id();
+    let default_variant = config
+        .data
+        .model
+        .variant
+        .as_deref()
         .filter(|it| !it.is_empty())
         .map(to_mia_level);
-    let mcp_servers = config["data"]["mcp"]["servers"]
-        .as_object()
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
+    let mcp_servers = config.data.mcp.servers.keys().cloned().collect();
 
     let fallback = match configured {
         Some(_) => None,
-        None => {
-            let def = client.ask("GET", "/api/model/default", None)?;
-            match (
-                def["data"]["providerID"].as_str(),
-                def["data"]["modelID"].as_str(),
-            ) {
-                (Some(provider), Some(model)) => Some(format!("{provider}/{model}")),
-                _ => None,
-            }
-        }
+        None => DefaultModelEnvelope::deserialize(client.ask("GET", "/api/model/default", None)?)
+            .unwrap_or_default()
+            .data
+            .full_id(),
     };
     Ok(Catalog {
         models,

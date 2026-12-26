@@ -16,8 +16,9 @@ use ureq::{
 };
 use uuid::Uuid;
 
+use super::{Defaults, model_ref, permission_rules, wire};
 use crate::{
-    Leash, OpenError,
+    Leash, OpenError, Settings,
     program::{Output, PATIENCE, Program, Said},
 };
 
@@ -195,33 +196,51 @@ impl Client {
         if (200..300).contains(&status) {
             Ok(parsed)
         } else {
-            Err(OpenError::Refused(error_message(status, &parsed)))
+            Err(OpenError::Refused(wire::error_message(status, &parsed)))
         }
+    }
+
+    /// Applies Mia's permissions, model selection and instructions to an OpenCode session.
+    /// Returns any model-selection complaint from the server without failing the session.
+    pub(crate) fn configure_session(
+        &self,
+        session: &str,
+        settings: &Settings,
+        session_allows: &[(String, String)],
+        defaults: &Defaults,
+        instructions: Option<&str>,
+    ) -> Result<Option<String>, OpenError> {
+        let rules = permission_rules(settings.permission, session_allows);
+        self.ask(
+            "PATCH",
+            &format!("/api/session/{session}"),
+            Some(&json!({"permissions": rules})),
+        )?;
+        let mut model_remark = None;
+        if let Some(model) = model_ref(defaults, &settings.selection) {
+            let (status, body) = self.call(
+                "POST",
+                &format!("/api/session/{session}/model"),
+                Some(&json!({"model": model})),
+            )?;
+            if !(200..300).contains(&status) {
+                model_remark = Some(wire::error_message(status, &body));
+            }
+        }
+        if let Some(instructions) = instructions {
+            let path = format!("/api/experimental/session/{session}/instructions/entries/mia");
+            if instructions.is_empty() {
+                let _ = self.call("DELETE", &path, None)?;
+            } else {
+                self.ask("PUT", &path, Some(&json!({"value": instructions})))?;
+            }
+        }
+        Ok(model_remark)
     }
 
     pub fn end(&self) {
         self.http.clone().shutdown();
         self.sse.clone().shutdown();
         self.program.end();
-    }
-}
-
-pub fn error_message(status: u16, body: &Value) -> String {
-    for candidate in [
-        &body["error"]["data"]["message"],
-        &body["error"]["message"],
-        &body["data"]["message"],
-        &body["message"],
-        &body["error"],
-    ] {
-        if let Some(text) = candidate.as_str()
-            && !text.is_empty()
-        {
-            return text.to_owned();
-        }
-    }
-    match body {
-        Value::String(text) if !text.is_empty() => text.clone(),
-        _ => format!("OpenCode server returned HTTP {status}"),
     }
 }

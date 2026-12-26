@@ -5,8 +5,7 @@ use std::{
     fs, mem,
     path::PathBuf,
     sync::{
-        Arc, Condvar, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -18,13 +17,14 @@ use mia_domain::{
     Answer, Approval, Context, Decision, Effect, Entry, InputId, Inquiry, InquiryId, Notice,
     Outcome, Passage, Response, Retry, Running, Signal, Subject, ToolCall, ToolEnd, Update, Usage,
 };
-use mia_terminal::{Event, State as TermState, Status, Terminal};
+use mia_terminal::{Event as TermEvent, State as TermState, Status, Terminal};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Defaults, apply_instructions, model_ref, permission_rules,
+    Defaults,
     server::Client,
     tools::{self, Snapshot},
+    wire::{self, Event, FormRequest, PermissionRequest},
 };
 use crate::{
     Author, Connection, Input, Settings, Setup, program::Output, reporter::Reporter,
@@ -34,7 +34,7 @@ use crate::{
 pub struct Conversation {
     client: Arc<Client>,
     shared: Arc<Shared>,
-    orders: Sender<Order>,
+    actions: Sender<Action>,
     terminal: Option<Arc<Terminal>>,
 }
 
@@ -48,39 +48,56 @@ impl Drop for Conversation {
 }
 
 struct Shared {
-    reporter: Reporter,
-    defaults: Defaults,
-    instructions: String,
-    folder: PathBuf,
-    interrupt_gen: AtomicU64,
-    sending: Mutex<()>,
-    shown: (Mutex<bool>, Condvar),
-    state: Mutex<SessionState>,
-    asked: Mutex<HashMap<InquiryId, Asked>>,
+    defaults: Arc<Defaults>,
+    session: Mutex<Session>,
+    shown_ready: Condvar,
 }
 
-struct SessionState {
-    session: String,
-    settings: Settings,
-    session_allows: Vec<(String, String)>,
-    waiting_mail: VecDeque<Input>,
-    by_inbox: HashMap<String, InputId>,
-    early_delivered: HashSet<String>,
-    undelivered: HashSet<String>,
-    denied_calls: HashSet<String>,
-    executing: bool,
-    background_shells: HashSet<String>,
-    cancelled_shells: HashSet<String>,
-    waking_inboxes: HashSet<String>,
+impl Shared {
+    fn dispatch(&self, sender: &Sender<Action>, actions: Vec<Action>) {
+        for action in actions {
+            let _ = sender.send(action);
+        }
+    }
 }
 
-enum Order {
-    Send { input: Input, generation: u64 },
-    FlushMail,
-    Interrupt { generation: u64 },
-    Answer { asked: Asked, response: Response },
-    Change(Settings),
-    AdoptSession(String),
+/// Declarative HTTP work emitted by [`Session`] transitions and carried out in order by one worker.
+#[derive(Debug)]
+pub(crate) enum Action {
+    PostInput {
+        session: String,
+        input_id: InputId,
+        generation: u64,
+        path: String,
+        body: Value,
+    },
+    DeleteInbox {
+        session: String,
+        inbox_id: String,
+    },
+    CancelShell {
+        shell_id: String,
+    },
+    InterruptSession {
+        session: String,
+    },
+    ConfigureSession {
+        session: String,
+        settings: Settings,
+        allows: Vec<(String, String)>,
+        instructions: Option<String>,
+        report_model_error: bool,
+    },
+    ReplyPermission {
+        session: String,
+        req_id: String,
+        decision: &'static str,
+    },
+    ReplyForm {
+        session: String,
+        form_id: String,
+        answer: Map<String, Value>,
+    },
 }
 
 #[derive(Clone)]
@@ -112,6 +129,47 @@ struct RunningShell {
     file: Option<PathBuf>,
 }
 
+#[derive(Default)]
+struct TurnState {
+    attempts: u32,
+    used: Usage,
+    tool_names: HashMap<String, String>,
+    known_calls: HashMap<String, ToolCall>,
+    snapshots: HashMap<String, Snapshot>,
+    running_shells: HashMap<String, RunningShell>,
+    call_to_shell: HashMap<String, String>,
+    background_calls: HashMap<String, (ToolCall, Option<PathBuf>)>,
+    background_shells: HashSet<String>,
+    awaiting_wake_shells: HashSet<String>,
+    woken_shells: HashSet<String>,
+    waking_inboxes: HashSet<String>,
+}
+
+/// Single owner of all conversation, turn, inbox, shell and inquiry state for one OpenCode session.
+struct Session {
+    reporter: Reporter,
+    defaults: Arc<Defaults>,
+    instructions: String,
+    folder: PathBuf,
+    is_terminal: bool,
+    shown: bool,
+    session: String,
+    settings: Settings,
+    session_allows: Vec<(String, String)>,
+    generation: u64,
+    executing: bool,
+    waiting_mail: VecDeque<Input>,
+    by_inbox: HashMap<String, InputId>,
+    early_delivered: HashSet<String>,
+    undelivered: HashSet<String>,
+    denied_calls: HashSet<String>,
+    cancelled_shells: HashSet<String>,
+    subagent_sessions: HashSet<String>,
+    asked: HashMap<InquiryId, Asked>,
+    model: String,
+    turn: TurnState,
+}
+
 pub(crate) struct Opened {
     pub client: Client,
     pub events: Output,
@@ -129,70 +187,64 @@ impl Conversation {
             defaults,
             terminal,
         } = opened;
-        let settings = setup.settings;
-        let instructions = setup.instructions;
-        let folder = setup.folder.path().to_owned();
+        let is_terminal = terminal.is_some();
+        let defaults = Arc::new(defaults);
         let client = Arc::new(client);
         let shared = Arc::new(Shared {
-            reporter,
-            defaults,
-            instructions,
-            folder,
-            interrupt_gen: AtomicU64::new(0),
-            sending: Mutex::new(()),
-            shown: (Mutex::new(false), Condvar::new()),
-            state: Mutex::new(SessionState {
-                session: session.clone(),
-                settings,
+            defaults: defaults.clone(),
+            session: Mutex::new(Session {
+                reporter,
+                defaults,
+                instructions: setup.instructions,
+                folder: setup.folder.path().to_owned(),
+                is_terminal,
+                shown: false,
+                session,
+                settings: setup.settings,
                 session_allows: Vec::new(),
+                generation: 0,
+                executing: false,
                 waiting_mail: VecDeque::new(),
                 by_inbox: HashMap::new(),
                 early_delivered: HashSet::new(),
                 undelivered: HashSet::new(),
                 denied_calls: HashSet::new(),
-                executing: false,
-                background_shells: HashSet::new(),
                 cancelled_shells: HashSet::new(),
-                waking_inboxes: HashSet::new(),
+                subagent_sessions: HashSet::new(),
+                asked: HashMap::new(),
+                model: String::new(),
+                turn: TurnState::default(),
             }),
-            asked: Mutex::new(HashMap::new()),
+            shown_ready: Condvar::new(),
         });
 
-        let is_terminal = terminal.is_some();
-        let (orders_tx, orders_rx) = mpsc::channel::<Order>();
-        spawn_worker(
-            Arc::downgrade(&client),
-            shared.clone(),
-            is_terminal,
-            orders_rx,
-        );
+        let (actions_tx, actions_rx) = mpsc::channel::<Action>();
+        spawn_worker(Arc::downgrade(&client), shared.clone(), actions_rx);
+
         match &terminal {
-            None => shared.reporter.tell(Update::Signal(Signal::Ready)),
+            None => lock(&shared.session)
+                .reporter
+                .tell(Update::Signal(Signal::Ready)),
             Some(term) => follow_terminal(term.clone(), shared.clone(), Arc::downgrade(&client)),
         }
 
         let reader_terminal = terminal.clone();
+        let event_shared = shared.clone();
         let finish_shared = shared.clone();
-        let mut reader = Reader {
-            client: Arc::downgrade(&client),
-            shared: shared.clone(),
-            orders: orders_tx.clone(),
-            is_terminal,
-            model: String::new(),
-            attempts: 0,
-            used: Usage::default(),
-            tool_names: HashMap::new(),
-            known_calls: HashMap::new(),
-            snapshots: HashMap::new(),
-            running_shells: HashMap::new(),
-            call_to_shell: HashMap::new(),
-            background_calls: HashMap::new(),
-            subagent_sessions: HashSet::new(),
-        };
+        let event_actions = actions_tx.clone();
         events.follow_then(
             move |line| {
-                if let Ok(event) = serde_json::from_str::<Value>(line) {
-                    reader.hear(event);
+                if let Ok(event) = serde_json::from_str::<Event>(line) {
+                    let (actions, shown) = {
+                        let mut session = lock(&event_shared.session);
+                        let before = session.shown;
+                        let actions = session.hear(event);
+                        (actions, !before && session.shown)
+                    };
+                    if shown {
+                        event_shared.shown_ready.notify_all();
+                    }
+                    event_shared.dispatch(&event_actions, actions);
                 }
             },
             move |crash| {
@@ -200,20 +252,44 @@ impl Conversation {
                     term.stop(GRACE);
                     term.wait();
                 }
-                finish_shared.reporter.exited(crash);
+                lock(&finish_shared.session).reporter.exited(crash);
             },
         );
 
         Self {
             client,
             shared,
-            orders: orders_tx,
+            actions: actions_tx,
             terminal,
         }
     }
 }
 
-fn follow_terminal(terminal: Arc<Terminal>, shared: Arc<Shared>, client: std::sync::Weak<Client>) {
+impl Connection for Conversation {
+    fn send(&self, input: Input) {
+        let actions = lock(&self.shared.session).send(input);
+        self.shared.dispatch(&self.actions, actions);
+    }
+
+    fn interrupt(&self) {
+        let actions = lock(&self.shared.session).interrupt();
+        self.shared.dispatch(&self.actions, actions);
+    }
+
+    fn answer(&self, inquiry: &InquiryId, response: Response) {
+        let actions = lock(&self.shared.session).answer(inquiry, response);
+        self.shared.dispatch(&self.actions, actions);
+    }
+
+    fn change(&self, settings: Settings) {
+        let actions = lock(&self.shared.session).change(settings);
+        self.shared.dispatch(&self.actions, actions);
+    }
+
+    fn hook(&self, _: HookInput, _: Responder<HookOutput>) {}
+}
+
+fn follow_terminal(terminal: Arc<Terminal>, shared: Arc<Shared>, client: Weak<Client>) {
     let events = terminal.subscribe();
     thread::spawn(move || {
         let is_idle =
@@ -223,714 +299,601 @@ fn follow_terminal(terminal: Arc<Terminal>, shared: Arc<Shared>, client: std::sy
             && terminal.exit().is_none()
             && let Some(event) = events.next_blocking()
         {
-            is_ready = matches!(&event, Event::Status(status) if is_idle(status));
+            is_ready = matches!(&event, TermEvent::Status(status) if is_idle(status));
         }
         if is_ready {
-            let (shown_lock, shown_cvar) = &shared.shown;
-            let guard = lock(shown_lock);
-            let _ = shown_cvar.wait_timeout_while(guard, Duration::from_secs(10), |shown| {
-                !*shown && terminal.exit().is_none()
-            });
+            let guard = lock(&shared.session);
+            let waited =
+                shared
+                    .shown_ready
+                    .wait_timeout_while(guard, Duration::from_secs(10), |s| {
+                        !s.shown && terminal.exit().is_none()
+                    });
+            let (guard, _) = waited.unwrap_or_else(PoisonError::into_inner);
             if terminal.exit().is_none() {
-                shared.reporter.tell(Update::Signal(Signal::Ready));
+                guard.reporter.tell(Update::Signal(Signal::Ready));
             }
+            drop(guard);
         }
         terminal.wait();
-        shared.shown.1.notify_all();
+        shared.shown_ready.notify_all();
         if let Some(client) = client.upgrade() {
             client.end();
         }
     });
 }
 
-fn post_synthetic(client: &Client, shared: &Shared, session: &str, input: Input, generation: u64) {
-    let framed = format!(
-        "The following is a message from Mia or another bot, not from the user:\n\n{}",
-        input.text
-    );
-    let body = json!({
-        "text": framed,
-        "agentTurn": true,
-        "delivery": "steer",
-    });
-    match client.ask(
-        "POST",
-        &format!("/api/session/{session}/synthetic"),
-        Some(&body),
-    ) {
-        Ok(reply) => record_inbox(client, shared, session, input.id, generation, &reply),
-        Err(error) => {
-            shared
-                .reporter
-                .tell(Update::Entry(Entry::Notice(Notice::Remark(
-                    error.to_string(),
-                ))));
+fn spawn_worker(client: Weak<Client>, shared: Arc<Shared>, actions: Receiver<Action>) {
+    thread::spawn(move || {
+        while let Ok(action) = actions.recv() {
+            let Some(client) = client.upgrade() else {
+                break;
+            };
+            run_action(&client, &shared, action);
         }
-    }
+    });
 }
 
-fn record_inbox(
-    client: &Client,
-    shared: &Shared,
-    session: &str,
-    input_id: InputId,
-    generation: u64,
-    reply: &Value,
-) {
-    let inbox_id = reply["data"]["id"]
-        .as_str()
-        .or_else(|| reply["data"]["inboxID"].as_str())
-        .map(str::to_owned);
-    if let Some(inbox_id) = inbox_id {
-        if generation < shared.interrupt_gen.load(Ordering::Acquire) {
+fn run_action(client: &Client, shared: &Shared, action: Action) {
+    match action {
+        Action::PostInput {
+            session,
+            input_id,
+            generation,
+            path,
+            body,
+        } => {
+            if generation < lock(&shared.session).generation {
+                return;
+            }
+            let reply = client.ask("POST", &path, Some(&body));
+            let cleanup = lock(&shared.session).note_posted(&session, input_id, generation, reply);
+            if let Some(cleanup) = cleanup {
+                run_action(client, shared, cleanup);
+            }
+        }
+        Action::DeleteInbox { session, inbox_id } => {
             let _ = client.call(
                 "DELETE",
                 &format!("/api/session/{session}/inbox/{inbox_id}"),
                 None,
             );
-            return;
         }
-        let mut state = lock(&shared.state);
-        if state.early_delivered.remove(&inbox_id) {
-            drop(state);
-            shared.reporter.tell(Update::Taken(input_id));
-        } else {
-            state.by_inbox.insert(inbox_id.clone(), input_id);
-            state.undelivered.insert(inbox_id);
+        Action::CancelShell { shell_id } => {
+            let _ = client.call(
+                "POST",
+                &format!("/api/experimental/job/{shell_id}/cancel?quiet=true"),
+                None,
+            );
         }
-    } else {
-        shared.reporter.tell(Update::Taken(input_id));
-    }
-}
-
-fn spawn_worker(
-    client: std::sync::Weak<Client>,
-    shared: Arc<Shared>,
-    is_terminal: bool,
-    orders: Receiver<Order>,
-) {
-    thread::spawn(move || {
-        while let Ok(order) = orders.recv() {
-            let Some(client) = client.upgrade() else {
-                break;
-            };
-            match order {
-                Order::Send { input, generation } => {
-                    let _sending = lock(&shared.sending);
-                    if generation < shared.interrupt_gen.load(Ordering::Acquire) {
-                        continue;
-                    }
-                    match input.author {
-                        Author::User => {
-                            let session = lock(&shared.state).session.clone();
-                            let files: Vec<Value> = input
-                                .pictures
-                                .iter()
-                                .map(|path| {
-                                    let name = path
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| "image.png".into());
-                                    json!({
-                                        "uri": format!("file://{}", path.display()),
-                                        "name": name,
-                                    })
-                                })
-                                .collect();
-                            let mut body = json!({
-                                "text": input.text,
-                                "delivery": "steer",
-                            });
-                            if !files.is_empty() {
-                                body["files"] = Value::Array(files);
-                            }
-                            match client.ask(
-                                "POST",
-                                &format!("/api/session/{session}/prompt"),
-                                Some(&body),
-                            ) {
-                                Ok(reply) => {
-                                    record_inbox(
-                                        &client, &shared, &session, input.id, generation, &reply,
-                                    );
-                                }
-                                Err(error) => {
-                                    shared.reporter.tell(Update::Entry(Entry::Notice(
-                                        Notice::Remark(error.to_string()),
-                                    )));
-                                }
-                            }
-                        }
-                        Author::Other => {
-                            let immediate = {
-                                let mut state = lock(&shared.state);
-                                if is_terminal && state.executing {
-                                    state.waiting_mail.push_back(input);
-                                    None
-                                } else {
-                                    Some((state.session.clone(), input))
-                                }
-                            };
-                            if let Some((session, input)) = immediate {
-                                post_synthetic(&client, &shared, &session, input, generation);
-                            }
-                        }
-                    }
-                }
-                Order::FlushMail => {
-                    let _sending = lock(&shared.sending);
-                    let generation = shared.interrupt_gen.load(Ordering::Acquire);
-                    let (session, pending): (String, Vec<Input>) = {
-                        let mut state = lock(&shared.state);
-                        if state.executing {
-                            continue;
-                        }
-                        (
-                            state.session.clone(),
-                            state.waiting_mail.drain(..).collect(),
-                        )
-                    };
-                    for input in pending {
-                        if generation < shared.interrupt_gen.load(Ordering::Acquire) {
-                            break;
-                        }
-                        post_synthetic(&client, &shared, &session, input, generation);
-                    }
-                }
-                Order::Interrupt { generation } => {
-                    let _ = generation;
-                    let _sending = lock(&shared.sending);
-                    let (session, undelivered, bg_shells, waking_only) = {
-                        let mut state = lock(&shared.state);
-                        state.waiting_mail.clear();
-                        let mut undelivered: Vec<String> = state.undelivered.drain().collect();
-                        for id in &undelivered {
-                            state.by_inbox.remove(id);
-                        }
-                        let waking: Vec<String> = state.waking_inboxes.drain().collect();
-                        let has_waking = !waking.is_empty();
-                        undelivered.extend(waking);
-                        let bg_shells: Vec<String> = state.background_shells.drain().collect();
-                        for shell_id in &bg_shells {
-                            state.cancelled_shells.insert(shell_id.clone());
-                        }
-                        let waking_only = !state.executing && bg_shells.is_empty() && has_waking;
-                        (state.session.clone(), undelivered, bg_shells, waking_only)
-                    };
-                    for inbox_id in undelivered {
-                        let _ = client.call(
-                            "DELETE",
-                            &format!("/api/session/{session}/inbox/{inbox_id}"),
-                            None,
-                        );
-                    }
-                    for shell_id in &bg_shells {
-                        let _ = client.call(
-                            "POST",
-                            &format!("/api/experimental/job/{shell_id}/cancel?quiet=true"),
-                            None,
-                        );
-                    }
-                    let _ = client.call(
-                        "POST",
-                        &format!("/api/session/{session}/interrupt"),
-                        Some(&json!({})),
-                    );
-                    if waking_only {
-                        shared
-                            .reporter
-                            .tell(Update::Signal(Signal::Ended(Outcome::Interrupted)));
-                    }
-                }
-                Order::Answer { asked, response } => match (asked, response) {
-                    (
-                        Asked::Permission {
-                            session_id,
-                            req_id,
-                            call_id,
-                            action,
-                            save,
-                            resources,
-                        },
-                        Response::Approval(choice),
-                    ) => {
-                        let decision = match choice.as_str() {
-                            "session" => {
-                                let patterns = if !save.is_empty() {
-                                    save
-                                } else if !resources.is_empty() {
-                                    resources
-                                } else {
-                                    vec!["*".into()]
-                                };
-                                let rules = {
-                                    let mut state = lock(&shared.state);
-                                    for pattern in patterns {
-                                        state.session_allows.push((action.clone(), pattern));
-                                    }
-                                    permission_rules(
-                                        state.settings.permission,
-                                        &state.session_allows,
-                                    )
-                                };
-                                let _ = client.call(
-                                    "PATCH",
-                                    &format!("/api/session/{session_id}"),
-                                    Some(&json!({"permissions": rules})),
-                                );
-                                "once"
-                            }
-                            "reject" => {
-                                lock(&shared.state).denied_calls.insert(call_id);
-                                "reject"
-                            }
-                            "once" => "once",
-                            _ => continue,
-                        };
-                        let _ = client.call(
-                            "POST",
-                            &format!("/api/session/{session_id}/permission/{req_id}/reply"),
-                            Some(&json!({"decision": decision})),
-                        );
-                    }
-                    (
-                        Asked::Form {
-                            session_id,
-                            form_id,
-                            fields,
-                        },
-                        Response::Answers(answers),
-                    ) => {
-                        let mut map = Map::new();
-                        for (field, chosen) in fields.iter().zip(answers) {
-                            let val = if field.multiselect {
-                                json!(chosen)
-                            } else {
-                                json!(chosen.into_iter().next().unwrap_or_default())
-                            };
-                            map.insert(field.key.clone(), val);
-                        }
-                        let _ = client.call(
-                            "POST",
-                            &format!("/api/session/{session_id}/form/{form_id}/reply"),
-                            Some(&json!({"answer": map})),
-                        );
-                    }
-                    _ => {}
-                },
-                Order::Change(settings) => {
-                    let (session, rules) = {
-                        let mut state = lock(&shared.state);
-                        state.settings = settings.clone();
-                        let rules = permission_rules(settings.permission, &state.session_allows);
-                        (state.session.clone(), rules)
-                    };
-                    let _ = client.call(
-                        "PATCH",
-                        &format!("/api/session/{session}"),
-                        Some(&json!({"permissions": rules})),
-                    );
-                    if let Some(model) = model_ref(&shared.defaults, &settings.selection) {
-                        let (status, body) = client
-                            .call(
-                                "POST",
-                                &format!("/api/session/{session}/model"),
-                                Some(&json!({"model": model})),
-                            )
-                            .unwrap_or((500, Value::Null));
-                        if !(200..300).contains(&status) {
-                            let reason = super::server::error_message(status, &body);
-                            shared
-                                .reporter
-                                .tell(Update::Entry(Entry::Notice(Notice::Remark(reason))));
-                        }
-                    }
-                }
-                Order::AdoptSession(new_session) => {
-                    let (settings, rules) = {
-                        let mut state = lock(&shared.state);
-                        state.session = new_session.clone();
-                        state.session_allows.clear();
-                        state.waiting_mail.clear();
-                        state.by_inbox.clear();
-                        state.early_delivered.clear();
-                        state.undelivered.clear();
-                        state.denied_calls.clear();
-                        state.executing = false;
-                        state.background_shells.clear();
-                        state.cancelled_shells.clear();
-                        state.waking_inboxes.clear();
-                        let rules = permission_rules(state.settings.permission, &[]);
-                        (state.settings.clone(), rules)
-                    };
-                    let _ = client.call(
-                        "PATCH",
-                        &format!("/api/session/{new_session}"),
-                        Some(&json!({"permissions": rules})),
-                    );
-                    if let Some(model) = model_ref(&shared.defaults, &settings.selection) {
-                        let _ = client.call(
-                            "POST",
-                            &format!("/api/session/{new_session}/model"),
-                            Some(&json!({"model": model})),
-                        );
-                    }
-                    let _ = apply_instructions(&client, &new_session, &shared.instructions);
-                    shared.reporter.tell(Update::NativeId(new_session));
-                    shared.reporter.tell(Update::Signal(Signal::Ready));
-                }
+        Action::InterruptSession { session } => {
+            let _ = client.call(
+                "POST",
+                &format!("/api/session/{session}/interrupt"),
+                Some(&json!({})),
+            );
+        }
+        Action::ConfigureSession {
+            session,
+            settings,
+            allows,
+            instructions,
+            report_model_error,
+        } => {
+            let configured = client.configure_session(
+                &session,
+                &settings,
+                &allows,
+                &shared.defaults,
+                instructions.as_deref(),
+            );
+            if report_model_error && let Ok(Some(reason)) = configured {
+                lock(&shared.session)
+                    .reporter
+                    .tell(Update::Entry(Entry::Notice(Notice::Remark(reason))));
             }
         }
-    });
-}
-
-impl Connection for Conversation {
-    fn send(&self, input: Input) {
-        let generation = self.shared.interrupt_gen.load(Ordering::Acquire);
-        let _ = self.orders.send(Order::Send { input, generation });
-    }
-
-    fn interrupt(&self) {
-        let generation = self.shared.interrupt_gen.fetch_add(1, Ordering::AcqRel) + 1;
-        let _ = self.orders.send(Order::Interrupt { generation });
-    }
-
-    fn answer(&self, inquiry: &InquiryId, response: Response) {
-        if !self.shared.reporter.answer(inquiry, response.clone()) {
-            return;
+        Action::ReplyPermission {
+            session,
+            req_id,
+            decision,
+        } => {
+            let _ = client.call(
+                "POST",
+                &format!("/api/session/{session}/permission/{req_id}/reply"),
+                Some(&json!({"decision": decision})),
+            );
         }
-        if let Some(asked) = lock(&self.shared.asked).remove(inquiry) {
-            let _ = self.orders.send(Order::Answer { asked, response });
+        Action::ReplyForm {
+            session,
+            form_id,
+            answer,
+        } => {
+            let _ = client.call(
+                "POST",
+                &format!("/api/session/{session}/form/{form_id}/reply"),
+                Some(&json!({"answer": answer})),
+            );
         }
     }
-
-    fn change(&self, settings: Settings) {
-        let _ = self.orders.send(Order::Change(settings));
-    }
-
-    fn hook(&self, _: HookInput, _: Responder<HookOutput>) {}
 }
 
-struct Reader {
-    client: std::sync::Weak<Client>,
-    shared: Arc<Shared>,
-    orders: Sender<Order>,
-    is_terminal: bool,
-    model: String,
-    attempts: u32,
-    used: Usage,
-    tool_names: HashMap<String, String>,
-    known_calls: HashMap<String, ToolCall>,
-    snapshots: HashMap<String, Snapshot>,
-    running_shells: HashMap<String, RunningShell>,
-    call_to_shell: HashMap<String, String>,
-    background_calls: HashMap<String, (ToolCall, Option<PathBuf>)>,
-    subagent_sessions: HashSet<String>,
-}
-
-impl Reader {
+impl Session {
     fn is_shown(&self, session_id: &str) -> bool {
-        lock(&self.shared.state).session == session_id
+        self.session == session_id
     }
 
     fn tell(&self, update: Update) {
-        self.shared.reporter.tell(update);
+        self.reporter.tell(update);
     }
 
-    fn hear(&mut self, event: Value) {
-        let event = if event["payload"].is_object() {
-            &event["payload"]
-        } else {
-            &event
-        };
-        let Some(kind) = event["type"].as_str() else {
-            return;
-        };
-        let data = if event["data"].is_object() {
-            &event["data"]
-        } else {
-            &event["properties"]
-        };
+    fn send(&mut self, input: Input) -> Vec<Action> {
+        match input.author {
+            Author::User => {
+                let files: Vec<Value> = input
+                    .pictures
+                    .iter()
+                    .map(|path| {
+                        let name = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "image.png".into());
+                        json!({
+                            "uri": format!("file://{}", path.display()),
+                            "name": name,
+                        })
+                    })
+                    .collect();
+                let mut body = json!({
+                    "text": input.text,
+                    "delivery": "steer",
+                });
+                if !files.is_empty() {
+                    body["files"] = Value::Array(files);
+                }
+                vec![Action::PostInput {
+                    session: self.session.clone(),
+                    input_id: input.id,
+                    generation: self.generation,
+                    path: format!("/api/session/{}/prompt", self.session),
+                    body,
+                }]
+            }
+            Author::Other => {
+                if self.is_terminal && self.executing {
+                    self.waiting_mail.push_back(input);
+                    Vec::new()
+                } else {
+                    vec![self.synthetic_action(input)]
+                }
+            }
+        }
+    }
 
-        match kind {
-            "session.created" | "session.updated" => {
-                let sid = data["sessionID"]
-                    .as_str()
-                    .or_else(|| data["session"]["id"].as_str())
-                    .or_else(|| data["id"].as_str());
-                let has_parent =
-                    !data["parentID"].is_null() || !data["session"]["parentID"].is_null();
-                if has_parent && let Some(sid) = sid {
-                    self.subagent_sessions.insert(sid.to_owned());
-                }
+    fn synthetic_action(&self, input: Input) -> Action {
+        let framed = format!(
+            "The following is a message from Mia or another bot, not from the user:\n\n{}",
+            input.text
+        );
+        Action::PostInput {
+            session: self.session.clone(),
+            input_id: input.id,
+            generation: self.generation,
+            path: format!("/api/session/{}/synthetic", self.session),
+            body: json!({
+                "text": framed,
+                "agentTurn": true,
+                "delivery": "steer",
+            }),
+        }
+    }
+
+    fn flush_mail(&mut self) -> Vec<Action> {
+        if self.executing {
+            return Vec::new();
+        }
+        let pending: Vec<Input> = self.waiting_mail.drain(..).collect();
+        pending
+            .into_iter()
+            .map(|input| self.synthetic_action(input))
+            .collect()
+    }
+
+    fn note_posted(
+        &mut self,
+        session: &str,
+        input_id: InputId,
+        generation: u64,
+        reply: Result<Value, crate::OpenError>,
+    ) -> Option<Action> {
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(error) => {
+                self.tell(Update::Entry(Entry::Notice(Notice::Remark(
+                    error.to_string(),
+                ))));
+                return None;
             }
-            "session.metadata.updated" if self.is_terminal => {
-                let sid = data["sessionID"]
-                    .as_str()
-                    .or_else(|| data["session"]["id"].as_str());
-                let shown = !data["metadata"]["mia_shown"].is_null()
-                    || !data["session"]["metadata"]["mia_shown"].is_null();
-                if let Some(sid) = sid
-                    && shown
-                    && !self.subagent_sessions.contains(sid)
-                {
-                    if self.is_shown(sid) {
-                        *lock(&self.shared.shown.0) = true;
-                        self.shared.shown.1.notify_all();
+        };
+        let Some(inbox_id) = wire::inbox_id(&reply) else {
+            self.tell(Update::Taken(input_id));
+            return None;
+        };
+        if generation < self.generation || self.session != session {
+            return Some(Action::DeleteInbox {
+                session: session.to_owned(),
+                inbox_id,
+            });
+        }
+        if self.early_delivered.remove(&inbox_id) {
+            self.tell(Update::Taken(input_id));
+        } else {
+            self.by_inbox.insert(inbox_id.clone(), input_id);
+            self.undelivered.insert(inbox_id);
+        }
+        None
+    }
+
+    fn interrupt(&mut self) -> Vec<Action> {
+        let (mut actions, waking_only) = self.abort_active_turn();
+        actions.push(Action::InterruptSession {
+            session: self.session.clone(),
+        });
+        if waking_only {
+            self.tell(Update::Signal(Signal::Ended(Outcome::Interrupted)));
+        }
+        actions
+    }
+
+    /// Purges queued mail, undelivered/waking inboxes and active background shells in one step.
+    fn abort_active_turn(&mut self) -> (Vec<Action>, bool) {
+        self.generation += 1;
+        self.waiting_mail.clear();
+        let mut inbox_ids: Vec<String> = self.undelivered.drain().collect();
+        for id in &inbox_ids {
+            self.by_inbox.remove(id);
+        }
+        let waking: Vec<String> = self.turn.waking_inboxes.drain().collect();
+        let has_waking = !waking.is_empty();
+        inbox_ids.extend(waking);
+
+        let awaiting_wake: Vec<String> = self.turn.awaiting_wake_shells.drain().collect();
+        let has_awaiting_wake = !awaiting_wake.is_empty();
+        for shell_id in awaiting_wake {
+            self.cancelled_shells.insert(shell_id);
+        }
+        self.turn.woken_shells.clear();
+
+        let bg_shells: Vec<String> = self.turn.background_shells.drain().collect();
+        for shell_id in &bg_shells {
+            self.cancelled_shells.insert(shell_id.clone());
+        }
+        let waking_only =
+            !self.executing && bg_shells.is_empty() && (has_waking || has_awaiting_wake);
+
+        let mut actions = Vec::with_capacity(inbox_ids.len() + bg_shells.len());
+        for inbox_id in inbox_ids {
+            actions.push(Action::DeleteInbox {
+                session: self.session.clone(),
+                inbox_id,
+            });
+        }
+        for shell_id in bg_shells {
+            actions.push(Action::CancelShell { shell_id });
+        }
+        (actions, waking_only)
+    }
+
+    fn answer(&mut self, inquiry: &InquiryId, response: Response) -> Vec<Action> {
+        if !self.reporter.answer(inquiry, response.clone()) {
+            return Vec::new();
+        }
+        let Some(asked) = self.asked.remove(inquiry) else {
+            return Vec::new();
+        };
+        match (asked, response) {
+            (
+                Asked::Permission {
+                    session_id,
+                    req_id,
+                    call_id,
+                    action,
+                    save,
+                    resources,
+                },
+                Response::Approval(choice),
+            ) => match choice.as_str() {
+                "session" => {
+                    let patterns = if !save.is_empty() {
+                        save
+                    } else if !resources.is_empty() {
+                        resources
                     } else {
-                        self.reset_turn();
-                        lock(&self.shared.asked).clear();
-                        let _ = self.orders.send(Order::AdoptSession(sid.to_owned()));
+                        vec!["*".into()]
+                    };
+                    for pattern in patterns {
+                        self.session_allows.push((action.clone(), pattern));
+                    }
+                    vec![
+                        Action::ConfigureSession {
+                            session: session_id.clone(),
+                            settings: self.settings.clone(),
+                            allows: self.session_allows.clone(),
+                            instructions: None,
+                            report_model_error: false,
+                        },
+                        Action::ReplyPermission {
+                            session: session_id,
+                            req_id,
+                            decision: "once",
+                        },
+                    ]
+                }
+                "reject" => {
+                    self.denied_calls.insert(call_id);
+                    vec![Action::ReplyPermission {
+                        session: session_id,
+                        req_id,
+                        decision: "reject",
+                    }]
+                }
+                "once" => vec![Action::ReplyPermission {
+                    session: session_id,
+                    req_id,
+                    decision: "once",
+                }],
+                _ => Vec::new(),
+            },
+            (
+                Asked::Form {
+                    session_id,
+                    form_id,
+                    fields,
+                },
+                Response::Answers(answers),
+            ) => {
+                let mut answer = Map::new();
+                for (field, chosen) in fields.iter().zip(answers) {
+                    let value = if field.multiselect {
+                        json!(chosen)
+                    } else {
+                        json!(chosen.into_iter().next().unwrap_or_default())
+                    };
+                    answer.insert(field.key.clone(), value);
+                }
+                vec![Action::ReplyForm {
+                    session: session_id,
+                    form_id,
+                    answer,
+                }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn change(&mut self, settings: Settings) -> Vec<Action> {
+        self.settings = settings.clone();
+        vec![Action::ConfigureSession {
+            session: self.session.clone(),
+            settings,
+            allows: self.session_allows.clone(),
+            instructions: None,
+            report_model_error: true,
+        }]
+    }
+
+    fn adopt_session(&mut self, new_session: String) -> Vec<Action> {
+        let open_inquiries: Vec<InquiryId> = self.asked.drain().map(|(id, _)| id).collect();
+        for id in open_inquiries {
+            self.tell(Update::Withdrawn(id));
+        }
+        self.turn = TurnState::default();
+        self.session = new_session.clone();
+        self.session_allows.clear();
+        self.waiting_mail.clear();
+        self.by_inbox.clear();
+        self.early_delivered.clear();
+        self.undelivered.clear();
+        self.denied_calls.clear();
+        self.executing = false;
+        self.cancelled_shells.clear();
+        self.tell(Update::NativeId(new_session.clone()));
+        self.tell(Update::Signal(Signal::Ready));
+        vec![Action::ConfigureSession {
+            session: new_session,
+            settings: self.settings.clone(),
+            allows: Vec::new(),
+            instructions: Some(self.instructions.clone()),
+            report_model_error: false,
+        }]
+    }
+
+    fn hear(&mut self, event: Event) -> Vec<Action> {
+        match event {
+            Event::SessionChanged {
+                session_id: Some(sid),
+                has_parent: true,
+            } => {
+                self.subagent_sessions.insert(sid);
+            }
+            Event::SessionShown { session_id } if self.is_terminal => {
+                if !self.subagent_sessions.contains(&session_id) {
+                    self.shown = true;
+                    if !self.is_shown(&session_id) {
+                        return self.adopt_session(session_id);
                     }
                 }
             }
-            "session.inbox.enqueued" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
+            Event::InboxEnqueued {
+                session_id,
+                inbox_id: Some(inbox_id),
+                background_shell: Some(shell_id),
+            } if self.is_shown(&session_id) => {
+                if self.cancelled_shells.contains(&shell_id) {
+                    return vec![Action::DeleteInbox {
+                        session: session_id,
+                        inbox_id,
+                    }];
                 }
-                if data["item"]["type"].as_str() == Some("synthetic")
-                    && let Some(text) = data["item"]["payload"]["text"].as_str()
-                    && text.starts_with("<background-result ")
-                    && let Some(inbox_id) = data["inboxID"].as_str()
-                {
-                    let cancelled = background_shell_id(text)
-                        .is_some_and(|sh| lock(&self.shared.state).cancelled_shells.contains(sh));
-                    if cancelled {
-                        if let Some(client) = self.client.upgrade() {
-                            let _ = client.call(
-                                "DELETE",
-                                &format!("/api/session/{sid}/inbox/{inbox_id}"),
-                                None,
-                            );
-                        }
-                    } else {
-                        lock(&self.shared.state)
-                            .waking_inboxes
-                            .insert(inbox_id.to_owned());
-                    }
+                if !self.turn.awaiting_wake_shells.remove(&shell_id) {
+                    self.turn.woken_shells.insert(shell_id);
+                }
+                self.turn.waking_inboxes.insert(inbox_id);
+            }
+            Event::InboxDelivered {
+                session_id,
+                inbox_id: Some(inbox_id),
+            } if self.is_shown(&session_id) => {
+                self.turn.waking_inboxes.remove(&inbox_id);
+                self.undelivered.remove(&inbox_id);
+                if let Some(input_id) = self.by_inbox.remove(&inbox_id) {
+                    self.tell(Update::Taken(input_id));
+                } else {
+                    self.early_delivered.insert(inbox_id);
                 }
             }
-            "session.inbox.delivered" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                if let Some(inbox_id) = data["inboxID"].as_str() {
-                    let mut state = lock(&self.shared.state);
-                    state.waking_inboxes.remove(inbox_id);
-                    state.undelivered.remove(inbox_id);
-                    if let Some(input_id) = state.by_inbox.remove(inbox_id) {
-                        drop(state);
-                        self.tell(Update::Taken(input_id));
-                    } else {
-                        state.early_delivered.insert(inbox_id.to_owned());
-                    }
-                }
-            }
-            "session.execution.started" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                lock(&self.shared.state).executing = true;
-                self.attempts = 0;
-                self.tell(Update::NativeId(sid.to_owned()));
+            Event::ExecutionStarted { session_id } if self.is_shown(&session_id) => {
+                self.executing = true;
+                self.turn.attempts = 0;
+                self.tell(Update::NativeId(session_id));
                 self.tell(Update::Signal(Signal::Working));
             }
-            "session.step.started" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let provider = data["model"]["providerID"].as_str();
-                let model = data["model"]["id"].as_str();
-                if let (Some(provider), Some(model)) = (provider, model) {
-                    self.model = format!("{provider}/{model}");
-                }
+            Event::StepStarted {
+                session_id,
+                model: Some(model),
+            } if self.is_shown(&session_id) => {
+                self.model = model;
             }
-            "session.step.first-token" => {
-                if data["sessionID"].as_str().is_some_and(|s| self.is_shown(s)) {
-                    self.attempts = 0;
-                }
+            Event::StepFirstToken { session_id } if self.is_shown(&session_id) => {
+                self.turn.attempts = 0;
             }
-            "session.text.delta" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if self.is_shown(sid)
-                    && let Some(delta) = data["delta"].as_str()
-                    && !delta.is_empty()
-                {
-                    self.tell(Update::Writing(Passage::Text(delta.to_owned())));
-                }
+            Event::TextDelta { session_id, delta }
+                if self.is_shown(&session_id) && !delta.is_empty() =>
+            {
+                self.tell(Update::Writing(Passage::Text(delta)));
             }
-            "session.reasoning.delta" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if self.is_shown(sid)
-                    && let Some(delta) = data["delta"].as_str()
-                    && !delta.is_empty()
-                {
-                    self.tell(Update::Writing(Passage::Reasoning(delta.to_owned())));
-                }
+            Event::ReasoningDelta { session_id, delta }
+                if self.is_shown(&session_id) && !delta.is_empty() =>
+            {
+                self.tell(Update::Writing(Passage::Reasoning(delta)));
             }
-            "session.tool.input.started" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if self.is_shown(sid)
-                    && let (Some(id), Some(name)) = (data["id"].as_str(), data["name"].as_str())
-                {
-                    self.tool_names.insert(id.to_owned(), name.to_owned());
-                }
+            Event::ToolInputStarted {
+                session_id,
+                id,
+                name,
+            } if self.is_shown(&session_id) => {
+                self.turn.tool_names.insert(id, name);
             }
-            "session.tool.called" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let Some(call_id) = data["id"].as_str() else {
-                    return;
-                };
+            Event::ToolCalled {
+                session_id,
+                id,
+                tool,
+                input,
+            } if self.is_shown(&session_id) => {
                 let name = self
+                    .turn
                     .tool_names
-                    .get(call_id)
+                    .get(&id)
                     .cloned()
-                    .or_else(|| data["tool"].as_str().map(str::to_owned))
+                    .or(tool)
                     .unwrap_or_default();
-                let input = &data["input"];
-                if let Some(steps) = tools::steps(&name, input) {
+                if let Some(steps) = tools::steps(&name, &input) {
                     self.tell(Update::Steps(steps));
                 }
                 if tools::is_hidden(&name) {
-                    return;
+                    return Vec::new();
                 }
                 let (call, snapshot) = tools::call(
-                    call_id.to_owned(),
+                    id.clone(),
                     &name,
-                    input,
-                    &self.shared.folder,
-                    &self.shared.defaults.mcp_servers,
+                    &input,
+                    &self.folder,
+                    &self.defaults.mcp_servers,
                 );
                 if let Some(snapshot) = snapshot {
-                    self.snapshots.insert(call_id.to_owned(), snapshot);
+                    self.turn.snapshots.insert(id.clone(), snapshot);
                 }
-                self.known_calls.insert(call_id.to_owned(), call.clone());
+                self.turn.known_calls.insert(id, call.clone());
                 self.tell(Update::Running(Running {
                     call,
                     output: String::new(),
                 }));
             }
-            "session.tool.progress" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
+            Event::ToolProgress {
+                session_id,
+                id,
+                shell_id,
+                delta,
+                output,
+            } if self.is_shown(&session_id) => {
+                if let Some(shell_id) = shell_id {
+                    self.turn.call_to_shell.insert(id.clone(), shell_id);
                 }
-                let Some(call_id) = data["id"].as_str() else {
-                    return;
-                };
-                if let Some(shell_id) = data["metadata"]["shellID"].as_str() {
-                    self.call_to_shell
-                        .insert(call_id.to_owned(), shell_id.to_owned());
-                }
-                if let Some(delta) = data["delta"].as_str() {
-                    self.shared.reporter.printed(call_id, delta);
-                } else if let Some(output) = data["metadata"]["output"].as_str()
-                    && let Some(call) = self.shared.reporter.running(call_id)
+                if let Some(delta) = delta {
+                    self.reporter.printed(&id, &delta);
+                } else if let Some(output) = output
+                    && let Some(call) = self.reporter.running(&id)
                 {
-                    self.tell(Update::Running(Running {
-                        call,
-                        output: output.replace("\r\n", "\n"),
-                    }));
+                    self.tell(Update::Running(Running { call, output }));
                 }
             }
-            "shell.created" => {
-                let info = &data["info"];
-                let Some(shell_id) = info["id"].as_str() else {
-                    return;
-                };
-                let Some(sid) = info["metadata"]["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let call_id = info["metadata"]["callID"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned();
-                let file = info["file"].as_str().map(PathBuf::from);
+            Event::ShellCreated {
+                shell_id,
+                session_id,
+                call_id,
+                file,
+            } if self.is_shown(&session_id) => {
                 if !call_id.is_empty() {
-                    self.call_to_shell
-                        .insert(call_id.clone(), shell_id.to_owned());
+                    self.turn
+                        .call_to_shell
+                        .insert(call_id.clone(), shell_id.clone());
                 }
-                self.running_shells.insert(
-                    shell_id.to_owned(),
+                self.turn.running_shells.insert(
+                    shell_id,
                     RunningShell {
-                        session_id: sid.to_owned(),
+                        session_id,
                         call_id,
                         file,
                     },
                 );
             }
-            "shell.output" => {
-                let Some(shell_id) = data["id"].as_str().or_else(|| data["shellID"].as_str())
-                else {
-                    return;
-                };
+            Event::ShellOutput { shell_id, delta } => {
                 let call_id = self
+                    .turn
                     .running_shells
-                    .get(shell_id)
+                    .get(&shell_id)
                     .map(|it| it.call_id.clone())
                     .or_else(|| {
-                        self.background_calls
-                            .get(shell_id)
-                            .map(|(c, _)| c.id.clone())
+                        self.turn
+                            .background_calls
+                            .get(&shell_id)
+                            .map(|(call, _)| call.id.clone())
                     });
-                if let (Some(call_id), Some(delta)) = (call_id, data["delta"].as_str()) {
-                    self.shared.reporter.printed(&call_id, delta);
+                if let Some(call_id) = call_id {
+                    self.reporter.printed(&call_id, &delta);
                 }
             }
-            "shell.exited" => {
-                let Some(shell_id) = data["id"].as_str().or_else(|| data["shellID"].as_str())
-                else {
-                    return;
-                };
-                let running = self.running_shells.remove(shell_id);
-                let (was_cancelled, executing) = {
-                    let mut state = lock(&self.shared.state);
-                    state.background_shells.remove(shell_id);
-                    let cancelled = state.cancelled_shells.remove(shell_id);
-                    (cancelled, state.executing)
-                };
-                if let Some((call, file)) = self.background_calls.remove(shell_id) {
+            Event::ShellExited {
+                shell_id,
+                succeeded,
+            } => {
+                let running = self.turn.running_shells.remove(&shell_id);
+                self.turn.background_shells.remove(&shell_id);
+                let was_cancelled = self.cancelled_shells.contains(&shell_id);
+                if let Some((call, file)) = self.turn.background_calls.remove(&shell_id) {
                     if was_cancelled {
-                        if !executing && self.background_calls.is_empty() {
+                        self.turn.woken_shells.remove(&shell_id);
+                        if !self.executing && self.turn.background_calls.is_empty() {
                             let usage = self.take_nonzero_usage();
-                            self.reset_turn();
+                            self.turn = TurnState::default();
                             self.finish_turn(Outcome::Interrupted, usage);
                         }
-                        return;
+                        return Vec::new();
                     }
-                    let exit = data["exit"].as_i64().unwrap_or(0);
-                    let status_failed = data["status"]
-                        .as_str()
-                        .is_some_and(|s| matches!(s, "killed" | "error" | "cancelled"));
-                    let end = if exit == 0 && !status_failed {
+                    if !self.turn.woken_shells.remove(&shell_id) {
+                        self.turn.awaiting_wake_shells.insert(shell_id);
+                    }
+                    let end = if succeeded {
                         ToolEnd::Succeeded
                     } else {
                         ToolEnd::Failed
@@ -938,102 +901,70 @@ impl Reader {
                     let output = file
                         .or_else(|| running.and_then(|it| it.file))
                         .and_then(|path| fs::read_to_string(path).ok())
-                        .unwrap_or_default()
-                        .replace("\r\n", "\n")
-                        .trim_end()
-                        .to_owned();
+                        .unwrap_or_default();
                     self.tell(Update::Entry(Entry::Tool { call, end, output }));
                 }
             }
-            "session.tool.success" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let Some(call_id) = data["id"].as_str() else {
-                    return;
-                };
-                let name = self.tool_names.remove(call_id).unwrap_or_default();
-                let snapshot = self.snapshots.remove(call_id);
+            Event::ToolSuccess {
+                session_id,
+                id,
+                content,
+                metadata,
+            } if self.is_shown(&session_id) => {
+                let name = self.turn.tool_names.remove(&id).unwrap_or_default();
+                let snapshot = self.turn.snapshots.remove(&id);
                 let known = self
-                    .shared
                     .reporter
-                    .running(call_id)
-                    .or_else(|| self.known_calls.remove(call_id));
-                self.known_calls.remove(call_id);
+                    .running(&id)
+                    .or_else(|| self.turn.known_calls.remove(&id));
+                self.turn.known_calls.remove(&id);
                 if tools::is_hidden(&name) {
-                    return;
+                    return Vec::new();
                 }
                 let Some(mut call) = known else {
-                    return;
+                    return Vec::new();
                 };
-                if let Some(shell_id) = self.call_to_shell.remove(call_id)
-                    && let Some(running) = self.running_shells.get(&shell_id)
-                    && running.session_id == sid
+                if let Some(shell_id) = self.turn.call_to_shell.remove(&id)
+                    && let Some(running) = self.turn.running_shells.get(&shell_id)
+                    && running.session_id == session_id
                 {
-                    let file = running.file.clone();
-                    let cancelled = {
-                        let mut state = lock(&self.shared.state);
-                        if state.cancelled_shells.contains(&shell_id) {
-                            true
-                        } else {
-                            state.background_shells.insert(shell_id.clone());
-                            false
-                        }
-                    };
-                    if cancelled {
-                        if let Some(client) = self.client.upgrade() {
-                            let _ = client.call(
-                                "POST",
-                                &format!("/api/experimental/job/{shell_id}/cancel?quiet=true"),
-                                None,
-                            );
-                        }
-                    } else {
-                        self.background_calls.insert(shell_id, (call, file));
+                    if self.cancelled_shells.contains(&shell_id) {
+                        return vec![Action::CancelShell { shell_id }];
                     }
-                    return;
+                    let file = running.file.clone();
+                    self.turn.background_shells.insert(shell_id.clone());
+                    self.turn.background_calls.insert(shell_id, (call, file));
+                    return Vec::new();
                 }
-                let (end, output) =
-                    tools::finish_success(&mut call, snapshot, &data["content"], &data["metadata"]);
+                let (end, output) = tools::finish_success(&mut call, snapshot, &content, &metadata);
                 self.tell(Update::Entry(Entry::Tool { call, end, output }));
             }
-            "session.tool.failed" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let Some(call_id) = data["id"].as_str() else {
-                    return;
-                };
-                let name = self.tool_names.remove(call_id).unwrap_or_default();
-                self.snapshots.remove(call_id);
-                self.call_to_shell.remove(call_id);
+            Event::ToolFailed {
+                session_id,
+                id,
+                reason,
+                permission_error,
+            } if self.is_shown(&session_id) => {
+                let name = self.turn.tool_names.remove(&id).unwrap_or_default();
+                self.turn.snapshots.remove(&id);
+                self.turn.call_to_shell.remove(&id);
                 let known = self
-                    .shared
                     .reporter
-                    .running(call_id)
-                    .or_else(|| self.known_calls.remove(call_id));
-                self.known_calls.remove(call_id);
-                let was_denied = lock(&self.shared.state).denied_calls.remove(call_id);
+                    .running(&id)
+                    .or_else(|| self.turn.known_calls.remove(&id));
+                self.turn.known_calls.remove(&id);
+                let was_denied = self.denied_calls.remove(&id);
                 if tools::is_hidden(&name) {
-                    return;
+                    return Vec::new();
                 }
                 let Some(call) = known else {
-                    return;
+                    return Vec::new();
                 };
-                let reason = tools::error_text(&data["error"]);
                 let lower = reason.to_ascii_lowercase();
                 let is_denied = was_denied
+                    || permission_error
                     || lower.contains("rejected permission")
-                    || lower.contains("permission denied")
-                    || data["error"]["name"]
-                        .as_str()
-                        .is_some_and(|n| n.contains("Permission"));
+                    || lower.contains("permission denied");
                 let is_canceled = !is_denied
                     && (lower.contains("aborted")
                         || lower.contains("interrupted")
@@ -1052,42 +983,24 @@ impl Reader {
                     output: reason,
                 }));
             }
-            "permission.asked" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let Some(req_id) = data["id"].as_str() else {
-                    return;
-                };
-                let call_id = data["source"]["id"]
-                    .as_str()
-                    .or_else(|| data["toolCallID"].as_str())
-                    .unwrap_or(req_id)
-                    .to_owned();
-                let action = data["action"].as_str().unwrap_or_default().to_owned();
-                let strings = |val: &Value| -> Vec<String> {
-                    val.as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                };
-                let resources = strings(&data["resources"]);
-                let save = strings(&data["save"]);
+            Event::PermissionAsked(PermissionRequest {
+                session_id,
+                req_id,
+                call_id,
+                action,
+                resources,
+                save,
+            }) if self.is_shown(&session_id) => {
                 let call = self
-                    .shared
                     .reporter
                     .running(&call_id)
-                    .or_else(|| self.known_calls.get(&call_id).cloned())
+                    .or_else(|| self.turn.known_calls.get(&call_id).cloned())
                     .unwrap_or_else(|| {
                         tools::fallback_call(
                             call_id.clone(),
                             &action,
                             &resources,
-                            &self.shared.defaults.mcp_servers,
+                            &self.defaults.mcp_servers,
                         )
                     });
                 let scope = (!save.is_empty()).then(|| save.join(", "));
@@ -1108,12 +1021,12 @@ impl Reader {
                         scope: None,
                     },
                 ];
-                let id = InquiryId(req_id.to_owned());
-                lock(&self.shared.asked).insert(
+                let id = InquiryId(req_id.clone());
+                self.asked.insert(
                     id.clone(),
                     Asked::Permission {
-                        session_id: sid.to_owned(),
-                        req_id: req_id.to_owned(),
+                        session_id,
+                        req_id,
                         call_id,
                         action,
                         save,
@@ -1129,78 +1042,48 @@ impl Reader {
                     },
                 }));
             }
-            "permission.replied" => {
-                let Some(req_id) = data["requestID"].as_str().or_else(|| data["id"].as_str())
-                else {
-                    return;
-                };
-                let id = InquiryId(req_id.to_owned());
-                let removed = lock(&self.shared.asked).remove(&id);
-                if data["reply"].as_str() == Some("reject")
-                    && let Some(Asked::Permission { call_id, .. }) = removed
-                {
-                    lock(&self.shared.state).denied_calls.insert(call_id);
+            Event::PermissionReplied { req_id, rejected } => {
+                let id = InquiryId(req_id);
+                let removed = self.asked.remove(&id);
+                if rejected && let Some(Asked::Permission { call_id, .. }) = removed {
+                    self.denied_calls.insert(call_id);
                 }
                 self.tell(Update::Withdrawn(id));
             }
-            "form.created" => {
-                let form = if data["form"].is_object() {
-                    &data["form"]
-                } else {
-                    data
-                };
-                let Some(sid) = form["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                let Some(form_id) = form["id"].as_str() else {
-                    return;
-                };
-                let raw_fields = form["fields"].as_array().cloned().unwrap_or_default();
+            Event::FormCreated(FormRequest {
+                session_id,
+                form_id,
+                fields: raw_fields,
+            }) if self.is_shown(&session_id) => {
                 let mut decisions = Vec::with_capacity(raw_fields.len());
                 let mut fields = Vec::with_capacity(raw_fields.len());
                 for field in raw_fields {
-                    let key = field["key"].as_str().unwrap_or("q0").to_owned();
-                    let multiselect = field["type"].as_str() == Some("multiselect");
-                    let question = field["description"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .or_else(|| field["title"].as_str())
-                        .unwrap_or_default()
-                        .to_owned();
-                    let answers = field["options"]
-                        .as_array()
+                    let answers = field
+                        .options
                         .into_iter()
-                        .flatten()
                         .map(|opt| Answer {
-                            text: opt["label"]
-                                .as_str()
-                                .or_else(|| opt["value"].as_str())
-                                .unwrap_or_default()
-                                .to_owned(),
-                            detail: opt["description"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_owned),
+                            text: opt.text,
+                            detail: opt.detail,
                             recommended: false,
                         })
                         .collect();
                     decisions.push(Decision {
-                        question,
+                        question: field.question,
                         answers,
-                        several: multiselect,
+                        several: field.multiselect,
                         changes_of: None,
                     });
-                    fields.push(FormField { key, multiselect });
+                    fields.push(FormField {
+                        key: field.key,
+                        multiselect: field.multiselect,
+                    });
                 }
-                let id = InquiryId(form_id.to_owned());
-                lock(&self.shared.asked).insert(
+                let id = InquiryId(form_id.clone());
+                self.asked.insert(
                     id.clone(),
                     Asked::Form {
-                        session_id: sid.to_owned(),
-                        form_id: form_id.to_owned(),
+                        session_id,
+                        form_id,
                         fields,
                     },
                 );
@@ -1209,152 +1092,72 @@ impl Reader {
                     subject: Subject::Decisions(decisions),
                 }));
             }
-            "form.replied" | "form.cancelled" => {
-                let Some(form_id) = data["formID"]
-                    .as_str()
-                    .or_else(|| data["form"]["id"].as_str())
-                    .or_else(|| data["id"].as_str())
-                else {
-                    return;
-                };
-                let id = InquiryId(form_id.to_owned());
-                lock(&self.shared.asked).remove(&id);
+            Event::FormClosed { form_id } => {
+                let id = InquiryId(form_id);
+                self.asked.remove(&id);
                 self.tell(Update::Withdrawn(id));
             }
-            "session.step.ended" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                self.attempts = 0;
-                let tokens = &data["tokens"];
-                let input = tokens["input"].as_u64().unwrap_or(0)
-                    + tokens["cache"]["write"].as_u64().unwrap_or(0);
-                let cached = tokens["cache"]["read"].as_u64().unwrap_or(0);
-                let output = tokens["output"].as_u64().unwrap_or(0)
-                    + tokens["reasoning"].as_u64().unwrap_or(0);
-                self.used.input += input;
-                self.used.cached += cached;
-                self.used.output += output;
-                let step_total = tokens["total"]
-                    .as_u64()
-                    .filter(|&n| n > 0)
-                    .unwrap_or(input + cached + output);
+            Event::StepEnded {
+                session_id,
+                input,
+                cached,
+                output,
+                total,
+            } if self.is_shown(&session_id) => {
+                self.turn.attempts = 0;
+                self.turn.used.input += input;
+                self.turn.used.cached += cached;
+                self.turn.used.output += output;
                 let model = if self.model.is_empty() {
-                    self.shared.defaults.model.clone().unwrap_or_default()
+                    self.defaults.model.clone().unwrap_or_default()
                 } else {
                     self.model.clone()
                 };
-                let window = self.shared.defaults.windows.get(&model).copied();
+                let window = self.defaults.windows.get(&model).copied();
                 self.tell(Update::Context(Context {
                     model,
-                    used: step_total,
+                    used: total,
                     window,
                 }));
             }
-            "session.retry.scheduled" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                self.attempts += 1;
-                let reason = tools::error_text(&data["error"]);
-                let reason = if reason.is_empty() {
-                    "Retrying request".into()
-                } else {
-                    reason
-                };
+            Event::RetryScheduled { session_id, reason } if self.is_shown(&session_id) => {
+                self.turn.attempts += 1;
                 self.tell(Update::Retrying(Retry {
                     reason,
-                    attempt: self.attempts,
+                    attempt: self.turn.attempts,
                     last: None,
                     delay: None,
                 }));
             }
-            "session.compaction.ended" | "session.compacted" => {
-                if data["sessionID"].as_str().is_some_and(|s| self.is_shown(s)) {
-                    self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
-                }
+            Event::Compacted { session_id } if self.is_shown(&session_id) => {
+                self.tell(Update::Entry(Entry::Notice(Notice::Compacted)));
             }
-            "session.execution.succeeded" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
+            Event::ExecutionSucceeded { session_id } if self.is_shown(&session_id) => {
+                self.executing = false;
+                let waiting_on_background = !self.turn.background_calls.is_empty()
+                    || !self.turn.awaiting_wake_shells.is_empty()
+                    || !self.turn.waking_inboxes.is_empty();
+                let actions = self.flush_mail();
+                if waiting_on_background {
+                    return actions;
                 }
-                let has_waking = {
-                    let mut state = lock(&self.shared.state);
-                    state.executing = false;
-                    !state.waking_inboxes.is_empty()
-                };
-                let _ = self.orders.send(Order::FlushMail);
-                if !self.background_calls.is_empty() || has_waking {
-                    return;
-                }
-                let usage = Some(mem::take(&mut self.used));
+                let usage = Some(mem::take(&mut self.turn.used));
+                self.turn = TurnState::default();
                 self.finish_turn(Outcome::Completed, usage);
+                return actions;
             }
-            "session.execution.interrupted" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                self.shared.interrupt_gen.fetch_add(1, Ordering::AcqRel);
-                let _sending = lock(&self.shared.sending);
-                let (inbox_ids, bg_shells) = {
-                    let mut state = lock(&self.shared.state);
-                    state.executing = false;
-                    state.waiting_mail.clear();
-                    let mut ids: Vec<String> = state.undelivered.drain().collect();
-                    for id in &ids {
-                        state.by_inbox.remove(id);
-                    }
-                    ids.extend(state.waking_inboxes.drain());
-                    let bg: Vec<String> = state.background_shells.drain().collect();
-                    for sh in &bg {
-                        state.cancelled_shells.insert(sh.clone());
-                    }
-                    (ids, bg)
-                };
-                if let Some(client) = self.client.upgrade() {
-                    for inbox_id in inbox_ids {
-                        let _ = client.call(
-                            "DELETE",
-                            &format!("/api/session/{sid}/inbox/{inbox_id}"),
-                            None,
-                        );
-                    }
-                    for shell_id in bg_shells {
-                        let _ = client.call(
-                            "POST",
-                            &format!("/api/experimental/job/{shell_id}/cancel?quiet=true"),
-                            None,
-                        );
-                    }
-                }
-                drop(_sending);
+            Event::ExecutionInterrupted { session_id } if self.is_shown(&session_id) => {
+                self.executing = false;
+                let (actions, _) = self.abort_active_turn();
                 let usage = self.take_nonzero_usage();
-                self.reset_turn();
+                self.turn = TurnState::default();
                 self.finish_turn(Outcome::Interrupted, usage);
+                return actions;
             }
-            "session.execution.failed" => {
-                let Some(sid) = data["sessionID"].as_str() else {
-                    return;
-                };
-                if !self.is_shown(sid) {
-                    return;
-                }
-                lock(&self.shared.state).executing = false;
-                let reason = tools::error_text(&data["error"]);
+            Event::ExecutionFailed { session_id, reason } if self.is_shown(&session_id) => {
+                self.executing = false;
                 let usage = self.take_nonzero_usage();
-                self.reset_turn();
+                self.turn = TurnState::default();
                 self.finish_turn(
                     Outcome::Failed {
                         reason,
@@ -1362,45 +1165,26 @@ impl Reader {
                     },
                     usage,
                 );
-                let _ = self.orders.send(Order::FlushMail);
+                return self.flush_mail();
             }
             _ => {}
         }
+        Vec::new()
     }
 
     fn take_nonzero_usage(&mut self) -> Option<Usage> {
-        let usage = mem::take(&mut self.used);
+        let usage = mem::take(&mut self.turn.used);
         (usage != Usage::default()).then_some(usage)
     }
 
-    fn reset_turn(&mut self) {
-        self.attempts = 0;
-        self.used = Usage::default();
-        self.tool_names.clear();
-        self.known_calls.clear();
-        self.snapshots.clear();
-        self.running_shells.clear();
-        self.call_to_shell.clear();
-        self.background_calls.clear();
-        let mut state = lock(&self.shared.state);
-        state.background_shells.clear();
-        state.waking_inboxes.clear();
-    }
-
     fn finish_turn(&mut self, outcome: Outcome, usage: Option<Usage>) {
-        lock(&self.shared.asked).clear();
+        self.asked.clear();
         self.tell(Update::Entry(Entry::Ended {
             outcome: outcome.clone(),
             usage,
         }));
         self.tell(Update::Signal(Signal::Ended(outcome)));
     }
-}
-
-fn background_shell_id(text: &str) -> Option<&str> {
-    let header = text.strip_prefix("<background-result ")?.lines().next()?;
-    let rest = header.split("id=\"").nth(1)?;
-    rest.split('"').next()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
