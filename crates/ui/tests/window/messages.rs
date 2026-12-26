@@ -301,3 +301,47 @@ async fn a_mention_in_a_message_between_bots_leads_to_a_worker_that_starts_later
     user.click_at(gpui_kit::MouseButton::Left, at_mention);
     assert!(user.names(Role::Group).contains(&"Verifier".into()));
 }
+
+#[gpui_kit::test]
+async fn messages_support_quoting_mention_completion_and_opening_parties(cx: &mut TestAppContext) {
+    let mut user = at_the_page(cx).await;
+
+    // Quoting a message populates the reply field.
+    let first_quote = user.see(|window| window.find_all("quote")[0].bounds().center());
+    user.point_at(first_quote);
+    user.click_at(gpui_kit::MouseButton::Left, first_quote);
+    let value = user
+        .find("Tell Iris something…")
+        .value()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        value.starts_with("> "),
+        "expected quoted reply, got {value:?}"
+    );
+
+    // @-mention completion works inside Messages.
+    user.type_in("@Ce");
+    assert!(
+        user.names(Role::ListBoxOption)
+            .iter()
+            .any(|it| it.contains("Celia"))
+    );
+    user.press("enter");
+    let value = user
+        .find("Tell Iris something…")
+        .value()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(value.ends_with("@Celia "), "got {value:?}");
+    assert!(user.asked().is_empty());
+
+    // Clicking a party header opens that bot's Home session.
+    let party_button = user.see(|window| {
+        window.within("talk").find_all_by_label("Celia (Engineer)")[0]
+            .bounds()
+            .center()
+    });
+    user.click_at(gpui_kit::MouseButton::Left, party_button);
+    assert!(user.names(Role::Group).contains(&"Celia (Engineer)".into()));
+}

@@ -2,6 +2,7 @@
 
 # The field to write in, and what waits there.
 what-to-say = Message
+mention-someone = Mention someone
 write-to = Write to { $name }
 write-to-a-worker-of = Write to { $name }'s worker
 send = Send
@@ -23,6 +24,8 @@ waits-for-the-end-of-the-limit = Waits for the end of the limit
 answers-the-question = Answers the question
 waiting-to-be-read = Waiting to be read
 send-the-first-one = Send the first one
+move-prompt-up = Move up
+move-prompt-down = Move down
 take-back = Take back
 prompt-waits = waits
 prompt-is-held-back = held back

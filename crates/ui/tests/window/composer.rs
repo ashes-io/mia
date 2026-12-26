@@ -1,6 +1,6 @@
 //! What the user writes to an agent, and what waits to be read by it.
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
 
 use crate::{
@@ -252,4 +252,180 @@ async fn whoever_opens_a_session_can_write_at_once(cx: &mut TestAppContext) {
     let mut user = looking_at(idle(), Talk::default(), cx).await;
     user.type_in("Fix it");
     assert_eq!(user.draft(), "Fix it");
+}
+
+#[gpui_kit::test]
+async fn typing_at_completes_a_name_and_escape_closes_the_list_without_stopping_the_turn(
+    cx: &mut TestAppContext,
+) {
+    let mut user = looking_at(SessionState::Working, Talk::default(), cx).await;
+    user.write("Ask @Ro");
+    let options = user.names(gpui_kit::Role::ListBoxOption);
+    assert!(
+        options.iter().any(|name| name.contains("Rowan")),
+        "{options:?}"
+    );
+
+    // Escape closes the completion list without stopping the active turn.
+    user.press("escape");
+    assert!(user.names(gpui_kit::Role::ListBoxOption).is_empty());
+    assert_eq!(user.asked(), []);
+
+    // Typing another @ opens the list again; ArrowDown and Tab/Enter insert @<Name> with a space.
+    user.press("ctrl-a");
+    user.press("backspace");
+    user.type_in("@");
+    let options = user.names(gpui_kit::Role::ListBoxOption);
+    assert!(options.len() >= 2, "{options:?}");
+    user.press("down");
+    user.press("tab");
+    let first_completed = user.draft();
+    assert!(first_completed.starts_with('@') && first_completed.ends_with(' '));
+    assert_eq!(user.asked(), []);
+
+    user.type_in("and @Ro");
+    assert!(!user.names(gpui_kit::Role::ListBoxOption).is_empty());
+    user.press("enter");
+    assert!(
+        user.draft().ends_with("@Rowan "),
+        "draft was {:?}",
+        user.draft()
+    );
+    assert_eq!(user.asked(), []);
+}
+
+#[gpui_kit::test]
+async fn queued_prompts_can_be_reordered_and_changing_one_keeps_its_formation(
+    cx: &mut TestAppContext,
+) {
+    let mut user = looking_at(SessionState::Working, Talk::default(), cx).await;
+    let wish = WishedMission {
+        formation: Formation::Swarm,
+        team: None,
+    };
+    let first_words = Words {
+        text: "First step".into(),
+        wish: Some(wish),
+        ..Words::default()
+    };
+    user.turn(|session| {
+        session.role = Role::Home(Space::in_project(id(crate::sample::CELIA), id(1)));
+        session.project = Some(id(1));
+        session.queue.add(id(1), first_words.clone(), None);
+        session.queue.add(id(2), "Second step".into(), None);
+    });
+
+    let say_now = user.find("Say it now: First step").bounds();
+    let move_down = user.find("Move down: First step").bounds();
+    assert!(
+        say_now.size.width >= gpui_kit::px(24.) && say_now.size.height >= gpui_kit::px(24.),
+        "{say_now:?}"
+    );
+    assert!(
+        (say_now.left() - move_down.right()).abs() >= gpui_kit::px(4.)
+            || (move_down.left() - say_now.right()).abs() >= gpui_kit::px(4.),
+        "queue actions need >= 4pt spacing: {say_now:?} vs {move_down:?}"
+    );
+
+    user.click("Move down: First step");
+    assert_eq!(
+        user.asked(),
+        [
+            SessionCommand::TakeBack {
+                session: id(SESSION),
+                prompt: id(1),
+            }
+            .into(),
+            SessionCommand::Say {
+                session: id(SESSION),
+                words: first_words.clone(),
+                steer: false,
+            }
+            .into(),
+        ]
+    );
+
+    user.backstage.sent.borrow_mut().clear();
+    user.click("Change: First step");
+    assert_eq!(user.draft(), "First step");
+    user.press("enter");
+    assert_eq!(
+        user.asked(),
+        [
+            SessionCommand::TakeBack {
+                session: id(SESSION),
+                prompt: id(1),
+            }
+            .into(),
+            SessionCommand::Say {
+                session: id(SESSION),
+                words: first_words,
+                steer: false,
+            }
+            .into(),
+        ]
+    );
+}
+
+#[gpui_kit::test]
+async fn clearing_recalled_words_clears_their_picture_too(cx: &mut TestAppContext) {
+    let earlier = Words {
+        text: "Check this".into(),
+        pictures: vec![id(1)],
+        ..Words::default()
+    };
+    let talk = over(vec![Event::new(ago(1), Entry::User(earlier))]);
+    let backstage = crate::sample::Backstage::with([(id(SESSION), talk)]);
+    backstage
+        .pictures
+        .borrow_mut()
+        .push((id(1), crate::sample::chart(1, 300, 200)));
+    let mut user = crate::conversation::looking_into(backstage, idle(), cx).await;
+
+    user.click(FIELD);
+    user.press("up");
+    assert_eq!(user.draft(), "Check this");
+    assert!(user.sees("Take back picture 1"));
+
+    user.press("ctrl-a");
+    user.press("backspace");
+    assert_eq!(user.draft(), "");
+    assert!(!user.sees("Take back picture 1"));
+}
+
+#[gpui_kit::test]
+async fn narrow_pane_keeps_model_pill_readable_and_home_shows_git_branch(cx: &mut TestAppContext) {
+    let repo = tempfile::tempdir().unwrap();
+    let git_dir = repo.path().join(".git");
+    std::fs::create_dir(&git_dir).unwrap();
+    std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/feat/decoder\n").unwrap();
+
+    let mut user = looking_at(SessionState::Working, Talk::default(), cx).await;
+    let mut workbench = user.workbench();
+    let project_id = workbench.projects[0].id;
+    workbench.projects[0].path = repo.path().to_path_buf();
+    workbench.sessions[0].role =
+        Role::Home(Space::in_project(id(crate::sample::CELIA), project_id));
+    workbench.sessions[0].project = Some(project_id);
+    workbench.sessions[0].worktree = None;
+    user.show(Ok(workbench));
+
+    assert!(user.sees("feat/decoder"));
+
+    user.write("Queue me");
+    let model_bounds = user.see(|window| window.find("agent").bounds());
+    let hint_bounds = user.find("Waits for the end of this turn").bounds();
+    assert!(
+        hint_bounds.left() >= model_bounds.right() - gpui_kit::px(2.),
+        "busy hint should sit beside send controls, right of model ({model_bounds:?} vs {hint_bounds:?})"
+    );
+
+    // Narrow 320pt window (<360pt pane): model pill stays readable and clickable (>0px).
+    user.resize(420., 600.);
+    let narrow_model = user.see(|window| window.find("agent").bounds());
+    assert!(
+        narrow_model.size.width >= gpui_kit::px(50.)
+            && narrow_model.size.height >= gpui_kit::px(22.),
+        "model pill was crushed in narrow pane: {narrow_model:?}"
+    );
 }

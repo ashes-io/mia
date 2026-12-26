@@ -18,4 +18,3 @@ border-between-panes = 2つのペインの境界
 divide-the-pane = ペインを分割
 let-pane-fill-the-area = ペインを領域全体に広げる
 put-pane-back = ペインを元の位置に戻す
-terminal-shortcuts = ターミナル内：{ $search } 検索  ·  { $next } 次の領域  ·  { $column } サイドバー  ·  { $panel } サイドパネル

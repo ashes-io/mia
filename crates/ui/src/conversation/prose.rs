@@ -81,7 +81,13 @@ pub fn prose(state: &Entity<TextViewState>, flow: Flow, cx: &App) -> impl IntoEl
         .selectable(true)
         .stream_fade(flow == Flow::Streaming)
         .on_link_click(|url, _, _, cx| open_link(url, cx))
-        .code_block_actions(|block, _, cx| copy_button("copy", block.code(), cx));
+        .code_block_actions(|block, _, cx| {
+            div()
+                .p(pt(2.))
+                .rounded(radius::CONTROL)
+                .bg(cx.palette().well)
+                .child(copy_button("copy", block.code(), cx))
+        });
     let words = state.read(cx).rendered_text();
     div()
         .id("prose")

@@ -6,10 +6,9 @@ use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
 use super::{
     desk::{Desk, Panel},
-    frame::{moves_window, shortcut_icon_button, window_buttons},
-    keys::Shortcut,
+    frame::{moves_window, window_buttons},
 };
-use crate::{ActiveLanguage as _, Icon, height, panel_tabs, pt, views};
+use crate::{ActiveLanguage as _, Icon, height, icon_button, panel_tabs, pt, views};
 
 pub struct Side {
     desk: Entity<Desk>,
@@ -41,14 +40,7 @@ impl Side {
         let end = match state.is_side_covering() && !state.is_side_wide() {
             true => {
                 let desk = self.desk.clone();
-                let close = shortcut_icon_button(
-                    "close-side",
-                    Icon::Close,
-                    l.close_side_panel(),
-                    Shortcut::SidePanel,
-                    state,
-                    cx,
-                );
+                let close = icon_button("close-side", Icon::Close, l.close_side_panel());
                 let close = close.on_click(move |_, _, cx| desk.update(cx, Desk::toggle_side));
                 div().pr(pt(8.)).child(close).into_any_element()
             }

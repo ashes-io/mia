@@ -11,9 +11,10 @@ use super::{
     steps::{Cut, tells_more},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Find, FindBar, Language, Palette,
+    ActiveLanguage as _, ActivePalette as _, Find, FindBar, Language, Measures as _, Palette,
     closeup::Place,
     controls::{Needle, hit_colors},
+    pt,
 };
 
 /// Which text of an entry it is.
@@ -72,7 +73,8 @@ impl Conversation {
                     Find::Later => this.find_next(1, cx),
                     Find::Close => {
                         this.finding = None;
-                        window.focus(&this.focus, cx);
+                        let focus = this.composer.focus_handle(cx);
+                        window.focus(&focus, cx);
                         cx.notify();
                     }
                 },
@@ -209,10 +211,21 @@ impl Conversation {
         if event.is_some_and(|event| !is_shown(&event.entry, &hit)) {
             self.unabridged.insert(step);
         }
+        let pad = cx.pixels(pt(12.));
         self.scroller.update(cx, |scroller, cx| {
             scroller.remeasure_items(row..row + 1, cx);
             if !self.on_screen.borrow().contains(&row) {
-                scroller.scroll_to_item(row, cx);
+                if row > 0 {
+                    scroller.scroll_to_offset(
+                        ListOffset {
+                            item_ix: row,
+                            offset_in_item: -pad,
+                        },
+                        cx,
+                    );
+                } else {
+                    scroller.scroll_to_item(row, cx);
+                }
             }
         });
     }

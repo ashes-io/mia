@@ -1,7 +1,11 @@
 //! What can be done with something that was said. It is seen while the pointer is over that or the
 //! keyboard is in it.
 
-use std::rc::Rc;
+use std::{
+    collections::hash_map::DefaultHasher,
+    hash::{Hash as _, Hasher as _},
+    rc::Rc,
+};
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 
@@ -15,16 +19,27 @@ type OnQuote = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct Bar {
+    key: ElementId,
     text: SharedString,
     on_quote: Option<OnQuote>,
 }
 
 impl Bar {
     pub fn new(text: impl Into<SharedString>) -> Self {
+        let text: SharedString = text.into();
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
         Self {
-            text: text.into(),
+            key: ElementId::NamedInteger("bar".into(), hasher.finish()),
+            text,
             on_quote: None,
         }
+    }
+
+    /// Sets a unique per-row state key so focus tracking stays independent across rows.
+    pub fn key(mut self, key: impl Into<ElementId>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// Lets the user begin an answer with it.
@@ -36,7 +51,7 @@ impl Bar {
 
 impl RenderOnce for Bar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = window.use_keyed_state("bar", cx, |_, cx| cx.focus_handle());
+        let focus = window.use_keyed_state(self.key, cx, |_, cx| cx.focus_handle());
         let focus = focus.read(cx).clone();
         let has_keyboard = focus.contains_focused(window, cx) && window.last_input_was_keyboard();
         let quote = self.on_quote.map(|on_quote| {

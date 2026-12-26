@@ -97,7 +97,7 @@ impl Render for FindBar {
         let l = cx.language();
         let p = cx.palette();
         let result = (!self.result.is_empty()).then(|| {
-            let result = spoken(self.result.clone()).label().tabular();
+            let result = spoken(self.result.clone()).label();
             result.flex_none().px(pt(4.)).text_color(p.faint)
         });
         div()

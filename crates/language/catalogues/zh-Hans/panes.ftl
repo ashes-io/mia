@@ -23,4 +23,3 @@ border-between-panes = 窗格之间的边界
 divide-the-pane = 拆分当前窗格
 let-pane-fill-the-area = 当前窗格占满整个区域
 put-pane-back = 还原当前窗格的位置
-terminal-shortcuts = 终端内快捷键：{ $search }搜索  ·  { $next }切换区域  ·  { $column }左侧栏  ·  { $panel }侧栏
