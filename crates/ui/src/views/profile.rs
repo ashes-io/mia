@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use mia_domain::{Bot, BotCommand, BotId, Refused, Workbench};
 
 use super::{automations, files::BotFiles, head, section};
@@ -353,10 +353,9 @@ impl Profile {
     fn tally(&self, bot: BotId, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let today = Timestamp::now()
-            .to_zoned_datetime(TimeZone::system())
-            .date();
-        let tally = self.desk.read(cx).workbench().tally(bot, today);
+        let state = self.desk.read(cx);
+        let today = state.now().to_zoned_datetime(TimeZone::system()).date();
+        let tally = state.workbench().tally(bot, today);
         let part = |number: SharedString, name: &'static str| {
             div()
                 .id(name)
@@ -401,8 +400,11 @@ impl Profile {
     /// What wakes the bot without the user.
     fn automations(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let workbench = self.desk.read(cx).workbench().clone();
-        let (now, zone) = (Timestamp::now(), TimeZone::system());
+        let (workbench, now) = {
+            let state = self.desk.read(cx);
+            (state.workbench().clone(), state.now())
+        };
+        let zone = TimeZone::system();
         let all = workbench.automations.iter();
         let own = all.filter(|automation| automation.space.bot == self.bot);
         let rows: Vec<_> = own

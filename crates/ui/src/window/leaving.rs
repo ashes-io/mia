@@ -9,7 +9,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
 use mia_domain::{UnderWay, Workbench};
 
 use super::desk::Desk;
@@ -21,7 +20,7 @@ const NAMED: usize = 3;
 /// Whether the window may close at once. If the user does not know yet that mia then goes on,
 /// they are told first.
 pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool {
-    let now = Timestamp::now();
+    let now = desk.read(cx).now();
     {
         let state = desk.read(cx);
         if state.workbench().under_way(now).is_nothing() || state.knows_mia_goes_on() {
@@ -56,11 +55,10 @@ pub fn may_close(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> bool
 
 /// Ends mia. If that cuts something off, the user is asked first.
 pub fn quit(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
-    let (workbench, host) = (
-        desk.read(cx).workbench().clone(),
-        desk.read(cx).host().clone(),
-    );
-    let now = Timestamp::now();
+    let (workbench, host, now) = {
+        let state = desk.read(cx);
+        (state.workbench().clone(), state.host().clone(), state.now())
+    };
     if workbench.under_way(now).at_work.is_empty() {
         return host.quit(cx);
     }

@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Host, Icon,
     photograph::{is_image, read_whole, whole},
-    pt, radius,
+    pt, radius, service_files,
 };
 
 /// The pictures of one session, or those that the user is about to show. Each is fetched when it is
@@ -79,13 +79,8 @@ impl Album {
         self.host.is_here()
     }
 
-    pub fn keep_file(
-        &self,
-        name: String,
-        content: Vec<u8>,
-        cx: &mut App,
-    ) -> Task<Result<PathBuf, Refused>> {
-        self.host.keep_file(self.session, name, content, cx)
+    pub fn stage_file(&self, file: PathBuf, cx: &App) -> Task<Result<PathBuf, Refused>> {
+        service_files::stage_file(self.host.clone(), self.session, file, cx)
     }
 
     /// Keeps a picture for the next words of the user, and can show it as soon as it is read.

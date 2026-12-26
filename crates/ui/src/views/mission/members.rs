@@ -4,7 +4,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
 use mia_domain::{
     AgentChoice, AgentTile, Duty, Manner, Mission, MissionCommand, Presence, Selection,
     SessionCommand, SessionId, WhyNot,
@@ -59,7 +58,7 @@ impl MissionView {
 
     fn member(&self, one: &One, scene: &Scene, cx: &App) -> impl IntoElement + use<> {
         let (l, p) = (cx.language(), cx.palette());
-        let now = Timestamp::now();
+        let now = scene.people.now;
         let session = one.session;
         let own = &scene.mission.terms.duties;
         let name = l.session(session, scene.workbench);
@@ -218,7 +217,7 @@ impl MissionView {
     /// How somebody stands and what they are at, as far as that is known.
     fn at(&self, one: &One, scene: &Scene, cx: &App) -> (Option<Sign>, SharedString) {
         let l = cx.language();
-        let now = Timestamp::now();
+        let now = scene.people.now;
         let session = one.session;
         let stands = Sign::of(Presence::of(&session.state, now));
         let doing = self

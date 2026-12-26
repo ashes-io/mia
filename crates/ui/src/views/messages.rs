@@ -160,6 +160,7 @@ fn row(
         l.how_it_stands(standing),
     ];
     let last = conversation.said.last().map(Said::at).unwrap_or_default();
+    let now = desk.read(cx).now();
     let desk = desk.clone();
     let row = Row::new(
         ElementId::Uuid(id.into()),
@@ -169,7 +170,7 @@ fn row(
     .icon(portraits(&workbench.bots_in(id), workbench))
     .sign(waits.then_some(Sign::NeedsYou))
     .detail(joined(details.into_iter().flatten()))
-    .time(l.ago(last));
+    .time(l.ago(last, now));
     (id, row)
 }
 
@@ -537,9 +538,11 @@ impl Talk {
         };
         let called = |party| Called::party(party, workbench, l).drawn(p.soft);
         let arrow = Icon::Arrow.regular().size(pt(12.)).flex_none();
-        let clock = cx
-            .language()
-            .said_at(message.sent_at, Timestamp::now(), &TimeZone::system());
+        let clock = cx.language().said_at(
+            message.sent_at,
+            self.desk.read(cx).now(),
+            &TimeZone::system(),
+        );
         let head = div()
             .child(called(message.from).font_weight(STRONG))
             .child(arrow.text_color(p.faint))
@@ -636,7 +639,7 @@ impl Talk {
             .portrait_of(to)
             .map(|whose| Tones::of(whose.tones(), p));
         let to = l.you_to(&l.party(to, workbench));
-        let clock = l.said_at(*at, Timestamp::now(), &TimeZone::system());
+        let clock = l.said_at(*at, self.desk.read(cx).now(), &TimeZone::system());
         let text = (!words.text.is_empty()).then(|| {
             let mentions = general_mentions(&words.text, project, workbench, l);
             let desk = self.desk.clone();
@@ -781,8 +784,8 @@ impl Language {
         })
     }
 
-    fn ago(self, at: Timestamp) -> String {
-        self.elapsed(Timestamp::now().duration_since(at))
+    fn ago(self, at: Timestamp, now: Timestamp) -> String {
+        self.elapsed(now.duration_since(at))
     }
 
     fn delivery(self, way: Way, to: &str) -> String {

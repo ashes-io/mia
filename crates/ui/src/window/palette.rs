@@ -343,7 +343,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> Vec<(Group, Vec<Entry>
     let workbench = state.workbench();
     let query = query.trim();
     if query.is_empty() {
-        let needs = workbench.overview(None, Timestamp::now()).needs_you;
+        let needs = workbench.overview(None, state.now()).needs_you;
         let needs: Vec<_> = needs
             .iter()
             .map(|need| match need {
@@ -735,11 +735,11 @@ fn item(entry: Entry, group: Group, query: &str, desk: &Entity<Desk>, l: Languag
     CommandItem::new().label(label).child(move |_, cx| {
         let p = cx.palette();
         let state = desk.read(cx);
-        let now = Timestamp::now();
+        let now = state.now();
         let time = entry.said.map(|(_, at)| l.elapsed(now.duration_since(at)));
         let keys = entry.goal.shortcut().map(|shortcut| state.keys(shortcut));
         let keys = keys.and_then(|keys| keys.first().map(ToString::to_string));
-        let sign_of = sign_of(&entry.goal, state.workbench());
+        let sign_of = sign_of(&entry.goal, state.workbench(), now);
         div()
             .h_flex()
             .w_full()
@@ -788,8 +788,7 @@ fn marked(text: &SharedString, parts: &[Range<usize>], cx: &App) -> StyledText {
 }
 
 /// How the bot or the session that an entry leads to is getting on.
-fn sign_of(goal: &Goal, workbench: &Workbench) -> Option<Sign> {
-    let now = Timestamp::now();
+fn sign_of(goal: &Goal, workbench: &Workbench, now: Timestamp) -> Option<Sign> {
     let presence = match goal {
         Goal::Home(id) => workbench.presence(workbench.bot(*id)?, now),
         Goal::Session(id) => Presence::of(&workbench.session(*id)?.state, now),

@@ -296,15 +296,17 @@ impl Start {
     /// Bots that somebody could begin with, each with whom it would be.
     fn templates(&self, cx: &App) -> Div {
         let l = cx.language();
-        let portraits = free_portraits(&self.desk.read(cx).workbench().bots);
+        let state = self.desk.read(cx);
+        let now = state.now();
+        let portraits = free_portraits(&state.workbench().bots);
         let cards = TEMPLATES.iter().zip(portraits).enumerate();
         let cards = cards.map(|(nth, (template, portrait))| {
             let desk = self.desk.clone();
             let card = base::Button::new(ElementId::named_usize("template", nth))
-                .accessibility_label(template.spoken(l))
+                .accessibility_label(template.spoken(l, now))
                 .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.begin_bot(nth, cx)))
                 .keyboard_ring(cx);
-            template.on_card(card, portrait, cx)
+            template.on_card(card, portrait, now, cx)
         });
         beside_each_other(cards, pt(240.), 3)
     }

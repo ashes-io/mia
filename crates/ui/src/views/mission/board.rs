@@ -319,7 +319,7 @@ impl BoardView {
                 .collect();
             l.you_to(&l.list(&woken))
         };
-        let clock = l.said_at(post.at, Timestamp::now(), &TimeZone::system());
+        let clock = l.said_at(post.at, self.desk.read(cx).now(), &TimeZone::system());
         let number = format!("#{}", post.id.0);
         let caption = joined([&to, &clock, &number]);
         div()
@@ -580,7 +580,7 @@ impl BoardView {
             }
             _ => None,
         };
-        let clock = l.said_at(at, Timestamp::now(), &TimeZone::system());
+        let clock = l.said_at(at, self.desk.read(cx).now(), &TimeZone::system());
         let number = match answers {
             Some(to) => format!("↩ #{}  ·  #{}", to.0, id.0),
             None => format!("#{}", id.0),

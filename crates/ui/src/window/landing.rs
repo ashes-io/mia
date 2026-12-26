@@ -54,7 +54,7 @@ pub fn changes(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Decis
         l,
     )
     .detail(l.extent(&landing.extent))
-    .since(landing.since)
+    .since(landing.since, state.now())
     .on_open(move |_, cx| {
         opened.update(cx, |desk, cx| match mission_id {
             Some(mission) => desk.open(mission, cx),

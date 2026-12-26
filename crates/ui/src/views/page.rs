@@ -17,7 +17,7 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, DecisionCard, Icon, Language, Surfaces as _,
     TextSize as _,
     browser::{BrowserView, PageCanvas, Web, is_empty},
-    button, empty_state, height, icon_button, main_button, pt, spoken, text_field,
+    button, empty_state, height, icon_button, main_button, pt, service_files, spoken, text_field,
     window::{desk::Desk, entries},
 };
 
@@ -170,43 +170,14 @@ impl PageView {
             return;
         }
         let session = self.web.read(cx).find(self.page).map(|(id, _)| id);
-        let read = cx.background_spawn(async move {
-            files
-                .into_iter()
-                .map(|file| {
-                    let name = file
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "file".into());
-                    std::fs::read(&file)
-                        .map(|bytes| (name, bytes))
-                        .map_err(|error| Refused::Unreadable(error.to_string()))
-                })
-                .collect::<Result<Vec<_>, _>>()
-        });
+        let staged = service_files::stage_files(host, session, files, cx);
         cx.spawn(async move |this, cx| {
-            let loaded = match read.await {
-                Ok(loaded) => loaded,
-                Err(refused) => {
-                    this.update(cx, |this, cx| this.refuse_files(refused, cx))
-                        .ok();
-                    return;
-                }
-            };
-            let mut remote_paths = Vec::with_capacity(loaded.len());
-            for (name, bytes) in loaded {
-                let upload = cx.update(|cx| host.keep_file(session, name, bytes, cx));
-                match upload.await {
-                    Ok(path) => remote_paths.push(path),
-                    Err(refused) => {
-                        this.update(cx, |this, cx| this.refuse_files(refused, cx))
-                            .ok();
-                        return;
-                    }
-                }
-            }
-            this.update(cx, |this, cx| this.give_files(&remote_paths, cx))
-                .ok();
+            let outcome = staged.await;
+            this.update(cx, |this, cx| match outcome {
+                Ok(remote_paths) => this.give_files(&remote_paths, cx),
+                Err(refused) => this.refuse_files(refused, cx),
+            })
+            .ok();
         })
         .detach();
     }

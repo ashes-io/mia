@@ -67,8 +67,11 @@ impl Automations {
 
     fn list(&self, shown: Option<Subject>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let workbench = self.desk.read(cx).workbench().clone();
-        let (now, zone) = (Timestamp::now(), TimeZone::system());
+        let (workbench, now) = {
+            let state = self.desk.read(cx);
+            (state.workbench().clone(), state.now())
+        };
+        let zone = TimeZone::system();
         let mut groups: [Vec<&Automation>; 3] = Default::default();
         for automation in &workbench.automations {
             let group = match automation {
@@ -344,8 +347,9 @@ impl Detail {
     fn head(&self, automation: &Automation, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let p = cx.palette();
-        let workbench = self.desk.read(cx).workbench();
-        let (now, zone) = (Timestamp::now(), TimeZone::system());
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let (now, zone) = (state.now(), TimeZone::system());
         let bot = workbench.bot(automation.space.bot);
         let name = bot.map(|bot| l.bot(bot)).unwrap_or_default();
         let whose = match automation.plan.run_in {
@@ -491,8 +495,11 @@ impl Detail {
         if self.runs.is_empty() {
             return None;
         }
-        let workbench = self.desk.read(cx).workbench().clone();
-        let (now, zone) = (Timestamp::now(), TimeZone::system());
+        let (workbench, now) = {
+            let state = self.desk.read(cx);
+            (state.workbench().clone(), state.now())
+        };
+        let zone = TimeZone::system();
         let runs = self.runs.iter().enumerate().map(|(nth, run)| {
             let session = run.session().filter(|id| workbench.session(*id).is_some());
             let by_hand = run.by_hand.then(|| l.started_by_you().to_owned());

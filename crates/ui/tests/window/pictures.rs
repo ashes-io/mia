@@ -283,3 +283,53 @@ async fn an_agents_own_interface_is_told_where_a_picture_is(cx: &mut TestAppCont
     user.wait(|_| shows(&terminal, "/pictures/1.png"));
     assert_eq!(user.kept_pictures().len(), 1);
 }
+
+#[gpui_kit::test]
+async fn a_file_pasted_from_another_computer_waits_for_upload_before_going(
+    cx: &mut TestAppContext,
+) {
+    let local = tempfile::tempdir().unwrap();
+    let notes = local.path().join("notes.txt");
+    fs::write(&notes, "check line 42\n").unwrap();
+
+    let mut user = looking_at(idle(), Talk::default(), cx).await;
+    user.backstage.remote_line.replace(Some(RemoteLine {
+        device_id: id(77),
+        service_name: "studio.example".into(),
+        address: "198.51.100.12:7443".into(),
+    }));
+
+    let release = user.backstage.hold_next();
+    user.click("Message");
+    user.copies(ClipboardEntry::ExternalPaths(ExternalPaths(
+        [notes].into_iter().collect(),
+    )));
+    user.act(|window, cx| {
+        window.press("ctrl-v", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(user.asked(), []);
+
+    release.send_blocking(Ok(())).unwrap();
+    user.cx.run_until_parked();
+    assert_eq!(
+        &*user.backstage.uploaded_files.borrow(),
+        &[(
+            Some(id(SESSION)),
+            "notes.txt".into(),
+            b"check line 42\n".to_vec(),
+        )]
+    );
+    assert_eq!(user.asked(), [say("/srv/uploads/notes.txt ", Vec::new())]);
+
+    // If an upload fails after Enter, the refusal is shown and no empty message goes out.
+    user.backstage.sent.borrow_mut().clear();
+    let release = user.backstage.hold_next();
+    user.act(|window, cx| {
+        window.press("ctrl-v", cx);
+        window.press("enter", cx);
+    });
+    release.send_blocking(Err(Refused::OutOfReach)).unwrap();
+    user.cx.run_until_parked();
+    assert_eq!(user.asked(), []);
+}

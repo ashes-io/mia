@@ -2,7 +2,7 @@
 //! otherwise.
 
 use gpui_kit::{prelude::*, *};
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use mia_domain::{
     Answer, AutomationCommand, AutomationId, Bot, ChainCommand, ChainId, Decided, Dialog, Halt,
     Item, ItemId, ItemState, Limit, MessageCommand, MessageId, Mission, MissionCommand, MissionId,
@@ -71,8 +71,9 @@ pub fn decision(
     let reply = desk.update(cx, |desk, cx| {
         desk.reply(asked, shown, std::slice::from_ref(decision), window, cx)
     });
+    let now = desk.read(cx).now();
     let card = DecisionCard::questions(ElementId::Uuid(id.into()), &reply)
-        .since(item.since())
+        .since(item.since(), now)
         .disabled(is_answered);
     let card = landing::with_changes(card, desk, item, cx);
     if shown == Shown::InPlace {
@@ -107,7 +108,8 @@ pub fn dialog(
     let inquiry = closeup.and_then(|it| it.read(cx).live().inquiries.first().cloned());
     if let Some(inquiry) = inquiry {
         let card = asking::card(desk, id, &inquiry, Shown::InList, window, cx);
-        let card = asked(card.since(session.since), cx);
+        let now = desk.read(cx).now();
+        let card = asked(card.since(session.since, now), cx);
         return Some(card.on_open(move |_, cx| open(cx)));
     }
     let who = desk.read(cx).who(session, cx);
@@ -139,7 +141,7 @@ pub fn dialog(
         let open = open.clone();
         move |_, _, cx| open(cx)
     })
-    .since(session.since)
+    .since(session.since, desk.read(cx).now())
     .on_open(move |_, cx| open(cx));
     let card = asked(card, cx);
     Some(match detail {
@@ -176,15 +178,16 @@ pub fn automation(desk: &Entity<Desk>, automation: AutomationId, cx: &App) -> Op
         answers,
         on_answer,
     );
+    let now = state.now();
     let detail = match automation.is_running() {
         true => l.tries_again_now().into(),
-        false => l.tried(setback, Timestamp::now(), &TimeZone::system()),
+        false => l.tried(setback, now, &TimeZone::system()),
     };
     let name = automation.plan.name.clone();
     let card = asked_by(card, Some(automation.space), name, state, l);
     let desk = desk.clone();
     Some(
-        card.since(setback.since)
+        card.since(setback.since, now)
             .detail(detail)
             .disabled(automation.is_running())
             .on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open_automation(id, cx))),
@@ -220,7 +223,7 @@ pub fn chain(desk: &Entity<Desk>, chain: ChainId, shown: Shown, cx: &App) -> Opt
         answers(&[l.keep_going(), l.stop()]),
         on_answer,
     );
-    let card = card.since(chain.since()).detail(detail);
+    let card = card.since(chain.since(), state.now()).detail(detail);
     if shown == Shown::InPlace {
         return Some(card);
     }
@@ -275,7 +278,7 @@ pub fn mission(
         answers(&[go_on, l.end_the_mission()]),
         on_answer,
     )
-    .since(since);
+    .since(since, state.now());
     let card = match why {
         Some(why) => card.detail(l.standstill(why)),
         None => card,
@@ -341,7 +344,7 @@ pub fn proposal(desk: &Entity<Desk>, proposal: MissionId, cx: &App) -> Option<De
             )
         }
     };
-    let card = card.since(proposal.since).detail(detail);
+    let card = card.since(proposal.since, state.now()).detail(detail);
     let desk = desk.clone();
     Some(card.on_open(move |_, cx| desk.update(cx, |desk, cx| desk.open(session, cx))))
 }
@@ -466,6 +469,7 @@ pub fn page(
         answers,
         on_answer,
     );
+    let now = state.now();
     let title = l.session(session, workbench);
     let card = asked_by(card, session.space(), title, state, l);
     let desk = desk.clone();
@@ -474,7 +478,7 @@ pub fn page(
         Wish::Permit(_) => None,
     };
     Some(
-        card.since(since)
+        card.since(since, now)
             .detail(l.about_wish(wish))
             .on_open(move |_, cx| {
                 desk.update(cx, |desk, cx| match page {
@@ -567,6 +571,7 @@ fn item_among(
     cx: &App,
 ) -> Option<Row> {
     let state = desk.read(cx);
+    let now = state.now();
     let workbench = state.workbench();
     let item = workbench.item(item)?;
     let worker = worker.and_then(|worker| workbench.session(worker));
@@ -575,7 +580,7 @@ fn item_among(
     let news = match (item.state(), worker) {
         (ItemState::Waiting { on }, _) => Some(l.waiting_for(on)),
         (ItemState::InProgress, Some(worker)) if worker.state != SessionState::Working => {
-            Some(l.progress(worker, Timestamp::now()))
+            Some(l.progress(worker, now))
         }
         (ItemState::Canceled, _) => Some(l.canceled().into()),
         _ => None,
@@ -610,7 +615,7 @@ fn item_among(
         return Some(
             pictured(row, picture, Some(stands.sign), are_of_one_bot, cx)
                 .detail(joined(details.into_iter().flatten()))
-                .time(l.time_of_mission(mission))
+                .time(l.time_of_mission(mission, now))
                 .selected(state.shown() == Some(content)),
         );
     }
@@ -619,7 +624,7 @@ fn item_among(
     let workers = match item.state() {
         ItemState::InProgress | ItemState::Waiting { .. } => workbench
             .workers(item.id)
-            .map(|worker| Presence::of(&worker.state, Timestamp::now()))
+            .map(|worker| Presence::of(&worker.state, now))
             .max(),
         _ => None,
     };
@@ -645,14 +650,16 @@ fn item_among(
     Some(
         pictured(row, picture, Some(stands), are_of_one_bot, cx)
             .detail(joined(details.into_iter().flatten()))
-            .time(l.elapsed(Timestamp::now().duration_since(item.since())))
+            .time(l.elapsed(now.duration_since(item.since())))
             .selected(worker.is_some_and(|worker| state.is_current(worker.id))),
     )
 }
 
 /// Something that the user has decided, the `nth` of several. It leads to its item.
 pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> Row {
-    let workbench = desk.read(cx).workbench();
+    let state = desk.read(cx);
+    let workbench = state.workbench();
+    let now = state.now();
     let l = cx.language();
     let item = decided.item;
     let bot = workbench.bot(item.owner.bot).map(|bot| l.bot(bot));
@@ -667,10 +674,10 @@ pub fn decided(desk: &Entity<Desk>, nth: usize, decided: &Decided, cx: &App) -> 
             move |_, _, cx| desk.update(cx, |desk, cx| desk.open_item(id, cx)),
         )
     };
-    let are_of_one_bot = desk.read(cx).is_about_one_bot();
+    let are_of_one_bot = state.is_about_one_bot();
     pictured(row, picture, Some(Sign::Done), are_of_one_bot, cx)
         .detail(joined(bot.into_iter().chain([answer])))
-        .time(l.elapsed(Timestamp::now().duration_since(decided.at)))
+        .time(l.elapsed(now.duration_since(decided.at)))
 }
 
 /// A session that a click opens, with `Ctrl` in a pane of its own, and that can be dragged into
@@ -742,6 +749,7 @@ pub fn session_that(
     cx: &App,
 ) -> Option<Row> {
     let state = desk.read(cx);
+    let now = state.now();
     let workbench = state.workbench();
     let session = workbench.session(session)?;
     let l = cx.language();
@@ -750,16 +758,16 @@ pub fn session_that(
     let details = [
         bot,
         workbench.project_name(session.project),
-        Some(l.progress(session, Timestamp::now())),
+        Some(l.progress(session, now)),
     ];
     let id = session.id;
     let row = Row::new(ElementId::Uuid(id.into()), title, on_click);
     let picture = picture(session, workbench, PICTURE, cx);
-    let stands = Sign::of(Presence::of(&session.state, Timestamp::now()));
+    let stands = Sign::of(Presence::of(&session.state, now));
     Some(
         pictured(row, picture, stands, state.is_about_one_bot(), cx)
             .detail(joined(details.into_iter().flatten()))
-            .time(l.elapsed(Timestamp::now().duration_since(session.since)))
+            .time(l.elapsed(now.duration_since(session.since)))
             .selected(state.is_current(id)),
     )
 }
@@ -780,13 +788,14 @@ pub fn mission_that(
     let picture = owner(workbench.bot(mission.space.bot)).into_any_element();
     pictured(row, picture, Some(stands.sign), false, cx)
         .detail(joined([l.about_mission(mission, workbench), stands.words]))
-        .time(l.time_of_mission(mission))
+        .time(l.time_of_mission(mission, state.now()))
 }
 
 /// One of several workers on an item, below that item, which already says the rest.
 pub fn worker(desk: &Entity<Desk>, worker: SessionId, cx: &App) -> Option<Row> {
-    let known = desk.read(cx).workbench().session(worker)?;
-    let progress = cx.language().progress(known, Timestamp::now());
+    let state = desk.read(cx);
+    let known = state.workbench().session(worker)?;
+    let progress = cx.language().progress(known, state.now());
     Some(session(desk, worker, cx)?.detail(progress))
 }
 

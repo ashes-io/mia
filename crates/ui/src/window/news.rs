@@ -5,7 +5,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::Timestamp;
 
 use super::{desk::Desk, entries};
 use crate::{
@@ -21,7 +20,7 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
     let l = cx.language();
     let p = cx.palette();
     let state = desk.read(cx);
-    let closed = state.workbench().overview(None, Timestamp::now()).closed;
+    let closed = state.workbench().overview(None, state.now()).closed;
     let unseen = closed
         .first()
         .is_some_and(|item| item.since() > state.news_seen());
@@ -38,7 +37,7 @@ pub fn news(desk: &Entity<Desk>, cx: &App) -> impl IntoElement {
         .on_open_change(move |open, _, cx| {
             // What was marked stays marked until the user has had time to see it.
             if !open {
-                seen.update(cx, |desk, cx| desk.see_news(Timestamp::now(), cx));
+                seen.update(cx, |desk, cx| desk.see_news(desk.now(), cx));
             }
         })
         .p(pt(6.))

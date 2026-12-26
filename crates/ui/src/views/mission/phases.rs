@@ -1,5 +1,4 @@
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
-use jiff::Timestamp;
 use mia_domain::{CallState, Presence, ScriptCall, Workflow};
 use serde_json::Value;
 
@@ -106,7 +105,7 @@ impl MissionView {
     ) -> AnyElement {
         let (l, p) = (cx.language(), cx.palette());
         let one = call.member.and_then(|id| scene.everybody.find(id));
-        let now = Timestamp::now();
+        let now = scene.people.now;
         let (call_sign, result_line, is_begun) = match (&call.state, call.member) {
             (CallState::Over(Ok(value)), _) => (Sign::Done, summarize_value(value, l), true),
             (CallState::Over(Err(why)), _) => (Sign::Failed, first_line(why), true),

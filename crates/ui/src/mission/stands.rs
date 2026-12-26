@@ -110,9 +110,9 @@ impl Progress {
 
 impl Language {
     /// How long a mission goes on, or went on before it stopped.
-    pub fn time_of_mission(self, mission: &Mission) -> String {
+    pub fn time_of_mission(self, mission: &Mission, now: Timestamp) -> String {
         let until = match mission.is_at_work() {
-            true => Timestamp::now(),
+            true => now,
             false => mission.since(),
         };
         self.elapsed(until.duration_since(mission.used().since))

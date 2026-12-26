@@ -8,7 +8,10 @@ use serde_json::json;
 use super::Browser;
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Language, STRONG, TextSize as _, button, main_button,
-    problem_note, pt, remote_picker, spoken, window::desk::Desk,
+    problem_note, pt,
+    service_files::{self, PathTarget},
+    spoken,
+    window::desk::Desk,
 };
 
 /// Which browser mia uses, and the download of one. There is one of these for each window, so a
@@ -293,38 +296,18 @@ fn downloading(progress: &Fetched, program: &Entity<BrowserProgram>, cx: &App) -
 /// service's machine when connected from elsewhere.
 fn choose(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     let host = desk.read(cx).host().clone();
-    if !host.is_here() {
-        let desk = desk.clone();
-        remote_picker::open(
-            host,
-            true,
-            move |path, _, cx| {
-                desk.update(cx, |desk, cx| {
-                    desk.change_browser(|it| it.program = Some(path), cx);
-                });
-            },
-            window,
-            cx,
-        );
-        return;
-    }
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: None,
-    });
     let desk = desk.clone();
-    window
-        .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(mut paths))) = chosen.await else {
-                return;
-            };
+    service_files::choose_path(
+        host,
+        PathTarget::Executable,
+        move |path, _, cx| {
             desk.update(cx, |desk, cx| {
-                desk.change_browser(|it| it.program = paths.pop(), cx);
+                desk.change_browser(|it| it.program = Some(path), cx);
             });
-        })
-        .detach();
+        },
+        window,
+        cx,
+    );
 }
 
 impl Desk {

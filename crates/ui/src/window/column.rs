@@ -374,7 +374,7 @@ impl Column {
         let is_at_it = is_open || current.is_some_and(|it| mission.member(it).is_some());
         let stands = MissionStands::of(mission, workbench, l);
         let name = l.mission(mission, workbench);
-        let time = l.time_of_mission(mission);
+        let time = l.time_of_mission(mission, now);
         let row = Entry {
             content: mission.id.into(),
             picture: Icon::Team.when_on(is_open).into_any_element(),

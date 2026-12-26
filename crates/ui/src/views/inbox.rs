@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use mia_domain::{SessionId, Work};
 
 use super::{beside_each_other, head, page};
@@ -117,12 +117,15 @@ fn rows(desk: &Entity<Desk>, work: &Work, cx: &App) -> Vec<AnyElement> {
 impl Render for Inbox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
-        let workbench = self.desk.read(cx).workbench().clone();
-        let overview = workbench.overview(None, Timestamp::now());
+        let (workbench, now) = {
+            let state = self.desk.read(cx);
+            (state.workbench().clone(), state.now())
+        };
+        let overview = workbench.overview(None, now);
         let (needs, works) = (&overview.needs_you, &overview.in_progress);
         self.follow(works, cx);
         let desk = &self.desk;
-        let now = Timestamp::now().to_zoned_datetime(TimeZone::system());
+        let now = now.to_zoned_datetime(TimeZone::system());
         let today = now.start_of_day().unwrap_or(now).timestamp();
         let decided = workbench.decided(today);
         if needs.is_empty() && works.is_empty() && decided.is_empty() {

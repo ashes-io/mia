@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use mia_domain::{
     AutomationId, Bot, BotCommand, ChainId, ItemId, MessageId, MissionId, Need, Party, SessionId,
     Space, Wish, Work,
@@ -124,8 +124,9 @@ impl BotItems {
     }
 
     fn lines_now(&self, cx: &App) -> Vec<Line> {
-        let workbench = self.desk.read(cx).workbench();
-        let overview = workbench.overview_in(self.space, Timestamp::now());
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let overview = workbench.overview_in(self.space, state.now());
         let mut lines = vec![Line::Bot];
         let needs = overview.needs_you.len();
         lines.extend((needs > 0).then_some(Line::Needs(needs)));
@@ -266,9 +267,10 @@ impl BotItems {
                 .into_any_element(),
             Line::Session(session) => entries::session(desk, *session, cx)?.into_any_element(),
             Line::Automation(automation) => {
-                let workbench = desk.read(cx).workbench();
+                let state = desk.read(cx);
+                let workbench = state.workbench();
                 let automation = workbench.automation(*automation)?;
-                let (now, zone) = (Timestamp::now(), TimeZone::system());
+                let (now, zone) = (state.now(), TimeZone::system());
                 automations::row(automation, workbench, now, &zone, desk, cx).into_any_element()
             }
             Line::Nothing => self.nothing(cx).into_any_element(),

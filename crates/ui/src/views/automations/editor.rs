@@ -205,7 +205,8 @@ impl Editor {
             return;
         }
         let fields = self.fields(cx);
-        let (Ok(plan), Some(space)) = (fields.plan(), self.space) else {
+        let now = self.desk.read(cx).now();
+        let (Ok(plan), Some(space)) = (fields.plan(now), self.space) else {
             self.told = true;
             return cx.notify();
         };
@@ -335,7 +336,7 @@ impl Editor {
 }
 
 impl Fields {
-    fn plan(&self) -> Result<Plan, Gap> {
+    fn plan(&self, now: Timestamp) -> Result<Plan, Gap> {
         let filled = |text: &String, gap: Gap| match text.is_empty() {
             true => Err(gap),
             false => Ok(text.clone()),
@@ -343,7 +344,7 @@ impl Fields {
         let name = filled(&self.name, Gap::Name)?;
         let wake = self.wake.clone().map_err(Gap::When)?;
         if let Wake::At { schedule, .. } = &wake {
-            let next = schedule.next_after(Timestamp::now(), &TimeZone::system());
+            let next = schedule.next_after(now, &TimeZone::system());
             next.ok_or(Gap::When(Lack::Past))?;
         }
         let instructions = filled(&self.instructions, Gap::Instructions)?;
@@ -371,7 +372,7 @@ impl Render for Editor {
         let gap = match self.space {
             _ if !self.told => None,
             None => Some(Gap::Bot),
-            Some(_) => self.fields(cx).plan().err(),
+            Some(_) => self.fields(cx).plan(self.desk.read(cx).now()).err(),
         };
         let lack = match &gap {
             Some(Gap::When(lack)) => Some(lack.clone()),

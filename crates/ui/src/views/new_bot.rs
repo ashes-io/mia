@@ -7,7 +7,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::tz::TimeZone;
 use mia_domain::{AutomationCommand, Bot, BotCommand, BotId, Plan, Portrait, Refused, Space};
 use uuid::Uuid;
 
@@ -174,7 +174,7 @@ impl NewBot {
     fn habit_line(&self, cx: &mut Context<Self>) -> Option<FormLine> {
         let l = cx.language();
         let plan = self.habit(cx)?;
-        let when = l.wake(&plan.wake, Timestamp::now(), &TimeZone::system());
+        let when = l.wake(&plan.wake, self.desk.read(cx).now(), &TimeZone::system());
         let is_on = self.draft().has_habit;
         let toggle =
             switch("habit", plan.name.clone(), is_on).on_change(cx.listener(|this, on, _, cx| {
@@ -342,11 +342,13 @@ impl NewBot {
                 .relative()
                 .children((nth == chosen).then(ring))
         };
-        let portraits = free_portraits(&self.desk.read(cx).workbench().bots);
+        let state = self.desk.read(cx);
+        let now = state.now();
+        let portraits = free_portraits(&state.workbench().bots);
         let cards = TEMPLATES.iter().zip(portraits).enumerate();
         let cards = cards.map(|(nth, (template, portrait))| {
-            let card = radio(nth, template.spoken(l));
-            template.on_card(card, portrait, cx)
+            let card = radio(nth, template.spoken(l, now));
+            template.on_card(card, portrait, now, cx)
         });
         let (name, about) = (l.someone_else(), l.from_an_empty_page());
         let nobody = radio(TEMPLATES.len(), format!("{name}, {about}"))
