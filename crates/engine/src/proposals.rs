@@ -307,7 +307,7 @@ impl Core {
         folder: Option<TrustedFolder>,
         then: impl FnOnce(&mut Self, Result<Worktree, Hurdle>) + Send + 'static,
     ) {
-        let (git, root) = (self.git(Cancel::new()), self.worktrees.clone());
+        let (git, root) = (self.git(Cancel::new()), self.worktrees.root().to_owned());
         let plan = move || {
             let folder = folder.ok_or(Hurdle::NotTrusted)?;
             git.require_author(&folder)?;

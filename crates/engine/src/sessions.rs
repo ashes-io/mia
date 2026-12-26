@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use mia_domain::{
-    AgentId, AgentSettings, ChainId, InputId, Limits, Loss, MailStep, MessageId, MissionId, Mode,
+    AgentId, AgentSettings, ChainId, InputId, Limits, MailStep, MessageId, MissionId, Mode,
     NewSession, NoReport, Nudge, Obstacle, Outcome, Party, PermissionMode, Refused, Role, Run,
     Session, SessionCommand, SessionId, SessionState, Signal, Words,
 };
@@ -289,14 +289,13 @@ impl Core {
         let session = self.ledger.workbench().session(id);
         let worktree = session.and_then(|session| self.trusted_worktree(session));
         self.ledger.delete_session(id);
-        if let Some(program) = self.programs.get_mut(&id) {
-            program.orphan = worktree;
+        if let Some(worktree) = worktree {
+            self.retire_deleted_worktree(id, worktree);
+        }
+        if self.programs.contains_key(&id) {
             self.end_program(id, false);
         } else {
             self.forget(id);
-            if let Some(worktree) = worktree {
-                self.clear_away(id, worktree, |_| Ok(Loss::default()));
-            }
         }
     }
 
@@ -319,7 +318,7 @@ impl Core {
 
     /// Nothing may begin in a worktree that is just being changed or removed.
     fn require_free(&self, id: SessionId) -> Result<(), Refused> {
-        let is_free = !self.deeds.contains_key(&id);
+        let is_free = !self.worktrees.is_busy(id);
         is_free.then_some(()).ok_or(Refused::AtWork)
     }
 
@@ -453,7 +452,7 @@ impl Core {
             }
             _ => false,
         };
-        if !is_free || self.deeds.contains_key(&id) {
+        if !is_free || self.worktrees.is_busy(id) {
             return None;
         }
         if let Some(program) = program {

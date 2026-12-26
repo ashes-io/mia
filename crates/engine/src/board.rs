@@ -339,7 +339,7 @@ impl Core {
                     })
         };
         others.into_iter().any(is_busy)
-            || self.deeds.keys().any(|id| mission.member(*id).is_some())
+            || self.worktrees.is_busy_in(mission)
             || workbench.parts_of(mission.id).any(|item| {
                 !item.is_closed()
                     && item

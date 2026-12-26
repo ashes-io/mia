@@ -117,7 +117,7 @@ impl Core {
         for (nth, before) in next {
             if let Some(member) = before {
                 // Its program may still be on its way out.
-                if self.programs.contains_key(&member) || self.deeds.contains_key(&member) {
+                if self.programs.contains_key(&member) || self.worktrees.is_busy(member) {
                     continue;
                 }
                 let given = self.give_again(id, nth, member);

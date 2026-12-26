@@ -12,15 +12,18 @@ use std::{
 use mia_agents::{Agent, Author, Input, Leash, Mia, Settings, Setup, View};
 use mia_bridge::Bridge;
 use mia_domain::{
-    AgentChoice, AgentSettings, Cancel, Entry, InputId, Outcome, Passage, PermissionMode, Refused,
-    Role, Selection, SessionId, Signal, TrustedFolder, Update,
+    AgentChoice, AgentSettings, Cancel, Entry, InCommon, InputId, Mission, Outcome, PartStanding,
+    Party, Passage, PermissionMode, Refused, Role, Selection, SessionId, Signal, TrustedFolder,
+    Update, Worktree,
 };
+use mia_git::{Error, Git};
 use mia_keyring::Keyring;
 use mia_models::{Draft, Helper, Helpers, Job};
 
 use crate::{
     core::{Core, all_agents, new_id},
-    launch::{find, obstacle},
+    launch::{Sender, find, obstacle},
+    worktrees::refused,
 };
 
 /// How long an agent may take for a text.
@@ -82,6 +85,115 @@ impl Core {
             let _ = answer.try_send(Ok(draft));
         });
     }
+
+    /// Has a helper write about the changes of a worker.
+    pub fn draft_about_changes(
+        &mut self,
+        worker: SessionId,
+        helper: Helper,
+        answer: Sender<Draft>,
+    ) {
+        let prefix = self
+            .ledger
+            .workbench()
+            .landed_mission(worker)
+            .cloned()
+            .map(|mission| self.mission_material(&mission))
+            .unwrap_or_default();
+        match self.worktree_of(worker) {
+            Ok(worktree) => {
+                let git = self.git(Cancel::new());
+                self.in_background(
+                    move || material(&git, &worktree, helper),
+                    move |core, material| match material {
+                        Ok(material) => core.draft(helper, prefix + &material, answer),
+                        Err(error) => drop(answer.try_send(Err(refused(error)))),
+                    },
+                );
+            }
+            Err(refused) => drop(answer.try_send(Err(refused))),
+        }
+    }
+
+    /// What a mission set out to do, what each part came to, and how it was judged, for a helper
+    /// that drafts its commit message or pull request.
+    fn mission_material(&self, mission: &Mission) -> String {
+        let workbench = self.ledger.workbench();
+        let report = workbench.mission_report(mission);
+        let custom = &mission.terms.duties;
+        let mut out = String::new();
+        if let Some(goal) = report.goal {
+            out += &format!("Goal: #{}, {}\n", goal.number, goal.title.trim());
+            if !goal.done_means.trim().is_empty() {
+                out += &format!("Done when: {}\n", goal.done_means.trim());
+            }
+        }
+        if !report.requirements.is_empty() {
+            out += "\nBrief:\n";
+            for entry in &report.requirements {
+                let how = match entry.finding {
+                    Some(finding) if finding.is_met => format!("met ({})", finding.how.trim()),
+                    Some(finding) => format!("not met ({})", finding.how.trim()),
+                    None => "not audited".into(),
+                };
+                out += &format!("- {}: {how}\n", entry.requirement.text.trim());
+            }
+        }
+        if !report.parts.is_empty() {
+            out += "\nItems:\n";
+            for part in &report.parts {
+                let status = match part.standing {
+                    PartStanding::Joined => "done",
+                    PartStanding::PutOff => "put off",
+                    PartStanding::StayedOpen => "stayed open",
+                };
+                let mut line = format!(
+                    "- #{} {} ({status})",
+                    part.item.number,
+                    part.item.title.trim()
+                );
+                if let Some(builder) = part.built_by {
+                    line += &format!(", built by `{}`", self.name_of(Party::Worker(builder)));
+                }
+                for judge in &part.judged_by {
+                    let who = self.name_of(Party::Worker(judge.session));
+                    let shared = match judge.shares {
+                        Some(InCommon::AgentAndModel) => ", same agent and model",
+                        Some(InCommon::Agent) => ", same agent",
+                        None => "",
+                    };
+                    line += &format!(
+                        "; {} `{who}`{shared}: {}",
+                        judge.duty.name(custom),
+                        judge.checked.trim()
+                    );
+                }
+                out += &line;
+                out += "\n";
+            }
+        }
+        out += "\n";
+        out
+    }
+}
+
+/// What a helper has to read before it writes about changes: messages of commits, and then the
+/// changed lines.
+fn material(git: &Git, worktree: &Worktree, helper: Helper) -> Result<String, Error> {
+    let look = git.changes(worktree)?;
+    let head = look.snapshot.head.as_ref().unwrap_or(&look.base);
+    let (messages, since) = match helper {
+        Helper::PullRequest => (git.messages(worktree, head, Some(&look.base))?, &look.base),
+        _ if look.uncommitted.is_empty() => (git.messages(worktree, &look.base, None)?, &look.base),
+        // Only what no commit has yet, in the style of those before.
+        _ => (git.messages(worktree, head, None)?, head),
+    };
+    let files: Vec<_> = if since == head {
+        look.uncommitted.clone()
+    } else {
+        look.files.iter().map(|file| file.path.clone()).collect()
+    };
+    Ok(messages + &git.patch(&look, since, &files)?)
 }
 
 /// Runs an agent for one reply.

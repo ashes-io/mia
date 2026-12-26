@@ -29,6 +29,7 @@ use crate::{
     launch::Sender,
     ledger::Ledger,
     pages,
+    worktrees::Worktrees,
 };
 
 /// What the engine needs of the world around it.
@@ -156,7 +157,7 @@ impl Engine {
             private: world.data.join("sessions"),
             environment: world.environment,
             keyring: world.keyring,
-            worktrees: world.data.join("worktrees"),
+            worktrees: Worktrees::new(world.data.join("worktrees")),
             workflows: world.data.join("workflows"),
             programs: Default::default(),
             lives: Default::default(),
@@ -164,8 +165,6 @@ impl Engine {
             leaving: Vec::new(),
             errands: Default::default(),
             drafts: Drafts::default(),
-            reviews: Default::default(),
-            deeds: Default::default(),
             leads_coming: Vec::new(),
             scripts: Default::default(),
             appointing: Default::default(),

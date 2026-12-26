@@ -734,3 +734,53 @@ fn raising_a_limit_lets_a_mission_go_on_and_more_members_begin() {
     assert!(bench.mission().used().turns >= 3);
     two.finishes(true);
 }
+
+#[test]
+fn closing_a_mission_refuses_overlapping_close_and_cancels_cleanly_when_mia_ends() {
+    let bench = Bench::new();
+    let led = bench.led();
+    let id = bench.mission().id;
+    let space = bench.mission().space;
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (builder, folder) = bench.next_member();
+    write(&folder, &[("codec.rs", "pub fn decode() {}\n")]);
+    builder.finishes(true);
+    let _ = led.reads();
+    led.passes(2).unwrap();
+    bench.sees_done(2);
+
+    let filter = bench.folder.path().join("pause-close");
+    let stage = bench.folder.path().display();
+    crate::script::write(
+        &filter,
+        &format!("touch \"{stage}/closing\"; sleep 60; exec cat"),
+    );
+    fs::create_dir_all(led.project.join(".git/info")).unwrap();
+    fs::write(
+        led.project.join(".git/info/attributes"),
+        "codec.rs filter=pause\n",
+    )
+    .unwrap();
+    git(
+        &led.project,
+        &["config", "filter.pause.smudge", filter.to_str().unwrap()],
+    );
+
+    let _canceled = bench.engine.send(MissionCommand::Cancel(id));
+    wait_until(|| bench.folder.path().join("closing").exists());
+    assert_eq!(
+        bench.tries(MissionCommand::Cancel(id)),
+        Err(Refused::AtWork)
+    );
+    let end_refused = led
+        .home
+        .calls("end_mission", json!({"reached": false}))
+        .unwrap_err();
+    assert!(end_refused.contains("Try again"), "{end_refused}");
+
+    let home_id = bench.now().home(space).unwrap().id;
+    bench.does(SessionCommand::Stop(home_id));
+    led.home.leaves();
+    assert!(bench.engine.quit(std::time::Duration::from_secs(5)));
+}
