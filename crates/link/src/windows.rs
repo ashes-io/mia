@@ -48,13 +48,6 @@ pub struct Windows(Arc<Shared>);
 pub struct Doorway(Weak<Shared>);
 
 impl Doorway {
-    pub fn let_in(&self, carrier: Arc<dyn Carrier>) -> io::Result<bool> {
-        let Some(shared) = self.0.upgrade() else {
-            return Ok(false);
-        };
-        shared.let_in(carrier)
-    }
-
     /// Serves a caller from another computer that has already opened WebSocket frames and proved
     /// who it is.
     pub(crate) fn serve_authenticated(

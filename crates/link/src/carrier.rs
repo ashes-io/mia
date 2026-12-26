@@ -3,7 +3,7 @@
 
 use std::{
     io::{self, Read, Write},
-    net::Shutdown,
+    net::{Shutdown, TcpStream},
     os::unix::net::UnixStream,
     sync::Arc,
     time::Duration,
@@ -58,6 +58,55 @@ impl Carrier for UnixStream {
 
     fn is_here(&self) -> bool {
         true
+    }
+}
+
+impl Carrier for TcpStream {
+    fn read(&self, into: &mut [u8]) -> io::Result<usize> {
+        Read::read(&mut &*self, into)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        Write::write(&mut &*self, bytes)
+    }
+
+    fn wait_at_most(&self, reading: Duration, writing: Option<Duration>) -> io::Result<()> {
+        self.set_read_timeout(Some(reading))?;
+        self.set_write_timeout(writing)
+    }
+
+    fn hang_up(&self) {
+        let _ = self.shutdown(Shutdown::Both);
+    }
+
+    fn is_here(&self) -> bool {
+        false
+    }
+}
+
+impl<C: Carrier + ?Sized> Carrier for Box<C> {
+    fn read(&self, into: &mut [u8]) -> io::Result<usize> {
+        (**self).read(into)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        (**self).write(bytes)
+    }
+
+    fn wait_at_most(&self, reading: Duration, writing: Option<Duration>) -> io::Result<()> {
+        (**self).wait_at_most(reading, writing)
+    }
+
+    fn hang_up(&self) {
+        (**self).hang_up();
+    }
+
+    fn is_here(&self) -> bool {
+        (**self).is_here()
+    }
+
+    fn is_paired_and_encrypted(&self) -> bool {
+        (**self).is_paired_and_encrypted()
     }
 }
 

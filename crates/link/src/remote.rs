@@ -251,16 +251,13 @@ impl ServerCertVerifier for PinnedCertVerifier {
 }
 
 /// Maximum cumulative bytes read from a remote caller before authentication succeeds.
-const MAX_PRE_AUTH_BYTES: usize = 16 * 1024;
+pub const MAX_PRE_AUTH_BYTES: usize = 16 * 1024;
 
 /// Full-duplex TLS carrier where blocking socket reads never hold the TLS state lock.
 struct TlsCarrier {
     reader_tcp: TcpStream,
     writer_tcp: Mutex<TcpStream>,
     tls: Mutex<Connection>,
-    paired: AtomicBool,
-    pre_auth_read: AtomicUsize,
-    deadline: Mutex<Option<Instant>>,
 }
 
 impl TlsCarrier {
@@ -268,26 +265,18 @@ impl TlsCarrier {
         mut stream: TcpStream,
         mut connection: Connection,
         deadline: Instant,
-    ) -> io::Result<Arc<Self>> {
+    ) -> io::Result<Self> {
         let _ = stream.set_nodelay(true);
         while connection.is_handshaking() {
-            apply_deadline(&stream, Some(deadline))?;
+            apply_tcp_deadline(&stream, deadline)?;
             connection.complete_io(&mut stream)?;
         }
         let writer_tcp = stream.try_clone()?;
-        Ok(Arc::new(Self {
+        Ok(Self {
             reader_tcp: stream,
             writer_tcp: Mutex::new(writer_tcp),
             tls: Mutex::new(connection),
-            paired: AtomicBool::new(false),
-            pre_auth_read: AtomicUsize::new(0),
-            deadline: Mutex::new(Some(deadline)),
-        }))
-    }
-
-    fn mark_paired(&self) {
-        self.paired.store(true, Relaxed);
-        *lock(&self.deadline) = None;
+        })
     }
 
     fn flush_tls_writes(&self, tls: &mut Connection) -> io::Result<()> {
@@ -298,9 +287,7 @@ impl TlsCarrier {
         while tls.wants_write() {
             tls.write_tls(&mut out)?;
         }
-        let mut writer = lock(&self.writer_tcp);
-        apply_deadline(&writer, *lock(&self.deadline))?;
-        writer.write_all(&out)
+        lock(&self.writer_tcp).write_all(&out)
     }
 }
 
@@ -310,21 +297,11 @@ impl Carrier for TlsCarrier {
             {
                 let mut tls = lock(&self.tls);
                 match tls.reader().read(into) {
-                    Ok(n) => {
-                        if !self.paired.load(Relaxed)
-                            && self.pre_auth_read.fetch_add(n, Relaxed).saturating_add(n)
-                                > MAX_PRE_AUTH_BYTES
-                        {
-                            self.hang_up();
-                            return Err(io::ErrorKind::InvalidData.into());
-                        }
-                        return Ok(n);
-                    }
+                    Ok(n) => return Ok(n),
                     Err(err) if err.kind() == io::ErrorKind::WouldBlock => {}
                     Err(err) => return Err(err),
                 }
             }
-            apply_deadline(&self.reader_tcp, *lock(&self.deadline))?;
             let mut cipher = [0_u8; 16 * 1024];
             let n = Read::read(&mut &self.reader_tcp, &mut cipher)?;
             if n == 0 {
@@ -355,17 +332,12 @@ impl Carrier for TlsCarrier {
             n
         };
         if !out.is_empty() {
-            let mut writer = lock(&self.writer_tcp);
-            apply_deadline(&writer, *lock(&self.deadline))?;
-            writer.write_all(&out)?;
+            lock(&self.writer_tcp).write_all(&out)?;
         }
         Ok(written)
     }
 
     fn wait_at_most(&self, reading: Duration, writing: Option<Duration>) -> io::Result<()> {
-        if lock(&self.deadline).is_some() {
-            return Ok(());
-        }
         self.reader_tcp.set_read_timeout(Some(reading))?;
         lock(&self.writer_tcp).set_write_timeout(writing)
     }
@@ -377,102 +349,99 @@ impl Carrier for TlsCarrier {
     fn is_here(&self) -> bool {
         false
     }
-
-    fn is_paired_and_encrypted(&self) -> bool {
-        self.paired.load(Relaxed)
-    }
 }
 
-/// Plain TCP carrier used only on loopback (`127.0.0.1` / `::1`) behind the user's own proxy or
-/// tunnel. Still requires full Ed25519 device authentication.
-struct TcpCarrier {
-    stream: TcpStream,
-    paired: AtomicBool,
+/// Wraps a byte [`Carrier`] with pre-authentication defences: a cumulative [`MAX_PRE_AUTH_BYTES`]
+/// read cap, a hard authentication deadline overriding [`Carrier::wait_at_most`], and explicit
+/// [`admit`](Self::admit) promotion once Ed25519 authentication succeeds.
+pub struct PreAuthCarrier<C> {
+    inner: C,
+    admitted: AtomicBool,
     pre_auth_read: AtomicUsize,
     deadline: Mutex<Option<Instant>>,
+    requested_wait: Mutex<Option<(Duration, Option<Duration>)>>,
 }
 
-impl TcpCarrier {
-    fn new(stream: TcpStream, deadline: Instant) -> io::Result<Arc<Self>> {
-        let _ = stream.set_nodelay(true);
-        Ok(Arc::new(Self {
-            stream,
-            paired: AtomicBool::new(false),
+impl<C: Carrier> PreAuthCarrier<C> {
+    pub fn new(inner: C, timeout: Duration) -> Self {
+        Self::with_deadline(inner, Instant::now() + timeout)
+    }
+
+    pub fn with_deadline(inner: C, deadline: Instant) -> Self {
+        Self {
+            inner,
+            admitted: AtomicBool::new(false),
             pre_auth_read: AtomicUsize::new(0),
             deadline: Mutex::new(Some(deadline)),
-        }))
+            requested_wait: Mutex::new(None),
+        }
     }
 
-    fn mark_paired(&self) {
-        self.paired.store(true, Relaxed);
+    /// Promotes the connection to authenticated and lifts both pre-authentication limits.
+    pub fn admit(&self) {
+        self.admitted.store(true, Relaxed);
         *lock(&self.deadline) = None;
+        if let Some((reading, writing)) = *lock(&self.requested_wait) {
+            let _ = self.inner.wait_at_most(reading, writing);
+        }
+    }
+
+    fn apply_deadline(&self) -> io::Result<()> {
+        let Some(deadline) = *lock(&self.deadline) else {
+            return Ok(());
+        };
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.inner.wait_at_most(left, Some(left))
     }
 }
 
-impl Carrier for TcpCarrier {
+impl<C: Carrier> Carrier for PreAuthCarrier<C> {
     fn read(&self, into: &mut [u8]) -> io::Result<usize> {
-        apply_deadline(&self.stream, *lock(&self.deadline))?;
-        let n = Read::read(&mut &self.stream, into)?;
-        if !self.paired.load(Relaxed)
-            && self.pre_auth_read.fetch_add(n, Relaxed).saturating_add(n) > MAX_PRE_AUTH_BYTES
-        {
-            self.hang_up();
-            return Err(io::ErrorKind::InvalidData.into());
+        self.apply_deadline()?;
+        let n = self.inner.read(into)?;
+        if !self.admitted.load(Relaxed) {
+            if lock(&self.deadline).is_some_and(|deadline| Instant::now() >= deadline) {
+                self.hang_up();
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            if self.pre_auth_read.fetch_add(n, Relaxed).saturating_add(n) > MAX_PRE_AUTH_BYTES {
+                self.hang_up();
+                return Err(io::ErrorKind::InvalidData.into());
+            }
         }
         Ok(n)
     }
 
     fn write(&self, bytes: &[u8]) -> io::Result<usize> {
-        apply_deadline(&self.stream, *lock(&self.deadline))?;
-        Write::write(&mut &self.stream, bytes)
+        self.apply_deadline()?;
+        self.inner.write(bytes)
     }
 
     fn wait_at_most(&self, reading: Duration, writing: Option<Duration>) -> io::Result<()> {
+        *lock(&self.requested_wait) = Some((reading, writing));
         if lock(&self.deadline).is_some() {
             return Ok(());
         }
-        self.stream.set_read_timeout(Some(reading))?;
-        self.stream.set_write_timeout(writing)
+        self.inner.wait_at_most(reading, writing)
     }
 
     fn hang_up(&self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        self.inner.hang_up();
     }
 
     fn is_here(&self) -> bool {
-        false
+        self.inner.is_here()
     }
 
     fn is_paired_and_encrypted(&self) -> bool {
-        self.paired.load(Relaxed)
+        self.admitted.load(Relaxed)
     }
 }
 
-enum RemoteCarrier {
-    Tls(Arc<TlsCarrier>),
-    Tcp(Arc<TcpCarrier>),
-}
-
-impl RemoteCarrier {
-    fn as_carrier(&self) -> Arc<dyn Carrier> {
-        match self {
-            Self::Tls(c) => c.clone(),
-            Self::Tcp(c) => c.clone(),
-        }
-    }
-
-    fn mark_paired(&self) {
-        match self {
-            Self::Tls(c) => c.mark_paired(),
-            Self::Tcp(c) => c.mark_paired(),
-        }
-    }
-}
-
-fn apply_deadline(stream: &TcpStream, deadline: Option<Instant>) -> io::Result<()> {
-    let Some(deadline) = deadline else {
-        return Ok(());
-    };
+fn apply_tcp_deadline(stream: &TcpStream, deadline: Instant) -> io::Result<()> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
@@ -488,15 +457,14 @@ pub fn tls_server(
     timeout: Duration,
 ) -> io::Result<Arc<dyn Carrier>> {
     let carrier = establish_tls_server(stream, &cert.server_config()?, Instant::now() + timeout)?;
-    carrier.mark_paired();
-    Ok(carrier)
+    Ok(Arc::new(carrier))
 }
 
 fn establish_tls_server(
     stream: TcpStream,
     config: &Arc<ServerConfig>,
     deadline: Instant,
-) -> io::Result<Arc<TlsCarrier>> {
+) -> io::Result<TlsCarrier> {
     let conn = ServerConnection::new(config.clone())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     TlsCarrier::establish(stream, Connection::Server(conn), deadline)
@@ -509,15 +477,14 @@ pub fn tls_client(
     timeout: Duration,
 ) -> io::Result<Arc<dyn Carrier>> {
     let carrier = establish_tls_pinned(stream, fingerprint, Instant::now() + timeout)?;
-    carrier.mark_paired();
-    Ok(carrier)
+    Ok(Arc::new(carrier))
 }
 
 fn establish_tls_pinned(
     stream: TcpStream,
     fingerprint: [u8; 32],
     deadline: Instant,
-) -> io::Result<Arc<TlsCarrier>> {
+) -> io::Result<TlsCarrier> {
     let verifier = Arc::new(PinnedCertVerifier { fingerprint });
     let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
         .with_safe_default_protocol_versions()
@@ -535,7 +502,7 @@ fn establish_tls_webpki(
     stream: TcpStream,
     host: &str,
     deadline: Instant,
-) -> io::Result<Arc<TlsCarrier>> {
+) -> io::Result<TlsCarrier> {
     let roots = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.into(),
     };
@@ -1029,23 +996,24 @@ impl Door {
     fn handle_connection(&self, stream: TcpStream, tls: RemoteTls) {
         let mut trying_guard = Some(TryingGuard(&self.trying));
         let deadline = Instant::now() + self.pre_auth_deadline;
-        let remote_carrier = match tls {
-            RemoteTls::Own => {
-                establish_tls_server(stream, &self.tls_config, deadline).map(RemoteCarrier::Tls)
-            }
+        let raw: io::Result<Box<dyn Carrier>> = match tls {
+            RemoteTls::Own => establish_tls_server(stream, &self.tls_config, deadline)
+                .map(|tls| Box::new(tls) as Box<dyn Carrier>),
             RemoteTls::Proxy => {
                 // Fail-closed loopback check: refuse unless peer_addr is a known loopback IP.
                 if !stream.peer_addr().is_ok_and(|a| a.ip().is_loopback()) {
                     let _ = stream.shutdown(Shutdown::Both);
                     return;
                 }
-                TcpCarrier::new(stream, deadline).map(RemoteCarrier::Tcp)
+                let _ = stream.set_nodelay(true);
+                Ok(Box::new(stream))
             }
         };
-        let Ok(remote_carrier) = remote_carrier else {
+        let Ok(raw) = raw else {
             return;
         };
-        let carrier = remote_carrier.as_carrier();
+        let pre_auth = Arc::new(PreAuthCarrier::with_deadline(raw, deadline));
+        let carrier: Arc<dyn Carrier> = pre_auth.clone();
         let Ok((voice, mut frames)) = frames::open(carrier.clone(), Role::Server) else {
             carrier.hang_up();
             return;
@@ -1088,7 +1056,7 @@ impl Door {
                 return;
             }
         };
-        remote_carrier.mark_paired();
+        pre_auth.admit();
         if say_frame(&voice, &welcome).is_err() {
             self.unregister_carrier(device_id, conn_id);
             carrier.hang_up();
@@ -1321,39 +1289,118 @@ impl ConnectError {
     }
 }
 
+struct Admitted {
+    device_id: DeviceId,
+    service_name: String,
+    data_folder: Option<PathBuf>,
+}
+
 pub fn pair_device(
     code: &str,
     device_name: &str,
     keyring: &dyn Keyring,
     build: &Build,
 ) -> Result<(StoredTarget, Caller), ConnectError> {
-    let payload = decode_code(code)?;
-    let pinned_fp = match &payload.f {
-        Some(hex) => Some(decode_fingerprint(hex).ok_or(ConnectError::InvalidCode)?),
-        None => None,
-    };
+    let CodePayload {
+        a: address,
+        f: fingerprint,
+        s: secret,
+    } = decode_code(code)?;
     let rng = SystemRandom::new();
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
         .map_err(|_| ConnectError::Keyring("cannot generate device key".into()))?;
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
         .map_err(|_| ConnectError::Keyring("invalid device key".into()))?;
+    let clean_name = sanitize_name(device_name);
+
+    let (admitted, caller) = knock_remote(
+        &address,
+        fingerprint.as_deref(),
+        b"pair",
+        &pair,
+        build,
+        |public_key, signature| Knock::Pair {
+            secret,
+            device_name: clean_name.clone(),
+            public_key,
+            signature,
+            build: build.clone(),
+        },
+        |admitted| {
+            let encoded_key = URL_SAFE_NO_PAD.encode(pkcs8.as_ref());
+            let place = Place::device_key(admitted.device_id, &admitted.service_name);
+            keyring
+                .store(&place, &Secret::new(encoded_key))
+                .map_err(|e| ConnectError::Keyring(e.0))?;
+            Ok(admitted)
+        },
+    )?;
+    let target = StoredTarget {
+        device_id: admitted.device_id,
+        device_name: clean_name,
+        service_name: admitted.service_name,
+        address,
+        fingerprint,
+        data_folder: admitted.data_folder,
+    };
+    Ok((target, caller))
+}
+
+pub fn call_remote(
+    target: &StoredTarget,
+    keyring: &dyn Keyring,
+    build: &Build,
+) -> Result<Caller, ConnectError> {
+    let place = Place::device_key(target.device_id, &target.service_name);
+    let stored = keyring
+        .find(&place)
+        .map_err(|e| ConnectError::Keyring(e.0))?
+        .ok_or_else(|| ConnectError::Keyring("device key is missing from the keyring".into()))?;
+    let pkcs8 = URL_SAFE_NO_PAD
+        .decode(stored.expose())
+        .map_err(|_| ConnectError::Keyring("stored device key is unreadable".into()))?;
+    let pair = Ed25519KeyPair::from_pkcs8(&pkcs8)
+        .map_err(|_| ConnectError::Keyring("stored device key is invalid".into()))?;
+
+    let ((), caller) = knock_remote(
+        &target.address,
+        target.fingerprint.as_deref(),
+        b"device",
+        &pair,
+        build,
+        |_, signature| Knock::Device {
+            device_id: target.device_id,
+            signature,
+            build: build.clone(),
+        },
+        |_| Ok(()),
+    )?;
+    Ok(caller)
+}
+
+fn knock_remote<T>(
+    address: &str,
+    fingerprint_hex: Option<&str>,
+    role: &[u8],
+    pair: &Ed25519KeyPair,
+    build: &Build,
+    make_knock: impl FnOnce([u8; 32], Vec<u8>) -> Knock,
+    on_admitted: impl FnOnce(Admitted) -> Result<T, ConnectError>,
+) -> Result<(T, Caller), ConnectError> {
+    let pinned_fp = fingerprint_hex
+        .map(|hex| decode_fingerprint(hex).ok_or(ConnectError::InvalidCode))
+        .transpose()?;
     let public_key: [u8; 32] = pair
         .public_key()
         .as_ref()
         .try_into()
         .map_err(|_| ConnectError::Keyring("invalid public key length".into()))?;
 
-    let (remote_carrier, voice, mut frames) = dial_transport(&payload.a, pinned_fp.as_ref())?;
+    let (pre_auth, voice, mut frames) = dial_transport(address, pinned_fp.as_ref())?;
     let Challenge { nonce } = hear(&mut frames).map_err(io_to_connect)?;
-    let transcript = auth_transcript(b"pair", &nonce, &public_key, pinned_fp.as_ref());
+    let transcript = auth_transcript(role, &nonce, &public_key, pinned_fp.as_ref());
     let sig = pair.sign(&transcript);
-    let knock = Knock::Pair {
-        secret: payload.s,
-        device_name: sanitize_name(device_name),
-        public_key,
-        signature: sig.as_ref().to_vec(),
-        build: build.clone(),
-    };
+    let knock = make_knock(public_key, sig.as_ref().to_vec());
     say_frame(&voice, &knock).map_err(io_to_connect)?;
     let welcome: Welcome = hear(&mut frames).map_err(io_to_connect)?;
     match welcome {
@@ -1368,78 +1415,12 @@ pub fn pair_device(
             build: service_build,
             data_folder,
         } => {
-            let encoded_key = URL_SAFE_NO_PAD.encode(pkcs8.as_ref());
-            let place = Place::device_key(device_id, &service_name);
-            keyring
-                .store(&place, &Secret::new(encoded_key))
-                .map_err(|e| ConnectError::Keyring(e.0))?;
-            if service_build.version() != build.version() {
-                voice.hang_up();
-                return Err(ConnectError::VersionMismatch {
-                    service_version: version,
-                    window_version: build.version().to_owned(),
-                });
-            }
-            remote_carrier.mark_paired();
-            let target = StoredTarget {
+            let out = on_admitted(Admitted {
                 device_id,
-                device_name: sanitize_name(device_name),
                 service_name,
-                address: payload.a,
-                fingerprint: payload.f,
                 data_folder,
-            };
-            Ok((target, caller_from_parts(service_build, voice, frames)))
-        }
-    }
-}
-
-pub fn call_remote(
-    target: &StoredTarget,
-    keyring: &dyn Keyring,
-    build: &Build,
-) -> Result<Caller, ConnectError> {
-    let pinned_fp = match &target.fingerprint {
-        Some(hex) => Some(decode_fingerprint(hex).ok_or(ConnectError::InvalidCode)?),
-        None => None,
-    };
-    let place = Place::device_key(target.device_id, &target.service_name);
-    let stored = keyring
-        .find(&place)
-        .map_err(|e| ConnectError::Keyring(e.0))?
-        .ok_or_else(|| ConnectError::Keyring("device key is missing from the keyring".into()))?;
-    let pkcs8 = URL_SAFE_NO_PAD
-        .decode(stored.expose())
-        .map_err(|_| ConnectError::Keyring("stored device key is unreadable".into()))?;
-    let pair = Ed25519KeyPair::from_pkcs8(&pkcs8)
-        .map_err(|_| ConnectError::Keyring("stored device key is invalid".into()))?;
-    let public_key: [u8; 32] = pair
-        .public_key()
-        .as_ref()
-        .try_into()
-        .map_err(|_| ConnectError::Keyring("invalid public key length".into()))?;
-
-    let (remote_carrier, voice, mut frames) = dial_transport(&target.address, pinned_fp.as_ref())?;
-    let Challenge { nonce } = hear(&mut frames).map_err(io_to_connect)?;
-    let transcript = auth_transcript(b"device", &nonce, &public_key, pinned_fp.as_ref());
-    let sig = pair.sign(&transcript);
-    let knock = Knock::Device {
-        device_id: target.device_id,
-        signature: sig.as_ref().to_vec(),
-        build: build.clone(),
-    };
-    say_frame(&voice, &knock).map_err(io_to_connect)?;
-    let welcome: Welcome = hear(&mut frames).map_err(io_to_connect)?;
-    match welcome {
-        Welcome::Refused(why) => {
-            voice.hang_up();
-            Err(map_refusal(why))
-        }
-        Welcome::Admitted {
-            version,
-            build: service_build,
-            ..
-        } => {
+            })
+            .inspect_err(|_| voice.hang_up())?;
             if service_build.version() != build.version() {
                 voice.hang_up();
                 return Err(ConnectError::VersionMismatch {
@@ -1447,8 +1428,8 @@ pub fn call_remote(
                     window_version: build.version().to_owned(),
                 });
             }
-            remote_carrier.mark_paired();
-            Ok(caller_from_parts(service_build, voice, frames))
+            pre_auth.admit();
+            Ok((out, caller_from_parts(service_build, voice, frames)))
         }
     }
 }
@@ -1523,10 +1504,12 @@ fn parse_transport<'a>(
     Ok(TransportScheme::LoopbackPlain { host_port })
 }
 
+type RemotePreAuth = Arc<PreAuthCarrier<Box<dyn Carrier>>>;
+
 fn dial_transport(
     address: &str,
     pinned_fp: Option<&[u8; 32]>,
-) -> Result<(RemoteCarrier, Arc<Voice>, Frames), ConnectError> {
+) -> Result<(RemotePreAuth, Arc<Voice>, Frames), ConnectError> {
     let scheme = parse_transport(address, pinned_fp)?;
     let deadline = Instant::now() + DEFAULT_PRE_AUTH_DEADLINE;
     let host_port = match &scheme {
@@ -1544,7 +1527,7 @@ fn dial_transport(
     }
     let stream = TcpStream::connect_timeout(&sock_addr, DEFAULT_PRE_AUTH_DEADLINE)
         .map_err(|e| ConnectError::Unreachable(e.to_string()))?;
-    let remote_carrier = match scheme {
+    let raw: Box<dyn Carrier> = match scheme {
         TransportScheme::PinnedTls { fp, .. } => {
             let tls = establish_tls_pinned(stream, fp, deadline).map_err(|e| {
                 let msg = e.to_string();
@@ -1554,24 +1537,25 @@ fn dial_transport(
                     ConnectError::Unreachable(msg)
                 }
             })?;
-            RemoteCarrier::Tls(tls)
+            Box::new(tls)
         }
         TransportScheme::WebpkiTls { host, .. } => {
             let tls = establish_tls_webpki(stream, &host, deadline)
                 .map_err(|e| ConnectError::UntrustedCertificate.or_unreachable(e))?;
-            RemoteCarrier::Tls(tls)
+            Box::new(tls)
         }
         TransportScheme::LoopbackPlain { .. } => {
-            let tcp = TcpCarrier::new(stream, deadline).map_err(io_to_connect)?;
-            RemoteCarrier::Tcp(tcp)
+            let _ = stream.set_nodelay(true);
+            Box::new(stream)
         }
     };
-    let carrier = remote_carrier.as_carrier();
+    let pre_auth = Arc::new(PreAuthCarrier::with_deadline(raw, deadline));
+    let carrier: Arc<dyn Carrier> = pre_auth.clone();
     let (voice, frames) = frames::open(carrier.clone(), Role::Client).map_err(|e| {
         carrier.hang_up();
         io_to_connect(e)
     })?;
-    Ok((remote_carrier, voice, frames))
+    Ok((pre_auth, voice, frames))
 }
 
 impl ConnectError {

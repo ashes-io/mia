@@ -2,7 +2,7 @@
 //! local proxy mode, and slow or broken lines.
 
 use std::{
-    io::{self, Read as _, Write as _},
+    io::{self, Write as _},
     net::{Shutdown, TcpListener, TcpStream},
     os::unix::fs::PermissionsExt as _,
     sync::{
@@ -16,8 +16,9 @@ use std::{
 use mia_domain::*;
 use mia_engine::MemoryKeyring;
 use mia_link::{
-    Build, Certificate, ConnectError, Presence, RemoteDoor, open_remote_window, pair_device,
-    remote::{call_remote, tls_client, tls_server},
+    Build, Carrier, Certificate, ConnectError, Presence, RemoteDoor, open_remote_window,
+    pair_device,
+    remote::{MAX_PRE_AUTH_BYTES, PreAuthCarrier, call_remote, tls_client, tls_server},
 };
 use tungstenite::Message;
 
@@ -740,7 +741,7 @@ impl BreakableProxy {
                 let down1 = down_flag.clone();
                 thread::spawn(move || {
                     let mut buf = [0_u8; 8192];
-                    let mut reader = client;
+                    let reader = client;
                     let mut writer = s2;
                     while let Ok(n @ 1..) = reader.read(&mut buf) {
                         if down1.load(Relaxed) {
@@ -756,7 +757,7 @@ impl BreakableProxy {
                 let (down2, counted) = (down_flag.clone(), counter.clone());
                 thread::spawn(move || {
                     let mut buf = [0_u8; 8192];
-                    let mut reader = server;
+                    let reader = server;
                     let mut writer = c2;
                     while let Ok(n @ 1..) = reader.read(&mut buf) {
                         if down2.load(Relaxed) {
@@ -898,4 +899,146 @@ fn rapid_sub_connections_advance_last_seen_without_rewriting_remote_json_each_ti
     drop(door);
     let flushed = std::fs::read_to_string(&config).unwrap();
     assert!(flushed.contains(&latest_seen.to_string()), "{flushed}");
+}
+
+type RecordedWaits = Arc<std::sync::Mutex<Vec<(Duration, Option<Duration>)>>>;
+
+#[derive(Clone, Default)]
+struct FakeCarrier {
+    chunk: usize,
+    stall: Option<Duration>,
+    waits: RecordedWaits,
+    hung_up: Arc<AtomicBool>,
+}
+
+impl Carrier for FakeCarrier {
+    fn read(&self, into: &mut [u8]) -> io::Result<usize> {
+        if self.hung_up.load(Relaxed) {
+            return Ok(0);
+        }
+        if let Some(stall) = self.stall {
+            let limit = self
+                .waits
+                .lock()
+                .unwrap()
+                .last()
+                .map(|(reading, _)| *reading);
+            if let Some(limit) = limit
+                && stall >= limit
+            {
+                thread::sleep(limit);
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            thread::sleep(stall);
+        }
+        let n = into.len().min(self.chunk);
+        into[..n].fill(b'a');
+        Ok(n)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        Ok(bytes.len())
+    }
+
+    fn wait_at_most(&self, reading: Duration, writing: Option<Duration>) -> io::Result<()> {
+        self.waits.lock().unwrap().push((reading, writing));
+        Ok(())
+    }
+
+    fn hang_up(&self) {
+        self.hung_up.store(true, Relaxed);
+    }
+
+    fn is_here(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn pre_auth_carrier_caps_unauthenticated_reads_enforces_deadline_and_lifts_both_once_admitted() {
+    // 1. `TcpStream` is a pure non-local, unauthenticated byte `Carrier` by itself.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted = thread::spawn(move || listener.accept().unwrap().0);
+    let client_tcp = TcpStream::connect(addr).unwrap();
+    let server_tcp = accepted.join().unwrap();
+    assert!(!Carrier::is_here(&client_tcp));
+    assert!(!Carrier::is_paired_and_encrypted(&client_tcp));
+    assert_eq!(Carrier::write(&client_tcp, b"ping").unwrap(), 4);
+    let mut ping = [0_u8; 4];
+    assert_eq!(Carrier::read(&server_tcp, &mut ping).unwrap(), 4);
+    assert_eq!(&ping, b"ping");
+    Carrier::hang_up(&client_tcp);
+    assert_eq!(Carrier::read(&server_tcp, &mut ping).unwrap_or(0), 0);
+
+    // 2. Before `admit()`, cumulative reads past 16 KiB trigger `hang_up()` and `InvalidData`.
+    let fake = FakeCarrier {
+        chunk: 4096,
+        ..FakeCarrier::default()
+    };
+    let capped = PreAuthCarrier::new(fake.clone(), Duration::from_secs(5));
+    assert!(!capped.is_paired_and_encrypted());
+    let mut buf = vec![0_u8; 4096];
+    for _ in 0..(MAX_PRE_AUTH_BYTES / 4096) {
+        assert_eq!(capped.read(&mut buf).unwrap(), 4096);
+    }
+    assert!(!fake.hung_up.load(Relaxed));
+    let err = capped.read(&mut [0_u8; 1]).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(fake.hung_up.load(Relaxed));
+
+    // 3. Before `admit()`, the pre-auth deadline overrides `wait_at_most` and cuts off stalled peers.
+    let stalled_fake = FakeCarrier {
+        chunk: 64,
+        stall: Some(Duration::from_millis(80)),
+        ..FakeCarrier::default()
+    };
+    let timed = PreAuthCarrier::new(stalled_fake.clone(), Duration::from_millis(40));
+    timed
+        .wait_at_most(Duration::from_secs(10), Some(Duration::from_secs(10)))
+        .unwrap();
+    assert!(
+        stalled_fake.waits.lock().unwrap().is_empty(),
+        "wait_at_most must not relax the active pre-auth deadline"
+    );
+    let first = timed.read(&mut [0_u8; 16]).unwrap_err();
+    assert!(
+        matches!(
+            first.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ),
+        "unexpected error: {first:?}"
+    );
+    thread::sleep(Duration::from_millis(10));
+    assert_eq!(
+        timed.read(&mut [0_u8; 16]).unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert_eq!(
+        timed.write(b"late").unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+
+    // 4. `admit()` promotes to paired, restores deferred `wait_at_most`, and lifts both limits.
+    let live_fake = FakeCarrier {
+        chunk: 8192,
+        ..FakeCarrier::default()
+    };
+    let admitted = PreAuthCarrier::new(live_fake.clone(), Duration::from_millis(40));
+    admitted
+        .wait_at_most(Duration::from_secs(15), Some(Duration::from_secs(10)))
+        .unwrap();
+    assert_eq!(admitted.read(&mut vec![0_u8; 8192]).unwrap(), 8192);
+    admitted.admit();
+    assert!(admitted.is_paired_and_encrypted());
+    assert_eq!(
+        live_fake.waits.lock().unwrap().last().copied(),
+        Some((Duration::from_secs(15), Some(Duration::from_secs(10))))
+    );
+    thread::sleep(Duration::from_millis(60));
+    let mut big = vec![0_u8; 8192];
+    for _ in 0..16 {
+        assert_eq!(admitted.read(&mut big).unwrap(), 8192);
+    }
+    assert!(!live_fake.hung_up.load(Relaxed));
 }
