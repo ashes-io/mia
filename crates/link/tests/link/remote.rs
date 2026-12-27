@@ -269,7 +269,10 @@ fn web_pages_oversized_messages_trickled_bytes_and_floods_are_turned_away_before
     // Server sends only a 32-byte random challenge before auth — zero version or device info.
     let challenge = ws.read().unwrap();
     let challenge_text = String::from_utf8_lossy(&challenge.into_data()).into_owned();
-    assert!(!challenge_text.contains("0.0.1") && !challenge_text.contains("studio.example"));
+    assert!(
+        !challenge_text.contains(env!("CARGO_PKG_VERSION"))
+            && !challenge_text.contains("studio.example")
+    );
     let _ = ws.send(Message::Binary(vec![b'x'; 8192].into()));
     assert!(
         ws.read().is_err(),
@@ -352,7 +355,7 @@ fn a_local_proxy_reaches_loopback_only_and_another_version_names_itself() {
         Some(ConnectError::UnencryptedAddress)
     );
 
-    // Pairing against a service of version 0.9.9 while client is 0.0.1 names both versions!
+    // Pairing against a service of version 0.9.9 while the window has another version names both.
     let mismatch = pair_device(&offer.code, "Laptop", &keyring, &build()).err();
     assert_eq!(
         mismatch,
