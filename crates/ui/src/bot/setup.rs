@@ -63,7 +63,7 @@ impl Setup {
 
     /// The same with another agent, as far as that one can do it. What was as usual before is as
     /// usual for that one.
-    fn with_agent(&self, profile: &Profile, settings: &AgentSettings) -> Self {
+    pub(super) fn with_agent(&self, profile: &Profile, settings: &AgentSettings) -> Self {
         let has = |mode: &Mode| profile.capabilities(*mode).is_some();
         let before = Self::of(self.agent.agent.clone(), settings);
         let mut setup = Self::of(profile.id.clone(), settings);

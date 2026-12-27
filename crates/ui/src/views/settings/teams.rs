@@ -4,7 +4,7 @@ use std::{iter::successors, rc::Rc};
 
 use gpui_kit::{
     component::{
-        StyledExt as _,
+        Disableable as _, StyledExt as _,
         menu::{DropdownMenu as _, PopupMenuItem},
     },
     prelude::*,
@@ -16,7 +16,9 @@ use uuid::Uuid;
 use super::{ask_once, page::page, words::Problem};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, LiveText, Measures as _, STRONG, TextSize as _,
-    agent_tile, button, choice_card, empty_state, form, height, icon_button, main_button,
+    agent_tile,
+    bot::create_default_team,
+    button, choice_card, empty_state, form, height, icon_button, main_button,
     mission::missions,
     picture_button, portrait, problem_note, pt, small_button, switch, tag,
     team::{People, change_teams, duty_tag, entries, teams},
@@ -429,13 +431,38 @@ impl Render for Teams {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let teams = teams(&self.desk, cx);
+        let create_default = button("create-default-team", l.create_default_team())
+            .icon(Icon::Team.regular())
+            .disabled(self.desk.read(cx).is_creating_default_team())
+            .on_click(cx.listener(|page, _, _, cx| {
+                let this = cx.weak_entity();
+                create_default_team(
+                    &page.desk,
+                    Some(Box::new(move |team_id, _, cx| {
+                        this.update(cx, |page, cx| {
+                            page.open = Some(team_id);
+                            cx.notify();
+                        })
+                        .ok();
+                    })),
+                    cx,
+                );
+            }));
         let new = main_button("new-team", l.new_team())
             .on_click(cx.listener(|page, _, _, cx| page.add_new(cx)));
         let page = page(l.teams(), l.about_teams());
         let find = |id: Option<TeamId>| teams.teams.iter().find(|team| Some(team.id) == id);
         let Some(team) = find(self.open).or_else(|| find(teams.usual)) else {
             let none = empty_state(l.no_team_yet(), l.no_team_is_needed(), cx);
-            return page.above([none.child(div().pt(pt(12.)).child(new))]);
+            let actions = div()
+                .h_flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(pt(8.))
+                .pt(pt(12.))
+                .child(create_default)
+                .child(new);
+            return page.above([none.child(actions)]);
         };
         let named = team.rows.iter().flat_map(|row| &row.entries);
         let people = Rc::new(People::of(&self.desk, named.map(|entry| &entry.who), cx));
@@ -446,15 +473,16 @@ impl Render for Teams {
         let add = button("add-duty", l.add_a_duty())
             .icon(Icon::Add.regular())
             .on_click(self.leads_to(Spot::NewDuty));
-        page.actions([new.icon(Icon::Add.regular())]).above([
-            cards,
-            div()
-                .v_flex()
-                .items_start()
-                .gap(pt(8.))
-                .child(head.w_full())
-                .child(table)
-                .child(add),
-        ])
+        page.actions([create_default, new.icon(Icon::Add.regular())])
+            .above([
+                cards,
+                div()
+                    .v_flex()
+                    .items_start()
+                    .gap(pt(8.))
+                    .child(head.w_full())
+                    .child(table)
+                    .child(add),
+            ])
     }
 }

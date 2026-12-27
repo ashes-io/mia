@@ -7,6 +7,7 @@ place-that-waits = { $place }、{ $needs }
 bots = ボット
 create-bot = ボットを作成
 name-is-enough = 名前だけで始められます
+six-bots-for-every-duty = 全役割をそろえた6人
 used-today = 今日 { $tokens }
 all-pause = すべて一時停止
 all-go-on = すべて再開

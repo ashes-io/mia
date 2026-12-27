@@ -353,3 +353,162 @@ async fn new_bot_joins_trusted_project_and_refreshes_unmodified_template_fields_
     assert!(user.sees("Rowan (Engineer)"));
     assert!(user.sees("shop-web, Waits for your first word, now"));
 }
+
+#[gpui_kit::test]
+async fn creating_a_default_team_from_start_creates_six_gender_matched_bots_and_opens_lead(
+    cx: &mut TestAppContext,
+) {
+    use mia_domain::{
+        BotCommand, Character, Duty, Gender, Role as SessionRole, Session, Space, TeamSettings, Who,
+    };
+    use std::collections::HashSet;
+
+    let mut user = User::of(fresh(), cx).await;
+    user.resize(1400., 1600.);
+
+    // Both the Start page and the empty side column offer one-click default team creation.
+    let hold = user.backstage.hold_next();
+    user.click_in("start", "Create default team");
+    // A second click while creation is in flight is ignored.
+    user.click_in("of-bots", "Create default team");
+    hold.send_blocking(Ok(())).unwrap();
+    user.cx.run_until_parked();
+
+    let asked = user.asked();
+    assert_eq!(
+        asked.len(),
+        12,
+        "expected 6 Creates + 6 Joins, got {asked:#?}"
+    );
+
+    let male_names: HashSet<_> = Language::EN.given_names(Gender::Male).collect();
+    let female_names: HashSet<_> = Language::EN.given_names(Gender::Female).collect();
+    let mut created_bots = Vec::new();
+    let mut seen_names = HashSet::new();
+    let mut seen_portraits = HashSet::new();
+
+    for pair in asked.as_chunks::<2>().0 {
+        let [
+            Command::Bot(BotCommand::Create { bot, identity }),
+            Command::Bot(BotCommand::Join {
+                bot: joined_bot,
+                project,
+            }),
+        ] = pair
+        else {
+            panic!("expected Create + Join pair, got {pair:#?}");
+        };
+        assert_eq!(bot.id, *joined_bot);
+        assert_eq!(*project, id(1));
+        assert!(identity.is_ascii() && !identity.trim().is_empty());
+        let mia_domain::Portrait::Drawn(Character::Person(person)) = bot.portrait else {
+            panic!("expected Person portrait, got {:?}", bot.portrait);
+        };
+        match person.gender() {
+            Gender::Male => assert!(
+                male_names.contains(bot.name.as_str()),
+                "male portrait {:?} paired with non-male name {}",
+                person,
+                bot.name
+            ),
+            Gender::Female => assert!(
+                female_names.contains(bot.name.as_str()),
+                "female portrait {:?} paired with non-female name {}",
+                person,
+                bot.name
+            ),
+        }
+        assert!(seen_names.insert(bot.name.clone()));
+        assert!(seen_portraits.insert(bot.portrait));
+        created_bots.push(bot.clone());
+    }
+
+    let teams: TeamSettings =
+        serde_json::from_value(user.kept(TeamSettings::NAME).unwrap()).unwrap();
+    assert_eq!(teams.teams.len(), 1);
+    let team = &teams.teams[0];
+    assert_eq!(team.name, "Default team");
+    assert_eq!(teams.usual, Some(team.id));
+    assert_eq!(team.rows.len(), 6);
+    for ((idx, duty), bot) in Duty::OWN.into_iter().enumerate().zip(&created_bots) {
+        let row = &team.rows[idx];
+        assert_eq!(row.duty, duty);
+        assert!(row.elsewhere);
+        assert_eq!(row.entries, [Who::Bot(bot.id).into(), Who::AsTheBot.into()]);
+        let expected_agent = match duty {
+            Duty::Review | Duty::Challenge | Duty::Audit => "codex",
+            _ => "claude",
+        };
+        assert_eq!(bot.agent.agent.0, expected_agent);
+    }
+
+    // Once the service reports the new bots and their Homes, Mia opens the Lead bot's Home.
+    let mut workbench = fresh();
+    for (idx, bot) in created_bots.iter().enumerate() {
+        let mut home = Session::new(
+            id(910 + idx as u128),
+            SessionRole::Home(Space::in_project(bot.id, id(1))),
+            bot.agent.clone(),
+            sample::ago(0),
+        );
+        home.project = Some(id(1));
+        workbench.bots.push(bot.clone());
+        workbench.sessions.push(home);
+    }
+    user.show(Ok(workbench));
+    let lead = &created_bots[0];
+    assert!(user.sees(&format!("{} ({})", lead.name, lead.position)));
+    assert!(user.sees("shop-web, Waits for your first word, now"));
+}
+
+#[gpui_kit::test]
+async fn command_palette_creates_localized_default_teams_and_numbers_duplicates(
+    cx: &mut TestAppContext,
+) {
+    use mia_domain::{BotCommand, Character, Gender, TeamSettings};
+    use std::collections::HashSet;
+
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+
+    user.open("一键创建默认团队");
+    user.wait(|user| user.kept(TeamSettings::NAME).is_some());
+
+    let male_names: HashSet<_> = Language::ZH_HANS.given_names(Gender::Male).collect();
+    let female_names: HashSet<_> = Language::ZH_HANS.given_names(Gender::Female).collect();
+    let asked = user.asked();
+    assert_eq!(asked.len(), 6);
+    for cmd in &asked {
+        let Command::Bot(BotCommand::Create { bot, identity }) = cmd else {
+            panic!("expected BotCommand::Create, got {cmd:#?}");
+        };
+        assert!(identity.is_ascii() && !identity.trim().is_empty());
+        let mia_domain::Portrait::Drawn(Character::Person(person)) = bot.portrait else {
+            panic!("expected Person portrait");
+        };
+        match person.gender() {
+            Gender::Male => assert!(male_names.contains(bot.name.as_str())),
+            Gender::Female => assert!(female_names.contains(bot.name.as_str())),
+        }
+    }
+    let first_teams: TeamSettings =
+        serde_json::from_value(user.kept(TeamSettings::NAME).unwrap()).unwrap();
+    assert_eq!(first_teams.teams[0].name, "默认团队");
+
+    // Creating another default team numbers the new team name cleanly.
+    let mut wb = Workbench::default();
+    wb.settings.insert(
+        TeamSettings::NAME.into(),
+        serde_json::to_value(&first_teams).unwrap(),
+    );
+    user.show(Ok(wb));
+    user.open("一键创建默认团队");
+    user.wait(|user| {
+        let teams: TeamSettings =
+            serde_json::from_value(user.kept(TeamSettings::NAME).unwrap()).unwrap();
+        teams.teams.len() == 2
+    });
+    let second_teams: TeamSettings =
+        serde_json::from_value(user.kept(TeamSettings::NAME).unwrap()).unwrap();
+    assert_eq!(second_teams.teams[1].name, "默认团队 2");
+}

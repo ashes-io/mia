@@ -910,3 +910,67 @@ async fn files_panel_collapses_long_previews_and_shows_verbatim_session_instruct
     let copied = user.cx.read_from_clipboard().and_then(|it| it.text());
     assert_eq!(copied.as_deref(), Some(raw_prompt));
 }
+
+#[gpui_kit::test]
+async fn randomizing_a_new_bot_fills_a_gender_matched_name_portrait_and_template(
+    cx: &mut TestAppContext,
+) {
+    use std::collections::HashSet;
+
+    let mut user = User::of(Workbench::default(), cx).await;
+    user.resize(1400., 2200.);
+    user.click("New bot");
+    user.click("Randomize");
+    let first_name = user.find("Name").value().unwrap().to_owned();
+    assert!(!first_name.is_empty());
+    user.click("Randomize");
+    let second_name = user.find("Name").value().unwrap().to_owned();
+    assert!(!second_name.is_empty());
+    assert_ne!(first_name, second_name);
+
+    user.click(&format!("Create {second_name}"));
+    let (bot, identity) = created(&user);
+    assert_eq!(bot.name, second_name);
+    assert!(!bot.position.is_empty() && !bot.job.is_empty());
+    assert!(identity.is_ascii() && !identity.trim().is_empty());
+    let Portrait::Drawn(Character::Person(person)) = bot.portrait else {
+        panic!("expected Person portrait, got {:?}", bot.portrait);
+    };
+    let male_names: HashSet<_> = Language::EN.given_names(Gender::Male).collect();
+    let female_names: HashSet<_> = Language::EN.given_names(Gender::Female).collect();
+    match person.gender() {
+        Gender::Male => assert!(male_names.contains(bot.name.as_str())),
+        Gender::Female => assert!(female_names.contains(bot.name.as_str())),
+    }
+
+    // In Simplified Chinese, Randomize ("随机") fills a Chinese gender-matched name while keeping
+    // the verbatim English identity prompt.
+    user.show(with(bot));
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+    user.click("新建 bot");
+    user.click("随机");
+    let zh_name = user.find("名字").value().unwrap().to_owned();
+    assert!(!zh_name.is_empty());
+    user.backstage.sent.borrow_mut().clear();
+    user.click(&Language::ZH_HANS.create_named(&zh_name));
+    let (zh_bot, zh_identity) = created(&user);
+    assert_eq!(zh_bot.name, zh_name);
+    assert!(zh_identity.is_ascii() && !zh_identity.trim().is_empty());
+    let Portrait::Drawn(Character::Person(zh_person)) = zh_bot.portrait else {
+        panic!("expected Person portrait");
+    };
+    let zh_males: HashSet<_> = Language::ZH_HANS.given_names(Gender::Male).collect();
+    let zh_females: HashSet<_> = Language::ZH_HANS.given_names(Gender::Female).collect();
+    match zh_person.gender() {
+        Gender::Male => assert!(zh_males.contains(zh_bot.name.as_str())),
+        Gender::Female => assert!(zh_females.contains(zh_bot.name.as_str())),
+    }
+
+    // The NewBot header also offers one-click default team creation.
+    user.click("新建 bot");
+    user.backstage.sent.borrow_mut().clear();
+    user.click_in("new-bot", "一键创建默认团队");
+    user.cx.run_until_parked();
+    assert_eq!(user.asked().len(), 6);
+    assert!(user.kept(TeamSettings::NAME).is_some());
+}

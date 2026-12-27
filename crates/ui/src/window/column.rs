@@ -28,7 +28,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
     Sign, Surfaces as _, TextSize as _,
-    bot::{join, spaces},
+    bot::{create_default_team, join, spaces},
     colors::agent_bar,
     count_badge, height, icon_button, mark,
     mission::{Everybody, MissionStands},
@@ -266,6 +266,7 @@ impl Column {
         }
         if workbench.bots.is_empty() {
             rows.push(self.first_bot(cx));
+            rows.push(self.default_team_row(cx));
         }
         rows
     }
@@ -541,6 +542,49 @@ impl Column {
                     .items_start()
                     .child(div().list().font_weight(STRONG).child(l.create_bot()))
                     .child(div().second().text_color(p.faint).child(l.name_is_enough())),
+            );
+        Styled::rounded(row, radius::CARD).into_any_element()
+    }
+
+    fn default_team_row(&self, cx: &App) -> AnyElement {
+        let l = cx.language();
+        let p = cx.palette();
+        let desk = self.desk.clone();
+        let row = base::Button::new("create-default-team")
+            .accessibility_label(l.create_default_team())
+            .on_click(move |_, _, cx| create_default_team(&desk, None, cx))
+            .keyboard_ring(cx)
+            .flex_none()
+            .w_full()
+            .h(height::DOUBLE)
+            .px(pt(9.))
+            .gap(pt(12.))
+            .hover(|row| row.bg(p.ground_hover))
+            .child(Icon::Team.regular().flex_none().text_color(p.faint))
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_left()
+                            .list()
+                            .font_weight(STRONG)
+                            .child(l.create_default_team()),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_left()
+                            .second()
+                            .text_color(p.faint)
+                            .child(l.six_bots_for_every_duty()),
+                    ),
             );
         Styled::rounded(row, radius::CARD).into_any_element()
     }

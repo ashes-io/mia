@@ -78,6 +78,7 @@ begin-with = 選擇範本
 what-an-identity-is = 定義身份、工作方式與禁止事項，bot會最先讀取。
 no-identity-yet = 尚未填寫。僅有職責也能工作，補充你的要求後效果更好。
 how-it-works = 執行方式
+randomize-bot = 隨機
 create-the-bot = 建立
 pause = 暫停
 only-you-and-bots-wake-it = 僅由你和其他bot喚醒。

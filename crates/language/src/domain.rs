@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, ChainId, Contents, Dialog, Failure, Fate, Hurdle, ItemError, Landing, LandingState,
-    Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome, Party, PermissionMode,
-    Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session, SessionState, Space,
-    Standstill, Verdict, Wish, Words, Workbench,
+    Bot, ChainId, Contents, Dialog, Failure, Fate, Gender, Hurdle, ItemError, Landing,
+    LandingState, Mission, MissionLimit, Mode, NoPicture, NoReport, Obstacle, Outcome, Party,
+    PermissionMode, Permit, Proposal, Refused, Role, ScriptError, ScriptFault, Session,
+    SessionState, Space, Standstill, Verdict, Wish, Words, Workbench,
 };
 
 use crate::Language;
@@ -50,6 +50,15 @@ impl Language {
         } else {
             bot.name.clone()
         }
+    }
+
+    /// Built-in given names matching `gender`, so a random bot's name fits its person portrait.
+    pub fn given_names(self, gender: Gender) -> impl Iterator<Item = &'static str> {
+        let pool = match gender {
+            Gender::Male => self.male_names(),
+            Gender::Female => self.female_names(),
+        };
+        pool.split_whitespace()
     }
 
     /// The position of a bot as it stands right behind its name, or nothing if it has none.

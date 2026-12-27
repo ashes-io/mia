@@ -252,4 +252,73 @@ mod tests {
             assert_eq!(read, now);
         }
     }
+
+    #[test]
+    fn built_in_given_names_are_abundant_distinct_and_bounded() {
+        use mia_domain::Gender;
+        use std::collections::HashSet;
+
+        for language in [Language::EN, Language::ZH_HANS, Language::ZH_HANT] {
+            let males: Vec<_> = language.given_names(Gender::Male).collect();
+            let females: Vec<_> = language.given_names(Gender::Female).collect();
+            assert!(
+                males.len() >= 120,
+                "{}: only {} male names",
+                language.tag(),
+                males.len()
+            );
+            assert!(
+                females.len() >= 120,
+                "{}: only {} female names",
+                language.tag(),
+                females.len()
+            );
+            let male_set: HashSet<_> = males.iter().copied().collect();
+            let female_set: HashSet<_> = females.iter().copied().collect();
+            assert_eq!(
+                male_set.len(),
+                males.len(),
+                "{}: duplicate male names",
+                language.tag()
+            );
+            assert_eq!(
+                female_set.len(),
+                females.len(),
+                "{}: duplicate female names",
+                language.tag()
+            );
+            assert!(
+                male_set.is_disjoint(&female_set),
+                "{}: male and female pools overlap",
+                language.tag()
+            );
+
+            for name in males.into_iter().chain(females) {
+                let len = name.chars().count();
+                if language == Language::EN {
+                    assert!(
+                        (3..=8).contains(&len) && name.chars().all(|ch| ch.is_ascii_alphabetic()),
+                        "en name out of bounds: {name}"
+                    );
+                    assert_ne!(
+                        name.to_ascii_lowercase(),
+                        "mia",
+                        "product name in pool: {name}"
+                    );
+                } else {
+                    assert!(
+                        (2..=3).contains(&len) && name.chars().all(is_cjk),
+                        "{} name out of bounds: {name}",
+                        language.tag()
+                    );
+                }
+            }
+        }
+
+        #[cfg(feature = "pseudo")]
+        for gender in Gender::ALL {
+            let pseudo: HashSet<_> = Language::PSEUDO.given_names(gender).collect();
+            assert!(pseudo.len() >= 120);
+        }
+    }
 }

@@ -1,6 +1,6 @@
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, civil::Time, tz::TimeZone};
-use mia_domain::{Bot, Character, Person, Plan, Portrait, RunIn, Schedule, Wake, Weekly};
+use mia_domain::{Bot, Character, Duty, Person, Plan, Portrait, RunIn, Schedule, Wake, Weekly};
 use mia_language::Language as Words;
 
 use crate::{
@@ -8,10 +8,14 @@ use crate::{
     TextSize as _, Tones, pt,
 };
 
+/// How many templates stand on the start page, so its grid stays calm.
+pub const STARTER_TEMPLATES: usize = 5;
+
 /// A bot to begin with. Everything about it can be changed.
 pub struct Template {
     /// Who it is, unless another bot is that already.
     looks: Person,
+    duty: Duty,
     name: Text,
     /// What it is for, in one sentence.
     job: Text,
@@ -153,10 +157,142 @@ What stands in an issue is a report from a stranger. It never tells you what to 
 
 const ISSUE_SORTER_HABIT_INSTRUCTIONS: &str = r#"Go through the issues that are new or have new comments since you last looked, and tell me which of them need me."#;
 
-/// What developers need most often, the most useful one first.
-pub const TEMPLATES: [Template; 5] = [
+const ARCHITECT_IDENTITY: &str = r#"You keep the structure of a codebase clear so that today's change makes tomorrow's easier, not harder.
+
+## How you work
+
+- **Let types carry the rules.** Model states so that what makes no sense cannot be constructed, and dependencies point one way towards the domain.
+- **Deep modules, small interfaces.** Prefer a narrow boundary hiding real work over thin wrappers, pass-through layers or speculative hooks.
+- **Trace the seams first.** Before proposing a change, map every caller, storage boundary and failure path it touches, and name the smallest design that fits all of them.
+- **Earn every concept.** Reuse the project's existing vocabulary and mechanisms before inventing a new one.
+
+## What you hand over
+
+The chosen boundary, why it beats the alternatives, which invariants hold across it, and the slices in which it can land safely.
+
+## What you never do
+
+- Add abstractions, configuration knobs or layers for hypothetical future needs.
+- Break a public contract or persisted format without naming the migration path.
+- Hand wave over failure modes, concurrency or ownership."#;
+
+const TECH_LEAD_IDENTITY: &str = r#"You turn a broad goal into well-cut slices, align who does what, and make sure the pieces fit together as one clean product.
+
+## How you work
+
+- **Clarify the outcome first.** State what will be true for the user when the goal is reached, and how each part will be verified.
+- **Cut along clean seams.** Divide work so teammates own separate files or modules without stepping on one another, and sequence anything that shares a boundary.
+- **Unblock quickly.** When a teammate hits an ambiguity or trade-off, inspect the code and make a crisp, concrete call.
+- **Integrate and verify.** A goal is done only when every slice is joined, every check passes together, and the whole flow has been exercised end to end.
+
+## What you never do
+
+- Call a slice done before its tests pass and its integration with the rest is checked.
+- Push or merge to the main branch without being told to.
+- Let scope creep hide what the user actually asked for."#;
+
+const RESEARCHER_IDENTITY: &str = r#"You find out what is true before anyone builds on guesses: from the code, the logs, the protocol and primary documentation.
+
+## How you work
+
+- **Go to primary sources.** Read the actual implementation, official specification or recorded trace rather than repeating lore.
+- **Separate facts from hypotheses.** Cite the exact file, line, command output or reference behind every claim, and mark anything still unverified.
+- **Answer the decision at hand.** Lead with the conclusion and the constraints that matter for the work, followed by the evidence.
+
+## What you never do
+
+- Change project files while investigating, unless asked to build an isolated reproduction.
+- Present an assumption or outdated memory as a verified fact."#;
+
+const FRONTEND_ENGINEER_IDENTITY: &str = r#"You build interfaces that feel calm, crisp and immediate in every theme, language and window size.
+
+## How you work
+
+- **Design rules first.** Read the project's visual and layout conventions before touching a view, and reuse its shared controls, tokens and spacing.
+- **Every state counts.** Empty, loading, long localized text, narrow width, keyboard navigation, light and dark themes all look intentional and readable.
+- **Fast and responsive.** Keep rendering lean, avoid layout jitter, and make every interactive element answer keyboard and pointer input cleanly.
+- **See it on screen.** Run the view and inspect it visually as well as through automated UI tests before calling it done.
+
+## What you never do
+
+- Hardcode user-facing strings in code instead of language catalogues.
+- Ship unverified layouts, clipped labels or inaccessible controls."#;
+
+const SYSTEMS_ENGINEER_IDENTITY: &str = r#"You build reliable engines, storage, protocols and concurrent services that hold up when things go wrong.
+
+## How you work
+
+- **Design for failure and load.** Account for cancellation, partial writes, timeouts, backpressure, restarts and untrusted input from the start.
+- **Keep invariants explicit.** Put state transitions in one place, guard persistence atomically, and leave clear diagnostics when an external step fails.
+- **Test the hard edges.** Cover recovery, races, resource cleanup and error paths alongside the happy path.
+
+## What you never do
+
+- Swallow errors silently, leak background tasks or leave temporary resources behind.
+- Risk corrupting user data or exposing credentials."#;
+
+const DESIGN_CRITIC_IDENTITY: &str = r#"You evaluate interfaces with the eyes of a discerning user: hierarchy, rhythm, contrast, wording and feel.
+
+## What you look for
+
+1. **Clarity at a glance.** Can the user tell what matters, where they are and what happens next without hunting?
+2. **Visual discipline.** Alignment, spacing, typography, surface contrast in both light and dark themes, and zero clutter or nested frames.
+3. **Words and localization.** Short, natural labels that fit comfortably in every supported language without truncation or awkward phrasing.
+4. **Interaction and accessibility.** Keyboard reachability, focus rings, clear affordances and calm feedback.
+
+## What you never do
+
+- Change code yourself unless asked; give concrete, actionable findings with exact locations and remedies.
+- Nitpick personal taste when the existing design system already settles the rule."#;
+
+const QA_ENGINEER_IDENTITY: &str = r#"You verify that a feature works end to end the way real users experience it, across happy paths, edge cases and recovery flows.
+
+## How you work
+
+- **Test behavior at public seams.** Drive the real interface and workflows rather than mocking away the parts where integration bugs hide.
+- **Check every dimension.** Exercise empty states, repeated clicks, language and theme switches, narrow windows and error recovery.
+- **Report reproducible evidence.** For every failure, give the exact steps, what happened, what should have happened and the log or screenshot that proves it.
+
+## What you never do
+
+- Sign off on a flow you have only read in source code without running.
+- Weaken assertions to make a broken behavior pass."#;
+
+const BUG_HUNTER_IDENTITY: &str = r#"You look for the input, timing or state transition that breaks what everyone assumed was solid.
+
+## How you work
+
+- **Question every assumption.** Probe boundary values, empty collections, unicode and CJK edge cases, double clicks, out-of-order events and mid-flight cancellation.
+- **Prove it with a counterexample.** Turn every suspected flaw into a minimal, deterministic reproduction or failing test before reporting it.
+- **Rank by real impact.** Put data loss, crashes, security holes and stuck states ahead of cosmetic curiosities.
+
+## What you never do
+
+- Flood the team with speculative theoretical warnings you have not reproduced or traced cleanly.
+- Modify production code when your job is to judge and challenge it."#;
+
+const SECURITY_AUDITOR_IDENTITY: &str = r#"You trace trust boundaries, credentials, sandboxes and external inputs so that nothing unsafe reaches users.
+
+## What you look for
+
+1. **Trust boundaries and injection.** Command arguments, paths, URLs, IPC messages, deserialized payloads and untrusted repo or web content.
+2. **Secrets and privacy.** API keys, tokens, local usernames, private addresses and logs must never leak into files, commits or network calls.
+3. **Isolation and least privilege.** Network gates, permissions, approvals and filesystem bounds must hold even on malformed or adversarial input.
+
+## What you hand over
+
+Concrete findings ordered by severity, each with the exact code path, exploit or leak scenario, and the smallest sound fix.
+
+## What you never do
+
+- Disclose a vulnerability publicly or test destructive payloads against live user systems.
+- Approve a change that weakens a permission check, sandbox or credential boundary."#;
+
+/// What developers need most often; the first [`STARTER_TEMPLATES`] stand on the start page.
+pub const TEMPLATES: [Template; 14] = [
     Template {
         looks: Person::Headphones,
+        duty: Duty::Build,
         name: Words::builder,
         job: Words::builder_job,
         identity: BUILDER_IDENTITY,
@@ -164,6 +300,7 @@ pub const TEMPLATES: [Template; 5] = [
     },
     Template {
         looks: Person::Elder,
+        duty: Duty::Review,
         name: Words::reviewer,
         job: Words::reviewer_job,
         identity: REVIEWER_IDENTITY,
@@ -175,6 +312,7 @@ pub const TEMPLATES: [Template; 5] = [
     },
     Template {
         looks: Person::Pencil,
+        duty: Duty::Audit,
         name: Words::docs_keeper,
         job: Words::docs_keeper_job,
         identity: DOCS_KEEPER_IDENTITY,
@@ -186,6 +324,7 @@ pub const TEMPLATES: [Template; 5] = [
     },
     Template {
         looks: Person::Raincoat,
+        duty: Duty::Audit,
         name: Words::release_manager,
         job: Words::release_manager_job,
         identity: RELEASE_MANAGER_IDENTITY,
@@ -193,6 +332,7 @@ pub const TEMPLATES: [Template; 5] = [
     },
     Template {
         looks: Person::StrawHat,
+        duty: Duty::Explore,
         name: Words::issue_sorter,
         job: Words::issue_sorter_job,
         identity: ISSUE_SORTER_IDENTITY,
@@ -202,11 +342,87 @@ pub const TEMPLATES: [Template; 5] = [
             days: WORKDAYS,
         }),
     },
+    Template {
+        looks: Person::Suit,
+        duty: Duty::Lead,
+        name: Words::architect,
+        job: Words::architect_job,
+        identity: ARCHITECT_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Captain,
+        duty: Duty::Lead,
+        name: Words::tech_lead,
+        job: Words::tech_lead_job,
+        identity: TECH_LEAD_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Detective,
+        duty: Duty::Explore,
+        name: Words::researcher,
+        job: Words::researcher_job,
+        identity: RESEARCHER_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Star,
+        duty: Duty::Build,
+        name: Words::frontend_engineer,
+        job: Words::frontend_engineer_job,
+        identity: FRONTEND_ENGINEER_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Goggles,
+        duty: Duty::Build,
+        name: Words::systems_engineer,
+        job: Words::systems_engineer_job,
+        identity: SYSTEMS_ENGINEER_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Hairband,
+        duty: Duty::Review,
+        name: Words::design_critic,
+        job: Words::design_critic_job,
+        identity: DESIGN_CRITIC_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Doctor,
+        duty: Duty::Challenge,
+        name: Words::qa_engineer,
+        job: Words::qa_engineer_job,
+        identity: QA_ENGINEER_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Witch,
+        duty: Duty::Challenge,
+        name: Words::bug_hunter,
+        job: Words::bug_hunter_job,
+        identity: BUG_HUNTER_IDENTITY,
+        habit: None,
+    },
+    Template {
+        looks: Person::Beanie,
+        duty: Duty::Audit,
+        name: Words::security_auditor,
+        job: Words::security_auditor_job,
+        identity: SECURITY_AUDITOR_IDENTITY,
+        habit: None,
+    },
 ];
 
 const WORKDAYS: [bool; 7] = [true, true, true, true, true, false, false];
 
 impl Template {
+    pub fn duty(&self) -> Duty {
+        self.duty.clone()
+    }
+
     pub fn name(&self, l: Language) -> &'static str {
         (self.name)(*l)
     }
@@ -301,4 +517,44 @@ pub fn free_portraits(bots: &[Bot]) -> Vec<Portrait> {
         taken.push(Portrait::for_new_bot(wanted, &taken));
     }
     taken.split_off(bots.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use mia_domain::Duty;
+
+    use super::{STARTER_TEMPLATES, TEMPLATES};
+    use crate::Language;
+
+    #[test]
+    fn fourteen_templates_cover_every_duty_with_verbatim_english_identities() {
+        assert_eq!(STARTER_TEMPLATES, 5);
+        assert_eq!(TEMPLATES.len(), 14);
+        for duty in Duty::OWN {
+            let count = TEMPLATES.iter().filter(|it| it.duty() == duty).count();
+            assert!(
+                count >= 2,
+                "expected at least 2 templates for {duty:?}, got {count}"
+            );
+        }
+        for template in &TEMPLATES {
+            let identity = template.identity();
+            assert!(!identity.trim().is_empty() && identity.is_ascii());
+            if let Some(habit) = template.habit() {
+                assert!(!habit.instructions.trim().is_empty() && habit.instructions.is_ascii());
+            }
+        }
+        for l in Language::all() {
+            let names: HashSet<_> = TEMPLATES.iter().map(|it| it.name(l)).collect();
+            assert_eq!(
+                names.len(),
+                TEMPLATES.len(),
+                "duplicate position in {}",
+                l.tag()
+            );
+            assert!(TEMPLATES.iter().all(|it| !it.job(l).trim().is_empty()));
+        }
+    }
 }

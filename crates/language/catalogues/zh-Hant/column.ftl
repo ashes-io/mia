@@ -7,6 +7,7 @@ place-that-waits = { $place }，{ $needs }
 bots = Bot
 create-bot = 新建bot
 name-is-enough = 輸入名稱即可使用
+six-bots-for-every-duty = 6名成員涵蓋全部職責
 used-today = 今天{ $tokens }
 all-pause = 全部暫停
 all-go-on = 全部繼續
