@@ -12,7 +12,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use mia_domain::{MissionId, Mode, PageId, SessionId};
+use mia_domain::{MissionId, Mode, PageId, ProjectId, SessionId};
 
 use super::{
     desk::{Desk, Page},
@@ -24,8 +24,8 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
-    button, empty_state, height, main_button, pt, radius, spoken,
-    views::{self, MissionView, PageView, SessionView},
+    button, empty_state, main_button, pt, radius, spoken,
+    views::{self, MissionView, PageView, RoomView, SessionView},
 };
 
 /// What a pane needs at least.
@@ -46,6 +46,7 @@ pub struct Stage {
     sessions: HashMap<SessionId, Entity<SessionView>>,
     pages: HashMap<(SessionId, PageId), Entity<PageView>>,
     missions: HashMap<MissionId, Entity<MissionView>>,
+    rooms: HashMap<ProjectId, Entity<RoomView>>,
     filters: HashMap<PaneId, Entity<InputState>>,
     panes: HashMap<PaneId, Frame>,
     /// The active pane with what it shows.
@@ -129,6 +130,7 @@ impl Stage {
             sessions: HashMap::new(),
             pages: HashMap::new(),
             missions: HashMap::new(),
+            rooms: HashMap::new(),
             filters: HashMap::new(),
             panes: HashMap::new(),
             active: (desk.read(cx).panes().active(), None),
@@ -154,6 +156,8 @@ impl Stage {
         self.pages
             .retain(|(session, page), _| has_pane(Content::Page(*session, *page)));
         (self.missions).retain(|mission, _| has_pane((*mission).into()));
+        self.rooms
+            .retain(|project, _| has_pane(Content::Room { project: *project }));
         (self.filters).retain(|pane, _| {
             all.iter()
                 .any(|(id, _)| id == pane && panes.shown(*id).is_none())
@@ -175,18 +179,36 @@ impl Stage {
         cx.notify();
     }
 
+    /// Whether the stage is about to claim the keyboard on the next frame.
+    pub fn will_take_focus(&self, cx: &App) -> bool {
+        let desk = self.desk.read(cx);
+        let mode = desk.current().map(|session| session.mode);
+        let shown = desk.shown().map(|content| (content, mode));
+        self.has_moved || (desk.panes().active(), shown) != self.active
+    }
+
+    /// Leaves the keyboard to another part that the user has just stepped to.
+    pub fn leave_focus(&mut self, cx: &mut Context<Self>) {
+        self.follow(cx);
+        self.has_moved = false;
+        self.shows_other = false;
+    }
+
     /// Gives the keyboard to the active pane. False if nothing there can take it.
-    pub fn take_focus(&self, window: &mut Window, cx: &mut App) -> bool {
+    pub fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let shown = self.active.1.map(|(content, _)| content);
-        if let Some(Content::Session(session)) = shown
-            && let Some(view) = self.sessions.get(&session)
-        {
+        if let Some(Content::Session(session)) = shown {
+            let view = self.session(session, window, cx);
             view.update(cx, |view, cx| view.take_focus(window, cx));
             return true;
         }
-        if let Some(Content::Page(session, page)) = shown
-            && let Some(view) = self.pages.get(&(session, page))
-        {
+        if let Some(Content::Room { project }) = shown {
+            let view = self.room(project, window, cx);
+            view.update(cx, |view, cx| view.take_focus(window, cx));
+            return true;
+        }
+        if let Some(Content::Page(session, page)) = shown {
+            let view = self.page(session, page, window, cx);
             window.focus(&view.focus_handle(cx), cx);
             return true;
         }
@@ -208,12 +230,34 @@ impl Stage {
         self.sessions.entry(session).or_insert_with(open).clone()
     }
 
+    fn room(&mut self, project: ProjectId, window: &mut Window, cx: &mut App) -> Entity<RoomView> {
+        let desk = self.desk.clone();
+        let open = || cx.new(|cx| RoomView::new(project, &desk, window, cx));
+        self.rooms.entry(project).or_insert_with(open).clone()
+    }
+
+    fn page(
+        &mut self,
+        session: SessionId,
+        page: PageId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<PageView> {
+        let desk = self.desk.clone();
+        let open = || cx.new(|cx| PageView::new(page, &desk, window, cx));
+        self.pages
+            .entry((session, page))
+            .or_insert_with(open)
+            .clone()
+    }
+
     /// The view of something that has been drawn already.
     fn view(&self, content: Content) -> Option<AnyView> {
         Some(match content {
             Content::Session(session) => self.sessions.get(&session)?.clone().into(),
             Content::Page(session, page) => self.pages.get(&(session, page))?.clone().into(),
             Content::Mission { mission } => self.missions.get(&mission)?.clone().into(),
+            Content::Room { project } => self.rooms.get(&project)?.clone().into(),
         })
     }
 
@@ -360,17 +404,18 @@ impl Stage {
         };
         let title = pane::title_of(shows, self.desk.read(cx), cx).spoken();
         let is_alone = self.desk.read(cx).panes().is_alone();
+        let top_h = pane::header_height(shows);
         let header = pane::header(&self.desk, pane, seat, cx)
             .id("header")
             .test_support();
         let header = match is_alone {
-            true => moves_window(header, height::HEADER).into_any_element(),
+            true => moves_window(header, top_h).into_any_element(),
             false => {
                 let (desk, stage) = (self.desk.clone(), cx.weak_entity());
                 let view = shows.and_then(|content| self.view(content));
                 let seen = view.map(|view| Seen {
                     view,
-                    size: gpui_kit::size(size.width, size.height - cx.pixels(height::HEADER)),
+                    size: gpui_kit::size(size.width, size.height - cx.pixels(top_h)),
                 });
                 header
                     .cursor_grab()
@@ -394,9 +439,7 @@ impl Stage {
                     .into_any_element()
             }
             Some(Content::Page(session, page)) => {
-                let open = || cx.new(|cx| PageView::new(page, &self.desk, window, cx));
-                let view = self.pages.entry((session, page)).or_insert_with(open);
-                let view = view.clone();
+                let view = self.page(session, page, window, cx);
                 let web = self.desk.read(cx).web();
                 div()
                     .v_flex()
@@ -412,27 +455,46 @@ impl Stage {
                     .cached(StyleRefinement::default().size_full())
                     .into_any_element()
             }
+            Some(Content::Room { project }) => {
+                let view = self.room(project, window, cx);
+                AnyView::from(view)
+                    .cached(StyleRefinement::default().size_full())
+                    .into_any_element()
+            }
             None if is_alone => {
                 let where_they_are = match self.desk.read(cx).keys(Shortcut::Search).first() {
                     Some(keys) => l.pick_or_search(&keys.to_string()).into(),
                     None => SharedString::from(l.pick_session()),
                 };
+                let trusted = self
+                    .desk
+                    .read(cx)
+                    .workbench()
+                    .projects
+                    .iter()
+                    .find(|p| p.trusted)
+                    .map(|p| p.id);
+                let desk_project = self.desk.clone();
                 let desk_session = self.desk.clone();
-                let desk_bot = self.desk.clone();
-                let actions = div()
-                    .h_flex()
-                    .gap(pt(8.))
-                    .mt(pt(8.))
-                    .child(main_button("empty-new-session", l.new_session()).on_click(
-                        move |_, window, cx| {
-                            views::new_session::open(&desk_session, window, cx);
-                        },
-                    ))
-                    .child(button("empty-new-bot", l.page(Page::NewBot)).on_click(
+                let primary = match trusted {
+                    Some(project) => main_button("empty-open-project", l.open_project()).on_click(
                         move |_, _, cx| {
-                            desk_bot.update(cx, |desk, cx| desk.go(Page::NewBot, cx));
+                            desk_project.update(cx, |desk, cx| {
+                                desk.open(Content::Room { project }, cx);
+                            });
                         },
-                    ));
+                    ),
+                    None => main_button("empty-add-project", l.add_a_project()).on_click(
+                        move |_, _, cx| {
+                            desk_project.update(cx, |desk, cx| desk.go(Page::Projects, cx));
+                        },
+                    ),
+                };
+                let actions = div().h_flex().gap(pt(8.)).mt(pt(8.)).child(primary).child(
+                    button("empty-new-session", l.new_session()).on_click(move |_, window, cx| {
+                        views::new_session::open(&desk_session, window, cx);
+                    }),
+                );
                 empty_state(l.no_session_open(), where_they_are, cx)
                     .size_full()
                     .child(actions)

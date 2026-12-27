@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Shown, models,
+    Shown,
     sample::{self, Backstage, CELIA, Either as _, ROWAN, Talk, id},
 };
 
@@ -359,7 +359,7 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
-        name: "start-setup",
+        name: "start-wish",
         state: nobody_yet,
         memory: || json!({}),
         acts: &[
@@ -371,8 +371,22 @@ pub const SCENES: &[Scene] = &[
                     cx,
                 )
             },
-            |window, cx| window.within("start").click("setup", cx),
+            |window, cx| window.within("start").click("wish", cx),
         ],
+    },
+    Scene {
+        name: "project-room",
+        state: |l| at_work_together(sample::swarm_with_board(l, 0), l),
+        memory: || room_open(1),
+        acts: &[],
+    },
+    Scene {
+        name: "project-room-spectator",
+        state: |l| at_work_together(sample::swarm_with_board(l, 0), l),
+        memory: || room_open(1),
+        acts: &[|window, cx| {
+            click("project-room", cx.language().expand_spectator(), window, cx);
+        }],
     },
     Scene {
         name: "start-pictures",
@@ -644,77 +658,6 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
-        name: "settings-providers",
-        state: with_models,
-        memory: || set_at(json!("Providers")),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-no-providers",
-        state: usual,
-        memory: || set_at(json!("Providers")),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-provider",
-        state: with_models,
-        memory: || set_at(json!({ "Provider": Uuid::from_u128(6) })),
-        acts: &[
-            |window, cx| click("window", cx.language().address(), window, cx),
-            |window, cx| window.input("?", cx),
-            |window, cx| window.press("enter", cx),
-        ],
-    },
-    Scene {
-        name: "settings-new-provider",
-        state: usual,
-        memory: || set_at(json!("NewProvider")),
-        acts: &[|window, cx| window.click(("preset", 0_usize), cx)],
-    },
-    Scene {
-        name: "settings-models",
-        state: with_models,
-        memory: || set_at(json!("Models")),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-no-models",
-        state: usual,
-        memory: || set_at(json!("Models")),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-model",
-        state: with_models,
-        memory: || set_at(json!({ "Model": [Uuid::from_u128(2), 1] })),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-option",
-        state: with_models,
-        memory: || set_at(json!({ "Model": [Uuid::from_u128(2), 1] })),
-        acts: &[
-            |window, cx| go_on(500., window, cx),
-            |window, cx| {
-                let edit = cx.language().edit("Reasoning effort");
-                click("window", &edit, window, cx);
-            },
-            |window, cx| go_on(400., window, cx),
-        ],
-    },
-    Scene {
-        name: "settings-add-models",
-        state: with_models,
-        memory: || set_at(json!({ "AddModels": Uuid::from_u128(5) })),
-        acts: &[|window, cx| window.input("llama-5", cx)],
-    },
-    Scene {
-        name: "settings-helpers",
-        state: with_models,
-        memory: || set_at(json!("Helpers")),
-        acts: &[],
-    },
-    Scene {
         name: "settings-agents",
         state: with_agents,
         memory: || set_at(json!("Agents")),
@@ -769,12 +712,6 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
-        name: "mission-trouble",
-        state: |l| proposed(Formation::Swarm, a_team_in_trouble(l), l),
-        memory: || opened(101),
-        acts: &[],
-    },
-    Scene {
         name: "mission-brief",
         state: |l| a_proposal(Formation::Teamwork, l),
         memory: || opened(101),
@@ -803,61 +740,29 @@ pub const SCENES: &[Scene] = &[
     },
     Scene {
         name: "mission-wish",
-        state: |l| a_proposal(Formation::Swarm, l),
-        memory: || opened(101),
-        acts: &[|window, cx| {
-            let l = cx.language();
-            let name = l.how_it_works_is(l.the_bot_decides());
-            click("conversation", &name, window, cx);
-        }],
-    },
-    Scene {
-        name: "settings-teams",
-        state: |l| with_own_duty(with_teams(four_teams(l), l), l),
-        memory: || set_at(json!("Teams")),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-no-teams",
         state: usual,
-        memory: || set_at(json!("Teams")),
-        acts: &[],
-    },
-    Scene {
-        name: "settings-team-entry",
-        state: |l| with_teams(four_teams(l), l),
-        memory: || set_at(json!("Teams")),
+        memory: || room_open(1),
         acts: &[|window, cx| {
             let l = cx.language();
-            click(
-                l.duty_build(),
-                &l.row(&["GPT", "medium", l.either("simple parts", "常规任务")]),
-                window,
-                cx,
-            );
+            let name = l.how_it_works_is(l.work_mode_auto());
+            click("project-room", &name, window, cx);
         }],
     },
     Scene {
-        name: "settings-team-trouble",
-        state: a_team_in_trouble,
-        memory: || set_at(json!("Teams")),
+        name: "settings-templates",
+        state: |l| with_own_duty(with_all_agents(usual(l)), l),
+        memory: || set_at(json!("Templates")),
         acts: &[],
     },
     Scene {
-        name: "settings-team-one-agent",
-        state: |l| {
-            let state = with_teams(four_teams(l).split_off(3), l);
-            let mut agents = sample::cast();
-            agents.truncate(1);
-            state.backstage.agents.replace(agents);
-            state
-        },
-        memory: || set_at(json!("Teams")),
+        name: "settings-new-template",
+        state: |l| with_all_agents(usual(l)),
+        memory: || set_at(json!("NewTemplate")),
         acts: &[],
     },
     Scene {
         name: "settings-team-own-duty",
-        state: |l| with_own_duty(with_teams(four_teams(l), l), l),
+        state: |l| with_own_duty(with_all_agents(usual(l)), l),
         memory: || set_at(json!({ "Duty": Uuid::from_u128(1) })),
         acts: &[],
     },
@@ -941,10 +846,10 @@ pub const SCENES: &[Scene] = &[
     },
     Scene {
         name: "settings-found",
-        state: with_models,
+        state: usual,
         memory: || set_at(json!("Look")),
         acts: &[|window, cx| {
-            let words = cx.language().either("prov", "提");
+            let words = cx.language().either("temp", "模");
             let field = cx.language().search_the_settings();
             click("window", field, window, cx);
             window.input(words, cx);
@@ -1044,87 +949,9 @@ pub const SCENES: &[Scene] = &[
     },
     // Bots
     Scene {
-        name: "new-bot",
-        state: usual,
-        memory: || json!({ "page": "NewBot" }),
-        acts: &[],
-    },
-    Scene {
-        name: "new-bot-named",
-        state: usual,
-        memory: || json!({ "page": "NewBot" }),
-        acts: &[|window, cx| window.input(cx.language().either("Juniper", "小满"), cx)],
-    },
-    Scene {
-        name: "new-bot-told",
-        state: nothing_yet,
-        memory: || json!({ "page": "NewBot" }),
-        acts: &[
-            |window, cx| window.input(cx.language().either("Juniper", "小满"), cx),
-            // From here on it is about to be there.
-            |window, cx| window.press("enter", cx),
-            |window, cx| window.press("ctrl-k", cx),
-            |window, cx| {
-                let words = ("Juniper, prepare the release", "小满，准备发布");
-                window.input(cx.language().either(words.0, words.1), cx)
-            },
-        ],
-    },
-    Scene {
-        name: "new-bot-missing",
-        state: nothing_yet,
-        memory: || json!({ "page": "NewBot" }),
-        acts: &[
-            |window, cx| window.press("enter", cx),
-            |window, cx| {
-                let pi = format!("Pi, {}", cx.language().not_installed());
-                click("new-bot", &pi, window, cx)
-            },
-        ],
-    },
-    Scene {
-        name: "new-bot-habit",
-        state: usual,
-        memory: || json!({ "page": "NewBot" }),
-        acts: &[
-            |window, cx| {
-                let reviewer = reviewer(cx.language());
-                reveal("details", &reviewer, window, cx)
-            },
-            |window, cx| {
-                let reviewer = reviewer(cx.language());
-                click("details", &reviewer, window, cx)
-            },
-            |window, cx| {
-                let habit = cx.language().reviewer_habit();
-                reveal("details", habit, window, cx)
-            },
-            |window, cx| {
-                let habit = cx.language().reviewer_habit();
-                click("details", habit, window, cx)
-            },
-        ],
-    },
-    Scene {
-        name: "new-bot-crowd",
-        state: |l| {
-            let mut state = usual(l);
-            state.workbench = state.workbench.map(twelve_bots);
-            state
-        },
-        memory: || json!({ "page": "NewBot" }),
-        acts: &[],
-    },
-    Scene {
         name: "profile",
         state: at_home,
         memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
-        acts: &[],
-    },
-    Scene {
-        name: "profile-team",
-        state: |l| with_teams(four_teams(l), l),
-        memory: || json!({ "page": { "Profile": Uuid::from_u128(ROWAN) } }),
         acts: &[],
     },
     Scene {
@@ -1183,15 +1010,6 @@ pub const SCENES: &[Scene] = &[
         },
         memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
         acts: &[],
-    },
-    Scene {
-        name: "profile-joining",
-        state: |l| working_in(1, l),
-        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
-        acts: &[|window, cx| {
-            let join = cx.language().add_to_a_project();
-            click("details", join, window, cx)
-        }],
     },
     Scene {
         name: "profile-leaving",
@@ -2051,12 +1869,6 @@ fn open_row(list: &'static str, name: &str, window: &mut Window, cx: &mut App) {
     click(list, &row, window, cx);
 }
 
-/// The name of the template for a bot that reviews.
-fn reviewer(l: Language) -> String {
-    let morning = l.weekdays_at(&l.clock(civil::time(9, 0, 0, 0)));
-    [l.reviewer(), l.reviewer_job(), &morning].join(", ")
-}
-
 /// The name of this button of the file in which a bot keeps its memory.
 fn of_memory(l: Language, button: fn(Language) -> &'static str) -> String {
     l.button_of_file(button(l), l.memory())
@@ -2224,18 +2036,6 @@ fn nobody_yet(l: Language) -> State {
         }),
         backstage: Backstage::default(),
     }
-}
-
-fn twelve_bots(mut workbench: Workbench) -> Workbench {
-    let portraits = |bots: &[Bot]| bots.iter().map(|bot| bot.portrait).collect::<Vec<_>>();
-    for n in workbench.bots.len()..12 {
-        workbench.bots.push(Bot {
-            id: id(500 + n as u128),
-            portrait: Portrait::for_new_bot(None, &portraits(&workbench.bots)),
-            ..workbench.bots[n % 5].clone()
-        });
-    }
-    workbench
 }
 
 /// The usual workbench, but nothing except this goes on in the session that is shown.
@@ -2825,6 +2625,12 @@ fn opened(session: u128) -> Value {
     json!({ "panes": sample::panes(&[&[session]]) })
 }
 
+/// A window with this project's unified Room open.
+fn room_open(project: u128) -> Value {
+    let shows = json!({ "project": Uuid::from_u128(project) });
+    json!({ "panes": { "root": { "Pane": { "id": 0, "shows": shows } }, "recent": [0] } })
+}
+
 /// A window with this page open.
 fn at(page: &str) -> Value {
     json!({ "page": page })
@@ -2833,15 +2639,6 @@ fn at(page: &str) -> Value {
 /// A window with this page of the settings open.
 fn set_at(spot: Value) -> Value {
     json!({ "page": "Settings", "settings": spot })
-}
-
-fn with_models(l: Language) -> State {
-    let mut state = usual(l);
-    let (name, value) = models::stored(&models::many());
-    if let Ok(workbench) = &mut state.workbench {
-        workbench.settings.insert(name, value);
-    }
-    state
 }
 
 /// There is no browser on this machine.
@@ -2889,23 +2686,6 @@ fn with_agents(l: Language) -> State {
             .insert(AgentSettings::NAME.into(), settings);
     }
     state
-}
-
-/// With all agents that mia knows, and these teams.
-fn with_teams(teams: Vec<Team>, l: Language) -> State {
-    let mut state = usual(l);
-    let settings = TeamSettings {
-        usual: Some(teams[0].id),
-        bots: [(id(ROWAN), teams[1 % teams.len()].id)].into(),
-        teams,
-    };
-    if let Ok(workbench) = &mut state.workbench {
-        let settings = serde_json::to_value(settings).unwrap();
-        workbench
-            .settings
-            .insert(TeamSettings::NAME.into(), settings);
-    }
-    with_all_agents(state)
 }
 
 /// Five agents, each with a model that can think harder or less hard.
@@ -2994,78 +2774,9 @@ fn with_own_duty(mut state: State, l: Language) -> State {
     state
 }
 
-/// Somebody with a model and an effort, and what that is good for.
-fn does(agent: &str, model: &str, effort: &str, good_for: &str) -> TeamEntry {
-    TeamEntry {
-        who: Who::Agent(sample::agent(agent, model, effort)),
-        good_for: good_for.into(),
-    }
-}
-
-fn row(duty: Duty, entries: Vec<TeamEntry>) -> TeamRow {
-    TeamRow {
-        duty,
-        entries,
-        elsewhere: true,
-    }
-}
-
-fn four_teams(l: Language) -> Vec<Team> {
-    let team = |n, name: &str, rows| Team {
-        id: id(n),
-        name: name.into(),
-        rows,
-    };
-    let everyday = vec![
-        row(
-            Duty::Explore,
-            vec![
-                does("pi", "qwen-coder", "low", ""),
-                does("agy", "gemini neon", "low", ""),
-            ],
-        ),
-        row(
-            Duty::Build,
-            vec![
-                does(
-                    "codex",
-                    "gpt",
-                    "medium",
-                    l.either("simple parts", "常规任务"),
-                ),
-                does("claude", "opus", "high", l.either("hard parts", "复杂任务")),
-                does("claude", "sonnet", "high", ""),
-            ],
-        ),
-        row(
-            Duty::Review,
-            vec![
-                does("agy", "gemini neon", "high", ""),
-                does("claude", "opus", "high", ""),
-            ],
-        ),
-        row(Duty::Challenge, vec![does("claude", "opus", "max", "")]),
-        row(
-            Duty::Audit,
-            vec![does("codex", "gpt", "high", ""), Who::Bot(id(ROWAN)).into()],
-        ),
-    ];
-    let careful = vec![
-        row(Duty::Build, vec![does("claude", "opus", "max", "")]),
-        row(Duty::Review, vec![does("codex", "gpt", "xhigh", "")]),
-    ];
-    let frugal = vec![row(Duty::Build, vec![does("pi", "qwen-coder", "low", "")])];
-    vec![
-        team(1, l.either("Balanced", "均衡"), everyday),
-        team(2, l.either("Careful", "严谨"), careful),
-        team(3, l.either("Frugal", "节省"), frugal),
-        team(4, l.either("Alone", "单一"), Vec::new()),
-    ]
-}
-
-/// A bot has proposed a mission to a team of which one agent is at its limit.
+/// A bot has proposed a mission while one agent is at its limit.
 fn a_proposal(formation: Formation, l: Language) -> State {
-    let mut state = with_teams(four_teams(l), l);
+    let mut state = with_all_agents(usual(l));
     if let Ok(workbench) = &mut state.workbench {
         workbench.sessions.push(at_its_limit(l));
     }
@@ -3186,45 +2897,6 @@ fn at_its_limit(l: Language) -> Session {
     };
     limited.hear(Signal::Ended(outcome), sample::ago(1));
     limited
-}
-
-/// Where hardly anybody can work.
-fn a_team_in_trouble(l: Language) -> State {
-    let rows = vec![
-        row(
-            Duty::Explore,
-            vec![
-                does("pi", "qwen-coder", "low", ""),
-                does("gone", "", "", ""),
-                Who::AsTheBot.into(),
-            ],
-        ),
-        row(
-            Duty::Build,
-            vec![
-                does("codex", "gpt", "high", ""),
-                does("claude", "opus-3", "high", ""),
-                does("claude", "sonnet", "high", ""),
-            ],
-        ),
-        row(
-            Duty::Review,
-            vec![Who::Bot(id(sample::OTTO)).into(), Who::Bot(id(99)).into()],
-        ),
-    ];
-    let name = l.either("Balanced", "均衡").into();
-    let team = Team {
-        id: id(1),
-        name,
-        rows,
-    };
-    let mut state = with_teams(vec![team], l);
-    // Pi is missing there.
-    state.backstage.agents.replace(sample::cast());
-    if let Ok(workbench) = &mut state.workbench {
-        workbench.sessions.push(at_its_limit(l));
-    }
-    state
 }
 
 /// Long names and two hundred items.

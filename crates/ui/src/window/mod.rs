@@ -21,7 +21,7 @@ mod trouble;
 mod warning;
 pub mod words;
 
-use std::{rc::Rc, sync::Arc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     base::FocusTrapElement as _,
@@ -155,6 +155,8 @@ struct Parts {
     pages: Pages,
     /// Where the keyboard goes when it enters the column, the stage and the panel.
     focus: [FocusHandle; 3],
+    /// A part the user stepped to with `F6` before its first frame was drawn.
+    pending_focus: Rc<Cell<Option<usize>>>,
     /// The part that covers the stage. It has the keyboard until it is put away, so that nobody
     /// works with controls they cannot see.
     covering: Option<usize>,
@@ -343,6 +345,7 @@ impl Parts {
             page: None,
             pages: Pages::default(),
             focus,
+            pending_focus: Rc::new(Cell::new(None)),
             covering: None,
             desk,
         }
@@ -350,8 +353,15 @@ impl Parts {
 
     /// Moves the keyboard to the first control of another part. Each pane counts as one.
     fn walk(&self, step: isize, window: &mut Window, cx: &mut App) {
-        let here = (self.focus.iter()).position(|part| part.contains_focused(window, cx));
+        let will_focus_stage =
+            self.desk.read(cx).page().is_none() && self.stage.read(cx).will_take_focus(cx);
+        let here = self
+            .pending_focus
+            .get()
+            .or_else(|| (self.focus.iter()).position(|part| part.contains_focused(window, cx)))
+            .or_else(|| will_focus_stage.then_some(STAGE));
         if here == Some(STAGE) && self.stage.update(cx, |stage, cx| stage.step(step, cx)) {
+            self.pending_focus.set(None);
             return;
         }
         let count = self.focus.len() as isize;
@@ -360,6 +370,7 @@ impl Parts {
         for nth in 1..=count {
             let nth = (from + nth * step).rem_euclid(count) as usize;
             if nth == STAGE && !self.desk.read(cx).is_side_wide() {
+                self.pending_focus.set(None);
                 self.desk.update(cx, Desk::put_column_away);
                 self.desk.update(cx, Desk::uncover_sessions);
                 let stage = self.stage.clone();
@@ -372,6 +383,23 @@ impl Parts {
             window.focus(part, cx);
             window.focus_next(cx);
             if part.contains_focused(window, cx) {
+                self.pending_focus.set(None);
+                self.stage.update(cx, Stage::leave_focus);
+                return;
+            }
+            let is_coming = {
+                let state = self.desk.read(cx);
+                match nth {
+                    COLUMN => state.has_column() || state.is_column_drawn(),
+                    SIDE => state.page().is_none() && state.side().is_some(),
+                    _ => false,
+                }
+            };
+            if is_coming {
+                self.pending_focus.set(Some(nth));
+                self.stage.update(cx, Stage::leave_focus);
+                window.focus(part, cx);
+                window.refresh();
                 return;
             }
         }
@@ -436,6 +464,29 @@ impl Parts {
             false => None,
         };
         self.cover(covering, window, cx);
+        if let Some(nth) = self.pending_focus.get() {
+            let is_shown = match nth {
+                COLUMN => has_column || covering == Some(COLUMN),
+                SIDE => has_side,
+                _ => false,
+            };
+            if !is_shown || window.has_active_dialog(cx) {
+                self.pending_focus.set(None);
+            } else {
+                let part = self.focus[nth].clone();
+                let pending = self.pending_focus.clone();
+                window.defer(cx, move |window, cx| {
+                    window.focus(&part, cx);
+                    window.focus_next(cx);
+                    if part.contains_focused(window, cx) && !part.is_focused(window) {
+                        pending.set(None);
+                    } else {
+                        window.focus(&part, cx);
+                        window.request_animation_frame();
+                    }
+                });
+            }
+        }
         let content = match page {
             Some(page) => self.page(page, window, cx),
             None => {
@@ -736,9 +787,9 @@ impl Render for MainWindow {
                     let Some(nth) = nth.checked_sub(1) else {
                         return desk.go(Page::Inbox, cx);
                     };
-                    let bot = desk.workbench().bots.get(nth);
-                    if let Some(bot) = bot.map(|bot| bot.id) {
-                        desk.pick(bot, false, cx);
+                    let project = desk.workbench().projects.get(nth).map(|p| p.id);
+                    if let Some(project) = project {
+                        desk.pick_project(project, false, cx);
                     }
                 })
             }))

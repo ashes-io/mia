@@ -1,6 +1,5 @@
 # The characters of which a bot can be one.
 
-portrait = Portrait
 character = { $name ->
     [astronaut] Astronaut
     [axolotl] Axolotl

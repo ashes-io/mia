@@ -39,7 +39,7 @@ pub use self::{
     links::with_links_and_mentions,
     names::{
         board_mention_candidates, board_mentions, composer_targets, general_mention_candidates,
-        general_mentions,
+        general_mentions, project_room_mention_candidates, project_room_mentions,
     },
     notes::rounded,
     prose::{Flow, prose},
@@ -73,9 +73,9 @@ const NEAR_THE_START: usize = 6;
 /// Gives the answer with this number to what the agent has stopped for.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = mia, no_json)]
-struct GiveAnswer(usize);
+pub(crate) struct GiveAnswer(pub usize);
 
-const KEYS: &str = "Conversation";
+pub(crate) const KEYS: &str = "Conversation";
 
 pub(crate) fn init(cx: &mut App) {
     let keys = [

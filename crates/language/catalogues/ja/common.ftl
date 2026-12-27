@@ -11,7 +11,6 @@ hours = { $count }時間
 days = { $count }日
 between-things = 、
 between-sentences = {""}
-milliseconds = { $count }ミリ秒
 default-is = 既定（{ $value }）
 between-clauses = 、
 larger-and-smaller = { $larger }{ $smaller }

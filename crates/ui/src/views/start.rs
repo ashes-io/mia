@@ -1,31 +1,41 @@
-//! What the user finds while nothing is open: a field to begin something at once, and bots to ask
-//! for what goes on for long.
+//! What the user finds while nothing is open: choose a project and an optional task work mode,
+//! write what to build, and press Enter — Mia opens the project's unified Room and spawns the
+//! lead and specialists from role templates automatically.
 
 use gpui_kit::{
-    base,
     component::{
         Disableable as _, StyledExt as _,
+        button::ButtonVariants as _,
         input::{InputEvent, InputState},
     },
     prelude::*,
     *,
 };
-use mia_domain::{Animal, Character, Person, Words};
+use mia_domain::{Animal, Character, Person, ProjectCommand, WishedMission, Words};
 
-use super::{beside_each_other, new_session::Beginning};
+use super::new_session::Beginning;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Measures as _,
-    STRONG, Surfaces as _, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, Measures as _, STRONG, Surfaces as _,
+    TextSize as _,
     album::Thing,
-    bot::{STARTER_TEMPLATES, Setup, TEMPLATES, create_default_team, free_portraits},
-    bust, chip, choice, circle, form, heading, icon_button, main_button, main_icon_button, pt,
-    small_button, spoken, text_field,
-    window::desk::Desk,
+    bot::{BUILTIN_IDS, builtin_position},
+    bust, choice, circle,
+    conversation::project_room_mention_candidates,
+    form, heading, icon_button, main_button, main_icon_button,
+    mission::task_mode_choice,
+    pt, radius, small_button, spoken, text_field,
+    window::{
+        desk::{Desk, Spot},
+        pane::Content,
+    },
     words_field::{WordsField, Wrote},
 };
 
 /// How many lines the field shows before it scrolls.
 const LINES: usize = 8;
+
+/// Built-in specialist chips previewed quietly below the start field.
+const PREVIEW_ROLES: usize = 6;
 
 pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| Start::new(desk, window, cx)).into()
@@ -35,8 +45,8 @@ struct Start {
     desk: Entity<Desk>,
     beginning: Entity<Beginning>,
     words: Entity<WordsField>,
-    /// Whether how the agent is run stands below the field to be changed.
-    shows_setup: bool,
+    wish: Option<WishedMission>,
+    is_sending: bool,
     /// On a brand-new install, whether the user chose to connect to another computer instead.
     connects_elsewhere: bool,
     device_name: Entity<InputState>,
@@ -51,8 +61,18 @@ impl Start {
         let beginning = cx.new(|cx| Beginning::new(desk, window, cx));
         cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
         let host = desk.read(cx).host().clone();
-        let words =
-            cx.new(|cx| WordsField::with_hint(LINES, |l| l.example_of_a_wish(), &host, window, cx));
+        let desk_mentions = desk.clone();
+        let beginning_mentions = beginning.clone();
+        let words = cx.new(|cx| {
+            let mut field =
+                WordsField::with_hint(LINES, |l| l.example_of_a_wish(), &host, window, cx);
+            field.set_mentions(move |cx| {
+                let project = beginning_mentions.read(cx).trusted_project(cx);
+                let workbench = desk_mentions.read(cx).workbench();
+                project_room_mention_candidates(project, workbench, cx.language())
+            });
+            field
+        });
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&words, window, |start, _, event, window, cx| match event {
             Wrote::Go { .. } => start.begin(window, cx),
@@ -83,7 +103,8 @@ impl Start {
             desk: desk.clone(),
             beginning,
             words,
-            shows_setup: false,
+            wish: None,
+            is_sending: false,
             connects_elsewhere: false,
             device_name,
             pairing_code,
@@ -209,40 +230,67 @@ impl Start {
             .child(div().h_flex().justify_end().child(connect_btn))
     }
 
-    /// The words stay in the field until something has begun with them.
+    /// Sends `ProjectCommand::Say` to the chosen trusted project and opens its unified Room.
     fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let words = self.words.read(cx).said(cx);
-        let begun = self.beginning.update(cx, |it, cx| it.begin(words, cx));
+        if self.is_sending {
+            return;
+        }
+        let Some(project) = self.beginning.read(cx).trusted_project(cx) else {
+            return;
+        };
+        let words = Words {
+            wish: self.wish,
+            ..self.words.read(cx).said(cx)
+        };
+        if words.is_empty() {
+            return;
+        }
+        self.is_sending = true;
+        cx.notify();
+        let command = ProjectCommand::Say { project, words };
+        let sent = self.desk.update(cx, |desk, cx| desk.order(command, cx));
         cx.spawn_in(window, async move |start, cx| {
-            if begun.await {
-                start
-                    .update_in(cx, |start, window, cx| {
+            let ok = sent.await;
+            start
+                .update_in(cx, |start, window, cx| {
+                    start.is_sending = false;
+                    if ok {
+                        start.wish = None;
                         start
                             .words
                             .update(cx, |field, cx| field.write(Words::default(), window, cx));
-                    })
-                    .ok();
-            }
+                        start
+                            .desk
+                            .update(cx, |desk, cx| desk.open(Content::Room { project }, cx));
+                    }
+                    cx.notify();
+                })
+                .ok();
         })
         .detach();
     }
 
-    fn field(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn field(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let has_words = !self.words.read(cx).is_empty(cx);
-        let shows_setup = self.shows_setup;
-        let (projects, hurdle, setup, is_ready, lines) = self.beginning.update(cx, |it, cx| {
+        let (projects, hurdle, is_ready) = self.beginning.update(cx, |it, cx| {
             let hurdle = it.hurdle(cx).map(IntoElement::into_any_element);
-            let lines = shows_setup.then(|| it.setup_lines(false, window, cx));
             let projects = it.projects(cx);
-            (projects, hurdle, it.setup(cx), it.is_ready(cx), lines)
+            let is_ready = !self.is_sending && it.trusted_project(cx).is_some();
+            (projects, hurdle, is_ready)
         });
-        let how = setup.map(|setup| {
-            chip("setup", self.how(&setup, cx), cx).on_click(cx.listener(|start, _, _, cx| {
-                start.shows_setup = !start.shows_setup;
-                cx.notify();
-            }))
-        });
+        let this = cx.weak_entity();
+        let mode = task_mode_choice(
+            self.wish,
+            move |wish, _, cx| {
+                this.update(cx, |start, cx| {
+                    start.wish = wish;
+                    cx.notify();
+                })
+                .ok();
+            },
+            cx,
+        );
         let begin = main_icon_button("begin", Icon::Send.filled(), l.begin());
         let begin = circle(begin)
             .disabled(!(is_ready && has_words))
@@ -273,45 +321,61 @@ impl Start {
                     .child(
                         div()
                             .h_flex()
+                            .flex_wrap()
                             .gap(pt(6.))
                             .child(add)
                             .child(div().w(pt(160.)).child(projects.w_full()))
+                            .child(mode)
                             .child(div().flex_1())
-                            .children(how)
                             .child(begin),
                     ),
             )
             .children(hurdle)
-            .children(lines.map(|lines| form(lines, cx)))
     }
 
-    /// Who does it and what they may do, in a few words.
-    fn how(&self, setup: &Setup, cx: &App) -> SharedString {
-        let agents = self.desk.read(cx).agents().read(cx);
-        let profile = agents.profile(&setup.agent.agent);
-        let agent = profile.map_or(&setup.agent.agent.0, |profile| &profile.name);
-        format!("{agent}, {}", cx.language().permission(setup.permission)).into()
-    }
-
-    /// Bots that somebody could begin with, each with whom it would be.
-    fn templates(&self, cx: &App) -> Div {
+    /// Quiet strip below the field showing built-in role pills and the link to Bot templates.
+    fn roles_strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let state = self.desk.read(cx);
-        let now = state.now();
-        let portraits = free_portraits(&state.workbench().bots);
-        let cards = TEMPLATES[..STARTER_TEMPLATES]
+        let p = cx.palette();
+        let pills = BUILTIN_IDS[..PREVIEW_ROLES]
             .iter()
-            .zip(portraits)
-            .enumerate();
-        let cards = cards.map(|(nth, (template, portrait))| {
-            let desk = self.desk.clone();
-            let card = base::Button::new(ElementId::named_usize("template", nth))
-                .accessibility_label(template.spoken(l, now))
-                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.begin_bot(nth, cx)))
-                .keyboard_ring(cx);
-            template.on_card(card, portrait, now, cx)
-        });
-        beside_each_other(cards, pt(240.), 3)
+            .filter_map(|id| builtin_position(id, l))
+            .map(|position| {
+                spoken(position)
+                    .px(pt(8.))
+                    .py(pt(2.))
+                    .rounded(radius::CONTROL)
+                    .bg(p.quiet)
+                    .label()
+                    .text_color(p.soft)
+            });
+        let desk = self.desk.clone();
+        let manage = small_button("manage-templates", l.manage_templates())
+            .ghost()
+            .icon(Icon::Team.regular())
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(Spot::Templates, cx));
+            });
+        div()
+            .h_flex()
+            .flex_none()
+            .flex_wrap()
+            .justify_between()
+            .gap(pt(8.))
+            .mt(pt(14.))
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap(pt(6.))
+                    .child(
+                        spoken(l.roles_ready_on_demand())
+                            .second()
+                            .text_color(p.faint),
+                    )
+                    .children(pills),
+            )
+            .child(manage)
     }
 }
 
@@ -383,7 +447,7 @@ impl Render for Start {
             .pb(pt(16.))
             .child(heading(l.what_to_do_today()).greeting())
             .child(spoken(l.how_to_begin()).reading().text_color(p.soft));
-        let field = self.field(window, cx);
+        let field = self.field(cx);
         div()
             .id("start")
             .v_flex()
@@ -396,41 +460,25 @@ impl Render for Start {
                 (start.words).update(cx, |words, cx| words.add(Thing::files(files), window, cx));
             }))
             .child(div().flex_1())
-            .children(switcher)
             .child(
                 div()
-                    .flex()
-                    .flex_none()
-                    .items_end()
-                    .h(pt(98.))
-                    .child(greeting)
-                    .children(has_room.then(crowd)),
-            )
-            .child(field)
-            .child(
-                div()
-                    .h_flex()
-                    .flex_none()
-                    .mt(pt(20.))
-                    .pt(pt(10.))
-                    .justify_between()
-                    .gap(pt(12.))
+                    .v_flex()
+                    .w_full()
+                    .max_w(pt(820.))
+                    .mx_auto()
+                    .children(switcher)
                     .child(
-                        spoken(l.or_ask_a_bot())
-                            .min_w_0()
-                            .list()
-                            .font_weight(STRONG),
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_end()
+                            .h(pt(98.))
+                            .child(greeting)
+                            .children(has_room.then(crowd)),
                     )
-                    .child(
-                        small_button("create-default-team", l.create_default_team())
-                            .icon(Icon::Team.regular())
-                            .disabled(self.desk.read(cx).is_creating_default_team())
-                            .on_click(cx.listener(|start, _, _, cx| {
-                                create_default_team(&start.desk, None, cx);
-                            })),
-                    ),
+                    .child(field)
+                    .child(self.roles_strip(cx)),
             )
-            .child(self.templates(cx).flex_none())
             .child(div().flex_1())
     }
 }

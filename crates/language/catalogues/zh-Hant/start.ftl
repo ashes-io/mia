@@ -3,8 +3,6 @@ how-to-begin = 寫下目標，選擇agent，即可開始。
 example-of-a-wish = 例如：將結算頁改為兩欄，手機端保持單欄
 what-is-to-be-done = 要做的事
 begin = 開始
-or-ask-a-bot = 或交給bot長期負責
-when-told-to = 有需要時啟動
 
 work-here = 在這台電腦上工作
 connect-to-another-computer = 連線到另一台電腦

@@ -20,7 +20,6 @@ use crate::{
     button,
     conversation::rounded,
     form, form_name, hint, icon_button, main_button, pt, switch,
-    team::team_line,
     window::desk::{Desk, Page},
 };
 
@@ -434,7 +433,7 @@ impl Render for Profile {
         let room = cx.points(window.viewport_size().width);
         let wide = room >= WIDE;
         let narrow = room < NARROW;
-        let mut lines = {
+        let lines = {
             let this = cx.weak_entity();
             setup_lines(
                 &self.desk,
@@ -448,8 +447,6 @@ impl Render for Profile {
                 cx,
             )
         };
-        // It stands behind the agent, because it says which agents work with that one.
-        lines.splice(1..1, team_line(&self.desk, bot.id, cx));
         let browser = self.browser(&bot, cx);
         let who = self.who(&bot, wide, cx);
         let (beside, above) = match wide {

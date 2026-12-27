@@ -95,7 +95,12 @@ async fn a_mission_begins_as_the_user_has_changed_it(cx: &mut TestAppContext) {
     user.click_in("Explore", "Opus, high");
     user.click_in("who", "Codex");
     user.press("escape");
-    user.click("Limits: 16 at once, 100.0M tokens, 168 h");
+    let limits_btn = user
+        .names(Role::Button)
+        .into_iter()
+        .find(|name| name.starts_with("Limits: "))
+        .expect("limits button");
+    user.click(&limits_btn);
     user.fill("Members at once", "2");
     user.press("escape");
     assert_eq!(user.asked(), [], "nobody else knows of it yet");
@@ -306,47 +311,42 @@ async fn a_mission_that_has_begun_shows_with_what(cx: &mut TestAppContext) {
     mission.terms.limits.time = Some(SignedDuration::from_hours(3));
     user.show(Ok(workbench));
     assert!(!user.sees("New mission"));
-    assert!(user.sees("Swarm, 16 at once, 100.0M tokens, 3 h"));
+    let labels = user.names(Role::Label);
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.starts_with("Swarm, ") && label.ends_with("3 h")),
+        "{labels:?}"
+    );
 }
 
 #[gpui_kit::test]
-async fn a_wish_goes_with_all_words_until_a_mission_begins(cx: &mut TestAppContext) {
+async fn a_wish_goes_with_words_in_the_project_room(cx: &mut TestAppContext) {
     let mut user = proposed(Formation::Swarm, cx).await;
-    user.click("How it works: The bot decides");
+    user.click_in("column", "shop-web");
+    user.click("How it works: Auto");
     user.click("Swarm");
-    for text in ["Add coupons", "Smaller parts"] {
-        user.click("Message");
-        user.type_in(text);
-        user.press("enter");
-    }
+    user.click("Message");
+    user.type_in("Add coupons");
+    user.press("enter");
+
     let wish = WishedMission {
         formation: Formation::Swarm,
         team: None,
     };
-    let said: Vec<_> = (user.asked().into_iter())
+    let said: Vec<_> = user
+        .asked()
+        .into_iter()
         .filter_map(|command| match command {
-            Command::Session(SessionCommand::Say { words, .. }) => Some((words.text, words.wish)),
+            Command::Project(ProjectCommand::Say { project, words }) => {
+                Some((project, words.text, words.wish))
+            }
             _ => None,
         })
         .collect();
-    let expected = ["Add coupons", "Smaller parts"].map(|it| (it.to_owned(), Some(wish)));
-    assert_eq!(said, expected);
-
-    let mut workbench = user.workbench();
-    let Proposal {
-        id, space, terms, ..
-    } = workbench.proposals.remove(0);
-    let worktree = sample::halted(Language::EN).missions[0].worktree.clone();
-    let mission = Mission::new(id, space, terms, worktree, sample::ago(0));
-    workbench.missions.push(mission);
-    user.show(Ok(workbench.clone()));
-    assert!(
-        !user.sees("How it works: Swarm"),
-        "there is one mission at a time"
-    );
-    workbench.missions.clear();
-    user.show(Ok(workbench));
-    assert!(user.sees("How it works: The bot decides"));
+    assert_eq!(said, [(id(1), "Add coupons".to_owned(), Some(wish))]);
+    // Sending resets the room task mode back to Auto for the next request.
+    assert!(user.sees("How it works: Auto"));
 }
 
 #[gpui_kit::test]

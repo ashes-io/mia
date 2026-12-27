@@ -10,24 +10,14 @@ mod command;
 mod devices;
 mod duty;
 mod environment;
-mod helpers;
-mod key;
 mod keys;
 mod limits;
 mod look;
-mod model;
-mod models;
 mod notices;
-mod option;
 mod page;
 pub mod places;
 mod program;
-mod provider;
-mod providers;
-mod request;
-mod setup;
-mod teams;
-mod trial;
+mod templates;
 mod user;
 mod words;
 
@@ -48,12 +38,12 @@ pub use self::words::{Problem, read_tokens, whole};
 use self::{
     page::{Entry, Page, page},
     places::Setting,
-    setup::Setup,
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language, LiveText,
-    STRONG, Sign, Surfaces as _, TextSize as _, form, height, hint, mission, pt, radius, sign,
-    spoken, team, text_field,
+    STRONG, Sign, Surfaces as _, TextSize as _,
+    bot::template_settings,
+    form, height, hint, mission, pt, radius, sign, spoken, text_field,
     window::{
         column_button,
         desk::{Desk, LedToSettings, Spot},
@@ -97,7 +87,6 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
         })
         .detach();
         Settings {
-            setup: cx.new(|cx| Setup::new(&desk, cx)),
             desk,
             page: None,
             focus: cx.focus_handle(),
@@ -110,7 +99,6 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
 
 struct Settings {
     desk: Entity<Desk>,
-    setup: Entity<Setup>,
     page: Option<(Spot, AnyView)>,
     focus: FocusHandle,
     search: Entity<InputState>,
@@ -121,12 +109,7 @@ struct Settings {
 impl Settings {
     /// The page the user is on. It is built when they come to it.
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyView {
-        let mut spot = self.desk.read(cx).spot().clone();
-        // Any change would overwrite what mia cannot read, so the user has to give it up first.
-        let is_about_models = matches!(spot.part(), Part::Providers | Part::Models | Part::Helpers);
-        if self.setup.read(cx).unreadable().is_some() && is_about_models {
-            spot = Spot::Providers;
-        }
+        let spot = self.desk.read(cx).spot().clone();
         if let Some((open, page)) = &self.page
             && *open == spot
         {
@@ -141,17 +124,10 @@ impl Settings {
     }
 
     fn build(&self, spot: &Spot, window: &mut Window, cx: &mut App) -> AnyView {
-        let (desk, setup) = (&self.desk, &self.setup);
-        let is_known = |spot: &Spot| match spot {
-            Spot::Provider(provider) | Spot::AddModels(provider) => {
-                setup.read(cx).provider(*provider).is_some()
-            }
-            Spot::Model(provider, nth) => setup.read(cx).model(*provider, *nth).is_some(),
-            Spot::Agent(agent) => {
-                let agents = desk.read(cx).agents().read(cx);
-                agents.profile(agent).is_some()
-            }
-            _ => true,
+        let desk = &self.desk;
+        let is_known_agent = |agent| {
+            let agents = desk.read(cx).agents().read(cx);
+            agents.profile(agent).is_some()
         };
         match spot {
             Spot::You => user::open(desk, window, cx),
@@ -160,20 +136,11 @@ impl Settings {
             Spot::Keys => keys::open(desk, cx),
             Spot::Devices => devices::open(desk, window, cx),
             Spot::Program => program::open(desk, cx),
-            Spot::NewProvider => providers::open_new(desk, setup, window, cx),
-            Spot::Provider(id) if is_known(spot) => provider::open(*id, desk, setup, window, cx),
-            Spot::Providers | Spot::Provider(_) => providers::open(desk, setup, cx),
-            Spot::AddModels(id) if is_known(spot) => models::open_new(*id, desk, setup, window, cx),
-            Spot::Model(provider, nth) if is_known(spot) => {
-                model::open((*provider, *nth), desk, setup, window, cx)
-            }
-            Spot::Models | Spot::AddModels(_) | Spot::Model(..) => {
-                models::open(desk, setup, window, cx)
-            }
-            Spot::Helpers => helpers::open(desk, setup, cx),
             Spot::Limits => limits::open(desk, window, cx),
             Spot::Browser => browser::open(desk, window, cx),
-            Spot::Agent(agent) if is_known(spot) => agent::open(agent.clone(), desk, window, cx),
+            Spot::Agent(agent) if is_known_agent(agent) => {
+                agent::open(agent.clone(), desk, window, cx)
+            }
             Spot::NewAgent => command::open_new(desk, window, cx),
             Spot::Agents | Spot::Agent(_) => agents::open(desk, cx),
             Spot::NewDuty => duty::open_new(desk, window, cx),
@@ -184,10 +151,21 @@ impl Settings {
                     .find(|it| it.id == *id);
                 match duty {
                     Some(duty) => duty::open(duty, desk, window, cx),
-                    None => teams::open(desk, cx),
+                    None => templates::open(desk, window, cx),
                 }
             }
-            Spot::Teams => teams::open(desk, cx),
+            Spot::NewTemplate => templates::open_new(desk, window, cx),
+            Spot::Template(id) => {
+                let found = template_settings(desk, cx)
+                    .custom
+                    .into_iter()
+                    .find(|it| &it.id == id);
+                match found {
+                    Some(tpl) => templates::open_custom(tpl, desk, window, cx),
+                    None => templates::open(desk, window, cx),
+                }
+            }
+            Spot::Templates => templates::open(desk, window, cx),
         }
     }
 
@@ -197,10 +175,9 @@ impl Settings {
         let query = query.trim();
         (!query.is_empty()).then(|| {
             let agents = self.desk.read(cx).agents().read(cx);
-            let models = self.setup.read(cx).settings();
-            let teams = team::teams(&self.desk, cx);
+            let templates = template_settings(&self.desk, cx);
             let own = mission::missions(&self.desk, cx).duties;
-            let all = places::all(models, agents.profiles(), &teams, &own, cx.language());
+            let all = places::all(agents.profiles(), &templates, &own, cx.language());
             places::search(query, all)
         })
     }
@@ -343,17 +320,14 @@ enum Part {
     Devices,
     Program,
     Agents,
-    Teams,
+    Templates,
     Browser,
-    Providers,
-    Models,
-    Helpers,
     Limits,
 }
 
 impl Part {
-    /// What is about mia itself, about the agents, and about the AI that mia uses itself.
-    const GROUPS: [&[Self]; 3] = [
+    /// What is about mia itself, and what is about the agents and role templates.
+    const GROUPS: [&[Self]; 2] = [
         &[
             Self::You,
             Self::Look,
@@ -362,8 +336,7 @@ impl Part {
             Self::Devices,
             Self::Program,
         ],
-        &[Self::Agents, Self::Teams, Self::Limits, Self::Browser],
-        &[Self::Providers, Self::Models, Self::Helpers],
+        &[Self::Agents, Self::Templates, Self::Limits, Self::Browser],
     ];
 
     /// Leads to it, wherever the user is.
@@ -371,7 +344,6 @@ impl Part {
         let (p, name) = (cx.palette(), cx.language().part(self));
         let state = desk.read(cx);
         let is_open = !state.is_searching_settings() && state.spot().part() == self;
-        // They lie on the ground there.
         let hover = match desk.read(cx).has_column() {
             true => p.ground_hover,
             false => p.hover,
@@ -407,11 +379,8 @@ impl Part {
             Self::Devices => Icon::Provider,
             Self::Program => Icon::Info,
             Self::Agents => Icon::Agent,
-            Self::Teams => Icon::Team,
+            Self::Templates => Icon::Team,
             Self::Browser => Icon::Browser,
-            Self::Providers => Icon::Provider,
-            Self::Models => Icon::Model,
-            Self::Helpers => Icon::Writing,
             Self::Limits => Icon::Limits,
         }
     }
@@ -426,11 +395,8 @@ impl Part {
             Self::Devices => Spot::Devices,
             Self::Program => Spot::Program,
             Self::Agents => Spot::Agents,
-            Self::Teams => Spot::Teams,
+            Self::Templates => Spot::Templates,
             Self::Browser => Spot::Browser,
-            Self::Providers => Spot::Providers,
-            Self::Models => Spot::Models,
-            Self::Helpers => Spot::Helpers,
             Self::Limits => Spot::Limits,
         }
     }
@@ -446,11 +412,12 @@ impl Spot {
             Self::Devices => Part::Devices,
             Self::Program => Part::Program,
             Self::Agents | Self::Agent(_) | Self::NewAgent => Part::Agents,
-            Self::Teams | Self::NewDuty | Self::Duty(_) => Part::Teams,
+            Self::Templates
+            | Spot::NewTemplate
+            | Spot::Template(_)
+            | Self::NewDuty
+            | Self::Duty(_) => Part::Templates,
             Self::Browser => Part::Browser,
-            Self::Providers | Self::NewProvider | Self::Provider(_) => Part::Providers,
-            Self::Models | Self::AddModels(_) | Self::Model(..) => Part::Models,
-            Self::Helpers => Part::Helpers,
             Self::Limits => Part::Limits,
         }
     }
@@ -514,7 +481,7 @@ pub fn ask_once<Q, L, D>(
 impl Language {
     /// The name of one of [`Part::GROUPS`].
     fn group_of_parts(self, nth: usize) -> &'static str {
-        [self.about_mia(), self.agents(), self.the_ai_of_mia()][nth]
+        [self.about_mia(), self.agents()][nth]
     }
 
     fn part(self, part: Part) -> &'static str {
@@ -526,11 +493,8 @@ impl Language {
             Part::Devices => self.other_computers(),
             Part::Program => self.start_and_version(),
             Part::Agents => self.agents(),
-            Part::Teams => self.teams(),
+            Part::Templates => self.bot_templates(),
             Part::Browser => self.browser(),
-            Part::Providers => self.providers(),
-            Part::Models => self.models_heading(),
-            Part::Helpers => self.helpers(),
             Part::Limits => self.limits(),
         }
     }

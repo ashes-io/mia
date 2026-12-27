@@ -45,8 +45,6 @@ automations-that-go = { $count }個自動化
 missions-that-go = { $count }個任務
 
 # On the page of a new bot: to begin with no template.
-someone-else = 空白
-from-an-empty-page = 不使用範本，自行設定。
 
 # On the profile of a bot.
 talk-to-it = 對話
@@ -60,7 +58,6 @@ example-of-a-position = 職位，例如：工程師
 # The projects it works in, on its profile.
 where-it-works = 各專案的對話、事項、worker與記憶相互獨立。
 no-project = 不分專案
-add-to-a-project = 加入專案
 pause-in = 在{ $project }中暫停
 go-on-in = 在{ $project }中繼續
 pause-outside-projects = 暫停專案以外的工作
@@ -71,15 +68,8 @@ take-out-of-question = 將{ $bot }移出{ $project }？
 leaving-goes-with = 將一併刪除：{ $things }。該專案中的筆記會保留，worker尚未合併的改動也會保留。
 
 what-for-in-a-sentence = 用一句話描述職責
-a-habit-can-be-changed = 按時喚醒執行，可在「自動化」中修改。
-by-itself = 自動執行
-it-begins-when-told = 建立後由你發起工作，以上設定可隨時修改。
-begin-with = 選擇範本
 what-an-identity-is = 定義身份、工作方式與禁止事項，bot會最先讀取。
-no-identity-yet = 尚未填寫。僅有職責也能工作，補充你的要求後效果更好。
 how-it-works = 執行方式
-randomize-bot = 隨機
-create-the-bot = 建立
 pause = 暫停
 only-you-and-bots-wake-it = 僅由你和其他bot喚醒。
 what-wakes-it = 無需你操作即可喚醒。
@@ -88,7 +78,6 @@ topics = 專題
 nothing-yet = 尚未填寫。
 what-a-memory-is = 供日後使用的記錄，由bot維護，你也可以修改。
 nothing-noted-yet = 暫無記錄。
-create-named = 建立{ $name }
 change-agent-question = 將{ $bot }改用{ $agent }執行？
 a-new-conversation-begins = { $agent }不了解你與{ $bot }之前的對話，因此將開始新對話。原有內容仍可檢視，{ $bot }的身份與記憶保持不變。
 change-to = 改用{ $agent }

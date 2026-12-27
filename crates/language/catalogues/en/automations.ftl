@@ -13,7 +13,6 @@ paused = Paused
 no-automations-yet = No automations yet
 what-an-automation-is = An automation wakes a bot by itself: every morning, once in an hour, or when something happens on GitHub. A bot can also set one for itself.
 no-bot-to-wake = An automation wakes a bot by itself, and there is no bot yet.
-create-a-bot = Create a bot
 runs-now = at work
 what-goes-with-an-automation = Its plan and its history go. The sessions it has opened stay.
 delete-it = Delete it

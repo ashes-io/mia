@@ -144,8 +144,11 @@ impl Conversation {
 
     /// The colours of the member or bot whose session this is.
     pub(super) fn tones(&self, cx: &App) -> Option<Tones> {
-        let party = self.state(cx)?.speaks_for()?;
-        let whose = self.desk.read(cx).workbench().portrait_of(party)?;
+        let session = self.state(cx)?;
+        let whose = session.portrait.or_else(|| {
+            let party = session.speaks_for()?;
+            self.desk.read(cx).workbench().portrait_of(party)
+        })?;
         Some(Tones::of(whose.tones(), cx.palette()))
     }
 

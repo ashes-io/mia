@@ -16,7 +16,10 @@ use crate::{
     TextSize as _, button, icon_button, main_button, pt,
     service_files::{self, PathTarget},
     spoken, text_field,
-    window::desk::{Desk, Page},
+    window::{
+        desk::{Desk, Page},
+        pane::Content,
+    },
 };
 
 /// The folders the user has added, and whether agents may start in them.
@@ -174,20 +177,22 @@ impl Projects {
             false => l.not_trusted(),
         };
         let next_steps = project.trusted.then(|| {
+            let desk_room = self.desk.clone();
             let desk_session = self.desk.clone();
-            let desk_bot = self.desk.clone();
             div()
                 .h_flex()
                 .flex_none()
                 .gap(pt(6.))
                 .child(
-                    button("new-session", l.new_session()).on_click(move |_, window, cx| {
-                        new_session::open(&desk_session, window, cx)
+                    main_button("open-project", l.open_project()).on_click(move |_, _, cx| {
+                        desk_room.update(cx, |desk, cx| {
+                            desk.open(Content::Room { project: id }, cx);
+                        });
                     }),
                 )
                 .child(
-                    button("new-bot", l.page(Page::NewBot)).on_click(move |_, _, cx| {
-                        desk_bot.update(cx, |desk, cx| desk.go(Page::NewBot, cx));
+                    button("new-session", l.new_session()).on_click(move |_, window, cx| {
+                        new_session::open(&desk_session, window, cx)
                     }),
                 )
         });

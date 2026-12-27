@@ -2,7 +2,6 @@ what-should-be-different = What should be different?
 comment-on-a-line = Comment
 comment-on-change = Comment on change (C)
 finish-comment-before-landing = Finish or cancel your comment first.
-set-up-helpers = Set up Helpers
 show-or-hide-changed-files = Show or hide changed files
 file-with-comments = { $count ->
     [one] { $file }, 1 comment
@@ -28,7 +27,7 @@ commit-message = Commit message
 being-written = Being written
 have-it-written = Have it written
 nothing-is-lost = All of it is also somewhere else, so nothing is lost.
-no-writer-is-chosen = Nobody is set up to write this. You can choose who does in the settings, under Helpers.
+no-writer-is-chosen = No agent is ready to write this yet. Install or set up an agent in the settings, under Agents.
 pull-request-is-a-draft = a draft
 pull-request-is-open = open
 pull-request-is-closed = closed

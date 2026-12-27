@@ -1,4 +1,3 @@
-portrait = 頭像
 character = { $name ->
     [astronaut] 太空人
     [axolotl] 六角恐龍

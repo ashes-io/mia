@@ -1,9 +1,6 @@
 //! What the user writes to an agent, and what waits to be read by it.
 
-use gpui_kit::{
-    TestAppContext,
-    test::{TestQueryExt as _, TestWindowExt as _},
-};
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
 
 use crate::{
@@ -507,7 +504,7 @@ async fn narrow_pane_decision_card_scrolls_long_command_and_pins_approval_button
 }
 
 #[gpui_kit::test]
-async fn projectless_home_composer_offers_add_to_project_chip_and_opens_joined_home(
+async fn individual_session_composer_omits_task_work_mode_and_join_project_chips(
     cx: &mut TestAppContext,
 ) {
     let mut user = looking_at(idle(), Talk::default(), cx).await;
@@ -515,34 +512,9 @@ async fn projectless_home_composer_offers_add_to_project_chip_and_opens_joined_h
     let bot_id = id(crate::sample::CELIA);
     workbench.sessions[0].role = Role::Home(Space::without_project(bot_id));
     workbench.sessions[0].project = None;
-    workbench
-        .sessions
-        .retain(|s| s.role != Role::Home(Space::in_project(bot_id, id(1))));
-    user.show(Ok(workbench.clone()));
-
-    assert!(user.sees("Add to project…"));
-    let chip_bounds = user.find("Add to project…").bounds();
-    user.click("Add to project…");
-    // Only trusted projects are offered, and the menu opens cleanly above the bottom Composer chip.
-    assert_eq!(user.names(gpui_kit::Role::MenuItem), ["shop-web"]);
-    let item_bounds =
-        user.see(|window| window.find_all_by_role(gpui_kit::Role::MenuItem)[0].bounds());
-    assert!(
-        item_bounds.bottom() <= chip_bounds.top() + gpui_kit::px(4.),
-        "menu overlapped Add to project… chip: item={item_bounds:?}, chip={chip_bounds:?}"
-    );
-    user.choose("shop-web");
-    assert_eq!(
-        user.asked(),
-        [BotCommand::Join {
-            bot: bot_id,
-            project: id(1),
-        }
-        .into()]
-    );
-
-    crate::sample::joins(&mut workbench, crate::sample::CELIA, 1, idle());
     user.show(Ok(workbench));
+
     assert!(!user.sees("Add to project…"));
-    assert!(user.sees("shop-web"));
+    assert!(!user.sees("How it works: Auto"));
+    assert!(!user.sees("How it works: The bot decides"));
 }

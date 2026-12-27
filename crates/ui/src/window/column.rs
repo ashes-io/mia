@@ -1,20 +1,9 @@
-//! The side column: mia's name, the search, the places, the bots with their sessions, the
-//! projects with the user's own sessions, what has been used today, and the user.
+//! The side column: mia's name, the search, the places, the projects with their active missions
+//! and auto-spawned roles, what has been used today, and the user.
 
-use gpui_kit::{
-    base,
-    component::{
-        StyledExt as _,
-        button::{Button, ButtonVariants as _},
-    },
-    prelude::*,
-    *,
-};
+use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{
-    Bot, BotId, Item, Mission, Need, Presence, Project, Role as SessionRole, Session, Space,
-    TileColor, Workbench,
-};
+use mia_domain::{Item, Mission, Presence, Project, Session, TileColor, Workbench};
 
 use super::{
     desk::{Desk, Page},
@@ -26,17 +15,20 @@ use super::{
     pane::{Content, Ghost, Held},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
-    Sign, Surfaces as _, TextSize as _,
-    bot::{create_default_team, join, spaces},
+    ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, STRONG, Sign,
+    Surfaces as _, TextSize as _,
     colors::agent_bar,
     count_badge, height, icon_button, mark,
     mission::{Everybody, MissionStands},
     portrait, pt, radius, sign, spoken, user_picture,
-    views::{new_session, overview, settings},
+    views::{
+        overview,
+        room::{project_sessions, project_sign},
+        settings,
+    },
 };
 
-/// How long a finished worker stays among the sessions of its bot.
+/// How long a finished session stays visible beneath an open project in the sidebar.
 const STAYS: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
 pub struct Column {
@@ -217,128 +209,6 @@ impl Column {
         raised(row, is_open, cx)
     }
 
-    fn bots(&self, cx: &App) -> Vec<AnyElement> {
-        let state = self.desk.read(cx);
-        let workbench = state.workbench();
-        let now = state.now();
-        let needs = workbench.overview(None, now).needs_you;
-        let open = state.bot().map(|bot| bot.id);
-        let mut rows = Vec::new();
-        for bot in &workbench.bots {
-            rows.push(self.bot(bot, &needs, cx));
-            if open == Some(bot.id) {
-                let spaces = spaces(bot.id, workbench).into_iter().map(|space| {
-                    let mission = workbench.mission_in(space).or_else(|| {
-                        workbench.missions.iter().rfind(|it| {
-                            it.space == space
-                                && (state.shown() == Some(it.id.into())
-                                    || it
-                                        .landing
-                                        .and_then(|id| workbench.session(id))
-                                        .and_then(|session| session.landing.as_ref())
-                                        .is_some_and(|landing| !landing.is_over()))
-                        })
-                    });
-                    let belongs_to_mission = |session| {
-                        workbench.mission_of(session).is_some()
-                            || workbench.landed_mission(session).is_some()
-                    };
-                    let workers = workers_of(space, workbench, now);
-                    div()
-                        .v_flex()
-                        .flex_none()
-                        .children(
-                            workbench
-                                .home(space)
-                                .map(|it| self.session(it, pt(29.), cx)),
-                        )
-                        .children(mission.map(|it| self.mission(it, cx)))
-                        .children(
-                            workers
-                                .filter(|it| !belongs_to_mission(it.id))
-                                .map(|it| self.session(it, pt(47.), cx)),
-                        )
-                });
-                let spaces = div().v_flex().flex_none().children(spaces);
-                let spaces = spaces.children(self.join(bot.id, cx));
-                rows.push(spaces.pt(pt(2.)).pb(pt(6.)).into_any_element());
-            }
-        }
-        if workbench.bots.is_empty() {
-            rows.push(self.first_bot(cx));
-            rows.push(self.default_team_row(cx));
-        }
-        rows
-    }
-
-    /// 44 high: the portrait, the name, and the one line of what the bot is at or asks.
-    fn bot(&self, bot: &Bot, needs: &[Need], cx: &App) -> AnyElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let state = self.desk.read(cx);
-        let workbench = state.workbench();
-        let now = state.now();
-        let presence = workbench.presence(bot, now);
-        let need = needs.iter().find(|need| need.concerns(bot.id, workbench));
-        let (line, since) = l.what_it_is_at(bot, need, workbench, now);
-        let time = since.map(|since| l.elapsed(now.duration_since(since)));
-        let called = Called::bot(bot, l);
-        let spoken = format!("{}, {}", called.spoken(), l.presence(presence));
-        let is_asked = presence == Presence::NeedsYou;
-        let home = state.home_of(bot.id);
-        let row = base::Button::new(ElementId::Uuid(bot.id.into()))
-            .accessibility_label(spoken)
-            .on_click({
-                let (desk, bot) = (self.desk.clone(), bot.id);
-                move |event, _, cx| {
-                    let beside = event.modifiers().secondary(cx);
-                    desk.update(cx, |desk, cx| desk.pick(bot, beside, cx));
-                }
-            })
-            .keyboard_ring(cx)
-            .flex_none()
-            .w_full()
-            .h(height::DOUBLE)
-            .pl(pt(7.))
-            .pr(pt(9.))
-            .gap(pt(10.))
-            .hover(|row| row.bg(p.ground_hover))
-            .child(portrait(bot.portrait, pt(30.)))
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_start()
-                    .child(called.drawn(p.soft).w_full().list().font_weight(STRONG))
-                    .child(
-                        div()
-                            .w_full()
-                            .truncate()
-                            .text_left()
-                            .second()
-                            .text_color(if is_asked { p.soft } else { p.faint })
-                            .child(line),
-                    ),
-            )
-            .children(time.map(|time| {
-                div()
-                    .flex_none()
-                    .label()
-                    .tabular()
-                    .text_color(p.faint)
-                    .child(time)
-            }))
-            .children(Sign::of(presence).map(|it| sign(it, pt(14.), cx)));
-        let row = Styled::rounded(row, radius::CARD);
-        match home {
-            Some(home) => row
-                .on_drag(Held::Content(home.into()), self.ghost(home.into()))
-                .into_any_element(),
-            None => row.into_any_element(),
-        }
-    }
-
     /// What floats under the pointer while something is dragged out of the column.
     fn ghost(
         &self,
@@ -348,30 +218,7 @@ impl Column {
         move |_, grip, _, cx| Ghost::new(&desk, Some(content), None, grip.x, cx)
     }
 
-    /// What takes a bot into another project, as faint as what is not there yet.
-    fn join(&self, bot: BotId, cx: &App) -> Option<impl IntoElement + use<>> {
-        let p = cx.palette();
-        let name = div().list().child(cx.language().add_to_a_project());
-        let row = Button::new("join")
-            .ghost()
-            .accessibility_label(cx.language().add_to_a_project())
-            .w_full()
-            .h(height::ROW)
-            .px(pt(9.))
-            .child(
-                div()
-                    .h_flex()
-                    .w_full()
-                    .gap(pt(9.))
-                    .text_color(p.faint)
-                    .child(Icon::Add.regular())
-                    .child(name),
-            );
-        let row = join(bot, Styled::rounded(row, radius::CONTROL), &self.desk, cx)?;
-        Some(div().flex_none().w_full().pl(pt(29.)).child(row))
-    }
-
-    /// A mission, and while the user is at it everybody who takes part.
+    /// A mission, and its active auto-generated members underneath a project.
     fn mission(&self, mission: &Mission, cx: &App) -> Div {
         let l = cx.language();
         let state = self.desk.read(cx);
@@ -380,7 +227,6 @@ impl Column {
         let shown = state.shown().filter(|_| state.page().is_none());
         let is_open = shown == Some(mission.id.into());
         let current = shown.and_then(Content::session);
-        let is_at_it = is_open || current.is_some_and(|it| mission.member(it).is_some());
         let stands = MissionStands::of(mission, workbench, l);
         let name = l.mission(mission, workbench);
         let time = l.time_of_mission(mission, now);
@@ -392,34 +238,34 @@ impl Column {
             time: Some(time),
             sign: Some(stands.sign),
             is_open,
-            inset: pt(47.),
+            inset: pt(21.),
         };
         let everybody = Everybody::of(mission, workbench);
-        // The bot that leads stands above them already.
-        let members = everybody.present();
-        let members = members.filter(|one| is_at_it && mission.member(one.session.id).is_some());
-        let members = members.map(|one| {
-            let name = l.session(one.session, workbench);
-            let mut presence = Presence::of(&one.session.state, now);
-            let waits_for_others = one
-                .session
-                .item()
-                .and_then(|item| workbench.item(item))
-                .is_some_and(|item| workbench.still_before(item).next().is_some());
-            if Sign::of(presence).is_none() && waits_for_others {
-                presence = Presence::Waiting;
-            }
-            Entry {
-                content: one.session.id.into(),
-                picture: portrait(one.portrait, pt(18.)).into_any_element(),
-                spoken: format!("{name}, {}", l.presence(presence)),
-                name: name.into(),
-                time: None,
-                sign: Sign::of(presence),
-                is_open: current == Some(one.session.id),
-                inset: pt(65.),
-            }
-        });
+        let members = everybody
+            .present()
+            .filter(|one| mission.member(one.session.id).is_some())
+            .map(|one| {
+                let called = Called::session(one.session, workbench, l).spoken();
+                let mut presence = Presence::of(&one.session.state, now);
+                let waits_for_others = one
+                    .session
+                    .item()
+                    .and_then(|item| workbench.item(item))
+                    .is_some_and(|item| workbench.still_before(item).next().is_some());
+                if Sign::of(presence).is_none() && waits_for_others {
+                    presence = Presence::Waiting;
+                }
+                Entry {
+                    content: one.session.id.into(),
+                    picture: portrait(one.portrait, pt(18.)).into_any_element(),
+                    spoken: format!("{called}, {}", l.presence(presence)),
+                    name: called,
+                    time: None,
+                    sign: Sign::of(presence),
+                    is_open: current == Some(one.session.id),
+                    inset: pt(38.),
+                }
+            });
         let rows = std::iter::once(row).chain(members);
         div()
             .v_flex()
@@ -433,36 +279,33 @@ impl Column {
         let now = state.now();
         let workbench = state.workbench();
         let is_open = state.page().is_none() && state.is_current(session.id);
-        let (picture, name, stands) = match session.role {
-            SessionRole::Home(space) => {
-                let (icon, name) = match workbench.project_name(space.project) {
-                    Some(project) => (Icon::Projects, project),
-                    None => (Icon::Home, l.no_project().into()),
-                };
-                let icon = icon.when_on(is_open).into_any_element();
-                (icon, name, Sign::of(workbench.presence_in(space, now)))
-            }
-            _ => {
-                let picture = match Sign::of(Presence::of(&session.state, now)) {
-                    Some(it) => sign(it, pt(14.), cx),
-                    None if session.verdict.is_some() => sign(Sign::Done, pt(14.), cx),
-                    None => Icon::Chat.regular().into_any_element(),
-                };
-                (picture, l.session(session, workbench), None)
-            }
+        let called = Called::session(session, workbench, l).spoken();
+        let presence = Presence::of(&session.state, now);
+        let stands = Sign::of(presence).or_else(|| session.verdict.map(|_| Sign::Done));
+        let picture = match session.portrait.or_else(|| {
+            session
+                .bot()
+                .and_then(|b| workbench.bot(b))
+                .map(|b| b.portrait)
+        }) {
+            Some(pic) => portrait(pic, pt(18.)).into_any_element(),
+            None => match stands {
+                Some(it) => sign(it, pt(14.), cx),
+                None => Icon::Chat.regular().into_any_element(),
+            },
         };
+        let sign_on_right = (session.portrait.is_some() || session.bot().is_some())
+            .then_some(stands)
+            .flatten();
         let time = l.elapsed(now.duration_since(session.since));
-        let how = match session.role {
-            SessionRole::Home(space) if workbench.is_paused(space) => l.paused().into(),
-            _ => l.progress(session, now),
-        };
+        let how = l.progress(session, now);
         let row = Entry {
             content: session.id.into(),
             picture,
-            spoken: format!("{name}, {how}, {time}"),
-            name: name.into(),
+            spoken: format!("{called}, {how}, {time}"),
+            name: called,
             time: Some(time),
-            sign: stands,
+            sign: sign_on_right,
             is_open,
             inset,
         };
@@ -495,7 +338,7 @@ impl Column {
             .child(
                 div()
                     .flex_none()
-                    .w(pt(16.))
+                    .w(pt(18.))
                     .flex()
                     .justify_center()
                     .child(entry.picture),
@@ -518,133 +361,107 @@ impl Column {
             .into_any_element()
     }
 
-    /// Where the bots will be.
-    fn first_bot(&self, cx: &App) -> AnyElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let desk = self.desk.clone();
-        let row = base::Button::new("first-bot")
-            .accessibility_label(l.create_bot())
-            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::NewBot, cx)))
-            .keyboard_ring(cx)
-            .flex_none()
-            .w_full()
-            .h(height::DOUBLE)
-            .px(pt(9.))
-            .gap(pt(12.))
-            .hover(|row| row.bg(p.ground_hover))
-            .child(Icon::Add.regular().text_color(p.faint))
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_start()
-                    .child(div().list().font_weight(STRONG).child(l.create_bot()))
-                    .child(div().second().text_color(p.faint).child(l.name_is_enough())),
-            );
-        Styled::rounded(row, radius::CARD).into_any_element()
-    }
-
-    fn default_team_row(&self, cx: &App) -> AnyElement {
-        let l = cx.language();
-        let p = cx.palette();
-        let desk = self.desk.clone();
-        let row = base::Button::new("create-default-team")
-            .accessibility_label(l.create_default_team())
-            .on_click(move |_, _, cx| create_default_team(&desk, None, cx))
-            .keyboard_ring(cx)
-            .flex_none()
-            .w_full()
-            .h(height::DOUBLE)
-            .px(pt(9.))
-            .gap(pt(12.))
-            .hover(|row| row.bg(p.ground_hover))
-            .child(Icon::Team.regular().flex_none().text_color(p.faint))
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_start()
-                    .child(
-                        div()
-                            .w_full()
-                            .truncate()
-                            .text_left()
-                            .list()
-                            .font_weight(STRONG)
-                            .child(l.create_default_team()),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .truncate()
-                            .text_left()
-                            .second()
-                            .text_color(p.faint)
-                            .child(l.six_bots_for_every_duty()),
-                    ),
-            );
-        Styled::rounded(row, radius::CARD).into_any_element()
-    }
-
     fn projects(&self, cx: &App) -> Vec<AnyElement> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        let own = |project: Option<&Project>| {
-            let project = project.map(|project| project.id);
-            let sessions = workbench.sessions.iter();
-            let own = sessions
-                .filter(move |it| matches!(it.role, SessionRole::Direct) && it.project == project);
-            own.map(|session| self.session(session, pt(21.), cx))
-        };
+        let now = state.now();
+        let shown = state.shown().filter(|_| state.page().is_none());
         let mut rows = Vec::new();
         for project in &workbench.projects {
             rows.push(self.project(project, cx));
-            rows.extend(own(Some(project)));
+            let room_open = shown
+                == Some(Content::Room {
+                    project: project.id,
+                });
+            let active_missions: Vec<_> = workbench
+                .missions
+                .iter()
+                .filter(|m| {
+                    m.space.project == Some(project.id)
+                        && (!m.is_over() || shown == Some(m.id.into()))
+                })
+                .collect();
+            let in_mission = |sid| {
+                workbench.mission_of(sid).is_some() || workbench.landed_mission(sid).is_some()
+            };
+            let sessions: Vec<_> = project_sessions(project.id, workbench)
+                .into_iter()
+                .filter(|s| {
+                    !in_mission(s.id)
+                        && should_show_below_project(s, room_open, state, workbench, now)
+                })
+                .collect();
+            for mission in active_missions {
+                rows.push(self.mission(mission, cx).into_any_element());
+            }
+            for session in sessions {
+                rows.push(self.session(session, pt(21.), cx));
+            }
         }
-        rows.extend(own(None));
+        // Any projectless sessions remain reachable if open or active.
+        for session in &workbench.sessions {
+            let has_no_project =
+                session.project.is_none() && session.space().and_then(|s| s.project).is_none();
+            if has_no_project
+                && (state.is_current(session.id)
+                    || session.state.is_running()
+                    || session.state.needs_user(now)
+                    || session.state.waits_until(now).is_some())
+            {
+                rows.push(self.session(session, pt(8.), cx));
+            }
+        }
         rows
     }
 
     fn project(&self, project: &Project, cx: &App) -> AnyElement {
-        let p = cx.palette();
+        let l = cx.language();
+        let state = self.desk.read(cx);
+        let workbench = state.workbench();
+        let now = state.now();
+        let room_content = Content::Room {
+            project: project.id,
+        };
+        let is_open = state.page().is_none() && state.shown() == Some(room_content);
+        let stands = project_sign(project.id, workbench, now, l);
         let name: SharedString = project.name.clone().into();
         let desk = self.desk.clone();
-        let row = base::Button::new(ElementId::Uuid(project.id.into()))
+        let id = project.id;
+        let row = base::Button::new(ElementId::Uuid(id.into()))
             .accessibility_label(name.clone())
-            .on_click(move |_, _, cx| {
-                desk.update(cx, |desk, cx| desk.go_or_leave(Page::Projects, cx))
+            .aria_selected(is_open)
+            .on_click(move |event, _, cx| {
+                let beside = event.modifiers().secondary(cx);
+                desk.update(cx, |desk, cx| desk.pick_project(id, beside, cx));
             })
             .keyboard_ring(cx)
             .flex_none()
             .w_full()
-            .h(pt(29.))
+            .h(pt(30.))
             .px(pt(8.))
             .gap(pt(10.))
             .list()
-            .text_color(p.soft)
-            .hover(|row| row.bg(p.ground_hover))
-            .child(Icon::Projects.regular().flex_none())
-            .child(div().flex_1().min_w_0().truncate().text_left().child(name));
-        Styled::rounded(row, radius::CONTROL).into_any_element()
+            .child(Icon::Projects.when_on(is_open).flex_none())
+            .child(div().flex_1().min_w_0().truncate().text_left().child(name))
+            .children(stands.map(|it| sign(it, pt(14.), cx)));
+        let row = raised(row, is_open, cx);
+        match project.trusted {
+            true => row
+                .on_drag(Held::Content(room_content), self.ghost(room_content))
+                .into_any_element(),
+            false => row.into_any_element(),
+        }
     }
 
-    /// The bots and the projects, which alone in the column can be scrolled.
+    /// The projects list, which alone in the column can be scrolled.
     fn lists(&self, cx: &App) -> impl IntoElement + use<> {
         let l = cx.language();
-        let new_bot = {
+        let add_project = {
             let desk = self.desk.clone();
-            icon_button("add-bot", Icon::Add, l.page(Page::NewBot))
-                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::NewBot, cx)))
+            icon_button("add-project", Icon::Add, l.add_a_project())
+                .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::Projects, cx)))
         };
-        let new_session = {
-            let desk = self.desk.clone();
-            icon_button("new-session", Icon::Add, l.new_session())
-                .on_click(move |_, window, cx| new_session::open(&desk, window, cx))
-        };
-        let rows = |id: &'static str| div().id(id).v_flex().flex_none().w_full();
+        let rows = |id: &'static str| div().id(id).v_flex().flex_none().w_full().gap(pt(1.));
         div()
             .id("lists")
             .v_flex()
@@ -653,14 +470,11 @@ impl Column {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(heading_of(l.bots(), new_bot, cx))
-            .child(rows("of-bots").children(self.bots(cx)))
-            .child(heading_of(l.projects(), new_session, cx))
+            .child(heading_of(l.projects(), add_project, cx))
             .child(rows("of-projects").children(self.projects(cx)))
     }
 
-    /// What all agents together have used today, each with its share of the bar, and the button
-    /// that lets every bot pause.
+    /// What all agents together have used today, each with its share of the bar.
     fn today(&self, cx: &App) -> Option<impl IntoElement + use<>> {
         let l = cx.language();
         let p = cx.palette();
@@ -756,25 +570,28 @@ impl Column {
     }
 }
 
-/// The workers and runs of a bot in one of its spaces. Whoever has finished goes after a day, or
-/// when its item ends.
-fn workers_of(
-    space: Space,
+fn should_show_below_project(
+    session: &Session,
+    room_open: bool,
+    desk: &Desk,
     workbench: &Workbench,
     now: Timestamp,
-) -> impl Iterator<Item = &Session> {
-    let is_there = move |session: &&Session| {
-        if session.state.is_running() || session.state.needs_user(now) {
-            return true;
-        }
-        let item = session.item().and_then(|item| workbench.item(item));
-        let is_over = item.is_some_and(Item::is_closed);
-        !is_over && now.duration_since(session.since) < STAYS
-    };
-    let sessions = workbench.sessions.iter();
-    let workers = sessions
-        .filter(move |it| it.space() == Some(space) && !matches!(it.role, SessionRole::Home(_)));
-    workers.filter(is_there)
+) -> bool {
+    if desk.is_current(session.id)
+        || session.state.is_running()
+        || session.state.needs_user(now)
+        || session.state.waits_until(now).is_some()
+    {
+        return true;
+    }
+    if !room_open {
+        return false;
+    }
+    let item_closed = session
+        .item()
+        .and_then(|item| workbench.item(item))
+        .is_some_and(Item::is_closed);
+    !item_closed && now.duration_since(session.since) < STAYS
 }
 
 /// Of all rows in the column only the one that is open lies on a raised card.
@@ -838,64 +655,5 @@ impl Render for Column {
             .child(self.lists(cx))
             .children(self.today(cx))
             .child(self.user(cx))
-    }
-}
-
-impl Language {
-    /// The one line below the name of a bot, and since when that is so.
-    fn what_it_is_at(
-        self,
-        bot: &Bot,
-        need: Option<&Need>,
-        workbench: &Workbench,
-        now: Timestamp,
-    ) -> (SharedString, Option<Timestamp>) {
-        if let Some(need) = need {
-            return (
-                self.what_is_needed(need, workbench, now),
-                Some(need.since()),
-            );
-        }
-        if bot.paused {
-            return (self.takes_a_break().into(), None);
-        }
-        let own = || {
-            workbench
-                .sessions
-                .iter()
-                .filter(|it| it.bot() == Some(bot.id))
-        };
-        let working = own()
-            .filter(|it| it.state.is_running())
-            .max_by_key(|it| it.since);
-        if let Some(session) = working {
-            let mission = workbench.mission_of(session.id);
-            let line = match (&session.role, mission) {
-                (SessionRole::Home(_), _) => self.doing(&session.state, now).into(),
-                (_, Some(mission)) => self.mission(mission, workbench),
-                (_, None) => self.session(session, workbench).into(),
-            };
-            return (line, Some(session.since));
-        }
-        let last = own().max_by_key(|it| it.since);
-        let line = last.map_or(self.bot_ready().into(), |it| self.progress(it, now));
-        (line.into(), last.map(|it| it.since))
-    }
-
-    fn what_is_needed(self, need: &Need, workbench: &Workbench, now: Timestamp) -> SharedString {
-        match need {
-            Need::Decision { decision, .. } => decision.question.clone().into(),
-            Need::Changes { worker, .. } => self.changes_wait(&worker.title).into(),
-            Need::Session(session) => self.doing(&session.state, now).into(),
-            Need::Page { request, .. } => self.wish(&request.wish).into(),
-            Need::Automation { automation, .. } => {
-                self.automation_keeps_failing(&automation.plan.name).into()
-            }
-            Need::Chain { .. } => self.at_limit().into(),
-            Need::Mission { mission, .. } => self.mission_needs_you(mission, workbench).into(),
-            Need::Proposal(proposal) => self.proposal(proposal, workbench).into(),
-            Need::Unconfirmed { .. } => self.message_may_be_lost().into(),
-            Need::CutOff(workers) => self.cut_off(workers.len(), &workers[0].title).into(),
-        }
     }
 }

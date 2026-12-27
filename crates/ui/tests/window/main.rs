@@ -25,6 +25,7 @@ mod recorded;
 #[path = "../../../git/tests/common/mod.rs"]
 mod repository;
 mod review;
+mod room;
 #[path = "../sample/mod.rs"]
 mod sample;
 mod start;

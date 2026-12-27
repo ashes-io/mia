@@ -4,10 +4,15 @@
 use std::{cmp::Reverse, ops::Range};
 
 use mia_domain::{
-    Board, Duty, Leads, Mission, Named, Party, ProjectId, SessionId, Space, Workbench,
+    Board, Duty, Leads, Mission, MissionSettings, Named, Party, ProjectId, SessionId, Space,
+    Workbench,
 };
 
-use crate::{Language, words_field::MentionCandidate};
+use crate::{
+    Language,
+    bot::{effective_templates, template_settings_in},
+    words_field::MentionCandidate,
+};
 
 /// One `@` mention found in text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,6 +248,139 @@ pub fn board_mention_candidates(
     }
 
     out
+}
+
+/// Candidates offered when completing `@` in a Project Room or `Start`: active auto-spawned bots
+/// in `project` first, followed by all effective role templates (built-ins and custom).
+pub fn project_room_mention_candidates(
+    project: Option<ProjectId>,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<MentionCandidate> {
+    let mut out = Vec::new();
+    let mut push_unique = |candidate: MentionCandidate| {
+        let duplicate = out.iter().any(|existing: &MentionCandidate| {
+            existing.handle.eq_ignore_ascii_case(&candidate.handle)
+        });
+        if !candidate.handle.trim().is_empty() && !duplicate {
+            out.push(candidate);
+        }
+    };
+
+    if let Some(proj) = project {
+        for session in workbench.sessions.iter().rev() {
+            let in_proj = session.project == Some(proj)
+                || session.space().and_then(|s| s.project) == Some(proj);
+            if !in_proj {
+                continue;
+            }
+            let title = l.session(session, workbench);
+            let detail = session
+                .template
+                .as_deref()
+                .and_then(|id| crate::bot::builtin_position(id, l).map(str::to_owned))
+                .or_else(|| {
+                    session
+                        .position
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|it| !it.is_empty())
+                        .map(str::to_owned)
+                })
+                .or_else(|| {
+                    session
+                        .bot()
+                        .and_then(|id| workbench.bot(id))
+                        .map(|bot| bot.position.trim().to_owned())
+                        .filter(|it| !it.is_empty())
+                });
+            let portrait = session.portrait.or_else(|| {
+                workbench
+                    .mission_of(session.id)
+                    .and_then(|m| m.member(session.id))
+                    .map(|m| m.portrait)
+            });
+            push_unique(MentionCandidate {
+                handle: title.clone(),
+                label: title,
+                detail,
+                portrait,
+            });
+        }
+    }
+
+    let own_duties = workbench
+        .settings
+        .get(MissionSettings::NAME)
+        .and_then(|kept| serde_json::from_value::<MissionSettings>(kept.clone()).ok())
+        .map(|s| s.duties)
+        .unwrap_or_default();
+    let templates = effective_templates(&template_settings_in(workbench), l);
+    for template in templates {
+        let duty = l.duty(&template.duty, &own_duties);
+        push_unique(MentionCandidate {
+            handle: template.position.clone(),
+            label: template.position,
+            detail: Some(duty.to_string()),
+            portrait: None,
+        });
+    }
+
+    out
+}
+
+/// Finds `@` mentions of active project bots and role templates in a Project Room message.
+pub fn project_room_mentions(
+    text: &str,
+    project: ProjectId,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<Mention> {
+    if !text.contains('@') {
+        return Vec::new();
+    }
+    let mut candidates = Vec::new();
+    for session in workbench.sessions.iter().rev() {
+        let in_proj = session.project == Some(project)
+            || session.space().and_then(|s| s.project) == Some(project);
+        if !in_proj {
+            continue;
+        }
+        let named = match session.role {
+            mia_domain::Role::Home(space) => Named::One(Party::Bot(space)),
+            _ => Named::One(Party::Worker(session.id)),
+        };
+        for name in [session.title.clone(), l.session(session, workbench)] {
+            candidates.push(Candidate {
+                name,
+                session: Some(session.id),
+                named: named.clone(),
+                priority: 0,
+            });
+        }
+    }
+
+    let templates = effective_templates(&template_settings_in(workbench), l);
+    for template in templates {
+        let matching_session = workbench.sessions.iter().rfind(|s| {
+            let in_proj =
+                s.project == Some(project) || s.space().and_then(|sp| sp.project) == Some(project);
+            in_proj
+                && (s.template.as_deref() == Some(template.id.as_str())
+                    || s.position.as_deref() == Some(template.position.as_str()))
+        });
+        for name in [template.position, template.id] {
+            candidates.push(Candidate {
+                name,
+                session: matching_session.map(|s| s.id),
+                named: Named::Duty(template.duty.clone()),
+                priority: 1,
+            });
+        }
+    }
+
+    sort_candidates(&mut candidates);
+    scan_mentions(text, &candidates)
 }
 
 /// Candidates offered when completing `@` in a conversation or message chain.

@@ -8,11 +8,9 @@ extern crate gpui_kit as gpui;
     reason = "each test program uses a part of this"
 )]
 mod sample;
-#[path = "../../models/tests/common/server.rs"]
-mod server;
 mod user;
 
-use std::{collections::BTreeMap, fs, net::TcpListener};
+use std::fs;
 
 use gpui_kit::{
     Role, TestAppContext,
@@ -22,25 +20,21 @@ use gpui_kit::{
 use jiff::SignedDuration;
 use mia_browser::{DownloadError, Fetched, NoBrowser, Program};
 use mia_domain::*;
-use mia_models::{
-    CallError, Cancel, Helper, KeySource, Model, ModelOption, Protocol, Provider, Proxy, Runner,
-    Settings, presets,
-};
-use mia_store::{Change, Store};
 use mia_ui::Language;
-use mock_api::{Answer, Failure, MockApi};
 use serde_json::json;
-use server::answer_once;
 use user::User;
-use uuid::Uuid;
+
+/// Any few letters of it are enough to recognise it.
+const KEY: &str = "sk-QZQZQZQZQZQZQZQZQZQZQZQZQZQZQZQZ";
+
+fn reveals_the_key(text: &str) -> bool {
+    text.contains("QZQZ")
+}
 
 /// Someone who has come to this part of the settings, in a window so tall that nobody scrolls.
-async fn in_settings<'a>(part: &str, settings: Settings, cx: &'a mut TestAppContext) -> User<'a> {
-    // Keys are looked up and calls are made on threads of their own.
+async fn in_settings<'a>(part: &str, cx: &'a mut TestAppContext) -> User<'a> {
     cx.executor().allow_parking();
-    let mut workbench = Workbench::default();
-    let value = serde_json::to_value(settings).unwrap();
-    workbench.settings.insert(Settings::NAME.into(), value);
+    let workbench = Workbench::default();
     let mut user = User::of(workbench, cx).await;
     user.resize(1400., 4000.);
     user.press("ctrl-,");
@@ -50,15 +44,15 @@ async fn in_settings<'a>(part: &str, settings: Settings, cx: &'a mut TestAppCont
 
 #[gpui_kit::test]
 async fn the_part_that_is_open_can_be_seen_in_a_narrow_window(cx: &mut TestAppContext) {
-    let mut user = in_settings("Helpers", Settings::default(), cx).await;
+    let mut user = in_settings("Bot templates", cx).await;
     user.resize(480., 700.);
-    let place = user.place_in("settings", "Helpers");
+    let place = user.place_in("settings", "Bot templates");
     assert!(place.x > px(0.) && place.x < px(480.), "{place:?}");
 }
 
 #[gpui_kit::test]
 async fn no_part_looks_chosen_while_the_user_searches_the_settings(cx: &mut TestAppContext) {
-    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     let selected_tabs = |user: &mut User, scope: &'static str| {
         user.see(|window| {
             use gpui_kit::test::TestWindowExt as _;
@@ -84,29 +78,17 @@ async fn no_part_looks_chosen_while_the_user_searches_the_settings(cx: &mut Test
     user.resize(1400., 4000.);
     user.click("Look and language");
     assert_eq!(selected_tabs(&mut user, "parts"), ["Look and language"]);
-}
 
-/// The providers as they were last kept.
-fn kept(user: &User) -> Vec<Provider> {
-    let kept = user.kept(Settings::NAME).expect("something was kept");
-    serde_json::from_value::<Settings>(kept).unwrap().providers
-}
-
-fn provider(n: u128, name: &str) -> Provider {
-    let url = "https://api.example.com/v1";
-    Provider::new(Uuid::from_u128(n).into(), name, Protocol::OpenAiChat, url)
-}
-
-fn with_providers(providers: impl IntoIterator<Item = Provider>) -> Settings {
-    Settings {
-        providers: providers.into_iter().collect(),
-        ..Settings::default()
+    // Mia's own LLM settings (Providers, Models, Helpers) are no longer exposed in Settings.
+    let all_tabs = user.names(Role::Tab);
+    for removed in ["Providers", "Models", "Helpers", "Teams"] {
+        assert!(!all_tabs.contains(&removed.to_owned()), "{all_tabs:?}");
     }
 }
 
 #[gpui_kit::test]
 async fn theme_and_language_change_at_once(cx: &mut TestAppContext) {
-    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     user.click("Dark");
     assert_eq!(user.cx.read(|cx| cx.theme().mode), ThemeMode::Dark);
     user.click("简体中文");
@@ -115,7 +97,7 @@ async fn theme_and_language_change_at_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn the_whole_of_mia_becomes_larger(cx: &mut TestAppContext) {
-    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     user.click("100 %");
     user.click("125 %");
     assert!(user.sees("125 %"));
@@ -125,7 +107,7 @@ async fn the_whole_of_mia_becomes_larger(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestAppContext) {
-    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     user.fill("Size of letters in a terminal", "99");
     user.press("enter");
     let problem = "This must be a whole number from 8 to 32";
@@ -143,819 +125,22 @@ async fn a_terminal_has_letters_and_shortcuts_to_the_users_liking(cx: &mut TestA
 
 #[gpui_kit::test]
 async fn mia_starts_at_login_if_the_user_wants_it(cx: &mut TestAppContext) {
-    let mut user = in_settings("Start and version", Settings::default(), cx).await;
+    let mut user = in_settings("Start and version", cx).await;
     user.click("Start when you log in");
     assert!(user.backstage.starts_at_login.get());
     user.click("Start when you log in");
     assert!(!user.backstage.starts_at_login.get());
 }
 
-#[gpui_kit::test]
-async fn a_known_provider_is_added_with_two_clicks(cx: &mut TestAppContext) {
-    let mut user = in_settings("Providers", Settings::default(), cx).await;
-    assert!(user.sees("No provider yet"));
-    user.click("Add a provider");
-    user.click("Ollama");
-    assert_eq!(user.kept(Settings::NAME), None, "it is not added yet");
-    user.click("Add the provider");
-    let [ollama] = &kept(&user)[..] else {
-        panic!("{:?}", kept(&user));
-    };
-    assert_eq!(
-        (&*ollama.name, &*ollama.base_url, &ollama.key),
-        ("Ollama", "http://localhost:11434/v1", &KeySource::None)
-    );
-    assert!(user.sees("How Mia reaches this provider"));
-
-    user.click("Back to Providers");
-    user.click("Ollama, OpenAI Chat Completions  ·  localhost:11434, No models");
-    assert!(user.sees("How Mia reaches this provider"));
-}
-
-#[gpui_kit::test]
-async fn a_provider_mia_has_never_heard_of_is_added_once_nothing_is_missing(
-    cx: &mut TestAppContext,
-) {
-    let mut user = in_settings("Providers", with_providers([provider(1, "Home")]), cx).await;
-    user.click("Add a provider");
-    user.click("Another one");
-    user.click("No key");
-    user.click("Add the provider");
-    assert_eq!(
-        user.names(Role::Alert),
-        [
-            "Fill this in",
-            "The address must begin with http:// or https://, name a server and have no query"
-        ]
-    );
-    user.fill("Name", "home");
-    user.fill("Address", "http://10.0.0.7:8000/v1/");
-    user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
-    user.fill("Name", "Work");
-    user.click("Protocol");
-    user.press("down enter");
-    assert_eq!(user.names(Role::Alert), [""; 0]);
-    assert_eq!(user.kept(Settings::NAME), None, "it is not added yet");
-
-    user.click("Add the provider");
-    let providers = kept(&user);
-    assert_eq!(providers.len(), 2);
-    let mut expected = Provider::new(
-        providers[1].id,
-        "Work",
-        Protocol::Gemini,
-        "http://10.0.0.7:8000/v1/",
-    );
-    expected.key = KeySource::None;
-    assert_eq!(providers[1], expected);
-}
-
-#[gpui_kit::test]
-async fn every_change_to_a_provider_is_kept_at_once(cx: &mut TestAppContext) {
-    let mut user = in_settings("Providers", with_providers([provider(1, "Home")]), cx).await;
-    user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
-    user.fill("Name", "Work");
-    user.fill("Address", "https://gateway.example.com/openai/v1");
-    user.click("Environment");
-    user.fill("Variable", "GATEWAY_KEY");
-    user.wait_to_see(
-        "The environment variable GATEWAY_KEY is not set, at least not for Mia. If you have just \
-         set it, start Mia again; one that only a shell sets is missing when Mia is started from \
-         the desktop.",
-    );
-    user.click("Headers, limits, proxy");
-    user.click("Add a header");
-    user.fill("Header", "X-Gateway-Key");
-    user.fill("Value", "key={key}");
-    user.fill("Time limit", "120");
-    user.fill("Retries", "0");
-    user.click("Another");
-    user.fill("Address of the proxy", "socks5://localhost:1080");
-
-    let [provider] = &kept(&user)[..] else {
-        panic!("{:?}", kept(&user));
-    };
-    let mut expected = Provider::new(
-        Uuid::from_u128(1).into(),
-        "Work",
-        Protocol::OpenAiChat,
-        "https://gateway.example.com/openai/v1",
-    );
-    expected.key = KeySource::Environment("GATEWAY_KEY".into());
-    expected.headers = [("X-Gateway-Key".into(), "key={key}".into())].into();
-    expected.timeout = 120.try_into().unwrap();
-    expected.retries = 0;
-    expected.proxy = Proxy::Address("socks5://localhost:1080".into());
-    assert_eq!(*provider, expected);
-
-    user.click("Remove the header");
-    user.click("Like the system");
-    let [provider] = &kept(&user)[..] else {
-        panic!("{:?}", kept(&user));
-    };
-    assert_eq!(provider.headers, Default::default());
-    assert_eq!(provider.proxy, Proxy::Environment);
-}
-
-#[gpui_kit::test]
-async fn a_wrong_value_is_said_at_its_field_and_not_kept(cx: &mut TestAppContext) {
-    let sound = provider(1, "Home");
-    let settings = with_providers([sound.clone(), provider(2, "Work")]);
-    let mut user = in_settings("Providers", settings, cx).await;
-    user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
-    user.click("Headers, limits, proxy");
-    user.click("Another");
-    user.click("Add a header");
-    let whole = |max| format!("This must be a whole number from {max}");
-    let address =
-        "The address must begin with http:// or https://, name a server and have no query";
-    for (field, value, problem, right) in [
-        ("Name", "", "Fill this in", "Home"),
-        ("Name", "WORK", "Something else has this name", "Home"),
-        (
-            "Address",
-            "api.example.com",
-            address,
-            "https://api.example.com/v1",
-        ),
-        (
-            "Address",
-            "https://me:secret@api.example.com",
-            "A password in the address would be stored as plain text; use the key instead",
-            "https://api.example.com/v1",
-        ),
-        ("Time limit", "0", &whole("1 to 3,600"), "60"),
-        ("Time limit", "soon", &whole("1 to 3,600"), "60"),
-        ("Retries", "11", &whole("0 to 10"), "2"),
-        (
-            "Address of the proxy",
-            "localhost:port",
-            "The proxy must look like http://host:port or socks5://host:port",
-            "http://localhost:1",
-        ),
-    ] {
-        user.fill(field, value);
-        let alert = user.find(field).bounds();
-        user.press("enter");
-        assert_eq!(user.names(Role::Alert), [problem], "{field}: {value}");
-        let shown = user.see(|window| {
-            use gpui_kit::test::TestQueryExt as _;
-            window.find_by_label(problem).bounds()
-        });
-        assert!(shown.top() >= alert.top() && shown.top() < alert.bottom() + gpui_kit::px(20.));
-        user.fill(field, right);
-        assert_eq!(user.names(Role::Alert), [""; 0], "{field}: {right}");
-    }
-    let kept = kept(&user);
-    assert_eq!(kept[0].name, "Home");
-    assert_eq!(kept[0].base_url, sound.base_url);
-    let everything = format!("{:?}", user.backstage.sent.borrow());
-    for wrong in ["secret", "WORK", "soon"] {
-        assert!(!everything.contains(wrong), "{wrong} was kept");
-    }
-}
-
-#[gpui_kit::test]
-async fn a_header_that_holds_a_secret_is_not_kept(cx: &mut TestAppContext) {
-    let mut user = in_settings("Providers", with_providers([provider(1, "Home")]), cx).await;
-    user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
-    user.click("Headers, limits, proxy");
-    user.click("Add a header");
-    user.fill("Value", "Bearer abc");
-    user.fill("Header", "Authorization");
-    user.pause();
-    assert_eq!(
-        user.names(Role::Alert),
-        [
-            "The header Authorization would be stored as plain text; write {key} where the key belongs"
-        ]
-    );
-    assert_eq!(user.kept(Settings::NAME), None);
-    user.fill("Value", "Bearer {key}");
-    assert_eq!(kept(&user)[0].headers["Authorization"], "Bearer {key}");
-}
-
-#[gpui_kit::test]
-async fn a_provider_is_removed_after_one_question(cx: &mut TestAppContext) {
-    let settings = with_providers([provider(1, "Home"), provider(2, "Work")]);
-    let mut user = in_settings("Providers", settings, cx).await;
-    user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
-    user.click("Remove Home…");
-    assert!(user.sees("Remove Home from Mia?"));
-    assert_eq!(user.kept(Settings::NAME), None);
-    user.click("Remove Home");
-    assert_eq!(kept(&user), [provider(2, "Work")]);
-    assert!(user.sees("Work, OpenAI Chat Completions  ·  api.example.com, No models"));
-}
-
-#[gpui_kit::test]
-async fn settings_that_make_no_sense_are_left_alone_until_the_user_gives_them_up(
-    cx: &mut TestAppContext,
-) {
-    let mut workbench = Workbench::default();
-    let odd = serde_json::json!({ "providers": "all of them" });
-    workbench.settings.insert(Settings::NAME.into(), odd);
-    let mut user = User::of(workbench, cx).await;
-    user.press("ctrl-,");
-    for part in ["Models", "Providers"] {
-        user.click(part);
-        assert!(!user.sees("Add a provider"), "{part}");
-    }
-    user.click("Start over…");
-    assert_eq!(user.kept(Settings::NAME), None);
-    user.click("Start over");
-    assert_eq!(kept(&user), []);
-    assert!(user.sees("No provider yet"));
-}
-
-// Keys
-
-/// Any few letters of it are enough to recognise it.
-const KEY: &str = "sk-QZQZQZQZQZQZQZQZQZQZQZQZQZQZQZQZ";
-
-fn reveals_the_key(text: &str) -> bool {
-    text.contains("QZQZ")
-}
-
-#[gpui_kit::test]
-async fn a_key_goes_to_the_keyring_and_can_be_seen_nowhere(cx: &mut TestAppContext) {
-    let mock = MockApi::start();
-    mock.offer([mock_api::Model::new("m-1")]);
-    let mut home = provider(1, "Home");
-    home.base_url = format!("{}/v1", mock.url());
-    home.proxy = Proxy::None;
-    let mut user = in_settings("Providers", with_providers([home.clone()]), cx).await;
-    let row = format!(
-        "Home, OpenAI Chat Completions  ·  {}, No models",
-        mock.url().trim_start_matches("http://")
-    );
-    user.click(&row);
-    user.click("Keyring");
-    user.click("Key");
-    user.type_in(KEY);
-    assert!(!reveals_the_key(&user.everything()));
-    user.click("Store the key");
-    user.wait_to_see("Stored in the system keyring");
-    assert!(!reveals_the_key(&user.everything()));
-
-    // The key works, and it is nowhere among what mia keeps.
-    let kept = kept(&user).remove(0);
-    assert_eq!(kept.key, KeySource::Keyring);
-    let secrets = user.backstage.secrets.borrow().clone();
-    kept.list_models(&secrets, &Cancel::new()).unwrap();
-    assert!(!reveals_the_key(&format!(
-        "{:?}",
-        user.backstage.sent.borrow()
-    )));
-    let folder = tempfile::tempdir().unwrap();
-    let (mut store, _) = Store::open(folder.path()).unwrap();
-    let value = user.kept(Settings::NAME).unwrap();
-    store
-        .save(&[Change::Setting(Settings::NAME, &value)])
-        .unwrap();
-    for entry in fs::read_dir(folder.path()).unwrap() {
-        let file = entry.unwrap().path();
-        if file.is_file() {
-            assert!(!reveals_the_key(&String::from_utf8_lossy(
-                &fs::read(file).unwrap()
-            )));
-        }
-    }
-
-    // Undoing does not bring it back.
-    user.click("Replace the key");
-    user.press("ctrl-z");
-    user.click("Store the key");
-    user.wait_to_see("Enter the key");
-    user.click("Cancel");
-    user.wait_to_see("Stored in the system keyring");
-
-    // It belongs to its address.
-    let address = kept.base_url.clone();
-    user.fill("Address", &format!("{}/v2", mock.url()));
-    user.wait_to_see(&format!(
-        "The key was entered for {address} and goes nowhere else. Enter it again for this address."
-    ));
-    user.fill("Address", &address);
-    user.wait_to_see("Stored in the system keyring");
-
-    user.click("Remove Home…");
-    user.click("Remove Home");
-    user.wait(|user| {
-        let secrets = user.backstage.secrets.borrow().clone();
-        kept.check_key(&secrets) == Err(CallError::MissingKey)
-    });
-}
-
-#[gpui_kit::test]
-async fn a_new_provider_comes_with_its_key(cx: &mut TestAppContext) {
-    let mock = MockApi::start();
-    let mut user = in_settings("Providers", Settings::default(), cx).await;
-    user.click("Add a provider");
-    user.click("Another one");
-    user.fill("Name", "Home");
-    user.fill("Address", &format!("{}/v1", mock.url()));
-    user.click("Add the provider");
-    user.wait_to_see("Enter the key");
-    assert_eq!(user.kept(Settings::NAME), None);
-
-    user.fill("Key", KEY);
-    user.click("Add the provider");
-    user.wait_to_see("How Mia reaches this provider");
-    let secrets = user.backstage.secrets.borrow().clone();
-    assert_eq!(kept(&user)[0].check_key(&secrets), Ok(()));
-    user.wait_to_see("Stored in the system keyring");
-}
-
-#[gpui_kit::test]
-async fn a_keyring_that_does_not_open_is_reported_at_the_key(cx: &mut TestAppContext) {
-    let mut home = provider(1, "Home");
-    home.key = KeySource::Keyring;
-    let mut user = in_settings("Providers", with_providers([home]), cx).await;
-    user.backstage.secrets.borrow_mut().broken = Some("it is locked and was not unlocked".into());
-    user.click("Home, OpenAI Chat Completions  ·  api.example.com, No models");
-    let complains = |user: &mut User| {
-        let alerts = user.names(Role::Alert);
-        alerts
-            .iter()
-            .any(|it| it.starts_with("The system keyring does not work"))
-    };
-    user.wait(complains);
-}
-
-// Models
-
-/// A provider that leads to the mock server.
-fn mocked(mock: &MockApi) -> Provider {
-    let mut provider = provider(1, "House");
-    provider.base_url = format!("{}/v1", mock.url());
-    provider.proxy = Proxy::None;
-    provider
-}
-
-fn begins_with(user: &mut User, role: Role, words: &str) -> bool {
-    user.names(role).iter().any(|it| it.starts_with(words))
-}
-
-#[gpui_kit::test]
-async fn from_nothing_to_a_tested_model_with_an_option_mia_has_never_heard_of(
-    cx: &mut TestAppContext,
-) {
-    let mock = MockApi::start();
-    mock.offer([
-        mock_api::Model::new("house-1"),
-        mock_api::Model::new("house-2"),
-    ]);
-    let mut user = in_settings("Models", Settings::default(), cx).await;
-    user.click("Add a provider");
-    user.click("Another one");
-    user.fill("Name", "House");
-    user.fill("Address", &format!("{}/v1", mock.url()));
-    user.click("No key");
-    user.click("Add the provider");
-    user.click("Add models of House");
-    user.wait_to_see("Add house-2");
-    user.click("Add house-2");
-    user.click("house-2, added");
-
-    user.click("Add an option");
-    user.click("One that Mia does not know…");
-    user.click("Add the option");
-    assert_eq!(user.names(Role::Alert), ["Fill this in"; 3]);
-    user.fill("Name of the option", "Mood");
-    user.fill("Allowed values", "calm, wild");
-    user.fill("Adds to the request", r#"{"style": {"mood": "{value}"}}"#);
-    assert_eq!(user.names(Role::Alert), [""; 0]);
-    let sent = r#"{
-  "model": "house-2",
-  "messages": [
-    {
-      "role": "user",
-      "content": "The question"
-    }
-  ],
-  "style": {
-    "mood": "wild"
-  }
-}"#;
-    assert!(user.sees(sent), "{}", user.everything());
-    assert_eq!(kept(&user)[0].models[0].options, []);
-    user.click("Add the option");
-    user.click("Default");
-    user.click("wild");
-
-    user.click("Test");
-    user.wait(|user| begins_with(user, Role::Label, "Answered in "));
-    let requests = mock.plain.requests();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].model, "house-2");
-    assert_eq!(requests[0].http.body["style"], json!({ "mood": "wild" }));
-    let option = &kept(&user)[0].models[0].options[0];
-    assert_eq!((&*option.spec.id, &*option.spec.label), ("mood", "Mood"));
-}
-
-#[gpui_kit::test]
-async fn everything_about_a_model_can_be_changed(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.models = vec![Model::new("house-1"), Model::new("house-2")];
-    let mut settings = with_providers([house]);
-    settings.helpers.set(
-        Helper::Title,
-        Runner::Model {
-            provider: Uuid::from_u128(1).into(),
-            model: "house-1".into(),
-            options: Default::default(),
-        },
-    );
-    let mut user = in_settings("Models", settings, cx).await;
-    user.click("house-1, house-1");
-    user.fill("Id", "house-2");
-    user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
-    user.fill("Id", "house-1-large");
-    user.fill("Name", "Large");
-    user.fill("Context window", "200K");
-    user.fill("Output limit", "plenty");
-    user.press("enter");
-    assert_eq!(
-        user.names(Role::Alert),
-        ["Write a number of tokens, such as 200000 or 200K"]
-    );
-    user.fill("Output limit", "64000");
-    for (ability, answer) in [("Reads images", "Yes"), ("Calls tools", "No")] {
-        user.click_in(ability, answer);
-    }
-
-    let mut expected = Model::new("house-1-large");
-    expected.name = "Large".into();
-    expected.context_window = Some(200_000);
-    expected.output_limit = Some(64_000);
-    expected.capabilities.images = Some(true);
-    expected.capabilities.tools = Some(false);
-    assert_eq!(kept(&user)[0].models[0], expected);
-    user.click_in("Reads images", "Unknown");
-    assert_eq!(kept(&user)[0].models[0].capabilities.images, None);
-
-    // Whoever uses the model still finds it.
-    let settings = user.kept(Settings::NAME).unwrap();
-    let settings: Settings = serde_json::from_value(settings).unwrap();
-    let Runner::Model { model, .. } = settings.helpers.runner(Helper::Title) else {
-        panic!("{settings:?}");
-    };
-    assert_eq!(model, "house-1-large");
-
-    user.click("Remove Large…");
-    user.click("Remove Large");
-    assert_eq!(kept(&user)[0].models, [Model::new("house-2")]);
-}
-
-#[gpui_kit::test]
-async fn an_option_of_any_kind_can_be_described(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.models = vec![Model::new("house-1")];
-    let mut user = in_settings("Models", with_providers([house]), cx).await;
-    user.click("house-1, house-1");
-    user.click("Add an option");
-    user.click("One that Mia does not know…");
-    user.fill("Name of the option", "Warmth");
-    user.click("A number");
-    user.fill("From", "low");
-    user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["This must be a number"]);
-    user.fill("From", "1");
-    user.fill("To", "1");
-    user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["This must be more than 1"]);
-    user.fill("To", "5");
-    user.fill("Step", "0.5");
-    let request = "Adds to the request";
-    for (text, problem) in [
-        ("{", "This is no JSON yet: look at line 1, character 1"),
-        ("3", "The piece must be an object, in braces"),
-        (
-            r#"{"warmth": 3}"#,
-            r#"Write "{value}" where the value goes"#,
-        ),
-    ] {
-        user.fill(request, text);
-        user.pause();
-        assert_eq!(user.names(Role::Alert), [problem], "{text}");
-    }
-    user.fill(request, r#"{"warmth": "{value}"}"#);
-    user.click("Add the option");
-
-    user.click("Edit Warmth");
-    user.fill("Default value", "2.5");
-    user.click("Done");
-    let kept_options = |user: &User| kept(user)[0].models[0].options.clone();
-    let mut warmth = ModelOption {
-        spec: OptionSpec {
-            id: "warmth".into(),
-            label: "Warmth".into(),
-            kind: OptionKind::Number {
-                min: 1.,
-                max: 5.,
-                step: 0.5,
-            },
-            default: Some(OptionValue::Number(2.5)),
-            sets_effort: false,
-        },
-        request: json!({ "warmth": "{value}" }),
-    };
-    assert_eq!(kept_options(&user), [warmth.clone()]);
-
-    // What was right becomes wrong when the other end moves, and right again.
-    user.click("Edit Warmth");
-    user.fill("From", "7");
-    user.pause();
-    assert_eq!(user.names(Role::Alert), ["This must be more than 7"]);
-    assert_eq!(kept_options(&user), [warmth.clone()]);
-    user.fill("From", "1");
-    assert_eq!(user.names(Role::Alert), [""; 0]);
-    user.click("Done");
-
-    // A switch can do without a place for its value, and does not take the old default.
-    user.click("Edit Warmth");
-    user.click("On or off");
-    user.fill(request, r#"{"warm": true}"#);
-    warmth.spec.kind = OptionKind::Switch;
-    warmth.spec.default = None;
-    warmth.request = json!({ "warm": true });
-    assert_eq!(kept_options(&user), [warmth]);
-
-    user.click("Done");
-    user.click("Remove Warmth…");
-    user.click("Remove Warmth");
-    assert_eq!(kept_options(&user), []);
-}
-
-#[gpui_kit::test]
-async fn options_mia_knows_are_added_with_one_click(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.protocol = Protocol::AnthropicMessages;
-    house.models = vec![Model::new("house-1")];
-    let mut user = in_settings("Models", with_providers([house]), cx).await;
-    user.click("house-1, house-1");
-    user.click("Add an option");
-    user.click("Reasoning effort");
-    let option = &kept(&user)[0].models[0].options[0];
-    let known = presets().remove(0).options.remove(0);
-    assert_eq!(*option, known);
-}
-
-#[gpui_kit::test]
-async fn a_model_the_provider_does_not_list_can_be_added(cx: &mut TestAppContext) {
-    let mock = MockApi::start();
-    let listed = (1..=60).map(|n| mock_api::Model::new(format!("house-{n}")));
-    mock.offer(listed.collect::<Vec<_>>());
-    let mut user = in_settings("Models", with_providers([mocked(&mock)]), cx).await;
-    user.click("Add models of House");
-    user.wait_to_see("Add house-1");
-    assert!(!user.sees("Add house-60"));
-    user.click("Show 10 more");
-    assert!(user.sees("Add house-60"));
-    user.fill("Name or id of a model", "house-60");
-    assert!(!user.sees("Add house-1"));
-    user.press("enter");
-    user.fill("Name or id of a model", "secret-preview");
-    user.press("enter");
-    user.press("enter");
-    let ids: Vec<_> = (kept(&user)[0].models.iter())
-        .map(|model| model.id.clone())
-        .collect();
-    assert_eq!(ids, ["house-60", "secret-preview"]);
-}
-
-#[gpui_kit::test]
-async fn a_failed_call_is_reported_at_the_field_that_is_wrong(cx: &mut TestAppContext) {
-    let mock = MockApi::start();
-    let mut house = mocked(&mock);
-    house.timeout = 1.try_into().unwrap();
-    house.models = vec![Model::new("house-1")];
-    house.models[0].options = presets()[4].options.clone();
-    house.models[0].options[0].spec.default = Some(OptionValue::Text("low".into()));
-    let mut user = in_settings("Models", with_providers([house]), cx).await;
-
-    /// The words stand by the test, and once more beneath the field.
-    fn blamed(user: &mut User, field: &str, words: &str) {
-        user.wait(|user| {
-            let alerts = user.names(Role::Alert);
-            alerts.iter().filter(|it| it.starts_with(words)).count() == 2
-        });
-        let field = user.find(field).bounds();
-        let beneath = user.see(|window| {
-            use gpui_kit::test::TestQueryExt as _;
-            let alerts = window.find_all_by_role(Role::Alert);
-            alerts.iter().any(|alert| {
-                let top = alert.bounds().top();
-                top >= field.top() && top < field.bottom() + gpui_kit::px(20.)
-            })
-        });
-        assert!(beneath, "{words}");
-    }
-
-    // At the model
-    user.click("house-1, house-1, 2 options");
-    mock.offer([mock_api::Model::new("house-2")]);
-    mock.plain.push(Failure::new(404, "No house-1 here"));
-    user.click("Test");
-    blamed(
-        &mut user,
-        "Id",
-        "The provider has no such model: No house-1 here",
-    );
-
-    // At the provider
-    mock.plain.push(Failure::new(401, "Who are you?"));
-    user.click("Test");
-    user.wait_to_see("The key was refused: Who are you?");
-    user.click("Look at House");
-    blamed(&mut user, "Where it comes from", "The key was refused");
-    let test = "Test with house-1";
-    mock.plain.push(Answer::new().hold("never").text("ok"));
-    user.click(test);
-    blamed(
-        &mut user,
-        "Time limit",
-        "There was no answer within one second",
-    );
-    // A server that is not there
-    let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
-    let gone = gone.unwrap();
-    user.click("Another");
-    user.fill("Address of the proxy", &format!("http://{gone}"));
-    user.click(test);
-    blamed(&mut user, "Address of the proxy", "The proxy ");
-    user.click("None");
-    user.fill("Address", &format!("http://{gone}/v1"));
-    user.click(test);
-    blamed(&mut user, "Address", "Cannot reach 127.0.0.1");
-
-    // At the model again, in words the mock server does not know
-    let objection = json!({ "error": {
-        "message": "Unsupported value", "type": "invalid_request_error",
-        "param": "reasoning_effort", "code": "unsupported_value"
-    } });
-    let half = json!({ "choices": [{ "message": { "content": "o" }, "finish_reason": "length" }] });
-    for (status, answer, field, words) in [
-        (
-            "400 Bad Request",
-            objection,
-            "Reasoning effort",
-            "The provider refused",
-        ),
-        ("200 OK", half, "Output limit", "The answer was cut off"),
-    ] {
-        let url = answer_once(status, "", &answer.to_string());
-        user.fill("Address", &format!("{url}/v1"));
-        user.click("house-1, house-1, 2 options");
-        user.click("Test");
-        blamed(&mut user, field, words);
-        user.click("Back to House");
-    }
-    user.click("house-1, house-1, 2 options");
-    // A change makes the old answer worthless.
-    user.fill("Output limit", "64K");
-    assert_eq!(user.names(Role::Alert), [""; 0]);
-}
-
-#[gpui_kit::test]
-async fn a_call_that_takes_long_can_be_stopped(cx: &mut TestAppContext) {
-    let mock = MockApi::start();
-    let mut house = mocked(&mock);
-    house.models = vec![Model::new("house-1")];
-    let mut user = in_settings("Models", with_providers([house]), cx).await;
-    user.click("house-1, house-1");
-    mock.plain.push(Answer::new().hold("never").text("ok"));
-    user.click("Test");
-    mock.plain.wait_for(1);
-    user.click("Stop");
-    assert!(user.sees("Test"));
-    assert_eq!(user.names(Role::Alert), [""; 0]);
-}
-
-// Helpers
-
-#[gpui_kit::test]
-async fn a_helper_is_nobody_an_agent_or_a_model_with_its_options(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.models = vec![Model::new("house-1"), Model::new("house-2")];
-    house.models[1].options = presets()[4].options.clone();
-    let mut user = in_settings("Helpers", with_providers([house]), cx).await;
-    let runner = |user: &User, helper| {
-        let kept = user.kept(Settings::NAME).expect("something was kept");
-        let settings = serde_json::from_value::<Settings>(kept).unwrap();
-        settings.helpers.runner(helper)
-    };
-    user.click_in("Commit messages", "Off");
-    assert_eq!(runner(&user, Helper::CommitMessage), Runner::Rule);
-    user.click_in("Run summaries", "An agent");
-    assert_eq!(runner(&user, Helper::RunSummary), Runner::Agent(None));
-
-    // Half a choice is none.
-    user.click_in("Titles", "A model");
-    assert_eq!(runner(&user, Helper::Title), Runner::Rule);
-    user.click("Model");
-    user.click("house-2  ·  House");
-    let mut expected = BTreeMap::new();
-    let model = |options| Runner::Model {
-        provider: Uuid::from_u128(1).into(),
-        model: "house-2".into(),
-        options,
-    };
-    assert_eq!(runner(&user, Helper::Title), model(expected.clone()));
-    user.fill("Temperature", "0.5");
-    expected.insert("temperature".into(), OptionValue::Number(0.5));
-    assert_eq!(runner(&user, Helper::Title), model(expected.clone()));
-    user.fill("Temperature", "");
-    assert_eq!(runner(&user, Helper::Title), model(BTreeMap::new()));
-}
-
-#[gpui_kit::test]
-async fn every_helper_has_a_model_of_its_own(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.models = ["house-1", "house-2", "house-3"].map(Model::new).into();
-    for model in &mut house.models {
-        model.options = presets()[4].options.clone();
-    }
-    let by = |model: &str, temperature| Runner::Model {
-        provider: Uuid::from_u128(1).into(),
-        model: model.into(),
-        options: [("temperature".into(), OptionValue::Number(temperature))].into(),
-    };
-    let mut settings = with_providers([house]);
-    settings.helpers.set(Helper::Title, by("house-1", 0.1));
-    settings.helpers.set(Helper::RunSummary, by("house-2", 0.9));
-    let mut user = in_settings("Helpers", settings, cx).await;
-    let runners = |user: &User| {
-        let kept = user.kept(Settings::NAME).expect("something was kept");
-        let helpers = serde_json::from_value::<Settings>(kept).unwrap().helpers;
-        [Helper::Title, Helper::RunSummary].map(|helper| helpers.runner(helper))
-    };
-    user.click_in("Titles", "Temperature");
-    user.press("ctrl-a");
-    user.type_in("0.5");
-    assert_eq!(runners(&user), [by("house-1", 0.5), by("house-2", 0.9)]);
-    user.click_in("Titles", "Model");
-    user.click("house-3  ·  House");
-    assert_eq!(runners(&user), [by("house-3", 0.5), by("house-2", 0.9)]);
-}
-
-#[gpui_kit::test]
-async fn a_helper_can_be_a_certain_agent_with_a_model_of_its_own(cx: &mut TestAppContext) {
-    let mut user = in_settings("Helpers", Settings::default(), cx).await;
-    let runner = |user: &User| {
-        let kept = user.kept(Settings::NAME).expect("something was kept");
-        let settings = serde_json::from_value::<Settings>(kept).unwrap();
-        settings.helpers.runner(Helper::RunSummary)
-    };
-    user.click_in("Run summaries", "An agent");
-    assert_eq!(runner(&user), Runner::Agent(None));
-    user.click_in("Run summaries", "Default agent");
-    user.click("Claude Code");
-    let mut choice = AgentChoice {
-        agent: AgentId("claude".into()),
-        selection: Selection::default(),
-    };
-    assert_eq!(runner(&user), Runner::Agent(Some(choice.clone())));
-    user.click_in("Run summaries", "Model");
-    user.click("Haiku");
-    choice.selection.model = Some("haiku".into());
-    assert_eq!(runner(&user), Runner::Agent(Some(choice)));
-}
-
-#[gpui_kit::test]
-async fn a_helper_whose_model_was_removed_says_so(cx: &mut TestAppContext) {
-    let mut settings = with_providers([provider(1, "House")]);
-    let gone = Runner::Model {
-        provider: Uuid::from_u128(1).into(),
-        model: "house-1".into(),
-        options: BTreeMap::new(),
-    };
-    settings.helpers.set(Helper::Title, gone);
-    let mut user = in_settings("Helpers", settings, cx).await;
-    assert_eq!(
-        user.names(Role::Alert),
-        ["The model chosen here has been removed. Choose another one."]
-    );
-    user.click("Add a model first");
-    assert!(user.sees("Add models of House"));
-}
-
 // Search
 
 #[gpui_kit::test]
 async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.models = vec![Model::new("house-1"), Model::new("cottage-1")];
-    let mut user = in_settings("Look and language", with_providers([house]), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     for (words, found, there) in [
-        ("commit", "Commit messages", "Titles"),
         ("colour", "Theme", "How Mia looks"),
-        ("cotta", "cottage-1", "What Mia sends"),
-        ("house", "House", "How Mia reaches this provider"),
-        ("proxy", "Providers", "Add a provider"),
+        ("template", "Bot templates", "New template"),
+        ("mirror", "Mirror", "Installed on this machine"),
     ] {
         user.fill("Search the settings", words);
         let first = user.see(|window| {
@@ -972,28 +157,25 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
     user.fill("Search the settings", "zzz");
     assert!(user.sees("No setting goes by that name"));
     user.press("escape");
-    assert!(user.sees("Add a provider"));
+    assert!(user.sees("Installed on this machine"));
 
     // Whoever goes elsewhere no longer searches.
     user.fill("Search the settings", "zzz");
     user.click("Limits");
     assert!(user.sees("Among bots"));
-    user.fill("Search the settings", "zzz");
-    user.press("ctrl-k");
-    user.type_in("cottage");
-    user.press("enter");
-    assert!(user.sees("What Mia sends"));
 
     // In another language, both its own words and the English ones find the setting.
     user.cx
         .update(|cx| mia_ui::choose_language(Some(mia_ui::Language::ZH_HANS), cx));
-    for (words, found) in [("深色", "主题"), ("commit", "提交说明")] {
+    for (words, found) in [("深色", "主题"), ("template", "角色模板")] {
         user.fill("搜索设置", words);
         let first = user.see(|window| {
             use gpui_kit::test::TestQueryExt as _;
             let rows = window.find_all_by_role(Role::Button);
             let mut names = rows.iter().filter_map(|it| it.label().map(str::to_owned));
-            names.find(|name| name.contains("设置  ·  ") || name.ends_with("，设置"))
+            names.find(|name| {
+                name.contains("设置  ·  ") || name.ends_with("，设置") || name.ends_with("、设置")
+            })
         });
         let first = first.expect("something was found");
         assert!(first.starts_with(found), "{words}: {first}");
@@ -1002,52 +184,106 @@ async fn any_setting_is_found_by_a_few_letters_in_either_language(cx: &mut TestA
 
 #[gpui_kit::test]
 async fn the_palette_leads_to_any_setting(cx: &mut TestAppContext) {
-    let mut house = provider(1, "House");
-    house.models = vec![Model::new("cottage-1")];
-    let mut user = in_settings("Look and language", with_providers([house]), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     user.press("ctrl-1 ctrl-k");
-    user.type_in("cottage");
+    user.type_in("Bot templates");
     user.press("enter");
-    assert!(user.sees("What Mia sends"));
+    assert!(user.sees("New template"));
 }
 
 // Limits
 
 #[gpui_kit::test]
-async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &mut TestAppContext) {
-    let mut user = in_settings("Limits", Settings::default(), cx).await;
+async fn limits_support_high_numbers_unlimited_toggles_and_reset_to_defaults(
+    cx: &mut TestAppContext,
+) {
+    let mut user = in_settings("Limits", cx).await;
     let limits = |user: &User| {
-        let kept = user.kept(Limits::NAME).expect("something was kept");
+        let kept = user.kept(Limits::NAME).expect("limits were kept");
         serde_json::from_value::<Limits>(kept).unwrap()
     };
-    user.fill("Sessions at once", "9");
+    let missions = |user: &User| {
+        let kept = user
+            .kept(MissionSettings::NAME)
+            .expect("mission settings were kept");
+        serde_json::from_value::<MissionSettings>(kept).unwrap()
+    };
+
+    user.fill("Sessions at once", "64");
+    user.fill("Turns without you", "50000");
     user.fill("Minutes", "10");
     user.fill("The same words again", "0");
-    user.fill("Runs of an automation", "5");
-    user.fill("What a bot uses in a day", "500K");
-    user.fill("Waiting for a reply", "2");
-    let mut expected = Limits {
-        sessions: Some(9),
-        runs_a_day: Some(5),
+    user.fill("Runs of an automation", "5000");
+    user.fill("What a bot uses in a day", "2B");
+    user.fill("Waiting for a reply", "240");
+
+    let expected = Limits {
+        sessions: Some(64),
+        turns: Some(50_000),
+        runs_a_day: Some(5_000),
         pair_window: SignedDuration::from_mins(10),
         repeat_window: SignedDuration::ZERO,
-        tokens_per_day: Some(500_000),
-        reply_within: Some(SignedDuration::from_hours(2)),
+        tokens_per_day: Some(2_000_000_000),
+        reply_within: Some(SignedDuration::from_hours(240)),
         ..Limits::default()
     };
     assert_eq!(limits(&user), expected);
 
     user.fill("Messages in a row", "0");
     user.press("enter");
-    let problem = "This must be a whole number from 1 to 10,000";
+    let problem = "This must be a whole number from 1 to 1,000,000,000";
     assert_eq!(user.names(Role::Alert), [problem]);
     assert_eq!(limits(&user), expected, "a wrong value has no effect");
 
-    user.fill("Sessions at once", "");
-    user.fill("What a bot uses in a day", "");
-    expected.sessions = Limits::default().sessions;
-    expected.tokens_per_day = None;
-    assert_eq!(limits(&user), expected);
+    // Per-row Unlimited switch sets that cap to None and restores a high cap when turned back off.
+    user.click("Unlimited: Sessions at once");
+    assert_eq!(limits(&user).sessions, None);
+    user.click("Unlimited: Sessions at once");
+    assert_eq!(limits(&user).sessions, Limits::default().sessions);
+
+    // Header "Unlimited all" clears every cap across both Limits and MissionLimits; "Reset defaults"
+    // restores the sky-high defaults.
+    user.click("Unlimited all");
+    assert_eq!(limits(&user), Limits::unlimited());
+    assert_eq!(missions(&user).limits, MissionLimits::unlimited());
+
+    user.click("Reset defaults");
+    assert_eq!(limits(&user), Limits::default());
+    assert_eq!(missions(&user).limits, MissionLimits::default());
+}
+
+#[gpui_kit::test]
+async fn a_mission_goes_as_far_as_the_user_lets_it(cx: &mut TestAppContext) {
+    let mut user = in_settings("Limits", cx).await;
+    let missions = |user: &User| {
+        let kept = user.kept(MissionSettings::NAME);
+        serde_json::from_value::<MissionSettings>(kept.expect("something was kept")).unwrap()
+    };
+    user.fill("Members at once", "32");
+    user.fill("Turns of all members", "25000");
+    user.fill("What a mission uses", "500M");
+    user.fill("How long it goes on", "336");
+    let limits = MissionLimits {
+        members: Some(32),
+        turns: Some(25_000),
+        tokens: Some(500_000_000),
+        time: Some(SignedDuration::from_hours(336)),
+    };
+    assert_eq!(missions(&user).limits, limits);
+
+    user.fill("Members at once", "0");
+    user.press("enter");
+    let problem = "This must be a whole number from 1 to 1,000,000,000";
+    assert_eq!(user.names(Role::Alert), [problem]);
+    assert_eq!(missions(&user).limits, limits, "nonsense changes nothing");
+
+    user.click("Unlimited: What a mission uses");
+    assert_eq!(missions(&user).limits.tokens, None);
+    user.click("Unlimited: What a mission uses");
+    assert_eq!(
+        missions(&user).limits.tokens,
+        MissionLimits::default().tokens
+    );
 }
 
 // Agents
@@ -1060,50 +296,8 @@ fn agent_settings(user: &User) -> AgentSettings {
 const CLAUDE: &str = "Claude Code, 2.1.357  ·  /usr/bin/claude, Ready";
 
 #[gpui_kit::test]
-async fn a_mission_goes_as_far_as_the_user_lets_it(cx: &mut TestAppContext) {
-    let mut user = in_settings("Limits", Settings::default(), cx).await;
-    let missions = |user: &User| {
-        let kept = user.kept(MissionSettings::NAME);
-        serde_json::from_value::<MissionSettings>(kept.expect("something was kept")).unwrap()
-    };
-    user.fill("Members at once", "2");
-    user.fill("Turns of all members", "50");
-    user.fill("What a mission uses", "2M");
-    user.fill("How long it goes on", "3");
-    let limits = MissionLimits {
-        members: Some(2),
-        turns: Some(50),
-        tokens: Some(2_000_000),
-        time: Some(SignedDuration::from_hours(3)),
-    };
-    assert_eq!(missions(&user).limits, limits);
-
-    user.fill("Members at once", "0");
-    user.press("enter");
-    let problem = "This must be a whole number from 1 to 64";
-    assert_eq!(user.names(Role::Alert), [problem]);
-    assert_eq!(missions(&user).limits, limits, "nonsense changes nothing");
-
-    for name in [
-        "Members at once",
-        "Turns of all members",
-        "What a mission uses",
-        "How long it goes on",
-    ] {
-        user.fill(name, "");
-    }
-    assert_eq!(
-        missions(&user).limits,
-        MissionLimits {
-            tokens: None,
-            ..MissionLimits::default()
-        }
-    );
-}
-
-#[gpui_kit::test]
 async fn an_agent_that_is_missing_leads_to_its_own_guide(cx: &mut TestAppContext) {
-    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let mut user = in_settings("Agents", cx).await;
     assert!(user.sees(CLAUDE));
     user.click("Pi, pi, Not installed");
     user.click("How to install it");
@@ -1121,7 +315,7 @@ async fn an_agent_that_is_missing_leads_to_its_own_guide(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 async fn what_is_usual_for_an_agent_is_kept_at_once(cx: &mut TestAppContext) {
-    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let mut user = in_settings("Agents", cx).await;
     user.click("First installed");
     user.click("Codex");
     user.click_in("Shown as", "Terminal");
@@ -1153,7 +347,7 @@ async fn what_is_usual_for_an_agent_is_kept_at_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_program_is_named_by_its_whole_path(cx: &mut TestAppContext) {
-    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let mut user = in_settings("Agents", cx).await;
     user.click(CLAUDE);
     user.fill("Path", "bin/claude");
     user.press("enter");
@@ -1180,7 +374,7 @@ async fn a_program_is_named_by_its_whole_path(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn any_program_can_be_added_as_an_agent(cx: &mut TestAppContext) {
-    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let mut user = in_settings("Agents", cx).await;
     user.click("Add an agent");
     user.click("Add");
     assert_eq!(user.names(Role::Alert), ["Fill this in"; 2]);
@@ -1227,7 +421,7 @@ async fn any_program_can_be_added_as_an_agent(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn an_added_agent_that_does_not_answer_says_so_and_can_be_removed(cx: &mut TestAppContext) {
-    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let mut user = in_settings("Agents", cx).await;
     let refused = Refused::Agent(Obstacle::Refused("mine: unknown option".into()));
     user.backstage.added.borrow_mut().1 = Err(refused);
     user.click("Add an agent");
@@ -1255,7 +449,7 @@ async fn an_added_agent_that_does_not_answer_says_so_and_can_be_removed(cx: &mut
 async fn a_secret_variable_goes_to_the_keyring_and_a_plain_one_to_the_settings(
     cx: &mut TestAppContext,
 ) {
-    let mut user = in_settings("Agents", Settings::default(), cx).await;
+    let mut user = in_settings("Agents", cx).await;
     user.click(CLAUDE);
     user.fill("Variable", "2 fast");
     user.click("Add the variable");
@@ -1368,7 +562,7 @@ async fn logins_last_in_the_projects_that_the_user_chooses(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 async fn the_page_of_the_browser_says_which_one_it_is(cx: &mut TestAppContext) {
-    let mut user = in_settings("Browser", Settings::default(), cx).await;
+    let mut user = in_settings("Browser", cx).await;
     assert!(user.sees("Installed on this machine"));
     assert!(user.sees("/usr/bin/google-chrome-stable"));
     assert!(!user.sees("Look for one"), "the system keeps it up to date");
@@ -1388,7 +582,7 @@ async fn the_page_of_the_browser_says_which_one_it_is(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_browser_is_downloaded_when_there_is_none(cx: &mut TestAppContext) {
-    let mut user = in_settings("Browser", Settings::default(), cx).await;
+    let mut user = in_settings("Browser", cx).await;
     assert!(!user.sees("Download Chrome for Testing"), "there is one");
     let missing = NoBrowser::NotFound {
         looked_for: vec!["google-chrome".into(), "chromium".into()],
@@ -1428,7 +622,7 @@ async fn a_browser_is_downloaded_when_there_is_none(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_newer_version_of_the_browser_is_downloaded(cx: &mut TestAppContext) {
-    let mut user = in_settings("Look and language", Settings::default(), cx).await;
+    let mut user = in_settings("Look and language", cx).await;
     let browser = user.backstage.browser.clone();
     now_finds(Ok(sample::downloaded("150.0")), &mut user);
     user.click("Browser");
@@ -1462,7 +656,7 @@ async fn a_newer_version_of_the_browser_is_downloaded(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn a_browser_can_come_from_a_mirror_that_nobody_can_listen_in_on(cx: &mut TestAppContext) {
-    let mut user = in_settings("Browser", Settings::default(), cx).await;
+    let mut user = in_settings("Browser", cx).await;
     for wrong in ["http://mirror.example/versions.json", "https://", "mirror"] {
         user.fill("Mirror", wrong);
         user.press("enter");
@@ -1491,7 +685,7 @@ fn user_settings(user: &User) -> UserSettings {
 
 #[gpui_kit::test]
 async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
-    let mut user = in_settings("Name and picture", Settings::default(), cx).await;
+    let mut user = in_settings("Name and picture", cx).await;
     assert!(user.sees("/home/you/.local/share/mia"));
     user.fill("Name", "Lin");
     assert_eq!(user_settings(&user).name.as_deref(), Some("Lin"));
@@ -1530,7 +724,7 @@ async fn the_user_has_a_name_and_a_picture(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn the_user_says_what_the_desktop_calls_them_for(cx: &mut TestAppContext) {
-    let mut user = in_settings("Notifications", Settings::default(), cx).await;
+    let mut user = in_settings("Notifications", cx).await;
     let kept = |user: &User| {
         let kept = user.kept(NoticeSettings::NAME).expect("it was kept");
         serde_json::from_value::<NoticeSettings>(kept).unwrap()
@@ -1549,10 +743,10 @@ async fn the_user_says_what_the_desktop_calls_them_for(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext) {
-    let mut user = in_settings("Keys", Settings::default(), cx).await;
+    let mut user = in_settings("Keys", cx).await;
     let searches_with = |keys: &str, user: &mut User| {
         user.press(keys);
-        let is_open = user.sees("New bot, Go to");
+        let is_open = user.sees("Waits for you, Go to");
         if is_open {
             user.press("escape");
         }
@@ -1574,7 +768,7 @@ async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext)
             "j",
             "These keys would write something. Hold Ctrl, Alt or Super with them.",
         ),
-        ("ctrl-2", "Ctrl with a number leads to a bot"),
+        ("ctrl-2", "Ctrl with a number leads to a project"),
         (
             "ctrl-c",
             "These keys do something in texts, lists, pages or terminals already",
@@ -1602,7 +796,7 @@ async fn a_shortcut_gets_the_keys_that_the_user_presses(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 async fn a_shortcut_can_do_without_keys(cx: &mut TestAppContext) {
-    let mut user = in_settings("Keys", Settings::default(), cx).await;
+    let mut user = in_settings("Keys", cx).await;
     user.click("Side panel, Also in a terminal: Ctrl Shift B");
     user.press("backspace");
     assert!(user.sees("Side panel, Also in a terminal: None"));
@@ -1619,195 +813,115 @@ async fn chosen_keys_are_there_when_the_window_opens_again(cx: &mut TestAppConte
     assert!(user.sees("Look and language"));
 }
 
-/// Someone who sets up these teams, with Celia, Rowan and others as bots.
-async fn with_teams<'a>(teams: &TeamSettings, cx: &'a mut TestAppContext) -> User<'a> {
-    let mut workbench = sample::workbench(Language::EN);
-    let value = serde_json::to_value(teams).unwrap();
-    workbench.settings.insert(TeamSettings::NAME.into(), value);
-    // Whoever is at a limit, or has news, is not what this is about.
-    workbench.sessions.clear();
-    let mut user = User::of(workbench, cx).await;
-    user.resize(1400., 2000.);
-    user.press("ctrl-,");
-    user.click("Teams");
-    user
-}
+// Bot templates
 
-fn kept_teams(user: &User) -> TeamSettings {
-    let kept = user.kept(TeamSettings::NAME).expect("something was kept");
+fn kept_templates(user: &User) -> TemplateSettings {
+    let kept = user
+        .kept(TemplateSettings::NAME)
+        .expect("template settings were kept");
     serde_json::from_value(kept).unwrap()
 }
 
-fn runs(agent: &str, effort: Option<&str>) -> Who {
-    let effort = effort.map(|it| ("effort".into(), OptionValue::Text(it.into())));
-    Who::Agent(AgentChoice {
-        agent: AgentId(agent.into()),
-        selection: Selection {
-            model: None,
-            options: effort.into_iter().collect(),
-        },
-    })
-}
-
-fn team(n: u128, name: &str, rows: Vec<TeamRow>) -> Team {
-    Team {
-        id: sample::id(n),
-        name: name.into(),
-        rows,
-    }
-}
-
-fn build(entries: Vec<Who>) -> TeamRow {
-    TeamRow {
-        duty: Duty::Build,
-        entries: entries.into_iter().map(Into::into).collect(),
-        elsewhere: true,
-    }
-}
-
 #[gpui_kit::test]
-async fn the_first_team_says_who_builds_and_for_what(cx: &mut TestAppContext) {
-    let mut user = with_teams(&TeamSettings::default(), cx).await;
-    assert!(user.sees("No team yet"));
-    user.click("New team");
-    let teams = kept_teams(&user);
-    assert_eq!(teams.teams[0].name, "Team 1");
-    assert_eq!(
-        (teams.teams[0].rows.len(), teams.usual),
-        (0, Some(teams.teams[0].id))
-    );
-
-    user.click_in("Build", "As the bot");
-    user.click_in("who", "Codex");
-    user.click_in("effort", "high");
-    user.fill("Good for", "hard parts");
-    user.press("escape");
-    user.wait_to_see("Codex, high, hard parts");
-    let expected = TeamEntry {
-        who: runs("codex", Some("high")),
-        good_for: "hard parts".into(),
-    };
-    assert_eq!(kept_teams(&user).teams[0].rows[0].entries, [expected]);
-
-    user.click("Codex, high, hard parts");
-    user.click("Remove");
-    assert_eq!(kept_teams(&user), teams, "it is as at the beginning");
-
-    user.fill("Name of the team", "Every day");
-    assert_eq!(kept_teams(&user).teams[0].name, "Every day");
-}
-
-#[gpui_kit::test]
-async fn whoever_cannot_work_says_why_and_another_one_can_stand_in(cx: &mut TestAppContext) {
-    let mut gone = runs("claude", None);
-    if let Who::Agent(choice) = &mut gone {
-        choice.selection.model = Some("ancient".into());
-    }
-    let otto = Who::Bot(sample::id(sample::OTTO));
-    let row = build(vec![runs("pi", None), gone.clone(), otto.clone()]);
-    let mut teams = TeamSettings::default();
-    teams.add(team(1, "Every day", vec![row]));
-    let mut user = with_teams(&teams, cx).await;
-    for (nobody, why) in [
-        ("Pi", "Not installed"),
-        ("ancient", "The agent no longer has this model"),
-        ("Otto", "Paused"),
-    ] {
-        user.wait_to_see(&format!("{nobody}, {why}"));
-    }
-
-    user.click_in("Build", "Add another one");
-    user.click("Codex");
-    user.click_in("Build", "Codex");
-    user.click("Move forward");
-    let entries = |user: &User| -> Vec<Who> {
-        let row = kept_teams(user).teams.remove(0).rows.remove(0);
-        row.entries.into_iter().map(|entry| entry.who).collect()
-    };
-    let expected = [runs("pi", None), gone, runs("codex", None), otto];
-    assert_eq!(entries(&user), expected);
-}
-
-#[gpui_kit::test]
-async fn an_agent_at_its_limit_says_when_it_can_go_on(cx: &mut TestAppContext) {
-    let mut teams = TeamSettings::default();
-    teams.add(team(1, "Every day", vec![build(vec![runs("codex", None)])]));
-    let mut user = with_teams(&teams, cx).await;
-    let mut workbench = user.workbench();
-    let mut limited = {
-        let role = mia_domain::Role::Direct;
-        sample::session(9, role, "Exports", SessionState::Working, 1)
-    };
-    limited.agent.agent = AgentId("codex".into());
-    let outcome = Outcome::Failed {
-        reason: "Usage limit reached".into(),
-        retry_at: Some(sample::ago(-60)),
-    };
-    limited.hear(Signal::Ended(outcome), sample::ago(1));
-    workbench.sessions = vec![limited];
-    user.show(Ok(workbench));
+async fn builtin_templates_group_by_duty_localize_positions_and_preview_english_instructions(
+    cx: &mut TestAppContext,
+) {
+    let mut user = in_settings("Bot templates", cx).await;
     let everything = user.everything();
+    for position in [
+        "Tech lead",
+        "Architect",
+        "Researcher",
+        "Issue sorter",
+        "Engineer",
+        "Frontend engineer",
+        "Systems engineer",
+        "Reviewer",
+        "Design critic",
+        "QA engineer",
+        "Bug hunter",
+        "Security auditor",
+        "Docs keeper",
+        "Release manager",
+    ] {
+        assert!(everything.contains(position), "missing built-in {position}");
+    }
+
+    // Expand verbatim English instructions preview, then switch UI language to Simplified Chinese.
+    user.click("Show instructions: Frontend engineer");
+    assert!(user.sees("Hide instructions: Frontend engineer"));
+
+    user.cx
+        .update(|cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+    let zh = user.everything();
+    for zh_position in ["技术领队", "架构师", "前端工程师", "安全审计员"] {
+        assert!(zh.contains(zh_position), "missing localized {zh_position}");
+    }
+    let frontend_identity = builtin_template("frontend-engineer")
+        .expect("frontend-engineer exists")
+        .identity;
+    let first_line = frontend_identity.lines().next().unwrap().trim();
     assert!(
-        everything.contains("Codex, At its limit until "),
-        "{everything}"
+        zh.contains(first_line),
+        "expanded Identity preview must stay verbatim English across language switches"
     );
 }
 
 #[gpui_kit::test]
-async fn whoever_judges_rather_runs_elsewhere_unless_the_user_minds(cx: &mut TestAppContext) {
-    let mut teams = TeamSettings::default();
-    teams.add(team(1, "Every day", Vec::new()));
-    let mut user = with_teams(&teams, cx).await;
-    let elsewhere = user.names(Role::Switch);
+async fn per_template_agent_and_model_overrides_support_individual_and_one_click_reset(
+    cx: &mut TestAppContext,
+) {
+    let mut user = in_settings("Bot templates", cx).await;
+
+    // Override Frontend engineer to Claude Code + Sonnet.
+    user.click_in(
+        "template-frontend-engineer",
+        "Preferred agent and model: Default (auto-assigned)",
+    );
+    user.click("Claude Code");
+    user.click("Model");
+    user.click("Sonnet");
+    user.press("escape");
+
+    let kept = kept_templates(&user);
     assert_eq!(
-        elsewhere, ["Rather on another agent"; 3],
-        "only for those who judge"
+        kept.agents.get("frontend-engineer"),
+        Some(&AgentChoice {
+            agent: AgentId("claude".into()),
+            selection: Selection {
+                model: Some("sonnet".into()),
+                ..Selection::default()
+            },
+        })
     );
-    user.click_in("Review", "Rather on another agent");
-    let row = TeamRow {
-        elsewhere: false,
-        ..TeamRow::as_the_bot(Duty::Review)
-    };
-    assert_eq!(kept_teams(&user).teams[0].rows, [row]);
-    user.click_in("Review", "Rather on another agent");
-    assert_eq!(kept_teams(&user), teams);
+
+    // Override Reviewer to Codex as well.
+    user.click_in(
+        "template-reviewer",
+        "Preferred agent and model: Default (auto-assigned)",
+    );
+    user.click("Codex");
+    user.press("escape");
+    assert_eq!(kept_templates(&user).agents.len(), 2);
+
+    // Per-template "Reset to default" resets only Frontend engineer.
+    user.click("Reset to default: Frontend engineer");
+    let after_one = kept_templates(&user);
+    assert!(!after_one.agents.contains_key("frontend-engineer"));
+    assert!(after_one.agents.contains_key("reviewer"));
+
+    // Header "Reset all to default" clears all remaining agent/model overrides in one click.
+    user.click("Reset all to default");
+    assert!(kept_templates(&user).agents.is_empty());
 }
 
 #[gpui_kit::test]
-async fn a_bot_can_have_another_team_than_the_usual_one(cx: &mut TestAppContext) {
-    let mut teams = TeamSettings::default();
-    teams.add(team(1, "Every day", Vec::new()));
-    teams.add(team(2, "Careful", Vec::new()));
-    let mut user = with_teams(&teams, cx).await;
-    user.click("Careful");
-    user.click("Used by");
-    user.click("Celia");
-    assert_eq!(
-        kept_teams(&user).bots,
-        [(sample::id(sample::CELIA), sample::id(2))].into()
-    );
-    assert!(user.sees("Used by, Celia"));
+async fn custom_templates_and_custom_duties_are_created_edited_and_removed(
+    cx: &mut TestAppContext,
+) {
+    let mut user = in_settings("Bot templates", cx).await;
 
-    user.click("Copy");
-    assert_eq!(kept_teams(&user).teams[2].name, "Careful (copy)");
-    user.fill("Name of the team", "Careful");
-    user.press("enter");
-    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
-
-    user.click("Careful");
-    user.click("Make it the usual one");
-    assert_eq!(kept_teams(&user).usual, Some(sample::id(2)));
-    user.click("Remove Careful…");
-    user.click("Remove Careful");
-    let kept = kept_teams(&user);
-    assert_eq!((kept.teams.len(), kept.usual), (2, Some(sample::id(1))));
-}
-
-#[gpui_kit::test]
-async fn a_duty_of_the_users_own_is_there_in_every_team(cx: &mut TestAppContext) {
-    let mut teams = TeamSettings::default();
-    teams.add(team(1, "Every day", Vec::new()));
-    let mut user = with_teams(&teams, cx).await;
+    // Add a custom duty first.
     user.click("Add a duty");
     user.click("Add");
     assert_eq!(user.names(Role::Alert), ["Fill this in"; 2]);
@@ -1818,66 +932,62 @@ async fn a_duty_of_the_users_own_is_there_in_every_team(cx: &mut TestAppContext)
     user.fill("Name", "Translate");
     user.click("Judges, Says whether the work of others is good");
     user.click("Add");
-    let kept = |user: &User| -> MissionSettings {
-        serde_json::from_value(user.kept(MissionSettings::NAME).unwrap()).unwrap()
-    };
-    let settings = kept(&user);
-    let duty = &settings.duties[0];
-    assert_eq!(
-        (&*duty.name, &*duty.text, duty.manner),
-        ("Translate", "Translate every new text.", Manner::Judges)
-    );
-    assert_eq!(settings.limits, MissionLimits::default());
 
-    user.click_in("Translate", "Rather on another agent");
-    assert_eq!(kept_teams(&user).teams[0].rows.len(), 1);
-    user.click("Edit Translate");
+    let mission_settings: MissionSettings =
+        serde_json::from_value(user.kept(MissionSettings::NAME).unwrap()).unwrap();
+    assert_eq!(mission_settings.duties.len(), 1);
+    let custom_duty_id = mission_settings.duties[0].id;
+
+    // Create a custom role template using that custom duty and a preferred agent.
+    user.click("New template");
+    user.click("Create template");
+    assert_eq!(user.names(Role::Alert), ["Fill this in"; 3]);
+
+    user.fill("Position", "Tech lead");
+    user.fill("When to spawn", "Translates UI catalogues cleanly.");
+    user.fill("Instructions", "You keep all four Fluent locales complete.");
+    user.click("Create template");
+    assert_eq!(user.names(Role::Alert), ["Something else has this name"]);
+
+    user.fill("Position", "Localization Specialist");
+    user.click("Build");
+    user.choose("Translate");
+    user.click("Preferred agent and model: Default (auto-assigned)");
+    user.click("Codex");
+    user.press("escape");
+    user.click("Create template");
+
+    let created = kept_templates(&user);
+    assert_eq!(created.custom.len(), 1);
+    let tpl = &created.custom[0];
+    assert_eq!(tpl.position, "Localization Specialist");
+    assert_eq!(tpl.duty, Duty::Custom(custom_duty_id));
+    assert_eq!(
+        tpl.agent.as_ref().map(|a| a.agent.0.as_str()),
+        Some("codex")
+    );
+
+    // Edit and remove the custom template.
+    user.click("Edit: Localization Specialist");
+    user.fill(
+        "When to spawn",
+        "Translates every Fluent catalogue and checks keys.",
+    );
+    assert_eq!(
+        kept_templates(&user).custom[0].job,
+        "Translates every Fluent catalogue and checks keys."
+    );
+    user.click("Remove Localization Specialist…");
+    user.click("Remove Localization Specialist");
+    assert!(kept_templates(&user).custom.is_empty());
+
+    // Remove the custom duty too.
+    user.click("Edit Translate, Translate every new text.");
     user.click("Remove Translate…");
     user.click("Remove Translate");
-    assert_eq!(kept(&user).duties, []);
-    assert_eq!(kept_teams(&user), teams);
-    assert!(user.sees("Rather on another agent"));
-}
-
-#[gpui_kit::test]
-async fn creating_a_default_team_in_team_settings_opens_its_six_duty_table(
-    cx: &mut TestAppContext,
-) {
-    let mut user = with_teams(&TeamSettings::default(), cx).await;
-    assert!(user.sees("No team yet"));
-
-    user.click("Create default team");
-    user.wait(|user| user.kept(TeamSettings::NAME).is_some());
-
-    let teams = kept_teams(&user);
-    assert_eq!(teams.teams.len(), 1);
-    assert_eq!(teams.teams[0].name, "Default team");
-    assert_eq!(teams.usual, Some(teams.teams[0].id));
-    assert_eq!(teams.teams[0].rows.len(), 6);
-
-    let mut workbench = user.workbench();
-    for cmd in user.asked() {
-        if let Command::Bot(BotCommand::Create { bot, .. }) = cmd {
-            workbench.bots.push(bot);
-        }
-    }
-    workbench.settings.insert(
-        TeamSettings::NAME.into(),
-        serde_json::to_value(&teams).unwrap(),
-    );
-    user.show(Ok(workbench));
-    assert_eq!(user.find("Name of the team").value(), Some("Default team"));
-
-    // Clicking the header button creates and selects "Default team 2" while keeping usual.
-    user.click("Create default team");
-    user.wait(|user| kept_teams(user).teams.len() == 2);
-    let teams_two = kept_teams(&user);
-    assert_eq!(teams_two.teams[1].name, "Default team 2");
-    assert_eq!(teams_two.usual, Some(teams.teams[0].id));
-    assert_eq!(
-        user.find("Name of the team").value(),
-        Some("Default team 2")
-    );
+    let after_duty: MissionSettings =
+        serde_json::from_value(user.kept(MissionSettings::NAME).unwrap()).unwrap();
+    assert!(after_duty.duties.is_empty());
 }
 
 #[gpui_kit::test]

@@ -1,25 +1,4 @@
 team = チーム
-teams = チーム
-about-teams = ミッションの各役割を、どのエージェントがどのモデルと思考の強さで担当するか
-new-team = 新しいチーム
-create-default-team = 標準チームを一括作成
-default-team-name = 標準チーム
-default-team-numbered = 標準チーム { NUMBER($number) }
-no-team-yet = チームはまだありません
-no-team-is-needed = 設定しない場合、ミッションの全員がボットと同じ設定で動き、判定する役割にはできるだけ別のエージェントが使われます。
-team-number = チーム{ NUMBER($number) }
-name-of-the-team = チームの名前
-the-usual-team = 標準
-make-it-the-usual-team = 標準にする
-copy-the-team = 複製
-copy-of = { $team }（コピー）
-what-removing-a-team-does = このチームを使っているボットは、標準のチームに切り替わります。
-what-the-team-of-a-bot-is-for = ミッションで使う標準のチーム。ミッションごとに変更できます
-used-by = 使用中
-used-by-bots = { $count ->
-    [0] 使用中のボットなし
-   *[other] { $count }個のボットが使用中
-}
 duty-lead = リーダー
 duty-explore = 調査
 duty-build = 実装
@@ -33,10 +12,7 @@ build-does = コードを書く
 review-does = 変更を確認する
 challenge-does = 問題が起きる条件を探す
 audit-does = 根拠を確かめる
-rather-on-another-agent = できるだけ別のエージェント
 as-the-bot = ボットと同じ
-or-else = または
-add-another-entry = 候補を追加
 who-does-it = 担当
 a-bot = ボット
 what-as-the-bot-means = ミッションを受け持つボットのエージェントとモデルで動きます
@@ -94,8 +70,6 @@ tokens-of-a-mission = ミッションのトークン使用量
 which-tokens-count = エージェントが報告した分のみを数えます（キャッシュ分は除く）
 time-of-a-mission = 実行時間の上限
 when-that-time-begins = 続行を許可した時点から再び数えます
-the-bot-decides = ボットに任せる
-what-the-bot-decides = 目標に合わせて単独かミッションかを選びます
 how-it-works-is = 進め方：{ $way }
 new-mission = 新しいミッション
 goal = 目標

@@ -4,14 +4,17 @@ use mia_domain::MissionLimits;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
-    hint, pt, text_field,
+    hint, pt, switch, text_field,
     views::settings::{Problem, read_tokens, whole},
 };
 
 type Keep = Box<dyn Fn(&MissionLimits, &mut App)>;
 
-/// The fields for how far a mission goes before it asks the user. An empty one stands for what is
-/// usual.
+const MAX_COUNT: u32 = 1_000_000_000;
+const MAX_HOURS: u32 = 24 * 365 * 10;
+
+/// The fields for how far a mission goes before it asks the user. Each cap can be set to an
+/// explicit number or toggled to `Unlimited`.
 pub struct MissionBounds {
     limits: MissionLimits,
     fields: [(Bound, Entity<LiveText<Problem>>); Bound::ALL.len()],
@@ -29,29 +32,47 @@ enum Bound {
 impl Bound {
     const ALL: [Self; 4] = [Self::Members, Self::Turns, Self::Tokens, Self::Hours];
 
-    /// `None` is no limit.
+    /// `None` is unlimited.
     fn get(self, limits: &MissionLimits) -> Option<u64> {
         match self {
-            Self::Members => limits.members.map(|m| m as u64),
-            Self::Turns => limits.turns.map(Into::into),
+            Self::Members => limits.members.map(|it| it as u64),
+            Self::Turns => limits.turns.map(u64::from),
             Self::Tokens => limits.tokens,
-            Self::Hours => limits.time.map(|t| t.as_hours().unsigned_abs()),
+            Self::Hours => limits.time.map(|it| it.as_hours().unsigned_abs()),
+        }
+    }
+
+    fn set_unlimited(self, limits: &mut MissionLimits, unlimited: bool) {
+        let usual = MissionLimits::default();
+        match (self, unlimited) {
+            (Self::Members, true) => limits.members = None,
+            (Self::Members, false) => limits.members = usual.members.or(Some(16)),
+            (Self::Turns, true) => limits.turns = None,
+            (Self::Turns, false) => limits.turns = usual.turns.or(Some(10_000)),
+            (Self::Tokens, true) => limits.tokens = None,
+            (Self::Tokens, false) => limits.tokens = usual.tokens.or(Some(100_000_000)),
+            (Self::Hours, true) => limits.time = None,
+            (Self::Hours, false) => {
+                limits.time = usual.time.or(Some(SignedDuration::from_hours(168)));
+            }
         }
     }
 
     /// Takes over what the user has written.
     fn read(self, text: &str, limits: &mut MissionLimits) -> Result<(), Problem> {
-        let usual = MissionLimits::default();
-        let is_empty = text.is_empty();
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            self.set_unlimited(limits, true);
+            return Ok(());
+        }
         match self {
-            Self::Members if is_empty => limits.members = usual.members,
-            Self::Turns if is_empty => limits.turns = usual.turns,
-            Self::Hours if is_empty => limits.time = usual.time,
-            Self::Members => limits.members = Some(whole(text, 1, 64)? as usize),
-            Self::Turns => limits.turns = Some(whole(text, 1, 10_000)?),
-            Self::Tokens => limits.tokens = read_tokens(text)?,
+            Self::Members => limits.members = Some(whole(trimmed, 1, MAX_COUNT)? as usize),
+            Self::Turns => limits.turns = Some(whole(trimmed, 1, MAX_COUNT)?),
+            Self::Tokens => limits.tokens = read_tokens(trimmed)?,
             Self::Hours => {
-                limits.time = Some(SignedDuration::from_hours(whole(text, 1, 24 * 30)?.into()));
+                limits.time = Some(SignedDuration::from_hours(
+                    whole(trimmed, 1, MAX_HOURS)?.into(),
+                ));
             }
         }
         Ok(())
@@ -74,13 +95,10 @@ impl MissionBounds {
                     this.update(cx, read).unwrap_or(Ok(()))
                 };
                 let written = |limits: &_| bound.get(limits).map(|it| it.to_string());
-                let usual = written(&MissionLimits::default()).unwrap_or_default();
                 let now = written(&limits).unwrap_or_default();
-                let field = LiveText::new(now, usual, use_text, window, cx);
-                if bound == Bound::Tokens {
-                    let input = field.read(cx).input().clone();
-                    hint(&input, |l| l.no_limit(), window, cx);
-                }
+                let field = LiveText::new(now, "", use_text, window, cx);
+                let input = field.read(cx).input().clone();
+                hint(&input, |l| l.unlimited(), window, cx);
                 cx.observe(&field, |_, _, cx| cx.notify()).detach();
                 (bound, field)
             });
@@ -90,6 +108,47 @@ impl MissionBounds {
                 keep: Box::new(keep),
             }
         })
+    }
+
+    /// Replaces the displayed limits at once (used by `Unlimited all` and `Reset defaults`).
+    pub fn set_limits(
+        &mut self,
+        limits: MissionLimits,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.limits = limits;
+        for (bound, field) in &self.fields {
+            let shown = bound
+                .get(&self.limits)
+                .map_or_else(String::new, |it| it.to_string());
+            let input = field.read(cx).input().clone();
+            input.update(cx, |input, cx| input.set_value(shown, window, cx));
+        }
+        cx.notify();
+    }
+
+    fn toggle_unlimited(
+        &mut self,
+        bound: Bound,
+        unlimited: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut next = self.limits.clone();
+        bound.set_unlimited(&mut next, unlimited);
+        if next != self.limits {
+            self.limits = next;
+            if let Some((_, field)) = self.fields.iter().find(|(b, _)| *b == bound) {
+                let shown = bound
+                    .get(&self.limits)
+                    .map_or_else(String::new, |it| it.to_string());
+                let input = field.read(cx).input().clone();
+                input.update(cx, |input, cx| input.set_value(shown, window, cx));
+            }
+            (self.keep)(&self.limits, cx);
+            cx.notify();
+        }
     }
 
     fn read(&mut self, bound: Bound, text: &str, cx: &mut Context<Self>) -> Result<(), Problem> {
@@ -108,17 +167,39 @@ impl Render for MissionBounds {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = cx.language();
         let lines = self.fields.iter().map(|(bound, field)| {
-            let (name, unit, hint) = l.mission_bound(*bound);
+            let bound = *bound;
+            let (name, unit, hint) = l.mission_bound(bound);
+            let is_unlimited = bound.get(&self.limits).is_none();
             let text = field.read(cx);
-            let width = if *bound == Bound::Tokens { 100. } else { 60. };
-            let unit = div().list().text_color(cx.palette().soft).child(unit);
-            let field = div()
+            let width = if bound == Bound::Tokens { 112. } else { 84. };
+            let unit_el = div().list().text_color(cx.palette().soft).child(unit);
+            let toggle_label = format!("{}: {name}", l.unlimited());
+            let toggle = switch(
+                ElementId::Name(format!("unlimited-mission-{name}").into()),
+                l.unlimited(),
+                is_unlimited,
+            )
+            .accessibility_label(toggle_label)
+            .on_change(cx.listener(move |this, on: &bool, window, cx| {
+                this.toggle_unlimited(bound, *on, window, cx);
+            }));
+            let control = div()
                 .h_flex()
-                .gap(pt(6.))
-                .child(div().w(pt(width)).child(text_field(text.input(), name, cx)))
-                .child(unit);
-            let line = FormLine::new(name, field).small().hint(hint);
-            line.problem(text.problem().map(|problem| l.complaint(problem)))
+                .flex_wrap()
+                .gap(pt(8.))
+                .child(
+                    div()
+                        .w(pt(width))
+                        .child(text_field(text.input(), name, cx).disabled(is_unlimited)),
+                )
+                .child(unit_el)
+                .child(toggle);
+            let line = FormLine::new(name, control).small().hint(hint);
+            line.problem(
+                (!is_unlimited)
+                    .then(|| text.problem().map(|problem| l.complaint(problem)))
+                    .flatten(),
+            )
         });
         form(lines, cx)
     }

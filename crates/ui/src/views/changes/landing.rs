@@ -19,8 +19,7 @@ use mia_models::{Draft, Helper};
 use super::{comments, review::Review};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, TextSize as _, button,
-    hint, icon_button, main_button, problem_note, pt, small_button, spoken, text_field,
-    window::{desk::Spot, words::joined},
+    hint, icon_button, main_button, problem_note, pt, spoken, text_field, window::words::joined,
 };
 
 /// What the user is about to do with the changes, and what goes with it.
@@ -578,19 +577,12 @@ impl Review {
                     Note::Failed(error) => l.writer_failed(error).into(),
                     Note::NoWriter => l.no_writer(),
                 };
-                let setup = matches!(note, Note::NoWriter | Note::Failed(_)).then(|| {
-                    let desk = self.desk.clone();
-                    small_button("setup-helpers", l.set_up_helpers()).on_click(move |_, _, cx| {
-                        desk.update(cx, |desk, cx| desk.open_settings(Spot::Helpers, cx));
-                    })
-                });
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap(pt(8.))
                     .child(spoken(words).label().text_color(p.soft))
-                    .children(setup)
             }))
             .child(
                 div()

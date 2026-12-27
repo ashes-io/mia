@@ -16,8 +16,8 @@ use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
     Command, Deed, DutyId, Item, ItemId, MissionId, Mode, NewSession, PageId, Presence, ProjectId,
-    Proposal, ProviderId, Refused, Session, SessionCommand, SessionId, SessionState, Space,
-    UserSettings, Words, Workbench,
+    Proposal, Refused, Session, SessionCommand, SessionId, SessionState, Space, UserSettings,
+    Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -29,7 +29,7 @@ use super::{
     warning::{Away, Warning, has_letters},
 };
 use crate::{
-    ActiveLanguage as _, Closeup, Host, Language, TerminalTheme, Zoom,
+    ActiveLanguage as _, Called, Closeup, Host, Language, TerminalTheme, Zoom,
     agents::Agents,
     asking::Asking,
     bot::Files,
@@ -56,7 +56,6 @@ pub enum Page {
     Inbox,
     /// Everybody at work, at the same time.
     Overview,
-    NewBot,
     Messages,
     Automations,
     Projects,
@@ -71,7 +70,12 @@ pub enum Spot {
     /// How the user appears.
     You,
     #[default]
-    #[serde(alias = "General")]
+    #[serde(
+        alias = "General",
+        alias = "Providers",
+        alias = "Models",
+        alias = "Helpers"
+    )]
     Look,
     Notices,
     Keys,
@@ -79,24 +83,17 @@ pub enum Spot {
     Devices,
     /// When mia starts by itself, and which one it is.
     Program,
-    Providers,
-    /// Where a provider is put together before it is added.
-    NewProvider,
-    Provider(ProviderId),
-    Models,
-    /// Where models of a provider are added.
-    AddModels(ProviderId),
-    /// A model by its number among those of its provider.
-    Model(ProviderId, usize),
-    Helpers,
     Limits,
     /// The browser that agents and the user see pages with.
     Browser,
     Agents,
     Agent(AgentId),
     NewAgent,
-    /// Who does which duty in a mission.
-    Teams,
+    /// Built-in and custom role templates spawned automatically for tasks.
+    #[serde(alias = "Teams")]
+    Templates,
+    NewTemplate,
+    Template(String),
     NewDuty,
     /// One that the user has added.
     Duty(DutyId),
@@ -167,6 +164,8 @@ struct Memory {
     keys: Chosen,
     /// What the user has written in a session, but not sent.
     drafts: HashMap<SessionId, Words>,
+    /// What the user has written in a project's unified Room, but not sent.
+    room_drafts: HashMap<ProjectId, Words>,
     /// The missions of proposals that the user has changed, but not begun.
     wanted: HashMap<MissionId, Wanted>,
 }
@@ -193,6 +192,7 @@ impl Default for Memory {
             takes_keys: false,
             keys: Chosen::default(),
             drafts: HashMap::new(),
+            room_drafts: HashMap::new(),
             wanted: HashMap::new(),
         }
     }
@@ -210,6 +210,8 @@ impl Memory {
     fn forget_the_gone(&mut self, workbench: &Workbench) {
         self.panes.retain(|content| content.is_there(workbench));
         self.drafts.retain(|id, _| workbench.session(*id).is_some());
+        self.room_drafts
+            .retain(|id, _| workbench.project(*id).is_some());
         (self.wanted).retain(|id, _| workbench.proposal(*id).is_some());
         if let Some(Page::Profile(id)) = self.page
             && workbench.bot(id).is_none()
@@ -276,19 +278,10 @@ pub struct Desk {
     /// the one it is about to all of its bot.
     item: Option<(SessionId, Option<ItemId>)>,
     subject: Option<Subject>,
-    /// The template that the user has picked for a new bot, by its number.
-    template: Option<usize>,
     /// The conversation between bots and workers that the user has opened.
     chain: Option<ChainId>,
     /// A session that is about to begin, and is opened then.
     awaited: Option<SessionId>,
-    /// The Home of a newly created bot that is opened as soon as the service reports it.
-    awaited_home: Option<(BotId, Option<ProjectId>)>,
-    /// Guards one-click default team creation against double-clicks while commands are in flight.
-    creating_default_team: bool,
-    /// The bot that the user has just created, until mia knows it.
-    coming: Option<Bot>,
-    coming_failed: bool,
     unsent_to_bot: HashMap<BotId, Words>,
     searching_settings: bool,
     memory: Memory,
@@ -393,13 +386,8 @@ impl Desk {
             files: HashMap::new(),
             item: None,
             subject: None,
-            template: None,
             chain: None,
             awaited: None,
-            awaited_home: None,
-            creating_default_team: false,
-            coming: None,
-            coming_failed: false,
             unsent_to_bot: HashMap::new(),
             searching_settings: false,
             host,
@@ -441,21 +429,6 @@ impl Desk {
             self.awaited = None;
             self.open(session, cx);
         }
-        if let Some((bot, project)) = self.awaited_home {
-            let home = match project {
-                Some(project) => self
-                    .workbench
-                    .home(Space::in_project(bot, project))
-                    .map(|it| it.id),
-                None => self.home_of(bot),
-            };
-            if let Some(home) = home {
-                self.awaited_home = None;
-                self.open(home, cx);
-            }
-        }
-        let workbench = &self.workbench;
-        self.coming.take_if(|bot| workbench.bot(bot.id).is_some());
         // Whatever mia thinks of the answer, it knows it by now.
         self.asking.on_workbench();
         let known = &self.workbench.settings;
@@ -501,11 +474,14 @@ impl Desk {
         self.open_side(Panel::Browser, cx);
     }
 
-    /// Who works or talks in a session: the member of a mission whose it is, its bot, or the agent
-    /// itself if it has neither.
+    /// Who works or talks in a session: an auto-spawned role, the member of a mission whose it is,
+    /// its bot, or the agent itself if it has none of those.
     pub fn who(&self, session: &Session, cx: &App) -> SharedString {
-        if self.workbench.mission_of(session.id).is_some() {
-            return cx.language().session(session, &self.workbench).into();
+        if session.portrait.is_some()
+            || session.position.is_some()
+            || self.workbench.mission_of(session.id).is_some()
+        {
+            return Called::session(session, &self.workbench, cx.language()).spoken();
         }
         let bot = session.bot().and_then(|bot| self.workbench.bot(bot));
         if let Some(bot) = bot {
@@ -636,7 +612,9 @@ impl Desk {
 
     /// Whether there is nothing yet that the user could look at.
     pub fn is_new(&self) -> bool {
-        self.workbench.bots.is_empty() && self.workbench.sessions.is_empty()
+        self.workbench.bots.is_empty()
+            && self.workbench.sessions.is_empty()
+            && self.shown().is_none()
     }
 
     // A closer look at some sessions
@@ -703,7 +681,7 @@ impl Desk {
     fn mind_the_pages(&mut self, cx: &App) {
         let web = self.web.read(cx);
         self.memory.panes.retain(|content| match content {
-            Content::Session(_) | Content::Mission { .. } => true,
+            Content::Session(_) | Content::Mission { .. } | Content::Room { .. } => true,
             Content::Page(_, page) => web.find(*page).is_some(),
         });
     }
@@ -773,17 +751,6 @@ impl Desk {
         self.go(Page::Automations, cx);
     }
 
-    /// Goes to where a bot is created, which begins with this template.
-    pub fn begin_bot(&mut self, template: usize, cx: &mut Context<Self>) {
-        self.template = Some(template);
-        self.go(Page::NewBot, cx);
-    }
-
-    /// The template that the user has picked, for the page of the new bot.
-    pub fn take_template(&mut self) -> Option<usize> {
-        self.template.take()
-    }
-
     /// Goes back to the list.
     pub fn leave_automation(&mut self, cx: &mut Context<Self>) {
         self.subject = None;
@@ -824,6 +791,7 @@ impl Desk {
         match self.shown()? {
             Content::Mission { mission } => Some(self.workbench.mission(mission)?.space),
             Content::Session(_) | Content::Page(..) => self.current()?.space(),
+            Content::Room { .. } => None,
         }
     }
 
@@ -862,6 +830,23 @@ impl Desk {
             Some(((needs_user, home.since), home.id))
         });
         homes.max_by_key(|(order, _)| *order).map(|(_, home)| home)
+    }
+
+    /// Goes to the unified Room of a trusted project (with `beside` in a split pane), or to the
+    /// Projects page if the project has not been trusted yet.
+    pub fn pick_project(&mut self, project: ProjectId, beside: bool, cx: &mut Context<Self>) {
+        let is_trusted = self
+            .workbench
+            .project(project)
+            .is_some_and(|proj| proj.trusted);
+        if !is_trusted {
+            return self.go(Page::Projects, cx);
+        }
+        let room = Content::Room { project };
+        match beside {
+            true => self.open_beside(room, cx),
+            false => self.open(room, cx),
+        }
     }
 
     /// Goes to the Home of a bot, or puts it into a pane beside the others.
@@ -950,7 +935,7 @@ impl Desk {
         panes
             .filter_map(|(_, content)| match content? {
                 Content::Session(session) => self.workbench.session(*session),
-                Content::Page(..) | Content::Mission { .. } => None,
+                Content::Page(..) | Content::Mission { .. } | Content::Room { .. } => None,
             })
             .collect()
     }
@@ -1118,43 +1103,6 @@ impl Desk {
         }
     }
 
-    pub fn is_creating_default_team(&self) -> bool {
-        self.creating_default_team
-    }
-
-    pub fn set_creating_default_team(&mut self, creating: bool, cx: &mut Context<Self>) {
-        if self.creating_default_team != creating {
-            self.creating_default_team = creating;
-            cx.notify();
-        }
-    }
-
-    /// Opens the Home of `bot` in `project` (or its main Home when `project` is `None`) at once if
-    /// known, or as soon as the service reports it.
-    pub fn open_or_await_home(
-        &mut self,
-        bot: BotId,
-        project: Option<ProjectId>,
-        cx: &mut Context<Self>,
-    ) {
-        let home = match project {
-            Some(project) => self
-                .workbench
-                .home(Space::in_project(bot, project))
-                .map(|it| it.id),
-            None => self.home_of(bot),
-        };
-        match home {
-            Some(home) => {
-                self.awaited_home = None;
-                self.open(home, cx);
-            }
-            None => {
-                self.awaited_home = Some((bot, project));
-            }
-        }
-    }
-
     /// Begins a session of the user's own, opens it and gives its agent the first words. Tells
     /// whether it has begun. Words that did not arrive wait in the field of the session.
     pub fn begin(
@@ -1187,22 +1135,9 @@ impl Desk {
         })
     }
 
-    /// The user has created this bot. `None` if nothing comes of it.
-    pub fn await_bot(&mut self, bot: Option<Bot>) {
-        self.coming = bot;
-        self.coming_failed = false;
-    }
-
-    /// Creating the awaited bot was refused, though the user may still be finishing a sentence to
-    /// it in the palette before renaming it.
-    pub fn fail_bot(&mut self) {
-        self.coming_failed = true;
-    }
-
-    /// The bots that can be told something. One that the user has just created is among them: mia
-    /// does one thing after the other, and so knows it by then.
+    /// The bots that can be told something.
     pub fn bots_to_tell(&self) -> impl Iterator<Item = &Bot> {
-        self.workbench.bots.iter().chain(&self.coming)
+        self.workbench.bots.iter()
     }
 
     fn keep_for_bot(&mut self, bot: BotId, words: Words) {
@@ -1219,21 +1154,9 @@ impl Desk {
         }
     }
 
-    /// Sends anything the user already said to `bot` while an earlier attempt to create it had not
-    /// succeeded yet.
-    pub fn tell_waiting(&mut self, bot: BotId, cx: &mut Context<Self>) {
-        if let Some(words) = self.unsent_to_bot.remove(&bot) {
-            self.tell(bot, words, cx).detach();
-        }
-    }
-
     /// Passes the user's words on to a bot, and goes to where it answers. Tells whether it has
     /// got them.
     pub fn tell(&mut self, bot: BotId, words: Words, cx: &mut Context<Self>) -> Task<bool> {
-        if self.coming.as_ref().is_some_and(|coming| coming.id == bot) && self.coming_failed {
-            self.keep_for_bot(bot, words);
-            return Task::ready(false);
-        }
         let space = Space::without_project(bot);
         let is_known = self.workbench.bot(bot).is_some();
         let command = BotCommand::Tell {
@@ -1286,14 +1209,32 @@ impl Desk {
 
     // The side panel
 
-    /// The session whose changes belong in the side panel: that of the active session, or the
-    /// landing session of an active mission.
+    /// The latest session with changes or a worktree in `project`.
+    pub fn changes_session_in(&self, project: ProjectId) -> Option<&Session> {
+        if let Some(mission) = self
+            .workbench
+            .missions
+            .iter()
+            .rfind(|m| m.space.project == Some(project) && m.landing.is_some())
+            && let Some(landing) = mission.landing.and_then(|id| self.workbench.session(id))
+        {
+            return Some(landing);
+        }
+        self.workbench.sessions.iter().rfind(|s| {
+            (s.project == Some(project) || s.space().and_then(|sp| sp.project) == Some(project))
+                && (s.worktree.is_some() || s.landing.is_some())
+        })
+    }
+
+    /// The session whose changes belong in the side panel: that of the active session, the
+    /// landing session of an active mission, or the latest changed session in an active Room.
     pub fn changes_session(&self) -> Option<&Session> {
         match self.shown()? {
             Content::Mission { mission } => {
                 let landing = self.workbench.mission(mission)?.landing?;
                 self.workbench.session(landing)
             }
+            Content::Room { project } => self.changes_session_in(project),
             Content::Session(_) | Content::Page(..) => self.current(),
         }
     }
@@ -1302,6 +1243,10 @@ impl Desk {
     pub fn offered_panels(&self) -> &'static [Panel] {
         use mia_domain::Formation;
         match self.shown() {
+            Some(Content::Room { project }) => match self.changes_session_in(project) {
+                Some(_) => &[Panel::Changes],
+                None => &[],
+            },
             Some(Content::Mission { mission }) => {
                 let Some(mission) = self.workbench.mission(mission) else {
                     return &[];
@@ -1677,6 +1622,24 @@ impl Desk {
             self.memory.drafts.remove(&session);
         } else {
             self.memory.drafts.insert(session, words);
+        }
+        self.keep_soon(cx);
+    }
+
+    /// What the user has written in a project's unified Room, but not sent.
+    pub fn room_draft(&self, project: ProjectId) -> Words {
+        self.memory
+            .room_drafts
+            .get(&project)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn set_room_draft(&mut self, project: ProjectId, words: Words, cx: &mut Context<Self>) {
+        if words == Words::default() {
+            self.memory.room_drafts.remove(&project);
+        } else {
+            self.memory.room_drafts.insert(project, words);
         }
         self.keep_soon(cx);
     }

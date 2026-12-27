@@ -14,7 +14,7 @@ use crate::{
     messages::at_the_page,
     modes::{in_terminal, shows},
     sample::{self, IRIS, RELEASE, Talk, ago, chart, id},
-    start::{begun, fresh},
+    start::fresh,
     user::User,
 };
 
@@ -166,18 +166,16 @@ async fn a_picture_goes_with_the_words_that_begin_a_session(cx: &mut TestAppCont
     user.click("Begin");
     assert!(!user.sees("Picture 1"));
 
-    let (session, then) = begun(&user);
     let words = Words {
         text: "What is wrong here?".into(),
         pictures: vec![user.kept_pictures()[0].0],
         ..Words::default()
     };
-    let say = SessionCommand::Say {
-        session: session.id,
+    let say = ProjectCommand::Say {
+        project: id(1),
         words,
-        steer: false,
     };
-    assert_eq!(then, [say.into()]);
+    assert_eq!(user.asked(), [say.into()]);
 }
 
 #[gpui_kit::test]

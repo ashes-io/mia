@@ -8,8 +8,6 @@
 extern crate gpui_kit as gpui;
 
 mod browsing;
-#[path = "../../tests/sample/models.rs"]
-mod models;
 #[path = "../../tests/sample/mod.rs"]
 #[allow(dead_code, reason = "tests use the rest of it")]
 mod sample;
@@ -143,6 +141,7 @@ pub fn open(
         Err(trouble) => (Workbench::default(), Some(trouble)),
     };
     let page = memory.get("page").cloned();
+    let had_panes = memory.get("panes").is_some();
     // mia opens with what waits for the user, but the scene is about this.
     let first = first_pane(&memory).filter(|_| page.is_none());
     workbench.settings.insert("window".into(), memory);
@@ -161,12 +160,21 @@ pub fn open(
     });
     cx.run_until_parked();
     let window = cx.update(|cx| cx.windows())[0];
+    settle(window, &mut cx);
     if let Some(page) = page {
         let page = serde_json::from_value(page).expect("there is such a page");
         let shown = cx.update(|cx| cx.global::<Shown>().0.clone());
         cx.update(|cx| shown.update(cx, |shown, cx| shown.go(page, cx)));
+        settle(window, &mut cx);
+    } else if had_panes && first.is_none() {
+        cx.update_window(window, |_, window, cx| {
+            if window.try_find("stage").is_none() {
+                window.click("back-to-sessions", cx);
+            }
+        })
+        .expect("the window is open");
+        settle(window, &mut cx);
     }
-    settle(window, &mut cx);
     for act in scene.acts {
         cx.update_window(window, |_, window, cx| act(window, cx))
             .expect("the window is open");

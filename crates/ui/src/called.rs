@@ -20,19 +20,41 @@ impl Called {
         }
     }
 
-    /// A Home goes by its bot, and any other session by its title.
+    /// A Home goes by its bot, an auto-spawned role session by its name and position, and any
+    /// other session by its title.
     pub fn session(session: &Session, workbench: &Workbench, l: Language) -> Self {
-        match session.role {
-            Role::Home(space) => workbench.bot(space.bot).map(|bot| Self::bot(bot, l)),
-            _ => None,
+        if let Role::Home(space) = session.role
+            && let Some(bot) = workbench.bot(space.bot)
+        {
+            return Self::bot(bot, l);
         }
-        .unwrap_or_else(|| l.session(session, workbench).into())
+        let name = l.session(session, workbench);
+        let localized = session
+            .template
+            .as_deref()
+            .and_then(|id| crate::bot::builtin_position(id, l));
+        let position = localized.or_else(|| {
+            session
+                .position
+                .as_deref()
+                .map(str::trim)
+                .filter(|it| !it.is_empty())
+        });
+        match position {
+            Some(pos) if !name.contains(pos) => Self {
+                name: name.into(),
+                position: l.in_brackets(pos).into(),
+            },
+            _ => name.into(),
+        }
     }
 
     pub fn party(party: Party, workbench: &Workbench, l: Language) -> Self {
         match party {
             Party::Bot(space) => workbench.bot(space.bot).map(|bot| Self::bot(bot, l)),
-            Party::Worker(_) => None,
+            Party::Worker(worker) => workbench
+                .session(worker)
+                .map(|session| Self::session(session, workbench, l)),
         }
         .unwrap_or_else(|| l.party(party, workbench).into())
     }

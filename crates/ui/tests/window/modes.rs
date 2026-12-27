@@ -67,7 +67,10 @@ async fn the_letters_and_keys_of_a_terminal_are_to_the_users_liking(cx: &mut Tes
     user.resize(1400., 1600.);
     user.click_terminal();
     user.press("ctrl-k");
-    assert!(!user.sees("New bot, Go to"), "the program has the key");
+    assert!(
+        !user.sees("Waits for you, Go to"),
+        "the program has the key"
+    );
     let columns = terminal.screen().columns;
 
     user.press("ctrl-shift-k");
@@ -84,7 +87,7 @@ async fn the_letters_and_keys_of_a_terminal_are_to_the_users_liking(cx: &mut Tes
     let fewer = terminal.screen().columns;
     assert!(fewer < columns * 2 / 3, "{fewer} of {columns}");
     user.press("ctrl-k");
-    assert!(user.sees("New bot, Go to"));
+    assert!(user.sees("Waits for you, Go to"));
 }
 
 #[gpui_kit::test]
@@ -244,7 +247,7 @@ async fn keys_typed_before_opening_search_or_leaving_do_not_spill_into_the_termi
 
     // Global shortcuts still work at once while waiting, and opening Search drops buffered keys.
     user.press("ctrl-shift-k");
-    assert!(user.sees("New bot, Go to"));
+    assert!(user.sees("Waits for you, Go to"));
     user.type_in("elsewhere");
 
     let (backstage, shown) = (user.backstage.clone(), Some(terminal.clone()));

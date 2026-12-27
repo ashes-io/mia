@@ -2,21 +2,20 @@
 
 mod queue;
 
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::{
     component::{
         Disableable as _, StyledExt as _,
         input::{MoveDown, MoveUp},
-        menu::{DropdownMenu as _, PopupMenuItem},
     },
     prelude::*,
     *,
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Bot, Entry, PictureId, Prompt, Role, Session, SessionCommand, SessionId, SessionState,
-    WishedMission, Words,
+    Entry, PictureId, Prompt, Session, SessionCommand, SessionId, SessionState, WishedMission,
+    Words,
 };
 
 pub use self::queue::queue;
@@ -28,12 +27,9 @@ use crate::{
     asking, circle,
     closeup::Place,
     conversation::general_mention_candidates,
-    icon_button, main_icon_button,
-    mission::wish_choice,
-    pt,
+    icon_button, main_icon_button, pt,
     setup::{Room, Setup},
     small_button, spoken,
-    team::teams,
     window::desk::Desk,
     words_field::{WordsField, Wrote},
 };
@@ -67,14 +63,7 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(desk, |this, _, cx| {
-            if this.wish.is_some() && this.may_wish(cx).is_none() {
-                this.wish = None;
-                this.keep(cx);
-            }
-            cx.notify();
-        })
-        .detach();
+        cx.observe(desk, |_, _, cx| cx.notify()).detach();
         let draft = desk.read(cx).draft(session);
         let wish = draft.wish;
         let words = cx.new(|cx| {
@@ -206,17 +195,14 @@ impl Composer {
     }
 
     fn put_back(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(wish) = words.wish
-            && self.may_wish(cx).is_some()
-        {
-            self.wish = Some(wish);
-        }
+        self.wish = words.wish;
         self.words
             .update(cx, |field, cx| field.put_back(words, window, cx));
         self.keep(cx);
     }
 
     fn write(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
+        self.wish = words.wish;
         self.recalled = None;
         self.recalled_pictures.clear();
         self.words
@@ -273,85 +259,6 @@ impl Composer {
             (Some(now), true) => said.rfind(|(place, _)| *place < now),
             (Some(now), false) => said.find(|(place, _)| *place > now),
         }
-    }
-
-    /// The bot that can begin a mission because of what the user says here. It needs a project for
-    /// that, and has one mission at a time in it.
-    fn may_wish<'a>(&self, cx: &'a App) -> Option<&'a Bot> {
-        let workbench = self.desk.read(cx).workbench();
-        let Role::Home(space) = workbench.session(self.session)?.role else {
-            return None;
-        };
-        let has_room = space.project.is_some() && workbench.mission_in(space).is_none();
-        has_room.then(|| workbench.bot(space.bot)).flatten()
-    }
-
-    fn wish(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        if let Some(bot) = self.may_wish(cx) {
-            let this = cx.weak_entity();
-            let set = move |wish, _: &mut Window, cx: &mut App| {
-                let set = |composer: &mut Self, cx: &mut Context<Self>| {
-                    composer.wish = wish;
-                    composer.keep(cx);
-                };
-                this.update(cx, set).ok();
-            };
-            return Some(wish_choice(bot, self.wish, &teams(&self.desk, cx), set, cx));
-        }
-        let workbench = self.desk.read(cx).workbench();
-        let Role::Home(space) = workbench.session(self.session)?.role else {
-            return None;
-        };
-        if space.project.is_some() {
-            return None;
-        }
-        let trusted: Vec<_> = workbench
-            .projects
-            .iter()
-            .filter(|it| {
-                it.trusted && !workbench.has_space(mia_domain::Space::in_project(space.bot, it.id))
-            })
-            .map(|it| (it.id, it.name.clone()))
-            .collect();
-        if trusted.is_empty() {
-            return None;
-        }
-        let desk = self.desk.clone();
-        let bot = space.bot;
-        let chip = crate::pictured_chip(
-            "join-project",
-            Some(Icon::Projects.regular()),
-            cx.language().add_to_project_more(),
-            cx,
-        )
-        .child(Icon::Down.regular().size(pt(12.)).flex_none())
-        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-            trusted.iter().fold(menu, |menu, (project, name)| {
-                let (desk, project) = (desk.clone(), *project);
-                menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                    let target = mia_domain::Space::in_project(bot, project);
-                    let command = mia_domain::BotCommand::Join { bot, project };
-                    desk.update(cx, |desk, cx| desk.send(command, cx));
-                    if let Some(home) = desk.read(cx).workbench().home(target).map(|it| it.id) {
-                        desk.update(cx, |desk, cx| desk.open(home, cx));
-                        return;
-                    }
-                    let held: Rc<RefCell<Option<Subscription>>> = Rc::default();
-                    let slot = held.clone();
-                    let sub = cx.observe(&desk, move |desk, cx| {
-                        let home = desk.read(cx).workbench().home(target).map(|it| it.id);
-                        if let Some(home) = home {
-                            slot.borrow_mut().take();
-                            if desk.read(cx).page().is_none() {
-                                desk.update(cx, |desk, cx| desk.open(home, cx));
-                            }
-                        }
-                    });
-                    *held.borrow_mut() = Some(sub);
-                }))
-            })
-        });
-        Some(chip.into_any_element())
     }
 
     fn field(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -475,8 +382,7 @@ impl Composer {
             .min_w_0()
             .gap(pt(2.))
             .child(add)
-            .child(div().min_w_0().child(permission))
-            .children(self.wish(cx).map(|wish| div().min_w_0().child(wish)));
+            .child(div().min_w_0().child(permission));
         let right = div()
             .h_flex()
             .ml_auto()

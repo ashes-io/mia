@@ -14,11 +14,9 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     Automation, AutomationId, BotCommand, BotId, ChainId, Conversation, ItemId, Matter,
-    MissionCommand, MissionId, MissionSettings, Mode, Need, PageId, Party, Presence, Said,
-    SessionId, Space, TeamSettings, Workbench,
+    MissionCommand, MissionId, MissionSettings, Mode, Need, PageId, Party, Presence, ProjectId,
+    Said, SessionId, Space, TemplateSettings, Workbench,
 };
-use mia_models::Settings;
-use serde::Deserialize as _;
 
 use super::{
     Quit,
@@ -32,9 +30,7 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
-    TextSize as _, Zoom,
-    bot::create_default_team,
-    pt, radius, sign, spoken, user_picture,
+    TextSize as _, Zoom, pt, radius, sign, spoken, user_picture,
     views::{new_item, new_session, settings::places},
 };
 
@@ -45,6 +41,8 @@ const SHOWN: usize = 50;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Goal {
     Go(Page),
+    /// The unified Room of a project (or Projects page if untrusted).
+    Project(ProjectId),
     /// The Home of a bot.
     Home(BotId),
     Setting(Spot),
@@ -93,7 +91,6 @@ pub enum Deed {
     Pause(BotId, bool),
     PauseAll(bool),
     ShowInstructions,
-    CreateDefaultTeam,
     SteerMission(MissionId, bool),
     Quit,
 }
@@ -109,7 +106,7 @@ impl Goal {
             | Self::Item(_)
             | Self::Automation(_) => Group::Work,
             Self::Chain(_) => Group::Said,
-            Self::Go(_) => Group::Places,
+            Self::Go(_) | Self::Project(_) => Group::Places,
             Self::Setting(_) => Group::Settings,
             Self::Tell(..)
             | Self::NewItem(_)
@@ -137,12 +134,12 @@ impl Goal {
         }
     }
 
-    /// The keys for one of the numbered places (`Ctrl 1` for what waits, `Ctrl 2..9` for the bots).
+    /// The keys for one of the numbered places (`Ctrl 1` for what waits, `Ctrl 2..9` for projects).
     fn place_keys(&self, workbench: &Workbench) -> Option<Chord> {
         match self {
             Self::Go(Page::Inbox) => place_chord(0),
-            Self::Home(bot) => {
-                let nth = workbench.bots.iter().position(|it| it.id == *bot)?;
+            Self::Project(project) => {
+                let nth = workbench.projects.iter().position(|it| it.id == *project)?;
                 place_chord(nth + 1)
             }
             _ => None,
@@ -368,6 +365,9 @@ pub fn pursue(goal: Goal, desk: &Entity<Desk>, window: &mut Window, cx: &mut App
 fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Window, cx: &mut App) {
     match goal {
         Goal::Go(page) => desk.update(cx, |desk, cx| desk.go(page, cx)),
+        Goal::Project(project) => {
+            desk.update(cx, |desk, cx| desk.pick_project(project, beside, cx));
+        }
         Goal::Home(bot) => desk.update(cx, |desk, cx| desk.pick(bot, beside, cx)),
         Goal::Setting(spot) => desk.update(cx, |desk, cx| desk.open_settings(spot, cx)),
         Goal::Session(session) => desk.update(cx, |desk, cx| match beside {
@@ -394,9 +394,6 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
         }
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
         Goal::NewSession => new_session::open(desk, window, cx),
-        Goal::Do(Deed::CreateDefaultTeam) => {
-            create_default_team(desk, None, cx);
-        }
         Goal::Do(Deed::ShowInstructions) => {
             let session = desk.read(cx).current().map(|session| session.id);
             if let Some(session) = session {
@@ -443,7 +440,7 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
             Deed::PauseAll(paused) => desk.pause_all(paused, cx),
-            Deed::CreateDefaultTeam | Deed::ShowInstructions => {}
+            Deed::ShowInstructions => {}
             Deed::SteerMission(id, pause) => {
                 let command = match pause {
                     true => MissionCommand::Stop(id),
@@ -504,7 +501,14 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> (Vec<(Group, Vec<Entry
                 ),
             })
             .collect();
-        let others = l.bot_entries(workbench).chain(l.place_entries());
+        let projects = workbench.projects.iter().map(|project| {
+            let path = project.path.display().to_string();
+            Entry::new(Goal::Project(project.id), project.name.clone(), path)
+                .also(l.to_find_a_project())
+        });
+        let others = projects
+            .chain(l.bot_entries(workbench))
+            .chain(l.place_entries());
         let others = grouped(others.chain(l.deed_entries(state)));
         let needs = (!needs.is_empty()).then_some((Group::NeedsYou, needs));
         return (needs.into_iter().chain(others).collect(), true);
@@ -553,7 +557,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> (Vec<(Group, Vec<Entry
         )
         .chain(workbench.projects.iter().map(|project| {
             let path = project.path.display().to_string();
-            Entry::new(Goal::Go(Page::Projects), project.name.clone(), path)
+            Entry::new(Goal::Project(project.id), project.name.clone(), path)
                 .also(l.to_find_a_project())
         }))
         .chain(l.deed_entries(state))
@@ -620,12 +624,10 @@ fn grouped(entries: impl IntoIterator<Item = Entry>) -> Vec<(Group, Vec<Entry>)>
 
 /// Whatever can be set, each leading to its place in the settings.
 fn settings(desk: &Desk, l: Language, cx: &App) -> impl Iterator<Item = Entry> {
-    let models = desk.setting(Settings::NAME).map(Settings::deserialize);
-    let models = models.and_then(Result::ok).unwrap_or_default();
-    let teams = desk.part(TeamSettings::NAME);
+    let templates: TemplateSettings = desk.part(TemplateSettings::NAME);
     let own: MissionSettings = desk.part(MissionSettings::NAME);
     let agents = desk.agents().read(cx);
-    places::all(&models, agents.profiles(), &teams, &own.duties, l)
+    places::all(agents.profiles(), &templates, &own.duties, l)
         .into_iter()
         .map(|it| Entry::new(Goal::Setting(it.spot), it.name, it.about).also(it.also))
 }
@@ -742,9 +744,14 @@ impl Language {
             page(Page::Overview, self.to_find_the_overview()),
             page(Page::Messages, self.to_find_messages()),
             page(Page::Automations, self.to_find_automations()),
-            page(Page::NewBot, self.to_find_a_new_bot()),
             page(Page::Projects, self.to_find_projects()),
             page(Page::Settings, self.to_find_the_settings()),
+            Entry::new(
+                Goal::Setting(Spot::Templates),
+                self.bot_templates(),
+                self.page(Page::Settings),
+            )
+            .also(self.to_find_bot_templates()),
             Entry::new(Goal::NewSession, self.new_session(), "").also(self.to_find_a_new_session()),
             Entry::new(Goal::NewAutomation, self.new_automation(), "")
                 .also(self.to_find_a_new_automation()),
@@ -787,11 +794,6 @@ impl Language {
                 self.to_find_session_instructions(),
             ));
         }
-        deeds.push(deed(
-            Deed::CreateDefaultTeam,
-            self.create_default_team().into(),
-            self.to_find_creating_a_default_team(),
-        ));
         deeds.push(deed(
             Deed::ToggleColumn,
             self.show_or_hide_side_column().into(),
@@ -1064,12 +1066,12 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             return center().size(PICTURE).children(state).into_any_element();
         }
         Goal::Chain(_) => Icon::Messages,
+        Goal::Project(_) => Icon::Projects,
         Goal::NewItem(_) => Icon::Add,
         Goal::NewSession => Icon::NewSession,
         Goal::Automation(_) | Goal::NewAutomation => Icon::Automations,
         Goal::Go(page) => match page {
             Page::Inbox => Icon::Inbox,
-            Page::NewBot => Icon::Add,
             Page::Overview => Icon::Overview,
             Page::Messages => Icon::Messages,
             Page::Automations => Icon::Automations,
@@ -1094,7 +1096,6 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             Deed::Pause(_, false) | Deed::PauseAll(false) | Deed::SteerMission(_, false) => {
                 Icon::Play
             }
-            Deed::CreateDefaultTeam => Icon::Team,
             Deed::ShowInstructions => Icon::Read,
             Deed::Quit => Icon::Quit,
         },

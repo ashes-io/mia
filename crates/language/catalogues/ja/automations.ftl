@@ -10,7 +10,6 @@ paused = 一時停止中
 no-automations-yet = 自動化はまだありません
 what-an-automation-is = 自動化はボットを自動で起こします。毎朝、1時間ごと、またはGitHubで動きがあったときに。ボットが自分で設定することもできます。
 no-bot-to-wake = 自動化はボットを起こすものです。先にボットを作成してください。
-create-a-bot = ボットを作成
 runs-now = 作業中
 what-goes-with-an-automation = 計画と履歴は削除されます。開かれたセッションは残ります。
 delete-it = 削除

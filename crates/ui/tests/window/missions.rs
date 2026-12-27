@@ -327,8 +327,11 @@ async fn it_stands_below_its_bot_with_everybody_while_the_user_is_at_it(cx: &mut
     assert!(panes(&mut user).contains(&"Field".into()));
     assert_eq!(of_mission(&mut user), members);
 
-    user.click_in("column", "Celia (Engineer), Needs you");
-    assert_ne!(of_mission(&mut user), members);
+    // Active missions and their members stay listed under their project even when the project Room
+    // is opened.
+    user.click_in("column", "shop-web");
+    assert!(panes(&mut user).contains(&"shop-web".into()));
+    assert_eq!(of_mission(&mut user), members);
     user.click_in("column", row);
     assert!(panes(&mut user).contains(&GOAL.into()));
 }
@@ -506,7 +509,9 @@ async fn the_user_steers_a_mission_its_limits_and_its_members(cx: &mut TestAppCo
         })
         .expect("limits button in mission panel");
     user.click_in("side", &limits_button);
-    user.fill("Members at once", "6");
+    user.click("Members at once");
+    user.press("ctrl-a");
+    user.type_in("6");
     let asked = user.asked();
     assert!(
         asked.iter().any(|it| matches!(

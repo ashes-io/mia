@@ -484,10 +484,7 @@ async fn commenting_without_a_selection_holds_back_merge_counts_drafts_and_leads
     );
     user.click("Open a pull request");
     user.click("Have it written");
-    assert!(user.sees("Set up Helpers"));
-    user.click("Set up Helpers");
-    assert!(
-        user.sees("Who writes the small texts around your work. An agent uses its own sign-in, a model one of your providers."),
-        "Set up Helpers opens Settings -> Helpers directly"
-    );
+    assert!(user.sees(
+        "No agent is ready to write this yet. Install or set up an agent in the settings, under Agents."
+    ));
 }

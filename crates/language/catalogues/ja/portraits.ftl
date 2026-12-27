@@ -1,4 +1,3 @@
-portrait = 似顔絵
 character = { $name ->
     [astronaut] 宇宙飛行士
     [axolotl] ウーパールーパー

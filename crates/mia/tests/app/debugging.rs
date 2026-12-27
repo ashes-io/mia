@@ -50,12 +50,15 @@ fn an_agent_gets_to_work_and_is_allowed_something() {
     mock.agent.push(Answer::new().call("Bash", make));
     mock.agent.push(Answer::new().text("The file is there."));
 
+    let folder = desktop.folder("work");
     let _mia = desktop.start(&["--debug"]);
     let mut tools = Tools::on(&desktop, &["mcp"]);
     tools.wait_for_window(&desktop);
-    tools.clicks(r#"button "New bot""#);
-    tools.fills(r#"textbox "Name""#, "阿青");
-    tools.clicks(r#"button "Create 阿青""#);
+    tools.clicks(r#"button "Add a project""#);
+    tools.fills(r#"textbox "Path of the folder""#, folder.to_str().unwrap());
+    tools.clicks(r#"button "Add project""#);
+    tools.clicks(r#"button "Trust it""#);
+    tools.clicks(r#"button "work""#);
     tools.waits_for(r#"textbox "Message"#);
     tools.fills(r#"textbox "Message"#, "做一个文件");
     tools.does("browser_press", json!({"page": "mia", "key": "Enter"}));
@@ -64,7 +67,7 @@ fn an_agent_gets_to_work_and_is_allowed_something() {
     tools.waits_for(allow);
     assert!(mock.agent.requests()[0].mentions("做一个文件"));
     assert!(!made.exists());
-    tools.does("mia_wait", json!({"at": "/bots", "present": "阿青"}));
+    tools.does("mia_wait", json!({"at": "/bots", "present": "Tech lead"}));
     tools.does("mia_wait", json!({"at": "/sessions", "present": "Asking"}));
     tools.clicks(allow);
     tools.does(
@@ -155,12 +158,11 @@ fn a_key_that_is_typed_does_not_come_back() {
     let mut tools = Tools::on(&desktop, &["mcp"]);
     tools.wait_for_window(&desktop);
     tools.clicks(r#"button "Settings""#);
-    tools.clicks(r#"tab "Providers""#);
-    tools.clicks(r#"button "Add a provider""#);
-    tools.clicks(r#" "Another one"#);
-    tools.fills(r#"textbox "Key""#, KEY);
+    tools.clicks(r#"tab "Agents""#);
+    tools.clicks(r#"Claude Code"#);
+    tools.fills(r#"textbox "Value""#, KEY);
     let outline = tools.outline();
-    assert!(outline.contains(r#"textbox "Key""#), "{outline}");
+    assert!(outline.contains(r#"textbox "Value""#), "{outline}");
     assert!(!outline.contains("QZQZ"), "{outline}");
 }
 

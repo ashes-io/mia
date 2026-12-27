@@ -24,7 +24,6 @@ let-all-bots-go-on = 恢復所有bot
 switch-to = 切換到{ $view }
 tell-named = 傳送給{ $name }：{ $words }
 
-new-bot = 新建bot
 profile = 個人檔案
 changes = 改動
 items = 事項

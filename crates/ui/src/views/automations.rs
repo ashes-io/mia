@@ -118,21 +118,27 @@ impl Automations {
     /// What stands there as long as nothing wakes any bot.
     fn nothing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
-        let has_bots = !self.desk.read(cx).workbench().bots.is_empty();
+        let workbench = self.desk.read(cx).workbench();
+        let has_bots = !workbench.bots.is_empty();
+        let trusted = workbench.projects.iter().find(|p| p.trusted).map(|p| p.id);
         let title = l.no_automations_yet();
         let hint = match has_bots {
             true => l.what_an_automation_is(),
             false => l.no_bot_to_wake(),
         };
         let desk = self.desk.clone();
-        let begin = match has_bots {
-            true => main_button("new-automation", l.new_automation()),
-            false => main_button("new-bot", l.create_a_bot()),
+        let begin = match (has_bots, trusted) {
+            (true, _) => main_button("new-automation", l.new_automation()),
+            (false, Some(_)) => main_button("open-project", l.open_project()),
+            (false, None) => main_button("add-project", l.add_a_project()),
         };
         let begin = begin.on_click(move |_, _, cx| {
-            desk.update(cx, |desk, cx| match has_bots {
-                true => desk.begin_automation(None, cx),
-                false => desk.go(Page::NewBot, cx),
+            desk.update(cx, |desk, cx| match (has_bots, trusted) {
+                (true, _) => desk.begin_automation(None, cx),
+                (false, Some(project)) => {
+                    desk.open(crate::window::pane::Content::Room { project }, cx);
+                }
+                (false, None) => desk.go(Page::Projects, cx),
             });
         });
         div()

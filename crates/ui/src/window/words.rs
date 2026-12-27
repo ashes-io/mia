@@ -9,7 +9,6 @@ impl Language {
     pub fn page(self, page: Page) -> &'static str {
         match page {
             Page::Inbox => self.waits_for_you(),
-            Page::NewBot => self.new_bot(),
             Page::Overview => self.overview(),
             Page::Messages => self.messages(),
             Page::Automations => self.automations(),
