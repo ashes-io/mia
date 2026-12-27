@@ -9,6 +9,7 @@ place-that-waits = { $place }, { $needs }
 bots = Bots
 create-bot = Create a bot
 name-is-enough = A name is enough
+six-bots-for-every-duty = Six bots for every duty
 used-today = Today { $tokens }
 all-pause = Let everybody pause
 all-go-on = Let everybody go on

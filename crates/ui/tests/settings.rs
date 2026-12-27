@@ -1834,6 +1834,47 @@ async fn a_duty_of_the_users_own_is_there_in_every_team(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+async fn creating_a_default_team_in_team_settings_opens_its_six_duty_table(
+    cx: &mut TestAppContext,
+) {
+    let mut user = with_teams(&TeamSettings::default(), cx).await;
+    assert!(user.sees("No team yet"));
+
+    user.click("Create default team");
+    user.wait(|user| user.kept(TeamSettings::NAME).is_some());
+
+    let teams = kept_teams(&user);
+    assert_eq!(teams.teams.len(), 1);
+    assert_eq!(teams.teams[0].name, "Default team");
+    assert_eq!(teams.usual, Some(teams.teams[0].id));
+    assert_eq!(teams.teams[0].rows.len(), 6);
+
+    let mut workbench = user.workbench();
+    for cmd in user.asked() {
+        if let Command::Bot(BotCommand::Create { bot, .. }) = cmd {
+            workbench.bots.push(bot);
+        }
+    }
+    workbench.settings.insert(
+        TeamSettings::NAME.into(),
+        serde_json::to_value(&teams).unwrap(),
+    );
+    user.show(Ok(workbench));
+    assert_eq!(user.find("Name of the team").value(), Some("Default team"));
+
+    // Clicking the header button creates and selects "Default team 2" while keeping usual.
+    user.click("Create default team");
+    user.wait(|user| kept_teams(user).teams.len() == 2);
+    let teams_two = kept_teams(&user);
+    assert_eq!(teams_two.teams[1].name, "Default team 2");
+    assert_eq!(teams_two.usual, Some(teams.teams[0].id));
+    assert_eq!(
+        user.find("Name of the team").value(),
+        Some("Default team 2")
+    );
+}
+
+#[gpui_kit::test]
 async fn other_computers_shows_warning_turns_on_pairs_and_turns_away_a_device(
     cx: &mut TestAppContext,
 ) {

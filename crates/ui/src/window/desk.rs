@@ -15,9 +15,9 @@ use gpui_kit::{
 use jiff::Timestamp;
 use mia_domain::{
     AgentId, AgentSettings, AutomationId, Bot, BotCommand, BotId, BrowserSettings, ChainId,
-    Command, Deed, DutyId, Item, ItemId, MissionId, Mode, NewSession, PageId, Presence, Proposal,
-    ProviderId, Refused, Session, SessionCommand, SessionId, SessionState, Space, UserSettings,
-    Words, Workbench,
+    Command, Deed, DutyId, Item, ItemId, MissionId, Mode, NewSession, PageId, Presence, ProjectId,
+    Proposal, ProviderId, Refused, Session, SessionCommand, SessionId, SessionState, Space,
+    UserSettings, Words, Workbench,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -282,6 +282,10 @@ pub struct Desk {
     chain: Option<ChainId>,
     /// A session that is about to begin, and is opened then.
     awaited: Option<SessionId>,
+    /// The Home of a newly created bot that is opened as soon as the service reports it.
+    awaited_home: Option<(BotId, Option<ProjectId>)>,
+    /// Guards one-click default team creation against double-clicks while commands are in flight.
+    creating_default_team: bool,
     /// The bot that the user has just created, until mia knows it.
     coming: Option<Bot>,
     coming_failed: bool,
@@ -392,6 +396,8 @@ impl Desk {
             template: None,
             chain: None,
             awaited: None,
+            awaited_home: None,
+            creating_default_team: false,
             coming: None,
             coming_failed: false,
             unsent_to_bot: HashMap::new(),
@@ -434,6 +440,19 @@ impl Desk {
         {
             self.awaited = None;
             self.open(session, cx);
+        }
+        if let Some((bot, project)) = self.awaited_home {
+            let home = match project {
+                Some(project) => self
+                    .workbench
+                    .home(Space::in_project(bot, project))
+                    .map(|it| it.id),
+                None => self.home_of(bot),
+            };
+            if let Some(home) = home {
+                self.awaited_home = None;
+                self.open(home, cx);
+            }
         }
         let workbench = &self.workbench;
         self.coming.take_if(|bot| workbench.bot(bot.id).is_some());
@@ -1096,6 +1115,43 @@ impl Desk {
         match self.workbench.session(session) {
             Some(_) => self.open(session, cx),
             None => self.awaited = Some(session),
+        }
+    }
+
+    pub fn is_creating_default_team(&self) -> bool {
+        self.creating_default_team
+    }
+
+    pub fn set_creating_default_team(&mut self, creating: bool, cx: &mut Context<Self>) {
+        if self.creating_default_team != creating {
+            self.creating_default_team = creating;
+            cx.notify();
+        }
+    }
+
+    /// Opens the Home of `bot` in `project` (or its main Home when `project` is `None`) at once if
+    /// known, or as soon as the service reports it.
+    pub fn open_or_await_home(
+        &mut self,
+        bot: BotId,
+        project: Option<ProjectId>,
+        cx: &mut Context<Self>,
+    ) {
+        let home = match project {
+            Some(project) => self
+                .workbench
+                .home(Space::in_project(bot, project))
+                .map(|it| it.id),
+            None => self.home_of(bot),
+        };
+        match home {
+            Some(home) => {
+                self.awaited_home = None;
+                self.open(home, cx);
+            }
+            None => {
+                self.awaited_home = Some((bot, project));
+            }
         }
     }
 

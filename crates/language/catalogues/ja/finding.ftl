@@ -8,6 +8,7 @@ to-find-the-overview = overview everybody grid all busy work 一覧 全員 作�
 to-find-messages = messages mail メッセージ
 to-find-automations = automations schedule cron 自動化 予定
 to-find-a-new-bot = new create add bot 新規 作成 追加
+to-find-creating-a-default-team = create default team roster squad bots 標準 デフォルト チーム 一括 作成 メンバー
 to-find-projects = projects add folder プロジェクト 追加 フォルダー
 to-find-the-settings = settings preferences options 設定 オプション
 to-find-a-new-session = start open agent direct 開始 開く

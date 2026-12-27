@@ -52,6 +52,55 @@ set! {
     }
 }
 
+/// Whether a drawn person is male or female, so a picked given name matches their portrait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Gender {
+    Male,
+    Female,
+}
+
+impl Gender {
+    pub const ALL: [Self; 2] = [Self::Male, Self::Female];
+}
+
+impl Person {
+    pub fn gender(self) -> Gender {
+        match self {
+            Self::Star
+            | Self::Elder
+            | Self::Beanie
+            | Self::Suit
+            | Self::Goggles
+            | Self::Chef
+            | Self::RedBeard
+            | Self::Captain
+            | Self::Detective
+            | Self::Turban
+            | Self::Mohawk => Gender::Male,
+            Self::Headphones
+            | Self::Pencil
+            | Self::Raincoat
+            | Self::StrawHat
+            | Self::Curls
+            | Self::Headscarf
+            | Self::Hairband
+            | Self::Witch
+            | Self::Astronaut
+            | Self::TwinTails
+            | Self::Flower
+            | Self::Pearls
+            | Self::Doctor => Gender::Female,
+        }
+    }
+
+    pub fn of_gender(gender: Gender) -> impl Iterator<Item = Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(move |person| person.gender() == gender)
+    }
+}
+
 set! {
     Animal {
         Cat = "cat",
@@ -155,6 +204,29 @@ impl Portrait {
         }
     }
 
+    /// Picks uniformly among the least-used people of `gender`, never crossing gender or into
+    /// animals.
+    pub fn random_person(gender: Gender, dice: u128, taken: &[Self]) -> Self {
+        let with_uses: Vec<_> = Person::of_gender(gender)
+            .map(|person| {
+                let portrait = Self::Drawn(Character::Person(person));
+                let uses = taken.iter().filter(|other| **other == portrait).count();
+                (portrait, uses)
+            })
+            .collect();
+        let least = with_uses
+            .iter()
+            .map(|(_, uses)| *uses)
+            .min()
+            .expect("each gender has people");
+        let candidates: Vec<_> = with_uses
+            .into_iter()
+            .filter(|(_, uses)| *uses == least)
+            .map(|(portrait, _)| portrait)
+            .collect();
+        candidates[(dice % candidates.len() as u128) as usize]
+    }
+
     /// The picture of the user's own, if it is one.
     pub fn picture(self) -> Option<PictureId> {
         match self {
@@ -253,5 +325,90 @@ mod tests {
         } });
         assert_eq!(serde_json::to_value(portrait).unwrap(), kept);
         assert_eq!(serde_json::from_value::<Portrait>(kept).unwrap(), portrait);
+    }
+
+    #[test]
+    fn every_person_has_a_verified_gender() {
+        assert_eq!(Gender::ALL, [Gender::Male, Gender::Female]);
+        let males: Vec<_> = Person::of_gender(Gender::Male).collect();
+        let females: Vec<_> = Person::of_gender(Gender::Female).collect();
+        assert_eq!(
+            males,
+            [
+                Person::Star,
+                Person::Elder,
+                Person::Beanie,
+                Person::Suit,
+                Person::Goggles,
+                Person::Chef,
+                Person::RedBeard,
+                Person::Captain,
+                Person::Detective,
+                Person::Turban,
+                Person::Mohawk,
+            ]
+        );
+        assert_eq!(
+            females,
+            [
+                Person::Headphones,
+                Person::Pencil,
+                Person::Raincoat,
+                Person::StrawHat,
+                Person::Curls,
+                Person::Headscarf,
+                Person::Hairband,
+                Person::Witch,
+                Person::Astronaut,
+                Person::TwinTails,
+                Person::Flower,
+                Person::Pearls,
+                Person::Doctor,
+            ]
+        );
+        assert_eq!(males.len() + females.len(), Person::ALL.len());
+    }
+
+    #[test]
+    fn random_person_stays_within_its_gender_and_prefers_least_used() {
+        let mut taken: Vec<_> = Person::of_gender(Gender::Male)
+            .take(9)
+            .map(|p| Portrait::Drawn(Character::Person(p)))
+            .collect();
+        // Opposite-gender and animal portraits do not affect the male pool.
+        taken.push(Portrait::Drawn(Character::Person(Person::Witch)));
+        taken.push(Portrait::Drawn(Character::Animal(Animal::Fox)));
+
+        let picked: HashSet<_> = (0..32)
+            .map(|dice| Portrait::random_person(Gender::Male, dice, &taken))
+            .collect();
+        assert_eq!(
+            picked,
+            HashSet::from([
+                Portrait::Drawn(Character::Person(Person::Turban)),
+                Portrait::Drawn(Character::Person(Person::Mohawk)),
+            ])
+        );
+
+        // Once every male portrait is used once, and two are used twice, only the nine used once
+        // are picked — never a female portrait or an animal.
+        let all_males: Vec<_> = Person::of_gender(Gender::Male)
+            .map(|p| Portrait::Drawn(Character::Person(p)))
+            .collect();
+        let mut crowded = all_males.clone();
+        crowded.push(all_males[0]);
+        crowded.push(all_males[1]);
+        let picked: HashSet<_> = (0..64)
+            .map(|dice| Portrait::random_person(Gender::Male, dice, &crowded))
+            .collect();
+        assert_eq!(picked.len(), 9);
+        assert!(!picked.contains(&all_males[0]));
+        assert!(!picked.contains(&all_males[1]));
+        for portrait in &picked {
+            let Portrait::Drawn(Character::Person(person)) = portrait else {
+                panic!("expected a person portrait, got {portrait:?}");
+            };
+            assert_eq!(person.gender(), Gender::Male);
+        }
     }
 }

@@ -11,6 +11,7 @@ to-find-the-overview = overview everybody grid all busy work
 to-find-messages = messages mail
 to-find-automations = automations schedule cron
 to-find-a-new-bot = new create add bot
+to-find-creating-a-default-team = create default team roster squad bots six
 to-find-projects = projects add folder
 to-find-the-settings = settings preferences options
 to-find-a-new-session = start open agent direct

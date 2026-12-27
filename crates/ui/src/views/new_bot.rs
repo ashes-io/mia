@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use gpui_kit::{
     base,
     component::{
-        StyledExt as _, WindowExt as _,
+        Disableable as _, StyledExt as _, WindowExt as _,
         checkbox::Checkbox,
         input::{InputEvent, TextareaState},
     },
@@ -18,9 +18,12 @@ use uuid::Uuid;
 
 use super::{beside_each_other, head};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, FormLine, KeyboardRing as _, Language, Measures as _,
-    Surfaces as _, TextSize as _,
-    bot::{Paper, Setup, TEMPLATES, Who, free_portraits, one_line, setup_lines},
+    ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Language,
+    Measures as _, Surfaces as _, TextSize as _,
+    bot::{
+        Paper, Setup, TEMPLATES, Who, create_default_team, draft_random_bot, free_portraits,
+        next_seed, one_line, setup_lines,
+    },
     button, form, form_name, height, hint, main_button, pt, radius, small_button, spoken, switch,
     window::{
         desk::{Desk, Page},
@@ -456,11 +459,48 @@ impl NewBot {
         }));
     }
 
+    /// Fills a random gender-matched `(name, Person portrait, template)` in one click.
+    fn randomize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let l = cx.language();
+        let current_name = one_line(&self.name.read(cx).value());
+        let current_portrait = Some(self.portrait(cx));
+        let bots = self.desk.read(cx).workbench().bots.clone();
+        let drafted = draft_random_bot(
+            l,
+            &bots,
+            (!current_name.is_empty()).then_some(current_name.as_str()),
+            current_portrait,
+            next_seed(),
+        );
+        let template = &TEMPLATES[drafted.template];
+        self.template = Some(drafted.template);
+        self.portrait = Some(drafted.portrait);
+        self.problem = None;
+        self.name
+            .update(cx, |state, cx| state.set_value(drafted.name, window, cx));
+        let draft = &self.drafts[drafted.template];
+        draft.position.update(cx, |state, cx| {
+            state.set_value(template.name(l), window, cx)
+        });
+        draft
+            .job
+            .update(cx, |state, cx| state.set_value(template.job(l), window, cx));
+        draft
+            .identity
+            .update(cx, |paper, cx| paper.replace(template.identity(), cx));
+        cx.notify();
+    }
+
     /// Who it is going to be, and the button that brings it to life.
     fn who(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let l = cx.language();
         let p = cx.palette();
         let name = one_line(&self.name.read(cx).value());
+        let randomize = button("randomize-bot", l.randomize_bot())
+            .icon(Icon::Chance.regular())
+            .w_full()
+            .h(height::ROW)
+            .on_click(cx.listener(|this, _, window, cx| this.randomize(window, cx)));
         let create = match name.as_str() {
             "" => l.create_the_bot().into(),
             name => l.create_named(name),
@@ -483,7 +523,11 @@ impl NewBot {
             job: &self.draft().job,
         };
         who.show(
-            [create.into_any_element(), hint.into_any_element()],
+            [
+                randomize.into_any_element(),
+                create.into_any_element(),
+                hint.into_any_element(),
+            ],
             wide,
             move |portrait, _, cx| {
                 this.update(cx, |this, cx| {
@@ -662,11 +706,17 @@ impl Render for NewBot {
             .child(form_name(l.how_it_works(), None, cx))
             .children(setup)
             .child(self.identity(cx));
+        let create_default = small_button("create-default-team", l.create_default_team())
+            .icon(Icon::Team.regular())
+            .disabled(self.desk.read(cx).is_creating_default_team())
+            .on_click(cx.listener(|this, _, _, cx| {
+                create_default_team(&this.desk, None, cx);
+            }));
         div()
             .id("new-bot")
             .v_flex()
             .size_full()
-            .child(head(l.page(Page::NewBot), l.what_a_bot_is(), &self.desk))
+            .child(head(l.page(Page::NewBot), l.what_a_bot_is(), &self.desk).child(create_default))
             .child(
                 div().flex().flex_1().min_h_0().children(beside).child(
                     div()

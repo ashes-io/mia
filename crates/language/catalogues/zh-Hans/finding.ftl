@@ -8,6 +8,7 @@ to-find-the-overview = overview everybody grid all busy work 总览 全部 正�
 to-find-messages = messages mail 消息
 to-find-automations = automations schedule cron 自动化 定时
 to-find-a-new-bot = new create add bot 新建 添加
+to-find-creating-a-default-team = create default team roster squad bots 一键 默认 团队 阵容 创建 建队
 to-find-projects = projects add folder 项目 添加 文件夹
 to-find-the-settings = settings preferences options 设置 选项
 to-find-a-new-session = start open agent direct 开始 打开

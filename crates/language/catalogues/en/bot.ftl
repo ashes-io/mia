@@ -93,6 +93,7 @@ begin-with = Begin with
 what-an-identity-is = Who it is, how it works and what it must never do. It reads this before everything else.
 no-identity-yet = Nothing yet. It gets along with its job alone, but works better when it knows what matters to you.
 how-it-works = How it works
+randomize-bot = Randomize
 create-the-bot = Create the bot
 pause = Pause
 only-you-and-bots-wake-it = Nothing wakes it but you and other bots.

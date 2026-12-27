@@ -17,9 +17,9 @@ use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Icon, KeyboardRing as _, Measures as _,
     STRONG, Surfaces as _, TextSize as _,
     album::Thing,
-    bot::{Setup, TEMPLATES, free_portraits},
-    bust, chip, choice, circle, form, form_name, heading, icon_button, main_button,
-    main_icon_button, pt, spoken, text_field,
+    bot::{STARTER_TEMPLATES, Setup, TEMPLATES, create_default_team, free_portraits},
+    bust, chip, choice, circle, form, heading, icon_button, main_button, main_icon_button, pt,
+    small_button, spoken, text_field,
     window::desk::Desk,
     words_field::{WordsField, Wrote},
 };
@@ -299,7 +299,10 @@ impl Start {
         let state = self.desk.read(cx);
         let now = state.now();
         let portraits = free_portraits(&state.workbench().bots);
-        let cards = TEMPLATES.iter().zip(portraits).enumerate();
+        let cards = TEMPLATES[..STARTER_TEMPLATES]
+            .iter()
+            .zip(portraits)
+            .enumerate();
         let cards = cards.map(|(nth, (template, portrait))| {
             let desk = self.desk.clone();
             let card = base::Button::new(ElementId::named_usize("template", nth))
@@ -405,9 +408,27 @@ impl Render for Start {
             )
             .child(field)
             .child(
-                form_name(l.or_ask_a_bot(), None, cx)
+                div()
+                    .h_flex()
                     .flex_none()
-                    .mt(pt(20.)),
+                    .mt(pt(20.))
+                    .pt(pt(10.))
+                    .justify_between()
+                    .gap(pt(12.))
+                    .child(
+                        spoken(l.or_ask_a_bot())
+                            .min_w_0()
+                            .list()
+                            .font_weight(STRONG),
+                    )
+                    .child(
+                        small_button("create-default-team", l.create_default_team())
+                            .icon(Icon::Team.regular())
+                            .disabled(self.desk.read(cx).is_creating_default_team())
+                            .on_click(cx.listener(|start, _, _, cx| {
+                                create_default_team(&start.desk, None, cx);
+                            })),
+                    ),
             )
             .child(self.templates(cx).flex_none())
             .child(div().flex_1())

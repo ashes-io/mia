@@ -32,7 +32,9 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
-    TextSize as _, Zoom, pt, radius, sign, spoken, user_picture,
+    TextSize as _, Zoom,
+    bot::create_default_team,
+    pt, radius, sign, spoken, user_picture,
     views::{new_item, new_session, settings::places},
 };
 
@@ -91,6 +93,7 @@ pub enum Deed {
     Pause(BotId, bool),
     PauseAll(bool),
     ShowInstructions,
+    CreateDefaultTeam,
     SteerMission(MissionId, bool),
     Quit,
 }
@@ -391,6 +394,9 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
         }
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
         Goal::NewSession => new_session::open(desk, window, cx),
+        Goal::Do(Deed::CreateDefaultTeam) => {
+            create_default_team(desk, None, cx);
+        }
         Goal::Do(Deed::ShowInstructions) => {
             let session = desk.read(cx).current().map(|session| session.id);
             if let Some(session) = session {
@@ -437,7 +443,7 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             Deed::Speak(language) => desk.set_language(language, cx),
             Deed::Pause(bot, paused) => desk.send(BotCommand::Pause { bot, paused }, cx),
             Deed::PauseAll(paused) => desk.pause_all(paused, cx),
-            Deed::ShowInstructions => {}
+            Deed::CreateDefaultTeam | Deed::ShowInstructions => {}
             Deed::SteerMission(id, pause) => {
                 let command = match pause {
                     true => MissionCommand::Stop(id),
@@ -782,6 +788,11 @@ impl Language {
             ));
         }
         deeds.push(deed(
+            Deed::CreateDefaultTeam,
+            self.create_default_team().into(),
+            self.to_find_creating_a_default_team(),
+        ));
+        deeds.push(deed(
             Deed::ToggleColumn,
             self.show_or_hide_side_column().into(),
             self.to_find_the_side_column(),
@@ -1083,6 +1094,7 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             Deed::Pause(_, false) | Deed::PauseAll(false) | Deed::SteerMission(_, false) => {
                 Icon::Play
             }
+            Deed::CreateDefaultTeam => Icon::Team,
             Deed::ShowInstructions => Icon::Read,
             Deed::Quit => Icon::Quit,
         },

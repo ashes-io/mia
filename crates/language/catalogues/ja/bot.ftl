@@ -62,6 +62,7 @@ begin-with = だれから始めますか
 what-an-identity-is = 何者で、どう働き、何をしてはいけないか。ボットが最初に読みます。
 no-identity-yet = まだ空です。役割だけでも働けますが、大切にしていることを伝えるとうまくいきます。
 how-it-works = 動かし方
+randomize-bot = ランダム
 create-the-bot = ボットを作成
 pause = 一時停止
 only-you-and-bots-wake-it = あなたとほかのボットだけが起こします。
