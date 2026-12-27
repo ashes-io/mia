@@ -442,10 +442,12 @@ impl Core {
                         ))
                     }
                     Err(error) => {
+                        let now = core.now();
                         let hurdle = Hurdle::from(error);
-                        if let Ok(session) = core.existing(worker_id)
-                            && let Some(landing) = &mut session.landing
-                        {
+                        if let Ok(session) = core.existing(worker_id) {
+                            let landing = session
+                                .landing
+                                .get_or_insert_with(|| Landing::new(Default::default(), now));
                             landing.hurdle = Some(hurdle.clone());
                         }
                         core.look(worker_id);
@@ -974,6 +976,7 @@ fn next_landing(was: Option<Landing>, review: &Review, now: jiff::Timestamp) -> 
         }
     };
     if is_new {
+        landing.hurdle = None;
         landing.enter(LandingState::WithBot, now);
     }
     landing.extent = extent;

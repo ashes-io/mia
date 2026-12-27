@@ -519,8 +519,8 @@ fn bot_owned_merge_and_discard_worker_land_changes_without_pestering_user_and_su
     )
     .unwrap();
 
-    let w1 = bench.stage.enter();
-    let w2 = bench.stage.enter();
+    let first_actor = bench.stage.enter();
+    let second_actor = bench.stage.enter();
     let wb = bench.now();
     let builder_session = wb
         .sessions
@@ -534,6 +534,12 @@ fn bot_owned_merge_and_discard_worker_land_changes_without_pestering_user_and_su
         .find(|s| s.template.as_deref() == Some("researcher"))
         .unwrap()
         .clone();
+    let builder_wt_folder = builder_session.worktree.as_ref().unwrap().folder.clone();
+    let (w1, w2) = if first_actor.setup.folder.path() == builder_wt_folder {
+        (first_actor, second_actor)
+    } else {
+        (second_actor, first_actor)
+    };
 
     let w1_folder = w1.setup.folder.path().to_owned();
     let w2_folder = w2.setup.folder.path().to_owned();
@@ -700,6 +706,12 @@ fn bot_owned_merge_and_discard_worker_land_changes_without_pestering_user_and_su
         conflict_err.contains("both sides have changed") || conflict_err.contains("codec.rs"),
         "{conflict_err}"
     );
+    let wb = bench.now();
+    let w3_landing = wb
+        .session(w3_id)
+        .and_then(|s| s.landing.as_ref())
+        .expect("landing initialized with conflict hurdle");
+    assert!(matches!(w3_landing.hurdle, Some(Hurdle::Conflicts(_))));
     assert!(
         w3_folder.join("codec.rs").exists(),
         "conflicting worktree preserved"
