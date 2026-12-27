@@ -2,6 +2,7 @@
 
 a-mission = ミッション
 show-the-mission = ミッションを表示
+show-project-room = プロジェクトルームを表示
 pause-the-mission = ミッションを一時停止します。再開するまで全員が止まります。
 led-by = { $bot }が指揮
 looked-after-by = { $bot }が担当
@@ -13,6 +14,7 @@ goal-is-reached = 目標達成
 goal-is-given-up = 断念
 
 parts-done = { NUMBER($done) } / { NUMBER($all) } 完了
+dividing-the-work = 作業を分割中…
 tokens-of-the-limit = { $used } / { $limit } トークン
 so-many-at-once = 同時 { NUMBER($count) }
 
@@ -46,6 +48,8 @@ usage-is-not-reported = 未報告
 
 how-it-is-arranged = 連携のしかた
 the-board = ボード
+swarm-tasks = タスク
+swarm-tasks-progress = タスク { NUMBER($done) }/{ NUMBER($all) }
 who-judges = 判定
 and-more-members = +{ NUMBER($count) }
 

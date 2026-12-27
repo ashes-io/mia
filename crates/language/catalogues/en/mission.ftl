@@ -2,6 +2,7 @@
 
 a-mission = Mission
 show-the-mission = Show the mission
+show-project-room = Show project room
 pause-the-mission = Pause the mission. Nobody goes on until you say so.
 led-by = Led by { $bot }
 looked-after-by = In the care of { $bot }
@@ -13,6 +14,7 @@ goal-is-reached = Goal reached
 goal-is-given-up = Given up
 
 parts-done = { NUMBER($done) } of { NUMBER($all) } done
+dividing-the-work = Dividing the work…
 tokens-of-the-limit = { $used } of { $limit } tokens
 so-many-at-once = { NUMBER($count) } at once
 
@@ -46,6 +48,8 @@ usage-is-not-reported = Not reported
 
 how-it-is-arranged = How they work together
 the-board = Board
+swarm-tasks = Tasks
+swarm-tasks-progress = Tasks { NUMBER($done) }/{ NUMBER($all) }
 who-judges = Judged by
 and-more-members = +{ NUMBER($count) }
 

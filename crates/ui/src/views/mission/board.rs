@@ -2,11 +2,11 @@
 //! faults and rounds, the user's own remarks, and the field below to write to everybody or to
 //! those named with `@`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{
     base::{self, Disableable as _, ScrollBounce, SelectableText},
-    component::{StyledExt as _, Theme, scroll::Scrollbar},
+    component::{StyledExt as _, Theme, button::ButtonVariants as _, scroll::Scrollbar},
     prelude::*,
     *,
 };
@@ -29,7 +29,7 @@ use crate::{
         Bar, Prose, ProseBook, SPEAKS, board_mention_candidates, board_mentions, bubble,
         composer_targets, pictured, speaker, with_links_and_mentions,
     },
-    icon_button, main_icon_button, portrait, pt, radius, sign, spoken, tag,
+    icon_button, main_icon_button, portrait, pt, radius, sign, small_button, spoken, tag,
     team::duty_tag,
     window::{desk::Desk, words::joined},
     words_field::{WordsField, Wrote},
@@ -37,6 +37,11 @@ use crate::{
 
 /// How many lines the board's composer shows before it scrolls.
 const LINES: usize = 6;
+/// Long posts fold after 12 lines or 720 characters into a 10-line preview.
+const FOLD_AFTER_LINES: usize = 12;
+const FOLD_AFTER_CHARS: usize = 720;
+const PREVIEW_LINES: usize = 10;
+const PREVIEW_CHARS: usize = 600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum BoardFilter {
@@ -51,10 +56,11 @@ pub(super) struct BoardView {
     mission: MissionId,
     lines: Vec<BoardLine>,
     filter: BoardFilter,
-    show_filter: bool,
+    has_entries: bool,
+    expanded: HashSet<MessageId>,
     replying_to: Option<MessageId>,
     list: ListState,
-    texts: ProseBook<MessageId>,
+    texts: ProseBook<(MessageId, bool)>,
     albums: HashMap<Option<SessionId>, Entity<Album>>,
     words: Entity<WordsField>,
     posting: Option<Task<()>>,
@@ -123,7 +129,8 @@ impl BoardView {
             mission,
             lines: Vec::new(),
             filter: BoardFilter::All,
-            show_filter: false,
+            has_entries: false,
+            expanded: HashSet::new(),
             replying_to: None,
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
             texts: ProseBook::default(),
@@ -137,17 +144,11 @@ impl BoardView {
 
     fn follow(&mut self, cx: &mut Context<Self>) {
         let workbench = self.desk.read(cx).workbench().clone();
-        let mut show_filter = false;
+        let mut has_entries = false;
         let lines: Vec<_> = match workbench.board(self.mission) {
             Some(board) => {
                 let all = board.all();
-                show_filter = all.len() > 8
-                    || all.iter().any(|entry| {
-                        matches!(
-                            entry,
-                            OnBoard::Message(msg) if matches!(msg.kind, Kind::Judgement { .. })
-                        )
-                    });
+                has_entries = !all.is_empty();
                 let filter = self.filter;
                 all.into_iter()
                     .filter(|entry| matches_filter(entry, filter))
@@ -159,7 +160,7 @@ impl BoardView {
             }
             None => Vec::new(),
         };
-        self.show_filter = show_filter;
+        self.has_entries = has_entries;
         let kept = self
             .lines
             .iter()
@@ -169,6 +170,41 @@ impl BoardView {
         self.list.splice(kept..self.lines.len(), lines.len() - kept);
         self.lines = lines;
         cx.notify();
+    }
+
+    pub(super) fn filter_choice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.has_entries {
+            return None;
+        }
+        let l = cx.language();
+        let current = match self.filter {
+            BoardFilter::All => 0,
+            BoardFilter::Judgements => 1,
+            BoardFilter::Mentions => 2,
+        };
+        let view = cx.weak_entity();
+        Some(
+            choice(
+                "board-filter",
+                [
+                    l.board_filter_all(),
+                    l.board_filter_judgements(),
+                    l.board_filter_mentions(),
+                ],
+                current,
+                move |nth, _, cx| {
+                    let picked = match nth {
+                        1 => BoardFilter::Judgements,
+                        2 => BoardFilter::Mentions,
+                        _ => BoardFilter::All,
+                    };
+                    view.update(cx, |board, cx| board.set_filter(picked, cx))
+                        .ok();
+                },
+                cx,
+            )
+            .into_any_element(),
+        )
     }
 
     fn set_filter(&mut self, filter: BoardFilter, cx: &mut Context<Self>) {
@@ -245,7 +281,7 @@ impl BoardView {
 
     fn prose_for(
         &mut self,
-        id: MessageId,
+        key: (MessageId, bool),
         raw: &str,
         mission: &Mission,
         workbench: &Workbench,
@@ -255,10 +291,13 @@ impl BoardView {
         let desk = self.desk.clone();
         let mission_ref = mission.clone();
         self.texts.draw(
-            id,
+            key,
             Prose::still(raw, mentions),
-            |this, _, cx| {
+            |this, (id, expanded), cx| {
                 this.list.remeasure();
+                if expanded && let Some(idx) = this.lines.iter().position(|line| line.id == id) {
+                    this.list.scroll_to_reveal_item(idx);
+                }
                 cx.notify();
             },
             move |session, event, window, cx| {
@@ -266,6 +305,54 @@ impl BoardView {
             },
             cx,
         )
+    }
+
+    fn prose_with_fold(
+        &mut self,
+        id: MessageId,
+        raw: &str,
+        mission: &Mission,
+        workbench: &Workbench,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let folded = fold_post(raw);
+        let is_expanded = self.expanded.contains(&id);
+        let shown = match (&folded, is_expanded) {
+            (Some(preview), false) => preview.as_str(),
+            _ => raw,
+        };
+        let prose = self.prose_for((id, is_expanded), shown, mission, workbench, cx);
+        let toggle = folded.map(|_| {
+            let l = cx.language();
+            let label = if is_expanded {
+                l.show_less()
+            } else {
+                l.show_all()
+            };
+            div()
+                .flex()
+                .child(
+                    small_button(("fold-post", id.0 as usize), label)
+                        .ghost()
+                        .on_click(cx.listener(move |board, _, _, cx| {
+                            let expanded = if !board.expanded.remove(&id) {
+                                board.expanded.insert(id);
+                                true
+                            } else {
+                                false
+                            };
+                            board.list.remeasure();
+                            if expanded
+                                && let Some(idx) = board.lines.iter().position(|line| line.id == id)
+                            {
+                                board.list.scroll_to_reveal_item(idx);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        });
+        (prose, toggle)
     }
 
     fn line(&mut self, entry: BoardLine, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -392,8 +479,9 @@ impl BoardView {
         };
         let album = self.album(session, cx);
         let pictures = shown_pictures(&album, &post.words, cx);
-        let prose = (!post.words.text.is_empty())
-            .then(|| self.prose_for(post.id, &post.words.text, mission, workbench, cx));
+        let (prose, toggle) = (!post.words.text.is_empty())
+            .then(|| self.prose_with_fold(post.id, &post.words.text, mission, workbench, cx))
+            .map_or((None, None), |(p, t)| (Some(p), t));
         let body = div()
             .v_flex()
             .max_w_full()
@@ -403,7 +491,8 @@ impl BoardView {
             .card(cx)
             .reading()
             .children(pictures)
-            .children(prose);
+            .children(prose)
+            .children(toggle);
         self.framed(
             EntryFrame {
                 id: post.id,
@@ -445,14 +534,18 @@ impl BoardView {
                 self.judgement_card(message, passed, mission, workbench, cx)
             }
             _ => {
-                let prose = self.prose_for(message.id, &message.text, mission, workbench, cx);
+                let (prose, toggle) =
+                    self.prose_with_fold(message.id, &message.text, mission, workbench, cx);
                 div()
+                    .v_flex()
                     .max_w_full()
+                    .gap(pt(6.))
                     .px(pt(12.))
                     .py(pt(8.))
                     .card(cx)
                     .reading()
                     .child(prose)
+                    .children(toggle)
             }
         };
         let label = match kind_label {
@@ -533,7 +626,7 @@ impl BoardView {
                     .children(checked)
                     .into_any_element()
             }
-            None => self.prose_for(message.id, &message.text, mission, workbench, cx),
+            None => self.prose_for((message.id, true), &message.text, mission, workbench, cx),
         };
 
         let item_pill = item.map(|item| {
@@ -871,40 +964,6 @@ impl Render for BoardView {
                 .child(Scrollbar::vertical(&self.list))
                 .into_any_element(),
         };
-        let filter_bar = self.show_filter.then(|| {
-            let current = match self.filter {
-                BoardFilter::All => 0,
-                BoardFilter::Judgements => 1,
-                BoardFilter::Mentions => 2,
-            };
-            let view = cx.weak_entity();
-            let switcher = choice(
-                "board-filter",
-                [
-                    l.board_filter_all(),
-                    l.board_filter_judgements(),
-                    l.board_filter_mentions(),
-                ],
-                current,
-                move |nth, _, cx| {
-                    let picked = match nth {
-                        1 => BoardFilter::Judgements,
-                        2 => BoardFilter::Mentions,
-                        _ => BoardFilter::All,
-                    };
-                    view.update(cx, |board, cx| board.set_filter(picked, cx))
-                        .ok();
-                },
-                cx,
-            );
-            div()
-                .flex_none()
-                .h_flex()
-                .justify_end()
-                .px(pt(12.))
-                .pb(pt(4.))
-                .child(switcher)
-        });
         div()
             .id("board")
             .role(Role::Region)
@@ -913,10 +972,56 @@ impl Render for BoardView {
             .v_flex()
             .size_full()
             .overflow_hidden()
-            .children(filter_bar)
             .child(middle)
             .children(self.composer(cx))
     }
+}
+
+fn fold_post(raw: &str) -> Option<String> {
+    if raw.lines().count() <= FOLD_AFTER_LINES && raw.chars().count() <= FOLD_AFTER_CHARS {
+        return None;
+    }
+    let mut preview = String::new();
+    let mut chars = 0;
+    let mut open_fence: Option<&'static str> = None;
+    for (idx, line) in raw.lines().enumerate() {
+        if idx >= PREVIEW_LINES || chars >= PREVIEW_CHARS {
+            break;
+        }
+        if idx > 0 {
+            preview.push('\n');
+        }
+        let trimmed = line.trim_start();
+        let fence = if trimmed.starts_with("```") {
+            Some("```")
+        } else if trimmed.starts_with("~~~") {
+            Some("~~~")
+        } else {
+            None
+        };
+        let remaining = PREVIEW_CHARS.saturating_sub(chars);
+        let line_chars = line.chars().count();
+        if line_chars > remaining && fence.is_none() {
+            let cut: String = line.chars().take(remaining).collect();
+            preview.push_str(cut.trim_end());
+            preview.push('…');
+            break;
+        }
+        preview.push_str(line);
+        chars += line_chars;
+        if let Some(marker) = fence {
+            match open_fence {
+                Some(open) if open == marker => open_fence = None,
+                None => open_fence = Some(marker),
+                _ => {}
+            }
+        }
+    }
+    if let Some(marker) = open_fence {
+        preview.push('\n');
+        preview.push_str(marker);
+    }
+    Some(preview)
 }
 
 fn matches_filter(entry: &OnBoard<'_>, filter: BoardFilter) -> bool {

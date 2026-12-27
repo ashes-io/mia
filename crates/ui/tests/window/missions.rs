@@ -843,3 +843,173 @@ async fn halted_mission_auto_opens_side_panel_and_standstill_card_offers_direct_
         "halted mission should auto-open Side panel with Limits control"
     );
 }
+
+#[gpui_kit::test]
+async fn swarm_workspace_switches_between_board_and_inline_tasks_with_active_task_pills(
+    cx: &mut TestAppContext,
+) {
+    let mut user = at_the_mission(sample::swarm_with_board(Language::EN, 1), cx).await;
+    user.resize(1400., 900.);
+
+    // Auto-template missions (team: None) omit the legacy manual Team table from MissionPanel.
+    assert!(
+        !user.see(|window| {
+            window
+                .within("side")
+                .find_all_by_role(Role::Heading)
+                .iter()
+                .any(|it| it.label() == Some("Team"))
+        }),
+        "auto-template mission panel should hide manual Team assignment table"
+    );
+
+    // Close the side panel so only the Swarm workspace itself is on screen.
+    user.click("Side panel");
+    assert!(user.see(|window| window.try_find("side")).is_none());
+
+    // Lead stands above workers in the left column.
+    let stage_buttons = names(&mut user, Role::Button);
+    let celia_pos = stage_buttons
+        .iter()
+        .position(|it| it.starts_with("Celia, Lead, "))
+        .expect("Lead Celia in stage");
+    let field_pos = stage_buttons
+        .iter()
+        .position(|it| it.starts_with("Field, Build, "))
+        .expect("Builder Field in stage");
+    assert!(
+        celia_pos < field_pos,
+        "Lead should stand above workers: celia={celia_pos}, field={field_pos}"
+    );
+
+    // Board filter and active task pills are visible right away even with <= 8 posts.
+    assert!(user.sees("Judgements"));
+    assert!(
+        user.see(|window| {
+            window
+                .within("active-tasks")
+                .find_all_by_role(Role::Button)
+                .iter()
+                .any(|it| {
+                    it.label()
+                        .is_some_and(|l| l.contains("#42 Calculation of prices"))
+                })
+        }),
+        "active task pills should stand above the board"
+    );
+
+    // Switching to Tasks 2/5 shows items and expandable Review gates inline without the side panel.
+    user.click("Tasks 2/5");
+    let gate = "Review round 1 sent back, Review round 2 is being judged";
+    assert!(user.sees(gate));
+    let fault = "With two coupons the discount comes off before the fixed amount.";
+    assert!(!user.sees(fault));
+    user.click_in("stage", gate);
+    assert!(user.sees(fault));
+    user.click("Board");
+    assert!(user.sees("Write to everybody, or mention someone with @…"));
+
+    // While the Lead is still dividing work (0 parts), the progress header says so quietly.
+    let mut planning = swarm();
+    planning
+        .items
+        .retain(|item| item.id == planning.missions[0].terms.goal);
+    user.show(Ok(planning));
+    assert!(user.sees("Dividing the work…"));
+}
+
+#[gpui_kit::test]
+async fn swarm_board_folds_long_posts_and_balances_code_fences(cx: &mut TestAppContext) {
+    let mut workbench = sample::swarm_with_board(Language::EN, 0);
+    let long_post = [
+        "Line 1: summary of the checkout calculation audit",
+        "Line 2: verified currency rounding across locales",
+        "Line 3: checked discount order of operations",
+        "Line 4: inspected tax interaction",
+        "Line 5: reviewed negative subtotal guard",
+        "Line 6: checked single-use coupon redemption",
+        "Line 7: code snippet under test:",
+        "```rust",
+        "fn apply_coupon(subtotal: i64, off: i64) -> i64 {",
+        "    (subtotal - off).max(0)",
+        "}",
+        "```",
+        "Line 13: benchmarked 10k carts",
+        "Line 14: zero allocations in hot path",
+        "Line 15: ready for final gate",
+        "",
+        "Line 16: final tail marker",
+    ]
+    .join("\n");
+    workbench.posts.push(mia_domain::Post {
+        id: mia_domain::MessageId(9_500),
+        mission: id(COUPONS),
+        from: mia_domain::Speaker::Party(Party::Worker(id(FIELD))),
+        words: long_post.into(),
+        wakes: Vec::new(),
+        item: None,
+        answers: None,
+        at: sample::ago(0),
+        hop: 0,
+    });
+
+    let mut user = at_the_mission(workbench, cx).await;
+    user.resize(1400., 900.);
+
+    assert!(user.sees("Show all"));
+    assert!(user.everything().contains("Line 1: summary"));
+    assert!(!user.everything().contains("Line 16: final tail marker"));
+
+    user.click("Show all");
+    user.wait(|user| user.everything().contains("Line 16: final tail marker"));
+    assert!(user.sees("Show less"));
+
+    user.click("Show less");
+    assert!(!user.everything().contains("Line 16: final tail marker"));
+    assert!(user.sees("Show all"));
+}
+
+#[gpui_kit::test]
+async fn narrow_split_pane_swarm_keeps_composer_reachable_and_expands_compact_team_bar(
+    cx: &mut TestAppContext,
+) {
+    let mut user = at_the_mission(sample::swarm_with_board(Language::EN, 20), cx).await;
+    user.resize(440., 760.);
+
+    // Compact team summary bar keeps the full-height board composer anchored inside the viewport.
+    let composer = user
+        .find("Write to everybody, or mention someone with @…")
+        .bounds();
+    assert!(
+        composer.bottom() <= gpui_kit::px(760.),
+        "composer stays within narrow viewport without outer scroll trap: {composer:?}"
+    );
+    assert!(!user.sees("At work"));
+    assert!(!user.sees("Claude Code, 310k"));
+
+    // Expanding the compact team bar reveals member groups and scrollable usage without pushing
+    // the composer off-screen.
+    user.click("Team  ·  3 at work");
+    assert!(user.sees("At work"));
+    let drawer = user
+        .see(|window| window.find("team-drawer"))
+        .bounds()
+        .center();
+    user.turn_wheel(drawer, -300.);
+    assert!(user.sees("Claude Code, 310k"));
+    let composer_open = user
+        .find("Write to everybody, or mention someone with @…")
+        .bounds();
+    assert!(
+        composer_open.bottom() <= gpui_kit::px(760.),
+        "composer stays anchored when team drawer is open: {composer_open:?}"
+    );
+}
+
+#[gpui_kit::test]
+async fn mission_header_offers_one_click_return_to_project_room(cx: &mut TestAppContext) {
+    let mut user = at_the_mission(swarm(), cx).await;
+    user.resize(1400., 900.);
+    user.click("Show project room");
+    assert!(panes(&mut user).contains(&"shop-web".into()));
+}

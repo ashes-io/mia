@@ -200,7 +200,7 @@ where
 
 impl<'a> Scene<'a> {
     /// Who does the work on an item, or did it last. Whoever judges it does not count.
-    fn works_on(&self, item: &Item) -> Option<&One<'a>> {
+    pub(super) fn works_on(&self, item: &Item) -> Option<&One<'a>> {
         let own = &self.mission.terms.duties;
         let mut workers = self.workbench.workers(item.id).rev();
         workers.find_map(|worker| {
