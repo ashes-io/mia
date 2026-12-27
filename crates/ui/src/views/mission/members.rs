@@ -34,9 +34,9 @@ impl MissionView {
         let replaced = &everybody.replaced;
         let on_standby_is = joined([&*count(on_standby), l.standby_uses_nothing()]);
         let groups = [
+            (l.duty(&Duty::Lead, &[]), String::new(), &lead),
             (l.members_at_work().into(), count(at_work), at_work),
             (l.members_on_standby().into(), on_standby_is, on_standby),
-            (l.duty(&Duty::Lead, &[]), String::new(), &lead),
             (l.members_replaced().into(), count(replaced), replaced),
         ];
         let is_empty = groups.iter().all(|(_, _, ones)| ones.is_empty());
@@ -54,6 +54,24 @@ impl MissionView {
             .gap(pt(10.))
             .children(groups)
             .children(nobody)
+    }
+
+    pub(super) fn member_spoken(&self, one: &One, scene: &Scene, cx: &App) -> String {
+        let l = cx.language();
+        let now = scene.people.now;
+        let session = one.session;
+        let own = &scene.mission.terms.duties;
+        let name = l.session(session, scene.workbench);
+        let (_, runs) = l.runs_on(&session.agent, &scene.people);
+        let (_, at) = self.at(one, scene, cx);
+        let since = l.elapsed(now.duration_since(session.since));
+        let appointment = self.appointment_note(one, scene, cx);
+        let mut spoken = vec![name, l.duty(one.duty, own).into(), runs, at.to_string()];
+        if let Some(note) = appointment {
+            spoken.push(note);
+        }
+        spoken.push(since);
+        spoken.join(", ")
     }
 
     fn member(&self, one: &One, scene: &Scene, cx: &App) -> impl IntoElement + use<> {
@@ -108,47 +126,6 @@ impl MissionView {
         let third = appointment.map(|note| small().h(pt(15.)).truncate().child(note));
         let id = session.id;
         let is_current = self.desk.read(cx).is_current(id);
-        let is_replaced = scene
-            .mission
-            .members
-            .iter()
-            .any(|other| other.takes_over == Some(id));
-        let is_member = scene.mission.member(id).is_some();
-        let can_stop =
-            !scene.mission.is_over() && !is_replaced && is_member && session.state.has_program();
-        let can_hand_over =
-            !scene.mission.is_over() && !is_replaced && is_member && session.has_open_job();
-        let mut handover_options: Vec<(AgentChoice, String)> = Vec::new();
-        if can_hand_over {
-            if let Some(team) = &scene.mission.terms.team
-                && let Some(duty_row) = team.row(one.duty)
-            {
-                for entry in &duty_row.entries {
-                    if let mia_domain::Who::Agent(choice) = &entry.who
-                        && choice != &session.agent
-                        && !handover_options.iter().any(|(known, _)| known == choice)
-                    {
-                        let label = l.runs_on(choice, &scene.people).1;
-                        handover_options.push((choice.clone(), label));
-                    }
-                }
-            }
-            for profile in &scene.people.profiles {
-                if profile.id == session.agent.agent {
-                    continue;
-                }
-                let default_choice = AgentChoice {
-                    agent: profile.id.clone(),
-                    selection: Selection::default(),
-                };
-                if !handover_options
-                    .iter()
-                    .any(|(known, _)| known == &default_choice)
-                {
-                    handover_options.push((default_choice, profile.name.clone()));
-                }
-            }
-        }
         let row = base::Button::new(ElementId::Uuid(id.into()))
             .accessibility_label(spoken.join(", "))
             .aria_selected(is_current)
@@ -188,8 +165,60 @@ impl MissionView {
                     .size(pt(14.))
                     .children(stands.map(|it| sign(it, pt(14.), cx))),
             );
+        self.with_member_menu(row, one, scene, cx)
+    }
+
+    pub(super) fn with_member_menu(
+        &self,
+        row: base::Button,
+        one: &One,
+        scene: &Scene,
+        cx: &App,
+    ) -> AnyElement {
+        let l = cx.language();
+        let session = one.session;
+        let id = session.id;
+        let is_replaced = scene
+            .mission
+            .members
+            .iter()
+            .any(|other| other.takes_over == Some(id));
+        let is_member = scene.mission.member(id).is_some();
         if !is_member {
             return row.into_any_element();
+        }
+        let can_stop = !scene.mission.is_over() && !is_replaced && session.state.has_program();
+        let can_hand_over = !scene.mission.is_over() && !is_replaced && session.has_open_job();
+        let mut handover_options: Vec<(AgentChoice, String)> = Vec::new();
+        if can_hand_over {
+            if let Some(team) = &scene.mission.terms.team
+                && let Some(duty_row) = team.row(one.duty)
+            {
+                for entry in &duty_row.entries {
+                    if let mia_domain::Who::Agent(choice) = &entry.who
+                        && choice != &session.agent
+                        && !handover_options.iter().any(|(known, _)| known == choice)
+                    {
+                        let label = l.runs_on(choice, &scene.people).1;
+                        handover_options.push((choice.clone(), label));
+                    }
+                }
+            }
+            for profile in &scene.people.profiles {
+                if profile.id == session.agent.agent {
+                    continue;
+                }
+                let default_choice = AgentChoice {
+                    agent: profile.id.clone(),
+                    selection: Selection::default(),
+                };
+                if !handover_options
+                    .iter()
+                    .any(|(known, _)| known == &default_choice)
+                {
+                    handover_options.push((default_choice, profile.name.clone()));
+                }
+            }
         }
         let desk = self.desk.clone();
         row.context_menu(crate::live_menu(move |mut menu, l, _, _| {

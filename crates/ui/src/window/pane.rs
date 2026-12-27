@@ -252,6 +252,28 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         Some(Content::Mission { mission }) => workbench.mission(mission),
         _ => None,
     };
+    let project_for_room = steer
+        .and_then(|mission| mission.space.project)
+        .filter(|project| {
+            workbench.project(*project).is_some_and(|p| p.trusted)
+                && panes
+                    .pane_of(&Content::Room { project: *project })
+                    .is_none()
+        });
+    let project_room = || {
+        project_for_room.map(|project| {
+            let desk = desk.clone();
+            let room = Content::Room { project };
+            icon_button("project-room", Icon::Messages, l.show_project_room()).on_click(
+                move |event, _, cx| {
+                    desk.update(cx, |desk, cx| match event.modifiers().secondary(cx) {
+                        true => desk.open_beside(room, cx),
+                        false => desk.open(room, cx),
+                    });
+                },
+            )
+        })
+    };
     let steer = steer.and_then(|mission| pause(desk, mission, l));
     let has_panels = !state.offered_panels().is_empty();
     let buttons = div().h_flex().flex_none().gap(pt(2.));
@@ -260,6 +282,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         buttons
             .children(back)
             .children(stop_member)
+            .children(project_room())
             .children(steer)
             .children(side)
             .child(divide)
@@ -294,6 +317,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         buttons
             .children(back)
             .children(stop_member)
+            .children(project_room())
             .children(steer)
             .children(side)
             .child(divide)

@@ -12,29 +12,44 @@ mod usage;
 
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{Formation, ItemId, MissionId, SessionId, Who, Workbench};
+use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
+use mia_domain::{Formation, ItemId, ItemState, MissionId, SessionId, Who, Workbench};
 
 pub(crate) use self::items::draw_items;
 
-use self::{board::BoardView, usage::By};
+use self::{board::BoardView, members::opens, usage::By};
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Closeup, Measures as _, TextSize as _,
+    ActiveLanguage as _, ActivePalette as _, Closeup, Icon, KeyboardRing as _, Measures as _,
+    STRONG, Sign, TextSize as _, choice,
     conversation::rounded,
-    mission::{Everybody, Progress},
-    pt, spoken,
+    mission::{Everybody, MissionStands, Progress},
+    portrait, pt, radius, sign, spoken,
     team::People,
     window::{
         desk::{Desk, Shown},
         entries,
+        words::joined,
     },
 };
 
-/// From this width on, in points, the members stand beside the items.
-const ROOM_FOR_TWO: f32 = 640.;
+/// From this width on, in points, the members stand beside the items or board.
+const ROOM_FOR_TWO: f32 = 580.;
 
 /// How wide the column with the members is.
-const MEMBERS: Rems = pt(320.);
+const MEMBERS: Rems = pt(276.);
+
+/// Maximum active task pills shown above the Swarm board before summarizing with `+N`.
+const ACTIVE_TASK_PILLS: usize = 4;
+
+/// Maximum member portraits shown in the compact narrow team bar.
+const COMPACT_FACES: usize = 5;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SwarmTab {
+    #[default]
+    Board,
+    Tasks,
+}
 
 pub struct MissionView {
     desk: Entity<Desk>,
@@ -45,6 +60,8 @@ pub struct MissionView {
     /// The items at which the user reads what was said about them.
     open_gates: HashSet<ItemId>,
     board: Option<Entity<BoardView>>,
+    swarm_tab: SwarmTab,
+    team_open: bool,
     has_room: bool,
     auto_opened_halt: bool,
 }
@@ -87,6 +104,8 @@ impl MissionView {
             usage_by: By::Agent,
             open_gates: HashSet::new(),
             board: None,
+            swarm_tab: SwarmTab::Board,
+            team_open: false,
             has_room: true,
             auto_opened_halt: false,
         }
@@ -133,13 +152,23 @@ impl MissionView {
         let limits = &mission.terms.limits;
         let progress = Progress::of(mission, scene.workbench);
         let part = || div().h_flex().gap(pt(8.));
-        let items = (progress.all > 0).then(|| {
-            part()
-                .flex_1()
-                .min_w(pt(220.))
-                .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
-                .child(progress.bar(cx))
-        });
+        let items = if progress.all > 0 {
+            Some(
+                part()
+                    .flex_1()
+                    .min_w(pt(220.))
+                    .child(spoken(l.parts_done(progress.all, progress.done)).flex_none())
+                    .child(progress.bar(cx)),
+            )
+        } else if mission.is_at_work() {
+            Some(
+                part()
+                    .child(sign(Sign::AtWork, pt(13.), cx))
+                    .child(spoken(l.dividing_the_work())),
+            )
+        } else {
+            None
+        };
         let tokens = match limits.tokens {
             Some(limit) => {
                 let share = used.tokens() as f32 / limit.max(1) as f32;
@@ -175,6 +204,263 @@ impl MissionView {
                     .child(time)
                     .children(at_once),
             )
+    }
+
+    fn swarm_workspace(
+        &self,
+        board: Entity<BoardView>,
+        scene: &Scene,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let l = cx.language();
+        let progress = Progress::of(scene.mission, scene.workbench);
+        let tasks_label: SharedString = match progress.all > 0 {
+            true => l.swarm_tasks_progress(progress.all, progress.done).into(),
+            false => l.swarm_tasks().into(),
+        };
+        let view = cx.weak_entity();
+        let tabs = choice(
+            "swarm-workspace",
+            [SharedString::from(l.the_board()), tasks_label],
+            usize::from(self.swarm_tab == SwarmTab::Tasks),
+            move |nth, _, cx| {
+                let picked = match nth {
+                    1 => SwarmTab::Tasks,
+                    _ => SwarmTab::Board,
+                };
+                view.update(cx, |view, cx| {
+                    if view.swarm_tab != picked {
+                        view.swarm_tab = picked;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            },
+            cx,
+        );
+        let filter = (self.swarm_tab == SwarmTab::Board)
+            .then(|| board.update(cx, |board, cx| board.filter_choice(cx)))
+            .flatten();
+        let bar = div()
+            .flex_none()
+            .h_flex()
+            .flex_wrap()
+            .justify_between()
+            .gap(pt(8.))
+            .px(pt(12.))
+            .pb(pt(6.))
+            .child(tabs)
+            .children(filter);
+
+        let active_strip = (self.swarm_tab == SwarmTab::Board)
+            .then(|| self.active_tasks_strip(scene, cx))
+            .flatten();
+        let body = match self.swarm_tab {
+            SwarmTab::Board => div().flex_1().min_h_0().child(board).into_any_element(),
+            SwarmTab::Tasks => div()
+                .id("swarm-tasks")
+                .v_flex()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(pt(12.))
+                .pb(pt(16.))
+                .child(self.items(scene, cx))
+                .into_any_element(),
+        };
+        div()
+            .v_flex()
+            .size_full()
+            .min_h_0()
+            .child(bar)
+            .children(active_strip)
+            .child(body)
+    }
+
+    fn active_tasks_strip(&self, scene: &Scene, cx: &Context<Self>) -> Option<AnyElement> {
+        let (l, p) = (cx.language(), cx.palette());
+        let active: Vec<_> = scene
+            .workbench
+            .parts_of(scene.mission.id)
+            .filter(|item| {
+                matches!(
+                    item.state(),
+                    ItemState::InProgress | ItemState::Waiting { .. } | ItemState::NeedsYou(_)
+                )
+            })
+            .collect();
+        if active.is_empty() {
+            return None;
+        }
+        let pills = active
+            .iter()
+            .take(ACTIVE_TASK_PILLS)
+            .enumerate()
+            .map(|(nth, item)| {
+                let label = format!("#{} {}", item.number, item.title);
+                let desk = self.desk.clone();
+                let id = item.id;
+                let worker = scene
+                    .works_on(item)
+                    .map(|one| opens(&desk, one.session.id, scene.mission));
+                base::Button::new(("active-task", nth))
+                    .accessibility_label(label.clone())
+                    .on_click(
+                        move |event: &ClickEvent, window: &mut Window, cx: &mut App| match &worker {
+                            Some(open) => open(event, window, cx),
+                            None => desk.update(cx, |desk, cx| desk.open_item_beside(id, cx)),
+                        },
+                    )
+                    .keyboard_ring(cx)
+                    .h_flex()
+                    .h(pt(24.))
+                    .max_w(pt(210.))
+                    .gap(pt(5.))
+                    .px(pt(8.))
+                    .rounded(radius::CONTROL)
+                    .bg(p.quiet)
+                    .hover(|it| it.bg(p.hover))
+                    .detail()
+                    .text_color(p.ink)
+                    .child(sign(item.state(), pt(11.), cx))
+                    .child(div().min_w_0().truncate().child(label))
+            });
+        let extra = active.len().saturating_sub(ACTIVE_TASK_PILLS);
+        let more = (extra > 0).then(|| {
+            let text = l.and_more_members(extra);
+            base::Button::new("more-active-tasks")
+                .accessibility_label(text.clone())
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.swarm_tab = SwarmTab::Tasks;
+                    cx.notify();
+                }))
+                .keyboard_ring(cx)
+                .h_flex()
+                .h(pt(24.))
+                .px(pt(7.))
+                .rounded(radius::CONTROL)
+                .bg(p.quiet)
+                .hover(|it| it.bg(p.hover))
+                .label()
+                .text_color(p.soft)
+                .child(text)
+        });
+        Some(
+            div()
+                .id("active-tasks")
+                .test_support()
+                .flex_none()
+                .h_flex()
+                .flex_wrap()
+                .gap(pt(6.))
+                .px(pt(12.))
+                .pb(pt(6.))
+                .children(pills)
+                .children(more)
+                .into_any_element(),
+        )
+    }
+
+    fn narrow_team_bar(
+        &self,
+        members: Div,
+        usage: Div,
+        scene: &Scene,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let (l, p) = (cx.language(), cx.palette());
+        let stands = MissionStands::of(scene.mission, scene.workbench, l);
+        let present: Vec<_> = scene
+            .everybody
+            .lead
+            .iter()
+            .chain(&scene.everybody.at_work)
+            .chain(&scene.everybody.on_standby)
+            .collect();
+        let faces: Vec<AnyElement> = present
+            .iter()
+            .take(COMPACT_FACES)
+            .enumerate()
+            .map(|(nth, one)| {
+                if self.team_open {
+                    portrait(one.portrait, pt(20.)).into_any_element()
+                } else {
+                    let label = self.member_spoken(one, scene, cx);
+                    let chip = base::Button::new(("compact-member", nth))
+                        .accessibility_label(label)
+                        .on_click(opens(&self.desk, one.session.id, scene.mission))
+                        .keyboard_ring(cx)
+                        .rounded_full()
+                        .child(portrait(one.portrait, pt(20.)));
+                    self.with_member_menu(chip, one, scene, cx)
+                }
+            })
+            .collect();
+        let extra = present.len().saturating_sub(COMPACT_FACES);
+        let more_faces = (extra > 0).then(|| {
+            spoken(l.and_more_members(extra))
+                .label()
+                .text_color(p.faint)
+        });
+        let toggle_label = joined([l.team(), &stands.words]);
+        let chevron = match self.team_open {
+            true => Icon::Up.regular(),
+            false => Icon::Down.regular(),
+        };
+        let toggle = base::Button::new("toggle-team")
+            .accessibility_label(toggle_label)
+            .aria_expanded(self.team_open)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.team_open = !view.team_open;
+                cx.notify();
+            }))
+            .keyboard_ring(cx)
+            .h_flex()
+            .flex_1()
+            .min_w_0()
+            .justify_end()
+            .h(pt(28.))
+            .gap(pt(6.))
+            .px(pt(8.))
+            .rounded(radius::CONTROL)
+            .hover(|it| it.bg(p.hover))
+            .detail()
+            .font_weight(STRONG)
+            .text_color(p.soft)
+            .child(sign(stands.sign, pt(12.), cx))
+            .child(div().min_w_0().truncate().child(stands.words))
+            .child(chevron.size(pt(13.)).text_color(p.faint));
+        let bar = div()
+            .flex_none()
+            .h_flex()
+            .gap(pt(6.))
+            .px(pt(12.))
+            .pb(pt(4.))
+            .children(faces)
+            .children(more_faces)
+            .child(toggle);
+        let drawer = self.team_open.then(|| {
+            div()
+                .id("team-drawer")
+                .test_support()
+                .v_flex()
+                .flex_none()
+                .max_h(pt(220.))
+                .overflow_y_scroll()
+                .px(pt(8.))
+                .pb(pt(8.))
+                .gap(pt(10.))
+                .border_b_1()
+                .border_color(p.line)
+                .child(members)
+                .child(usage)
+        });
+        div()
+            .id("team-bar")
+            .v_flex()
+            .flex_none()
+            .child(bar)
+            .children(drawer)
     }
 
     /// Finds out how much room there is, which is known only once it has been drawn.
@@ -336,7 +622,11 @@ impl Render for MissionView {
         let below = match (self.has_room, board) {
             (true, Some(board)) => {
                 let left = scrolls("members").flex_none().w(MEMBERS).pl(pt(8.));
-                let right = div().flex_1().min_w_0().h_full().child(board);
+                let right = div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.swarm_workspace(board, &scene, cx));
                 div()
                     .flex()
                     .flex_1()
@@ -356,19 +646,17 @@ impl Render for MissionView {
                     .child(right.children(work))
                     .into_any_element()
             }
-            (false, Some(board)) => scrolls("members")
+            (false, Some(board)) => div()
+                .v_flex()
                 .flex_1()
-                .px(pt(8.))
-                .child(members)
+                .min_h_0()
+                .child(self.narrow_team_bar(members, usage, &scene, cx))
                 .child(
                     div()
-                        .v_flex()
-                        .flex_none()
-                        .child(group_label(cx.language().the_board(), None, cx))
-                        .child(div().h(pt(420.)).overflow_hidden().child(board)),
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.swarm_workspace(board, &scene, cx)),
                 )
-                .child(usage)
-                .children(together)
                 .into_any_element(),
             (false, None) => scrolls("members")
                 .flex_1()

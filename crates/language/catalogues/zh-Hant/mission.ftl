@@ -2,6 +2,7 @@
 
 a-mission = 任務
 show-the-mission = 檢視任務
+show-project-room = 回到專案群聊
 pause-the-mission = 暫停任務，所有成員停止工作
 led-by = { $bot }領隊
 looked-after-by = { $bot }負責
@@ -13,6 +14,7 @@ goal-is-reached = 目標已達成
 goal-is-given-up = 已放棄
 
 parts-done = 完成{ $done } / { $all }
+dividing-the-work = 正在拆解任務…
 tokens-of-the-limit = { $used } / { $limit } token
 so-many-at-once = 並行{ $count }
 
@@ -46,6 +48,8 @@ usage-is-not-reported = 未回報
 
 how-it-is-arranged = 協作方式
 the-board = 留言板
+swarm-tasks = 任務
+swarm-tasks-progress = 任務 { $done }/{ $all }
 who-judges = 裁定
 and-more-members = +{ $count }
 
