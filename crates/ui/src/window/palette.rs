@@ -31,7 +31,7 @@ use super::{
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, STRONG, Sign,
     TextSize as _, Zoom, pt, radius, sign, spoken, user_picture,
-    views::{new_item, new_session, settings::places},
+    views::{new_item, settings::places},
 };
 
 /// More than anyone reads through; typing another letter is quicker.
@@ -393,7 +393,7 @@ fn pursue_with(goal: Goal, beside: bool, desk: &Entity<Desk>, window: &mut Windo
             desk.update(cx, |desk, cx| desk.tell(bot, text.into(), cx).detach());
         }
         Goal::NewItem(bot) => new_item::open(Space::without_project(bot), desk, window, cx),
-        Goal::NewSession => new_session::open(desk, window, cx),
+        Goal::NewSession => desk.update(cx, |desk, cx| desk.go(Page::Start, cx)),
         Goal::Do(Deed::ShowInstructions) => {
             let session = desk.read(cx).current().map(|session| session.id);
             if let Some(session) = session {
@@ -1077,6 +1077,7 @@ fn picture(entry: &Entry, desk: &Desk, cx: &App) -> AnyElement {
             Page::Automations => Icon::Automations,
             Page::Projects => Icon::Projects,
             Page::Settings => Icon::Settings,
+            Page::Start => Icon::NewSession,
             Page::Profile(_) => Icon::Profile,
         },
         Goal::Setting(_) => Icon::Settings,

@@ -14,6 +14,7 @@ impl Language {
             Page::Automations => self.automations(),
             Page::Projects => self.projects(),
             Page::Settings => self.settings(),
+            Page::Start => self.new_session(),
             Page::Profile(_) => self.profile(),
         }
     }

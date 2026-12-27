@@ -4,7 +4,7 @@
 
 use gpui_kit::{
     component::{
-        Disableable as _, StyledExt as _,
+        Disableable as _, StyledExt as _, WindowExt as _,
         button::ButtonVariants as _,
         input::{InputEvent, InputState},
     },
@@ -25,7 +25,7 @@ use crate::{
     mission::task_mode_choice,
     pt, radius, small_button, spoken, text_field,
     window::{
-        desk::{Desk, Spot},
+        desk::{Desk, Page, Spot},
         pane::Content,
     },
     words_field::{WordsField, Wrote},
@@ -53,6 +53,7 @@ struct Start {
     pairing_code: Entity<InputState>,
     connecting: bool,
     connect_problem: Option<String>,
+    was_showing: bool,
     _connecting_task: Option<Task<()>>,
 }
 
@@ -99,7 +100,7 @@ impl Start {
             },
         )
         .detach();
-        Self {
+        let mut start = Self {
             desk: desk.clone(),
             beginning,
             words,
@@ -110,8 +111,41 @@ impl Start {
             pairing_code,
             connecting: false,
             connect_problem: None,
+            was_showing: true,
             _connecting_task: None,
+        };
+        start.apply_start_project(window, cx);
+        cx.observe_in(desk, window, |start, _, window, cx| {
+            start.follow(window, cx)
+        })
+        .detach();
+        start
+    }
+
+    fn apply_start_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.desk.read(cx).has_start_project() {
+            return;
         }
+        if let Some(project) = self.desk.update(cx, |desk, _| desk.take_start_project()) {
+            (self.beginning).update(cx, |it, cx| it.select_project(project, window, cx));
+        }
+    }
+
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_start_project(window, cx);
+        let showing = {
+            let desk = self.desk.read(cx);
+            desk.page() == Some(Page::Start) || (desk.page().is_none() && desk.shows_start())
+        };
+        if showing && !self.was_showing && !window.has_active_dialog(cx) {
+            let focus = if self.is_brand_new(cx) && self.connects_elsewhere {
+                self.pairing_code.focus_handle(cx)
+            } else {
+                self.words.focus_handle(cx)
+            };
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+        self.was_showing = showing;
     }
 
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -356,6 +390,13 @@ impl Start {
             .on_click(move |_, _, cx| {
                 desk.update(cx, |desk, cx| desk.open_settings(Spot::Templates, cx));
             });
+        let desk_direct = self.desk.clone();
+        let direct = small_button("direct-session", l.direct_session())
+            .ghost()
+            .icon(Icon::NewSession.regular())
+            .on_click(move |_, window, cx| {
+                super::new_session::open(&desk_direct, window, cx);
+            });
         div()
             .h_flex()
             .flex_none()
@@ -375,7 +416,15 @@ impl Start {
                     )
                     .children(pills),
             )
-            .child(manage)
+            .child(
+                div()
+                    .h_flex()
+                    .flex_none()
+                    .flex_wrap()
+                    .gap(pt(4.))
+                    .child(direct)
+                    .child(manage),
+            )
     }
 }
 

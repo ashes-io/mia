@@ -3,9 +3,6 @@ theme-light = 淺色
 theme-dark = 深色
 language = 語言
 
-pick-session = 從左側選擇工作階段。
-pick-or-search = 從左側選擇，或按{ $keys }搜尋。
-
 next-change = 下一處改動
 previous-change = 上一處改動
 with-keys = { $name }（{ $keys }）

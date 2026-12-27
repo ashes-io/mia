@@ -409,7 +409,7 @@ async fn a_mission_that_is_gone_leaves_its_pane(cx: &mut TestAppContext) {
     let mut workbench = user.workbench();
     workbench.missions.clear();
     user.show(Ok(workbench));
-    assert!(user.sees("No session open"));
+    assert!(user.sees("What is to be done"));
 }
 
 #[gpui_kit::test]

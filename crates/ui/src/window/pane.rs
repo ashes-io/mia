@@ -21,7 +21,7 @@ use mia_domain::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    desk::{Desk, Panel, Spot},
+    desk::{Desk, Page, Panel, Spot},
     entries,
     frame::{column_button, window_buttons},
     panes::{Edge, PaneId, Panes, Target},
@@ -34,10 +34,7 @@ use crate::{
     portrait, pt,
     setup::read_checked_out_branch,
     sign, small_button, spoken, text_field,
-    views::{
-        new_session,
-        room::{active_project_roles, project_sign},
-    },
+    views::room::{active_project_roles, project_sign},
 };
 
 /// From this width on, in points, there is room for the choice between Chat and Terminal.
@@ -759,7 +756,7 @@ pub fn chooser(
     let new = {
         let desk = desk.clone();
         button("new", l.new_session_dialog())
-            .on_click(move |_, window, cx| new_session::open(&desk, window, cx))
+            .on_click(move |_, _, cx| desk.update(cx, |desk, cx| desk.go(Page::Start, cx)))
     };
     let filter_bar = has_filter.then(|| {
         let desk = desk.clone();

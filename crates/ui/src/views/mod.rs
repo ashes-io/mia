@@ -86,6 +86,7 @@ impl Pages {
             }
             Page::Projects => projects::open(desk, window, cx),
             Page::Settings => settings::open(desk, window, cx),
+            Page::Start => self.start(desk, window, cx),
             Page::Profile(bot) => profile::page(bot, desk, window, cx),
         }
     }

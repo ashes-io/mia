@@ -12,7 +12,7 @@ use mia_domain::{
     Active, Bot, ItemState, Mission, Mode, Need, Presence, Role, SessionId, Workbench,
 };
 
-use super::{beside_each_other, head, new_session, page};
+use super::{beside_each_other, head, page};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Banner, Called, Closeup, HEADING, KeyboardRing as _,
     Language, Sign, Stands, Surfaces as _, TextSize as _, Tones, banner_pill, button, choice,
@@ -23,7 +23,7 @@ use crate::{
     portrait, pt, sign, spoken,
     window::{
         PageHeader,
-        desk::{Desk, Shown},
+        desk::{Desk, Page, Shown},
         entries,
         pane::Content,
         words::joined,
@@ -396,8 +396,8 @@ impl Render for Overview {
         let at_work = at_work.count();
         let mut shown = Shows::all(active, &workbench);
         let desk = self.desk.clone();
-        let begin = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            new_session::open(&desk, window, cx);
+        let begin = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            desk.update(cx, |desk, cx| desk.go(Page::Start, cx));
         };
         let begins = l.begin_a_session();
         if shown.is_empty() {

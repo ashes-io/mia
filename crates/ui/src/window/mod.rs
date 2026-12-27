@@ -457,7 +457,7 @@ impl Parts {
         let page = state.page();
         let has_side = page.is_none() && state.side().is_some();
         let is_wide = has_side && state.is_side_wide();
-        let (has_column, is_new) = (state.has_column(), state.is_new());
+        let (has_column, shows_start) = (state.has_column(), state.shows_start());
         let covering = match state.is_column_drawn() {
             true => Some(COLUMN),
             false if has_side && (covers.side || is_wide) => Some(SIDE),
@@ -491,12 +491,10 @@ impl Parts {
             Some(page) => self.page(page, window, cx),
             None => {
                 let comes_back = self.page.take().is_some();
-                match is_new {
+                match shows_start {
                     true => {
                         let start = self.pages.start(&self.desk, window, cx);
-                        let top = PageHeader::nameless(&self.desk);
-                        let start = div().flex_1().min_h_0().child(start);
-                        self.on_stage(div().v_flex().size_full().child(top).child(start), cx)
+                        self.on_stage(self.start_frame(start), cx)
                     }
                     false => {
                         if comes_back {
@@ -532,13 +530,22 @@ impl Parts {
         div().h_full().track_focus(&self.focus[nth])
     }
 
+    fn start_frame(&self, start: AnyView) -> Div {
+        let top = PageHeader::nameless(&self.desk);
+        let start = div().flex_1().min_h_0().child(start);
+        div().v_flex().size_full().child(top).child(start)
+    }
+
     fn page(&mut self, page: Page, window: &mut Window, cx: &mut App) -> Div {
         let view = match self.page.take() {
             Some((open, view)) if open == page => view,
             _ => self.pages.open(page, &self.desk, window, cx),
         };
         self.page = Some((page, view.clone()));
-        self.on_stage(view, cx)
+        match page {
+            Page::Start => self.on_stage(self.start_frame(view), cx),
+            _ => self.on_stage(view, cx),
+        }
     }
 
     fn on_stage(&self, view: impl IntoElement, cx: &App) -> Div {

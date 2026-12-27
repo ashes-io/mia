@@ -84,6 +84,23 @@ impl Beginning {
         self.known = known;
     }
 
+    /// Selects `project` if it is currently known.
+    pub fn select_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(at) = self.known.iter().position(|(id, _)| *id == project) else {
+            return;
+        };
+        self.project = Some(project);
+        self.projects.update(cx, |projects, cx| {
+            projects.set_selected_index(Some(IndexPath::new(at)), window, cx);
+        });
+        cx.notify();
+    }
+
     fn project<'a>(&self, workbench: &'a Workbench) -> Option<&'a Project> {
         workbench.project(self.project?)
     }

@@ -245,3 +245,100 @@ async fn remote_window_shows_whose_machine_it_is_what_waits_and_browses_service_
         [ProjectCommand::Add(PathBuf::from("/srv/projects/orbit")).into()]
     );
 }
+
+#[gpui_kit::test]
+async fn new_session_and_closing_the_last_pane_open_the_start_page(cx: &mut TestAppContext) {
+    let mut workbench = sample::workbench(Language::EN);
+    workbench.projects[1].trusted = true;
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 900.);
+
+    // Open a session so there is an active pane behind the Start page.
+    user.open("Review pull request 214");
+    user.press("ctrl-k");
+    user.type_in("start page");
+    user.press("enter");
+    assert!(user.sees("What is to be done"));
+    assert!(!user.sees("Work on this computer"));
+    assert!(!user.sees("Connect to another computer"));
+
+    // Escape returns to the open pane when the window is not empty.
+    user.press("escape");
+    assert!(user.see(|window| window.try_find("stage")).is_some());
+    assert!(!user.sees("What is to be done"));
+
+    // Direct session… on Start opens the raw Role::Direct dialog.
+    user.open("New session");
+    user.click("Direct session…");
+    assert!(user.sees("Start the session"));
+    user.press("escape");
+
+    // Submitting a wish from Start opens that project's Room.
+    user.click("What is to be done");
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(
+        user.asked(),
+        [ProjectCommand::Say {
+            project: id(1),
+            words: WISH.into(),
+        }
+        .into()]
+    );
+    let panes: Vec<String> = user.see(|window| {
+        window
+            .within("stage")
+            .find_all_by_role(Role::Group)
+            .into_iter()
+            .filter_map(|it| it.label().map(str::to_owned))
+            .collect()
+    });
+    assert!(panes.contains(&"shop-web".to_owned()), "{panes:?}");
+
+    // Closing the last pane lands directly back on the Start page.
+    user.press("ctrl-shift-w");
+    assert!(user.sees("What is to be done"));
+    assert!(!user.sees("No session open"));
+
+    // Clicking New session on a non-first project in Projects preselects that project on Start.
+    user.click_in("column", "Add a project");
+    user.act(|window, cx| {
+        let project = gpui_kit::ElementId::Uuid(uuid::Uuid::from_u128(2));
+        window
+            .within("projects")
+            .within(project)
+            .click("new-session", cx);
+    });
+    assert!(user.sees("What is to be done"));
+    user.click("What is to be done");
+    user.type_in(WISH);
+    user.press("enter");
+    assert_eq!(
+        user.asked().last(),
+        Some(
+            &ProjectCommand::Say {
+                project: id(2),
+                words: WISH.into(),
+            }
+            .into()
+        )
+    );
+}
+
+#[gpui_kit::test]
+async fn palette_finds_start_page_in_chinese(cx: &mut TestAppContext) {
+    let mut workbench = sample::workbench(Language::ZH_HANS);
+    workbench.items.clear();
+    let mut user = User::with(
+        Ok(std::sync::Arc::new(workbench)),
+        sample::Backstage::default(),
+        cx,
+    )
+    .await;
+    user.act(|_, cx| mia_ui::choose_language(Some(Language::ZH_HANS), cx));
+    user.press("ctrl-k");
+    user.type_in("初始");
+    user.press("enter");
+    assert!(user.sees("要做的事"));
+    assert!(user.sees("直连会话…"));
+}
