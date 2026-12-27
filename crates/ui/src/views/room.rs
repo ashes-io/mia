@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gpui_kit::{
-    base::{self, SelectableText},
+    base::{self, SelectableText, TextSelection},
     component::{
         Disableable as _, StyledExt as _, button::ButtonVariants as _, text::TextViewState,
     },
@@ -55,7 +55,10 @@ pub struct RoomView {
     watched: HashMap<SessionId, Subscription>,
     prose_cache: HashMap<String, (String, Entity<TextViewState>)>,
     proposals: HashMap<MissionId, Entity<ProposalCard>>,
+    feed_signature: (usize, Option<String>, usize, bool, bool),
+    spectator_step_count: usize,
     scroll: ScrollHandle,
+    spectator_scroll: ScrollHandle,
     focus: FocusHandle,
 }
 
@@ -150,7 +153,10 @@ impl RoomView {
             watched: HashMap::new(),
             prose_cache: HashMap::new(),
             proposals: HashMap::new(),
+            feed_signature: (0, None, 0, false, false),
+            spectator_step_count: 0,
             scroll: ScrollHandle::new(),
+            spectator_scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
         }
     }
@@ -241,6 +247,7 @@ impl RoomView {
         let saved_wish = self.wish;
         self.wish = None;
         self.write(Words::default(), window, cx);
+        self.scroll.scroll_to_bottom();
         let command = ProjectCommand::Say {
             project: self.project,
             words: words.clone(),
@@ -370,6 +377,7 @@ impl RoomView {
         }
         let owned = text.to_owned();
         let view = cx.new(|cx| TextViewState::markdown(&owned, cx));
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
         self.prose_cache
             .insert(key.to_owned(), (owned, view.clone()));
         view
@@ -396,11 +404,12 @@ impl RoomView {
             } else {
                 true
             };
-            let is_auto_role = session.portrait.is_some()
-                || session.position.is_some()
-                || session.template.is_some()
-                || workbench.mission_of(session.id).is_some()
-                || matches!(session.role, SessionRole::Worker { .. });
+            let is_auto_role = workbench.landed_mission(session.id).is_none()
+                && (session.portrait.is_some()
+                    || session.position.is_some()
+                    || session.template.is_some()
+                    || workbench.mission_of(session.id).is_some()
+                    || matches!(session.role, SessionRole::Worker { .. }));
             if is_auto_role && (!front || workbench.mission_of(session.id).is_some()) {
                 background_roles.push(session);
             }
@@ -660,7 +669,9 @@ impl RoomView {
         // Deduplicate background roles by session id while keeping all spawned sessions in project.
         if background_roles.is_empty() {
             for session in &sessions {
-                if session.portrait.is_some() || session.position.is_some() {
+                if workbench.landed_mission(session.id).is_none()
+                    && (session.portrait.is_some() || session.position.is_some())
+                {
                     background_roles.push(session);
                 }
             }
@@ -874,6 +885,9 @@ impl RoomView {
             .ghost()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.spectating = !this.spectating;
+                if this.spectating {
+                    this.spectator_scroll.scroll_to_bottom();
+                }
                 cx.notify();
             }));
 
@@ -978,13 +992,12 @@ impl RoomView {
                         .child(step.who.clone().drawn(p.soft).second().font_weight(STRONG))
                         .children(step.duty.as_ref().map(|d| duty_tag(d, own_duties, cx)))
                         .child(
-                            div()
+                            spoken(step.summary.clone())
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
                                 .second()
-                                .text_color(p.soft)
-                                .child(step.summary.clone()),
+                                .text_color(p.soft),
                         );
                     match step.session {
                         Some(sid) => {
@@ -1001,6 +1014,16 @@ impl RoomView {
                     }
                 });
 
+            let steps_list = (!steps.is_empty()).then(|| {
+                div()
+                    .id("spectator-steps")
+                    .v_flex()
+                    .max_h(pt(210.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.spectator_scroll)
+                    .children(recent_steps)
+            });
+
             div()
                 .id("spectator-details")
                 .v_flex()
@@ -1008,10 +1031,8 @@ impl RoomView {
                 .border_color(p.line)
                 .pt(pt(8.))
                 .pb(pt(8.))
-                .max_h(pt(280.))
-                .overflow_y_scroll()
                 .children(role_chips)
-                .children(recent_steps)
+                .children(steps_list)
         });
 
         Some(
@@ -1050,31 +1071,41 @@ impl RoomView {
             }
         }
 
-        // Open inquiries (approvals or questions) across all sessions in this project.
+        // Open inquiries or failed / cannot-start / unresponsive sessions in this project.
+        let now = self.desk.read(cx).now();
         let mut is_first_inquiry = true;
         for session in project_sessions(self.project, workbench) {
-            let Some(closeup) = self.desk.read(cx).close_look(session.id) else {
+            if workbench.landed_mission(session.id).is_some() {
                 continue;
-            };
-            let Some(inquiry) = closeup.read(cx).live().inquiries.first().cloned() else {
-                continue;
-            };
-            let mut card =
-                asking::card(&self.desk, session.id, &inquiry, Shown::InPlace, window, cx).asker(
-                    session.portrait.or_else(|| {
-                        workbench
-                            .mission_of(session.id)
-                            .and_then(|m| m.member(session.id))
-                            .map(|m| m.portrait)
-                    }),
-                    Called::session(session, workbench, l),
-                    None,
-                );
-            if is_first_inquiry {
-                card = card.numbered();
-                is_first_inquiry = false;
             }
-            cards.push(card.into_any_element());
+            let inquiry = self
+                .desk
+                .read(cx)
+                .close_look(session.id)
+                .and_then(|closeup| closeup.read(cx).live().inquiries.first().cloned());
+            if let Some(inquiry) = inquiry {
+                let mut card =
+                    asking::card(&self.desk, session.id, &inquiry, Shown::InPlace, window, cx)
+                        .asker(
+                            session.portrait.or_else(|| {
+                                workbench
+                                    .mission_of(session.id)
+                                    .and_then(|m| m.member(session.id))
+                                    .map(|m| m.portrait)
+                            }),
+                            Called::session(session, workbench, l),
+                            None,
+                        );
+                if is_first_inquiry {
+                    card = card.numbered();
+                    is_first_inquiry = false;
+                }
+                cards.push(card.into_any_element());
+            } else if session.state.needs_user(now)
+                && let Some(card) = entries::dialog(&self.desk, session.id, window, cx)
+            {
+                cards.push(card.into_any_element());
+            }
         }
 
         // Open item decisions in this project.
@@ -1238,6 +1269,28 @@ impl Render for RoomView {
             &workbench,
             cx,
         );
+        let distance_from_end = self.scroll.max_offset().y + self.scroll.offset().y;
+        let at_end = distance_from_end <= px(28.);
+        let no_selection = !TextSelection::has_selection(window, cx);
+        if self.spectating && steps.len() != self.spectator_step_count {
+            let spectator_at_end = self.spectator_step_count == 0
+                || self.spectator_scroll.max_offset().y + self.spectator_scroll.offset().y
+                    <= px(28.);
+            self.spectator_step_count = steps.len();
+            if spectator_at_end && no_selection {
+                self.spectator_scroll.scroll_to_bottom();
+            }
+        }
+        let sig = feed_tail_signature(&feed, spectator.is_some(), self.spectating);
+        if sig != self.feed_signature {
+            let is_first = self.feed_signature.0 == 0
+                && self.feed_signature.1.is_none()
+                && !self.feed_signature.3;
+            self.feed_signature = sig;
+            if (is_first || at_end) && no_selection {
+                self.scroll.scroll_to_bottom();
+            }
+        }
         let decisions = self.render_inline_decisions(&workbench, window, cx);
 
         let mut rendered_feed: Vec<AnyElement> = Vec::with_capacity(feed.len() + 1);
@@ -1361,7 +1414,9 @@ pub(crate) fn active_project_roles(
 ) -> Vec<&Session> {
     let mut roles: BTreeMap<SessionId, &Session> = BTreeMap::new();
     for session in project_sessions(project, workbench) {
-        if session.state.is_running() || session.state.needs_user(now) {
+        if workbench.landed_mission(session.id).is_none()
+            && (session.state.is_running() || session.state.needs_user(now))
+        {
             roles.insert(session.id, session);
         }
     }
@@ -1434,6 +1489,22 @@ pub(crate) fn project_sign(
         }
     }
     best
+}
+
+fn feed_tail_signature(
+    feed: &[FeedItem],
+    has_spectator: bool,
+    spectating: bool,
+) -> (usize, Option<String>, usize, bool, bool) {
+    let (last_key, last_len) = match feed.last() {
+        Some(FeedItem::User { key, words, .. }) => (Some(key.clone()), words.text.len()),
+        Some(FeedItem::Reply(reply)) => (Some(reply.key.clone()), reply.text.len()),
+        Some(FeedItem::Merged { key, commit, .. }) => {
+            (Some(key.clone()), commit.as_ref().map_or(0, String::len))
+        }
+        None => (None, 0),
+    };
+    (feed.len(), last_key, last_len, has_spectator, spectating)
 }
 
 fn is_front_stage(session: &Session, workbench: &Workbench) -> bool {

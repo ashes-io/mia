@@ -323,3 +323,177 @@ async fn completed_bot_merges_show_as_notices_while_conflict_landings_and_approv
         user.asked()
     );
 }
+
+#[gpui_kit::test]
+async fn spectator_omits_landed_mission_holders_speaks_step_summaries_and_surfaces_session_failures(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::swarm_with_board(Language::EN, 0);
+    let space = workbench.missions[0].space;
+    let goal = workbench.missions[0].terms.goal;
+    let expected_roles = workbench
+        .sessions
+        .iter()
+        .filter(|s| {
+            (s.project == Some(id(1)) || s.space().and_then(|sp| sp.project) == Some(id(1)))
+                && (s.portrait.is_some()
+                    || s.position.is_some()
+                    || s.template.is_some()
+                    || workbench.mission_of(s.id).is_some()
+                    || matches!(s.role, Role::Worker { .. }))
+        })
+        .count();
+
+    // Synthetic mission-landing holder session created when a mission finishes and auto-merges.
+    let holder_id: SessionId = id(890);
+    let (review, _) = sample::changes::review(Language::EN);
+    let mut holder = sample::session(
+        890,
+        Role::Worker {
+            space,
+            item: Some(goal),
+        },
+        "Coupons at the checkout",
+        SessionState::Idle(Some(Outcome::Completed)),
+        1,
+    );
+    sample::changes::leave(&mut holder, review.changes.extent());
+    if let Some(landing) = &mut holder.landing {
+        landing.state = LandingState::Decided(Fate::Merged);
+        landing.target_branch = Some("main".into());
+        landing.merged_commit = Some(CommitId("c0ffee123456".into()));
+    }
+    workbench.sessions.push(holder);
+    workbench.missions[0].landing = Some(holder_id);
+
+    // Failed and CannotStart specialist sessions in the project that require user recovery.
+    let failed = sample::session(
+        891,
+        Role::Direct,
+        "QA Runner",
+        SessionState::Idle(Some(Outcome::Failed {
+            reason: "Process exited with code 137".into(),
+            retry_at: None,
+        })),
+        1,
+    );
+    let cannot_start = sample::session(
+        892,
+        Role::Direct,
+        "Audit Runner",
+        SessionState::CannotStart(Obstacle::NotInstalled("codex".into())),
+        1,
+    );
+    workbench.sessions.push(failed);
+    workbench.sessions.push(cannot_start);
+
+    let tool_step = Script::since(3)
+        .after(1, says("cargo test --workspace: all 49 suites green"))
+        .over();
+    let backstage = Backstage::with([(id(sample::FIELD), tool_step)]);
+
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.resize(1400., 1000.);
+    user.click_in("column", "shop-web");
+
+    // Merged notice from the synthetic landing holder still renders in the feed.
+    assert!(user.everything().contains("Merged into main (c0ffee1)"));
+
+    // Failed and CannotStart sessions surface inline inside #room-decisions.
+    assert!(user.sees("The last turn failed"));
+    assert!(user.sees("Process exited with code 137"));
+    assert!(user.sees("The agent cannot start"));
+    assert!(user.sees("codex is not installed"));
+
+    // Unfolding Spectate exposes spoken step summaries and omits the synthetic landing holder chip.
+    user.click_in("project-room", "Spectate");
+    assert!(user.sees("cargo test --workspace: all 49 suites green"));
+    let role_buttons: Vec<String> = user.see(|window| {
+        window
+            .within("spectator-details")
+            .find_all_by_role(AriaRole::Button)
+            .into_iter()
+            .filter_map(|it| it.label().map(str::to_owned))
+            .collect()
+    });
+    assert_eq!(role_buttons.len(), expected_roles, "{role_buttons:#?}");
+    assert!(
+        !role_buttons
+            .iter()
+            .any(|label| label.starts_with("Coupons at the checkout,")),
+        "synthetic mission-landing holder leaked into spectator roles: {role_buttons:#?}"
+    );
+}
+
+#[gpui_kit::test]
+async fn room_feed_follows_new_messages_at_the_bottom_and_holds_still_when_scrolled_up(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = Workbench {
+        projects: sample::workbench(Language::EN).projects,
+        ..Workbench::default()
+    };
+    let home = sample::session(910, Role::Direct, "Tech Lead", SessionState::Working, 20);
+    let home_id = home.id;
+    workbench.sessions.push(home);
+
+    let mut events: Vec<Event> = (1..=24)
+        .map(|n| {
+            Event::new(
+                sample::ago(25 - n),
+                Entry::Passage(Passage::Text(format!(
+                    "Milestone update {n}: verified chunk generation and block placement."
+                ))),
+            )
+        })
+        .collect();
+    let talk = sample::Talk {
+        events: events.clone(),
+        ..sample::Talk::default()
+    };
+    let backstage = Backstage::with([(home_id, talk)]);
+
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.resize(960., 540.);
+    user.click_in("column", "shop-web");
+
+    // Opening a long room starts at the bottom.
+    assert!(
+        user.sees("Milestone update 24: verified chunk generation and block placement."),
+        "room should open scrolled to the latest reply"
+    );
+    assert!(!user.sees("Milestone update 1: verified chunk generation and block placement."));
+
+    // While at the bottom, a newly arriving reply stays in sight automatically.
+    events.push(Event::new(
+        sample::ago(0),
+        Entry::Passage(Passage::Text(
+            "Milestone update 25: hotbar and raycast tests all green.".into(),
+        )),
+    ));
+    let bs = user.backstage.clone();
+    let latest = events.clone();
+    user.act(|_, cx| bs.tell(home_id, latest, Live::default(), cx));
+    assert!(user.sees("Milestone update 25: hotbar and raycast tests all green."));
+
+    // Once the user scrolls back to read earlier messages, new replies do not jump the scroll.
+    let feed_center = user.place_in(
+        "room-feed",
+        "Milestone update 25: hotbar and raycast tests all green.",
+    );
+    user.turn_wheel(feed_center, 900.);
+    assert!(!user.sees("Milestone update 25: hotbar and raycast tests all green."));
+
+    events.push(Event::new(
+        sample::ago(0),
+        Entry::Passage(Passage::Text(
+            "Milestone update 26: background save completed.".into(),
+        )),
+    ));
+    let bs = user.backstage.clone();
+    user.act(|_, cx| bs.tell(home_id, events, Live::default(), cx));
+    assert!(
+        !user.sees("Milestone update 26: background save completed."),
+        "scrolled-up reader should not be jumped to the bottom"
+    );
+}
