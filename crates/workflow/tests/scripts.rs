@@ -277,6 +277,7 @@ print("fine")
 fn a_script_that_is_wrong_says_where() {
     let wrong = [
         ("x = 1\ndef f(:\n    pass\n", (2, 7), "unexpected symbol"),
+        ("print('a' 'b')\n", (1, 11), "join them with `+`"),
         ("x = 1\ny = x.nothing\n", (2, 5), "no attribute"),
         (
             "def f():\n    return 1 // 0\n\nparallel([1], lambda _: f())\n",

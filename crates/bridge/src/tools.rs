@@ -860,11 +860,23 @@ pub fn read<T: DeserializeOwned>(
     arguments: Value,
     definition: Option<&Value>,
 ) -> Result<T, String> {
-    let arguments = if arguments.is_null() {
+    let mut arguments = if arguments.is_null() {
         json!({})
     } else {
         arguments
     };
+    if let (Some(map), Some(schema)) = (
+        arguments.as_object_mut(),
+        definition.and_then(|tool| tool.get("inputSchema")),
+    ) {
+        let props = schema.get("properties").and_then(Value::as_object);
+        let required = schema.get("required").and_then(Value::as_array);
+        let is_required =
+            |key: &str| required.is_some_and(|req| req.iter().any(|r| r.as_str() == Some(key)));
+        map.retain(|key, value| {
+            !value.is_null() || !props.is_some_and(|p| p.contains_key(key)) || is_required(key)
+        });
+    }
     let blank = arguments.as_object().and_then(|arguments| {
         let is_blank = |value: &Value| value.as_str().is_some_and(|text| text.trim().is_empty());
         let mut blank = arguments.iter().filter(|(_, value)| is_blank(value));

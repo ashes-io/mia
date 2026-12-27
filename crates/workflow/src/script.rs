@@ -316,7 +316,15 @@ fn told(error: &starlark::Error) -> Error {
         position: error.span().map(position),
         fault: match stop(error) {
             Some(Stop::Fault(fault)) => fault.clone(),
-            _ => Fault::Script(error.without_diagnostic().to_string()),
+            _ => {
+                let mut text = error.without_diagnostic().to_string();
+                if text.contains("unexpected string literal") {
+                    text.push_str(
+                        " (in Starlark adjacent string literals do not concatenate; join them with `+`)",
+                    );
+                }
+                Fault::Script(text)
+            }
         },
     }
 }

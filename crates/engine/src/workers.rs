@@ -418,7 +418,8 @@ pub fn describe(worker: &Session) -> String {
 /// What has become of the changes of a worker, in words.
 fn fate(worker: &Session) -> Option<&'static str> {
     Some(match worker.landing.as_ref()?.state {
-        LandingState::WithBot | LandingState::Undecided => "waiting for the user to decide",
+        LandingState::WithBot => "ready for `merge_worker` or `discard_worker`",
+        LandingState::Undecided => "waiting for the user to decide",
         LandingState::Decided(Fate::PutOff) => "put off by the user",
         LandingState::Decided(Fate::SentBack) => "sent back to it",
         LandingState::Decided(Fate::Proposed) => "in a pull request",

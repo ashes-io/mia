@@ -163,17 +163,12 @@ impl Core {
         if !best.is_empty() {
             return best[(mix as usize) % best.len()].clone();
         }
-        if duty.is_none() {
-            let builders: Vec<_> = pool
-                .iter()
-                .copied()
-                .filter(|tpl| tpl.duty == Duty::Build)
-                .collect();
-            if !builders.is_empty() {
-                return builders[(mix as usize) % builders.len()].clone();
-            }
+        if duty.is_none()
+            && let Some(builder) = pool.iter().copied().find(|tpl| tpl.duty == Duty::Build)
+        {
+            return builder.clone();
         }
-        pool[(mix as usize) % pool.len()].clone()
+        pool[0].clone()
     }
 
     /// Generates a collision-free, gender-matched `(given_name, Person portrait)`.
@@ -547,20 +542,44 @@ fn affinity_score(tpl: &BotTemplate, hint: &str) -> u32 {
     }
     let mut score = 0_u32;
     for keyword in builtin_keywords(&tpl.id) {
-        if lower.contains(keyword) {
+        if contains_term(&lower, keyword) {
             score += 3;
         }
     }
+    let job_tokens = (!tpl.builtin)
+        .then(|| extract_tokens(&tpl.job))
+        .into_iter()
+        .flatten();
     for token in extract_tokens(&tpl.id)
         .into_iter()
         .chain(extract_tokens(&tpl.position))
-        .chain(extract_tokens(&tpl.job))
+        .chain(job_tokens)
     {
-        if lower.contains(&token) {
+        if contains_term(&lower, &token) {
             score += if tpl.builtin { 1 } else { 3 };
         }
     }
     score
+}
+
+fn contains_term(haystack: &str, term: &str) -> bool {
+    if term.is_empty() {
+        return false;
+    }
+    if !term.is_ascii() {
+        return haystack.contains(term);
+    }
+    haystack.match_indices(term).any(|(start, matched)| {
+        let before_ok = haystack[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|ch| !ch.is_ascii_alphanumeric());
+        let after_ok = haystack[start + matched.len()..]
+            .chars()
+            .next()
+            .is_none_or(|ch| !ch.is_ascii_alphanumeric());
+        before_ok && after_ok
+    })
 }
 
 fn extract_tokens(text: &str) -> Vec<String> {

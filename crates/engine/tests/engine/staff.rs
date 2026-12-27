@@ -261,6 +261,84 @@ fn the_user_changes_who_works_while_the_mission_goes_on() {
     assert_eq!(bench.tries(nobody), Err(Refused::Gone));
 }
 
+#[test]
+fn the_user_reassigns_a_judge_to_another_agent_without_losing_handed_in_work() {
+    let bench = Bench::new();
+    bench.sets_up(&[
+        (Duty::Build, &[Who::AsTheBot]),
+        (Duty::Review, &[runs(OTHER)]),
+    ]);
+    let led = bench.led();
+    led.home
+        .calls(
+            "add_part",
+            json!({"title": "Codec", "done_means": "Works.", "owns": ["codec.rs"], "judges": ["review"]}),
+        )
+        .unwrap();
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (builder, folder) = bench.next_member();
+    write(&folder, &[("codec.rs", "pub fn decode() -> u8 { 7 }\n")]);
+    builder.finishes(true);
+
+    let judge = bench.stage.enter();
+    assert_eq!(judge.agent, OTHER);
+    let judge_folder = judge.setup.folder.path().to_owned();
+    let first_prompt = judge.begins();
+    assert!(
+        first_prompt.contains("Judge the work on #2"),
+        "{first_prompt}"
+    );
+    judge.ends(Outcome::Failed {
+        reason: "gateway error".into(),
+        retry_at: None,
+    });
+
+    let old_judge_id = bench
+        .mission()
+        .members
+        .iter()
+        .find(|m| m.duty == Duty::Review)
+        .unwrap()
+        .session;
+    bench.does(MissionCommand::Reassign {
+        member: old_judge_id,
+        runs: agent_of(SUPPLE),
+    });
+    judge.leaves();
+
+    let replacement = bench.stage.enter();
+    assert_eq!(replacement.agent, SUPPLE);
+    assert_eq!(replacement.setup.folder.path(), judge_folder);
+    assert!(judge_folder.join("codec.rs").exists());
+    let second_prompt = replacement.begins();
+    assert!(
+        second_prompt.contains("Judge the work on #2"),
+        "{second_prompt}"
+    );
+
+    let wb = bench.now();
+    let old_session = wb.session(old_judge_id).unwrap();
+    assert_eq!(
+        old_session.verdict,
+        Some(Verdict::Missing(NoReport::StoppedByUser))
+    );
+    assert!(old_session.worktree.is_none());
+    let new_member = wb.missions[0].members.last().unwrap();
+    assert_eq!(new_member.duty, Duty::Review);
+    assert_eq!(new_member.takes_over, Some(old_judge_id));
+
+    replacement
+        .calls(
+            "judge",
+            json!({"item": 2, "passed": true, "checked": "Verified decode() returns 7."}),
+        )
+        .unwrap();
+    replacement.ends(Outcome::Completed);
+    replacement.leaves();
+
+    bench.sees_done(2);
+}
+
 struct ReleaseProbe(PathBuf);
 
 impl Drop for ReleaseProbe {

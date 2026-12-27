@@ -339,6 +339,9 @@ impl Core {
 
     /// The user gives the work of a member to another agent.
     fn reassign(&mut self, worker: SessionId, runs: AgentChoice) -> Result<(), Refused> {
+        if self.item_before(worker).is_some() {
+            return self.reassign_judge(worker, runs);
+        }
         let place = self.place_of(worker, NoReport::StoppedByUser);
         let place = place.map_err(|_| Refused::AtWork)?;
         self.mode(&runs.agent, None)?;
@@ -907,9 +910,18 @@ impl Core {
             let told = match handed_in {
                 Ok(ClosedMission::Merged { commit, target }) => {
                     let branch = target.as_deref().unwrap_or("the target branch");
+                    let goal_done = core
+                        .ledger
+                        .workbench()
+                        .mission(id)
+                        .and_then(|m| core.ledger.workbench().item(m.terms.goal))
+                        .map_or_else(String::new, |item| {
+                            format!(" (#{} is now done)", item.number)
+                        });
                     Ok(format!(
                         "The mission is over, and its changes are merged into `{branch}` as \
-                         {commit}. Tell the user in a few sentences what has come of the mission."
+                         {commit}{goal_done}. Tell the user in a few sentences what has come of \
+                         the mission."
                     ))
                 }
                 Ok(ClosedMission::Unmerged {

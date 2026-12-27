@@ -392,6 +392,7 @@ fn workers_and_mission_members_auto_generate_from_builtin_and_custom_templates_a
     assert!(joined_mail.contains("#2 is done"), "{joined_mail}");
     let ended_msg = lead.calls("end_mission", json!({"reached": true})).unwrap();
     assert!(ended_msg.contains("merged"), "{ended_msg}");
+    assert!(ended_msg.contains("#1 is now done"), "{ended_msg}");
     lead.ends(Outcome::Completed);
     lead.leaves();
 
@@ -593,6 +594,15 @@ fn bot_owned_merge_and_discard_worker_land_changes_without_pestering_user_and_su
         words: "Merge codec and drop the spike".into(),
     });
     assert_eq!(lead.begins(), "Merge codec and drop the spike");
+    let overview = lead.calls("overview", json!({})).unwrap();
+    assert!(
+        overview.contains("ready for `merge_worker` or `discard_worker`"),
+        "{overview}"
+    );
+    assert!(
+        !overview.contains("waiting for the user to decide"),
+        "{overview}"
+    );
     let merged_reply = lead
         .calls(
             "merge_worker",
@@ -901,4 +911,99 @@ fn mission_auto_merge_conflict_preserves_branch_and_surfaces_hurdle_as_undecided
         mission_wt.path.join("shared.rs").exists(),
         "mission worktree preserved on conflict"
     );
+}
+
+#[test]
+fn generalist_templates_win_without_specialist_keywords_and_ascii_keywords_respect_word_boundaries()
+{
+    let bench = Bench::new();
+    set_window_language(&bench, "en");
+    let project = bench.repository("voxel");
+
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "Add voxel engine features".into(),
+    });
+    let lead = bench.stage.enter();
+    lead.begins();
+
+    // Words containing "ui" ("build", "suite", "require") or "lock" ("block", "clock") inside
+    // larger words must not false-match `frontend-engineer` ("ui") or `systems-engineer` ("lock").
+    lead.calls(
+        "start_worker",
+        json!({
+            "project": "voxel",
+            "task": "Build voxel block clock math and run required test suite",
+        }),
+    )
+    .unwrap();
+    let w1 = bench.stage.enter();
+    let w1_tpl = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.is_worker())
+        .and_then(|s| s.template.clone());
+    assert_eq!(w1_tpl.as_deref(), Some("builder"));
+    w1.begins();
+    w1.calls("report", json!({"succeeded": true, "text": "Done."}))
+        .unwrap();
+    w1.ends(Outcome::Completed);
+    w1.leaves();
+    lead.ends(Outcome::Completed);
+    let _ = lead.begins();
+
+    // In a workflow mission without explicit template IDs, neutral prompts default to each duty's
+    // generalist template (`researcher`, `reviewer`, `qa-engineer`, `security-auditor`), while
+    // domain-specific prompts select the matching specialist template.
+    lead.calls(
+        "create_item",
+        json!({"title": "Pipeline", "done_means": "All stages checked."}),
+    )
+    .unwrap();
+    let script = r#"
+agent("Inspect output format without changing new code.", duty="explore")
+agent("Check persistence logic changes for user accounts.", duty="review")
+agent("Verify all cases hold end-to-end.", duty="challenge")
+agent("Verify all checks pass cleanly without new warnings.", duty="audit")
+agent("Triage duplicate issue labels.", duty="explore")
+agent("Check UI layout contrast and typography.", duty="review")
+agent("Prepare semver release package.", duty="audit")
+"#;
+    lead.calls(
+        "begin_mission",
+        json!({"item": 1, "formation": "workflow", "script": script}),
+    )
+    .unwrap();
+    lead.ends(Outcome::Completed);
+    bench.does(as_proposed(&bench.now().proposals[0]));
+
+    let expected = [
+        "researcher",
+        "reviewer",
+        "qa-engineer",
+        "security-auditor",
+        "issue-sorter",
+        "design-critic",
+        "release-manager",
+    ];
+    for (idx, wanted_tpl) in expected.into_iter().enumerate() {
+        let member_actor = bench.stage.enter();
+        let _ = member_actor.begins();
+        let wb = bench.now();
+        let member = &wb.missions[0].members[idx];
+        let session = wb.session(member.session).unwrap();
+        assert_eq!(
+            session.template.as_deref(),
+            Some(wanted_tpl),
+            "stage {idx} expected `{wanted_tpl}`, got {:?} (position {:?})",
+            session.template,
+            session.position
+        );
+        member_actor
+            .calls("report", json!({"succeeded": true, "text": "ok"}))
+            .unwrap();
+        member_actor.ends(Outcome::Completed);
+        member_actor.leaves();
+    }
 }

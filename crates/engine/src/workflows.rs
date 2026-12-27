@@ -377,7 +377,7 @@ impl Core {
     pub fn report_to_script(
         &mut self,
         member: SessionId,
-        report: Report,
+        mut report: Report,
         answer: Responder<ToolResult>,
     ) {
         let schema = self.call_of(member).map(|call| call.job.schema.clone());
@@ -385,11 +385,39 @@ impl Core {
             let told = self.report(member, report);
             return self.answer_call(member, told, answer);
         };
-        let (program, result) = (self.program.clone(), outcome(&report));
-        let check = move || result.and_then(|result| check_apart(&program, &schema, &result));
+        let (program, result, raw_string) = (
+            self.program.clone(),
+            outcome(&report),
+            report
+                .result
+                .as_ref()
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        );
+        let check = move || {
+            let value = result?;
+            match check_apart(&program, &schema, &value) {
+                Ok(()) => Ok(None),
+                Err(why) => {
+                    if let Some(raw) = raw_string
+                        && let Ok(parsed) = serde_json::from_str::<Value>(&raw)
+                        && !parsed.is_string()
+                        && check_apart(&program, &schema, &parsed).is_ok()
+                    {
+                        return Ok(Some(parsed));
+                    }
+                    Err(why)
+                }
+            }
+        };
         self.in_background(check, move |core, checked| {
             let told = match checked {
-                Ok(()) => core.report(member, report),
+                Ok(coerced) => {
+                    if let Some(parsed) = coerced {
+                        report.result = Some(parsed);
+                    }
+                    core.report(member, report)
+                }
                 Err(why) if core.call_of(member).is_some_and(ScriptCall::miss) => Err(format!(
                     "The script cannot use this:\n\n{why}\n\nCall `report` again, with a \
                      `result` in the form that the job asks for."
