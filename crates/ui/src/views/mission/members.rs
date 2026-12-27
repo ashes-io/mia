@@ -113,21 +113,42 @@ impl MissionView {
             .members
             .iter()
             .any(|other| other.takes_over == Some(id));
-        let can_stop = !scene.mission.is_over()
-            && !is_replaced
-            && scene.mission.member(id).is_some()
-            && session.state.has_program();
-        let can_hand_over = !scene.mission.is_over()
-            && !is_replaced
-            && scene.mission.member(id).is_some()
-            && session.has_open_job();
-        let other_agents: Vec<_> = scene
-            .people
-            .profiles
-            .iter()
-            .filter(|profile| profile.id != session.agent.agent)
-            .map(|profile| (profile.id.clone(), profile.name.clone()))
-            .collect();
+        let is_member = scene.mission.member(id).is_some();
+        let can_stop =
+            !scene.mission.is_over() && !is_replaced && is_member && session.state.has_program();
+        let can_hand_over =
+            !scene.mission.is_over() && !is_replaced && is_member && session.has_open_job();
+        let mut handover_options: Vec<(AgentChoice, String)> = Vec::new();
+        if can_hand_over {
+            if let Some(team) = &scene.mission.terms.team
+                && let Some(duty_row) = team.row(one.duty)
+            {
+                for entry in &duty_row.entries {
+                    if let mia_domain::Who::Agent(choice) = &entry.who
+                        && choice != &session.agent
+                        && !handover_options.iter().any(|(known, _)| known == choice)
+                    {
+                        let label = l.runs_on(choice, &scene.people).1;
+                        handover_options.push((choice.clone(), label));
+                    }
+                }
+            }
+            for profile in &scene.people.profiles {
+                if profile.id == session.agent.agent {
+                    continue;
+                }
+                let default_choice = AgentChoice {
+                    agent: profile.id.clone(),
+                    selection: Selection::default(),
+                };
+                if !handover_options
+                    .iter()
+                    .any(|(known, _)| known == &default_choice)
+                {
+                    handover_options.push((default_choice, profile.name.clone()));
+                }
+            }
+        }
         let row = base::Button::new(ElementId::Uuid(id.into()))
             .accessibility_label(spoken.join(", "))
             .aria_selected(is_current)
@@ -167,11 +188,19 @@ impl MissionView {
                     .size(pt(14.))
                     .children(stands.map(|it| sign(it, pt(14.), cx))),
             );
-        if !can_stop && (!can_hand_over || other_agents.is_empty()) {
+        if !is_member {
             return row.into_any_element();
         }
         let desk = self.desk.clone();
         row.context_menu(crate::live_menu(move |mut menu, l, _, _| {
+            {
+                let desk = desk.clone();
+                menu = menu.item(PopupMenuItem::new(l.view_member_instructions()).on_click(
+                    move |_, window, cx| {
+                        crate::bot::show_instructions(&desk, id, window, cx);
+                    },
+                ));
+            }
             if can_stop {
                 let desk = desk.clone();
                 menu = menu.item(PopupMenuItem::new(l.stop_the_member()).on_click(
@@ -181,16 +210,18 @@ impl MissionView {
                 ));
             }
             if can_hand_over {
-                for (agent, agent_name) in &other_agents {
-                    let (desk, agent) = (desk.clone(), agent.clone());
-                    let label = l.hand_over_to(agent_name);
+                for (choice, choice_label) in &handover_options {
+                    let (desk, runs) = (desk.clone(), choice.clone());
+                    let label = l.hand_over_to(choice_label);
                     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                        let runs = AgentChoice {
-                            agent: agent.clone(),
-                            selection: Selection::default(),
-                        };
                         desk.update(cx, |desk, cx| {
-                            desk.send(MissionCommand::Reassign { member: id, runs }, cx);
+                            desk.send(
+                                MissionCommand::Reassign {
+                                    member: id,
+                                    runs: runs.clone(),
+                                },
+                                cx,
+                            );
                         });
                     }));
                 }

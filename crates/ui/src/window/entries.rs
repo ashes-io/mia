@@ -255,14 +255,31 @@ pub fn mission(
     };
     let l = cx.language();
     let id = mission.id;
+    let primary_panel = match mission.terms.formation {
+        mia_domain::Formation::Teamwork => super::desk::Panel::Brief,
+        mia_domain::Formation::Workflow => super::desk::Panel::Script,
+        _ => super::desk::Panel::Items,
+    };
+    let recovery = match why {
+        Some(Standstill::Limit(_)) => Some((l.change_limits(), primary_panel)),
+        Some(
+            Standstill::NoJudge | Standstill::NoLead | Standstill::Silence | Standstill::NotPassed,
+        ) => Some((l.change_team(), primary_panel)),
+        Some(Standstill::Script(_)) => Some((l.read_the_script(), super::desk::Panel::Script)),
+        _ => None,
+    };
+    let has_recovery = recovery.map(|(_, panel)| panel);
     let on_answer = {
         let desk = desk.clone();
         move |nth, _: &mut Window, cx: &mut App| {
-            let command = match nth {
-                0 => MissionCommand::Continue(id),
-                _ => MissionCommand::Cancel(id),
-            };
-            desk.update(cx, |desk, cx| desk.send(command, cx));
+            desk.update(cx, |desk, cx| match (nth, has_recovery) {
+                (0, _) => desk.send(MissionCommand::Continue(id), cx),
+                (1, Some(panel)) => {
+                    desk.open(id, cx);
+                    desk.open_side(panel, cx);
+                }
+                _ => desk.send(MissionCommand::Cancel(id), cx),
+            });
         }
     };
     let go_on = match why {
@@ -273,10 +290,15 @@ pub fn mission(
         Some(why) => Need::Mission { mission, why }.since(),
         None => mission.since(),
     };
+    let mut labels = vec![go_on];
+    if let Some((label, _)) = recovery {
+        labels.push(label);
+    }
+    labels.push(l.end_the_mission());
     let card = DecisionCard::choice(
         ElementId::Uuid(id.into()),
         l.mission_needs_you(mission, workbench),
-        answers(&[go_on, l.end_the_mission()]),
+        answers(&labels),
         on_answer,
     )
     .since(since, state.now());

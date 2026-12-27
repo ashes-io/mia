@@ -1,13 +1,19 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    component::{StyledExt as _, button::Button, input::Textarea, popover::Popover},
+    component::{
+        StyledExt as _,
+        button::Button,
+        input::Textarea,
+        menu::{DropdownMenu as _, PopupMenuItem},
+        popover::Popover,
+    },
     prelude::*,
     *,
 };
 use mia_domain::{
-    BotId, Formation, Hurdle, MissionId, NeedsApproval, ProjectCommand, Proposal, ProposalCommand,
-    Team, TeamRow, TeamSettings, Terms, Who, WishedMission, Words,
+    BotId, Formation, Hurdle, KeptWorkflow, MissionId, NeedsApproval, ProjectCommand, Proposal,
+    ProposalCommand, Space, Team, TeamRow, TeamSettings, Terms, Who, WishedMission, Words,
 };
 use uuid::Uuid;
 
@@ -20,7 +26,7 @@ use crate::{
     small_button, small_heading, spoken,
     team::{People, change_teams, teams},
     text_field,
-    views::settings::Problem,
+    views::{open_keep_workflow_dialog, settings::Problem},
     window::desk::Desk,
 };
 
@@ -29,6 +35,7 @@ use crate::{
 pub struct ProposalCard {
     desk: Entity<Desk>,
     id: MissionId,
+    space: Space,
     bot: BotId,
     /// As the user wants them. What has fields of its own here is older in this.
     terms: Terms,
@@ -36,6 +43,7 @@ pub struct ProposalCard {
     done_means: Entity<LiveLines<Problem>>,
     brief: Option<Entity<BriefForm>>,
     script: Option<Entity<Paper>>,
+    kept_workflows: Vec<KeptWorkflow>,
     bounds: Entity<MissionBounds>,
     rewords_goal: bool,
     /// The user has tried to begin, so they are told what is missing.
@@ -91,9 +99,10 @@ impl ProposalCard {
                     this.update(cx, set).ok();
                 }
             };
-            Self {
+            let mut card = Self {
                 desk: desk.clone(),
                 id: proposal.id,
+                space: proposal.space,
                 bot: proposal.space.bot,
                 bounds: MissionBounds::new(terms.limits.clone(), keep, window, cx),
                 terms,
@@ -101,11 +110,29 @@ impl ProposalCard {
                 done_means,
                 brief,
                 script,
+                kept_workflows: Vec::new(),
                 rewords_goal: false,
                 has_tried: false,
                 width: 640.,
+            };
+            card.reload_workflows(cx);
+            card
+        })
+    }
+
+    fn reload_workflows(&mut self, cx: &mut Context<Self>) {
+        let host = self.desk.read(cx).host().clone();
+        let fetched = host.workflows(self.space, cx);
+        cx.spawn(async move |this, cx| {
+            if let Ok(list) = fetched.await {
+                this.update(cx, |card, cx| {
+                    card.kept_workflows = list;
+                    cx.notify();
+                })
+                .ok();
             }
         })
+        .detach();
     }
 
     fn wanted(&self, cx: &App) -> Wanted {
@@ -237,6 +264,47 @@ impl ProposalCard {
 
     fn script(&self, l: Language, cx: &mut Context<Self>) -> Option<Div> {
         let script = self.script.as_ref()?;
+        let load = (!self.kept_workflows.is_empty()).then(|| {
+            let workflows = self.kept_workflows.clone();
+            let this = cx.weak_entity();
+            let paper = script.clone();
+            small_button("load-workflow", l.load_kept_workflow()).dropdown_menu(
+                move |menu, _, _| {
+                    workflows.iter().fold(menu, |menu, entry| {
+                        let (this, paper, next_script) =
+                            (this.clone(), paper.clone(), entry.script.clone());
+                        menu.item(PopupMenuItem::new(entry.name.clone()).on_click(
+                            move |_, _, cx| {
+                                paper
+                                    .update(cx, |paper, cx| paper.replace(next_script.clone(), cx));
+                                this.update(cx, |card, cx| card.changed(cx)).ok();
+                            },
+                        ))
+                    })
+                },
+            )
+        });
+        let keep = {
+            let desk = self.desk.clone();
+            let space = self.space;
+            let paper = script.clone();
+            let this = cx.weak_entity();
+            small_button("keep-workflow", l.keep_as_workflow()).on_click(move |_, window, cx| {
+                let current_script = paper.read(cx).text(cx).to_string();
+                let this = this.clone();
+                let on_saved: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+                    this.update(cx, |card, cx| card.reload_workflows(cx)).ok();
+                });
+                open_keep_workflow_dialog(
+                    desk.clone(),
+                    space,
+                    current_script,
+                    on_saved,
+                    window,
+                    cx,
+                );
+            })
+        };
         let write = write_button(script.read(cx).is_edited(), l).on_click(cx.listener(
             |card, _, window, cx| {
                 let Some(script) = &card.script else { return };
@@ -246,6 +314,13 @@ impl ProposalCard {
                 });
             },
         ));
+        let actions = div()
+            .h_flex()
+            .flex_wrap()
+            .gap(pt(6.))
+            .children(load)
+            .child(keep)
+            .child(write);
         let is_missing = self.has_tried && self.script_is_empty(cx);
         let content = div()
             .v_flex()
@@ -259,7 +334,11 @@ impl ProposalCard {
                     .child(script.clone()),
             )
             .children(is_missing.then(|| problem_note(l.complaint(&Problem::Missing), cx)));
-        Some(section(l.script(), Some(write.into_any_element()), content))
+        Some(section(
+            l.script(),
+            Some(actions.into_any_element()),
+            content,
+        ))
     }
 
     fn team(&self, l: Language, cx: &mut Context<Self>) -> Option<Div> {
@@ -288,7 +367,22 @@ impl ProposalCard {
     fn which_team(&self, l: Language, cx: &mut Context<Self>) -> Option<AnyElement> {
         let all = teams(&self.desk, cx).teams;
         if all.is_empty() {
-            return None;
+            self.terms.team.as_ref()?;
+            let default_name = l.first_team_name();
+            let save = small_button("save-team", l.save_as_a_team()).on_click(cx.listener(
+                move |card, _, _, cx| {
+                    let Some(mut team) = card.terms.team.clone() else {
+                        return;
+                    };
+                    if team.name.trim().is_empty() {
+                        team.name = default_name.to_owned();
+                    }
+                    card.terms.team = Some(team.clone());
+                    change_teams(&card.desk, move |settings| settings.add(team), cx);
+                    card.changed(cx);
+                },
+            ));
+            return Some(save.into_any_element());
         }
         let nth = |team: &Team| all.iter().position(|it| it.id == team.id);
         let chosen = self.terms.team.as_ref().and_then(nth);

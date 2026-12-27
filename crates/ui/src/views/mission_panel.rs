@@ -8,23 +8,29 @@ use std::{
 };
 
 use gpui_kit::{
-    component::{StyledExt as _, popover::Popover},
+    component::{
+        Disableable as _, Sizable as _, StyledExt as _, WindowExt as _,
+        clipboard::Clipboard,
+        input::{InputEvent, InputState},
+        popover::Popover,
+    },
     prelude::*,
     *,
 };
 use mia_domain::{
     Duty, Formation, ItemId, Mission, MissionCommand, MissionId, MissionLimits, ScriptPosition,
-    Team, TeamRow, Who, Workbench, Workflow,
+    Space, Team, TeamRow, Who, Workbench, Workflow,
 };
 use uuid::Uuid;
 
 use super::mission::{Scene, draw_items};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, Measures as _, Sign, Surfaces as _,
-    TextSize as _, button,
+    TextSize as _, button, main_button,
     mission::{Everybody, LineUp, MissionBounds},
-    pt, radius, section_label, sign, small_heading, spoken,
+    pt, radius, section_label, sign, small_button, small_heading, spoken,
     team::People,
+    text_field,
     window::{
         desk::{Desk, Panel},
         pane::Content,
@@ -273,6 +279,10 @@ impl MissionPanel {
         let active_lines = workflow
             .map(|workflow| running_lines(script, workflow))
             .unwrap_or_default();
+        let error_line = workflow
+            .and_then(|workflow| workflow.error.as_ref())
+            .and_then(|error| error.position)
+            .map(|pos| pos.line);
         let running_note = active_range_words(&active_lines, l).map(|words| {
             div()
                 .h_flex()
@@ -283,7 +293,31 @@ impl MissionPanel {
                 .child(spoken(words))
         });
 
-        let code = script_box(script, &active_lines, cx);
+        let keep_button = {
+            let desk = self.desk.clone();
+            let space = mission.space;
+            let script_text = script.to_owned();
+            small_button("keep-mission-workflow", l.keep_as_workflow()).on_click(
+                move |_, window, cx| {
+                    open_keep_workflow_dialog(
+                        desk.clone(),
+                        space,
+                        script_text.clone(),
+                        Rc::new(|_| {}),
+                        window,
+                        cx,
+                    );
+                },
+            )
+        };
+        let head = div()
+            .h_flex()
+            .justify_between()
+            .gap(pt(8.))
+            .child(small_heading(l.script()))
+            .child(keep_button);
+
+        let code = script_box(script, &active_lines, error_line, cx);
         let log = workflow
             .filter(|workflow| !workflow.log.is_empty())
             .map(|workflow| {
@@ -310,10 +344,22 @@ impl MissionPanel {
             .map(str::trim_end)
             .filter(|text| !text.is_empty())
             .map(|text| {
+                let copy = Clipboard::new("copy-script-output")
+                    .value(text.to_owned())
+                    .small()
+                    .tooltip(l.copy())
+                    .accessibility_label(l.copy());
                 div()
                     .v_flex()
                     .gap(pt(4.))
-                    .child(small_heading(l.script_output()))
+                    .child(
+                        div()
+                            .h_flex()
+                            .justify_between()
+                            .gap(pt(8.))
+                            .child(small_heading(l.script_output()))
+                            .child(copy),
+                    )
                     .child(
                         div()
                             .px(pt(10.))
@@ -326,6 +372,7 @@ impl MissionPanel {
         div()
             .v_flex()
             .gap(pt(12.))
+            .child(head)
             .children(running_note)
             .child(code)
             .children(self.team_section(mission, workbench, cx))
@@ -477,10 +524,16 @@ fn active_range_words(active: &BTreeSet<usize>, l: Language) -> Option<String> {
     })
 }
 
-fn script_box(script: &str, active: &BTreeSet<usize>, cx: &App) -> Stateful<Div> {
+fn script_box(
+    script: &str,
+    active: &BTreeSet<usize>,
+    error_line: Option<usize>,
+    cx: &App,
+) -> Stateful<Div> {
     let p = cx.palette();
     let rows = script.lines().enumerate().map(|(idx, line)| {
         let number = idx + 1;
+        let is_error = error_line == Some(number);
         let is_active = active.contains(&number);
         let styled = highlight_starlark(line, cx);
         div()
@@ -489,14 +542,21 @@ fn script_box(script: &str, active: &BTreeSet<usize>, cx: &App) -> Stateful<Div>
             .px(pt(8.))
             .gap(pt(10.))
             .rounded(pt(4.))
-            .when(is_active, |row| row.bg(p.place))
+            .when(is_active && !is_error, |row| row.bg(p.place))
+            .when(is_error, |row| row.bg(p.removed_line))
             .child(
                 div()
                     .w(pt(20.))
                     .flex_none()
                     .text_right()
                     .code()
-                    .text_color(if is_active { p.ink } else { p.faint })
+                    .text_color(if is_error {
+                        p.red.text
+                    } else if is_active {
+                        p.ink
+                    } else {
+                        p.faint
+                    })
                     .child(number.to_string()),
             )
             .child(
@@ -516,6 +576,109 @@ fn script_box(script: &str, active: &BTreeSet<usize>, cx: &App) -> Stateful<Div>
         .rounded(radius::CONTROL)
         .bg(p.well)
         .child(div().v_flex().min_w_full().children(rows))
+}
+
+pub(crate) fn open_keep_workflow_dialog(
+    desk: Entity<Desk>,
+    space: Space,
+    script: String,
+    on_saved: Rc<dyn Fn(&mut App)>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let form = cx.new(|cx| KeepWorkflowForm::new(desk, space, script, on_saved, window, cx));
+    window.open_dialog(cx, move |dialog, _, cx| {
+        dialog
+            .w(cx.pixels(pt(360.)))
+            .title(cx.language().keep_as_workflow())
+            .on_ok(|_, _, _| false)
+            .child(form.clone())
+    });
+}
+
+struct KeepWorkflowForm {
+    desk: Entity<Desk>,
+    space: Space,
+    script: String,
+    name: Entity<InputState>,
+    saving: bool,
+    on_saved: Rc<dyn Fn(&mut App)>,
+}
+
+impl KeepWorkflowForm {
+    fn new(
+        desk: Entity<Desk>,
+        space: Space,
+        script: String,
+        on_saved: Rc<dyn Fn(&mut App)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&name, window, |form, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } => form.save(window, cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        })
+        .detach();
+        name.update(cx, |name, cx| name.focus(window, cx));
+        Self {
+            desk,
+            space,
+            script,
+            name,
+            saving: false,
+            on_saved,
+        }
+    }
+
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        let name = self.name.read(cx).value().trim().to_owned();
+        if name.is_empty() {
+            return self.name.update(cx, |input, cx| input.focus(window, cx));
+        }
+        self.saving = true;
+        let host = self.desk.read(cx).host().clone();
+        let saved = host.keep_workflow(self.space, name, self.script.clone(), cx);
+        let desk = self.desk.clone();
+        let on_saved = self.on_saved.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = saved.await;
+            cx.update(|window, cx| {
+                this.update(cx, |form, _| form.saving = false).ok();
+                match result {
+                    Ok(()) => {
+                        on_saved(cx);
+                        window.close_dialog(cx);
+                    }
+                    Err(refused) => {
+                        desk.update(cx, |desk, cx| desk.refuse(refused, cx));
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+impl Render for KeepWorkflowForm {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = cx.language();
+        let is_empty = self.name.read(cx).value().trim().is_empty() || self.saving;
+        let field = text_field(&self.name, l.workflow_name(), cx);
+        let save = main_button("save-workflow", l.save_workflow())
+            .disabled(is_empty)
+            .on_click(cx.listener(|form, _, window, cx| form.save(window, cx)));
+        div()
+            .v_flex()
+            .gap(pt(10.))
+            .child(field)
+            .child(div().h_flex().justify_end().child(save))
+    }
 }
 
 fn highlight_starlark(line: &str, cx: &App) -> StyledText {
