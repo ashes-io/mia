@@ -97,18 +97,20 @@ for line in parallel(files, mend):
     let workflow = mission.workflow.unwrap();
     assert_eq!(workflow.phases, ["Find", "Mend"]);
     let project = bench.folder.path().join("decoder");
-    let files = git(
-        &project,
-        &["ls-tree", "--name-only", &mission.worktree.branch],
-    );
+    let files = git(&project, &["ls-tree", "--name-only", "main"]);
     assert_eq!(files, "README.md\na.txt\nb.txt");
     // The bot has led nothing, so it hears of all this only now.
     let told = home.begins();
     assert!(told.contains("kind=\"report\""), "{told}");
     assert!(told.contains("a.txt is good\nb.txt is good"), "{told}");
-    let is_undecided = |it: &Workbench| it.sessions.iter().any(Session::is_undecided);
     home.ends(Outcome::Completed);
-    bench.sees(is_undecided);
+    bench.sees(|it| {
+        mission
+            .landing
+            .and_then(|id| it.session(id))
+            .and_then(|s| s.landing.as_ref())
+            .is_some_and(|l| l.state == LandingState::Decided(Fate::Merged))
+    });
 }
 
 #[test]
@@ -449,12 +451,9 @@ print(a, b, c)
     assert!(takeover.setup.folder.path().join("hard.txt").exists());
     gives(takeover, json!("hard"));
 
-    let mission = bench.sees_mission(MissionState::Over(Ending::Reached));
+    let _mission = bench.sees_mission(MissionState::Over(Ending::Reached));
     let project = bench.folder.path().join("decoder");
-    let files = git(
-        &project,
-        &["ls-tree", "--name-only", &mission.worktree.branch],
-    );
+    let files = git(&project, &["ls-tree", "--name-only", "main"]);
     assert_eq!(files, "README.md\neasy.txt\nhard.txt");
     let told = home.begins();
     assert!(told.contains("looked easy hard"), "{told}");

@@ -34,6 +34,7 @@ mod sessions;
 mod site;
 mod spaces;
 mod staff;
+mod templates;
 mod watching;
 mod workers;
 mod workflows;

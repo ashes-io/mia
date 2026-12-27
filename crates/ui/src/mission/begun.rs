@@ -46,11 +46,8 @@ impl Language {
     /// How far a mission may go, in a few words for each limit.
     pub(crate) fn mission_limits(self, limits: &MissionLimits) -> Vec<String> {
         let tokens = limits.tokens.map(|tokens| self.tokens(tokens));
-        let members = self.so_many_at_once(limits.members);
-        let time = self.hours(limits.time.as_hours());
-        [Some(members), tokens, Some(time)]
-            .into_iter()
-            .flatten()
-            .collect()
+        let members = limits.members.map(|members| self.so_many_at_once(members));
+        let time = limits.time.map(|time| self.hours(time.as_hours()));
+        [members, tokens, time].into_iter().flatten().collect()
     }
 }

@@ -61,9 +61,11 @@ fn comments_on_files_go_back_to_each_builder_or_to_the_lead_and_what_changes_is_
         bench.sees_done(item);
     }
 
-    // One builder is deleted before the user looks at the mission's changes.
+    // One builder is deleted before the user looks at the mission's changes, and an untracked
+    // file in the checkout blocks automatic merge so the user reviews the branch directly.
     let docs_id = bench.worker("Docs");
     bench.does(SessionCommand::Delete(docs_id));
+    write(&led.project, &[("codec.rs", "wip")]);
 
     led.reads();
     led.home
@@ -174,6 +176,7 @@ fn comments_on_files_go_back_to_each_builder_or_to_the_lead_and_what_changes_is_
         "reuses the mission's landing session"
     );
 
+    std::fs::remove_file(led.project.join("codec.rs")).unwrap();
     let seen = again.landing.as_ref().unwrap().extent.snapshot.clone();
     bench.does(Command::Changes {
         worker: again.id,
@@ -253,6 +256,7 @@ fn a_helper_drafts_the_merge_and_pull_request_from_goal_items_brief_and_judgemen
     }
     bench.sees_done(2);
 
+    write(&bench.folder.path().join("decoder"), &[("table.rs", "wip")]);
     let auditor = bench.stage.enter();
     auditor.begins();
     auditor
@@ -351,6 +355,7 @@ fn member_worktrees_and_branches_go_when_nothing_is_lost_and_the_missions_after_
     eventually(|| !scout_folder.exists() && !idle_folder.exists() && !codec_folder.exists());
     assert!(judge_folder.exists());
 
+    write(&led.project, &[("codec.rs", "wip")]);
     led.reads();
     led.home
         .calls("update_item", json!({"item": 2, "state": "done"}))
@@ -376,6 +381,7 @@ fn member_worktrees_and_branches_go_when_nothing_is_lost_and_the_missions_after_
     assert!(mission.worktree.path.exists());
 
     // After landing (merge), the mission's worktree and branch are removed too.
+    std::fs::remove_file(led.project.join("codec.rs")).unwrap();
     let seen = landing_session
         .landing
         .as_ref()

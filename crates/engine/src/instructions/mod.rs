@@ -26,6 +26,10 @@ pub struct Who {
     pub has_board: bool,
     /// Whether it talks to the user where a mission goes on.
     pub is_beside_mission: bool,
+    /// Specialist `(position, job, identity)` resolved from the worker/member's `BotTemplate`.
+    pub template_identity: Option<(String, String, String)>,
+    /// Available `<templates>` catalogue shown to Home and Mission Lead sessions.
+    pub templates_catalog: Option<String>,
 }
 
 impl Who {
@@ -193,6 +197,8 @@ pub fn of(
         leads,
         has_board,
         is_beside_mission,
+        template_identity,
+        templates_catalog,
     } = who;
     let place = match project {
         Some((project, _)) => include_str!("project.md")
@@ -232,7 +238,11 @@ pub fn of(
         }
         Role::Direct => String::new(),
     };
-    let position = match bot.position.trim() {
+    let (pos_str, job_str) = match template_identity {
+        Some((pos, job, _)) => (pos.trim(), job.trim()),
+        None => (bot.position.trim(), bot.job.trim()),
+    };
+    let position = match pos_str {
         "" => String::new(),
         position => format!("Your position: {position}. "),
     };
@@ -241,9 +251,17 @@ pub fn of(
     text = text
         .replace("{language}", language)
         .replace("{name}", name.trim())
-        .replace("{who}", &(position + bot.job.trim()));
+        .replace("{who}", &(position + job_str));
     text += pages;
-    let identity = folder.read(&BotFile::Identity)?.unwrap_or_default();
+    if let Some(catalog) = templates_catalog
+        && !catalog.trim().is_empty()
+    {
+        text += &format!("\n<templates>\n{}\n</templates>\n", catalog.trim());
+    }
+    let identity = match template_identity {
+        Some((_, _, identity)) => identity.clone(),
+        None => folder.read(&BotFile::Identity)?.unwrap_or_default(),
+    };
     if !identity.trim().is_empty() {
         text += &format!("\n<identity>\n{}\n</identity>\n", identity.trim());
     }

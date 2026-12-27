@@ -46,6 +46,7 @@ mod settings;
 mod shared_list;
 mod space;
 mod team;
+mod template;
 mod transcript;
 mod trouble;
 mod user;
@@ -124,6 +125,9 @@ pub use space::{Contents, Space};
 pub use team::{
     AgentNow, Appointment, Chosen, InCommon, PassedOver, Staff, Team, TeamEntry, TeamRow,
     TeamSettings, Who, WhyNot,
+};
+pub use template::{
+    BUILTIN_TEMPLATES, BotTemplate, BuiltinTemplate, TemplateSettings, builtin_template,
 };
 pub use transcript::{
     Act, ChangeKind, Crash, Entry, Event, FileChange, Hunk, Line, Notice, Nudge, PageAct, Passage,

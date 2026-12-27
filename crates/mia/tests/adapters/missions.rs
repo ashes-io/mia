@@ -4,8 +4,8 @@ use std::{path::Path, process::Command};
 
 use mia_domain::{
     Bot, BotCommand, BotId, Command as MiaCommand, Duty, Ending, Formation, Item, ItemState,
-    MissionState, Mode, PermissionMode, Portrait, ProposalCommand, Session, SessionCommand,
-    SessionState, Space, Team, TeamId, TeamRow, TeamSettings, Who, WishedMission, Words,
+    MissionState, Mode, PermissionMode, Portrait, ProposalCommand, SessionCommand, SessionState,
+    Space, Team, TeamId, TeamRow, TeamSettings, Who, WishedMission, Words,
 };
 use mock_api::Answer;
 use serde_json::{Value, json};
@@ -140,7 +140,12 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
                 .is_some_and(|it| !it.members.is_empty())
     });
     mia.mock.release("report");
-    wait_until(|| mia.now().sessions.iter().any(Session::is_undecided));
+    wait_until(|| {
+        mia.now()
+            .missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
 
     let workbench = mia.now();
     let mission = &workbench.missions[0];
@@ -148,10 +153,8 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
     assert_eq!(mission.terms.formation, Formation::Swarm);
     let is_done = |item: &Item| *item.state() == ItemState::Done;
     assert!(workbench.parts_of(mission.id).all(is_done));
-    let branch = &mission.worktree.branch;
     let git = |arguments: &[&str]| git(&mia.folder, arguments);
-    assert_eq!(git(&["show", &format!("{branch}:parser.txt")]), "parse\n");
-    assert_eq!(git(&["ls-tree", "--name-only", "main"]), "");
+    assert_eq!(git(&["show", "main:parser.txt"]), "parse\n");
 }
 
 pub fn a_script_has_an_agent_look_again_at_what_another_has_changed(subject: &'static Subject) {
@@ -197,7 +200,12 @@ print("Eva says:", agent("Is it there now?", duty="review", name="Eva"))
     ends("Eva");
     ends("Ada");
     begins(&mia, space, Formation::Workflow, None);
-    wait_until(|| mia.now().sessions.iter().any(Session::is_undecided));
+    wait_until(|| {
+        mia.now()
+            .missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
 
     let workbench = mia.now();
     let mission = &workbench.missions[0];
@@ -205,8 +213,7 @@ print("Eva says:", agent("Is it there now?", duty="review", name="Eva"))
     let output = mission.workflow.as_ref().unwrap().output.as_deref();
     assert_eq!(output, Some("Eva says: It is.\n"));
     assert_eq!(mission.members.len(), 2);
-    let branch = &mission.worktree.branch;
-    let parser = git(&mia.folder, &["show", &format!("{branch}:parser.txt")]);
+    let parser = git(&mia.folder, &["show", "main:parser.txt"]);
     assert_eq!(parser, "parse\n");
 }
 
@@ -477,7 +484,12 @@ fn five_agents_reach_a_goal_together() {
         alpha_done && ada_idle
     });
     mia.mock.release("alpha-joined");
-    wait_until(|| mia.now().sessions.iter().any(Session::is_undecided));
+    wait_until(|| {
+        mia.now()
+            .missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
 
     let wb = mia.now();
     let mission = &wb.missions[0];
@@ -497,9 +509,8 @@ fn five_agents_reach_a_goal_together() {
             "opencode".into(),
         ])
     );
-    let branch = &mission.worktree.branch;
     for name in ["alpha", "beta", "gamma"] {
-        let shown = git(&mia.folder, &["show", &format!("{branch}:{name}.txt")]);
+        let shown = git(&mia.folder, &["show", &format!("main:{name}.txt")]);
         assert_eq!(shown, format!("{name}\n"));
     }
 }

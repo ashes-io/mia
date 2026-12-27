@@ -30,6 +30,7 @@ pub const CELIAS_HOME: u128 = 410;
 pub fn mission(l: Language, formation: Formation) -> Workbench {
     let mut workbench = workbench(l);
     let limits = MissionLimits {
+        members: Some(4),
         tokens: Some(2_000_000),
         ..MissionLimits::default()
     };
@@ -382,9 +383,9 @@ pub fn teamwork_mission(l: Language) -> Workbench {
         l.either("Publish a release", "自行发布版本").into(),
     ];
     let limits = MissionLimits {
-        members: 6,
+        members: Some(6),
         tokens: Some(8_000_000),
-        time: SignedDuration::from_hours(12),
+        time: Some(SignedDuration::from_hours(12)),
         ..MissionLimits::default()
     };
     let terms = Terms {
@@ -797,7 +798,7 @@ pub fn workflow_mission(l: Language) -> Workbench {
         recheck_prefix = l.either("Recheck ", "复审 "),
     );
     let limits = MissionLimits {
-        members: 3,
+        members: Some(3),
         tokens: Some(1_000_000),
         ..MissionLimits::default()
     };

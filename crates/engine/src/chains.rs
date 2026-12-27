@@ -212,8 +212,10 @@ impl Core {
         let workbench = self.ledger.workbench();
         let open = workbench.open_questions();
         let limits: Limits = self.setting(Limits::NAME);
-        let ends = open.iter();
-        let ends = ends.filter_map(|it| it.sent_at.checked_add(limits.reply_within).ok());
+        let ends = limits.reply_within.into_iter().flat_map(|within| {
+            open.iter()
+                .filter_map(move |it| it.sent_at.checked_add(within).ok())
+        });
         let answers_due = ends.min();
         let open: HashSet<_> = open.iter().map(|question| question.id).collect();
         let pointless = self.open_mail(|message| match message.kind {
@@ -258,8 +260,9 @@ impl Core {
             ));
         }
         let limits: Limits = self.setting(Limits::NAME);
-        if now.duration_since(question.sent_at) >= limits.reply_within {
-            let limit = limits.reply_within;
+        if let Some(limit) = limits.reply_within
+            && now.duration_since(question.sent_at) >= limit
+        {
             return Some(format!("none has come within {limit:#}"));
         }
         let session = self.reader(question.to)?;

@@ -104,6 +104,11 @@ pub enum Call {
         #[serde(default)]
         #[schemars(with = "u32")]
         item: Option<u32>,
+        /// Optional template id (e.g. 'frontend-engineer', 'bug-hunter', 'security-auditor', or a
+        /// custom template id from <templates>) to generate this bot from.
+        #[serde(default)]
+        #[schemars(with = "String")]
+        template: Option<String>,
     },
 
     /// Read what one of your workers has said and done lately. Do not use this to wait for it:
@@ -115,6 +120,22 @@ pub enum Call {
 
     /// Stop one of your workers before it is done.
     StopWorker {
+        /// The name of the worker, as in `overview`.
+        worker: String,
+    },
+
+    /// Commit any uncommitted changes in a finished worker's worktree, merge them into its target
+    /// branch, and clean up the worktree. Returns the merged commit SHA, or an obstacle if merging
+    /// hits conflicts or uncommitted changes in the project checkout.
+    MergeWorker {
+        /// The name of the worker, as in `overview`.
+        worker: String,
+        /// Commit and merge message describing what changed.
+        message: String,
+    },
+
+    /// Discard the worktree and changes of a finished worker whose work is not needed.
+    DiscardWorker {
         /// The name of the worker, as in `overview`.
         worker: String,
     },
@@ -402,6 +423,11 @@ pub struct NewMember {
     #[serde(default)]
     #[schemars(with = "u32")]
     pub item: Option<u32>,
+    /// Optional template id (e.g. 'frontend-engineer', 'bug-hunter', 'security-auditor', or a
+    /// custom template id from <templates>) to generate this bot from.
+    #[serde(default)]
+    #[schemars(with = "String")]
+    pub template: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -714,6 +740,8 @@ pub fn names(role: Role, offers: Offers) -> Vec<&'static str> {
             "start_worker",
             "read_worker",
             "stop_worker",
+            "merge_worker",
+            "discard_worker",
             "create_item",
             "update_item",
             "ask_user",

@@ -251,7 +251,7 @@ impl<'a> Board<'a> {
             self.check(from, &new.words.text, limits, now)?;
             hop = self.hop(from);
             wakes.retain(|to| {
-                let hush = match hop > limits.hops {
+                let hush = match limits.hops.is_some_and(|limit| hop > limit) {
                     true => Some(Hush::TooFar),
                     false => (self.often(new.from, *to, limits, now)).then_some(Hush::TooOften),
                 };
@@ -326,12 +326,15 @@ impl<'a> Board<'a> {
 
     /// Whether somebody has been woken by the same one as often as that may be.
     fn often(&self, from: Speaker, to: Party, limits: &Limits, now: Timestamp) -> bool {
+        let Some(limit) = limits.per_pair else {
+            return false;
+        };
         let woken = self.posts().filter(|post| {
             post.from == from
                 && post.wakes.contains(&to)
                 && now.duration_since(post.at) < limits.pair_window
         });
-        woken.count() >= limits.per_pair
+        woken.count() >= limit
     }
 
     /// Everybody who is meant, once. Whoever has taken over from a member hears what is said to
@@ -675,7 +678,7 @@ mod tests {
             vec![member(11), member(12), lead()],
         ] {
             let mut room = Room::swarm();
-            room.limits.hops = 4;
+            room.limits.hops = Some(4);
             assert_eq!(answer_each_other(&mut room, &parties), 5);
         }
     }
@@ -688,7 +691,7 @@ mod tests {
         };
         for happens in [gets_a_job as fn(&mut Room), hears_the_user] {
             let mut room = Room::swarm();
-            room.limits.hops = 4;
+            room.limits.hops = Some(4);
             answer_each_other(&mut room, &[member(11), member(12)]);
             let again = post(member(11), "Something new", &[Named::One(member(12))]);
             let said = |room: &mut Room| room.says(again.clone(), at(90_000)).unwrap().wakes;
@@ -700,7 +703,7 @@ mod tests {
     #[test]
     fn nobody_is_woken_too_often_by_the_same_one() {
         let mut room = Room::swarm();
-        room.limits.per_pair = 2;
+        room.limits.per_pair = Some(2);
         let both = [Named::One(member(12)), Named::One(member(13))];
         let mut says = |second, names: &[Named]| {
             let text = format!("Look at {second}");
@@ -720,6 +723,7 @@ mod tests {
     fn what_nobody_needs_to_read_does_not_stand_there() {
         let mut room = Room::swarm();
         room.limits.text_bytes = 9;
+        room.limits.repeat_window = jiff::SignedDuration::from_secs(30);
         let mut says = |from, text, second| {
             let said = room.says(post(from, text, &[]), at(second));
             said.map(drop)
@@ -784,8 +788,8 @@ mod tests {
         let mut room = Room::new(Formation::Orchestrator, &[(11, Duty::Build)]);
         room.limits = Limits {
             text_bytes: 1,
-            hops: 0,
-            per_pair: 0,
+            hops: Some(0),
+            per_pair: Some(0),
             ..Limits::default()
         };
         for _ in 0..3 {

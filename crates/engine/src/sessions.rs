@@ -148,6 +148,12 @@ impl Core {
             return Err(Refused::Empty);
         }
         self.require_active_bot(id)?;
+        if self
+            .known(id)
+            .is_ok_and(|s| s.is_worker() && s.verdict.is_some())
+        {
+            self.escalated_landings.insert(id);
+        }
         let prompt = self.add_prompt(id, words, None)?;
         if steer {
             self.steer(id, prompt);
@@ -376,7 +382,7 @@ impl Core {
             self.carry_on(next);
         }
         let limit = self.setting::<Limits>(Limits::NAME).sessions;
-        while self.sessions_at_work() < limit
+        while limit.is_none_or(|limit| self.sessions_at_work() < limit)
             && let Some(next) = self.take_turn(&mut waiting)
         {
             self.carry_on(next);

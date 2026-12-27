@@ -64,7 +64,11 @@ fn a_planted_fault_is_found_and_mended_before_the_work_is_joined() {
     calls("Ada", "end_mission", json!({"reached": true}));
     ends("Ada");
     bench.tell_in(Space::in_project(bot, project), "Make the decoder");
-    let workbench = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let workbench = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
 
     let part = workbench.items.iter().find(|item| item.number == 2);
     let gate = &part.unwrap().part.as_ref().unwrap().gate;
@@ -95,10 +99,9 @@ fn a_planted_fault_is_found_and_mended_before_the_work_is_joined() {
         })
         .collect();
     assert_eq!(agents, ["claude", "codex"]);
-    let sum = format!("{}:sum.txt", mission.worktree.branch);
     let git = Program::new("git")
         .current_dir(&folder)
-        .args(["show", &sum])
+        .args(["show", "main:sum.txt"])
         .output();
     assert_eq!(String::from_utf8(git.unwrap().stdout).unwrap(), "4\n");
 }

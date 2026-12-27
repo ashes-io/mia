@@ -56,7 +56,7 @@ pub fn exchanges(l: Language) -> Workbench {
         )],
     );
     let limits = Limits {
-        turns: 0,
+        turns: Some(0),
         ..Limits::default()
     };
     endless.begin_turn(0, &limits, ago(25));

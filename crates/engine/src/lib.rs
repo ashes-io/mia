@@ -71,6 +71,7 @@ mod sessions;
 mod shelf;
 mod staff;
 mod stopwatch;
+mod templates;
 mod tools;
 mod workers;
 mod workflows;

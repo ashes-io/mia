@@ -139,6 +139,9 @@ fn session(n: u128, state: SessionState) -> Session {
             team: Some(id(1)),
         }),
         limited_until: Some(at("2026-12-23T15:00:00Z")),
+        portrait: Some(Portrait::for_new_bot(None, &[])),
+        position: Some("Engineer".into()),
+        template: Some("builder".into()),
     }
 }
 

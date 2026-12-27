@@ -4,50 +4,66 @@ use serde::{Deserialize, Serialize};
 use crate::{ChainId, Message, Party, Words};
 
 /// Keeps bots from talking forever and from doing too much at once. Every value can be changed by
-/// the user.
+/// the user; `None` on any optional cap means no limit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Limits {
     pub text_bytes: usize,
-    pub hops: u32,
-    /// Messages from one sender to one receiver within `pair_window`.
-    pub per_pair: usize,
+    pub hops: Option<u32>,
+    /// Messages from one sender to one receiver within `pair_window`. `None` is no limit.
+    pub per_pair: Option<usize>,
     pub pair_window: SignedDuration,
     /// The same text to the same receiver is refused for this long.
     pub repeat_window: SignedDuration,
-    /// Agent turns in one chain without a word from the user.
-    pub turns: u32,
+    /// Agent turns in one chain without a word from the user. `None` is no limit.
+    pub turns: Option<u32>,
     /// Tokens that the agents of one bot use in a day, without what came from a cache. Only what
     /// agents report can be counted. `None` is no limit.
     pub tokens_per_day: Option<u64>,
     /// Sessions that work at the same time. Nothing that begins by itself goes beyond this, but
-    /// an agent that the user speaks to always answers.
-    pub sessions: usize,
+    /// an agent that the user speaks to always answers. `None` is no limit.
+    pub sessions: Option<usize>,
     /// Runs that an automation begins within a day unless the user has set the times. Anyone can
-    /// comment on a public repository, and each run costs.
-    pub runs_a_day: u32,
-    /// How long a question may stay open before mia answers in place of whoever was asked.
-    pub reply_within: SignedDuration,
+    /// comment on a public repository, and each run costs. `None` is no limit.
+    pub runs_a_day: Option<u32>,
+    /// How long a question may stay open before mia answers in place of whoever was asked. `None`
+    /// is no limit.
+    pub reply_within: Option<SignedDuration>,
 }
 
 impl Limits {
     /// The part of the settings that holds them.
     pub const NAME: &str = "limits";
+
+    pub fn unlimited() -> Self {
+        Self {
+            text_bytes: usize::MAX,
+            hops: None,
+            per_pair: None,
+            pair_window: SignedDuration::from_mins(5),
+            repeat_window: SignedDuration::ZERO,
+            turns: None,
+            tokens_per_day: None,
+            sessions: None,
+            runs_a_day: None,
+            reply_within: None,
+        }
+    }
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            text_bytes: 8 * 1024,
-            hops: 24,
-            per_pair: 12,
+            text_bytes: 512 * 1024,
+            hops: Some(5_000),
+            per_pair: Some(1_000),
             pair_window: SignedDuration::from_mins(5),
-            repeat_window: SignedDuration::from_secs(30),
-            turns: 50,
-            tokens_per_day: None,
-            sessions: 4,
-            runs_a_day: 50,
-            reply_within: SignedDuration::from_hours(24),
+            repeat_window: SignedDuration::from_secs(5),
+            turns: Some(10_000),
+            tokens_per_day: Some(500_000_000),
+            sessions: Some(16),
+            runs_a_day: Some(1_000),
+            reply_within: Some(SignedDuration::from_hours(168)),
         }
     }
 }
@@ -209,9 +225,15 @@ impl Chain {
         });
         self.last_hop = self.last_hop.max(message.hop);
 
-        if message.hop.saturating_sub(self.first_hop) > limits.hops {
+        if limits
+            .hops
+            .is_some_and(|limit| message.hop.saturating_sub(self.first_hop) > limit)
+        {
             self.pause(Limit::Hops, now);
-        } else if sent_to_receiver >= limits.per_pair {
+        } else if limits
+            .per_pair
+            .is_some_and(|limit| sent_to_receiver >= limit)
+        {
             self.pause(Limit::Pair, now);
         }
         Ok(self.paused.map_or(Admission::Deliver, Admission::Paused))
@@ -220,7 +242,7 @@ impl Chain {
     /// An agent is about to start a turn in this chain, whose bot has used `tokens` today.
     /// `false` means it must not.
     pub fn begin_turn(&mut self, tokens: u64, limits: &Limits, now: Timestamp) -> bool {
-        if self.turns >= limits.turns {
+        if limits.turns.is_some_and(|limit| self.turns >= limit) {
             self.pause(Limit::Turns, now);
         } else if limits.tokens_per_day.is_some_and(|limit| tokens >= limit) {
             self.pause(Limit::Tokens, now);
@@ -307,21 +329,64 @@ mod tests {
         chain.begin_turn(0, limits, Timestamp::UNIX_EPOCH + 5.seconds())
     }
 
+    fn tight_limits() -> Limits {
+        Limits {
+            text_bytes: 8 * 1024,
+            hops: Some(24),
+            per_pair: Some(12),
+            pair_window: SignedDuration::from_mins(5),
+            repeat_window: SignedDuration::from_secs(30),
+            turns: Some(50),
+            tokens_per_day: None,
+            sessions: Some(4),
+            runs_a_day: Some(50),
+            reply_within: Some(SignedDuration::from_hours(24)),
+        }
+    }
+
     #[test]
-    fn the_defaults_are_the_documented_ones() {
+    fn the_defaults_are_high_and_unlimited_roundtrips_and_never_pauses() {
         let limits = Limits::default();
-        assert_eq!((limits.hops, limits.per_pair, limits.turns), (24, 12, 50));
-        assert_eq!(limits.sessions, 4);
+        assert_eq!(
+            (limits.hops, limits.per_pair, limits.turns),
+            (Some(5_000), Some(1_000), Some(10_000))
+        );
+        assert_eq!(limits.sessions, Some(16));
+        assert_eq!(limits.runs_a_day, Some(1_000));
         assert_eq!(limits.pair_window, SignedDuration::from_secs(300));
-        assert_eq!(limits.repeat_window, SignedDuration::from_secs(30));
-        assert_eq!(limits.text_bytes, 8192);
-        assert_eq!(limits.tokens_per_day, None);
-        assert_eq!(limits.reply_within, SignedDuration::from_secs(86400));
+        assert_eq!(limits.repeat_window, SignedDuration::from_secs(5));
+        assert_eq!(limits.text_bytes, 512 * 1024);
+        assert_eq!(limits.tokens_per_day, Some(500_000_000));
+        assert_eq!(limits.reply_within, Some(SignedDuration::from_hours(168)));
+
+        let legacy: Limits = serde_json::from_value(serde_json::json!({"sessions": 3})).unwrap();
+        assert_eq!(legacy.sessions, Some(3));
+        assert_eq!(legacy.turns, Some(10_000));
+
+        let unlimited = Limits::unlimited();
+        let stored = serde_json::to_value(&unlimited).unwrap();
+        let restored: Limits = serde_json::from_value(stored).unwrap();
+        assert_eq!(restored.hops, None);
+        assert_eq!(restored.per_pair, None);
+        assert_eq!(restored.turns, None);
+        assert_eq!(restored.tokens_per_day, None);
+        assert_eq!(restored.sessions, None);
+        assert_eq!(restored.runs_a_day, None);
+        assert_eq!(restored.reply_within, None);
+
+        let mut chain = chain();
+        for n in 0..50 {
+            assert!(chain.begin_turn(u64::MAX, &unlimited, Timestamp::UNIX_EPOCH));
+            assert_eq!(
+                chain.admit(&question(0, n + 1, "same"), &unlimited),
+                Ok(Admission::Deliver)
+            );
+        }
     }
 
     #[test]
     fn two_bots_that_answer_each_other_forever_are_paused_at_the_hop_limit() {
-        let (mut chain, limits) = (chain(), Limits::default());
+        let (mut chain, limits) = (chain(), tight_limits());
         let paused_at = (1..100).find(|&hop| {
             // One message a minute stays below the rate limit.
             let mut message = question(hop * 60, hop as u32, &format!("ping {hop}"));
@@ -336,7 +401,7 @@ mod tests {
 
     #[test]
     fn a_burst_to_one_receiver_pauses_the_chain_but_a_steady_flow_does_not() {
-        let limits = Limits::default();
+        let limits = tight_limits();
         let mut burst = chain();
         for n in 0..12 {
             assert_eq!(
@@ -362,7 +427,7 @@ mod tests {
 
     #[test]
     fn the_burst_limit_counts_each_direction_and_receiver_on_its_own() {
-        let (mut chain, limits) = (chain(), Limits::default());
+        let (mut chain, limits) = (chain(), tight_limits());
         for n in 0..12 {
             chain
                 .admit(&question(n, 1, &n.to_string()), &limits)
@@ -378,7 +443,7 @@ mod tests {
 
     #[test]
     fn the_same_text_from_the_same_sender_is_refused_for_half_a_minute() {
-        let (mut chain, limits) = (chain(), Limits::default());
+        let (mut chain, limits) = (chain(), tight_limits());
         chain.admit(&question(0, 1, "same"), &limits).unwrap();
         let mut other = question(1, 1, "same");
         other.from = bot(3);
@@ -395,7 +460,7 @@ mod tests {
 
     #[test]
     fn long_and_forbidden_messages_are_refused_without_being_counted() {
-        let (mut chain, limits) = (chain(), Limits::default());
+        let (mut chain, limits) = (chain(), tight_limits());
         let before = chain.clone();
         let long = question(0, 1, &"x".repeat(8193));
         assert_eq!(chain.admit(&long, &limits), Err(Refusal::TooLong(8192)));
@@ -411,7 +476,7 @@ mod tests {
 
     #[test]
     fn a_chain_runs_fifty_turns_without_the_user() {
-        let (mut chain, limits) = (chain(), Limits::default());
+        let (mut chain, limits) = (chain(), tight_limits());
         assert_eq!(
             (0..100).filter(|_| begin_turn(&mut chain, &limits)).count(),
             50
@@ -425,8 +490,8 @@ mod tests {
         let (mut chain, limits) = (
             chain(),
             Limits {
-                turns: 0,
-                ..Limits::default()
+                turns: Some(0),
+                ..tight_limits()
             },
         );
         assert!(!begin_turn(&mut chain, &limits));
@@ -441,9 +506,9 @@ mod tests {
         let (mut chain, limits) = (
             chain(),
             Limits {
-                hops: 2,
-                turns: 1,
-                ..Limits::default()
+                hops: Some(2),
+                turns: Some(1),
+                ..tight_limits()
             },
         );
         assert!(begin_turn(&mut chain, &limits));
@@ -473,7 +538,7 @@ mod tests {
 
     #[test]
     fn a_bot_that_has_used_its_tokens_begins_no_turn_until_the_user_lets_it() {
-        let mut limits = Limits::default();
+        let mut limits = tight_limits();
         let mut chain = chain();
         assert!(chain.begin_turn(u64::MAX, &limits, Timestamp::UNIX_EPOCH));
         limits.tokens_per_day = Some(1000);
@@ -486,7 +551,7 @@ mod tests {
 
     #[test]
     fn nothing_is_said_in_a_stopped_chain_before_the_user_speaks() {
-        let (mut chain, limits) = (chain(), Limits::default());
+        let (mut chain, limits) = (chain(), tight_limits());
         chain.stop();
         assert!(!begin_turn(&mut chain, &limits));
         let refused = chain.admit(&question(0, 1, "a"), &limits);

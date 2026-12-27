@@ -326,6 +326,12 @@ pub enum ProjectCommand {
         project: ProjectId,
         leftover: Arc<Leftover>,
     },
+    /// The user speaks directly in a trusted project's unified room; Mia automatically ensures a
+    /// coordinator bot and Home session exist for the project and dispatches or routes `words`.
+    Say {
+        project: ProjectId,
+        words: Words,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

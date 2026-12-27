@@ -679,16 +679,12 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
         json!({"at": format!("/missions/{mission_id}/state"), "present": "Reached", "seconds": 50}),
     );
 
-    // Land the mission onto `main` through the window's Inbox card via `mia mcp`.
+    // Completed missions automatically merge onto `main`.
     let mission_after = tools.does(
         "mia_state",
         json!({"at": format!("/missions/{mission_id}"), "limit": 50_000}),
     );
     let landing = mission_after["landing"].as_str().unwrap().to_owned();
-
-    tools.does("browser_press", json!({"page": "mia", "key": "Control+1"}));
-    tools.waits_for(r#"button "Merge into main""#);
-    tools.clicks(r#"button "Merge into main""#);
     tools.does(
         "mia_wait",
         json!({"at": format!("/sessions/{landing}/landing"), "present": "Merged", "seconds": 50}),
@@ -1202,7 +1198,6 @@ fn twenty_hard_kills_of_the_service_lose_nothing_join_nothing_twice_and_never_le
     assert_eq!(missions.len(), 1, "{missions:?}");
     let (_, mission) = missions.iter().next().unwrap();
     assert_eq!(mission["state"], json!({"Over": "Reached"}));
-    let mission_branch = mission["worktree"]["branch"].as_str().unwrap().to_owned();
     let landing = mission["landing"].as_str().unwrap().to_owned();
 
     // 1. All four real agents participated (`claude`, `codex`, `pi`, `antigravity`).
@@ -1297,21 +1292,25 @@ fn twenty_hard_kills_of_the_service_lose_nothing_join_nothing_twice_and_never_le
         );
     }
 
-    // First-parent merge commits onto the mission branch should have each part joined once.
+    // First-parent merge commits auto-merged onto `main` should have each part joined once.
+    assert_eq!(
+        sessions[&landing]["landing"]["state"],
+        json!({"Decided": "Merged"})
+    );
     let subjects = git_in(
         &repo,
         &[
             "log",
             "--first-parent",
             "--format=%s",
-            &format!("{start_head}..{mission_branch}"),
+            &format!("{start_head}..main"),
         ],
     );
     let commit_lines: Vec<&str> = subjects.lines().collect();
     assert_eq!(
         commit_lines.len(),
         6,
-        "expected exactly 6 first-parent joins on {mission_branch}, got: {commit_lines:?}"
+        "expected 6 first-parent joins auto-merged onto main, got: {commit_lines:?}"
     );
     let unique_subjects: BTreeSet<&str> = commit_lines.iter().copied().collect();
     assert_eq!(
@@ -1320,30 +1319,6 @@ fn twenty_hard_kills_of_the_service_lose_nothing_join_nothing_twice_and_never_le
         "duplicate join commits: {commit_lines:?}"
     );
 
-    // Land the mission onto `main` via `mia_command` (`Command::Changes` `Deed::Merge`) and verify
-    // every file's final content on `main`.
-    let head = git_in(&repo, &["rev-parse", &mission_branch])
-        .trim()
-        .to_owned();
-    let tree = git_in(&repo, &["rev-parse", &format!("{mission_branch}^{{tree}}")])
-        .trim()
-        .to_owned();
-    tools.does(
-        "mia_command",
-        json!({
-            "command": {
-                "Changes": {
-                    "worker": landing,
-                    "deed": {
-                        "Merge": {
-                            "seen": {"head": head, "tree": tree},
-                            "message": "Land six-part release bundle",
-                        }
-                    }
-                }
-            }
-        }),
-    );
     for k in 1..=6 {
         let content = fs::read_to_string(repo.join(format!("part-{k}.txt"))).unwrap();
         assert_eq!(content, format!("good-{k}\n"), "part-{k}.txt on main");

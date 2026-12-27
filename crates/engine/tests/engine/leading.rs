@@ -199,12 +199,11 @@ fn a_project_goes_from_milestone_to_milestone_until_nobody_misses_anything() {
     let home = bench.renewed(begun.home);
     let mail = home.begins();
     assert!(mail.contains("- met: It is small. (`bench` 2)"), "{mail}");
+    assert!(mail.contains("merged into `main`"), "{mail}");
     home.ends(Outcome::Completed);
-    bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
-    assert_eq!(bench.asks_about(), ["Fast decoder"]);
-    let branch = bench.mission().worktree.branch;
+    assert!(bench.asks_about().is_empty());
     let all = ["README.md", "size.rs", "table.rs"];
-    assert_eq!(files(&begun.project, &branch), all);
+    assert_eq!(files(&begun.project, "main"), all);
 }
 
 #[test]

@@ -7,10 +7,11 @@ use std::{iter, path::PathBuf};
 use jiff::SignedDuration;
 use mia_bridge::{NewMember, NewPart, Responder, ToolResult};
 use mia_domain::{
-    Act, AgentChoice, Course, Delivery, Duty, Ending, Gate, Hurdle, Item, ItemId, ItemState, Kind,
-    Limits, Loss, Manner, Member, Message, Mission, MissionCommand, MissionId, MissionLimits,
-    MissionState, NoReport, Nudge, Outcome, Part, Party, Refused, Role, Scope, Session, SessionId,
-    SessionState, Space, Stage, Standstill, Terms, Usage, Verdict, Worktree,
+    Act, AgentChoice, CommitId, Course, Delivery, Duty, Ending, Extent, Fate, Gate, Hurdle, Item,
+    ItemId, ItemState, Kind, Landing, LandingState, Limits, Loss, Manner, Member, Message, Mission,
+    MissionCommand, MissionId, MissionLimits, MissionState, NoReport, Nudge, Outcome, Part, Party,
+    Refused, Role, Scope, Session, SessionId, SessionState, Space, Stage, Standstill, Terms, Usage,
+    Verdict, Worktree,
 };
 use mia_git::{Error, Git};
 
@@ -39,6 +40,35 @@ pub struct Place {
     pub item: Option<ItemId>,
     /// Whose work it goes on with, and why that one does not.
     pub after: Option<(SessionId, NoReport)>,
+    pub template: Option<String>,
+    pub task_hint: String,
+}
+
+/// What happened to the branch of a mission when it closed.
+pub enum ClosedMission {
+    NoChanges,
+    Merged {
+        commit: CommitId,
+        target: Option<String>,
+    },
+    Unmerged {
+        name: String,
+        hurdle: Option<Hurdle>,
+    },
+}
+
+enum BranchOutcome {
+    NoChanges,
+    Merged {
+        commit: CommitId,
+        extent: Extent,
+        target: Option<String>,
+    },
+    Unmerged {
+        extent: Extent,
+        target: Option<String>,
+        hurdle: Option<Hurdle>,
+    },
 }
 
 impl Core {
@@ -235,8 +265,11 @@ impl Core {
             task,
             item,
             who,
+            template,
         } = new;
-        let place = move |core: &Self| core.new_place(lead, &name, &duty, item);
+        let hint = format!("{name} {task}");
+        let place =
+            move |core: &Self| core.new_place(lead, &name, &duty, item, template.clone(), &hint);
         self.fill(lead, place, who, task, answer);
     }
 
@@ -249,10 +282,13 @@ impl Core {
         task: String,
         answer: Responder<ToolResult>,
     ) {
+        let hint = format!("{name} {task}");
         let place = move |core: &Self| {
             let space = core.led_mission(lead)?.space;
             let old = worker_named(core.ledger.workbench(), space, &name)?;
-            core.place_of(old.id, NoReport::StoppedByBot)
+            let mut place = core.place_of(old.id, NoReport::StoppedByBot)?;
+            place.task_hint.clone_from(&hint);
+            Ok(place)
         };
         self.fill(lead, place, who, task, answer);
     }
@@ -359,6 +395,8 @@ impl Core {
         name: &str,
         duty: &str,
         item: Option<u32>,
+        template: Option<String>,
+        task_hint: &str,
     ) -> Result<Place, String> {
         let mission = self.led_mission(lead)?;
         let space = mission.space;
@@ -374,6 +412,8 @@ impl Core {
             name: name.into(),
             item,
             after: None,
+            template,
+            task_hint: task_hint.into(),
         })
     }
 
@@ -413,6 +453,8 @@ impl Core {
             name: first.map_or(name, |first| &first.title).clone(),
             item: old.item(),
             after: Some((old.id, reason)),
+            template: old.template.clone(),
+            task_hint: name.clone(),
         })
     }
 
@@ -445,9 +487,27 @@ impl Core {
             name,
             item,
             after,
+            template,
+            task_hint,
         } = place;
         let takes_over = after.map(|(old, _)| old);
-        let drafted = self.draft_member(id, &name, duty, item, takes_over, found)?;
+        let hint = if task_hint.trim().is_empty() {
+            format!("{name} {task}")
+        } else {
+            format!("{task_hint} {task}")
+        };
+        let drafted = self.draft_member(
+            crate::staff::MemberSpec {
+                mission: id,
+                name: &name,
+                duty,
+                item,
+                takes_over,
+                template: template.as_deref(),
+                task_hint: &hint,
+            },
+            found,
+        )?;
         let title = drafted.session.title.clone();
         let handoff = after.map(|(old, reason)| Handoff::TakeOver { old, reason });
         let posted = self
@@ -519,9 +579,12 @@ impl Core {
         let Some(mission) = self.ledger.workbench().mission_of(session) else {
             return true;
         };
+        let Some(limit) = mission.terms.limits.members else {
+            return true;
+        };
         let others = mission.members.iter().map(|member| member.session);
         let at_work = others.filter(|other| *other != session && self.is_at_work(*other));
-        at_work.count() < mission.terms.limits.members
+        at_work.count() < limit
     }
 
     /// An agent has used these tokens. If it takes part in a mission or leads one, they count there.
@@ -842,12 +905,27 @@ impl Core {
         };
         self.close_mission(id, ending, move |core, handed_in| {
             let told = match handed_in {
-                Ok(Some(name)) => Ok(format!(
-                    "The mission is over. All that was joined waits for the user as one change, \
-                     under the name `{name}`. When you end your turn, Mia asks them what becomes \
-                     of it. Tell them in a few sentences what has come of the mission."
+                Ok(ClosedMission::Merged { commit, target }) => {
+                    let branch = target.as_deref().unwrap_or("the target branch");
+                    Ok(format!(
+                        "The mission is over, and its changes are merged into `{branch}` as \
+                         {commit}. Tell the user in a few sentences what has come of the mission."
+                    ))
+                }
+                Ok(ClosedMission::Unmerged {
+                    name,
+                    hurdle: Some(hurdle),
+                }) => Ok(format!(
+                    "The mission is over, but Mia could not merge its branch automatically \
+                     ({hurdle}). All that was joined waits under `{name}` for the user to look at."
                 )),
-                Ok(None) => Ok("The mission is over. There is nothing on its branch.".into()),
+                Ok(ClosedMission::Unmerged { name, hurdle: None }) => Ok(format!(
+                    "The mission is over. What was joined so far stays on its branch under \
+                     `{name}`."
+                )),
+                Ok(ClosedMission::NoChanges) => {
+                    Ok("The mission is over. There is nothing on its branch.".into())
+                }
                 Err(why) => Err(format!("The mission goes on: {why}.")),
             };
             core.answer_call(lead, told.map(|told| (Act::Ended(id), told)), answer);
@@ -875,46 +953,56 @@ impl Core {
         Ok(mission.id)
     }
 
-    /// Ends a mission once it is known what is on its branch. `then` gets the name of the worker
-    /// under which the user decides on that, if there is anything.
+    /// Ends a mission once it is known what is on its branch; when `ending == Ending::Reached`,
+    /// automatically commits and merges the mission branch into its target branch unless a git
+    /// hurdle prevents merging.
     pub fn close_mission(
         &mut self,
         id: MissionId,
         ending: Ending,
-        then: impl FnOnce(&mut Self, Result<Option<String>, Hurdle>) + Send + 'static,
+        then: impl FnOnce(&mut Self, Result<ClosedMission, Hurdle>) + Send + 'static,
     ) {
         let workbench = self.ledger.workbench();
         let mission = workbench.mission(id);
         let project = mission.and_then(|mission| workbench.project(mission.space.project?));
         let Some(mission) = mission.filter(|_| project.is_some_and(|it| it.trusted)) else {
-            let ended = self.is_over_with(id, ending, false);
+            let ended = self.is_over_with(id, ending, BranchOutcome::NoChanges);
             return then(self, Ok(ended));
         };
         let worktree = mission.worktree.clone();
+        let message = workbench
+            .item(mission.terms.goal)
+            .map_or_else(|| "Finish mission".into(), |item| item.title.clone());
         self.run_mission_close(
             id,
-            move |git| has_changes(git, &worktree).map_err(|error| git.cause(&worktree, error)),
-            move |core, has_changes| {
-                let ended = match has_changes {
-                    Err(error) if ending == Ending::Reached => Err(error.into()),
-                    has_changes => {
-                        Ok(core.is_over_with(id, ending, has_changes.unwrap_or_default()))
-                    }
+            move |git| close_branch(git, &worktree, ending, &message),
+            move |core, closed| {
+                let ended = match closed {
+                    Err(hurdle) if ending == Ending::Reached => Err(hurdle),
+                    Ok(outcome) => Ok(core.is_over_with(id, ending, outcome)),
+                    Err(_) => Ok(core.is_over_with(id, ending, BranchOutcome::NoChanges)),
                 };
                 then(core, ended);
             },
         );
     }
 
-    /// Nobody goes on, and what was joined is for the user to decide on. If a script has led, the
-    /// bot gets a report.
-    fn is_over_with(&mut self, id: MissionId, ending: Ending, has_changes: bool) -> Option<String> {
+    /// Nobody goes on, and what was joined is either merged (`Ending::Reached`) or left for the
+    /// user when unmerged. If a script has led, the bot gets a report.
+    fn is_over_with(
+        &mut self,
+        id: MissionId,
+        ending: Ending,
+        branch: BranchOutcome,
+    ) -> ClosedMission {
         let now = self.now();
         self.stirred = true;
-        let mission = self.ledger.edit::<Mission>(id)?;
+        let Some(mission) = self.ledger.edit::<Mission>(id) else {
+            return ClosedMission::NoChanges;
+        };
         if mission.is_over() {
             // Two have ended it at the same time.
-            return None;
+            return ClosedMission::NoChanges;
         }
         mission.end(ending, now);
         let mission = mission.clone();
@@ -945,13 +1033,43 @@ impl Core {
                 let _ = item.cancel(0, now);
             }
         }
-        // A bot that has led it knows how it ended.
+        let has_changes = !matches!(branch, BranchOutcome::NoChanges);
+        let keeps_worktree = matches!(branch, BranchOutcome::Unmerged { .. });
         let report = mission.workflow.as_ref().map(|it| last_words(it, ending));
         if !has_changes && report.is_none() {
-            return None;
+            return ClosedMission::NoChanges;
         }
         let (space, goal) = (mission.space, mission.terms.goal);
         let verdict = report.as_ref().map_or(Verdict::Succeeded, |it| it.0);
+        let landing_record = match &branch {
+            BranchOutcome::NoChanges => None,
+            BranchOutcome::Merged {
+                commit,
+                extent,
+                target,
+            } => Some(Landing {
+                state: LandingState::Decided(Fate::Merged),
+                since: now,
+                extent: extent.clone(),
+                pull_request: None,
+                merged_commit: Some(commit.clone()),
+                target_branch: target.clone(),
+                hurdle: None,
+            }),
+            BranchOutcome::Unmerged {
+                extent,
+                target,
+                hurdle,
+            } => Some(Landing {
+                state: LandingState::Undecided,
+                since: now,
+                extent: extent.clone(),
+                pull_request: None,
+                merged_commit: None,
+                target_branch: target.clone(),
+                hurdle: hurdle.clone(),
+            }),
+        };
         let existing = mission
             .landing
             .filter(|landing| self.known(*landing).is_ok());
@@ -962,17 +1080,29 @@ impl Core {
                     .map_or_else(|_| String::new(), |session| session.title.clone());
                 if let Ok(session) = self.existing(landing_id) {
                     session.verdict = Some(verdict);
-                    session.worktree = has_changes.then_some(mission.worktree);
+                    session.worktree = keeps_worktree.then_some(mission.worktree);
+                    if let Some(record) = landing_record {
+                        session.landing = Some(record);
+                    }
                 }
                 (landing_id, name)
             }
             None => {
-                let title = self.ledger.workbench().item(goal)?.title.clone();
-                let worker = self.new_worker(space, space.project?, &title, Some(goal));
+                let Some(title) = self.ledger.workbench().item(goal).map(|i| i.title.clone())
+                else {
+                    return ClosedMission::NoChanges;
+                };
+                let Some(project) = space.project else {
+                    return ClosedMission::NoChanges;
+                };
+                let Ok(base_worker) = self.new_worker(space, project, &title, Some(goal)) else {
+                    return ClosedMission::NoChanges;
+                };
                 let worker = Session {
                     verdict: Some(verdict),
-                    worktree: has_changes.then_some(mission.worktree),
-                    ..worker.ok()?
+                    worktree: keeps_worktree.then_some(mission.worktree),
+                    landing: landing_record,
+                    ..base_worker
                 };
                 let (landing_id, name) = (worker.id, worker.title.clone());
                 self.ledger.add(worker);
@@ -982,12 +1112,25 @@ impl Core {
                 (landing_id, name)
             }
         };
+        if matches!(branch, BranchOutcome::Merged { .. })
+            && let Some(goal_item) = self.ledger.edit::<Item>(goal)
+        {
+            let _ = goal_item.finish(0, now);
+        }
         if let Some((verdict, text)) = report {
             let to = Party::Bot(space);
             let _ = self.post(landing_id, to, Kind::Report(verdict), text, Some(goal));
         }
-        self.tidy_up(landing_id);
-        has_changes.then_some(name)
+        if keeps_worktree {
+            self.tidy_up(landing_id);
+        }
+        match branch {
+            BranchOutcome::NoChanges => ClosedMission::NoChanges,
+            BranchOutcome::Merged { commit, target, .. } => {
+                ClosedMission::Merged { commit, target }
+            }
+            BranchOutcome::Unmerged { hurdle, .. } => ClosedMission::Unmerged { name, hurdle },
+        }
     }
 
     /// The mission in which whoever leads it from this session has to be woken, because everybody
@@ -1069,13 +1212,15 @@ impl Core {
         let brief = mission.terms.brief.as_ref();
         let brief = brief.map(|brief| describe_brief(brief).trim_end().replace('\n', "\n  "));
         let brief = brief.map_or(String::new(), |brief| format!(". {brief}"));
+        let turns = match mission.terms.limits.turns {
+            Some(limit) => format!("after {} of {limit} turns", mission.used().turns),
+            None => format!("after {} turns", mission.used().turns),
+        };
         format!(
-            "{goal}{state}, in the formation `{}`, on the branch `{}`, after {} of {} turns. Its \
+            "{goal}{state}, in the formation `{}`, on the branch `{}`, {turns}. Its \
              members can have these duties: {}{brief}",
             mission.terms.formation.name(),
             mission.worktree.branch,
-            mission.used().turns,
-            mission.terms.limits.turns,
             duties.join(", ")
         )
     }
@@ -1135,16 +1280,60 @@ impl Core {
     }
 }
 
-/// Whether anything was joined to the branch of a mission. If so, it gets a folder in which the
-/// user can look at it.
-fn has_changes(git: &Git, worktree: &Worktree) -> Result<bool, Error> {
-    git.ensure_branch(worktree)?;
-    git.ensure(worktree)?;
-    let has_changes = !git.changes(worktree)?.files.is_empty();
-    if !has_changes {
-        git.remove(worktree, &Loss::default())?;
+/// Inspects a closing mission's branch, auto-merging it into its target branch when
+/// `ending == Ending::Reached` unless a git hurdle (such as conflicts or dirty target checkout)
+/// keeps it from merging cleanly.
+fn close_branch(
+    git: &Git,
+    worktree: &Worktree,
+    ending: Ending,
+    message: &str,
+) -> Result<BranchOutcome, Hurdle> {
+    let lock = crate::worktrees::repo_merge_lock(&worktree.repository);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    git.ensure_branch(worktree)
+        .map_err(|e| Hurdle::from(git.cause(worktree, e)))?;
+    git.ensure(worktree)
+        .map_err(|e| Hurdle::from(git.cause(worktree, e)))?;
+    let look = git
+        .changes(worktree)
+        .map_err(|e| Hurdle::from(git.cause(worktree, e)))?;
+    if look.files.is_empty() {
+        let _ = git.remove(worktree, &Loss::default());
+        return Ok(BranchOutcome::NoChanges);
     }
-    Ok(has_changes)
+    let extent = look.changes.extent();
+    let target = worktree.target.clone();
+    if ending == Ending::Reached {
+        match git.commit_and_merge(worktree, &look.snapshot, message) {
+            Ok(commit) => {
+                let _ = git.remove(worktree, &Loss::default());
+                Ok(BranchOutcome::Merged {
+                    commit,
+                    extent,
+                    target,
+                })
+            }
+            Err(error) => {
+                let extent = git
+                    .changes(worktree)
+                    .map(|l| l.changes.extent())
+                    .unwrap_or(extent);
+                let hurdle = Hurdle::from(git.cause(worktree, error));
+                Ok(BranchOutcome::Unmerged {
+                    extent,
+                    target,
+                    hurdle: Some(hurdle),
+                })
+            }
+        }
+    } else {
+        Ok(BranchOutcome::Unmerged {
+            extent,
+            target,
+            hurdle: None,
+        })
+    }
 }
 
 /// The duty that an agent or a script calls by this name.

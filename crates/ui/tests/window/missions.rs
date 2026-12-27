@@ -506,15 +506,13 @@ async fn the_user_steers_a_mission_its_limits_and_its_members(cx: &mut TestAppCo
         })
         .expect("limits button in mission panel");
     user.click_in("side", &limits_button);
-    user.click("Members at once");
-    user.press("backspace");
-    user.type_in("6");
+    user.fill("Members at once", "6");
     let asked = user.asked();
     assert!(
         asked.iter().any(|it| matches!(
             it,
             mia_domain::Command::Mission(MissionCommand::SetLimits(id, limits))
-                if *id == sample::id(COUPONS) && limits.members == 6
+                if *id == sample::id(COUPONS) && limits.members == Some(6)
         )),
         "{asked:?}"
     );

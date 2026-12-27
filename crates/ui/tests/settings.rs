@@ -1027,12 +1027,12 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
     user.fill("What a bot uses in a day", "500K");
     user.fill("Waiting for a reply", "2");
     let mut expected = Limits {
-        sessions: 9,
-        runs_a_day: 5,
+        sessions: Some(9),
+        runs_a_day: Some(5),
         pair_window: SignedDuration::from_mins(10),
         repeat_window: SignedDuration::ZERO,
         tokens_per_day: Some(500_000),
-        reply_within: SignedDuration::from_hours(2),
+        reply_within: Some(SignedDuration::from_hours(2)),
         ..Limits::default()
     };
     assert_eq!(limits(&user), expected);
@@ -1045,7 +1045,7 @@ async fn limits_take_effect_at_once_and_go_back_to_the_usual_when_emptied(cx: &m
 
     user.fill("Sessions at once", "");
     user.fill("What a bot uses in a day", "");
-    expected.sessions = 4;
+    expected.sessions = Limits::default().sessions;
     expected.tokens_per_day = None;
     assert_eq!(limits(&user), expected);
 }
@@ -1071,10 +1071,10 @@ async fn a_mission_goes_as_far_as_the_user_lets_it(cx: &mut TestAppContext) {
     user.fill("What a mission uses", "2M");
     user.fill("How long it goes on", "3");
     let limits = MissionLimits {
-        members: 2,
-        turns: 50,
+        members: Some(2),
+        turns: Some(50),
         tokens: Some(2_000_000),
-        time: SignedDuration::from_hours(3),
+        time: Some(SignedDuration::from_hours(3)),
     };
     assert_eq!(missions(&user).limits, limits);
 
@@ -1092,7 +1092,13 @@ async fn a_mission_goes_as_far_as_the_user_lets_it(cx: &mut TestAppContext) {
     ] {
         user.fill(name, "");
     }
-    assert_eq!(missions(&user), MissionSettings::default());
+    assert_eq!(
+        missions(&user).limits,
+        MissionLimits {
+            tokens: None,
+            ..MissionLimits::default()
+        }
+    );
 }
 
 #[gpui_kit::test]

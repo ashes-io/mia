@@ -155,7 +155,7 @@ fn a_mission_begins_with_what_the_user_has_changed() {
     // There is no script to agree to.
     assert_eq!(bench.tries(with(&terms)), Err(Refused::Empty));
     terms.formation = Formation::Orchestrator;
-    terms.limits.turns = 20;
+    terms.limits.turns = Some(20);
     bench.does(with(&terms));
     let workbench = bench.now();
     assert_eq!(workbench.missions[0].terms, terms);

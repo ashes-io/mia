@@ -13,6 +13,7 @@ use crate::{
     core::{Core, new_id},
     mail::Posted,
     messages::held,
+    templates::next_seed,
     tools::{Told, in_words},
     workflows::outcome,
 };
@@ -29,12 +30,30 @@ impl Core {
         project: &str,
         task: String,
         item: Option<u32>,
+        template: Option<&str>,
     ) -> Told {
         let project = trusted_project(self.ledger.workbench(), space, project)?.id;
         let item = item
             .map(|number| self.open_item(space, number))
             .transpose()?;
         let mut worker = self.new_worker(space, project, &task, item)?;
+        if template.is_some() || self.is_template_space(space) {
+            let seed = next_seed();
+            let tpl = self.resolve_template(template, None, &task, seed);
+            let (gen_name, portrait) = self.generate_persona(Some(project), seed);
+            if let Some(choice) = &tpl.agent
+                && self.is_agent_able(&choice.agent)
+                && let Ok((choice, mode, permission)) = self.setup_for_agent(choice.clone())
+            {
+                worker.agent = choice;
+                worker.mode = mode;
+                worker.permission = permission;
+            }
+            worker.title = self.unused_name(space, &gen_name);
+            worker.portrait = Some(portrait);
+            worker.position = (!tpl.position.trim().is_empty()).then_some(tpl.position);
+            worker.template = Some(tpl.id);
+        }
         if let Some(sender) = self.ledger.workbench().session(sender) {
             let wanted = broader_permission(sender.permission, worker.permission);
             if self
@@ -96,7 +115,7 @@ impl Core {
     }
 
     /// Agents name workers by their titles, so no two in one space share one.
-    fn unused_name(&self, space: Space, title: &str) -> String {
+    pub(crate) fn unused_name(&self, space: Space, title: &str) -> String {
         let workers: Vec<_> = workers_in(self.ledger.workbench(), space).collect();
         let is_used = |name: &str| workers.iter().any(|it| is_same_name(&it.title, name));
         let numbered = (2..).map(|n| format!("{title} ({n})"));

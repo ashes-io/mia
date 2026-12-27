@@ -165,6 +165,8 @@ fn every_role_sees_its_own_tools() {
                 "start_worker",
                 "read_worker",
                 "stop_worker",
+                "merge_worker",
+                "discard_worker",
                 "create_item",
                 "update_item",
                 "ask_user",
@@ -208,6 +210,10 @@ fn tools_are_described_in_plain_schemas() {
                     "item": {
                         "type": "integer",
                         "description": "The number of the item the job belongs to.",
+                    },
+                    "template": {
+                        "type": "string",
+                        "description": "Optional template id (e.g. 'frontend-engineer', 'bug-hunter', 'security-auditor', or a custom template id from <templates>) to generate this bot from.",
                     },
                 },
                 "required": ["project", "task"],
@@ -279,6 +285,17 @@ fn a_call_reaches_the_engine_as_what_it_means() {
                 project: "mia".into(),
                 task: text(),
                 item: None,
+                template: None,
+            },
+        ),
+        (
+            "start_worker",
+            json!({"project": "mia", "task": text(), "template": "frontend-engineer"}),
+            Call::StartWorker {
+                project: "mia".into(),
+                task: text(),
+                item: None,
+                template: Some("frontend-engineer".into()),
             },
         ),
         (
@@ -292,6 +309,21 @@ fn a_call_reaches_the_engine_as_what_it_means() {
             "stop_worker",
             json!({"worker": "w1"}),
             Call::StopWorker {
+                worker: "w1".into(),
+            },
+        ),
+        (
+            "merge_worker",
+            json!({"worker": "w1", "message": "Merge parser fix"}),
+            Call::MergeWorker {
+                worker: "w1".into(),
+                message: "Merge parser fix".into(),
+            },
+        ),
+        (
+            "discard_worker",
+            json!({"worker": "w1"}),
+            Call::DiscardWorker {
                 worker: "w1".into(),
             },
         ),
@@ -659,7 +691,7 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
         "after": [3],
         "judges": ["review"],
     });
-    let member = json!({"name": "Reader", "duty": "explore", "task": "Look", "who": 2});
+    let member = json!({"name": "Reader", "duty": "explore", "task": "Look", "who": 2, "template": "researcher"});
     let again = json!({"member": "Reader", "task": "Look again"});
     let calls = [
         Call::AddPart(NewPart {
@@ -675,6 +707,7 @@ fn a_bot_can_begin_a_mission_in_a_project_and_has_the_tools_for_it_while_it_lead
             task: "Look".into(),
             item: None,
             who: Some(2),
+            template: Some("researcher".into()),
         }),
         Call::ReplaceMember {
             member: "Reader".into(),
