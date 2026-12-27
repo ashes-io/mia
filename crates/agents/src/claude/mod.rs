@@ -6,7 +6,7 @@ mod terminal;
 mod tools;
 mod wire;
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use mia_domain::{
     AgentId, AgentTile, Capabilities, Choice, Mode, ModelSpec, OptionKind, OptionSpec,
@@ -70,8 +70,24 @@ impl Agent for Claude {
         let mut command = cli.command(folder);
         command.args(HEADLESS).arg("--no-session-persistence");
         let (.., greeting) = chat::start(command, &Leash::default())?;
-        let models = Vec::<wire::Model>::deserialize(&greeting["models"]).unwrap_or_default();
-        Ok(models.into_iter().map(model).collect())
+        let mut models = Vec::<wire::Model>::deserialize(&greeting["models"]).unwrap_or_default();
+        // Mia offers its own default choice, which omits `--model` so user configuration applies.
+        models.retain(|model| model.value != "default");
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for model in &models {
+            *counts.entry(model.display_name.clone()).or_default() += 1;
+        }
+        Ok(models
+            .into_iter()
+            .map(|mut raw| {
+                if counts.get(&raw.display_name).copied().unwrap_or(0) > 1
+                    && raw.display_name != raw.value
+                {
+                    raw.display_name = format!("{} ({})", raw.display_name, raw.value);
+                }
+                model(raw)
+            })
+            .collect())
     }
 
     fn open(

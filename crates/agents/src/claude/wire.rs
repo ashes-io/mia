@@ -71,6 +71,8 @@ pub enum System {
     /// Opens every turn.
     Init {
         session_id: String,
+        #[serde(default)]
+        model: String,
     },
     SessionStateChanged {
         state: SessionState,

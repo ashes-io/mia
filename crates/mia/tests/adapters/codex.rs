@@ -473,11 +473,32 @@ fn mail_is_not_taken_for_the_word_of_the_user() {
     session.send("Hello from a bot", Author::Other);
     session.turn();
 
-    let messages = &bench.mock.agent.requests()[1].messages;
+    let request = &bench.mock.agent.requests()[1];
+    let messages = &request.messages;
     let said = |text: &str| messages.contains(&Message::User(text.into()));
     assert!(said("Hello") && !said("Hello from a bot"), "{messages:#?}");
+    let call = Message::Call {
+        name: "mia__message".into(),
+        arguments: json!({}),
+    };
     let result = Message::Result("Hello from a bot".into());
-    assert_eq!(messages.last(), Some(&result));
+    assert_eq!(
+        messages.get(messages.len().saturating_sub(2)..),
+        Some(&[call, result][..])
+    );
+    let input = request.http.body["input"].as_array().unwrap();
+    for item in input {
+        if item["type"] == "function_call_output" {
+            let call_id = item["call_id"].as_str().filter(|id| !id.is_empty());
+            let call_id = call_id.unwrap_or_else(|| panic!("no call_id in {item:#?}"));
+            assert!(
+                input
+                    .iter()
+                    .any(|it| it["type"] == "function_call" && it["call_id"] == call_id),
+                "no matching function_call for {item:#?}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -61,41 +61,97 @@ impl RawModel {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct ConfigEnvelope {
-    pub data: ConfigData,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default)]
 pub struct ConfigData {
     pub model: ConfiguredModel,
-    pub mcp: McpConfig,
+    pub mcp_servers: Vec<String>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default)]
 pub struct ConfiguredModel {
-    #[serde(rename = "providerID")]
     pub provider_id: Option<String>,
     pub model: Option<String>,
-    pub id: Option<String>,
     pub variant: Option<String>,
 }
 
-impl ConfiguredModel {
-    pub fn full_id(&self) -> Option<String> {
-        let provider = self.provider_id.as_deref()?.trim();
-        let model = self.model.as_deref().or(self.id.as_deref())?.trim();
-        (!provider.is_empty() && !model.is_empty()).then(|| format!("{provider}/{model}"))
+impl ConfigData {
+    pub fn from_json(raw: &Value) -> Self {
+        let mut out = Self::default();
+        let root = raw.get("data").unwrap_or(raw);
+        match root {
+            Value::Array(items) => {
+                for item in items {
+                    let doc = if item["info"].is_object() {
+                        &item["info"]
+                    } else {
+                        item
+                    };
+                    out.merge_layer(doc);
+                }
+            }
+            Value::Object(_) => out.merge_layer(root),
+            _ => {}
+        }
+        out
+    }
+
+    fn merge_layer(&mut self, doc: &Value) {
+        fn non_empty(value: &Value) -> Option<&str> {
+            value.as_str().map(str::trim).filter(|s| !s.is_empty())
+        }
+        if !doc.is_object() {
+            return;
+        }
+        match &doc["model"] {
+            Value::Object(_) => {
+                let model = &doc["model"];
+                if let (Some(provider), Some(id)) = (
+                    non_empty(&model["providerID"]),
+                    non_empty(&model["model"]).or_else(|| non_empty(&model["id"])),
+                ) {
+                    self.model.set_id(provider, id);
+                }
+                if let Some(variant) = non_empty(&model["variant"]) {
+                    self.model.variant = Some(variant.to_owned());
+                }
+            }
+            Value::String(text) => {
+                if let Some((provider, id)) = text.trim().split_once('/')
+                    && !provider.is_empty()
+                    && !id.is_empty()
+                {
+                    self.model.set_id(provider, id);
+                }
+            }
+            _ => {}
+        }
+        let servers = doc["mcp"]["servers"]
+            .as_object()
+            .or_else(|| doc["mcp"].as_object());
+        if let Some(servers) = servers {
+            for (name, entry) in servers {
+                if entry.is_object() && !self.mcp_servers.contains(name) {
+                    self.mcp_servers.push(name.clone());
+                }
+            }
+        }
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct McpConfig {
-    pub servers: serde_json::Map<String, Value>,
+impl ConfiguredModel {
+    fn set_id(&mut self, provider: &str, id: &str) {
+        if self.provider_id.as_deref() != Some(provider) || self.model.as_deref() != Some(id) {
+            self.variant = None;
+        }
+        self.provider_id = Some(provider.to_owned());
+        self.model = Some(id.to_owned());
+    }
+
+    pub fn full_id(&self) -> Option<String> {
+        let provider = self.provider_id.as_deref()?.trim();
+        let model = self.model.as_deref()?.trim();
+        (!provider.is_empty() && !model.is_empty()).then(|| format!("{provider}/{model}"))
+    }
 }
 
 #[derive(Default, Deserialize)]

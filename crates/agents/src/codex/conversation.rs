@@ -14,6 +14,7 @@ use mia_domain::{
 };
 use serde::Deserialize as _;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{
     Defaults, Thread,
@@ -58,10 +59,26 @@ struct State {
     sent: Option<Sent>,
 }
 
+impl State {
+    fn take_accepted(&mut self) -> Option<Sent> {
+        (self.turn.is_some() && self.stopping.is_none())
+            .then(|| self.sent.take_if(|sent| sent.is_accepted()))
+            .flatten()
+    }
+}
+
 struct Sent {
     id: InputId,
-    /// The id of the request that sent it, until Codex has accepted it.
-    request: Option<Value>,
+    /// The request that adds the items to the thread, until Codex has accepted it.
+    inject: Option<Value>,
+    /// The request that starts a turn for them, until Codex has answered it.
+    start: Option<Value>,
+}
+
+impl Sent {
+    fn is_accepted(&self) -> bool {
+        self.inject.is_none() && self.start.is_none()
+    }
 }
 
 /// Something that Codex waits for.
@@ -197,23 +214,38 @@ impl Shared {
     /// Sends the next of what waits, if it is time.
     fn send_waiting(&self, client: &Client) {
         let mut state = lock(&self.state);
-        if state.turn.is_some() || state.sent.is_some() {
+        if state.turn.is_some() || state.starting.is_some() || state.sent.is_some() {
             return;
         }
         let Some((id, text)) = state.waiting.pop_front() else {
             return;
         };
-        let output = json!({
-            "namespace": MIA,
-            "name": "message",
-            "kind": "delegation",
-            "output": text,
-        });
-        let request = self.start_turn(&mut state, json!({"input": [], "toolOutput": output}));
-        client.send(&request);
+        let call_id = format!("call_{}", Uuid::new_v4().simple());
+        let items = json!([
+            {
+                "type": "function_call",
+                "call_id": call_id,
+                "name": "message",
+                "namespace": MIA,
+                "arguments": "{}",
+            },
+            {
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": text,
+            },
+        ]);
+        let inject = request(
+            "thread/inject_items",
+            json!({"threadId": state.thread, "items": items}),
+        );
+        client.send(&inject);
+        let start = self.start_turn(&mut state, json!({"input": []}));
+        client.send(&start);
         state.sent = Some(Sent {
             id,
-            request: Some(request["id"].clone()),
+            inject: Some(inject["id"].clone()),
+            start: Some(start["id"].clone()),
         });
     }
 }
@@ -334,11 +366,24 @@ impl Reader {
         // Then the turn was over already, as it should be.
         let was_to_stop = state.stopping.take_if(|(it, _)| it == request).is_some();
         state.starting.take_if(|it| it == request);
-        state
-            .sent
-            .take_if(|sent| sent.request.as_ref() == Some(request));
+        // Another turn started first and took the injected items, leaving `turn/start` empty.
+        let absorbed = state.turn.is_some()
+            && state
+                .sent
+                .as_ref()
+                .is_some_and(|sent| sent.inject.is_none() && sent.start.as_ref() == Some(request));
+        let taken = if absorbed {
+            state.sent.take().filter(|_| state.stopping.is_none())
+        } else {
+            state.sent.take_if(|sent| {
+                sent.inject.as_ref() == Some(request) || sent.start.as_ref() == Some(request)
+            });
+            None
+        };
         drop(state);
-        if !was_to_stop {
+        if let Some(sent) = taken {
+            self.tell(Update::Taken(sent.id));
+        } else if !was_to_stop && !absorbed {
             self.remark(reason);
         }
         self.send_waiting();
@@ -348,10 +393,15 @@ impl Reader {
         let mut state = lock(&self.shared.state);
         state.stopping.take_if(|(it, _)| it == request);
         if let Some(sent) = &mut state.sent {
-            sent.request.take_if(|it| *it == *request);
+            sent.inject.take_if(|it| *it == *request);
+            sent.start.take_if(|it| *it == *request);
         }
+        let taken = state.take_accepted();
         let is_shown = result["thread"]["id"] == state.thread;
         drop(state);
+        if let Some(sent) = taken {
+            self.tell(Update::Taken(sent.id));
+        }
         // This is the thread that the user went to, with its own settings.
         if is_shown && let Ok(settings) = wire::Settings::deserialize(result) {
             self.set(settings);
@@ -364,10 +414,14 @@ impl Reader {
                 let mut state = lock(&self.shared.state);
                 state.turn = Some(turn.id);
                 state.starting = None;
+                let taken = state.take_accepted();
                 drop(state);
                 self.attempts = 0;
                 self.tell(Update::NativeId(thread_id));
                 self.tell(Update::Signal(Signal::Working));
+                if let Some(sent) = taken {
+                    self.tell(Update::Taken(sent.id));
+                }
             }
             News::TurnCompleted { thread_id, turn } if self.is_shown(&thread_id) => {
                 self.end(&thread_id, turn);
@@ -514,10 +568,6 @@ impl Reader {
         }
         let update = match item {
             Item::Read(id) => Update::Taken(id),
-            Item::Delivered => match lock(&self.shared.state).sent.take() {
-                Some(sent) => Update::Taken(sent.id),
-                None => return,
-            },
             Item::Said(passage) => Update::Entry(Entry::Passage(passage)),
             Item::Compacted => Update::Entry(Entry::Notice(Notice::Compacted)),
             Item::Tool(tool) => {
@@ -574,9 +624,7 @@ impl Reader {
             state.waiting.clear();
         }
         // Whatever this turn had accepted and not passed on, it never will.
-        state
-            .sent
-            .take_if(|sent| was_stopped || sent.request.is_none());
+        state.sent.take_if(|sent| was_stopped || sent.is_accepted());
         drop(state);
         // Codex lets commands and subagents go on, and its own interface shows them. Elsewhere the
         // user wants an end to all of it.
