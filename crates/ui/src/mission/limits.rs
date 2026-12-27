@@ -4,7 +4,7 @@ use mia_domain::MissionLimits;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, FormLine, Language, LiveText, TextSize as _, form,
-    hint, pt, switch, text_field,
+    hint, pt, spoken, switch, text_field,
     views::settings::{Problem, read_tokens, whole},
 };
 
@@ -172,9 +172,10 @@ impl Render for MissionBounds {
             let is_unlimited = bound.get(&self.limits).is_none();
             let text = field.read(cx);
             let width = if bound == Bound::Tokens { 112. } else { 84. };
-            let unit_el = div().list().text_color(cx.palette().soft).child(unit);
+            let p = cx.palette();
+            let unit_el = div().list().text_color(p.soft).child(unit);
             let toggle_label = format!("{}: {name}", l.unlimited());
-            let toggle = switch(
+            let toggle_switch = switch(
                 ElementId::Name(format!("unlimited-mission-{name}").into()),
                 l.unlimited(),
                 is_unlimited,
@@ -183,6 +184,16 @@ impl Render for MissionBounds {
             .on_change(cx.listener(move |this, on: &bool, window, cx| {
                 this.toggle_unlimited(bound, *on, window, cx);
             }));
+            let label_color = match is_unlimited {
+                true => p.ink,
+                false => p.soft,
+            };
+            let toggle = div()
+                .h_flex()
+                .gap(pt(6.))
+                .ml(pt(4.))
+                .child(toggle_switch)
+                .child(spoken(l.unlimited()).list().text_color(label_color));
             let control = div()
                 .h_flex()
                 .flex_wrap()

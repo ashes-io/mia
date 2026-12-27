@@ -2,7 +2,7 @@ use gpui_kit::{App, Entity};
 use mia_domain::{BotTemplate, TemplateSettings, Workbench};
 use serde::Deserialize as _;
 
-use crate::{ActiveLanguage as _, Language, window::desk::Desk};
+use crate::{Language, window::desk::Desk};
 
 /// Built-in template identifiers in display order across the six core duties.
 pub const BUILTIN_IDS: [&str; 14] = [
@@ -102,9 +102,7 @@ pub fn change_templates(
     let old = template_settings(desk, cx);
     let mut settings = old.clone();
     change(&mut settings);
-    if settings.language.is_none() {
-        settings.language = Some(cx.language().tag().into());
-    }
+    settings.language = None;
     if settings != old {
         let value = serde_json::to_value(settings).expect("plain values");
         desk.update(cx, |desk, cx| desk.set(TemplateSettings::NAME, value, cx));

@@ -26,6 +26,17 @@ impl Called {
         if let Role::Home(space) = session.role
             && let Some(bot) = workbench.bot(space.bot)
         {
+            if let Some(pos) = session
+                .template
+                .as_deref()
+                .filter(|id| matches_builtin_position(id, &bot.position))
+                .and_then(|id| crate::bot::builtin_position(id, l))
+            {
+                return Self {
+                    name: l.bot(bot).into(),
+                    position: l.in_brackets(pos).into(),
+                };
+            }
             return Self::bot(bot, l);
         }
         let name = l.session(session, workbench);
@@ -51,7 +62,10 @@ impl Called {
 
     pub fn party(party: Party, workbench: &Workbench, l: Language) -> Self {
         match party {
-            Party::Bot(space) => workbench.bot(space.bot).map(|bot| Self::bot(bot, l)),
+            Party::Bot(space) => workbench
+                .home(space)
+                .map(|home| Self::session(home, workbench, l))
+                .or_else(|| workbench.bot(space.bot).map(|bot| Self::bot(bot, l))),
             Party::Worker(worker) => workbench
                 .session(worker)
                 .map(|session| Self::session(session, workbench, l)),
@@ -96,6 +110,17 @@ impl From<&'static str> for Called {
     }
 }
 
+fn matches_builtin_position(id: &str, current: &str) -> bool {
+    let current = current.trim();
+    if current.is_empty() {
+        return true;
+    }
+    let same = |candidate: &str| candidate.eq_ignore_ascii_case(current);
+    mia_domain::builtin_template(id).is_some_and(|tpl| {
+        same(tpl.position) || same(tpl.position_zh_hans) || same(tpl.position_zh_hant)
+    }) || Language::all().any(|lang| crate::bot::builtin_position(id, lang).is_some_and(same))
+}
+
 #[cfg(test)]
 mod tests {
     use mia_domain::{AgentChoice, AgentId, Bot, Portrait};
@@ -133,5 +158,62 @@ mod tests {
             let bot = bot(name, position);
             assert_eq!(Called::bot(&bot, language).spoken(), called);
         }
+    }
+
+    #[test]
+    fn home_session_from_a_builtin_template_localizes_its_position_live() {
+        use jiff::Timestamp;
+        use mia_domain::{Mode, PermissionMode, Role, Session, SessionState, Space, Workbench};
+
+        let lead = bot("Edgar", "Tech lead");
+        let space = Space::without_project(lead.id);
+        let home = Session {
+            id: Uuid::from_u128(1).into(),
+            role: Role::Home(space),
+            title: String::new(),
+            project: None,
+            agent: lead.agent.clone(),
+            mode: Mode::Chat,
+            permission: PermissionMode::Ask,
+            native_id: None,
+            state: SessionState::Working,
+            since: Timestamp::UNIX_EPOCH,
+            queue: Default::default(),
+            cause: None,
+            verdict: None,
+            worktree: None,
+            landing: None,
+            spent: Default::default(),
+            wish: None,
+            limited_until: None,
+            page_requests: Default::default(),
+            portrait: Some(lead.portrait),
+            position: Some("Tech lead".into()),
+            template: Some("tech-lead".into()),
+        };
+        let mut wb = Workbench {
+            bots: vec![lead],
+            sessions: vec![home],
+            ..Workbench::default()
+        };
+        assert_eq!(
+            Called::session(&wb.sessions[0], &wb, Language::EN).spoken(),
+            "Edgar (Tech lead)"
+        );
+        assert_eq!(
+            Called::session(&wb.sessions[0], &wb, Language::ZH_HANS).spoken(),
+            "Edgar（技术领队）"
+        );
+        assert_eq!(
+            Called::session(&wb.sessions[0], &wb, Language::JA).spoken(),
+            "Edgar（テックリード）"
+        );
+
+        // A user-customized bot position that is not one of the built-in titles stays untouched.
+        wb.bots[0].position = "Chief".into();
+        assert_eq!(
+            Called::session(&wb.sessions[0], &wb, Language::ZH_HANS).spoken(),
+            "Edgar（Chief）"
+        );
     }
 }

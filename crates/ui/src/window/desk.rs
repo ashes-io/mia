@@ -1456,6 +1456,12 @@ impl Desk {
     pub fn set_language(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
         self.memory.language = language;
         choose_language(language, cx);
+        let mut templates: mia_domain::TemplateSettings =
+            self.part(mia_domain::TemplateSettings::NAME);
+        if templates.language.take().is_some() {
+            let value = serde_json::to_value(templates).expect("plain values");
+            self.set(mia_domain::TemplateSettings::NAME, value, cx);
+        }
         self.changed(cx);
     }
 

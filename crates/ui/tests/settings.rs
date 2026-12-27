@@ -235,7 +235,9 @@ async fn limits_support_high_numbers_unlimited_toggles_and_reset_to_defaults(
     assert_eq!(user.names(Role::Alert), [problem]);
     assert_eq!(limits(&user), expected, "a wrong value has no effect");
 
-    // Per-row Unlimited switch sets that cap to None and restores a high cap when turned back off.
+    // Per-row Unlimited switch renders a visible "Unlimited" label, sets that cap to None, and
+    // restores a high cap when turned back off.
+    assert!(user.sees("Unlimited"));
     user.click("Unlimited: Sessions at once");
     assert_eq!(limits(&user).sessions, None);
     user.click("Unlimited: Sessions at once");
@@ -884,6 +886,10 @@ async fn per_template_agent_and_model_overrides_support_individual_and_one_click
     user.press("escape");
 
     let kept = kept_templates(&user);
+    assert_eq!(
+        kept.language, None,
+        "template edits must not freeze language"
+    );
     assert_eq!(
         kept.agents.get("frontend-engineer"),
         Some(&AgentChoice {

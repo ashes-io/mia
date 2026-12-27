@@ -290,21 +290,45 @@ impl Page {
         text.problem().map(|problem| l.complaint(problem))
     }
 
+    fn unlimited_switch(
+        &self,
+        id: impl Into<ElementId>,
+        name: &str,
+        is_unlimited: bool,
+        l: Language,
+        on_change: impl Fn(&mut Self, &bool, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p = cx.palette();
+        let toggle_label = format!("{}: {name}", l.unlimited());
+        let control = switch(id, l.unlimited(), is_unlimited)
+            .accessibility_label(toggle_label)
+            .on_change(cx.listener(on_change));
+        let label_color = match is_unlimited {
+            true => p.ink,
+            false => p.soft,
+        };
+        div()
+            .h_flex()
+            .gap(pt(6.))
+            .ml(pt(4.))
+            .child(control)
+            .child(spoken(l.unlimited()).list().text_color(label_color))
+    }
+
     /// A line with one number, what it counts, and an `Unlimited` switch where supported.
     fn line(&self, bound: Bound, limits: &Limits, l: Language, cx: &mut Context<Self>) -> FormLine {
         let (name, unit, hint) = l.bound(bound);
         let is_unlimited = bound.supports_unlimited() && bound.get(limits).is_none();
         let toggle = bound.supports_unlimited().then(|| {
-            let toggle_label = format!("{}: {name}", l.unlimited());
-            switch(
+            self.unlimited_switch(
                 ElementId::Name(format!("unlimited-{name}").into()),
-                l.unlimited(),
+                name,
                 is_unlimited,
+                l,
+                move |this, on, window, cx| this.toggle_bound(bound, *on, window, cx),
+                cx,
             )
-            .accessibility_label(toggle_label)
-            .on_change(cx.listener(move |this, on: &bool, window, cx| {
-                this.toggle_bound(bound, *on, window, cx);
-            }))
         });
         let field = div()
             .h_flex()
@@ -324,16 +348,14 @@ impl Page {
         let (name, _, hint) = l.bound(Bound::PerPair);
         let (minutes, ..) = l.bound(Bound::PairMinutes);
         let is_unlimited = Bound::PerPair.get(limits).is_none();
-        let toggle_label = format!("{}: {name}", l.unlimited());
-        let toggle = switch(
+        let toggle = self.unlimited_switch(
             ElementId::Name(format!("unlimited-{name}").into()),
-            l.unlimited(),
+            name,
             is_unlimited,
-        )
-        .accessibility_label(toggle_label)
-        .on_change(cx.listener(|this, on: &bool, window, cx| {
-            this.toggle_bound(Bound::PerPair, *on, window, cx);
-        }));
+            l,
+            |this, on, window, cx| this.toggle_bound(Bound::PerPair, *on, window, cx),
+            cx,
+        );
         let fields = div()
             .h_flex()
             .flex_wrap()
@@ -354,19 +376,17 @@ impl Page {
 
     /// How much a bot may use.
     fn tokens(&self, limits: &Limits, l: Language, cx: &mut Context<Self>) -> FormLine {
-        let text = self.tokens.read(cx);
         let name = l.tokens_per_day();
         let is_unlimited = limits.tokens_per_day.is_none();
-        let toggle_label = format!("{}: {name}", l.unlimited());
-        let toggle = switch(
+        let toggle = self.unlimited_switch(
             ElementId::Name(format!("unlimited-{name}").into()),
-            l.unlimited(),
+            name,
             is_unlimited,
-        )
-        .accessibility_label(toggle_label)
-        .on_change(cx.listener(|this, on: &bool, window, cx| {
-            this.toggle_tokens(*on, window, cx);
-        }));
+            l,
+            |this, on, window, cx| this.toggle_tokens(*on, window, cx),
+            cx,
+        );
+        let text = self.tokens.read(cx);
         let field = div()
             .h_flex()
             .flex_wrap()
