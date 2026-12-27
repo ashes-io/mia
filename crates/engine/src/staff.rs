@@ -21,6 +21,7 @@ use crate::{
     launch::find,
     mail::Posted,
     missions::Place,
+    templates::next_seed,
 };
 
 /// A mission duty slot that at most one background appointment may fill at a time.
@@ -162,6 +163,17 @@ impl Staffing {
     }
 }
 
+/// Parameters for drafting a mission member session.
+pub struct MemberSpec<'a> {
+    pub mission: MissionId,
+    pub name: &'a str,
+    pub duty: Duty,
+    pub item: Option<ItemId>,
+    pub takes_over: Option<SessionId>,
+    pub template: Option<&'a str>,
+    pub task_hint: &'a str,
+}
+
 impl Core {
     /// Selects somebody for a place in a mission according to `preference`. When probing agent
     /// programs is needed, it runs in the background and aborts promptly if Mia quits.
@@ -244,6 +256,26 @@ impl Core {
             return then(self, Err("the mission is gone".into()));
         };
         let mut row = self.row(mission, &bot, &place.duty);
+        let has_custom_team_row = mission
+            .terms
+            .team
+            .as_ref()
+            .and_then(|team| team.row(&place.duty))
+            .is_some_and(|r| !r.entries.is_empty());
+        if !has_custom_team_row
+            && matches!(preference, Preference::First)
+            && (place.template.is_some() || self.is_template_space(mission.space))
+        {
+            let tpl = self.resolve_template(
+                place.template.as_deref(),
+                Some(&place.duty),
+                &place.task_hint,
+                1,
+            );
+            if let Some(choice) = tpl.agent {
+                row.entries.insert(0, Who::Agent(choice).into());
+            }
+        }
         match preference {
             Preference::First | Preference::Exact(_) => {}
             Preference::EntryNumber(number) => {
@@ -337,13 +369,18 @@ impl Core {
     /// Prepares a session and its entry in the mission for somebody who was chosen from the team.
     pub fn draft_member(
         &self,
-        mission: MissionId,
-        name: &str,
-        duty: Duty,
-        item: Option<ItemId>,
-        takes_over: Option<SessionId>,
+        spec: MemberSpec<'_>,
         found: Found,
     ) -> Result<DraftedMember, String> {
+        let MemberSpec {
+            mission,
+            name,
+            duty,
+            item,
+            takes_over,
+            template,
+            task_hint,
+        } = spec;
         let workbench = self.ledger.workbench();
         let mission = workbench.mission(mission).ok_or("The mission is gone.")?;
         let project = mission.space.project.ok_or("The project is gone.")?;
@@ -364,10 +401,25 @@ impl Core {
             session.permission = PermissionMode::Ask;
         }
         let bot = found.appointment.bot.and_then(|bot| workbench.bot(bot));
+        let inherited_template = template.or_else(|| old.and_then(|o| o.template.as_deref()));
+        let auto_template = bot.is_none()
+            && (inherited_template.is_some() || self.is_template_space(mission.space));
+        let portrait = if auto_template {
+            let seed = next_seed();
+            let tpl = self.resolve_template(inherited_template, Some(&duty), task_hint, seed);
+            let (gen_name, gen_portrait) = self.generate_persona(Some(project), seed);
+            session.title = self.unused_name(mission.space, &gen_name);
+            session.portrait = Some(gen_portrait);
+            session.position = (!tpl.position.trim().is_empty()).then_some(tpl.position);
+            session.template = Some(tpl.id);
+            gen_portrait
+        } else {
+            bot.map_or_else(|| self.unused_portrait(mission), |bot| bot.portrait)
+        };
         let member = Member {
             session: session.id,
             duty,
-            portrait: bot.map_or_else(|| self.unused_portrait(mission), |bot| bot.portrait),
+            portrait,
             takes_over: old.map(|old| old.id),
             appointment: found.appointment,
         };

@@ -327,7 +327,9 @@ impl Core {
     /// Whether an automation has begun as many runs within a day as it may without the user having
     /// set the times. If so, it is left alone until the first of them is a day ago.
     pub fn runs_too_often(&mut self, id: AutomationId) -> bool {
-        let limit = self.setting::<Limits>(Limits::NAME).runs_a_day;
+        let Some(limit) = self.setting::<Limits>(Limits::NAME).runs_a_day else {
+            return false;
+        };
         // What cannot be read is no reason to stop.
         let runs = self.ledger.runs(id, limit).unwrap_or_default();
         let is_full = runs.len() == limit as usize;

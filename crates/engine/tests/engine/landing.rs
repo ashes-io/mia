@@ -113,6 +113,16 @@ impl Actor {
         self.ends(Outcome::Completed);
         self.does()
     }
+
+    /// Reads the worker's report and hands its changes over to the user via `ask_user`.
+    #[track_caller]
+    fn hands_over(&self, worker_name: &str) {
+        self.ends(Outcome::Completed);
+        let _ = self.begins();
+        let question = json!({"question": "Land it?", "changes_of": worker_name});
+        self.calls("ask_user", question).unwrap();
+        self.ends(Outcome::Completed);
+    }
 }
 
 pub fn write(folder: &Path, files: &[(&str, &str)]) {
@@ -163,12 +173,28 @@ fn the_bot_speaks_first_about_changes_and_then_the_user_is_asked() {
     a_while();
     assert_eq!(bench.needs(), [""; 0]);
 
-    done.home.ends(Outcome::Completed);
-    bench.sees_landing(done.worker, UNDECIDED);
-    assert_eq!(bench.needs(), ["changes"]);
+    // Ending the turn without escalating keeps the worker `WithBot` (no `NeedsYou` spam), while
+    // still refusing `update_item` until the changes are merged, discarded, or handed to the user.
     let done_now = json!({"item": 1, "state": "done"});
     let early = done.home.calls("update_item", done_now).unwrap_err();
-    assert!(early.contains("only the user says"), "{early}");
+    assert!(early.contains("merge_worker"), "{early}");
+    done.home.ends(Outcome::Completed);
+    a_while();
+    bench.sees_landing(done.worker, LandingState::WithBot);
+    assert_eq!(bench.needs(), [""; 0]);
+
+    // Once the bot explicitly escalates via `ask_user`, the changes become `Undecided`.
+    bench.tell(bench.now().bots[0].id, "Ask me about them");
+    done.home.begins();
+    done.home
+        .calls(
+            "ask_user",
+            json!({"question": "Land it?", "changes_of": "Fix the parser"}),
+        )
+        .unwrap();
+    done.home.ends(Outcome::Completed);
+    bench.sees_landing(done.worker, UNDECIDED);
+    assert_eq!(bench.needs(), ["decision"]);
 }
 
 #[test]
@@ -193,6 +219,12 @@ fn a_bot_that_goes_on_with_another_worker_keeps_the_first_word() {
     let done = bench.finished_worker(&[("a", "1\n")]);
     done.home.ends(Outcome::Completed);
     done.home.begins();
+    done.home
+        .calls(
+            "ask_user",
+            json!({"question": "Land it?", "changes_of": "Fix the parser"}),
+        )
+        .unwrap();
     let job = json!({"project": "decoder", "task": "Check it", "item": 1});
     done.home.calls("start_worker", job).unwrap();
     let checker = bench.stage.enter();
@@ -262,7 +294,7 @@ fn an_answer_in_words_gives_the_bot_the_word_again() {
 fn a_bot_that_has_words_waiting_in_its_queue_keeps_the_first_word() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     bench.sees_landing(done.worker, UNDECIDED);
     let home_id = bench.home(bench.now().bots[0].id);
     bench.does(SessionCommand::SwitchMode {
@@ -283,7 +315,7 @@ fn a_bot_that_has_words_waiting_in_its_queue_keeps_the_first_word() {
             .state,
         LandingState::WithBot
     );
-    assert_eq!(bench.needs(), [""; 0]);
+    assert_eq!(bench.needs(), ["decision"]);
 
     done.home.leaves();
     assert_eq!(bench.stage.enter().does(), "Merge it?");
@@ -332,7 +364,7 @@ fn a_bot_can_ask_only_about_changes_that_are_there_to_decide_on() {
 fn nothing_happens_to_changes_the_user_has_not_seen() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     let old = landing.extent.snapshot;
     write(&done.folder, &[("a", "1\n2\n")]);
@@ -369,7 +401,7 @@ fn nothing_happens_to_changes_the_user_has_not_seen() {
 fn a_conflict_names_the_files_and_the_worker_can_be_sent_back_to_solve_it() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("README.md", "# Parser\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     commit(&done.project, &[("README.md", "# Encoder\n")]);
     let refused = bench.merges(done.worker, landing.extent.snapshot);
@@ -407,7 +439,7 @@ fn a_conflict_names_the_files_and_the_worker_can_be_sent_back_to_solve_it() {
 fn what_the_user_has_not_committed_stands_in_the_way_and_stays() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("README.md", "# Parser\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     write(&done.project, &[("README.md", "# Mine\n")]);
     let refused = bench.merges(done.worker, landing.extent.snapshot);
@@ -433,7 +465,7 @@ fn what_the_user_has_not_committed_stands_in_the_way_and_stays() {
 fn changes_that_are_put_off_ask_for_nothing_more() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     bench.sees_landing(done.worker, UNDECIDED);
     bench.tries_with(done.worker, Deed::PutOff).unwrap();
     bench.sees_landing(done.worker, decided(Fate::PutOff));
@@ -449,7 +481,7 @@ fn changes_that_are_put_off_ask_for_nothing_more() {
 fn changes_are_discarded_with_exactly_what_was_named() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     bench.sees_landing(done.worker, UNDECIDED);
     let loss = bench.engine.loss(done.worker).wait().unwrap();
     assert_eq!(loss.files, [PathBuf::from("a")]);
@@ -481,7 +513,7 @@ fn nobody_touches_the_changes_of_a_worker_that_is_at_work_or_not_trusted() {
     worker.ends(Outcome::Completed);
     assert_eq!(worker.begins(), "No tabs, please.");
     worker.reports();
-    home.reads();
+    home.hands_over("Fix the parser");
     bench.sees_landing(id, UNDECIDED);
     let project = bench.now().projects[0].id;
     let trusted = false;
@@ -493,7 +525,7 @@ fn nobody_touches_the_changes_of_a_worker_that_is_at_work_or_not_trusted() {
 fn what_a_worker_changes_after_its_job_is_looked_at_again() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     bench.sees_landing(done.worker, UNDECIDED);
     bench.say(done.worker, "And b?");
     let worker = bench.stage.enter();
@@ -524,7 +556,7 @@ fn changes_that_the_user_merges_without_mia_are_done_with() {
     let bench = Bench::new();
     bench.at("2026-10-05T09:00:00Z");
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     bench.sees_landing(done.worker, UNDECIDED);
     git(&done.folder, &["add", "."]);
     git(&done.folder, &["commit", "--quiet", "-m", "By hand"]);
@@ -598,7 +630,7 @@ fn whoever_follows_a_review_sees_the_worker_at_work() {
 fn a_review_ends_with_its_worktree() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     let news = follow(bench.engine.review(done.worker));
     let next = || news.recv_timeout(PATIENCE).unwrap();
@@ -659,7 +691,7 @@ impl Bench {
         git(self.folder.path(), &["init", "--quiet", "--bare", "remote"]);
         let remote = remote.to_str().unwrap();
         git(&done.project, &["remote", "add", "origin", remote]);
-        done.home.reads();
+        done.home.hands_over("Fix the parser");
         let landing = self.sees_landing(done.worker, UNDECIDED);
         self.has_pull_request("OPEN", "");
         let propose = Deed::Propose {
@@ -762,7 +794,7 @@ fn the_user_is_asked_again_if_a_pull_request_is_closed() {
 fn a_merge_is_completed_even_if_the_bot_is_deleted_meanwhile() {
     let bench = Bench::new();
     let done = bench.finished_worker(&[("a", "1\n")]);
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     let hook = done.project.join(".git/hooks/pre-commit");
     let waits = r#"touch "$GIT_DIR/began"; until [ -e "$GIT_DIR/go" ]; do sleep 0.01; done"#;
@@ -804,7 +836,7 @@ fn a_deed_in_a_worktree_finishes_before_mia_ends() {
         &done.project,
         &["remote", "add", "origin", remote.to_str().unwrap()],
     );
-    done.home.reads();
+    done.home.hands_over("Fix the parser");
     let landing = bench.sees_landing(done.worker, UNDECIDED);
     let home_id = bench.home(bench.now().bots[0].id);
     bench.does(SessionCommand::Stop(home_id));

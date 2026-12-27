@@ -30,6 +30,12 @@ impl Core {
             Call::ReplaceMember { member, who, task } => {
                 self.replace_member(session, member, who, task, answer);
             }
+            Call::MergeWorker { worker, message } => {
+                self.merge_worker(session, worker, message, answer);
+            }
+            Call::DiscardWorker { worker } => {
+                self.discard_worker(session, worker, answer);
+            }
             Call::ReadAboutWorkflows {} => self.read_about_workflows(session, answer),
             Call::Report(report) if self.works_for_script(session) => {
                 self.report_to_script(session, report, answer);
@@ -67,7 +73,8 @@ impl Core {
                 project,
                 task,
                 item,
-            } => self.start_worker(session, space, &project, task, item),
+                template,
+            } => self.start_worker(session, space, &project, task, item, template.as_deref()),
             Call::ReadWorker { worker } => self.read_worker(space, &worker),
             Call::StopWorker { worker } => self.stop_worker(space, &worker),
             Call::Report(report) => self.report(session, report),
@@ -98,6 +105,8 @@ impl Core {
             | Call::EndMission { .. }
             | Call::AddMember(_)
             | Call::ReplaceMember { .. }
+            | Call::MergeWorker { .. }
+            | Call::DiscardWorker { .. }
             | Call::ReadAboutWorkflows {}
             | Call::Page(_) => {
                 unreachable!("these are not answered at once")

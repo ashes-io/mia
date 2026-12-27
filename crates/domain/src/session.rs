@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AgentChoice, AutomationId, BotId, Cause, Crash, ItemId, Landing, LandingState, Mode,
-    PageRequests, Party, PermissionMode, ProjectId, Queue, SessionId, Space, Usage, Verdict,
-    WishedMission, Worktree,
+    PageRequests, Party, PermissionMode, Portrait, ProjectId, Queue, SessionId, Space, Usage,
+    Verdict, WishedMission, Worktree,
 };
 
 /// One conversation with an agent. It outlives the program that carries it.
@@ -50,6 +50,15 @@ pub struct Session {
     /// When the usage limit ends that its agent has reached with the last turn here.
     #[serde(default)]
     pub limited_until: Option<Timestamp>,
+    /// Portrait of the specialist or bot generated for this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<Portrait>,
+    /// Localized position label of the specialist generated for this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
+    /// Template identifier from which this session's specialist was generated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// The tokens an agent has used on the last day on which it used any, without what came from a
@@ -102,6 +111,9 @@ impl Session {
             page_requests: PageRequests::default(),
             wish: None,
             limited_until: None,
+            portrait: None,
+            position: None,
+            template: None,
         }
     }
 

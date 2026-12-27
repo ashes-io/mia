@@ -353,7 +353,7 @@ fn a_message_that_cannot_be_sent_says_why() {
     };
     assert!(send("Linus", "Hello?").contains("nobody called `Linus`"));
     assert!(send("Ada", "Hello?").contains("nobody called `Ada`"));
-    assert!(send("Grace", &"x".repeat(8193)).contains("longer than 8192 bytes"));
+    assert!(send("Grace", &"x".repeat(512 * 1024 + 1)).contains("longer than 524288 bytes"));
     let reply = json!({"message": 99, "text": "Yes."});
     let refused = ada.calls("reply", reply).unwrap_err();
     assert!(refused.contains("nobody has asked you a question with the id 99"));

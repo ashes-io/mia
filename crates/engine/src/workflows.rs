@@ -211,6 +211,8 @@ impl Core {
             name: job.name.as_ref().unwrap_or(&job.prompt).clone(),
             item: None,
             after: None,
+            template: None,
+            task_hint: job.prompt.clone(),
         };
         let preference = job
             .entry
@@ -260,7 +262,18 @@ impl Core {
         // Whatever changes something is an item of the mission, by which its work is joined.
         let item = changes.then(new_id);
         let name = job.name.as_ref().unwrap_or(&job.prompt);
-        let drafted = self.draft_member(id, name, duty, item, None, found)?;
+        let drafted = self.draft_member(
+            crate::staff::MemberSpec {
+                mission: id,
+                name,
+                duty,
+                item,
+                takes_over: None,
+                template: None,
+                task_hint: &job.prompt,
+            },
+            found,
+        )?;
         let member = drafted.session.id;
         if let Some(item) = item {
             self.add_part_for_script(id, space, item, drafted.session.title.clone())?;

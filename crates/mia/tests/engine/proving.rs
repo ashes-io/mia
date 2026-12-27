@@ -75,24 +75,15 @@ fn git_in(folder: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// Merges a finished mission's landing session onto `main` as the user does.
-fn merge_landing(bench: &Bench, landing: SessionId, message: &str) {
-    let mut reviews = bench.engine.review(landing);
-    let review = loop {
-        let next = reviews.next_blocking().expect("review arrives");
-        if let Ok(review) = next
-            && !review.changes.files.is_empty()
-        {
-            break review;
-        }
-    };
-    bench.does(Command::Changes {
-        worker: landing,
-        deed: Deed::Merge {
-            seen: review.changes.snapshot.clone(),
-            message: message.into(),
-        },
-    });
+/// Verifies a completed mission automatically merged its branch into `main`.
+fn assert_mission_merged(wb: &Workbench, mission: &Mission) {
+    let landing_id = mission.landing.expect("mission landing session");
+    let session = wb
+        .session(landing_id)
+        .expect("landing session in workbench");
+    let landing = session.landing.as_ref().expect("landing record");
+    assert_eq!(landing.state, LandingState::Decided(Fate::Merged));
+    assert!(landing.merged_commit.is_some());
 }
 
 fn rss_kib() -> u64 {
@@ -310,7 +301,11 @@ fn orchestrator_with_five_agents_on_terminals() {
     });
     bench.mock.release("ada ready for manual");
 
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &wb.missions[0];
     assert_eq!(mission.terms.formation, Formation::Orchestrator);
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -347,8 +342,7 @@ fn orchestrator_with_five_agents_on_terminals() {
         ])
     );
 
-    let landing = mission.landing.expect("mission landing session");
-    merge_landing(&bench, landing, "Land orchestrator decoder");
+    assert_mission_merged(&wb, mission);
     assert_eq!(git_in(&folder, &["show", "main:parser.txt"]), "parsed\n");
     assert_eq!(
         git_in(&folder, &["show", "main:manual.txt"]),
@@ -515,7 +509,11 @@ fn swarm_with_four_agents_led_by_codex() {
     push("# You are Grace", Answer::new().text("All joined."));
     bench.tell_in(space, "Finish the swarm");
 
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &wb.missions[0];
     assert_eq!(mission.terms.formation, Formation::Swarm);
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -535,7 +533,7 @@ fn swarm_with_four_agents_led_by_codex() {
         ])
     );
 
-    merge_landing(&bench, mission.landing.unwrap(), "Land swarm protocol");
+    assert_mission_merged(&wb, mission);
     assert_eq!(git_in(&folder, &["show", "main:alpha.txt"]), "V1-alpha\n");
     assert_eq!(git_in(&folder, &["show", "main:beta.txt"]), "V1-beta\n");
 }
@@ -828,7 +826,11 @@ fn teamwork_with_four_agents_across_two_milestones() {
     bench.does(MissionCommand::SetTeam(mission_id, rotated));
     bench.mock.release("rotate lead to antigravity");
 
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &wb.missions[0];
     assert_eq!(mission.terms.formation, Formation::Teamwork);
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -855,7 +857,7 @@ fn teamwork_with_four_agents_across_two_milestones() {
         ])
     );
 
-    merge_landing(&bench, mission.landing.unwrap(), "Land teamwork calculator");
+    assert_mission_merged(&wb, mission);
     assert_eq!(git_in(&folder, &["show", "main:sum.txt"]), "4\n");
     assert_eq!(git_in(&folder, &["show", "main:product.txt"]), "6\n");
 }
@@ -1052,7 +1054,11 @@ for checked in pipeline(["left.txt", "right.txt"], verify_file):
         terms: Box::new(proposal.terms),
     });
 
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &wb.missions[0];
     assert_eq!(mission.terms.formation, Formation::Workflow);
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -1082,7 +1088,7 @@ for checked in pipeline(["left.txt", "right.txt"], verify_file):
     );
     assert_eq!(seen_modes, BTreeSet::from(["chat", "terminal"]));
 
-    merge_landing(&bench, mission.landing.unwrap(), "Land workflow pipeline");
+    assert_mission_merged(&wb, mission);
     assert_eq!(git_in(&folder, &["show", "main:left.txt"]), "left-ok\n");
     assert_eq!(git_in(&folder, &["show", "main:right.txt"]), "right-ok\n");
 }
@@ -1296,12 +1302,16 @@ fn a_usage_limit_in_the_middle_hands_on_with_a_backup_or_waits_by_the_clock_with
     push("# You are Ada", Answer::new().text("All done."));
     bench.tell_in(space, "End the mission");
 
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &wb.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
     assert!(!wb.sessions.iter().any(|s| s.title == "Waited (2)"));
 
-    merge_landing(&bench, mission.landing.unwrap(), "Land limit recovery");
+    assert_mission_merged(&wb, mission);
     assert_eq!(
         git_in(&folder, &["show", "main:handover.txt"]),
         "first-half\nsecond-half\n"
@@ -1614,7 +1624,6 @@ fn eight_members_with_four_places_and_two_missions_at_once_in_one_project() {
             .filter(|m| m.state() == MissionState::Over(Ending::Reached))
             .count()
             == 2
-            && wb.sessions.iter().filter(|s| s.is_undecided()).count() == 2
     });
 
     let peak = max_active_in_ada.load(Ordering::SeqCst);
@@ -1627,12 +1636,8 @@ fn eight_members_with_four_places_and_two_missions_at_once_in_one_project() {
     let grace_m = wb.mission(grace_mission_id).unwrap();
     assert_ne!(ada_m.worktree.branch, grace_m.worktree.branch);
 
-    merge_landing(&bench, ada_m.landing.unwrap(), "Land Ada 8-part mission");
-    merge_landing(
-        &bench,
-        grace_m.landing.unwrap(),
-        "Land Grace sidecar mission",
-    );
+    assert_mission_merged(&wb, ada_m);
+    assert_mission_merged(&wb, grace_m);
     for idx in 1..=8 {
         assert_eq!(
             git_in(&folder, &["show", &format!("main:ada-{idx}.txt")]),
@@ -2034,11 +2039,15 @@ fn agents_that_behave_badly_cannot_bypass_reports_gates_hush_tools_or_the_user()
     );
     push("# You are Ada", Answer::new().text("Mission complete."));
     bench.tell_in(space, "Finish up");
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &wb.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
 
-    merge_landing(&bench, mission.landing.unwrap(), "Land guarded codec");
+    assert_mission_merged(&wb, mission);
     assert_eq!(git_in(&folder, &["show", "main:codec.txt"]), "clean\n");
 }
 
@@ -2049,6 +2058,16 @@ fn a_mission_over_a_full_day_by_the_test_clock_keeps_memory_and_storage_bounded(
     bench.does(Command::Set {
         name: Limits::NAME.into(),
         value: json!({"sessions": 5}),
+    });
+    bench.does(Command::Set {
+        name: MissionSettings::NAME.into(),
+        value: json!(MissionSettings {
+            limits: MissionLimits {
+                time: Some(SignedDuration::from_hours(8)),
+                ..MissionLimits::default()
+            },
+            duties: Vec::new(),
+        }),
     });
     let (project, folder) = bench.project("daylong");
     let ada = bench.bot_with("Ada", agent("claude"), Mode::Chat);
@@ -2323,7 +2342,11 @@ fn a_mission_over_a_full_day_by_the_test_clock_keeps_memory_and_storage_bounded(
     bench.at("2026-12-26T02:00:00Z");
     bench.does(MissionCommand::Continue(mission_id));
 
-    let wb = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let wb = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     bench.at("2026-12-26T10:00:00Z");
     let mission = &wb.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -2336,7 +2359,7 @@ fn a_mission_over_a_full_day_by_the_test_clock_keeps_memory_and_storage_bounded(
     assert_eq!(morning_builder.spent.on(day2), 0);
     assert!(nextday_builder.spent.on(day2) > 0);
 
-    merge_landing(&bench, mission.landing.unwrap(), "Land daylong mission");
+    assert_mission_merged(&wb, mission);
     // Give background worktree cleanup a brief moment to remove the landed mission worktree.
     let data = bench.data_dir();
     let worktrees_dir = data.join("worktrees");

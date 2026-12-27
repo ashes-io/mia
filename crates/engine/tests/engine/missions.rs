@@ -200,27 +200,25 @@ fn members_reach_a_goal_on_one_branch_that_the_user_lands_once() {
 
     let told = led.home.calls("end_mission", json!({"reached": true}));
     let told = told.unwrap();
-    assert!(told.contains("`Fast decoder`"), "{told}");
+    assert!(told.contains("merged into `main`"), "{told}");
     bench.sees_mission_as(MissionState::Over(Ending::Reached));
-    let home = bench.renewed(led.home);
-    let asked = |it: &Workbench| it.sessions.iter().any(Session::is_undecided);
-    let workbench = bench.sees(asked);
-    assert_eq!(bench.asks_about(), ["Fast decoder"]);
-    let worker = workbench.sessions.iter().find(|it| it.is_undecided());
-    let worker = worker.unwrap();
+    let _home = bench.renewed(led.home);
+    let workbench = bench.sees(|it| {
+        it.missions.first().is_some_and(|m| {
+            m.landing
+                .and_then(|id| it.session(id))
+                .and_then(|s| s.landing.as_ref())
+                .is_some_and(|l| l.state == LandingState::Decided(Fate::Merged))
+        })
+    });
+    assert!(bench.asks_about().is_empty());
+    let worker = workbench
+        .session(workbench.missions[0].landing.unwrap())
+        .unwrap();
     let landing = worker.landing.as_ref().unwrap();
     assert_eq!(landing.extent.files, 3);
-    let deed = Deed::Merge {
-        seen: landing.extent.snapshot.clone(),
-        message: "Fast decoder".into(),
-    };
-    bench.does(Command::Changes {
-        worker: worker.id,
-        deed,
-    });
+    assert!(landing.merged_commit.is_some());
     assert_eq!(files(&led.project, "main"), all);
-    let mail = home.begins();
-    assert!(mail.contains("changes=\"merged\""), "{mail}");
 }
 
 #[test]
@@ -705,8 +703,8 @@ fn raising_a_limit_lets_a_mission_go_on_and_more_members_begin() {
     let led = bench.led();
     let id = bench.mission().id;
     let tight = MissionLimits {
-        members: 1,
-        turns: 2,
+        members: Some(1),
+        turns: Some(2),
         ..MissionLimits::default()
     };
     bench.does(MissionCommand::SetLimits(id, tight.clone()));
@@ -723,8 +721,8 @@ fn raising_a_limit_lets_a_mission_go_on_and_more_members_begin() {
 
     // Raising both limits resumes the mission without losing what it has already used.
     let wider = MissionLimits {
-        members: 2,
-        turns: 5,
+        members: Some(2),
+        turns: Some(5),
         ..tight
     };
     bench.does(MissionCommand::SetLimits(id, wider.clone()));

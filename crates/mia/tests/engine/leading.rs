@@ -94,7 +94,11 @@ fn a_project_with_two_milestones_ends_with_every_requirement_judged_by_somebody_
         done_means: "It adds up.".into(),
         terms: Box::new(proposal.terms),
     });
-    let workbench = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let workbench = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
 
     let mission = &workbench.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -129,10 +133,9 @@ fn a_project_with_two_milestones_ends_with_every_requirement_judged_by_somebody_
         assert!(has_read(who, "- The licence"), "{who}");
     }
 
-    let product = format!("{}:product.txt", mission.worktree.branch);
     let git = Program::new("git")
         .current_dir(&folder)
-        .args(["show", &product])
+        .args(["show", "main:product.txt"])
         .output();
     assert_eq!(String::from_utf8(git.unwrap().stdout).unwrap(), "6\n");
 }

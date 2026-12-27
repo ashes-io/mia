@@ -175,9 +175,9 @@ impl Core {
             && let Some(name) = undecided
         {
             return Err(format!(
-                "Nothing was changed: the changes of `{name}` are still in its worktree, and only the \
-                 user says what becomes of them. Mia asks them when you end your turn, and you \
-                 get a message when they have decided. Leave #{item} open until then."
+                "Nothing was changed: the changes of `{name}` are still in its worktree. Merge \
+                 them with `merge_worker`, discard them with `discard_worker`, or ask the user \
+                 with `ask_user` and `changes_of` before closing #{item}."
             ));
         }
         let ends = matches!(change, ItemChange::Finish | ItemChange::Cancel);
@@ -234,13 +234,19 @@ impl Core {
             item,
             changes_of,
         } = question;
-        let session = self.known(asker).map_err(|error| error.to_string())?;
-        let space = session.space().ok_or("only bots and workers have items")?;
+        let (space, session_item) = {
+            let session = self.known(asker).map_err(|error| error.to_string())?;
+            let space = session.space().ok_or("only bots and workers have items")?;
+            (space, session.item())
+        };
         let worker = changes_of.map(|name| self.worker_with_changes(space, &name));
         let worker = worker.transpose()?;
+        if let Some((worker_id, _)) = worker {
+            self.escalated_landings.insert(worker_id);
+        }
         decision.changes_of = worker.map(|(worker, _)| worker);
         let item = item.or(worker.and_then(|(_, item)| item));
-        let id = match (item, session.item()) {
+        let id = match (item, session_item) {
             // A worker sees no other items than its own.
             (Some(number), None) => self.open_item(space, number)?,
             (_, Some(own)) => own,

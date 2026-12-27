@@ -221,6 +221,7 @@ impl Core {
             NextJudge::Fresh => {
                 let id = mission.id;
                 let name = duty.name(&mission.terms.duties).to_owned();
+                let hint = format!("{} {}", known.title, known.done_means);
                 let slot = SlotKey::Judge(id, duty.clone());
                 let place = Place {
                     mission: id,
@@ -228,13 +229,26 @@ impl Core {
                     name: name.clone(),
                     item: Some(item),
                     after: None,
+                    template: None,
+                    task_hint: hint.clone(),
                 };
                 self.appoint_judge_slot(slot, worker, &place, move |core, reservation, found| {
                     let Some(tree) = core.work_of(item, worker) else {
                         return;
                     };
                     let drafted = found.and_then(|found| {
-                        core.draft_member(id, &name, duty.clone(), None, None, found)
+                        core.draft_member(
+                            crate::staff::MemberSpec {
+                                mission: id,
+                                name: &name,
+                                duty: duty.clone(),
+                                item: None,
+                                takes_over: None,
+                                template: None,
+                                task_hint: &hint,
+                            },
+                            found,
+                        )
                     });
                     match drafted {
                         Ok(DraftedMember { session, member }) => {

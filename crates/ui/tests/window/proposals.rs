@@ -95,7 +95,7 @@ async fn a_mission_begins_as_the_user_has_changed_it(cx: &mut TestAppContext) {
     user.click_in("Explore", "Opus, high");
     user.click_in("who", "Codex");
     user.press("escape");
-    user.click("Limits: 4 at once, 8 h");
+    user.click("Limits: 16 at once, 100.0M tokens, 168 h");
     user.fill("Members at once", "2");
     user.press("escape");
     assert_eq!(user.asked(), [], "nobody else knows of it yet");
@@ -108,7 +108,7 @@ async fn a_mission_begins_as_the_user_has_changed_it(cx: &mut TestAppContext) {
     );
     assert_eq!(
         (terms.formation, terms.limits.members),
-        (Formation::Swarm, 2)
+        (Formation::Swarm, Some(2))
     );
     let team = terms.team.expect("an entry was changed for this mission");
     let row = team.row(&Duty::Explore).unwrap();
@@ -303,10 +303,10 @@ async fn a_mission_that_has_begun_shows_with_what(cx: &mut TestAppContext) {
     let mut workbench = sample::halted(Language::EN);
     let mission = &mut workbench.missions[0];
     mission.terms.formation = Formation::Swarm;
-    mission.terms.limits.time = SignedDuration::from_hours(3);
+    mission.terms.limits.time = Some(SignedDuration::from_hours(3));
     user.show(Ok(workbench));
     assert!(!user.sees("New mission"));
-    assert!(user.sees("Swarm, 4 at once, 3 h"));
+    assert!(user.sees("Swarm, 16 at once, 100.0M tokens, 3 h"));
 }
 
 #[gpui_kit::test]

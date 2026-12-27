@@ -511,27 +511,39 @@ impl MissionSettings {
     pub const NAME: &str = "missions";
 }
 
-/// How far a mission goes before it asks the user. This takes the place of what limits a chain.
+/// How far a mission goes before it asks the user. `None` on any field means no limit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MissionLimits {
-    /// Members that work at the same time. The others wait for a place.
-    pub members: usize,
-    /// Agent turns, those of whoever leads among them.
-    pub turns: u32,
+    /// Members that work at the same time. The others wait for a place. `None` is no limit.
+    pub members: Option<usize>,
+    /// Agent turns, those of whoever leads among them. `None` is no limit.
+    pub turns: Option<u32>,
     /// Tokens without what came from a cache. Only what agents report can be counted. `None` is
     /// no limit.
     pub tokens: Option<u64>,
-    pub time: SignedDuration,
+    /// Wall-clock duration before pausing for user confirmation. `None` is no limit.
+    pub time: Option<SignedDuration>,
+}
+
+impl MissionLimits {
+    pub fn unlimited() -> Self {
+        Self {
+            members: None,
+            turns: None,
+            tokens: None,
+            time: None,
+        }
+    }
 }
 
 impl Default for MissionLimits {
     fn default() -> Self {
         Self {
-            members: 4,
-            turns: 200,
-            tokens: None,
-            time: SignedDuration::from_hours(8),
+            members: Some(16),
+            turns: Some(10_000),
+            tokens: Some(100_000_000),
+            time: Some(SignedDuration::from_hours(168)),
         }
     }
 }
@@ -572,12 +584,14 @@ impl Used {
 
     /// The limit that keeps another turn from beginning.
     pub fn reached(&self, limits: &MissionLimits, now: Timestamp) -> Option<MissionLimit> {
-        let is_over = |limit: u64| self.tokens() >= limit;
-        if self.turns >= limits.turns {
+        if limits.turns.is_some_and(|limit| self.turns >= limit) {
             Some(MissionLimit::Turns)
-        } else if limits.tokens.is_some_and(is_over) {
+        } else if limits.tokens.is_some_and(|limit| self.tokens() >= limit) {
             Some(MissionLimit::Tokens)
-        } else if now.duration_since(self.since) >= limits.time {
+        } else if limits
+            .time
+            .is_some_and(|limit| now.duration_since(self.since) >= limit)
+        {
             Some(MissionLimit::Time)
         } else {
             None
@@ -622,8 +636,8 @@ mod tests {
             left_out: 0,
         };
         let limits = MissionLimits {
-            turns: 3,
-            time: SignedDuration::from_mins(60),
+            turns: Some(3),
+            time: Some(SignedDuration::from_mins(60)),
             ..MissionLimits::default()
         };
         let terms = Terms {
@@ -1005,14 +1019,39 @@ mod tests {
     }
 
     #[test]
-    fn what_the_user_has_not_set_is_as_usual() {
+    fn what_the_user_has_not_set_is_as_usual_and_null_is_unlimited() {
         let settings = serde_json::json!({ "limits": { "turns": 20 } });
         let settings: MissionSettings = serde_json::from_value(settings).unwrap();
         let expected = MissionLimits {
-            turns: 20,
+            turns: Some(20),
             ..MissionLimits::default()
         };
         assert_eq!(settings.limits, expected);
-        assert_eq!((expected.members, expected.tokens), (4, None));
+        assert_eq!(
+            (expected.members, expected.tokens, expected.time),
+            (
+                Some(16),
+                Some(100_000_000),
+                Some(SignedDuration::from_hours(168))
+            )
+        );
+
+        let unlimited = MissionLimits::unlimited();
+        let stored = serde_json::to_value(&unlimited).unwrap();
+        let restored: MissionLimits = serde_json::from_value(stored).unwrap();
+        assert_eq!(restored, unlimited);
+
+        let mut mission = mission(2);
+        mission.terms.limits = unlimited;
+        mission.use_tokens(
+            id(1),
+            &Usage {
+                input: u64::MAX / 2,
+                cached: 0,
+                output: 1000,
+            },
+        );
+        assert!(mission.begin_turn(at(1_000_000)));
+        assert!(mission.is_at_work());
     }
 }

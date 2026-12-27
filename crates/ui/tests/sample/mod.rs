@@ -370,7 +370,7 @@ pub fn stuck(l: Language) -> Workbench {
     }
     let mut chain = Chain::new(id(2));
     let limits = Limits {
-        turns: 0,
+        turns: Some(0),
         ..Limits::default()
     };
     chain.begin_turn(0, &limits, ago(9));
@@ -410,7 +410,7 @@ pub fn halted(l: Language) -> Workbench {
         Mission::new(id(item), space(bot), terms, worktree, ago(minutes))
     };
     let mut errors = mission(CELIA, 15, 90);
-    errors.terms.limits.turns = 0;
+    errors.terms.limits.turns = Some(0);
     errors.begin_turn(ago(8));
     let mut release = mission(IRIS, 16, 60);
     for _ in 0..2 {

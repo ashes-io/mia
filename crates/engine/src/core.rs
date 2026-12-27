@@ -15,7 +15,7 @@ use mia_browser::Browser;
 use mia_domain::{
     AgentId, AgentSettings, BrowserSettings, Command, Delivery, Limits, Live, MissionId,
     MissionSettings, NoReport, NoticeSettings, Profile, ProjectId, Refused, SessionId,
-    SessionState, TeamSettings, UserSettings, Workbench,
+    SessionState, TeamSettings, TemplateSettings, UserSettings, Workbench,
 };
 use mia_keyring::Keyring;
 use mia_language::Language;
@@ -72,6 +72,9 @@ pub struct Core {
     pub staffing: Staffing,
     /// The missions whose scripts run just now, or have come to their end.
     pub scripts: HashSet<MissionId>,
+    /// Finished workers whose changes were explicitly handed to the user (via `ask_user`,
+    /// `Deed::Discuss`, `Deed::SendBack`, a closed PR, or direct user prompts on the worker).
+    pub escalated_landings: HashSet<SessionId>,
     pub inbox: Inbox,
     pub clock: Clock,
     pub lookers_on: LookersOn,
@@ -319,17 +322,24 @@ impl Core {
             MissionSettings::NAME => check::<MissionSettings>(&value)?,
             NoticeSettings::NAME => check::<NoticeSettings>(&value)?,
             TeamSettings::NAME => check::<TeamSettings>(&value)?,
+            TemplateSettings::NAME => check::<TemplateSettings>(&value)?,
             UserSettings::NAME => check::<UserSettings>(&value)?,
             _ => {}
         }
         let is_for_the_browser = name == BrowserSettings::NAME;
         let is_for_helpers = name == mia_models::Settings::NAME || name == AgentSettings::NAME;
+        let is_for_templates = name == TemplateSettings::NAME;
         self.ledger.set(name, value);
         if is_for_the_browser {
             self.set_up_browser();
         }
         if is_for_helpers {
             self.resume_helpers();
+        }
+        if is_for_templates {
+            for program in self.programs.values_mut() {
+                program.outdated = true;
+            }
         }
         self.stirred = true;
         Ok(())

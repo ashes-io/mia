@@ -4,10 +4,11 @@
 
 use std::collections::HashMap;
 
+use mia_bridge::{Responder, ToolResult};
 use mia_domain::{
-    CallState, Cause, CommitId, Deed, Fate, FileNote, Item, ItemId, ItemState, Kind, Landing,
-    LandingState, Leads, Loss, MailStep, Manner, Mission, Party, PullRequest, Refused, Review,
-    Scope, Session, SessionId, SessionState, Snapshot, Standing, Worktree,
+    Act, CallState, Cause, CommitId, Deed, Fate, FileNote, Hurdle, Item, ItemId, ItemState, Kind,
+    Landing, LandingState, Leads, Loss, MailStep, Manner, Mission, Party, PullRequest, Refused,
+    Review, Scope, Session, SessionId, SessionState, Snapshot, Standing, Worktree,
 };
 use mia_git::{Error, Git, GitHub};
 
@@ -15,7 +16,8 @@ use crate::{
     core::{Core, Receipt, new_id},
     mail::Waiting,
     programs::Program,
-    worktrees::refused,
+    workers::worker_named,
+    worktrees::{refused, repo_merge_lock},
 };
 
 impl Core {
@@ -230,24 +232,59 @@ impl Core {
         }
     }
 
-    /// The bots that have had their say leave the rest to the user.
+    /// Routine finished workers stay `WithBot` so the Lead/Home bot merges or discards them via
+    /// `merge_worker` / `discard_worker` without pestering the user. Workers explicitly handed to
+    /// the user (or whose bot is paused/gone) transition to `Undecided` once the bot has had its
+    /// first word.
     pub fn ask_about_changes(&mut self) {
-        let sessions = self.ledger.workbench().sessions.iter();
-        let with_bot = sessions.filter(|session| {
-            let landing = session.landing.as_ref();
-            landing.is_some_and(|landing| landing.state == LandingState::WithBot)
-        });
-        let with_bot: Vec<_> = with_bot.collect();
+        let workbench = self.ledger.workbench();
+        let with_bot: Vec<_> = workbench
+            .sessions
+            .iter()
+            .filter(|session| {
+                session
+                    .landing
+                    .as_ref()
+                    .is_some_and(|landing| landing.state == LandingState::WithBot)
+            })
+            .filter(|worker| {
+                self.escalated_landings.contains(&worker.id)
+                    || workbench.items.iter().any(|item| {
+                        matches!(item.state(), ItemState::NeedsYou(open) if open.changes_of == Some(worker.id))
+                    })
+                    || !self.has_active_superior(worker)
+            })
+            .collect();
         if with_bot.is_empty() {
             return;
         }
         let mail = self.waiting_mail();
-        let undecided = with_bot
+        let undecided: Vec<_> = with_bot
             .into_iter()
-            .filter(|worker| !self.has_first_word(worker, &mail));
-        for worker in undecided.map(|worker| worker.id).collect::<Vec<_>>() {
+            .filter(|worker| !self.has_first_word(worker, &mail))
+            .map(|worker| worker.id)
+            .collect();
+        for worker in undecided {
             self.enter_landing(worker, LandingState::Undecided);
         }
+    }
+
+    fn has_active_superior(&self, worker: &Session) -> bool {
+        let workbench = self.ledger.workbench();
+        let superior = workbench.superior(worker).filter(|superior| {
+            let space = workbench.space_of(*superior);
+            space.is_some_and(|space| !workbench.is_paused(space))
+        });
+        superior
+            .and_then(|it| workbench.session(self.reader(it)?))
+            .is_some_and(|home| {
+                !matches!(
+                    home.state,
+                    SessionState::CannotStart(_)
+                        | SessionState::Unresponsive
+                        | SessionState::Unknown
+                ) && home.state.waits_until(self.now()).is_none()
+            })
     }
 
     /// Whether the bot of a worker is about to say something about its changes, as far as mia
@@ -287,7 +324,240 @@ impl Core {
         }
     }
 
-    fn enter_landing(&mut self, worker: SessionId, state: LandingState) {
+    /// Commits any uncommitted changes in `name`'s worktree, merges them into its target branch,
+    /// records `Fate::Merged`, and cleans up the worktree.
+    pub fn merge_worker(
+        &mut self,
+        caller: SessionId,
+        name: String,
+        message: String,
+        answer: Responder<ToolResult>,
+    ) {
+        let checked = (|| -> Result<(SessionId, String, Worktree), String> {
+            let space = self
+                .known(caller)
+                .ok()
+                .and_then(Session::space)
+                .ok_or("This session has no bot.")?;
+            let workbench = self.ledger.workbench();
+            let worker = worker_named(workbench, space, &name)?;
+            let (worker_id, title) = (worker.id, worker.title.clone());
+            if worker.has_open_job() {
+                return Err(format!(
+                    "Nothing was merged, because `{title}` has not reported yet."
+                ));
+            }
+            if workbench
+                .mission_of(worker_id)
+                .is_some_and(|mission| !mission.is_over())
+            {
+                return Err(format!(
+                    "Nothing was merged: `{title}` belongs to an active mission, whose parts Mia \
+                     joins when their item is done."
+                ));
+            }
+            if worker
+                .landing
+                .as_ref()
+                .is_some_and(|l| l.state == LandingState::Decided(Fate::Merged))
+            {
+                return Err(format!(
+                    "The changes of `{title}` are already merged into the target branch."
+                ));
+            }
+            let worktree = self
+                .free_worktree(worker_id)
+                .map_err(|err| format!("Nothing was merged for `{title}`: {err}."))?;
+            Ok((worker_id, title, worktree))
+        })();
+        let (worker_id, title, worktree) = match checked {
+            Ok(ok) => ok,
+            Err(why) => return self.answer_call(caller, Err(why), answer),
+        };
+        let commit_msg = if message.trim().is_empty() {
+            title.clone()
+        } else {
+            message.trim().to_owned()
+        };
+        self.run_deed(
+            [worker_id],
+            true,
+            move |git| {
+                let merge = || {
+                    let lock = repo_merge_lock(&worktree.repository);
+                    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    git.ensure(&worktree)?;
+                    let look = git.changes(&worktree)?;
+                    if look.files.is_empty() {
+                        let _ = git.remove(&worktree, &Loss::default());
+                        return Ok(None);
+                    }
+                    let extent = look.changes.extent();
+                    let commit = git.commit_and_merge(&worktree, &look.snapshot, &commit_msg)?;
+                    let _ = git.remove(&worktree, &Loss::default());
+                    Ok(Some((commit, extent, worktree.target.clone())))
+                };
+                merge().map_err(|error| git.cause(&worktree, error))
+            },
+            move |core, outcome| {
+                let told = match outcome {
+                    Ok(Some((commit, extent, target))) => {
+                        let now = core.now();
+                        if let Ok(session) = core.existing(worker_id) {
+                            let pull_request = session
+                                .landing
+                                .as_ref()
+                                .and_then(|l| l.pull_request.clone());
+                            session.landing = Some(Landing {
+                                state: LandingState::Decided(Fate::Merged),
+                                since: now,
+                                extent,
+                                pull_request,
+                                merged_commit: Some(commit.clone()),
+                                target_branch: target.clone(),
+                                hurdle: None,
+                            });
+                            session.worktree = None;
+                        }
+                        core.settle_landing(worker_id, Fate::Merged);
+                        if core.programs.contains_key(&worker_id) {
+                            core.end_program(worker_id, false);
+                        }
+                        let branch = target.as_deref().unwrap_or("the target branch");
+                        Ok((
+                            Act::Read(Party::Worker(worker_id)),
+                            format!(
+                                "The changes of `{title}` are merged into `{branch}` as {commit}, \
+                                 and its worktree is cleaned up."
+                            ),
+                        ))
+                    }
+                    Ok(None) => {
+                        if let Ok(session) = core.existing(worker_id) {
+                            session.worktree = None;
+                        }
+                        Ok((
+                            Act::Read(Party::Worker(worker_id)),
+                            format!("`{title}` had no changes left to merge."),
+                        ))
+                    }
+                    Err(error) => {
+                        let hurdle = Hurdle::from(error);
+                        if let Ok(session) = core.existing(worker_id)
+                            && let Some(landing) = &mut session.landing
+                        {
+                            landing.hurdle = Some(hurdle.clone());
+                        }
+                        core.look(worker_id);
+                        Err(format!(
+                            "Nothing was merged for `{title}`: {hurdle}. Resolve it or ask the \
+                             user with `ask_user` and `changes_of`."
+                        ))
+                    }
+                };
+                core.answer_call(caller, told, answer);
+            },
+        );
+    }
+
+    /// Discards the changes and worktree of a finished worker.
+    pub fn discard_worker(
+        &mut self,
+        caller: SessionId,
+        name: String,
+        answer: Responder<ToolResult>,
+    ) {
+        let checked = (|| -> Result<(SessionId, String, Option<Worktree>), String> {
+            let space = self
+                .known(caller)
+                .ok()
+                .and_then(Session::space)
+                .ok_or("This session has no bot.")?;
+            let workbench = self.ledger.workbench();
+            let worker = worker_named(workbench, space, &name)?;
+            let (worker_id, title) = (worker.id, worker.title.clone());
+            if worker.has_open_job() {
+                return Err(format!(
+                    "Nothing was discarded, because `{title}` is still running. Stop it with \
+                     `stop_worker` first if needed."
+                ));
+            }
+            if workbench
+                .mission_of(worker_id)
+                .is_some_and(|mission| !mission.is_over())
+            {
+                return Err(format!(
+                    "Nothing was discarded: `{title}` belongs to an active mission."
+                ));
+            }
+            match self.free_worktree(worker_id) {
+                Ok(worktree) => Ok((worker_id, title, Some(worktree))),
+                Err(Refused::Landing(Hurdle::Gone)) => Ok((worker_id, title, None)),
+                Err(err) => Err(format!("Nothing was discarded for `{title}`: {err}.")),
+            }
+        })();
+        let (worker_id, title, worktree) = match checked {
+            Ok(ok) => ok,
+            Err(why) => return self.answer_call(caller, Err(why), answer),
+        };
+        let Some(worktree) = worktree else {
+            self.settle_landing(worker_id, Fate::Discarded);
+            let told = Ok((
+                Act::Stopped(worker_id),
+                format!("The changes and worktree of `{title}` are discarded."),
+            ));
+            return self.answer_call(caller, told, answer);
+        };
+        self.run_deed(
+            [worker_id],
+            true,
+            move |git| {
+                let discard = || {
+                    let loss = git.loss(&worktree)?;
+                    git.remove(&worktree, &loss)
+                };
+                discard().map_err(|error| git.cause(&worktree, error))
+            },
+            move |core, outcome| {
+                let told = match outcome {
+                    Ok(()) => {
+                        let now = core.now();
+                        if let Ok(session) = core.existing(worker_id) {
+                            match &mut session.landing {
+                                Some(landing) => {
+                                    landing.enter(LandingState::Decided(Fate::Discarded), now);
+                                }
+                                None => {
+                                    let mut landing = Landing::new(Default::default(), now);
+                                    landing.enter(LandingState::Decided(Fate::Discarded), now);
+                                    session.landing = Some(landing);
+                                }
+                            }
+                            session.worktree = None;
+                        }
+                        core.settle_landing(worker_id, Fate::Discarded);
+                        if core.programs.contains_key(&worker_id) {
+                            core.end_program(worker_id, false);
+                        }
+                        Ok((
+                            Act::Stopped(worker_id),
+                            format!("The changes and worktree of `{title}` are discarded."),
+                        ))
+                    }
+                    Err(error) => {
+                        core.look(worker_id);
+                        Err(format!(
+                            "Nothing was discarded for `{title}`: {}.",
+                            Hurdle::from(error)
+                        ))
+                    }
+                };
+                core.answer_call(caller, told, answer);
+            },
+        );
+    }
+
+    pub(crate) fn enter_landing(&mut self, worker: SessionId, state: LandingState) {
         let now = self.now();
         if let Ok(session) = self.existing(worker)
             && let Some(landing) = &mut session.landing
@@ -299,11 +569,18 @@ impl Core {
     /// The user has answered the bot in words, which says first what it makes of them.
     pub fn leave_to_bot(&mut self, worker: SessionId) {
         if self.known(worker).is_ok_and(Session::is_undecided) {
+            self.escalated_landings.insert(worker);
             self.enter_landing(worker, LandingState::WithBot);
         }
     }
 
     fn settle_landing(&mut self, worker: SessionId, fate: Fate) {
+        if matches!(
+            fate,
+            Fate::Merged | Fate::Discarded | Fate::PutOff | Fate::Proposed
+        ) {
+            self.escalated_landings.remove(&worker);
+        }
         self.enter_landing(worker, LandingState::Decided(fate));
         let now = self.now();
         let items = self.ledger.workbench().items.iter();
@@ -332,6 +609,19 @@ impl Core {
     }
 
     fn are_merged(&mut self, worker: SessionId, commit: CommitId, text: String) {
+        let target = self
+            .known(worker)
+            .ok()
+            .and_then(|s| s.worktree.as_ref()?.target.clone());
+        if let Ok(session) = self.existing(worker)
+            && let Some(landing) = &mut session.landing
+        {
+            landing.merged_commit = Some(commit.clone());
+            if target.is_some() {
+                landing.target_branch = target;
+            }
+            landing.hurdle = None;
+        }
         self.decide(worker, Fate::Merged, text);
         // If the user has more for this worker to do, it goes on from there.
         if let Ok(session) = self.existing(worker)
@@ -371,7 +661,10 @@ impl Core {
             });
         }
         match news.state {
-            Closed => self.enter_landing(worker, LandingState::Undecided),
+            Closed => {
+                self.escalated_landings.insert(worker);
+                self.enter_landing(worker, LandingState::Undecided);
+            }
             Merged => {
                 let number = news.number;
                 let text = format!("Pull request #{number} with these changes is merged.");
@@ -424,6 +717,7 @@ impl Core {
             self.withdraw_work(item);
         }
         if self.reopen_job(worker) {
+            self.escalated_landings.insert(worker);
             let text = "The user has looked at these changes and sent the worker back to its \
                         job, with words of their own. Another report will come.";
             self.decide(worker, Fate::SentBack, text.into());

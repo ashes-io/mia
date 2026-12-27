@@ -84,7 +84,11 @@ fn a_bot_reaches_a_goal_with_three_members_on_two_agents() {
     calls("Ada", "end_mission", json!({"reached": true}));
     ends("Ada");
     bench.mock.release("another agent");
-    let workbench = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let workbench = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
 
     let mission = &workbench.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
@@ -101,14 +105,16 @@ fn a_bot_reaches_a_goal_with_three_members_on_two_agents() {
         let output = Program::new("git").current_dir(&folder).args(args).output();
         String::from_utf8(output.unwrap().stdout).unwrap()
     };
-    let branch = &mission.worktree.branch;
-    let files = git(&["ls-tree", "--name-only", branch]);
+    let files = git(&["ls-tree", "--name-only", "main"]);
     assert_eq!(files, "manual.txt\nparser.txt\n");
-    let manual = git(&["show", &format!("{branch}:manual.txt")]);
+    let manual = git(&["show", "main:manual.txt"]);
     assert_eq!(manual, "parse\nparse\n");
-    assert_eq!(git(&["ls-tree", "--name-only", "main"]), "");
-    let change = workbench.sessions.iter().find(|it| it.is_undecided());
-    assert_eq!(change.unwrap().title, "Decoder");
+    let change = workbench.session(mission.landing.unwrap()).unwrap();
+    assert_eq!(change.title, "Decoder");
+    assert_eq!(
+        change.landing.as_ref().unwrap().state,
+        LandingState::Decided(Fate::Merged)
+    );
 }
 
 #[test]
@@ -313,7 +319,11 @@ for line in parallel(files, check):
         }
     }
 
-    let workbench = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let workbench = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &workbench.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
     let workflow = mission.workflow.as_ref().unwrap();
@@ -342,8 +352,10 @@ for line in parallel(files, check):
         "{agents:?}"
     );
     let mut git = Program::new("git");
-    let file = format!("{}:a.txt", mission.worktree.branch);
-    let file = git.current_dir(&folder).args(["show", &file]).output();
+    let file = git
+        .current_dir(&folder)
+        .args(["show", "main:a.txt"])
+        .output();
     assert_eq!(file.unwrap().stdout, b"fixed\n");
 }
 
@@ -479,12 +491,16 @@ fn four_agents_agree_on_their_board_and_reach_a_goal() {
     let end = json!({"reached": true});
     calls("Ada", Answer::new(), "end_mission", end);
     bench.tell_in(space, "Then come to an end");
-    let workbench = bench.sees(|it| it.sessions.iter().any(Session::is_undecided));
+    let workbench = bench.sees(|it| {
+        it.missions
+            .first()
+            .is_some_and(|m| m.state() == MissionState::Over(Ending::Reached))
+    });
     let mission = &workbench.missions[0];
     assert_eq!(mission.state(), MissionState::Over(Ending::Reached));
     assert_eq!(mission.members.len(), 4);
     let mut git = Program::new("git");
-    let files = ["ls-tree", "--name-only", &mission.worktree.branch];
+    let files = ["ls-tree", "--name-only", "main"];
     let files = git.current_dir(&folder).args(files).output().unwrap();
     assert_eq!(files.stdout, b"Ida\nKim\nLou\n");
 }

@@ -32,10 +32,10 @@ impl Bound {
     /// `None` is no limit.
     fn get(self, limits: &MissionLimits) -> Option<u64> {
         match self {
-            Self::Members => Some(limits.members as u64),
-            Self::Turns => Some(limits.turns.into()),
+            Self::Members => limits.members.map(|m| m as u64),
+            Self::Turns => limits.turns.map(Into::into),
             Self::Tokens => limits.tokens,
-            Self::Hours => Some(limits.time.as_hours().unsigned_abs()),
+            Self::Hours => limits.time.map(|t| t.as_hours().unsigned_abs()),
         }
     }
 
@@ -47,11 +47,11 @@ impl Bound {
             Self::Members if is_empty => limits.members = usual.members,
             Self::Turns if is_empty => limits.turns = usual.turns,
             Self::Hours if is_empty => limits.time = usual.time,
-            Self::Members => limits.members = whole(text, 1, 64)? as usize,
-            Self::Turns => limits.turns = whole(text, 1, 10_000)?,
+            Self::Members => limits.members = Some(whole(text, 1, 64)? as usize),
+            Self::Turns => limits.turns = Some(whole(text, 1, 10_000)?),
             Self::Tokens => limits.tokens = read_tokens(text)?,
             Self::Hours => {
-                limits.time = SignedDuration::from_hours(whole(text, 1, 24 * 30)?.into());
+                limits.time = Some(SignedDuration::from_hours(whole(text, 1, 24 * 30)?.into()));
             }
         }
         Ok(())

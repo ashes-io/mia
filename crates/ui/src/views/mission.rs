@@ -153,7 +153,9 @@ impl MissionView {
             None => part().child(spoken(l.tokens(used.tokens()))),
         };
         let time = spoken(l.time_of_mission(mission, scene.people.now));
-        let at_once = spoken(l.so_many_at_once(limits.members));
+        let at_once = limits
+            .members
+            .map(|members| spoken(l.so_many_at_once(members)));
         div()
             .h_flex()
             .flex_none()
@@ -166,7 +168,13 @@ impl MissionView {
             .text_color(p.soft)
             .children(items)
             .child(tokens)
-            .child(part().flex_none().gap(pt(22.)).child(time).child(at_once))
+            .child(
+                part()
+                    .flex_none()
+                    .gap(pt(22.))
+                    .child(time)
+                    .children(at_once),
+            )
     }
 
     /// Finds out how much room there is, which is known only once it has been drawn.

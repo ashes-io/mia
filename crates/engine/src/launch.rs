@@ -206,18 +206,32 @@ impl Core {
             let everywhere = self.ledger.space_folder(Space::without_project(bot.id))?;
             io::Result::Ok((project.clone(), everywhere))
         });
+        let leads = workbench.mission_led_from(session).is_some();
+        let template_identity = if session.is_worker() {
+            session
+                .template
+                .as_deref()
+                .and_then(|id| self.template_by_id(id))
+                .map(|tpl| (tpl.position, tpl.job, tpl.identity))
+        } else {
+            None
+        };
+        let templates_catalog = (matches!(session.role, Role::Home(_) | Role::Run { .. }) || leads)
+            .then(|| self.describe_templates());
         Ok(Some(Who {
             bot: bot.clone(),
             folder: self.ledger.space_folder(space)?,
             project: project.transpose()?,
             membership: self.membership(session),
-            leads: workbench.mission_led_from(session).is_some(),
+            leads,
             has_board: !matches!(session.role, Role::Run { .. })
                 && self.at_board(session.id).is_ok(),
             is_beside_mission: session.role == Role::Home(space)
                 && workbench
                     .mission_in(space)
                     .is_some_and(|mission| mission.workflow.is_none()),
+            template_identity,
+            templates_catalog,
         }))
     }
 

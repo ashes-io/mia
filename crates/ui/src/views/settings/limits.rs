@@ -27,12 +27,16 @@ pub fn open(desk: &Entity<Desk>, window: &mut Window, cx: &mut App) -> AnyView {
             let use_text = move |text: &str, cx: &mut App| {
                 let number = match text {
                     "" => usual,
-                    text => bound.read(text)?,
+                    text => Some(bound.read(text)?),
                 };
                 change(&desk, |limits| bound.set(limits, number), cx);
                 Ok(())
             };
-            let (now, usual) = (bound.get(&limits).to_string(), usual.to_string());
+            let now = bound
+                .get(&limits)
+                .map(|it| it.to_string())
+                .unwrap_or_default();
+            let usual = usual.map(|it| it.to_string()).unwrap_or_default();
             let field = LiveText::new(now, usual, use_text, window, cx);
             cx.observe(&field, |_, _, cx| cx.notify()).detach();
             field
@@ -115,29 +119,39 @@ impl Bound {
         Self::ReplyHours,
     ];
 
-    fn get(self, limits: &Limits) -> u32 {
+    fn get(self, limits: &Limits) -> Option<u32> {
         let number = match self {
-            Self::Sessions => limits.sessions as i64,
-            Self::Turns => limits.turns.into(),
-            Self::Hops => limits.hops.into(),
-            Self::PerPair => limits.per_pair as i64,
+            Self::Sessions => limits.sessions? as i64,
+            Self::Turns => limits.turns?.into(),
+            Self::Hops => limits.hops?.into(),
+            Self::PerPair => limits.per_pair? as i64,
             Self::PairMinutes => limits.pair_window.as_mins(),
             Self::RepeatSeconds => limits.repeat_window.as_secs(),
-            Self::ReplyHours => limits.reply_within.as_hours(),
-            Self::RunsADay => limits.runs_a_day.into(),
+            Self::ReplyHours => limits.reply_within?.as_hours(),
+            Self::RunsADay => limits.runs_a_day?.into(),
         };
-        number.try_into().unwrap_or(u32::MAX)
+        Some(number.try_into().unwrap_or(u32::MAX))
     }
 
-    fn set(self, limits: &mut Limits, number: u32) {
+    fn set(self, limits: &mut Limits, number: Option<u32>) {
         match self {
-            Self::Sessions => limits.sessions = number as usize,
+            Self::Sessions => limits.sessions = number.map(|n| n as usize),
             Self::Turns => limits.turns = number,
             Self::Hops => limits.hops = number,
-            Self::PerPair => limits.per_pair = number as usize,
-            Self::PairMinutes => limits.pair_window = SignedDuration::from_mins(number.into()),
-            Self::RepeatSeconds => limits.repeat_window = SignedDuration::from_secs(number.into()),
-            Self::ReplyHours => limits.reply_within = SignedDuration::from_hours(number.into()),
+            Self::PerPair => limits.per_pair = number.map(|n| n as usize),
+            Self::PairMinutes => {
+                if let Some(n) = number {
+                    limits.pair_window = SignedDuration::from_mins(n.into());
+                }
+            }
+            Self::RepeatSeconds => {
+                if let Some(n) = number {
+                    limits.repeat_window = SignedDuration::from_secs(n.into());
+                }
+            }
+            Self::ReplyHours => {
+                limits.reply_within = number.map(|n| SignedDuration::from_hours(n.into()));
+            }
             Self::RunsADay => limits.runs_a_day = number,
         }
     }

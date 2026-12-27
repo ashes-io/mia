@@ -85,7 +85,7 @@ impl Core {
         Ok(())
     }
 
-    fn write_bot_file(
+    pub(crate) fn write_bot_file(
         &self,
         space: Space,
         file: &BotFile,

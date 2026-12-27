@@ -50,6 +50,7 @@ impl Core {
                 Ok(())
             }
             ProjectCommand::Clear { project, leftover } => self.clear_leftover(project, leftover),
+            ProjectCommand::Say { project, words } => self.project_say(project, words),
         }
     }
 

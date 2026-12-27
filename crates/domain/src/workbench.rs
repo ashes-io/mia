@@ -246,6 +246,10 @@ impl Workbench {
     /// a setting, such as words that are not sent yet. Any id in a setting may be that of a picture.
     pub fn pictures(&self) -> impl Iterator<Item = PictureId> {
         let bots = self.bots.iter().filter_map(|bot| bot.portrait.picture());
+        let sessions = self
+            .sessions
+            .iter()
+            .filter_map(|session| session.portrait?.picture());
         let members = self
             .missions
             .iter()
@@ -254,7 +258,10 @@ impl Workbench {
         let posts = self.posts.iter().flat_map(|post| &post.words.pictures);
         let mut named = Vec::new();
         self.settings.values().for_each(|it| ids_in(it, &mut named));
-        bots.chain(members).chain(posts.copied()).chain(named)
+        bots.chain(sessions)
+            .chain(members)
+            .chain(posts.copied())
+            .chain(named)
     }
 
     pub fn project(&self, id: ProjectId) -> Option<&Project> {
@@ -1138,7 +1145,7 @@ mod tests {
     fn paused_chain(n: u128, minute: i64) -> Chain {
         let mut chain = Chain::new(id(n));
         let limits = Limits {
-            turns: 0,
+            turns: Some(0),
             ..Limits::default()
         };
         chain.begin_turn(0, &limits, at(minute));

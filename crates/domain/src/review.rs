@@ -144,6 +144,15 @@ pub struct Landing {
     /// The one they were last proposed in, also while the worker goes on with them.
     #[serde(default)]
     pub pull_request: Option<PullRequest>,
+    /// Commit merged into the target branch when `state == LandingState::Decided(Fate::Merged)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged_commit: Option<CommitId>,
+    /// Target branch into which the changes were (or are to be) merged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_branch: Option<String>,
+    /// Any git hurdle (conflicts or dirty checkout) that prevented automatic merging.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hurdle: Option<Hurdle>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,6 +272,9 @@ impl Landing {
             since: now,
             extent,
             pull_request: None,
+            merged_commit: None,
+            target_branch: None,
+            hurdle: None,
         }
     }
 

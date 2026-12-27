@@ -10,7 +10,7 @@ use mia_domain::{
 use crate::{
     core::{Core, new_id},
     judging::quote,
-    missions::Place,
+    missions::{ClosedMission, Place},
     proposals::describe_brief,
     staff::{Handoff, JobSender, Preference, SlotKey},
     tools::{Told, in_words},
@@ -100,6 +100,8 @@ impl Core {
             name: name.clone(),
             item: None,
             after: None,
+            template: None,
+            task_hint: name.clone(),
         };
         self.appoint_slot(
             SlotKey::Lead(id),
@@ -115,7 +117,20 @@ impl Core {
                 let before = mission.lead().map(|lead| lead.session);
                 let job = core.leading_job(mission);
                 let enrolled = found
-                    .and_then(|found| core.draft_member(id, &name, Duty::Lead, None, None, found))
+                    .and_then(|found| {
+                        core.draft_member(
+                            crate::staff::MemberSpec {
+                                mission: id,
+                                name: &name,
+                                duty: Duty::Lead,
+                                item: None,
+                                takes_over: None,
+                                template: None,
+                                task_hint: &job,
+                            },
+                            found,
+                        )
+                    })
                     .and_then(|drafted| {
                         let handoff = before.map(Handoff::RedirectMailFrom);
                         core.enroll_member(id, drafted, JobSender::Mia(None), job, None, handoff)
@@ -246,11 +261,21 @@ impl Core {
         let findings = self.describe_findings(mission);
         self.close_mission(id, Ending::Reached, move |core, ended| {
             let under = match ended {
-                Ok(Some(name)) => format!(
-                    "All that was joined waits for the user as one change, under the name \
-                     `{name}`. When you end your turn, Mia asks them what becomes of it."
+                Ok(ClosedMission::Merged { commit, target }) => {
+                    let branch = target.as_deref().unwrap_or("the target branch");
+                    format!("All that was joined is merged into `{branch}` as {commit}.")
+                }
+                Ok(ClosedMission::Unmerged {
+                    name,
+                    hurdle: Some(hurdle),
+                }) => format!(
+                    "Mia could not merge the branch automatically ({hurdle}), so all that was \
+                     joined waits for the user under `{name}`."
                 ),
-                Ok(None) => "There is nothing on its branch.".into(),
+                Ok(ClosedMission::Unmerged { name, hurdle: None }) => format!(
+                    "All that was joined waits for the user as one change, under the name `{name}`."
+                ),
+                Ok(ClosedMission::NoChanges) => "There is nothing on its branch.".into(),
                 Err(hurdle) => return core.wait_for_user(lead, hurdle),
             };
             let text = format!(

@@ -167,6 +167,7 @@ impl Engine {
             drafts: Drafts::default(),
             staffing: Default::default(),
             scripts: Default::default(),
+            escalated_landings: Default::default(),
             inbox: inbox.clone(),
             clock: world.clock,
             lookers_on: LookersOn::default(),
