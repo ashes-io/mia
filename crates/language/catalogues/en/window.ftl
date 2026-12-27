@@ -5,10 +5,6 @@ theme-light = Light
 theme-dark = Dark
 language = Language
 
-# On an empty stage.
-pick-session = Pick one on the left.
-pick-or-search = Pick one on the left, or press { $keys } to search.
-
 # Above the lines of a changed file.
 next-change = Next change
 previous-change = Previous change

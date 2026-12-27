@@ -145,7 +145,8 @@ async fn whoever_finds_nobody_at_work_can_begin_something(cx: &mut TestAppContex
     let mut user = at_the_overview(workbench, cx).await;
     assert!(user.sees("Nobody is at work"));
     user.click("Begin a session");
-    assert!(user.sees("New session"));
+    assert!(user.sees("What is to be done"));
+    assert!(user.sees("Direct session…"));
 }
 
 #[gpui_kit::test]

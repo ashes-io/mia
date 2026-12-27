@@ -600,7 +600,7 @@ async fn the_name_of_mia_leads_back_to_the_panes(cx: &mut TestAppContext) {
     assert!(user.see(|window| window.try_find("stage")).is_none());
     user.click("Back to the sessions");
     assert_eq!(place(&mut user), None);
-    assert!(user.see(|window| window.try_find("stage")).is_some());
+    assert!(user.sees("What is to be done"));
 }
 
 #[gpui_kit::test]
@@ -774,7 +774,7 @@ async fn escape_empties_the_palette_and_then_leaves_it(cx: &mut TestAppContext) 
     user.press("escape");
     assert!(!user.sees("Waits for you, Go to"));
     user.press("ctrl-shift-w");
-    assert!(user.sees("No session open"));
+    assert!(user.sees("What is to be done"));
 }
 
 #[gpui_kit::test]
@@ -1631,14 +1631,11 @@ async fn projects_offer_next_steps_and_show_every_commit_and_file_of_a_leftover(
             .within(project)
             .click("new-session", cx);
     });
-    assert!(user.sees("Start the session"));
+    assert!(user.sees("What is to be done"));
     user.press("escape");
 
-    user.click("Back to the sessions");
     user.press("ctrl-shift-w");
-    assert!(user.sees("No session open"));
-    user.click_in("stage", "Open project");
-    assert_eq!(open(&mut user), ["shop-web"]);
+    assert!(user.sees("What is to be done"));
 }
 
 #[gpui_kit::test]

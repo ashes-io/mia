@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use mia_domain::{Leftover, Loss, Project, ProjectCommand, ProjectId};
 
-use super::{head, new_session, page, settings::ask_once};
+use super::{head, page, settings::ask_once};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Language, MONO, STRONG, Surfaces as _,
     TextSize as _, button, icon_button, main_button, pt,
@@ -191,8 +191,8 @@ impl Projects {
                     }),
                 )
                 .child(
-                    button("new-session", l.new_session()).on_click(move |_, window, cx| {
-                        new_session::open(&desk_session, window, cx)
+                    button("new-session", l.new_session()).on_click(move |_, _, cx| {
+                        desk_session.update(cx, |desk, cx| desk.start_in(id, cx));
                     }),
                 )
         });

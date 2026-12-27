@@ -1,5 +1,4 @@
 open-sessions = 開いているセッション
-no-session-open = 開いているセッションはありません
 new-pane = 新しいペイン
 what-to-show = ここに何を表示しますか？
 no-other-session = ほかのセッションはありません

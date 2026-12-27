@@ -1,7 +1,6 @@
 # The content area, its panes, and what the user does with them.
 
 open-sessions = Open sessions
-no-session-open = No session open
 
 new-pane = New pane
 what-to-show = What should be here?

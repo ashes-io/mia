@@ -86,7 +86,7 @@ async fn a_click_replaces_what_is_there_and_ctrl_puts_it_beside(cx: &mut TestApp
     user.press("ctrl-shift-w");
     assert_eq!(panes(&mut user), both[1..]);
     user.press("ctrl-shift-w");
-    assert!(user.sees("No session open"));
+    assert!(user.sees("What is to be done"));
     assert_eq!(user.asked(), [], "looking at a session changes nothing");
 }
 
@@ -101,7 +101,10 @@ async fn a_divided_pane_asks_what_to_show(cx: &mut TestAppContext) {
     assert_eq!(panes(&mut user), ["Test four-byte emoji"]);
     user.press("ctrl-\\");
     user.press("enter");
-    assert!(user.sees("Start the session"), "a new one is offered first");
+    assert!(
+        user.sees("What is to be done"),
+        "a new one is offered first"
+    );
     user.press("escape");
     user.press("tab enter");
     assert_eq!(panes(&mut user).len(), 2);

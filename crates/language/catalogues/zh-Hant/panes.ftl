@@ -1,5 +1,4 @@
 open-sessions = 開啟的工作階段
-no-session-open = 沒有開啟的工作階段
 
 new-pane = 新窗格
 what-to-show = 選擇要顯示的工作階段

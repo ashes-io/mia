@@ -165,6 +165,7 @@ async fn an_item_for_a_paused_bot_is_only_noted(cx: &mut TestAppContext) {
 async fn a_session_of_ones_own_starts_with_the_chosen_agent(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
     user.open("New session");
+    user.click("Direct session…");
     user.click("Codex, 0.180.0");
     user.click("Terminal");
     user.click("Start the session");
@@ -199,9 +200,10 @@ async fn no_session_starts_in_a_project_that_is_not_trusted(cx: &mut TestAppCont
     let mut user = User::of(workbench, cx).await;
     user.resize(1400., 1600.);
     user.open("New session");
+    user.click("Direct session…");
     user.click("Start the session");
     assert_eq!(user.asked(), []);
-    user.click("Trust this project");
+    user.click_in("dialog", "Trust this project");
     let trust = ProjectCommand::Trust {
         project: id(1),
         trusted: true,

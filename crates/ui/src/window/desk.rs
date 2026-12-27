@@ -60,6 +60,8 @@ pub enum Page {
     Automations,
     Projects,
     Settings,
+    /// Where the user begins a new task or session.
+    Start,
     /// Who a bot is.
     Profile(BotId),
 }
@@ -282,6 +284,8 @@ pub struct Desk {
     chain: Option<ChainId>,
     /// A session that is about to begin, and is opened then.
     awaited: Option<SessionId>,
+    /// The project to preselect the next time the start page is shown.
+    start_project: Option<ProjectId>,
     unsent_to_bot: HashMap<BotId, Words>,
     searching_settings: bool,
     memory: Memory,
@@ -388,6 +392,7 @@ impl Desk {
             subject: None,
             chain: None,
             awaited: None,
+            start_project: None,
             unsent_to_bot: HashMap::new(),
             searching_settings: false,
             host,
@@ -615,6 +620,26 @@ impl Desk {
         self.workbench.bots.is_empty()
             && self.workbench.sessions.is_empty()
             && self.shown().is_none()
+    }
+
+    /// Whether the window shows the start page in place of an empty single pane.
+    pub fn shows_start(&self) -> bool {
+        self.shown().is_none() && self.panes().is_alone()
+    }
+
+    /// Opens the start page with `project` selected.
+    pub fn start_in(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        self.start_project = Some(project);
+        self.go(Page::Start, cx);
+    }
+
+    pub fn has_start_project(&self) -> bool {
+        self.start_project.is_some()
+    }
+
+    /// Takes the project requested for the start page once.
+    pub fn take_start_project(&mut self) -> Option<ProjectId> {
+        self.start_project.take()
     }
 
     // A closer look at some sessions

@@ -1,5 +1,4 @@
 open-sessions = 打开的会话
-no-session-open = 没有打开的会话
 
 new-pane = 新窗格
 what-to-show = 选择要显示的内容

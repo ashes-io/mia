@@ -15,16 +15,15 @@ use gpui_kit::{
 use mia_domain::{MissionId, Mode, PageId, ProjectId, SessionId};
 
 use super::{
-    desk::{Desk, Page},
+    desk::Desk,
     divider::GAP,
     frame::moves_window,
-    keys::Shortcut,
     pane::{self, Content, Ghost, Held, Seat, Seen},
     panes::{Border, Layout, PaneId, Panes, Room, Target},
 };
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _,
-    button, empty_state, main_button, pt, radius, spoken,
+    ActiveLanguage as _, ActivePalette as _, Icon, Measures as _, Surfaces as _, TextSize as _, pt,
+    radius, spoken,
     views::{self, MissionView, PageView, RoomView, SessionView},
 };
 
@@ -389,7 +388,6 @@ impl Stage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let l = cx.language();
         let size = place.size;
         let seat = {
             let desk = self.desk.read(cx);
@@ -459,45 +457,6 @@ impl Stage {
                 let view = self.room(project, window, cx);
                 AnyView::from(view)
                     .cached(StyleRefinement::default().size_full())
-                    .into_any_element()
-            }
-            None if is_alone => {
-                let where_they_are = match self.desk.read(cx).keys(Shortcut::Search).first() {
-                    Some(keys) => l.pick_or_search(&keys.to_string()).into(),
-                    None => SharedString::from(l.pick_session()),
-                };
-                let trusted = self
-                    .desk
-                    .read(cx)
-                    .workbench()
-                    .projects
-                    .iter()
-                    .find(|p| p.trusted)
-                    .map(|p| p.id);
-                let desk_project = self.desk.clone();
-                let desk_session = self.desk.clone();
-                let primary = match trusted {
-                    Some(project) => main_button("empty-open-project", l.open_project()).on_click(
-                        move |_, _, cx| {
-                            desk_project.update(cx, |desk, cx| {
-                                desk.open(Content::Room { project }, cx);
-                            });
-                        },
-                    ),
-                    None => main_button("empty-add-project", l.add_a_project()).on_click(
-                        move |_, _, cx| {
-                            desk_project.update(cx, |desk, cx| desk.go(Page::Projects, cx));
-                        },
-                    ),
-                };
-                let actions = div().h_flex().gap(pt(8.)).mt(pt(8.)).child(primary).child(
-                    button("empty-new-session", l.new_session()).on_click(move |_, window, cx| {
-                        views::new_session::open(&desk_session, window, cx);
-                    }),
-                );
-                empty_state(l.no_session_open(), where_they_are, cx)
-                    .size_full()
-                    .child(actions)
                     .into_any_element()
             }
             None => {
