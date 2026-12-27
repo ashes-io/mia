@@ -1,6 +1,6 @@
 # How to write the script of a workflow
 
-The script is written in Starlark, a small dialect of Python, and leads the mission in your place. It has these building blocks and nothing else: no files, no network, no clock, no `import`, no `while`, no `try`.
+The script is written in Starlark, a small dialect of Python, and leads the mission in your place. It has these building blocks and nothing else: no files, no network, no clock, no `import`, no `while`, no `try`. Join multi-line strings with `+` or `"""..."""` (adjacent string literals do not concatenate in Starlark, and f-strings take only bare variable names such as `f"{file}"`, so format expressions with `%` or `+`).
 
 - `agent(prompt, duty="review")` has a member of the mission do something and gives its result, a text. The member knows the goal of the mission, but nothing of you, of the script or of other members, so the prompt says all that it needs.
   - `schema={…}`: a JSON Schema. The result then has that form. Mia checks `report` `result` against `schema` and lets the member retry when the form does not match before failing the call. Use it whenever the script goes on with the result.

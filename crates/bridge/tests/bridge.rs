@@ -613,3 +613,80 @@ fn debugging_dispatches_window_page_and_service_tools_and_refuses_mias_own_child
     assert!(msg.contains("Several are running"), "{msg}");
     assert_eq!(both_client.finish().0, ExitCode::SUCCESS);
 }
+
+#[test]
+fn mcp_accepts_null_for_optional_collection_arguments_and_rejects_unknown_or_required_nulls() {
+    let harness = Harness::start();
+    let access = harness.bridge.grant(session(7), home());
+    harness.bridge.offer_mission(session(7), InMission::Leads);
+    harness.bridge.offer_board(session(7));
+
+    let mut client = McpClient::ready(&access);
+
+    // Optional `Vec` fields passed as `null` fall back to empty collections.
+    client.request(
+        1,
+        "tools/call",
+        json!({
+            "name": "add_part",
+            "arguments": {
+                "title": "Codec",
+                "done_means": "Tests pass.",
+                "owns": null,
+                "after": null,
+                "judges": null,
+            },
+        }),
+    );
+    let Ask::Call(Call::AddPart(part), answer) = harness.next().ask else {
+        panic!("expected AddPart");
+    };
+    assert!(part.owns.is_empty() && part.after.is_empty() && part.judges.is_empty());
+    answer.send(ToolResult::ok("ok")).unwrap();
+    assert_eq!(client.next()["result"]["isError"], false);
+
+    client.request(
+        2,
+        "tools/call",
+        json!({
+            "name": "post",
+            "arguments": {
+                "text": "Contract ready",
+                "wakes": null,
+                "item": null,
+                "answers": null,
+            },
+        }),
+    );
+    let Ask::Call(Call::Post(post), answer) = harness.next().ask else {
+        panic!("expected Post");
+    };
+    assert!(post.wakes.is_empty() && post.item.is_none() && post.answers.is_none());
+    answer.send(ToolResult::ok("ok")).unwrap();
+    assert_eq!(client.next()["result"]["isError"], false);
+
+    // Unknown fields set to `null` and required fields set to `null` are still rejected.
+    client.request(
+        3,
+        "tools/call",
+        json!({"name": "reply", "arguments": {"message": 1, "text": "ok", "extra": null}}),
+    );
+    let unknown_reply = client.next();
+    assert_eq!(unknown_reply["result"]["isError"], true);
+    assert!(
+        unknown_reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("unknown field `extra`")
+    );
+
+    client.request(
+        4,
+        "tools/call",
+        json!({"name": "reply", "arguments": {"message": 1, "text": null}}),
+    );
+    let null_required = client.next();
+    assert_eq!(null_required["result"]["isError"], true);
+
+    assert_eq!(client.finish().0, ExitCode::SUCCESS);
+}

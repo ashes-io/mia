@@ -305,7 +305,12 @@ fn a_bot_reads_how_to_write_a_script() {
         told.contains("`parallel(items, function)`") && told.contains("- `review`"),
         "{told}"
     );
-    for expected in ["parallel", "fresh worktree", "schema"] {
+    for expected in [
+        "parallel",
+        "fresh worktree",
+        "schema",
+        "adjacent string literals do not concatenate",
+    ] {
         assert!(told.contains(expected), "missing `{expected}` in:\n{told}");
     }
     // The examples in it are scripts that run.
@@ -700,4 +705,38 @@ fn engine_lists_and_keeps_workflows_for_project_and_global_spaces_and_rejects_tr
     );
     let untrusted_list = bench.engine.workflows(in_project).wait().unwrap();
     assert_eq!(untrusted_list, listed_global);
+}
+
+#[test]
+fn stringified_json_report_results_are_coerced_when_workflow_schema_expects_structured_values() {
+    let bench = Bench::new();
+    let script = r#"
+info = agent(
+    "Count lines.",
+    duty="explore",
+    schema={
+        "type": "object",
+        "properties": {"lines": {"type": "integer"}},
+        "required": ["lines"],
+    },
+)
+print(info["lines"] + 1)
+"#;
+    let home = bench.led_by(script);
+    let (member, _) = bench.next_job();
+    member
+        .calls(
+            "report",
+            json!({
+                "succeeded": true,
+                "text": "Counted 258 lines.",
+                "result": "{\"lines\": 258}",
+            }),
+        )
+        .unwrap();
+    member.ends(Outcome::Completed);
+    member.leaves();
+
+    let told = home.begins();
+    assert!(told.contains("259"), "{told}");
 }

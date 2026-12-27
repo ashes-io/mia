@@ -500,3 +500,42 @@ fn the_team_chooses_who_leads_each_milestone_and_who_judges_it() {
     }
     bench.sees_mission_as(MissionState::Stopped(Halt::NoLead));
 }
+
+#[test]
+fn milestone_judges_are_told_to_omit_requirements_and_rejected_with_leave_it_out_even_when_unmet() {
+    let bench = Bench::new();
+    let _begun = bench.begun();
+    let (lead, _) = bench.next_lead();
+    lead.adds_milestone("Table");
+    lead.adds_milestone("Size");
+    lead.has_built(&bench, 4, "table.rs");
+    lead.reports("Table milestone complete.").unwrap();
+    lead.goes();
+
+    let judges = bench.next_judges::<3>();
+    for (judge, told) in judges {
+        assert!(
+            told.contains("leave `requirements` out until the final goal"),
+            "{told}"
+        );
+        // Passing `requirements` with a future requirement marked `met: false` on a milestone must
+        // explain that `requirements` belongs only to the final goal, not claim a pass/fail contradiction.
+        let refused = judge
+            .calls(
+                "judge",
+                json!({
+                    "item": 2,
+                    "passed": true,
+                    "checked": "Ran table tests.",
+                    "requirements": [
+                        {"number": 1, "met": true, "how": "table bench"},
+                        {"number": 2, "met": false, "how": "deferred to milestone #3"},
+                    ],
+                }),
+            )
+            .unwrap_err();
+        assert!(refused.contains("Leave it out"), "{refused}");
+        judge.finds(2, &[]);
+    }
+    bench.sees_done(2);
+}

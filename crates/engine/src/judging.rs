@@ -4,16 +4,16 @@
 
 use mia_bridge::{Fault as Named, NewFinding, NewJudgement};
 use mia_domain::{
-    Act, Cause, Delivery, Duty, Fault, FaultPlace, Finding, Gate, GateError, HandedIn, Hurdle,
-    Item, ItemId, Judgement, Kind, Manner, Member, Mission, NextJudge, NoReport, Part, Party,
-    Requirement, Round, Scope, Session, SessionId, Stage, Verdict, Worktree,
+    Act, AgentChoice, Cause, Delivery, Duty, Fault, FaultPlace, Finding, Gate, GateError, HandedIn,
+    Hurdle, Item, ItemId, Judgement, Kind, Manner, Member, Mission, NextJudge, NoReport, Part,
+    Party, Refused, Requirement, Round, Scope, Session, SessionId, Stage, Verdict, Worktree,
 };
 
 use crate::{
     core::{Core, new_id},
     messages::held,
     missions::Place,
-    staff::{DraftedMember, JobSender, Reservation, SlotKey},
+    staff::{DraftedMember, Found, JobSender, Reservation, SlotKey},
     tools::Told,
 };
 
@@ -441,6 +441,7 @@ impl Core {
         job += &format!("Say what comes of it with `judge`, for item {number}");
         job += match item.scope() {
             Some(Scope::Goal) => ", and in `requirements` how it stands with each of them.",
+            Some(Scope::Milestone) => " (leave `requirements` out until the final goal).",
             _ => ".",
         };
         Some(job)
@@ -474,7 +475,21 @@ impl Core {
             faults,
             requirements,
         } = new;
-        let is_missing = |it: &NewFinding| !it.met;
+        let session = self.known(judge).map_err(|error| error.to_string())?;
+        let workbench = self.ledger.workbench();
+        let mission = workbench.mission_of(judge);
+        let item = {
+            let mut parts = mission.into_iter().flat_map(|it| workbench.judged_in(it));
+            parts.find(|item| item.number == number && !item.is_closed())
+        }
+        .ok_or_else(|| {
+            format!("Nothing was judged: there is no open item #{number} in your mission.")
+        })?;
+        let brief = mission.and_then(|mission| mission.terms.brief.as_ref());
+        let brief = brief.filter(|_| item.scope() == Some(Scope::Goal));
+        let wanted = brief.map_or(&[][..], |brief| &brief.requirements);
+        let requirements = findings(wanted, requirements)?;
+        let is_missing = |it: &Finding| !it.is_met;
         if passed && (!faults.is_empty() || requirements.iter().any(is_missing)) {
             return Err(
                 "Nothing was judged: you say that the work has passed, and name something that is \
@@ -492,20 +507,6 @@ impl Core {
                     .into(),
             );
         }
-        let session = self.known(judge).map_err(|error| error.to_string())?;
-        let workbench = self.ledger.workbench();
-        let mission = workbench.mission_of(judge);
-        let item = {
-            let mut parts = mission.into_iter().flat_map(|it| workbench.judged_in(it));
-            parts.find(|item| item.number == number && !item.is_closed())
-        }
-        .ok_or_else(|| {
-            format!("Nothing was judged: there is no open item #{number} in your mission.")
-        })?;
-        let brief = mission.and_then(|mission| mission.terms.brief.as_ref());
-        let brief = brief.filter(|_| item.scope() == Some(Scope::Goal));
-        let wanted = brief.map_or(&[][..], |brief| &brief.requirements);
-        let requirements = findings(wanted, requirements)?;
         let item = item.id;
         let to = workbench.superior(session);
         let to = to.ok_or("Nobody has given you a job.")?;
@@ -687,6 +688,101 @@ impl Core {
             self.lack_judge(item);
         }
         true
+    }
+
+    /// Hands an open judging job over to `runs` in the same worktree without withdrawing the
+    /// builder's handed-in work.
+    pub fn reassign_judge(&mut self, judge: SessionId, runs: AgentChoice) -> Result<(), Refused> {
+        self.mode(&runs.agent, None)?;
+        let busy_here = self
+            .known(judge)
+            .is_ok_and(|s| s.worktree.is_some() && self.worktrees.is_busy(judge));
+        if busy_here {
+            return Err(Refused::AtWork);
+        }
+        let (mission_id, duty, base_name, template, hint, item_id, builder, cause) = {
+            let workbench = self.ledger.workbench();
+            let item = self
+                .item_before(judge)
+                .filter(|it| !it.is_closed())
+                .ok_or(Refused::Gone)?;
+            let round = item
+                .part
+                .as_ref()
+                .and_then(|part| part.gate.rounds().last())
+                .ok_or(Refused::Gone)?;
+            let old = workbench.session(judge).ok_or(Refused::Gone)?;
+            let mission = workbench
+                .mission_of(judge)
+                .filter(|it| !it.is_over())
+                .ok_or(Refused::Gone)?;
+            let member = mission.member(judge).ok_or(Refused::Gone)?;
+            let before = |m: &&Member| mission.member(m.takes_over?);
+            let first = std::iter::successors(Some(member), before).last();
+            let first = first.and_then(|first| workbench.session(first.session));
+            let base_name = first.map_or(&old.title, |first| &first.title).clone();
+            let hint = format!("{} {}", item.title, item.done_means);
+            let builder = round.by;
+            let cause = workbench.session(builder).and_then(|w| w.cause);
+            (
+                mission.id,
+                member.duty.clone(),
+                base_name,
+                old.template.clone(),
+                hint,
+                item.id,
+                builder,
+                cause,
+            )
+        };
+        let job = self.judging_job(item_id, builder).ok_or(Refused::Gone)?;
+        let drafted = self
+            .draft_member(
+                crate::staff::MemberSpec {
+                    mission: mission_id,
+                    name: &base_name,
+                    duty: duty.clone(),
+                    item: None,
+                    takes_over: Some(judge),
+                    template: template.as_deref(),
+                    task_hint: &hint,
+                },
+                Found::exact(runs),
+            )
+            .map_err(|_| Refused::Gone)?;
+        let fresh_id = drafted.session.id;
+        self.enroll_member(
+            mission_id,
+            drafted,
+            JobSender::Mia(cause),
+            job,
+            Some(item_id),
+            None,
+        )
+        .map_err(|_| Refused::Gone)?;
+        let unread: Vec<_> = self
+            .ledger
+            .workbench()
+            .messages
+            .iter()
+            .filter(|it| {
+                it.to == Party::Worker(judge) && it.kind == Kind::Job && it.delivery.is_open()
+            })
+            .map(|message| message.id)
+            .collect();
+        self.advance(&unread, Delivery::Canceled);
+        self.close_job(judge, Verdict::Missing(NoReport::StoppedByUser));
+        self.end_program(judge, false);
+        if let Ok(old) = self.existing(judge) {
+            old.worktree = None;
+        }
+        if let Some(gate) = self.gate(item_id) {
+            let _ = gate.excuse(judge);
+            gate.ask_again();
+            let _ = gate.ask(fresh_id, duty);
+        }
+        self.stirred = true;
+        Ok(())
     }
 
     /// The user is asked, because the work on an item cannot get any further by itself.

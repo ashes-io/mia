@@ -76,7 +76,7 @@ pub struct Found {
 }
 
 impl Found {
-    fn exact(runs: AgentChoice) -> Self {
+    pub(crate) fn exact(runs: AgentChoice) -> Self {
         Self {
             runs,
             waits_until: None,
