@@ -14,13 +14,13 @@ mod items;
 pub mod messages;
 mod mission;
 mod mission_panel;
-mod new_bot;
 pub mod new_item;
 pub mod new_session;
 pub mod overview;
 mod page;
 mod profile;
 mod projects;
+pub(crate) mod room;
 mod session;
 pub mod settings;
 mod start;
@@ -29,11 +29,11 @@ pub use browser::notes;
 pub use mission::MissionView;
 pub(crate) use mission_panel::open_keep_workflow_dialog;
 pub use page::PageView;
+pub use room::RoomView;
 pub use session::SessionView;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{BotId, Session, SessionId};
-use uuid::Uuid;
+use mia_domain::{Session, SessionId};
 
 use crate::{
     ActivePalette as _, Measures as _, form_name, pt,
@@ -52,8 +52,6 @@ pub fn init(cx: &mut App) {
 /// Opens the pages. Each takes the place of the panes.
 #[derive(Default)]
 pub struct Pages {
-    /// The new bot that the user has begun to describe. It waits while they look elsewhere.
-    new_bot: Option<(BotId, AnyView)>,
     /// What the user has changed there and not saved yet waits too.
     automations: Option<AnyView>,
     /// So do words that they have not sent yet.
@@ -76,15 +74,6 @@ impl Pages {
         cx: &mut App,
     ) -> AnyView {
         match page {
-            Page::NewBot => {
-                let is_there = |id| desk.read(cx).workbench().bot(id).is_some();
-                self.new_bot.take_if(|(id, _)| is_there(*id));
-                let begin = || {
-                    let id = Uuid::now_v7().into();
-                    (id, new_bot::open(id, desk, window, cx))
-                };
-                self.new_bot.get_or_insert_with(begin).1.clone()
-            }
             Page::Inbox => inbox::open(desk, cx),
             Page::Overview => overview::open(desk, cx),
             Page::Messages => {

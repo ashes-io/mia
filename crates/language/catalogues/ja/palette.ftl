@@ -23,7 +23,6 @@ pause-all-bots = すべてのボットを一時停止
 let-all-bots-go-on = すべてのボットを再開
 switch-to = { $view }に切り替え
 tell-named = { $name }に伝える：{ $words }
-new-bot = 新しいボット
 profile = プロフィール
 changes = 変更
 items = アイテム

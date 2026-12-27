@@ -1,26 +1,5 @@
 # 任務中各職責由誰擔任。
 team = 團隊
-teams = 團隊
-about-teams = 為任務中的每種職責指定agent、模型和思考強度
-new-team = 新建團隊
-create-default-team = 一鍵建立預設團隊
-default-team-name = 預設團隊
-default-team-numbered = 預設團隊{ NUMBER($number) }
-no-team-yet = 還沒有團隊
-no-team-is-needed = 未設定時，任務成員跟隨bot，負責裁定的成員優先使用不同的agent。
-team-number = 團隊{ NUMBER($number) }
-name-of-the-team = 團隊名稱
-the-usual-team = 預設
-make-it-the-usual-team = 設為預設
-copy-the-team = 複製
-copy-of = { $team }（副本）
-what-removing-a-team-does = 使用它的bot將改用預設團隊。
-what-the-team-of-a-bot-is-for = 其任務預設使用的團隊，也可為個別任務另選
-used-by = 使用者
-used-by-bots = { $count ->
-    [0] 沒有bot使用
-   *[other] { $count }個bot使用
-}
 
 duty-lead = 領隊
 duty-explore = 探索
@@ -35,11 +14,8 @@ build-does = 編寫程式碼
 review-does = 檢查改動
 challenge-does = 尋找反例與漏洞
 audit-does = 核實證據
-rather-on-another-agent = 優先不同agent
 
 as-the-bot = 跟隨bot
-or-else = 備選
-add-another-entry = 新增備選
 who-does-it = 由誰擔任
 a-bot = bot
 what-as-the-bot-means = 使用任務所屬bot的agent和模型
@@ -100,8 +76,6 @@ tokens-of-a-mission = 任務用量
 which-tokens-count = 僅統計agent回報的用量，不含快取部分
 time-of-a-mission = 持續時間
 when-that-time-begins = 你允許繼續後重新計時
-the-bot-decides = 由bot決定
-what-the-bot-decides = 按目標選擇獨立完成或發起任務
 how-it-works-is = 協作方式：{ $way }
 new-mission = 新任務
 goal = 目標

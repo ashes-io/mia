@@ -470,7 +470,7 @@ impl Setup {
     }
 }
 
-fn read_checked_out_branch(folder: &Path) -> Option<String> {
+pub(crate) fn read_checked_out_branch(folder: &Path) -> Option<String> {
     for ancestor in folder.ancestors() {
         let dot_git = ancestor.join(".git");
         let head_path = if dot_git.is_dir() {
@@ -540,7 +540,11 @@ impl Render for Setup {
 
 /// What is chosen, by the names that the agent gives it where they are known. Where the choice is
 /// left to the agent, the model `in_use` is what it has chosen.
-fn words_of(selection: &Selection, in_use: Option<&String>, models: &[ModelSpec]) -> Vec<String> {
+pub(crate) fn words_of(
+    selection: &Selection,
+    in_use: Option<&String>,
+    models: &[ModelSpec],
+) -> Vec<String> {
     let id = selection.model.as_ref().or(in_use);
     let model = models.iter().find(|model| Some(&model.id) == id);
     let name = model.map_or(id, |model| Some(&model.name));

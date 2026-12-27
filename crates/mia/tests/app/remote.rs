@@ -104,9 +104,15 @@ fn a_window_on_another_desktop_pairs_works_reconnects_and_is_turned_away() {
     assert!(listed_text.contains("connected"), "{listed_text}");
 
     // Work happens on the service computer; notices appear on the client desktop.
-    tools.clicks(r#"button "New bot""#);
-    tools.fills(r#"textbox "Name""#, "阿青");
-    tools.clicks(r#"button "Create 阿青""#);
+    let service_work = service_desk.folder("studio-work");
+    tools.clicks(r#"button "Add a project""#);
+    tools.fills(
+        r#"textbox "Path of the folder""#,
+        service_work.to_str().unwrap(),
+    );
+    tools.clicks(r#"button "Add project""#);
+    tools.clicks(r#"button "Trust it""#);
+    tools.clicks(r#"button "studio-work""#);
     tools.waits_for(r#"textbox "Message"#);
     client_desk.open_another();
     tools.fills(r#"textbox "Message"#, "做一个文件");
@@ -129,7 +135,7 @@ fn a_window_on_another_desktop_pairs_works_reconnects_and_is_turned_away() {
     let _reopened = client_desk.start(&["--debug"]);
     tools.wait_for_window(&client_desk);
     tools.waits_for("studio.example");
-    tools.waits_for("阿青");
+    tools.waits_for("studio-work");
     assert!(!client_desk.has_service());
 
     // Turning Laptop away from the headless CLI disconnects the open remote window immediately.
@@ -615,9 +621,11 @@ fn verify_from_another_container() {
         tools.wait_for_window(&client_desk);
         tools.waits_for("studio.example");
 
-        tools.clicks(r#"button "New bot""#);
-        tools.fills(r#"textbox "Name""#, "RelayBot");
-        tools.clicks(r#"button "Create RelayBot""#);
+        tools.clicks(r#"button "Add a project""#);
+        tools.fills(r#"textbox "Path of the folder""#, "/tmp");
+        tools.clicks(r#"button "Add project""#);
+        tools.clicks(r#"button "Trust it""#);
+        tools.clicks(r#"button "tmp""#);
         tools.waits_for(r#"textbox "Message"#);
         tools.fills(r#"textbox "Message"#, "Begin across narrow bridge");
         tools.does("browser_press", json!({"page": "mia", "key": "Enter"}));

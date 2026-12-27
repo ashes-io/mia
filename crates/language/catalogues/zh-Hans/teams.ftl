@@ -1,26 +1,5 @@
 # 任务中各职责由谁担任。
 team = 团队
-teams = 团队
-about-teams = 为任务中的每种职责指定agent、模型和思考强度
-new-team = 新建团队
-create-default-team = 一键创建默认团队
-default-team-name = 默认团队
-default-team-numbered = 默认团队{ NUMBER($number) }
-no-team-yet = 还没有团队
-no-team-is-needed = 未设置时，任务成员跟随bot，负责裁定的成员优先使用不同的agent。
-team-number = 团队{ NUMBER($number) }
-name-of-the-team = 团队名称
-the-usual-team = 默认
-make-it-the-usual-team = 设为默认
-copy-the-team = 复制
-copy-of = { $team }（副本）
-what-removing-a-team-does = 使用它的bot将改用默认团队。
-what-the-team-of-a-bot-is-for = 其任务默认使用的团队，可为单个任务另选
-used-by = 使用者
-used-by-bots = { $count ->
-    [0] 没有bot使用
-   *[other] { $count }个bot使用
-}
 
 duty-lead = 领队
 duty-explore = 探索
@@ -35,11 +14,8 @@ build-does = 编写代码
 review-does = 检查改动
 challenge-does = 寻找反例与漏洞
 audit-does = 核实证据
-rather-on-another-agent = 优先不同agent
 
 as-the-bot = 跟随bot
-or-else = 备选
-add-another-entry = 添加备选
 who-does-it = 由谁担任
 a-bot = bot
 what-as-the-bot-means = 使用任务所属bot的agent和模型
@@ -101,8 +77,6 @@ tokens-of-a-mission = 任务用量
 which-tokens-count = 仅统计agent上报的用量，不含缓存部分
 time-of-a-mission = 持续时间
 when-that-time-begins = 你允许继续后重新计时
-the-bot-decides = 由bot决定
-what-the-bot-decides = 按目标选择独立完成或发起任务
 how-it-works-is = 协作方式：{ $way }
 
 new-mission = 新任务

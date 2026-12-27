@@ -1,12 +1,12 @@
 //! Everything in the settings that goes by a name, so that it can be found by it.
 
 use gpui_kit::*;
-use mia_domain::{CustomDuty, Duty, Profile, TeamSettings};
-use mia_models::{Helper, Settings};
+use mia_domain::{CustomDuty, Duty, Profile, TemplateSettings};
 
 use super::{Part, limits::Bound, notices::Call};
 use crate::{
     Language,
+    bot::effective_templates,
     window::{desk::Spot, keys::Shortcut, search::fit, words::joined},
 };
 
@@ -22,9 +22,8 @@ pub struct Setting {
 
 /// All settings, from the first part to the last.
 pub fn all(
-    models: &Settings,
     agents: &[Profile],
-    teams: &TeamSettings,
+    templates: &TemplateSettings,
     own_duties: &[CustomDuty],
     l: Language,
 ) -> Vec<Setting> {
@@ -119,20 +118,39 @@ pub fn all(
                     )
                 }));
             }
-            Part::Teams => {
-                let also = l.to_find_a_team();
-                let names = teams.teams.iter().map(|team| team.name.clone().into());
-                let duties = Duty::OWN.iter().map(|duty| l.duty(duty, &[]));
-                // Their table is not there without a team.
-                let duties = duties.filter(|_| !teams.teams.is_empty());
-                let all_of_them = names.chain(duties).map(|name| (Spot::Teams, name));
-                let own = own_duties.iter();
-                let own = own.map(|duty| (Spot::Duty(duty.id), duty.name.clone().into()));
-                let new = (Spot::NewDuty, l.add_a_duty().into());
-                let places = all_of_them.chain(own).chain([new]);
-                all.extend(places.map(|(spot, name): (Spot, SharedString)| {
-                    setting(spot, &name, within.clone(), also)
-                }));
+            Part::Templates => {
+                let also = l.to_find_bot_templates();
+                all.push(setting(
+                    Spot::NewTemplate,
+                    l.new_template(),
+                    within.clone(),
+                    l.to_find_adding_a_template(),
+                ));
+                for template in effective_templates(templates, l) {
+                    let spot = match template.builtin {
+                        true => Spot::Templates,
+                        false => Spot::Template(template.id.clone()),
+                    };
+                    all.push(setting(spot, &template.position, within.clone(), also));
+                }
+                for duty in Duty::OWN {
+                    let name = l.duty(&duty, own_duties);
+                    all.push(setting(Spot::Templates, &name, within.clone(), also));
+                }
+                for duty in own_duties {
+                    all.push(setting(
+                        Spot::Duty(duty.id),
+                        &duty.name,
+                        within.clone(),
+                        also,
+                    ));
+                }
+                all.push(setting(
+                    Spot::NewDuty,
+                    l.add_a_duty(),
+                    within.clone(),
+                    l.to_find_adding_a_template(),
+                ));
             }
             Part::Browser => {
                 for (name, also) in [
@@ -143,46 +161,6 @@ pub fn all(
                     all.push(setting(Spot::Browser, name, within.clone(), also));
                 }
             }
-            Part::Providers => {
-                all.push(setting(
-                    Spot::NewProvider,
-                    l.add_a_provider(),
-                    within.clone(),
-                    l.to_find_adding_a_provider(),
-                ));
-                all.extend(models.providers.iter().map(|provider| {
-                    let about = joined([&*within, &provider.base_url]).into();
-                    let spot = Spot::Provider(provider.id);
-                    setting(spot, &provider.name, about, l.to_find_a_provider())
-                }));
-            }
-            Part::Models => {
-                for provider in &models.providers {
-                    let within = joined([&*within, &provider.name]);
-                    all.extend(provider.models.iter().enumerate().map(|(nth, model)| {
-                        let about = joined([&*within, &model.id]).into();
-                        setting(
-                            Spot::Model(provider.id, nth),
-                            &model.name,
-                            about,
-                            l.to_find_a_model(),
-                        )
-                    }));
-                }
-            }
-            Part::Helpers => all.extend(Helper::ALL.map(|helper| {
-                setting(
-                    Spot::Helpers,
-                    l.helper(helper).0,
-                    within.clone(),
-                    match helper {
-                        Helper::Title => l.to_find_writing_titles(),
-                        Helper::CommitMessage => l.to_find_writing_commit_messages(),
-                        Helper::PullRequest => l.to_find_writing_pull_requests(),
-                        Helper::RunSummary => l.to_find_writing_summaries(),
-                    },
-                )
-            })),
             Part::Limits => {
                 let also = l.to_find_a_limit();
                 let bounds = Bound::ALL.into_iter();
@@ -207,7 +185,6 @@ pub fn search(query: &str, all: Vec<Setting>) -> Vec<Setting> {
         Some((fit(query, &setting.name, &about)?, setting))
     };
     let mut found: Vec<_> = all.into_iter().filter_map(rank).collect();
-    // Those that fit equally well stay in order.
     found.sort_by_key(|(fit, _)| std::cmp::Reverse(*fit));
     found.into_iter().map(|(_, setting)| setting).collect()
 }
@@ -222,11 +199,8 @@ impl Part {
             Self::Devices => l.to_find_devices(),
             Self::Program => l.to_find_the_program(),
             Self::Agents => l.to_find_agents(),
-            Self::Teams => l.to_find_the_teams(),
+            Self::Templates => l.to_find_bot_templates(),
             Self::Browser => l.to_find_the_browser(),
-            Self::Providers => l.to_find_providers(),
-            Self::Models => l.to_find_models(),
-            Self::Helpers => l.to_find_helpers(),
             Self::Limits => l.to_find_limits(),
         }
     }

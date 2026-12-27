@@ -95,7 +95,7 @@ async fn an_item_without_a_worker_opens_beside_the_home_of_its_bot(cx: &mut Test
 #[gpui_kit::test]
 async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Celia (Engineer), Needs you");
+    user.open("Celia");
     user.click("New item");
     // Without a title, pressing Enter stays in the field instead of closing the dialog.
     user.press("enter");
@@ -129,7 +129,7 @@ async fn a_bot_gets_a_new_item_now_or_later(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Celia (Engineer), Needs you");
+    user.open("Celia");
     user.backstage.refuses.replace(Some(Refused::Quitting));
     // The keyboard is in the field already.
     user.type_in("Merge it tomorrow");
@@ -149,7 +149,7 @@ async fn what_a_bot_is_told_stays_in_the_field_until_it_has_got_it(cx: &mut Test
 #[gpui_kit::test]
 async fn an_item_for_a_paused_bot_is_only_noted(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Otto (Engineer), Paused");
+    user.open("Otto");
     user.click("New item");
     user.type_in("Remove the old parser");
     assert!(!user.sees("Begin now"));
@@ -164,7 +164,7 @@ async fn an_item_for_a_paused_bot_is_only_noted(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_session_of_ones_own_starts_with_the_chosen_agent(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("New session");
+    user.open("New session");
     user.click("Codex, 0.180.0");
     user.click("Terminal");
     user.click("Start the session");
@@ -198,7 +198,7 @@ async fn no_session_starts_in_a_project_that_is_not_trusted(cx: &mut TestAppCont
     }
     let mut user = User::of(workbench, cx).await;
     user.resize(1400., 1600.);
-    user.click("New session");
+    user.open("New session");
     user.click("Start the session");
     assert_eq!(user.asked(), []);
     user.click("Trust this project");
@@ -212,7 +212,7 @@ async fn no_session_starts_in_a_project_that_is_not_trusted(cx: &mut TestAppCont
 #[gpui_kit::test]
 async fn empty_bot_items_offers_create_an_item_button(cx: &mut TestAppContext) {
     let mut user = user(cx).await;
-    user.click("Otto (Engineer), Paused");
+    user.open("Otto");
     if !user.sees("No items yet") {
         user.click("Side panel");
     }

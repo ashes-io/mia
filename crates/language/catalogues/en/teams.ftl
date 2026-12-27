@@ -1,27 +1,5 @@
 # Who does which duty in a mission.
 team = Team
-teams = Teams
-about-teams = Which agent does which duty in a mission, with which model and how hard it thinks
-new-team = New team
-create-default-team = Create default team
-default-team-name = Default team
-default-team-numbered = Default team { NUMBER($number) }
-no-team-yet = No team yet
-no-team-is-needed = Without one, everybody in a mission runs like its bot, and whoever judges rather runs on another agent.
-team-number = Team { NUMBER($number) }
-name-of-the-team = Name of the team
-the-usual-team = Usual
-make-it-the-usual-team = Make it the usual one
-copy-the-team = Copy
-copy-of = { $team } (copy)
-what-removing-a-team-does = Bots that use it go on with the usual team.
-what-the-team-of-a-bot-is-for = What its missions begin with, unless another one is chosen for a mission
-used-by = Used by
-used-by-bots = { $count ->
-    [0] No bot uses it
-    [one] One bot uses it
-   *[other] { $count } bots use it
-}
 
 duty-lead = Lead
 duty-explore = Explore
@@ -36,11 +14,8 @@ build-does = Writes the code
 review-does = Checks the changes
 challenge-does = Looks for what breaks it
 audit-does = Verifies the evidence
-rather-on-another-agent = Rather on another agent
 
 as-the-bot = As the bot
-or-else = or
-add-another-entry = Add another one
 who-does-it = Who does it
 a-bot = Bot
 what-as-the-bot-means = Runs with the agent and the model of the bot whose mission it is
@@ -102,8 +77,6 @@ tokens-of-a-mission = What a mission uses
 which-tokens-count = Only what agents report is counted, without what came from a cache
 time-of-a-mission = How long it goes on
 when-that-time-begins = It counts again from the moment you let it go on
-the-bot-decides = The bot decides
-what-the-bot-decides = Alone or as a mission, whichever suits the goal
 how-it-works-is = How it works: { $way }
 
 new-mission = New mission

@@ -19,10 +19,10 @@ use crate::{
     user::User,
 };
 
-/// Sessions of the sample by the names under which the side column has them, once their bot is
-/// open.
+/// Active sessions of the sample by the names under which the side column lists them beneath
+/// their project.
 const EMOJI: &str = "Test four-byte emoji, Working, 4 min";
-const DECODER: &str = "Fix the stream decoder, Finished its turn, 12 min";
+const REVIEW_214: &str = "Review pull request 214, Working, 6 min";
 
 fn english() -> Workbench {
     sample::workbench(Language::EN)
@@ -71,14 +71,14 @@ fn grip(user: &mut User, name: &str) -> Point<Pixels> {
 #[gpui_kit::test]
 async fn a_click_replaces_what_is_there_and_ctrl_puts_it_beside(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia (Engineer), Needs you");
-    assert_eq!(panes(&mut user), ["Celia (Engineer)"]);
-    user.click(DECODER);
-    assert_eq!(panes(&mut user), ["Fix the stream decoder"]);
+    user.click_in("column", "shop-web");
+    assert_eq!(panes(&mut user), ["shop-web"]);
+    user.click(REVIEW_214);
+    assert_eq!(panes(&mut user), ["Review pull request 214"]);
     user.click(EMOJI);
     assert_eq!(panes(&mut user), ["Test four-byte emoji"]);
-    user.click_holding(Modifiers::control(), DECODER);
-    let both = ["Test four-byte emoji", "Fix the stream decoder"];
+    user.click_holding(Modifiers::control(), REVIEW_214);
+    let both = ["Test four-byte emoji", "Review pull request 214"];
     assert_eq!(panes(&mut user), both);
     // What has a pane already is not opened twice.
     user.click(EMOJI);
@@ -208,27 +208,24 @@ async fn a_session_is_dragged_from_the_column(cx: &mut TestAppContext) {
     let mut user = with_panes(&[&[13]], cx).await;
     let pane = place(&mut user, "Test four-byte emoji");
     let left = point(pane.left() + px(60.), pane.center().y);
-    let from = user.find(DECODER).bounds().center();
+    let from = user.find(REVIEW_214).bounds().center();
     user.hold(from, left);
     assert!(user.sees("Put it here"));
     user.drop_at(left);
-    let names = ["Fix the stream decoder", "Test four-byte emoji"];
+    let names = ["Review pull request 214", "Test four-byte emoji"];
     assert_eq!(panes(&mut user), names);
 
     // Outside of the content area it goes nowhere.
-    let from = user.find("Rowan (Reviewer), Working").bounds().center();
+    let from = user.place_in("column", "shop-web");
     user.hold(from, from + point(px(0.), px(60.)));
     user.drop_at(from + point(px(0.), px(60.)));
     assert_eq!(panes(&mut user), names);
-    // A bot stands for its Home.
+    // A trusted project stands for its unified Project Room.
     let pane = place(&mut user, "Test four-byte emoji");
     let right = point(pane.right() - px(40.), pane.center().y);
     user.hold(from, right);
     user.drop_at(right);
-    assert_eq!(
-        panes(&mut user),
-        [&names[..], &["Rowan (Reviewer)"]].concat()
-    );
+    assert_eq!(panes(&mut user), [&names[..], &["shop-web"]].concat());
 }
 
 #[gpui_kit::test]

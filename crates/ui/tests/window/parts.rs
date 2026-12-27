@@ -266,8 +266,9 @@ async fn the_user_allows_what_agents_may_do_in_the_browser(cx: &mut TestAppConte
 #[gpui_kit::test]
 async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
+    let names = column(&mut user);
     assert_eq!(
-        column(&mut user),
+        &names[..14],
         [
             "Fold the side column away",
             "Back to the sessions",
@@ -276,15 +277,18 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
             "Overview",
             "Messages",
             "Automations",
-            "New bot",
-            "Celia (Engineer), Needs you",
-            "Rowan (Reviewer), Working",
-            "Iris (Release manager), Idle",
-            "Docs, Needs you",
-            "Otto (Engineer), Paused",
-            "New session",
+            "Add a project",
             "shop-web",
-            "Try out the new parser, Finished its turn, 3 h",
+            "Test four-byte emoji, Working, 4 min",
+            "Review pull request 214, Working, 6 min",
+            "Name the errors of the reader, Working, 9 min",
+            "Name the errors of the writer, The agent gives no signal, 2 min",
+            "Update the API docs, Waits for your approval, 3 min",
+        ]
+    );
+    assert_eq!(
+        &names[14..],
+        [
             "stream-kit",
             "Let everybody pause",
             "Recently finished, with news",
@@ -302,98 +306,35 @@ async fn the_side_column_names_every_place_in_both_languages(cx: &mut TestAppCon
     user.click("退出设置");
     let names = column(&mut user);
     assert_eq!(
-        names[3..8],
-        ["等你，2 件事等你决定", "总览", "消息", "自动化", "新建 bot"]
-    );
-    assert_eq!(names[8], "Celia（Engineer）, 等你");
-}
-
-#[gpui_kit::test]
-async fn picking_a_bot_shows_its_sessions_and_leads_to_its_home(cx: &mut TestAppContext) {
-    let mut user = User::of(english(), cx).await;
-    user.click("Celia (Engineer), Needs you");
-    assert_eq!(open(&mut user), ["Celia (Engineer)"]);
-    assert_eq!(place(&mut user), None);
-    let sessions = |user: &mut User| {
-        let names = column(user);
-        let from = names
-            .iter()
-            .position(|it| it == "Celia (Engineer), Needs you")
-            .unwrap();
-        let to = names
-            .iter()
-            .position(|it| it == "Rowan (Reviewer), Working")
-            .unwrap();
-        names[from + 1..to].to_vec()
-    };
-    assert_eq!(
-        sessions(&mut user),
+        names[3..9],
         [
-            "No project, Finished its turn, 30 min",
-            "Fix the stream decoder, Finished its turn, 12 min",
-            "Test four-byte emoji, Working, 4 min",
-            "Name the errors of the reader, Working, 9 min",
-            "Name the errors of the writer, The agent gives no signal, 2 min",
-            "Add to a project",
+            "等你，2 件事等你决定",
+            "总览",
+            "消息",
+            "自动化",
+            "添加项目",
+            "shop-web"
         ]
     );
-    user.click("Test four-byte emoji, Working, 4 min");
-    assert_eq!(open(&mut user), ["Test four-byte emoji"]);
-    user.click("Rowan (Reviewer), Working");
-    assert_eq!(open(&mut user), ["Rowan (Reviewer)"]);
-    assert_eq!(sessions(&mut user), [""; 0]);
-    user.click_holding(Modifiers::control(), "Celia (Engineer), Needs you");
-    assert_eq!(open(&mut user), ["Rowan (Reviewer)", "Celia (Engineer)"]);
 }
 
 #[gpui_kit::test]
-async fn a_bot_is_shown_with_each_project_it_works_in(cx: &mut TestAppContext) {
-    let mut workbench = english();
-    workbench.items.clear();
-    sample::joins(&mut workbench, CELIA, 1, SessionState::Working);
-    sample::joins(
-        &mut workbench,
-        CELIA,
-        2,
-        SessionState::Asking(Dialog::Approval),
-    );
-    let mut user = User::of(workbench.clone(), cx).await;
-    assert!(user.sees("Celia (Engineer)  ·  stream-kit"));
-
-    // The user is needed there, whatever else goes on.
-    user.click("Celia (Engineer), Needs you");
+async fn picking_a_project_opens_its_room_and_lists_active_sessions_beneath_it(
+    cx: &mut TestAppContext,
+) {
+    let mut user = User::of(english(), cx).await;
+    user.click_in("column", "shop-web");
+    assert_eq!(open(&mut user), ["shop-web"]);
     assert_eq!(place(&mut user), None);
-    let names = column(&mut user);
-    let shown = |name: &str| names.iter().position(|it| it.starts_with(name));
-    let (shop, kit) = (shown("shop-web, Working"), shown("stream-kit, "));
-    let own = shown("No project, ");
-    assert!(shop.is_some() && shop < kit && kit < own, "{names:?}");
-    assert!(shown("Add to a project").is_none(), "there is no other");
-    let open = |user: &mut User| {
-        user.see(|window| {
-            let rows = window.within("column").find_all_by_role(Role::Button);
-            let row = rows.iter().find(|it| it.selected() == Some(true))?;
-            row.label().map(str::to_owned)
-        })
-    };
-    assert!(open(&mut user).unwrap().starts_with("stream-kit, "));
 
-    user.click("shop-web, Working, 3 min");
-    assert!(open(&mut user).unwrap().starts_with("shop-web, "));
-    user.click_in("side", "New item");
-    assert!(user.sees("New item for Celia in shop-web"));
-    user.press("escape");
-    user.click_in("side", "Pause in shop-web");
-    let space = Space::in_project(id(CELIA), id(1));
-    let paused = true;
-    assert_eq!(user.asked(), [BotCommand::PauseIn { space, paused }.into()]);
+    user.click("Test four-byte emoji, Working, 4 min");
+    assert_eq!(open(&mut user), ["Test four-byte emoji"]);
+    user.click_holding(Modifiers::control(), "shop-web");
+    assert_eq!(open(&mut user), ["Test four-byte emoji", "shop-web"]);
 
-    let mut bots = workbench.bots.iter_mut();
-    let celia = bots.find(|it| it.id == space.bot).unwrap();
-    celia.paused_in.insert(space.project);
-    user.show(Ok(workbench));
-    assert!(user.sees("shop-web, Paused, 3 min"));
-    user.click_in("side", "Go on in shop-web");
+    // Clicking an untrusted project leads to the Projects page so the user can trust it first.
+    user.click_in("column", "stream-kit");
+    assert!(user.sees("The folders your bots may work in"));
 }
 
 #[gpui_kit::test]
@@ -423,7 +364,7 @@ async fn one_button_lets_every_bot_pause_and_go_on(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn the_panel_of_a_bot_says_what_waits_and_lets_the_bot_pause(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia (Engineer), Needs you");
+    user.open("Celia");
     assert_eq!(chosen(&mut user, "panels").unwrap(), "Items");
     assert!(user.sees("Merge"));
     user.click_in("side", "Pause");
@@ -432,7 +373,10 @@ async fn the_panel_of_a_bot_says_what_waits_and_lets_the_bot_pause(cx: &mut Test
         paused: true,
     };
 
-    user.click("Otto (Engineer), Paused");
+    user.open("Otto");
+    if !user.sees("Let it go on") {
+        user.click("Side panel");
+    }
     assert!(!user.sees("Merge"), "that is for another bot");
     user.click_in("side", "Let it go on");
     let go_on = BotCommand::Pause {
@@ -610,8 +554,8 @@ async fn a_narrow_window_puts_the_side_panel_and_the_column_over_the_session(
     user.press("escape");
     assert!(!has_column(&mut user));
     user.click("Side column");
-    user.click("Rowan (Reviewer), Working");
-    assert_eq!(open(&mut user), ["Rowan (Reviewer)"]);
+    user.click_in("column", "shop-web");
+    assert_eq!(open(&mut user), ["shop-web"]);
     assert!(!has_column(&mut user), "it goes once something is picked");
 }
 
@@ -662,7 +606,7 @@ async fn the_name_of_mia_leads_back_to_the_panes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn whatever_is_over_is_folded_until_it_is_asked_for(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click("Celia (Engineer), Needs you");
+    user.open("Celia");
     let closed = "Speed up the start, #9, 1 h";
     assert!(!user.sees(closed));
     assert_eq!(user.find("Closed, 1").expanded(), Some(false));
@@ -837,7 +781,7 @@ async fn escape_empties_the_palette_and_then_leaves_it(cx: &mut TestAppContext) 
 async fn projects_are_added_trusted_and_removed(cx: &mut TestAppContext) {
     let folder = std::env::temp_dir();
     let mut user = User::of(english(), cx).await;
-    user.click("shop-web");
+    user.click("Add a project");
     user.click("Path of the folder");
     user.type_in("/no/such/folder");
     user.press("enter");
@@ -882,7 +826,7 @@ async fn what_bots_have_in_a_project_is_said_before_it_is_removed(cx: &mut TestA
     workbench.sessions.push(home);
     workbench.items[3].owner = space;
     let mut user = User::of(workbench, cx).await;
-    user.click("shop-web");
+    user.click("Add a project");
     user.click("Remove shop-web");
     let goes = "What the bots have there goes with it: 1 session with everything said there, 1 open \
         item. The folder and everything in it stay as they are, and so do the notes of the bots.";
@@ -903,7 +847,7 @@ async fn what_a_deleted_worker_has_left_goes_only_once_the_user_knows_what_is_lo
     let mut workbench = english();
     workbench.projects[0].leftovers = leftovers.clone();
     let mut user = User::of(workbench, cx).await;
-    user.click("shop-web");
+    user.click("Add a project");
     assert!(
         user.sees(
             "Left by a deleted worker. Changes to cart.ts and cart.test.ts are in no commit."
@@ -933,10 +877,10 @@ async fn what_a_deleted_worker_has_left_goes_only_once_the_user_knows_what_is_lo
 }
 
 #[gpui_kit::test]
-async fn a_first_start_leads_to_a_project_and_then_to_a_bot(cx: &mut TestAppContext) {
+async fn a_first_start_leads_to_a_project_and_then_to_its_room(cx: &mut TestAppContext) {
     let mut user = User::of(Workbench::default(), cx).await;
     assert!(user.sees("What is there to do today?"));
-    user.click("Add a project");
+    user.click_in("start", "Add a project");
     assert!(user.sees("The folders your bots may work in"));
 
     let projects = english().projects;
@@ -944,8 +888,8 @@ async fn a_first_start_leads_to_a_project_and_then_to_a_bot(cx: &mut TestAppCont
         projects,
         ..Default::default()
     }));
-    user.click_in("column", "Create a bot");
-    assert!(user.sees("A teammate that stays, with a job, a memory and a way of working"));
+    user.click_in("column", "shop-web");
+    assert_eq!(open(&mut user), ["shop-web"]);
 }
 
 #[gpui_kit::test]
@@ -987,7 +931,7 @@ async fn keys_go_on_working_when_what_had_the_keyboard_is_gone(cx: &mut TestAppC
     user.press("f6 tab");
     user.show(Ok(Workbench::default()));
     user.press("ctrl-k");
-    assert!(user.sees("New bot, Go to"));
+    assert!(user.sees("Waits for you, Go to"));
 }
 
 /// The part of the window that has the keyboard.
@@ -1016,7 +960,7 @@ async fn what_covers_the_session_has_the_keyboard_until_it_is_put_away(cx: &mut 
         user.press("tab");
     }
     user.press("escape");
-    assert!(!user.sees("Celia (Engineer), Needs you"));
+    assert!(!user.sees("Add a project"));
 
     user.press("ctrl-shift-b");
     for _ in 0..12 {
@@ -1045,6 +989,43 @@ async fn f6_goes_from_part_to_part(cx: &mut TestAppContext) {
     assert_eq!([(); 3].map(|_| walk("f6")), parts);
     let back = ["column", "side", "stage"].map(Some);
     assert_eq!([(); 3].map(|_| walk("shift-f6")), back);
+}
+
+#[gpui_kit::test]
+async fn following_an_item_from_a_project_room_keeps_the_keyboard_in_the_session(
+    cx: &mut TestAppContext,
+) {
+    let mut wb = english();
+    wb.sessions.retain(|s| s.id != id(12));
+    let item_id = id(12);
+    wb.items
+        .iter_mut()
+        .find(|it| it.id == item_id)
+        .unwrap()
+        .asker = Some(id(100 + CELIA));
+    let mut user = User::of(wb, cx).await;
+    user.click_in("column", "shop-web");
+    assert_eq!(part(&mut user), Some("stage"));
+
+    // Even when F6 arrives before the newly opened side panel has painted its first frame, focus
+    // lands on the first control of the side panel so Tab, Tab, Enter answers the item question.
+    let main_window = user.window.clone();
+    user.act(move |window, cx| {
+        main_window.update(cx, |main_window, cx| {
+            main_window.follow(Some(mia_domain::Matter::Item(item_id)), window, cx);
+        });
+        window.press("f6", cx);
+    });
+    assert_eq!(part(&mut user), Some("side"));
+    user.press("tab tab enter");
+    assert_eq!(
+        user.asked(),
+        [ItemCommand::Answer {
+            item: item_id,
+            words: "Merge".into(),
+        }
+        .into()]
+    );
 }
 
 #[gpui_kit::test]
@@ -1122,7 +1103,7 @@ async fn of_very_many_items_only_those_in_sight_are_drawn(cx: &mut TestAppContex
         workbench.items.push(item);
     }
     let mut user = User::of(workbench, cx).await;
-    user.click("Celia (Engineer), Needs you");
+    user.open("Celia");
     let rows = user.see(|window| window.within("side").find_all_by_role(Role::Button).len());
     assert!((10..80).contains(&rows), "{rows} rows");
     assert!(user.names(Role::Button).len() < 140);
@@ -1608,15 +1589,15 @@ async fn projects_offer_next_steps_and_show_every_commit_and_file_of_a_leftover(
     let mut user = User::of(workbench, cx).await;
     user.open("214");
 
-    user.click_in("column", "shop-web");
+    user.click_in("column", "Add a project");
     assert!(user.sees("The folders your bots may work in"));
-    user.click_in("column", "shop-web");
+    user.click("Back to the sessions");
     assert!(
         user.sees("Review pull request 214"),
-        "clicking an open project row in the side column leaves Projects back to the sessions"
+        "Back to the sessions returns from Projects to the open panes"
     );
 
-    user.click_in("column", "shop-web");
+    user.click_in("column", "Add a project");
     assert!(
         user.sees("src/cart.ts") && user.sees("src/cart.test.ts"),
         "leftover rows list full uncommitted file paths"
@@ -1653,11 +1634,11 @@ async fn projects_offer_next_steps_and_show_every_commit_and_file_of_a_leftover(
     assert!(user.sees("Start the session"));
     user.press("escape");
 
-    user.click_in("column", "shop-web");
+    user.click("Back to the sessions");
     user.press("ctrl-shift-w");
     assert!(user.sees("No session open"));
-    user.click_in("stage", "New bot");
-    assert!(user.sees("A teammate that stays, with a job, a memory and a way of working"));
+    user.click_in("stage", "Open project");
+    assert_eq!(open(&mut user), ["shop-web"]);
 }
 
 #[gpui_kit::test]

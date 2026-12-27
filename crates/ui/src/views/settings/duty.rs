@@ -72,7 +72,7 @@ impl NewDuty {
 }
 
 fn back(desk: &Entity<Desk>, cx: &mut App) {
-    desk.update(cx, |desk, cx| desk.open_settings(Spot::Teams, cx));
+    desk.update(cx, |desk, cx| desk.open_settings(Spot::Templates, cx));
 }
 
 impl Render for NewDuty {
@@ -80,7 +80,7 @@ impl Render for NewDuty {
         let l = cx.language();
         let add = main_button("add", l.add()).on_click(cx.listener(|page, _, _, cx| page.add(cx)));
         page(l.add_a_duty(), l.about_own_duties())
-            .back(Spot::Teams, l.teams(), &self.desk, cx)
+            .back(Spot::Templates, l.bot_templates(), &self.desk, cx)
             .left([what(&self.form, l).below([div().flex().justify_end().child(add)])])
     }
 }
@@ -129,7 +129,7 @@ impl Render for OwnDuty {
             )
         };
         page(name, l.about_own_duties())
-            .back(Spot::Teams, l.teams(), &self.desk, cx)
+            .back(Spot::Templates, l.bot_templates(), &self.desk, cx)
             .actions([remove])
             .left([what(&self.form, l)])
     }

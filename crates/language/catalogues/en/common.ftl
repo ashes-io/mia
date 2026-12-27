@@ -30,8 +30,6 @@ between-things = ,{" "}
 # Between whole sentences.
 between-sentences = {" "}
 
-milliseconds = { NUMBER($count) } ms
-
 # What counts as long as nothing else is chosen.
 default-is = Default ({ $value })
 

@@ -7,23 +7,20 @@ use mia_domain::{Bot, BotCommand, Space};
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Icon, Row, Sign, Surfaces as _,
-    bot::{join, pause_in, spaces},
-    button, height, icon_button, pt,
+    bot::{pause_in, spaces},
+    height, icon_button, pt,
     views::section,
     window::desk::Desk,
 };
 
 /// The projects a bot works in, each with how it is getting on there, and at last what belongs to
-/// none. Here the user takes it into another project, or out of one.
+/// none.
 pub fn projects(bot: &Bot, desk: &Entity<Desk>, cx: &App) -> Div {
     let l = cx.language();
-    let more = button("join", l.add_to_a_project())
-        .child(Icon::Down.regular().text_color(cx.palette().faint));
-    let join = join(bot.id, more, desk, cx);
     let spaces = spaces(bot.id, desk.read(cx).workbench());
     let rows = spaces.iter().map(|space| row(*space, bot, desk, cx));
     let list = (spaces.len() > 1).then(|| div().v_flex().p(pt(4.)).card(cx).children(rows));
-    section(l.projects(), l.where_it_works(), join, cx).children(list)
+    section(l.projects(), l.where_it_works(), None::<gpui_kit::Div>, cx).children(list)
 }
 
 /// How it stands in one of its spaces, with what the user can do about that.

@@ -90,11 +90,11 @@ async fn a_commit_gets_a_message_that_a_helper_can_write(cx: &mut TestAppContext
     user.click_in(FOOT, "Merge into main");
     user.click("Have it written");
     assert!(user.sees(
-        "Nobody is set up to write this. You can choose who does in the settings, under Helpers."
+        "No agent is ready to write this yet. Install or set up an agent in the settings, under Agents."
     ));
     user.act(|_, cx| mia_ui::choose_language(Some(mia_ui::Language::ZH_HANS), cx));
     assert!(!user.sees(
-        "Nobody is set up to write this. You can choose who does in the settings, under Helpers."
+        "No agent is ready to write this yet. Install or set up an agent in the settings, under Agents."
     ));
     user.act(|_, cx| mia_ui::choose_language(Some(mia_ui::Language::EN), cx));
     user.click("Cancel");

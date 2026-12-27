@@ -1,7 +1,6 @@
-//! What is wrong with a value, in both languages.
+//! What is wrong with a value, in every language.
 
 use gpui_kit::SharedString;
-use mia_models::{CallError, Field};
 
 use crate::Language;
 
@@ -16,26 +15,14 @@ pub enum Problem {
     },
     /// Something else has this name.
     Taken,
-    NotANumber,
-    /// It has to be more than this.
-    NotAbove(f64),
     /// It is no number of tokens.
     NotTokens,
-    NotJson {
-        line: usize,
-        column: usize,
-    },
-    /// The piece of JSON is not in braces.
-    NoObject,
-    /// The piece of JSON does not say where the value goes.
-    NoPlace,
     /// The path does not begin at the top.
     NoFullPath,
     /// No environment variable can have this name.
     NoVariable,
     /// It is no address that begins with https://.
     NotSecure,
-    Call(CallError),
 }
 
 /// The whole number that `text` stands for.
@@ -46,8 +33,8 @@ pub fn whole(text: &str, min: u32, max: u32) -> Result<u32, Problem> {
         .ok_or(Problem::NotWhole { min, max })
 }
 
-/// A number of tokens as people write it, such as 200000, 200K or 1M. Nothing means that it is
-/// unknown.
+/// A number of tokens as people write it, such as 200000, 200K, 500M or 1B. Nothing means that it
+/// is unlimited.
 pub fn read_tokens(text: &str) -> Result<Option<u64>, Problem> {
     let plain = text.replace([',', '_', ' '], "").to_lowercase();
     if plain.is_empty() {
@@ -57,13 +44,16 @@ pub fn read_tokens(text: &str) -> Result<Option<u64>, Problem> {
         Some(number) => (number, 1e3),
         None => match plain.strip_suffix('m') {
             Some(number) => (number, 1e6),
-            None => (&*plain, 1.),
+            None => match plain.strip_suffix('b') {
+                Some(number) => (number, 1e9),
+                None => (&*plain, 1.),
+            },
         },
     };
     let tokens = number.parse().map(|number: f64| number * unit);
     let tokens = tokens
         .ok()
-        .filter(|it| (1. ..1e15).contains(it) && it.fract() == 0.);
+        .filter(|it| (1. ..1e18).contains(it) && it.fract() == 0.);
     tokens.map(|it| Some(it as u64)).ok_or(Problem::NotTokens)
 }
 
@@ -76,55 +66,7 @@ impl Language {
             Problem::NoFullPath => self.path_must_be_whole().into(),
             Problem::NoVariable => self.how_variables_are_named().into(),
             Problem::NotSecure => self.write_an_address_that_begins().into(),
-            Problem::NotANumber => self.this_must_be_a_number().into(),
-            Problem::NotAbove(least) => self.more_than(*least).into(),
             Problem::NotTokens => self.tokens_must_be_a_number().into(),
-            Problem::NotJson { line, column } => self.no_json_yet(*line, *column).into(),
-            Problem::NoObject => self.json_must_be_an_object().into(),
-            Problem::NoPlace => self.json_must_have_the_value().into(),
-            Problem::Call(error) => self.call_error(error).into(),
-        }
-    }
-
-    /// Why a call fails and, where it is not plain from that, what to do.
-    pub fn call_error(self, error: &CallError) -> String {
-        match error {
-            CallError::InvalidAddress => self.address_must_begin().into(),
-            CallError::InvalidProxy => self.proxy_must_look_like().into(),
-            CallError::InvalidHeader(name) => self.header_cannot_be_sent(name),
-            CallError::Exposed(Field::Header(name)) => self.header_would_be_plain(name),
-            CallError::Exposed(Field::Proxy) => self.proxy_password_would_be_plain().into(),
-            CallError::Exposed(_) => self.password_would_be_plain().into(),
-            CallError::Undeliverable(option) => self.option_says_no_place(option),
-            CallError::InvalidOption { option, error } => {
-                self.option_cannot_have_this(option, &self.wrong(error))
-            }
-            CallError::MissingVariable(name) => self.variable_is_not_set(name),
-            CallError::MissingKey => self.no_key_for_this_address().into(),
-            CallError::InvalidKey => self.key_cannot_be_sent().into(),
-            CallError::Keyring(reason) => self.keyring_does_not_work(reason),
-            CallError::NotEncrypted => self.key_needs_an_encrypted_line().into(),
-            CallError::Unreachable { host, reason } => self.cannot_reach(host, reason),
-            CallError::ProxyFailed { proxy, reason } => {
-                self.proxy_makes_no_connection(proxy, reason)
-            }
-            CallError::TimedOut { seconds } => self.no_answer_within(*seconds),
-            CallError::Broken(reason) => self.connection_broke(reason),
-            CallError::Moved(place) => self.server_has_moved(place),
-            CallError::WrongAddress { url, message } => self.nothing_answers_at(message, url),
-            CallError::WrongProtocol => self.answer_does_not_follow_the_protocol().into(),
-            CallError::KeyRefused(message) => self.key_was_refused(message),
-            CallError::NoSuchModel(message) => self.provider_has_no_such_model(message),
-            CallError::Refused {
-                status, message, ..
-            } => self.provider_refused(message, &status.to_string()),
-            CallError::RateLimited { message, .. } => self.too_many_requests(message),
-            CallError::ServerFailed { status, message } => {
-                self.provider_has_a_problem(message, &status.to_string())
-            }
-            CallError::OutputLimit => self.answer_was_cut_off().into(),
-            CallError::NoText(reason) => self.model_gave_no_answer(reason),
-            CallError::Cancelled => self.call_was_cancelled().into(),
         }
     }
 }
@@ -140,6 +82,7 @@ mod tests {
             ("200,000", Some(200_000)),
             ("200K", Some(200_000)),
             ("1.5 m", Some(1_500_000)),
+            ("2B", Some(2_000_000_000)),
             ("", None),
         ] {
             assert_eq!(read_tokens(text), Ok(tokens), "{text}");

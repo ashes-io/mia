@@ -2,8 +2,6 @@
 
 add-files = Add files
 agent = Agent
-add-to-project-more = Add to project…
-edited-reset-to-template = Edited · Reset to template
 model-is = Model: { $model }
 permission-is = Permission: { $permission }
 starts-again-with-this = The agent starts again with this as soon as it is idle. The conversation stays.

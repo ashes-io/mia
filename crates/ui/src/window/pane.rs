@@ -15,13 +15,13 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Mission, MissionCommand, MissionId, Mode, PageId, Presence, Profile, Role as SessionRole,
-    Session, SessionCommand, SessionId, SessionState, Workbench,
+    Mission, MissionCommand, MissionId, Mode, PageId, Presence, Profile, ProjectId,
+    Role as SessionRole, Session, SessionCommand, SessionId, SessionState, Workbench,
 };
 use serde::{Deserialize, Serialize};
 
 use super::{
-    desk::Desk,
+    desk::{Desk, Panel, Spot},
     entries,
     frame::{column_button, window_buttons},
     panes::{Edge, PaneId, Panes, Target},
@@ -29,8 +29,15 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
-    Surfaces as _, TextSize as _, button, choice, height, icon_button, mission::MissionStands,
-    portrait, pt, sign, spoken, text_field, views::new_session,
+    Surfaces as _, TextSize as _, button, choice, height, icon_button,
+    mission::MissionStands,
+    portrait, pt,
+    setup::read_checked_out_branch,
+    sign, small_button, spoken, text_field,
+    views::{
+        new_session,
+        room::{active_project_roles, project_sign},
+    },
 };
 
 /// From this width on, in points, there is room for the choice between Chat and Terminal.
@@ -56,6 +63,10 @@ pub enum Content {
     Mission {
         mission: MissionId,
     },
+    /// The unified group-chat Room of a trusted project.
+    Room {
+        project: ProjectId,
+    },
 }
 
 impl Content {
@@ -63,7 +74,7 @@ impl Content {
     pub fn session(self) -> Option<SessionId> {
         match self {
             Self::Session(session) | Self::Page(session, _) => Some(session),
-            Self::Mission { .. } => None,
+            Self::Mission { .. } | Self::Room { .. } => None,
         }
     }
 
@@ -72,6 +83,7 @@ impl Content {
         ElementId::Uuid(match self {
             Self::Session(session) | Self::Page(session, _) => session.into(),
             Self::Mission { mission } => mission.into(),
+            Self::Room { project } => project.into(),
         })
     }
 
@@ -79,7 +91,15 @@ impl Content {
         match self {
             Self::Session(session) | Self::Page(session, _) => workbench.session(session).is_some(),
             Self::Mission { mission } => workbench.mission(mission).is_some(),
+            Self::Room { project } => workbench.project(project).is_some_and(|proj| proj.trusted),
         }
+    }
+}
+
+pub fn header_height(content: Option<Content>) -> Rems {
+    match content {
+        Some(Content::Room { .. }) => height::PAGE,
+        _ => height::HEADER,
     }
 }
 
@@ -148,7 +168,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let column = seat.is_first.then(|| column_button(desk, cx)).flatten();
     // What asks what to show, though there is nothing else, says so below.
     let has_name = content.is_some() || !panes.is_alone();
-    let head = head()
+    let head = head_with(header_height(content))
         .children(column)
         .child(match has_name {
             true => name(content, state, cx),
@@ -159,6 +179,13 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             workbench,
             state.now(),
             width >= ROOM_FOR_WORDS,
+            cx,
+        ))
+        .children(room_actions(
+            content,
+            desk,
+            state,
+            width >= ROOM_FOR_MODES,
             cx,
         ))
         .children(modes);
@@ -297,14 +324,66 @@ fn pause(desk: &Entity<Desk>, mission: &Mission, l: Language) -> Option<Button> 
 }
 
 fn head() -> Div {
+    head_with(height::HEADER)
+}
+
+fn head_with(h: Rems) -> Div {
     div()
         .h_flex()
         .flex_none()
         .w_full()
-        .h(height::HEADER)
+        .h(h)
         .gap(pt(8.))
         .pl(pt(12.))
         .pr(pt(8.))
+}
+
+fn room_actions(
+    content: Option<Content>,
+    desk: &Entity<Desk>,
+    state: &Desk,
+    has_room: bool,
+    cx: &App,
+) -> Option<Div> {
+    let Some(Content::Room { project }) = content else {
+        return None;
+    };
+    if !has_room {
+        return None;
+    }
+    let l = cx.language();
+    let templates = {
+        let desk = desk.clone();
+        use gpui_kit::component::button::ButtonVariants as _;
+        small_button("room-templates", l.bot_templates())
+            .ghost()
+            .icon(Icon::Team.regular())
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.open_settings(Spot::Templates, cx));
+            })
+    };
+    let changes = state.changes_session_in(project).map(|_| {
+        let desk = desk.clone();
+        use gpui_kit::component::button::ButtonVariants as _;
+        small_button("room-changes", l.changes())
+            .ghost()
+            .icon(Icon::Changes.regular())
+            .selected(state.side() == Some(Panel::Changes))
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| match desk.side() == Some(Panel::Changes) {
+                    true => desk.toggle_side(cx),
+                    false => desk.open_side(Panel::Changes, cx),
+                });
+            })
+    });
+    Some(
+        div()
+            .h_flex()
+            .flex_none()
+            .gap(pt(4.))
+            .children(changes)
+            .child(templates),
+    )
 }
 
 /// What the content of a pane is called.
@@ -323,6 +402,10 @@ pub fn title_of(content: Option<Content>, desk: &Desk, cx: &App) -> Called {
             let mission = desk.workbench().mission(mission);
             mission.map(|mission| l.mission(mission, desk.workbench()).into())
         }
+        Some(Content::Room { project }) => desk
+            .workbench()
+            .project(project)
+            .map(|proj| proj.name.clone().into()),
         None => None,
     };
     name.unwrap_or_else(|| l.new_pane().into())
@@ -333,6 +416,45 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
     let l = cx.language();
     let p = cx.palette();
     let workbench = desk.workbench();
+    if let Some(Content::Room { project }) = content
+        && let Some(proj) = workbench.project(project)
+    {
+        let branch = desk
+            .host()
+            .is_here()
+            .then(|| read_checked_out_branch(&proj.path))
+            .flatten();
+        let has_branch = branch.is_some();
+        let active = active_project_roles(project, workbench, desk.now());
+        let status = match active.len() {
+            0 => l.roles_on_demand().to_owned(),
+            count => l.roles_collaborating(count),
+        };
+        let meta = div()
+            .h_flex()
+            .min_w_0()
+            .ml(pt(8.))
+            .gap(pt(6.))
+            .detail()
+            .font_weight(PLAIN)
+            .text_color(p.faint)
+            .children(branch.map(|b| spoken(b).flex_none()))
+            .when(has_branch, |el| el.child("·"))
+            .child(spoken(status).min_w_0().truncate());
+        return div()
+            .h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(pt(8.))
+            .child(Icon::Projects.regular().text_color(p.soft))
+            .child(
+                title_of(content, desk, cx)
+                    .drawn(p.soft)
+                    .flex_1()
+                    .pane_title()
+                    .child(meta),
+            );
+    }
     let (picture, whose) = match content {
         Some(Content::Session(id)) => workbench.session(id).map(|session| {
             let picture = entries::picture(session, workbench, PICTURE, cx);
@@ -347,7 +469,7 @@ fn name(content: Option<Content>, desk: &Desk, cx: &App) -> Div {
             let picture = bot.map(|bot| portrait(bot.portrait, PICTURE).into_any_element());
             (picture, l.about_mission(mission, workbench))
         }),
-        None => None,
+        Some(Content::Room { .. }) | None => None,
     }
     .unzip();
     let whose = whose.map(|whose| {
@@ -407,6 +529,36 @@ fn standing(
     cx: &App,
 ) -> Option<Div> {
     let l = cx.language();
+    if let Some(Content::Room { project }) = content {
+        let active = active_project_roles(project, workbench, now);
+        let portraits: Vec<_> = active
+            .iter()
+            .filter_map(|s| {
+                s.portrait
+                    .or_else(|| {
+                        workbench
+                            .mission_of(s.id)
+                            .and_then(|m| m.member(s.id))
+                            .map(|m| m.portrait)
+                    })
+                    .or_else(|| s.bot().and_then(|b| workbench.bot(b)).map(|b| b.portrait))
+            })
+            .take(4)
+            .map(|pic| portrait(pic, pt(18.)))
+            .collect();
+        let sign_el = project_sign(project, workbench, now, l).map(|st| sign(st, pt(13.), cx));
+        if portraits.is_empty() && sign_el.is_none() {
+            return None;
+        }
+        return Some(
+            div()
+                .h_flex()
+                .flex_none()
+                .gap(pt(4.))
+                .children(portraits)
+                .children(sign_el),
+        );
+    }
     let (state, words) = match content? {
         Content::Session(session) | Content::Page(session, _) => {
             let session = workbench.session(session)?;
@@ -417,6 +569,7 @@ fn standing(
             let stands = MissionStands::of(workbench.mission(mission)?, workbench, l);
             (stands.sign, stands.words)
         }
+        Content::Room { .. } => unreachable!(),
     };
     let p = cx.palette();
     let color = match state {

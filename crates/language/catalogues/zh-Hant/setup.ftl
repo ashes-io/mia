@@ -1,7 +1,5 @@
 add-files = 新增檔案
 agent = Agent
-add-to-project-more = 加入專案…
-edited-reset-to-template = 已修改 · 恢復範本
 model-is = 模型：{ $model }
 permission-is = 權限：{ $permission }
 starts-again-with-this = agent空閒後以新的設定重新啟動，對話保留。

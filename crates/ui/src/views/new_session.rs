@@ -88,6 +88,14 @@ impl Beginning {
         workbench.project(self.project?)
     }
 
+    /// The trusted project currently chosen, if any.
+    pub fn trusted_project(&self, cx: &App) -> Option<ProjectId> {
+        let workbench = self.desk.read(cx).workbench();
+        self.project(workbench)
+            .filter(|project| project.trusted)
+            .map(|project| project.id)
+    }
+
     /// How its agent is run. `None` if mia knows no agent at all.
     pub fn setup(&self, cx: &mut App) -> Option<Setup> {
         self.setup.clone().or_else(|| Setup::usual(&self.desk, cx))

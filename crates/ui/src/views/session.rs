@@ -118,7 +118,7 @@ impl SessionView {
     pub fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.desk.read(cx).workbench().session(self.session);
         let speaks = match session.map(|session| (session.mode, session.state.has_program())) {
-            Some((Mode::Chat, _)) => self.conversation.as_ref().map(|it| it.focus_handle(cx)),
+            Some((Mode::Chat, _)) => Some(self.conversation(window, cx).focus_handle(cx)),
             Some((Mode::Terminal, _)) if self.pane.is_some() => {
                 self.pane.as_ref().map(|it| it.focus_handle(cx))
             }
@@ -128,6 +128,7 @@ impl SessionView {
         if let Some(focus) = speaks {
             return window.focus(&focus, cx);
         }
+        window.focus(&self.focus, cx);
         self.wants_focus = true;
         cx.notify();
     }

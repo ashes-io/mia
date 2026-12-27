@@ -2,15 +2,13 @@
 
 mod duty;
 mod entry;
-mod of_bot;
 mod people;
 
 use gpui_kit::*;
 use mia_domain::TeamSettings;
 
 pub use duty::duty_tag;
-pub use entry::{entries, sign_of, whoever_does_it};
-pub use of_bot::team_line;
+pub use entry::{sign_of, whoever_does_it};
 pub use people::People;
 
 use crate::window::desk::Desk;

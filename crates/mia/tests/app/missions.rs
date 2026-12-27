@@ -446,27 +446,40 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
     let mut tools = Tools::on(&desktop, &["mcp"]);
     tools.wait_for_window(&desktop);
 
-    // Create bot Ada through the window via `mia mcp` browser tools.
-    tools.clicks(r#"button "New bot""#);
-    tools.fills(r#"textbox "Name""#, "Ada");
-    tools.clicks(r#"button "Create Ada""#);
-    tools.does(
-        "mia_wait",
-        json!({"at": "/bots", "present": "Ada", "seconds": 50}),
-    );
+    // Open the project's unified Room through the window via `mia mcp` browser tools, and start
+    // lead bot Ada in the project.
+    tools.clicks(r#"button "bundle""#);
+    tools.waits_for(r#"textbox "Message""#);
 
-    let bots = tools.does("mia_state", json!({"at": "/bots", "limit": 50_000}));
-    let (ada, mut ada_bot) = bots
-        .as_object()
-        .unwrap()
-        .iter()
-        .next()
-        .map(|(id, bot)| (id.clone(), bot.clone()))
-        .unwrap();
-    ada_bot["permission"] = json!("FullAccess");
+    let ada = Uuid::new_v4();
+    let ada_bot = Bot {
+        id: ada.into(),
+        name: "Ada".into(),
+        position: "Tech Lead".into(),
+        job: "Coordinates multi-agent missions.".into(),
+        portrait: Portrait::for_new_bot(None, &[]),
+        agent: AgentChoice {
+            agent: AgentId("claude".into()),
+            selection: Selection::default(),
+        },
+        mode: None,
+        permission: PermissionMode::FullAccess,
+        paused: false,
+        paused_in: Default::default(),
+        browser: true,
+    };
     tools.does(
         "mia_command",
-        json!({"command": {"Bot": {"Edit": ada_bot}}}),
+        json!({
+            "command": {
+                "Bot": {
+                    "Create": {
+                        "bot": ada_bot,
+                        "identity": "You lead missions cleanly.",
+                    }
+                }
+            }
+        }),
     );
     tools.does(
         "mia_command",

@@ -15,8 +15,6 @@ days = { $count }天
 between-things = 、
 between-sentences = {""}
 
-milliseconds = { $count }毫秒
-
 default-is = 預設（{ $value }）
 
 between-clauses = ，

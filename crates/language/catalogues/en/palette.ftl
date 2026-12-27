@@ -27,7 +27,6 @@ switch-to = Switch to { $view }
 tell-named = Tell { $name }: { $words }
 
 # The pages, and what stands beside a session.
-new-bot = New bot
 profile = Profile
 changes = Changes
 items = Items

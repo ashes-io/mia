@@ -23,7 +23,7 @@ pub use line_up::LineUp;
 pub use report::report;
 pub use stands::{MissionStands, Progress};
 pub use wanted::Wanted;
-pub use wish::wish_choice;
+pub use wish::task_mode_choice;
 
 use self::{
     brief::BriefForm,

@@ -7,7 +7,6 @@ use gpui_kit::{
     component::{
         StyledExt as _,
         input::{InputEvent, InputState},
-        menu::{DropdownMenu as _, PopupMenuItem},
         popover::{Popover, PopoverState},
     },
     prelude::*,
@@ -18,95 +17,12 @@ use mia_domain::{AgentChoice, Selection, TeamEntry, Who, WhyNot};
 
 use super::People;
 use crate::{
-    ActiveLanguage as _, ActivePalette as _, Effort, Icon, KeyboardRing as _, Language,
-    Measures as _, Sign, TextSize as _, agent_tile, bot::models_or_note, hint, icon_button,
-    picture_button, portrait, pt, radius, sign, small_button, spoken, tall_model_control,
-    text_field, under, window::desk::Desk,
+    ActiveLanguage as _, ActivePalette as _, Effort, Icon, KeyboardRing as _, Language, Sign,
+    TextSize as _, agent_tile, bot::models_or_note, hint, picture_button, portrait, pt, radius,
+    small_button, spoken, tall_model_control, text_field, under, window::desk::Desk,
 };
 
 type OnChange = Rc<dyn Fn(Vec<TeamEntry>, &mut Window, &mut App)>;
-
-/// Those who can do a duty, in order, with a way to add another. `on_change` gets them as the user
-/// wants them.
-pub fn entries(
-    desk: &Entity<Desk>,
-    people: &Rc<People>,
-    entries: &[TeamEntry],
-    on_change: impl Fn(Vec<TeamEntry>, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> Div {
-    let p = cx.palette();
-    let on_change: OnChange = Rc::new(on_change);
-    let controls = entries.iter().enumerate().map(|(nth, _)| {
-        let or = (nth > 0).then(|| {
-            let or = div().second().text_color(p.faint);
-            or.child(cx.language().or_else())
-        });
-        let control = EntryControl(Chosen {
-            desk: desk.clone(),
-            people: people.clone(),
-            entries: entries.to_vec(),
-            nth,
-            on_change: on_change.clone(),
-        });
-        div()
-            .h_flex()
-            .min_w_0()
-            .max_w_full()
-            .gap(pt(8.))
-            .children(or)
-            .child(control)
-    });
-    div()
-        .h_flex()
-        .flex_wrap()
-        .gap_x(pt(8.))
-        .gap_y(pt(6.))
-        .children(controls)
-        .child(another(people, entries, on_change.clone(), cx))
-}
-
-/// Adds somebody who does the duty if none of the others can.
-fn another(
-    people: &Rc<People>,
-    entries: &[TeamEntry],
-    on_change: OnChange,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let (people, entries) = (people.clone(), entries.to_vec());
-    let name = cx.language().add_another_entry();
-    icon_button("another", Icon::Add.regular(), name).dropdown_menu(crate::live_menu(
-        move |menu, l, _, cx| {
-            let is_new = |who: &Who| match who {
-                // The same agent can be there with another model.
-                Who::Agent(_) => true,
-                Who::AsTheBot | Who::Bot(_) => entries.iter().all(|entry| entry.who != *who),
-            };
-            let all = candidates(&people).into_iter().filter(is_new);
-            all.fold(menu.min_w(cx.pixels(pt(170.))), |menu, who| {
-                let (people, look) = (people.clone(), who.clone());
-                let name = l.somebody(&who, &people);
-                let item = PopupMenuItem::element({
-                    let name = name.clone();
-                    move |_, cx| {
-                        let picture = Look::of(&look, &people, cx).picture;
-                        div()
-                            .h_flex()
-                            .gap(pt(8.))
-                            .child(div().text_color(cx.palette().soft).child(picture))
-                            .child(name.clone())
-                    }
-                });
-                let (mut entries, on_change) = (entries.clone(), on_change.clone());
-                entries.push(who.into());
-                menu.item(
-                    item.accessibility_label(name)
-                        .on_click(move |_, window, cx| on_change(entries.clone(), window, cx)),
-                )
-            })
-        },
-    ))
-}
 
 /// How somebody is shown.
 struct Look {
@@ -205,11 +121,6 @@ fn is_same(one: &Who, other: &Who) -> bool {
     }
 }
 
-/// Shows an entry, what it is good for and why it cannot work now. Pressed, it opens the one
-/// control for all of that.
-#[derive(IntoElement)]
-struct EntryControl(Chosen);
-
 /// One entry among those of its duty.
 #[derive(Clone)]
 struct Chosen {
@@ -218,36 +129,6 @@ struct Chosen {
     entries: Vec<TeamEntry>,
     nth: usize,
     on_change: OnChange,
-}
-
-impl RenderOnce for EntryControl {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (l, p) = (cx.language(), cx.palette());
-        let Self(chosen) = self;
-        let (people, entry) = (&chosen.people, chosen.entry());
-        let look = Look::of(&entry.who, people, cx);
-        let good_for = Some(SharedString::from(&entry.good_for)).filter(|it| !it.is_empty());
-        let why_not = people.staff().why_not(&entry.who);
-        let why_not = why_not.map(|why| (sign_of(&why), l.why_not(&why, people.now)));
-
-        let beside = [good_for.clone(), why_not.as_ref().map(|it| it.1.clone())];
-        let aside = |words: SharedString| div().second().text_color(p.faint).child(words);
-        div()
-            .h_flex()
-            .flex_wrap()
-            .min_w_0()
-            .max_w_full()
-            .gap_x(pt(6.))
-            .child(chosen.pill(look, beside.into_iter().flatten(), cx))
-            .children(good_for.map(aside))
-            .children(why_not.map(|(what, words)| {
-                div()
-                    .h_flex()
-                    .gap(pt(4.))
-                    .child(sign(what, pt(12.), cx))
-                    .child(aside(words))
-            }))
-    }
 }
 
 /// The one of these entries who does the duty, as what `runs` then. Pressed, it opens the control

@@ -11,7 +11,6 @@ paused = 已暂停
 no-automations-yet = 暂无自动化
 what-an-automation-is = 自动化按计划唤醒bot：每天早上、每隔一小时，或在GitHub上有新动态时。bot也可以自行创建。
 no-bot-to-wake = 自动化用于唤醒bot，请先创建bot。
-create-a-bot = 新建bot
 runs-now = 运行中
 what-goes-with-an-automation = 计划与历史将被删除，已开启的会话保留。
 delete-it = 删除

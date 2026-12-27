@@ -7,7 +7,6 @@ upload = 將{ $files }上傳到{ $site }？
 upload-allowed = 已允許agent將{ $files }上傳到{ $site }
 upload-refused = 未允許agent將{ $files }上傳到{ $site }
 
-
 page-wanted-back = agent仍需使用你接管的頁面
 page-in-your-hands = 頁面由你控制，交還前agent無法操作。
 give-page-back = 交還

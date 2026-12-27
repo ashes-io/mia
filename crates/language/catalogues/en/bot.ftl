@@ -59,8 +59,6 @@ missions-that-go = { $count ->
 }
 
 # On the page of a new bot: to begin with no template.
-someone-else = Someone else
-from-an-empty-page = Begins with an empty page.
 
 # On the profile of a bot.
 talk-to-it = Talk to it
@@ -75,7 +73,6 @@ example-of-a-position = Position, such as Engineer
 where-it-works = In each it has a conversation, items, workers and a memory of its own.
 # Where its Home belongs to none.
 no-project = No project
-add-to-a-project = Add to a project
 pause-in = Pause in { $project }
 go-on-in = Go on in { $project }
 pause-outside-projects = Pause what belongs to no project
@@ -86,15 +83,8 @@ take-out-of-question = Take { $bot } out of { $project }?
 leaving-goes-with = This goes with it: { $things }. What it has noted there stays, and so does work of its workers that has not been merged.
 
 what-for-in-a-sentence = What it is for, in one sentence
-a-habit-can-be-changed = It is woken for this. You can change it under Automations.
-by-itself = By itself
-it-begins-when-told = It begins when you tell it something, and everything about it can be changed later.
-begin-with = Begin with
 what-an-identity-is = Who it is, how it works and what it must never do. It reads this before everything else.
-no-identity-yet = Nothing yet. It gets along with its job alone, but works better when it knows what matters to you.
 how-it-works = How it works
-randomize-bot = Randomize
-create-the-bot = Create the bot
 pause = Pause
 only-you-and-bots-wake-it = Nothing wakes it but you and other bots.
 what-wakes-it = What wakes it without you.
@@ -103,7 +93,6 @@ topics = Topics
 nothing-yet = Nothing yet.
 what-a-memory-is = What it has noted for later. It writes this itself, and you may correct it.
 nothing-noted-yet = It has not noted anything yet.
-create-named = Create { $name }
 change-agent-question = Run { $bot } with { $agent }?
 a-new-conversation-begins = { $agent } knows nothing of your conversation with { $bot } so far, so a new one begins. The old one stays readable, and { $bot } keeps its identity and memory.
 change-to = Change to { $agent }

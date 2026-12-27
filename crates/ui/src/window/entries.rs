@@ -842,8 +842,11 @@ pub fn picture(session: &Session, workbench: &Workbench, size: Rems, cx: &App) -
     let mission = workbench.mission_of(session.id);
     let member = mission.and_then(|mission| mission.member(session.id));
     let bot = session.bot().and_then(|bot| workbench.bot(bot));
-    let whose = member.map(|member| member.portrait);
-    if let Some(whose) = whose.or(bot.map(|bot| bot.portrait)) {
+    let whose = session
+        .portrait
+        .or_else(|| member.map(|member| member.portrait))
+        .or_else(|| bot.map(|bot| bot.portrait));
+    if let Some(whose) = whose {
         return portrait(whose, size).into_any_element();
     }
     let icon = match session.mode {

@@ -23,8 +23,12 @@ A coding CLI that Mia runs, such as Claude Code, Codex, Pi, Antigravity CLI or O
 _Avoid_: Harness, provider, model
 
 **Bot**:
-A lasting teammate with a name, a **Position**, an identity, a memory and a chosen **Agent**. It can work in several **Projects** at once, with a **Space** of its own in each.
+A teammate with a name, a **Position**, a **Portrait**, an **Identity**, a **Memory** and an **Agent**, automatically generated from a **Template** when work begins in a **Project**.
 _Avoid_: Assistant, persona, agent
+
+**Template**:
+A reusable role blueprint—one of Mia's fourteen built-in specialist templates or a custom one added by the user in settings—defining a **Position**, a **Duty**, a one-line job description, an **Identity**, and an optional preferred **Agent** and **Model**. Mia spawns **Bots**, **Workers** and **Members** from templates automatically according to actual work.
+_Avoid_: Preset, archetype, persona
 
 **Position**:
 What a **Bot** is, in a word or two, such as engineer or reviewer. It stands in brackets after its name.
@@ -73,8 +77,12 @@ _Avoid_: System prompt, soul
 ### Where it happens
 
 **Project**:
-A folder the user has added to Mia and decided whether to trust.
+A folder the user has added to Mia and decided whether to trust. Each trusted project opens in a unified **Room**.
 _Avoid_: Repo, workspace
+
+**Room**:
+The unified group-chat view of a trusted **Project**, where the user gives tasks with a chosen work mode, sees key replies and merged deliveries from auto-generated **Bots**, unfolds background collaboration on demand, and answers any decision or merge conflict inline.
+_Avoid_: Channel, lobby, thread
 
 **Session**:
 One conversation with an **Agent**, which can be resumed after the program behind it has ended.
@@ -105,7 +113,7 @@ What a **Worker** did in its **Worktree**, committed or not.
 _Avoid_: Diff, patch
 
 **Landing**:
-What becomes of the **Changes** of a **Worker** or a **Mission** once the work is over: merged into the **Target**, put into a pull request, sent back to the **Worker**, put off or discarded. Only the user decides it.
+What becomes of the **Changes** of a **Worker** or a **Mission** once the work is over: verified local merges into the **Target** are performed automatically by the **Lead** or **Mission**, while conflicts, pull requests, revisions or discards are decided with the user when needed.
 _Avoid_: Delivery, integration
 
 **Mode**:
@@ -150,12 +158,8 @@ _Avoid_: Approval, exception
 
 ### Working together
 
-**Team**:
-Who does which **Duty**: for each an **Agent** with its **Model** and **Options**, or several in order. The user sets up as many as they like, each with a name, and picks one for a **Mission**.
-_Avoid_: Lineup, roster, crew, preset
-
 **Mission**:
-One goal at which a **Team** works under a **Lead**, on a branch of its own. It ends when the goal is reached, given up or canceled.
+One goal at which auto-generated **Members** work together under a **Lead**, on a branch of its own. It ends when the goal is reached (and its branch merged into the **Target**), given up or canceled.
 _Avoid_: Task, job, run, swarm
 
 **Formation**:
@@ -300,12 +304,8 @@ _Avoid_: Result, summary
 
 ### Models
 
-**Provider**:
-An AI API that Mia itself can call: its protocol, address and key source.
-_Avoid_: Vendor, account
-
 **Model**:
-One model offered by a **Provider** or an **Agent**, with the **Options** it accepts.
+One model offered by an **Agent**, with the **Options** (such as reasoning effort) it accepts.
 _Avoid_: Engine
 
 **Option**:
@@ -313,5 +313,5 @@ A setting that a **Model** accepts, such as reasoning effort, with its own kind 
 _Avoid_: Parameter, knob
 
 **Helper**:
-A small text job Mia does for the user, such as drafting a commit message.
+A small text job Mia runs through the user's **Agent**, such as drafting a commit message or pull request description.
 _Avoid_: AI feature, assistant
