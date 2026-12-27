@@ -2,14 +2,26 @@ use std::collections::HashSet;
 
 use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
 use mia_domain::{
-    CustomDuty, Duty, Fault, Gate, Item, ItemId, ItemState, Judge, Judgement, Round, Stage,
+    CustomDuty, Duty, Fault, Gate, Item, ItemId, ItemState, Judge, Judgement, Mission, Round,
+    SessionId, Stage,
 };
 
-use super::Scene;
+use super::{Scene, members::opens};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, KeyboardRing as _, Language, STRONG, Sign,
-    TextSize as _, portrait, pt, radius, sign, spoken, window::words::joined,
+    TextSize as _, portrait, pt, radius, sign, spoken,
+    window::{
+        desk::{Desk, Panel},
+        words::joined,
+    },
 };
+
+#[derive(Clone)]
+pub(crate) struct FaultTarget {
+    pub desk: Entity<Desk>,
+    pub mission: Mission,
+    pub worker_with_worktree: Option<SessionId>,
+}
 
 /// How far the line is set in, so that its signs stand below the title of the item.
 const INSET: Rems = pt(30.);
@@ -17,7 +29,9 @@ const INSET: Rems = pt(30.);
 /// What others say about the work on an item: a sign for each duty in each round, and what they
 /// found once the user opens it. Nothing as long as there are no judges or no work.
 pub(super) fn draw_gate<F>(
+    desk: &Entity<Desk>,
     item: &Item,
+    worker_with_worktree: Option<SessionId>,
     scene: &Scene,
     open_gates: &HashSet<ItemId>,
     toggle: F,
@@ -76,7 +90,9 @@ where
             .px(pt(6.))
             .pt(pt(4.))
             .pb(pt(6.))
-            .children(rounds.flat_map(|(nth, round)| said(nth + 1, round, scene, cx)))
+            .children(rounds.flat_map(|(nth, round)| {
+                said(desk, nth + 1, round, worker_with_worktree, scene, cx)
+            }))
     });
     Some(
         div()
@@ -145,11 +161,26 @@ impl Mark<'_> {
 }
 
 /// What everybody said in a round, and whether the work could not be joined.
-pub(super) fn said(nth: usize, round: &Round, scene: &Scene, cx: &App) -> Vec<Div> {
+pub(super) fn said(
+    desk: &Entity<Desk>,
+    nth: usize,
+    round: &Round,
+    worker_with_worktree: Option<SessionId>,
+    scene: &Scene,
+    cx: &App,
+) -> Vec<Div> {
     let (l, p) = (cx.language(), cx.palette());
     let judges = round.judges().iter().filter_map(|judge| {
         let said = judge.said.as_ref()?;
-        Some(judgement(nth, judge, said, scene, cx))
+        Some(judgement(
+            desk,
+            nth,
+            judge,
+            said,
+            worker_with_worktree,
+            scene,
+            cx,
+        ))
     });
     let conflict = round.is_stuck().then(|| {
         let words = l.conflicts_with_the_branch();
@@ -158,7 +189,15 @@ pub(super) fn said(nth: usize, round: &Round, scene: &Scene, cx: &App) -> Vec<Di
     conflict.into_iter().chain(judges).collect()
 }
 
-fn judgement(nth: usize, judge: &Judge, said: &Judgement, scene: &Scene, cx: &App) -> Div {
+fn judgement(
+    desk: &Entity<Desk>,
+    nth: usize,
+    judge: &Judge,
+    said: &Judgement,
+    worker_with_worktree: Option<SessionId>,
+    scene: &Scene,
+    cx: &App,
+) -> Div {
     let (l, p) = (cx.language(), cx.palette());
     let one = scene.everybody.find(judge.session);
     let own = &scene.mission.terms.duties;
@@ -168,20 +207,39 @@ fn judgement(nth: usize, judge: &Judge, said: &Judgement, scene: &Scene, cx: &Ap
     };
     let when = l.elapsed(scene.people.now.duration_since(said.at));
     let about = joined([l.round(nth), l.judged(sign_of(said)).into(), when]);
-    let head = div()
-        .h_flex()
-        .gap(pt(6.))
-        .children(one.map(|one| portrait(one.portrait, pt(16.))))
-        .child(div().flex_none().detail().font_weight(STRONG).child(name))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .label()
-                .text_color(p.faint)
-                .child(about),
-        );
-    let faults = said.faults.iter().map(|it| fault(it, cx));
+    let judge_button = base::Button::new(ElementId::NamedChild(
+        ElementId::Uuid(judge.session.into()).into(),
+        format!("judge-round-{nth}").into(),
+    ))
+    .accessibility_label(name.clone())
+    .on_click(opens(desk, judge.session, scene.mission))
+    .keyboard_ring(cx)
+    .h_flex()
+    .flex_none()
+    .gap(pt(6.))
+    .px(pt(4.))
+    .py(pt(1.))
+    .rounded(radius::CONTROL)
+    .hover(|it| it.bg(p.hover))
+    .children(one.map(|one| portrait(one.portrait, pt(16.))))
+    .child(div().flex_none().detail().font_weight(STRONG).child(name));
+    let head = div().h_flex().gap(pt(6.)).child(judge_button).child(
+        div()
+            .min_w_0()
+            .truncate()
+            .label()
+            .text_color(p.faint)
+            .child(about),
+    );
+    let target = FaultTarget {
+        desk: desk.clone(),
+        mission: scene.mission.clone(),
+        worker_with_worktree,
+    };
+    let faults = said
+        .faults
+        .iter()
+        .map(|it| fault_line_with_target(it, true, Some(target.clone()), cx));
     div()
         .v_flex()
         .gap(pt(4.))
@@ -195,22 +253,47 @@ fn judgement(nth: usize, judge: &Judge, said: &Judgement, scene: &Scene, cx: &Ap
         )
 }
 
-/// What is wrong, and where.
-pub(crate) fn fault(fault: &Fault, cx: &App) -> Div {
-    fault_line(fault, true, cx)
+/// Like [`fault_line_with_target`] when no target worker is associated.
+pub(crate) fn fault_line(fault: &Fault, with_sign: bool, cx: &App) -> Div {
+    fault_line_with_target(fault, with_sign, None, cx)
 }
 
-/// Like [`fault`], optionally omitting the leading failure sign when the card's headline already
-/// carries it for a single fault.
-pub(crate) fn fault_line(fault: &Fault, with_sign: bool, cx: &App) -> Div {
+pub(crate) fn fault_line_with_target(
+    fault: &Fault,
+    with_sign: bool,
+    target: Option<FaultTarget>,
+    cx: &App,
+) -> Div {
     let p = cx.palette();
     let place = fault.place.as_ref().map(|place| {
         let file = place.file.display();
-        let place = match place.line {
+        let place_text = match place.line {
             Some(line) => format!("{file}:{line}"),
             None => file.to_string(),
         };
-        div().code().text_color(p.faint).child(spoken(place))
+        let copied = place_text.clone();
+        base::Button::new(ElementId::Name(format!("fault-place:{place_text}").into()))
+            .accessibility_label(place_text.clone())
+            .on_click(move |event, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                if let Some(target) = &target
+                    && let Some(worker) = target.worker_with_worktree
+                {
+                    opens(&target.desk, worker, &target.mission)(event, window, cx);
+                    target
+                        .desk
+                        .update(cx, |desk, cx| desk.open_side(Panel::Changes, cx));
+                }
+            })
+            .keyboard_ring(cx)
+            .self_start()
+            .px(pt(3.))
+            .mx(pt(-3.))
+            .rounded(radius::CONTROL)
+            .hover(|it| it.bg(p.hover))
+            .code()
+            .text_color(p.blue.text)
+            .child(place_text)
     });
     let mark = with_sign.then(|| {
         div()

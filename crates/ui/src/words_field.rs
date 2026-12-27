@@ -698,6 +698,7 @@ impl RenderOnce for WordsText {
                         });
                     })
                     .w_full()
+                    .justify_start()
                     .h(pt(28.))
                     .px(pt(8.))
                     .gap(pt(8.))

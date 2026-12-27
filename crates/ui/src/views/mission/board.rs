@@ -16,15 +16,18 @@ use mia_domain::{
     OnBoard, Party, Post, SessionId, Speaker, Words, Workbench,
 };
 
-use super::{gate::fault_line, members::opens};
+use super::{
+    gate::{FaultTarget, fault_line, fault_line_with_target},
+    members::opens,
+};
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, KeyboardRing as _, Language, STRONG,
     Sign, Surfaces as _, TextSize as _, Tones,
     album::{Album, Thing, shown_pictures},
-    circle,
+    choice, circle,
     conversation::{
-        Bar, Prose, ProseBook, SPEAKS, board_mentions, bubble, composer_targets, pictured, speaker,
-        with_links_and_mentions,
+        Bar, Prose, ProseBook, SPEAKS, board_mention_candidates, board_mentions, bubble,
+        composer_targets, pictured, speaker, with_links_and_mentions,
     },
     icon_button, main_icon_button, portrait, pt, radius, sign, spoken, tag,
     team::duty_tag,
@@ -35,10 +38,21 @@ use crate::{
 /// How many lines the board's composer shows before it scrolls.
 const LINES: usize = 6;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum BoardFilter {
+    #[default]
+    All,
+    Judgements,
+    Mentions,
+}
+
 pub(super) struct BoardView {
     desk: Entity<Desk>,
     mission: MissionId,
     lines: Vec<BoardLine>,
+    filter: BoardFilter,
+    show_filter: bool,
+    replying_to: Option<MessageId>,
     list: ListState,
     texts: ProseBook<MessageId>,
     albums: HashMap<Option<SessionId>, Entity<Album>>,
@@ -83,6 +97,16 @@ impl BoardView {
         let host = desk.read(cx).host().clone();
         let words = cx
             .new(|cx| WordsField::with_hint(LINES, |l| l.write_on_the_board(), &host, window, cx));
+        let desk_for_mentions = desk.clone();
+        words.update(cx, |words, _| {
+            words.set_mentions(move |cx| {
+                let workbench = desk_for_mentions.read(cx).workbench();
+                let Some(mission) = workbench.mission(mission) else {
+                    return Vec::new();
+                };
+                board_mention_candidates(mission, workbench, cx.language())
+            });
+        });
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&words, window, |board, _, event, window, cx| match event {
             Wrote::Go { .. } => board.post(window, cx),
@@ -98,6 +122,9 @@ impl BoardView {
             desk: desk.clone(),
             mission,
             lines: Vec::new(),
+            filter: BoardFilter::All,
+            show_filter: false,
+            replying_to: None,
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
             texts: ProseBook::default(),
             albums: HashMap::new(),
@@ -110,17 +137,29 @@ impl BoardView {
 
     fn follow(&mut self, cx: &mut Context<Self>) {
         let workbench = self.desk.read(cx).workbench().clone();
+        let mut show_filter = false;
         let lines: Vec<_> = match workbench.board(self.mission) {
-            Some(board) => board
-                .all()
-                .into_iter()
-                .map(|entry| BoardLine {
-                    id: entry.id(),
-                    is_post: matches!(entry, OnBoard::Post(_)),
-                })
-                .collect(),
+            Some(board) => {
+                let all = board.all();
+                show_filter = all.len() > 8
+                    || all.iter().any(|entry| {
+                        matches!(
+                            entry,
+                            OnBoard::Message(msg) if matches!(msg.kind, Kind::Judgement { .. })
+                        )
+                    });
+                let filter = self.filter;
+                all.into_iter()
+                    .filter(|entry| matches_filter(entry, filter))
+                    .map(|entry| BoardLine {
+                        id: entry.id(),
+                        is_post: matches!(entry, OnBoard::Post(_)),
+                    })
+                    .collect()
+            }
             None => Vec::new(),
         };
+        self.show_filter = show_filter;
         let kept = self
             .lines
             .iter()
@@ -129,6 +168,30 @@ impl BoardView {
             .count();
         self.list.splice(kept..self.lines.len(), lines.len() - kept);
         self.lines = lines;
+        cx.notify();
+    }
+
+    fn set_filter(&mut self, filter: BoardFilter, cx: &mut Context<Self>) {
+        if self.filter != filter {
+            self.filter = filter;
+            self.follow(cx);
+        }
+    }
+
+    fn scroll_to_entry(&mut self, target: MessageId, cx: &mut Context<Self>) {
+        if !self.lines.iter().any(|line| line.id == target) && self.filter != BoardFilter::All {
+            self.filter = BoardFilter::All;
+            self.follow(cx);
+        }
+        if let Some(index) = self.lines.iter().position(|line| line.id == target) {
+            self.list.scroll_to_reveal_item(index);
+            cx.notify();
+        }
+    }
+
+    fn reply_to(&mut self, target: MessageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.replying_to = Some(target);
+        window.focus(&self.words.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -149,7 +212,7 @@ impl BoardView {
             mission: self.mission,
             words,
             names,
-            answers: None,
+            answers: self.replying_to,
         };
         let ordered = self.desk.update(cx, |desk, cx| desk.order(cmd, cx));
         self.posting = Some(cx.spawn_in(window, async move |board, cx| {
@@ -158,6 +221,7 @@ impl BoardView {
                 .update_in(cx, |board, window, cx| {
                     board.posting = None;
                     if ok {
+                        board.replying_to = None;
                         board
                             .words
                             .update(cx, |field, cx| field.write(Words::default(), window, cx));
@@ -264,10 +328,34 @@ impl BoardView {
             l.you_to(&l.list(&woken))
         };
         let clock = l.said_at(post.at, self.desk.read(cx).now(), &TimeZone::system());
-        let number = format!("#{}", post.id.0);
-        let caption = joined([&to, &clock, &number]);
+        let id = post.id;
+        let number = format!("#{}", id.0);
+        let caption = joined([&to, &clock]);
+        let jump_parent = post.answers.map(|parent| {
+            let parent_text = format!("↩ #{}", parent.0);
+            base::Button::new(("jump-user-parent", id.0 as usize))
+                .accessibility_label(parent_text.clone())
+                .on_click(cx.listener(move |board, _, _, cx| board.scroll_to_entry(parent, cx)))
+                .keyboard_ring(cx)
+                .px(pt(4.))
+                .rounded(radius::CONTROL)
+                .hover(|it| it.bg(p.hover))
+                .label()
+                .text_color(p.faint)
+                .child(parent_text)
+        });
+        let jump_self = base::Button::new(("jump-user-self", id.0 as usize))
+            .accessibility_label(number.clone())
+            .on_click(cx.listener(move |board, _, _, cx| board.scroll_to_entry(id, cx)))
+            .keyboard_ring(cx)
+            .px(pt(4.))
+            .rounded(radius::CONTROL)
+            .hover(|it| it.bg(p.hover))
+            .label()
+            .text_color(p.faint)
+            .child(number);
         div()
-            .id(("board-post", post.id.0))
+            .id(("board-post", id.0))
             .role(Role::Group)
             .aria_label(l.words_of(&to, &l.words(&post.words)))
             .test_support()
@@ -276,7 +364,16 @@ impl BoardView {
             .gap(pt(3.))
             .py(pt(6.))
             .child(bubble(tones, cx).children(pictures).children(text))
-            .child(div().label().text_color(p.faint).child(spoken(caption)))
+            .child(
+                div()
+                    .h_flex()
+                    .gap(pt(4.))
+                    .label()
+                    .text_color(p.faint)
+                    .child(spoken(caption))
+                    .children(jump_parent)
+                    .child(jump_self),
+            )
             .into_any_element()
     }
 
@@ -408,7 +505,21 @@ impl BoardView {
         let details = match matched {
             Some((_, said)) => {
                 let with_sign = said.faults.len() > 1;
-                let faults = said.faults.iter().map(|it| fault_line(it, with_sign, cx));
+                let worker_with_worktree = item.and_then(|it| {
+                    workbench
+                        .workers(it.id)
+                        .rfind(|session| session.worktree.is_some())
+                        .map(|session| session.id)
+                });
+                let target = FaultTarget {
+                    desk: self.desk.clone(),
+                    mission: mission.clone(),
+                    worker_with_worktree,
+                };
+                let faults = said.faults.iter().map(|it| {
+                    let _ = fault_line;
+                    fault_line_with_target(it, with_sign, Some(target.clone()), cx)
+                });
                 let checked = (!said.checked.trim().is_empty()).then(|| {
                     div()
                         .detail()
@@ -525,10 +636,40 @@ impl BoardView {
             _ => None,
         };
         let clock = l.said_at(at, self.desk.read(cx).now(), &TimeZone::system());
-        let number = match answers {
-            Some(to) => format!("↩ #{}  ·  #{}", to.0, id.0),
-            None => format!("#{}", id.0),
-        };
+        let jump_parent = answers.map(|to| {
+            let text = format!("↩ #{}", to.0);
+            base::Button::new(("jump-parent", id.0 as usize))
+                .accessibility_label(text.clone())
+                .on_click(cx.listener(move |board, _, _, cx| board.scroll_to_entry(to, cx)))
+                .keyboard_ring(cx)
+                .px(pt(4.))
+                .rounded(radius::CONTROL)
+                .hover(|it| it.bg(p.hover))
+                .second()
+                .text_color(p.faint)
+                .child(text)
+        });
+        let self_number = format!("#{}", id.0);
+        let jump_self = base::Button::new(("jump-self", id.0 as usize))
+            .accessibility_label(self_number.clone())
+            .on_click(cx.listener(move |board, _, _, cx| board.scroll_to_entry(id, cx)))
+            .keyboard_ring(cx)
+            .px(pt(4.))
+            .rounded(radius::CONTROL)
+            .hover(|it| it.bg(p.hover))
+            .second()
+            .text_color(p.faint)
+            .child(self_number);
+        let reply_label = l.reply_to_post(id.0);
+        let reply_button = base::Button::new(("reply-post", id.0 as usize))
+            .accessibility_label(reply_label.clone())
+            .on_click(cx.listener(move |board, _, window, cx| board.reply_to(id, window, cx)))
+            .keyboard_ring(cx)
+            .size(pt(20.))
+            .rounded(radius::CONTROL)
+            .hover(|it| it.bg(p.hover))
+            .text_color(p.faint)
+            .child(Icon::Undo.regular().size(pt(12.)));
         let head = div()
             .w_full()
             .child(
@@ -542,19 +683,34 @@ impl BoardView {
             .child(
                 div()
                     .ml_auto()
+                    .h_flex()
                     .flex_none()
-                    .second()
-                    .text_color(p.faint)
-                    .child(number),
+                    .gap(pt(2.))
+                    .children(jump_parent)
+                    .child(jump_self)
+                    .child(reply_button),
             );
         let quoted: SharedString = raw_text.to_owned().into();
         let words_field = self.words.clone();
-        let bar = Bar::new(quoted.clone()).on_quote(move |window, cx| {
-            words_field.update(cx, |field, cx| field.quote(&quoted, window, cx));
-        });
+        let view = cx.weak_entity();
+        let bar = Bar::new(quoted.clone())
+            .key(("board-bar", id.0))
+            .on_quote(move |window, cx| {
+                view.update(cx, |board, cx| {
+                    board.replying_to = Some(id);
+                    cx.notify();
+                })
+                .ok();
+                words_field.update(cx, |field, cx| field.quote(&quoted, window, cx));
+            });
         speaker(("board-entry", id.0), label, picture, head)
-            .child(div().flex().child(body))
-            .child(div().absolute().top_0().right_0().child(bar))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .child(body)
+                    .child(div().absolute().top(pt(4.)).right(pt(4.)).child(bar)),
+            )
             .into_any_element()
     }
 
@@ -617,6 +773,30 @@ impl BoardView {
             .children(pictures.map(|it| it.px(pt(8.)).pt(pt(7.))))
             .child(field);
 
+        let reply_chip = self.replying_to.map(|target| {
+            let spoken_label = l.replying_to_post(target.0);
+            let badge = format!("↩ #{}", target.0);
+            base::Button::new("clear-reply")
+                .accessibility_label(spoken_label)
+                .on_click(cx.listener(|board, _, _, cx| {
+                    board.replying_to = None;
+                    cx.notify();
+                }))
+                .keyboard_ring(cx)
+                .h_flex()
+                .flex_none()
+                .h(pt(22.))
+                .px(pt(7.))
+                .gap(pt(4.))
+                .rounded(radius::CONTROL)
+                .bg(p.quiet)
+                .hover(|it| it.bg(p.hover))
+                .detail()
+                .text_color(p.soft)
+                .child(badge)
+                .child(Icon::Close.regular().size(pt(10.)))
+        });
+
         let to_pill = div()
             .h_flex()
             .min_w_0()
@@ -624,6 +804,7 @@ impl BoardView {
             .px(pt(4.))
             .detail()
             .text_color(p.soft)
+            .children(reply_chip)
             .children(bot_face)
             .child(spoken(to_label).truncate());
 
@@ -690,6 +871,40 @@ impl Render for BoardView {
                 .child(Scrollbar::vertical(&self.list))
                 .into_any_element(),
         };
+        let filter_bar = self.show_filter.then(|| {
+            let current = match self.filter {
+                BoardFilter::All => 0,
+                BoardFilter::Judgements => 1,
+                BoardFilter::Mentions => 2,
+            };
+            let view = cx.weak_entity();
+            let switcher = choice(
+                "board-filter",
+                [
+                    l.board_filter_all(),
+                    l.board_filter_judgements(),
+                    l.board_filter_mentions(),
+                ],
+                current,
+                move |nth, _, cx| {
+                    let picked = match nth {
+                        1 => BoardFilter::Judgements,
+                        2 => BoardFilter::Mentions,
+                        _ => BoardFilter::All,
+                    };
+                    view.update(cx, |board, cx| board.set_filter(picked, cx))
+                        .ok();
+                },
+                cx,
+            );
+            div()
+                .flex_none()
+                .h_flex()
+                .justify_end()
+                .px(pt(12.))
+                .pb(pt(4.))
+                .child(switcher)
+        });
         div()
             .id("board")
             .role(Role::Region)
@@ -698,8 +913,25 @@ impl Render for BoardView {
             .v_flex()
             .size_full()
             .overflow_hidden()
+            .children(filter_bar)
             .child(middle)
             .children(self.composer(cx))
+    }
+}
+
+fn matches_filter(entry: &OnBoard<'_>, filter: BoardFilter) -> bool {
+    match filter {
+        BoardFilter::All => true,
+        BoardFilter::Judgements => matches!(
+            entry,
+            OnBoard::Message(msg) if matches!(msg.kind, Kind::Judgement { .. })
+        ),
+        BoardFilter::Mentions => match entry {
+            OnBoard::Post(post) => {
+                post.from == Speaker::User || post.answers.is_some() || !post.wakes.is_empty()
+            }
+            OnBoard::Message(msg) => matches!(msg.kind, Kind::Question | Kind::Reply { .. }),
+        },
     }
 }
 

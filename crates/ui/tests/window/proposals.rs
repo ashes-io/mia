@@ -348,3 +348,81 @@ async fn a_wish_goes_with_all_words_until_a_mission_begins(cx: &mut TestAppConte
     user.show(Ok(workbench));
     assert!(user.sees("How it works: The bot decides"));
 }
+
+#[gpui_kit::test]
+async fn proposal_loads_and_saves_kept_workflows_and_saves_first_team(cx: &mut TestAppContext) {
+    let mut workbench = sample::proposed(Language::EN);
+    workbench.proposals[0].terms.formation = Formation::Workflow;
+    workbench.proposals[0].terms.script = Some("log(\"Initial draft\")".into());
+    workbench.settings.remove(TeamSettings::NAME);
+    let project_id = workbench.projects[0].id;
+
+    let space = Space::in_project(id(CELIA), project_id);
+    workbench.proposals[0].space = space;
+    workbench.proposals[0].hurdle = None;
+    let session = workbench.proposals[0].session;
+    let home = workbench
+        .sessions
+        .iter_mut()
+        .find(|it| it.id == session)
+        .unwrap();
+    home.role = mia_domain::Role::Home(space);
+    home.mode = Mode::Chat;
+    home.native_id = Some("1".into());
+    let panes = sample::panes(&[&[HOME]]);
+    workbench.settings.insert(
+        "window".into(),
+        json!({ "language": "English", "panes": panes }),
+    );
+    let talk = Script::since(3)
+        .after(0, says("Here is a workflow."))
+        .after(1, Entry::Act(Act::Proposed(id(MISSION), id(MISSION))))
+        .over();
+    let backstage = Backstage::with([(id(HOME), talk)]);
+    backstage.workflows.borrow_mut().insert(
+        Some(project_id),
+        vec![KeptWorkflow {
+            name: "audit-routes".into(),
+            description: Some("Audit and fix routes".into()),
+            script: "# Audit and fix routes\nlog(\"Auditing routes\")".into(),
+            is_project: true,
+        }],
+    );
+    let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
+    user.resize(1240., 2000.);
+
+    // Change a duty entry so terms.team is populated, then save it as the user's first Team.
+    user.click_in("Build", "Opus, high");
+    user.click_in("who", "Codex");
+    user.press("escape");
+    user.click("Save as a team");
+    let kept_teams: TeamSettings =
+        serde_json::from_value(user.kept(TeamSettings::NAME).expect("team saved")).unwrap();
+    assert_eq!(kept_teams.teams.len(), 1);
+
+    // Load a kept .star workflow into the ProposalCard script.
+    user.click("Load kept…");
+    user.choose("audit-routes");
+
+    // Save the workflow under a new name via Host::keep_workflow.
+    user.click("Keep as workflow…");
+    user.fill("Workflow name", "deploy-check");
+    user.click("Save workflow");
+    assert!(
+        user.backstage
+            .workflows
+            .borrow()
+            .get(&Some(project_id))
+            .is_some_and(|list| list
+                .iter()
+                .any(|w| w.name == "deploy-check" && w.script.contains("Auditing routes"))),
+        "expected deploy-check saved in project workflows"
+    );
+
+    user.click_in("proposal", "Begin");
+    let (.., terms) = begun(&user);
+    assert_eq!(
+        terms.script.as_deref(),
+        Some("# Audit and fix routes\nlog(\"Auditing routes\")")
+    );
+}

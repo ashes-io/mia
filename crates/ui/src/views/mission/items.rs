@@ -118,7 +118,20 @@ fn draw_item<F>(
 where
     F: Fn(ItemId, &mut Window, &mut App) + 'static,
 {
-    let gate = draw_gate(item, scene, open_gates, toggle_gate, cx);
+    let one = scene.works_on(item);
+    let worker_with_worktree = one
+        .map(|one| one.session)
+        .filter(|session| session.worktree.is_some())
+        .map(|session| session.id);
+    let gate = draw_gate(
+        desk,
+        item,
+        worker_with_worktree,
+        scene,
+        open_gates,
+        toggle_gate,
+        cx,
+    );
     let (l, p) = (cx.language(), cx.palette());
     let title = format!("#{} {}", item.number, item.title);
     let time = l.elapsed(scene.people.now.duration_since(item.since()));
@@ -131,7 +144,6 @@ where
         }
         ItemState::Done | ItemState::Canceled => None,
     };
-    let one = scene.works_on(item);
     let who = one.map(|one| l.session(one.session, scene.workbench));
     let spoken = [
         Some(title.clone()),

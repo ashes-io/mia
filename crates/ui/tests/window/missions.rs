@@ -678,3 +678,165 @@ async fn a_mention_on_the_board_leads_to_whoever_joins_or_takes_over_later(
         panes(&mut user)
     );
 }
+
+#[gpui_kit::test]
+async fn board_supports_mention_completion_reply_threading_and_judgement_filtering(
+    cx: &mut TestAppContext,
+) {
+    let workbench = sample::swarm_with_board(Language::EN, 12);
+    let target_post_id = workbench
+        .posts
+        .iter()
+        .rfind(|post| matches!(post.from, mia_domain::Speaker::Party(_)))
+        .expect("a member post exists")
+        .id;
+    let mut user = at_the_mission(workbench, cx).await;
+    user.resize(1400., 900.);
+
+    // Replying to a specific post shows a dismissible Replying to #N chip and sends answers: Some(id).
+    user.click(&format!("Reply to #{}", target_post_id.0));
+    assert!(user.sees(&format!("Replying to #{}", target_post_id.0)));
+
+    // @-mention completion prevents typos from falling back to Everybody.
+    user.type_in("@Pr");
+    assert!(
+        user.names(Role::ListBoxOption)
+            .iter()
+            .any(|it| it.contains("Prices"))
+    );
+    user.press("enter");
+    user.type_in("double-check fixed coupons");
+    user.press("enter");
+
+    assert!(
+        user.asked().iter().any(|it| matches!(
+            it,
+            Command::Post {
+                mission,
+                words,
+                names,
+                answers: Some(answered),
+            } if *mission == id(COUPONS)
+                && *answered == target_post_id
+                && words.text == "@Prices double-check fixed coupons"
+                && names == &[Named::One(Party::Worker(id(PRICES)))]
+        )),
+        "expected threaded post to Prices, got {:?}",
+        user.asked()
+    );
+    assert!(!user.sees(&format!("Replying to #{}", target_post_id.0)));
+
+    // Filtering by Judgements shows judgement verdicts while hiding general chat remarks.
+    user.click("Judgements");
+    assert!(user.sees("Sent back"));
+    assert!(!user.sees("You to everybody: Percentage coupons are once per customer a day."));
+    user.click("All");
+    assert!(user.sees("You to everybody: Percentage coupons are once per customer a day."));
+}
+
+#[gpui_kit::test]
+async fn gate_judge_and_fault_navigation_and_member_menu_handover_and_instructions(
+    cx: &mut TestAppContext,
+) {
+    use mia_domain::{Duty, SessionInstructions, Team, TeamEntry, TeamRow, Who};
+
+    let mut workbench = swarm();
+    let opus_high = sample::agent("claude", "opus", "high");
+    workbench.missions[0].terms.team = Some(Team {
+        id: id(77),
+        name: "Checkout team".into(),
+        rows: vec![TeamRow {
+            duty: Duty::Build,
+            entries: vec![TeamEntry::from(Who::Agent(opus_high.clone()))],
+            elsewhere: true,
+        }],
+    });
+    if let Some(prices) = workbench.sessions.iter_mut().find(|it| it.id == id(PRICES)) {
+        sample::changes::leave(prices, mia_domain::Extent::default());
+    }
+    let mut user = at_the_mission(workbench, cx).await;
+    user.resize(1400., 900.);
+    user.backstage.instructions.borrow_mut().insert(
+        id(FIELD),
+        SessionInstructions {
+            text: "<identity>\nYou build checkout coupon fields.\n</identity>".into(),
+            tools: vec!["mcp__mia__send_message".into()],
+        },
+    );
+
+    // Open Gate rounds in the mission panel and click the judge header to open Judge's session.
+    user.click("Review round 1 sent back, Review round 2 is being judged");
+    user.click_in("side", "Judge");
+    assert!(
+        panes(&mut user).contains(&GOAL.into()) && panes(&mut user).contains(&"Judge".into()),
+        "clicking Gate judge should open Judge beside the mission: {:?}",
+        panes(&mut user)
+    );
+
+    // Clicking file:line copies the place and opens the builder worker's Changes side panel.
+    user.click_in("column", "Coupons at the checkout, 3 at work, 38 min");
+    user.click("Side panel");
+    user.click_in("side", "src/price/sum.ts:48");
+    let copied = user
+        .cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .unwrap_or_default();
+    assert_eq!(copied, "src/price/sum.ts:48");
+    assert!(panes(&mut user).contains(&"Prices".into()));
+
+    // Return to the mission pane and right-click Field to inspect configured TeamEntry handover & raw Instructions.
+    user.click_in("column", "Coupons at the checkout, 3 at work, 38 min");
+    let field_row = beginning(&mut user, "Field, ").remove(0);
+    let field_center = user.see(|window| {
+        window
+            .within("stage")
+            .find_by_label(&field_row)
+            .bounds()
+            .center()
+    });
+    user.click_at(gpui_kit::MouseButton::Right, field_center);
+    user.choose("Hand over to Opus  ·  high");
+    assert!(
+        user.asked().iter().any(|cmd| matches!(
+            cmd,
+            Command::Mission(MissionCommand::Reassign { member, runs })
+                if *member == id(FIELD) && *runs == opus_high
+        )),
+        "expected configured TeamEntry handover with model+effort preserved, got {:?}",
+        user.asked()
+    );
+
+    user.click_at(gpui_kit::MouseButton::Right, field_center);
+    user.choose("View instructions");
+    assert!(user.everything().contains("<identity>"));
+}
+
+#[gpui_kit::test]
+async fn halted_mission_auto_opens_side_panel_and_standstill_card_offers_direct_recovery(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = swarm();
+    workbench.missions[0].terms.limits.tokens = Some(600_000);
+    workbench.missions[0].begin_turn(sample::ago(2));
+    let memory = json!({
+        "language": "English",
+        "panes": sample::mission_pane(COUPONS),
+        "side_open": false,
+    });
+    let mut user = User::who_remembers(memory, workbench, cx).await;
+    user.resize(1400., 900.);
+
+    // Side panel auto-opens for a halted mission, and the Standstill card offers "Change limits".
+    assert!(user.sees("Change limits"));
+    assert!(
+        user.see(|window| {
+            window
+                .within("side")
+                .find_all_by_role(Role::Button)
+                .iter()
+                .any(|it| it.label().is_some_and(|l| l.starts_with("Limits: ")))
+        }),
+        "halted mission should auto-open Side panel with Limits control"
+    );
+}

@@ -328,12 +328,19 @@ impl MissionView {
             .children(chips);
         let details = is_open.then(|| {
             let rounds = gate.rounds().iter().enumerate().rev();
+            let worker_with_worktree = scene
+                .workbench
+                .workers(item.id)
+                .rfind(|session| session.worktree.is_some())
+                .map(|session| session.id);
             div()
                 .v_flex()
                 .gap(pt(8.))
                 .px(pt(14.))
                 .pb(pt(8.))
-                .children(rounds.flat_map(|(nth, round)| said(nth + 1, round, scene, cx)))
+                .children(rounds.flat_map(|(nth, round)| {
+                    said(&self.desk, nth + 1, round, worker_with_worktree, scene, cx)
+                }))
         });
         (Some(button.into_any_element()), details)
     }

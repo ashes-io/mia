@@ -27,6 +27,7 @@ mod start;
 
 pub use browser::notes;
 pub use mission::MissionView;
+pub(crate) use mission_panel::open_keep_workflow_dialog;
 pub use page::PageView;
 pub use session::SessionView;
 

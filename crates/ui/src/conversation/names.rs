@@ -175,6 +175,76 @@ pub fn general_mentions(
     scan_mentions(text, &candidates)
 }
 
+/// Candidates offered when completing `@` on the board of `mission`.
+pub fn board_mention_candidates(
+    mission: &Mission,
+    workbench: &Workbench,
+    l: Language,
+) -> Vec<MentionCandidate> {
+    let mut out = Vec::new();
+    let mut push_unique = |candidate: MentionCandidate| {
+        let duplicate = out.iter().any(|existing: &MentionCandidate| {
+            existing.handle.eq_ignore_ascii_case(&candidate.handle)
+        });
+        if !duplicate && !candidate.handle.trim().is_empty() {
+            out.push(candidate);
+        }
+    };
+
+    let own = &mission.terms.duties;
+    for replaced_pass in [false, true] {
+        for member in &mission.members {
+            let is_replaced = mission
+                .members
+                .iter()
+                .any(|other| other.takes_over == Some(member.session));
+            if is_replaced != replaced_pass {
+                continue;
+            }
+            let Some(session) = workbench.session(member.session) else {
+                continue;
+            };
+            let title = l.session(session, workbench);
+            push_unique(MentionCandidate {
+                handle: title.clone(),
+                label: title,
+                detail: Some(l.duty(&member.duty, own).to_string()),
+                portrait: Some(member.portrait),
+            });
+        }
+        if !replaced_pass {
+            if let Some(bot) = workbench.bot(mission.space.bot) {
+                let name = l.bot(bot);
+                let detail =
+                    (!bot.position.trim().is_empty()).then(|| bot.position.trim().to_owned());
+                push_unique(MentionCandidate {
+                    handle: name.clone(),
+                    label: name,
+                    detail,
+                    portrait: Some(bot.portrait),
+                });
+            }
+            for duty in [Duty::Lead].into_iter().chain(mission.duties()) {
+                let label = l.duty(&duty, own).to_string();
+                push_unique(MentionCandidate {
+                    handle: label.clone(),
+                    label,
+                    detail: None,
+                    portrait: None,
+                });
+            }
+            push_unique(MentionCandidate {
+                handle: "everybody".into(),
+                label: l.to_everybody().into(),
+                detail: None,
+                portrait: None,
+            });
+        }
+    }
+
+    out
+}
+
 /// Candidates offered when completing `@` in a conversation or message chain.
 pub fn general_mention_candidates(
     project: Option<ProjectId>,
