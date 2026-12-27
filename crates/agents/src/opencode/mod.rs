@@ -27,7 +27,7 @@ use crate::{
 };
 use conversation::{Conversation, Opened};
 use server::{Client, Server};
-use wire::{ConfigEnvelope, DefaultModelEnvelope, ModelList, PluginList, RawModel};
+use wire::{ConfigData, DefaultModelEnvelope, ModelList, PluginList, RawModel};
 
 pub struct OpenCode;
 
@@ -353,17 +353,15 @@ pub(crate) fn load_catalog(client: &Client) -> Result<Catalog, OpenError> {
         thread::sleep(Duration::from_millis(20));
     };
 
-    let config =
-        ConfigEnvelope::deserialize(client.ask("GET", "/api/config", None)?).unwrap_or_default();
-    let configured = config.data.model.full_id();
+    let config = ConfigData::from_json(&client.ask("GET", "/api/config", None)?);
+    let configured = config.model.full_id();
     let default_variant = config
-        .data
         .model
         .variant
         .as_deref()
         .filter(|it| !it.is_empty())
         .map(to_mia_level);
-    let mcp_servers = config.data.mcp.servers.keys().cloned().collect();
+    let mcp_servers = config.mcp_servers;
 
     let fallback = match configured {
         Some(_) => None,

@@ -891,3 +891,101 @@ fn resuming_checks_the_session_and_changing_settings_reconfigures_it() {
         *u == Update::Entry(Entry::Notice(Notice::Remark("no such model".into())))
     });
 }
+
+#[test]
+fn layered_config_documents_set_the_default_model_effort_and_user_mcp_tools() {
+    let bench = Bench::new();
+    {
+        let mut st = bench.peer.state.lock().unwrap();
+        st.catalog_models = json!([
+            {
+                "providerID": "openai",
+                "providerName": "OpenAI",
+                "id": "gpt-5",
+                "name": "GPT-5",
+                "limit": {"context": 200_000, "output": 16_000},
+                "variants": ["low", "high"],
+            },
+            {
+                "providerID": "custom",
+                "providerName": "Custom",
+                "id": "flash:1017",
+                "name": "Flash 1017",
+                "limit": {"context": 500_000, "output": 128_000},
+                "variants": ["low", "medium", "high", "max"],
+            }
+        ]);
+        st.config = json!([
+            {
+                "type": "document",
+                "path": "/home/user/.config/opencode/opencode.json",
+                "info": {
+                    "model": {
+                        "providerID": "custom",
+                        "model": "flash:1017",
+                        "variant": "high",
+                    },
+                    "mcp": {"servers": {"docs": {}}},
+                },
+            },
+            {
+                "type": "directory",
+                "path": "/home/user/.config/opencode",
+            },
+            {
+                "type": "document",
+                "info": {
+                    "update": "disable",
+                    "mcp": {"servers": {"mia": {}}},
+                },
+            }
+        ]);
+    }
+
+    let specs = bench.agent.models(&bench.cli, bench.folder.path()).unwrap();
+    assert_eq!(specs[0].id, "custom/flash:1017");
+    let effort = &specs[0].options.as_ref().unwrap()[0];
+    assert_eq!(effort.default, Some(OptionValue::Text("high".into())));
+
+    fs::create_dir_all(bench.folder.path().join("private")).unwrap();
+    let mut setup = bench.setup();
+    setup.settings.selection = Selection::default();
+    let (_conn, updates) = bench.open_chat(setup);
+    until(&updates, |u| *u == Update::Signal(Signal::Ready));
+
+    let sid = bench.session_id.clone();
+    let chosen = bench
+        .peer
+        .recv_matching(|r| r.method == "POST" && r.path == format!("/api/session/{sid}/model"));
+    assert_eq!(
+        chosen.body["model"],
+        json!({"providerID": "custom", "id": "flash:1017", "variant": "high"})
+    );
+
+    bench.peer.sse(json!({
+        "type": "session.execution.started",
+        "data": {"sessionID": sid}
+    }));
+    bench.peer.sse(json!({
+        "type": "session.tool.called",
+        "data": {"sessionID": sid, "id": "call_mcp", "tool": "docs_search", "input": {"query": "hooks"}}
+    }));
+    bench.peer.sse(json!({
+        "type": "session.tool.success",
+        "data": {"sessionID": sid, "id": "call_mcp", "content": [{"type": "text", "text": "found"}], "metadata": {}}
+    }));
+    bench.peer.sse(json!({
+        "type": "session.execution.succeeded",
+        "data": {"sessionID": sid}
+    }));
+    let finished = until(&updates, |u| {
+        *u == Update::Signal(Signal::Ended(Outcome::Completed))
+    });
+    assert!(
+        finished.iter().any(|u| matches!(
+            u,
+            Update::Entry(Entry::Tool { call, .. }) if call.title == "docs: search"
+        )),
+        "{finished:#?}"
+    );
+}

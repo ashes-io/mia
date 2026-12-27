@@ -86,6 +86,7 @@ impl Chat {
             program: Arc::downgrade(&chat.program),
             reporter: chat.reporter.clone(),
             requests: chat.requests.clone(),
+            init_model: String::new(),
             model: String::new(),
             tokens: Tokens::default(),
             steps: Steps::default(),
@@ -185,6 +186,8 @@ struct Reader {
     program: Weak<Program>,
     reporter: Arc<Reporter>,
     requests: Arc<Mutex<Requests>>,
+    /// What Claude Code chose for the turn, before any proxy rewrites the reply's model name.
+    init_model: String,
     /// Who writes the present answer, and what that has used.
     model: String,
     tokens: Tokens,
@@ -255,7 +258,10 @@ impl Reader {
 
     fn system(&mut self, system: System) {
         match system {
-            System::Init { session_id } => self.tell(Update::NativeId(session_id)),
+            System::Init { session_id, model } => {
+                self.init_model = model;
+                self.tell(Update::NativeId(session_id));
+            }
             System::SessionStateChanged { state } => match state {
                 SessionState::Running => self.tell(Update::Signal(Signal::Working)),
                 SessionState::Idle => {
@@ -277,8 +283,11 @@ impl Reader {
                 delay: Some(Duration::from_millis(retry_delay_ms)),
             })),
             System::CompactBoundary => self.tell(Update::Entry(Entry::Notice(Notice::Compacted))),
-            System::ModelRefusalFallback { content }
-            | System::ModelRefusalNoFallback { content }
+            System::ModelRefusalFallback { content } => {
+                self.init_model.clear();
+                self.remark(content);
+            }
+            System::ModelRefusalNoFallback { content }
             | System::Informational {
                 content,
                 level: Level::Higher,
@@ -290,7 +299,11 @@ impl Reader {
     fn stream(&mut self, event: StreamEvent) {
         match event {
             StreamEvent::MessageStart { message } => {
-                self.model = message.model;
+                self.model = if self.init_model.is_empty() {
+                    message.model
+                } else {
+                    self.init_model.clone()
+                };
                 self.tokens = message.usage;
             }
             StreamEvent::ContentBlockDelta { delta } => match delta {
@@ -397,6 +410,22 @@ impl Reader {
         let windows = result.model_usage.iter();
         self.windows
             .extend(windows.map(|(model, usage)| (model.clone(), usage.context_window)));
+        if !self.model.is_empty()
+            && !self.windows.contains_key(&self.model)
+            && let Some(usage) = result
+                .model_usage_since_last_result
+                .as_ref()
+                .filter(|models| models.len() == 1)
+                .and_then(|models| models.values().next())
+                .or_else(|| {
+                    (result.model_usage.len() == 1)
+                        .then(|| result.model_usage.values().next())
+                        .flatten()
+                })
+        {
+            self.windows
+                .insert(self.model.clone(), usage.context_window);
+        }
         if !self.model.is_empty() {
             self.context();
         }

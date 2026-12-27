@@ -399,3 +399,27 @@ fn mail_waits_on_a_terminal_until_the_turn_is_over() {
     }
     assert_eq!(bench.mock.agent.requests().len(), 3);
 }
+
+#[test]
+fn custom_aliases_stay_distinct_and_no_default_entry_overrides_them() {
+    let mut bench = Bench::new(&CLAUDE);
+    for name in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    ] {
+        bench
+            .cli
+            .environment
+            .push((name.into(), "custom-flash:1017".into()));
+    }
+    let models = bench.agent.models(&bench.cli, &bench.folder).unwrap();
+    assert!(
+        models.iter().all(|model| model.id != "default"),
+        "{models:#?}"
+    );
+    let sonnet = models.iter().find(|model| model.id == "sonnet").unwrap();
+    let haiku = models.iter().find(|model| model.id == "haiku").unwrap();
+    assert_eq!(sonnet.name, "custom-flash:1017 (sonnet)");
+    assert_eq!(haiku.name, "custom-flash:1017 (haiku)");
+}
