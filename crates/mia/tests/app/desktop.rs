@@ -25,7 +25,7 @@ pub const PATIENCE: Duration = Duration::from_secs(300);
 const A_WHILE: Duration = Duration::from_secs(2);
 
 /// How long the desktop has to show what comes of something.
-const MOMENT: Duration = Duration::from_millis(500);
+pub const MOMENT: Duration = Duration::from_millis(500);
 
 pub struct Desktop {
     root: TempDir,
