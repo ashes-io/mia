@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     sync::mpsc::{self, Receiver, Sender},
+    thread,
 };
 
 use zbus::{
@@ -10,7 +11,7 @@ use zbus::{
     zvariant::OwnedValue,
 };
 
-use crate::desktop::{Desktop, PATIENCE};
+use crate::desktop::{Desktop, MOMENT, PATIENCE};
 
 const NOTIFICATIONS: &str = "/org/freedesktop/Notifications";
 
@@ -82,6 +83,7 @@ impl Notices {
                 &(1_u32, "default"),
             );
             click.unwrap();
+            thread::sleep(MOMENT);
             has_come(desktop)
         });
     }
