@@ -876,3 +876,40 @@ fn the_interface_does_not_outlive_its_server() {
     session.until(|update| *update == Update::Signal(Signal::Exited));
     assert!(session.terminal().exit().is_some());
 }
+
+#[test]
+fn codex_keeps_its_own_user_agent_and_originator() {
+    for mode in [Mode::Chat, Mode::Terminal] {
+        let bench = Bench::new(&CODEX);
+        bench.mock.agent.always(Answer::new().text("Fine."));
+        let mut session = bench.open_in(mode, bench.setup());
+        match mode {
+            Mode::Chat => {
+                session.say("Hello");
+            }
+            Mode::Terminal => session.enter("Hello"),
+        }
+        session.turn();
+        session.close();
+
+        let requests = bench.mock.agent.requests();
+        assert!(!requests.is_empty(), "{mode:?}: expected a request");
+        for request in requests {
+            let headers = &request.http.headers;
+            let originator = headers.get("originator").map(String::as_str);
+            assert_eq!(originator, Some("codex_cli_rs"), "{mode:?}: {headers:#?}");
+            let user_agent = headers
+                .get("user-agent")
+                .map(String::as_str)
+                .unwrap_or_default();
+            assert!(
+                user_agent.starts_with("codex_cli_rs/"),
+                "{mode:?}: {user_agent:?}"
+            );
+            assert!(
+                !user_agent.to_ascii_lowercase().contains("mia"),
+                "{mode:?}: {user_agent:?}"
+            );
+        }
+    }
+}
