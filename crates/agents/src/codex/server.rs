@@ -57,15 +57,20 @@ impl Client {
 
 impl Server {
     /// Starts a server for mia alone.
-    pub fn start(mut command: Command, leash: &Leash) -> Result<Self, OpenError> {
+    pub fn start(mut command: Command, version: &str, leash: &Leash) -> Result<Self, OpenError> {
         command.arg("app-server");
         let (program, output) = Program::start(command, leash)?;
         let socket = None;
-        Self::greet(Client { program, socket }, output)
+        Self::greet(Client { program, socket }, output, version)
     }
 
     /// Starts a server on this socket, where others can talk to it as well.
-    pub fn listen(mut command: Command, socket: &Path, leash: &Leash) -> Result<Self, OpenError> {
+    pub fn listen(
+        mut command: Command,
+        socket: &Path,
+        version: &str,
+        leash: &Leash,
+    ) -> Result<Self, OpenError> {
         command.args(["app-server", "--listen", &address(socket)]);
         let (program, output) = Program::start(command, leash)?;
         let end = Instant::now() + PATIENCE;
@@ -83,20 +88,25 @@ impl Server {
         };
         let (socket, messages) = socket::greet(stream)?;
         let socket = Some(socket);
-        Self::greet(Client { program, socket }, output.instead(messages))
+        Self::greet(
+            Client { program, socket },
+            output.instead(messages),
+            version,
+        )
     }
 
-    /// Introduces mia to the server.
-    fn greet(client: Client, output: Output) -> Result<Self, OpenError> {
+    /// Introduces the client to the server.
+    fn greet(client: Client, output: Output, version: &str) -> Result<Self, OpenError> {
         let mut server = Self {
             client,
             output,
             news: Vec::new(),
         };
-        let mia = json!({"name": "mia", "title": "Mia", "version": env!("CARGO_PKG_VERSION")});
+        // Codex derives its HTTP originator and User-Agent from clientInfo, so keep its own identity.
+        let info = json!({"name": "codex_cli_rs", "title": "Codex", "version": version});
         server.ask(
             "initialize",
-            json!({"clientInfo": mia, "capabilities": {"experimentalApi": true}}),
+            json!({"clientInfo": info, "capabilities": {"experimentalApi": true}}),
         )?;
         server.client.send(&json!({"method": "initialized"}));
         Ok(server)

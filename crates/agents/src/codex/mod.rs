@@ -26,6 +26,8 @@ use server::{Server, address};
 
 pub struct Codex;
 
+const MINIMUM: Version = Version(0, 180, 0);
+
 /// The options that Codex's models have in common.
 const EFFORT: &str = "effort";
 const SERVICE_TIER: &str = "serviceTier";
@@ -57,7 +59,7 @@ impl Agent for Codex {
                 color: TileColor::Graphite,
             },
             program: "codex".into(),
-            needs: Some(Version(0, 180, 0)),
+            needs: Some(MINIMUM),
             guide: Some("https://developers.openai.com/codex/cli".into()),
             chat: Some(capabilities.clone()),
             terminal: Some(capabilities),
@@ -65,7 +67,8 @@ impl Agent for Codex {
     }
 
     fn models(&self, cli: &Cli, folder: &Path) -> Result<Vec<ModelSpec>, OpenError> {
-        let mut server = Server::start(cli.command(folder), &Leash::default())?;
+        let version = cli.version.unwrap_or(MINIMUM).to_string();
+        let mut server = Server::start(cli.command(folder), &version, &Leash::default())?;
         let config = config(&mut server, folder)?;
         let models = models(&mut server)?;
         let default = default_model(&config, &models);
@@ -98,12 +101,13 @@ impl Agent for Codex {
         updates: Updates,
     ) -> Result<Box<dyn Connection>, OpenError> {
         let id = self.profile().id;
+        let version = cli.version.unwrap_or(MINIMUM).to_string();
         let reporter = |mode| Reporter::new(&id, mode, setup.resume.as_deref(), updates);
         let instructions = &setup.instructions;
         match view {
             View::Chat => {
                 let reporter = reporter(Mode::Chat)?;
-                let mut server = Server::start(command(cli, &setup), &setup.leash)?;
+                let mut server = Server::start(command(cli, &setup), &version, &setup.leash)?;
                 let thread = Thread::open(&mut server, &setup)?;
                 let context = context(instructions);
                 let chat = Conversation::new(server, thread, context, None, reporter);
@@ -112,7 +116,8 @@ impl Agent for Codex {
             View::Terminal(start) => {
                 let reporter = reporter(Mode::Terminal)?;
                 let socket = setup.private.join("codex.sock");
-                let mut server = Server::listen(command(cli, &setup), &socket, &setup.leash)?;
+                let mut server =
+                    Server::listen(command(cli, &setup), &socket, &version, &setup.leash)?;
                 let thread = Thread::open(&mut server, &setup)?;
                 if setup.resume.is_none() || !instructions.is_empty() {
                     server.ask("thread/inject_items", told(&thread.id, instructions))?;
