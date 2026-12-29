@@ -79,11 +79,11 @@ jobs:
       - name: Run Windows unit and integration tests
         shell: bash
         run: |
-          cargo test --locked \
+          cargo test --locked --no-fail-fast \
             -p mia-domain -p mia-store -p mia-program -p mia-workflow \
             -p mia-keyring -p mia-bridge -p mia-link -p mia-language -p mia-models
-          cargo test --locked -p mia-agents -p mia-browser --lib
-          cargo test --locked -p mia --bin mia
+          cargo test --locked --no-fail-fast -p mia-agents -p mia-browser --lib
+          cargo test --locked --no-fail-fast -p mia --bin mia
 
       - name: Build Windows package
         shell: bash

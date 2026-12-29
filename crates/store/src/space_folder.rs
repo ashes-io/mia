@@ -60,7 +60,7 @@ impl SpaceFolder {
 
     /// The text of a file, or `None` if there is no such file.
     pub fn read(&self, file: &BotFile) -> Result<Option<String>, BotFileError> {
-        match fs::read(self.locate(file)?) {
+        match read_bytes(&self.locate(file)?) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|_| BotFileError::NotText),
@@ -109,7 +109,7 @@ impl SpaceFolder {
             new.as_file().set_permissions(old.permissions())?;
         }
         new.as_file().sync_all()?;
-        new.persist(&path).map_err(|error| error.error)?;
+        persist_file(new, &path)?;
         // The new name is on the disk only once its folder is.
         sync_folder(folder)?;
         Ok(())
@@ -163,6 +163,44 @@ pub fn create_folder(path: &Path) -> io::Result<()> {
 #[cfg(windows)]
 pub fn create_folder(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
+fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    fs::read(path)
+}
+
+#[cfg(windows)]
+fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    for _ in 0..50 {
+        match fs::read(path) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            other => return other,
+        }
+    }
+    fs::read(path)
+}
+
+#[cfg(unix)]
+fn persist_file(new: NamedTempFile, path: &Path) -> io::Result<()> {
+    new.persist(path).map(|_| ()).map_err(|error| error.error)
+}
+
+#[cfg(windows)]
+fn persist_file(mut new: NamedTempFile, path: &Path) -> io::Result<()> {
+    for _ in 0..50 {
+        match new.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(error) if error.error.kind() == io::ErrorKind::PermissionDenied => {
+                new = error.file;
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Err(error) => return Err(error.error),
+        }
+    }
+    new.persist(path).map(|_| ()).map_err(|error| error.error)
 }
 
 #[cfg(unix)]

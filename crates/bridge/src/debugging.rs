@@ -546,11 +546,12 @@ impl Mia {
     /// program.
     #[cfg(windows)]
     fn reach(folder: &Path) -> Option<Result<Self, String>> {
+        const CONNECT: Duration = Duration::from_millis(200);
         let recorded = fs::read_to_string(folder.join(SOCKET)).ok()?;
         let mut parts = recorded.split_whitespace();
         let address: std::net::SocketAddr = parts.next()?.parse().ok()?;
         let secret = parts.next()?.to_owned();
-        let stream = std::net::TcpStream::connect_timeout(&address, LIMIT).ok()?;
+        let stream = std::net::TcpStream::connect_timeout(&address, CONNECT).ok()?;
         let _ = stream.set_nodelay(true);
         stream.set_read_timeout(Some(LIMIT)).ok()?;
         stream.set_write_timeout(Some(LIMIT)).ok()?;

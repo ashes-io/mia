@@ -37,7 +37,8 @@ pub struct Listener {
 #[cfg(windows)]
 pub struct Listener {
     file: PathBuf,
-    address: String,
+    path: String,
+    address: SocketAddr,
     closed: Arc<AtomicBool>,
 }
 
@@ -152,14 +153,19 @@ impl Listener {
         let folder = std::path::absolute(folder)?;
         fs::create_dir_all(&folder)?;
         let file = folder.join(name);
+        let path = file
+            .clone()
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidFilename))?;
         if is_open(&file) {
             return Err(io::ErrorKind::AddrInUse.into());
         }
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
-        let address = listener.local_addr()?.to_string();
+        let address = listener.local_addr()?;
         let record = match secret {
             Some(secret) => format!("{address} {secret}"),
-            None => address.clone(),
+            None => address.to_string(),
         };
         fs::write(&file, record)?;
 
@@ -170,6 +176,7 @@ impl Listener {
         })?;
         Ok(Self {
             file,
+            path,
             address,
             closed,
         })
@@ -177,7 +184,7 @@ impl Listener {
 
     /// Where programs connect.
     pub fn address(&self) -> &str {
-        &self.address
+        &self.path
     }
 }
 
@@ -185,14 +192,15 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
-        // Wakes the listening thread, which then sees that it is over.
-        let _ = TcpStream::connect(&self.address);
+        let prefix = self.address.to_string();
         if fs::read_to_string(&self.file)
             .ok()
-            .is_some_and(|text| text.starts_with(&self.address))
+            .is_some_and(|text| text.starts_with(&prefix))
         {
             let _ = fs::remove_file(&self.file);
         }
+        // Wakes the listening thread, which then sees that it is over.
+        let _ = TcpStream::connect_timeout(&self.address, Duration::from_millis(50));
     }
 }
 

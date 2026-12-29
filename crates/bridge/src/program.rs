@@ -253,6 +253,7 @@ fn connect_socket(socket: &str) -> Option<Stream> {
 
 #[cfg(windows)]
 fn connect_socket(socket: &str) -> Option<Stream> {
+    const CONNECT: Duration = Duration::from_millis(200);
     let address: std::net::SocketAddr = match socket.parse() {
         Ok(address) => address,
         Err(_) => std::fs::read_to_string(socket)
@@ -262,7 +263,7 @@ fn connect_socket(socket: &str) -> Option<Stream> {
             .parse()
             .ok()?,
     };
-    let stream = std::net::TcpStream::connect_timeout(&address, LIMIT).ok()?;
+    let stream = std::net::TcpStream::connect_timeout(&address, CONNECT).ok()?;
     let _ = stream.set_nodelay(true);
     Some(stream)
 }

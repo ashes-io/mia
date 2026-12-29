@@ -3,7 +3,12 @@
 #[cfg(unix)]
 use std::os::unix::{fs::MetadataExt as _, net::UnixStream};
 #[cfg(windows)]
-use std::{env, io::Write as _, net::TcpStream, time::UNIX_EPOCH};
+use std::{
+    env,
+    io::Write as _,
+    net::{SocketAddr, TcpStream},
+    time::{Duration, UNIX_EPOCH},
+};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -190,7 +195,8 @@ fn connect_here(run: &Path) -> io::Result<Option<Arc<dyn Carrier>>> {
     let Some((port, cookie)) = parse_local_socket(&text) else {
         return Ok(None);
     };
-    let mut stream = match TcpStream::connect(("127.0.0.1", port)) {
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream = match TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
         Ok(stream) => stream,
         Err(error)
             if matches!(
