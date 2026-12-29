@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.patch text eol=lf
+*.sh text eol=lf
+scripts/* text eol=lf
+packaging/PKGBUILD text eol=lf
+packaging/*.sh text eol=lf
+*.png binary
+*.qoi binary
+*.ttf binary
+*.webp binary

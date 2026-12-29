@@ -4,7 +4,7 @@
 
 桌面上的编程agent工作台：由常驻的bot调度你的agent，需要你决定的事集中呈现。
 
-0.0.5是供试用的早期版本。
+0.0.6是供试用的早期版本。
 
 [English](README.md) · 简体中文
 
@@ -32,8 +32,8 @@ Mia适合已经在终端里使用编程agent、希望同时使用多个、又不
 
 ## 系统要求
 
-- x86-64的Linux，Wayland或X11桌面，glibc 2.35或更新；已在Debian 12、Ubuntu 22.04和24.04、Fedora 45、Arch上试用
-- 支持Vulkan或OpenGL的显卡驱动，多数桌面已经具备；在Debian、Ubuntu和Fedora上，Vulkan驱动在`mesa-vulkan-drivers`包中
+- x86-64的Linux（Wayland或X11桌面，glibc 2.35或更新；已在Debian 12、Ubuntu 22.04和24.04、Fedora 45、Arch上试用），或x86-64的Windows 10 / 11
+- Linux上支持Vulkan或OpenGL的显卡驱动（多数桌面已经具备；在Debian、Ubuntu和Fedora上，Vulkan驱动在`mesa-vulkan-drivers`包中），Windows上使用系统自带的Direct3D 11
 - git 2.38或更新；Ubuntu 22.04自带的版本较旧
 - 至少一个已安装并登录的agent：
 
@@ -68,6 +68,8 @@ sudo pacman -U mia-*-x86_64.pkg.tar.zst      # Arch
 ```
 
 卸载时运行`sh ~/.local/share/mia/uninstall.sh`，或移除软件包`mia`。你的数据会保留在`~/.local/share/mia`。
+
+在Windows上，从releases下载`mia-*-windows-x86_64.zip`，解压后运行其中的`mia.exe`。你的数据会保留在`%LOCALAPPDATA%\mia`。
 
 ## 开始使用
 

@@ -13,7 +13,19 @@ trap 'rm -r "$work"' EXIT
 sed "s/@VERSION@/$version/" packaging/PKGBUILD > "$work/PKGBUILD"
 cp "$archive" "$work/"
 out=$PWD/out
+mkdir -p "$out"
 # Whether its libraries are there is for the computer to say that installs it, not for this one.
 cd "$work"
-CARCH=x86_64 PKGDEST=$out PKGEXT=.pkg.tar.zst \
-    PACKAGER='ashes-io <ashes-io@users.noreply.github.com>' makepkg --nodeps
+make_package=(
+    env CARCH=x86_64 PKGDEST="$work" PKGEXT=.pkg.tar.zst HOME="$work"
+    PACKAGER='ashes-io <ashes-io@users.noreply.github.com>'
+    makepkg --nodeps
+)
+if ((EUID == 0)); then
+    # makepkg refuses to run as root, whereas container jobs enter as uid 0.
+    chown -R nobody "$work"
+    runuser -u nobody -- "${make_package[@]}"
+else
+    "${make_package[@]}"
+fi
+install -m 644 "$work"/*.pkg.tar.zst "$out/"

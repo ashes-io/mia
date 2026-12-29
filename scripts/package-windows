@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Builds mia.exe for 64-bit Windows, checks its command-line entry points, and packs it into out/
+# together with the licences of everything it contains.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+
+# Where the crates lie on this machine concerns nobody.
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+if command -v cygpath > /dev/null 2>&1; then
+    crates="$(cygpath -w "$cargo_home")\\registry\\src=/crates"
+else
+    crates="$cargo_home/registry/src=/crates"
+fi
+MSYS2_ARG_CONV_EXCL='--remap-path-prefix=' \
+    RUSTFLAGS="--remap-path-prefix=$crates" \
+    cargo build --locked --release --package mia --bin mia
+
+program=${CARGO_TARGET_DIR:-target}/release/mia.exe
+expected_version=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+version_output=$("$program" --version | tr -d '\r')
+if [[ $version_output != "mia $expected_version" ]]; then
+    echo "Expected 'mia $expected_version', got '$version_output'" >&2
+    exit 1
+fi
+help_output=$("$program" --help | tr -d '\r')
+if [[ -z ${help_output//[[:space:]]/} ]]; then
+    echo "mia.exe --help produced empty usage" >&2
+    exit 1
+fi
+
+version=$expected_version
+name=mia-$version-windows-x86_64
+tree=$work/$name
+mkdir -p "$tree" out
+
+cp "$program" "$tree/mia.exe"
+cp LICENSE "$tree/LICENSE"
+./scripts/licences > "$tree/licences.txt"
+# Rust says itself what is in its library, which is a part of every program.
+sysroot=$(rustc --print sysroot | tr -d '\r')
+if command -v cygpath > /dev/null 2>&1; then
+    sysroot=$(cygpath -u "$sysroot")
+fi
+cp "$sysroot/share/doc/rust/COPYRIGHT-library.html" "$tree/rust-library.html"
+
+archive=$PWD/out/$name.zip
+rm -f "$archive"
+work_arg=$work
+archive_arg=$archive
+if command -v cygpath > /dev/null 2>&1; then
+    work_arg=$(cygpath -m "$work")
+    archive_arg=$(cygpath -m "$archive")
+fi
+
+py=
+for candidate in python python3; do
+    if command -v "$candidate" > /dev/null 2>&1 && "$candidate" -c 'import zipfile' 2> /dev/null; then
+        py=$candidate
+        break
+    fi
+done
+if [[ -z $py ]]; then
+    echo "Python with zipfile is required to pack $archive" >&2
+    exit 1
+fi
+
+"$py" - "$work_arg" "$name" "$archive_arg" << 'PY'
+import pathlib
+import sys
+import zipfile
+
+work = pathlib.Path(sys.argv[1])
+name = sys.argv[2]
+archive = pathlib.Path(sys.argv[3])
+root = work / name
+
+with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            zf.write(path, path.relative_to(work).as_posix())
+
+expected = {
+    f"{name}/mia.exe",
+    f"{name}/LICENSE",
+    f"{name}/licences.txt",
+    f"{name}/rust-library.html",
+}
+with zipfile.ZipFile(archive, "r") as zf:
+    entries = set(zf.namelist())
+    missing = expected - entries
+    if missing:
+        raise SystemExit(f"missing entries in {archive}: {sorted(missing)}")
+    for item in sorted(expected):
+        if zf.getinfo(item).file_size == 0:
+            raise SystemExit(f"empty entry in {archive}: {item}")
+PY
+ls -lh "$archive"

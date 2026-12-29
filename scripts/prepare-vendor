@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Unpacks the crates for which patches/ holds fixes into vendor/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+rm -rf vendor && mkdir vendor
+for patch in patches/*.patch; do
+    crate=$(basename "$patch" .patch)
+    curl -fsSL "https://static.crates.io/crates/${crate%-*}/$crate.crate" | tar -xz -C vendor
+    patch -d "vendor/$crate" -p1 < "$patch"
+done

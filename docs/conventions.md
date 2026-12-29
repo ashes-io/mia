@@ -26,6 +26,6 @@ Work lands through pull requests. Once a change passes its tests in the containe
 
 A pull request that changes something on screen shows it: pictures of before and after in its description, in light and dark and with the states that matter. A ticket about something on screen gets pictures of how it is, and of the result when it closes. They lie on the branch `pictures`, never on `main`, and contain made-up content only.
 
-GitHub Actions is unused for now; the container test run is the gate.
+The container test run (`scripts/check`) is the development test gate; GitHub Actions builds and publishes multi-platform Linux, Arch Linux and Windows x86-64 releases on `v*` tags.
 
 Finished features are followed by polish rounds over the whole product. Each round uses the built app as a user would, in both modes, themes and languages, and rereads the code; it looks for rough visuals, awkward interaction, slow paths, unclear wording, untested failures and code that could be simpler. What it finds is fixed and merged before the next round starts. Polishing ends with a round that finds nothing worth fixing.

@@ -8,11 +8,6 @@ docker build --tag "$(scripts/image)" docker
 docker build --tag "$(scripts/image user)" --build-arg DEV="$(scripts/image)" \
     --file docker/user.Dockerfile docker
 scripts/box --online bash -euo pipefail -c '
-    rm -rf vendor && mkdir vendor
-    for patch in patches/*.patch; do
-        crate=$(basename "$patch" .patch)
-        curl -fsSL "https://static.crates.io/crates/${crate%-*}/$crate.crate" | tar xz -C vendor
-        patch -d "vendor/$crate" -p1 < "$patch"
-    done
+    ./scripts/prepare-vendor
     cargo fetch
 '
