@@ -213,8 +213,192 @@ impl Workflow {
     }
 }
 
+/// How far into nested schemas and values coercion walks before leaving deeper nodes alone.
+const COERCE_DEPTH: usize = 64;
+
+/// Coerces common model output quirks—omitted optional properties sent as `null` when `null` is not
+/// an allowed type, and JSON-encoded strings sent where structured or typed non-string values are
+/// expected—against a JSON Schema.
+pub fn coerce_to_schema(schema: &Value, value: Value) -> Value {
+    coerce_node(schema, schema, value, COERCE_DEPTH)
+}
+
+fn coerce_node(root: &Value, schema: &Value, value: Value, depth: usize) -> Value {
+    if depth == 0 {
+        return value;
+    }
+    let schema = deref_schema(root, schema);
+    match value {
+        Value::String(raw) => {
+            if !schema_allows_kind(root, schema, "string", 16)
+                && let Ok(parsed) = serde_json::from_str::<Value>(&raw)
+                && !parsed.is_string()
+                && schema_allows_value(root, schema, &parsed, 16)
+            {
+                return coerce_node(root, schema, parsed, depth - 1);
+            }
+            Value::String(raw)
+        }
+        Value::Object(mut map) => {
+            let Some(schema_obj) = schema.as_object() else {
+                return Value::Object(map);
+            };
+            let props = schema_obj.get("properties").and_then(Value::as_object);
+            let required = schema_obj.get("required").and_then(Value::as_array);
+            let is_required =
+                |key: &str| required.is_some_and(|req| req.iter().any(|r| r.as_str() == Some(key)));
+            if let Some(props) = props {
+                map.retain(|key, val| {
+                    if !val.is_null() || is_required(key) {
+                        return true;
+                    }
+                    match props.get(key) {
+                        Some(prop_schema) => schema_allows_kind(root, prop_schema, "null", 16),
+                        None => true,
+                    }
+                });
+            }
+            let additional = schema_obj
+                .get("additionalProperties")
+                .filter(|it| it.is_object());
+            let map = map
+                .into_iter()
+                .map(|(key, val)| {
+                    let sub = props.and_then(|p| p.get(&key)).or(additional);
+                    let val = match sub {
+                        Some(sub) => coerce_node(root, sub, val, depth - 1),
+                        None => val,
+                    };
+                    (key, val)
+                })
+                .collect();
+            Value::Object(map)
+        }
+        Value::Array(items) => {
+            let item_schema = schema
+                .as_object()
+                .and_then(|obj| obj.get("items"))
+                .filter(|it| it.is_object());
+            match item_schema {
+                Some(sub) => Value::Array(
+                    items
+                        .into_iter()
+                        .map(|item| coerce_node(root, sub, item, depth - 1))
+                        .collect(),
+                ),
+                None => Value::Array(items),
+            }
+        }
+        other => other,
+    }
+}
+
+fn deref_schema<'a>(root: &'a Value, mut schema: &'a Value) -> &'a Value {
+    for _ in 0..16 {
+        let Some(target) = schema
+            .as_object()
+            .and_then(|obj| obj.get("$ref"))
+            .and_then(Value::as_str)
+            .and_then(|r| r.strip_prefix('#'))
+            .and_then(|ptr| root.pointer(ptr))
+        else {
+            break;
+        };
+        schema = target;
+    }
+    schema
+}
+
+fn schema_allows_value(root: &Value, schema: &Value, value: &Value, depth: usize) -> bool {
+    match value {
+        Value::Null => schema_allows_kind(root, schema, "null", depth),
+        Value::Bool(_) => schema_allows_kind(root, schema, "boolean", depth),
+        Value::Number(n) if n.is_i64() || n.is_u64() => {
+            schema_allows_kind(root, schema, "integer", depth)
+                || schema_allows_kind(root, schema, "number", depth)
+        }
+        Value::Number(_) => schema_allows_kind(root, schema, "number", depth),
+        Value::String(_) => schema_allows_kind(root, schema, "string", depth),
+        Value::Array(_) => schema_allows_kind(root, schema, "array", depth),
+        Value::Object(_) => schema_allows_kind(root, schema, "object", depth),
+    }
+}
+
+fn value_matches_kind(value: &Value, kind: &str) -> bool {
+    match kind {
+        "null" => value.is_null(),
+        "boolean" => value.is_boolean(),
+        "integer" => value.as_number().is_some_and(|n| n.is_i64() || n.is_u64()),
+        "number" => value.is_number(),
+        "string" => value.is_string(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        _ => false,
+    }
+}
+
+fn schema_allows_kind(root: &Value, schema: &Value, kind: &str, depth: usize) -> bool {
+    if depth == 0 {
+        return true;
+    }
+    match schema {
+        Value::Bool(allowed) => *allowed,
+        Value::Object(map) => {
+            if let Some(target) = map
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|r| r.strip_prefix('#'))
+                .and_then(|ptr| root.pointer(ptr))
+                && !schema_allows_kind(root, target, kind, depth - 1)
+            {
+                return false;
+            }
+            if let Some(declared) = map.get("type") {
+                let matches_one = |t: &str| t == kind || (kind == "integer" && t == "number");
+                let ok = match declared {
+                    Value::String(t) => matches_one(t),
+                    Value::Array(ts) => ts.iter().filter_map(Value::as_str).any(matches_one),
+                    _ => true,
+                };
+                if !ok {
+                    return false;
+                }
+            }
+            if let Some(Value::Array(items)) = map.get("enum")
+                && !items.iter().any(|item| value_matches_kind(item, kind))
+            {
+                return false;
+            }
+            if let Some(constant) = map.get("const")
+                && !value_matches_kind(constant, kind)
+            {
+                return false;
+            }
+            for keyword in ["anyOf", "oneOf"] {
+                if let Some(Value::Array(branches)) = map.get(keyword)
+                    && !branches
+                        .iter()
+                        .any(|b| schema_allows_kind(root, b, kind, depth - 1))
+                {
+                    return false;
+                }
+            }
+            if let Some(Value::Array(branches)) = map.get("allOf")
+                && !branches
+                    .iter()
+                    .all(|b| schema_allows_kind(root, b, kind, depth - 1))
+            {
+                return false;
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use uuid::Uuid;
 
     use super::*;
@@ -288,6 +472,67 @@ mod tests {
                 state: CallState::Unjoined(Value::Null),
                 ..call("2", None)
             }]
+        );
+    }
+
+    #[test]
+    fn coerce_to_schema_strips_disallowed_optional_nulls_and_parses_stringified_json_values() {
+        let schema = json!({
+            "$defs": {
+                "step": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "line": {"type": "integer"},
+                        "note": {"type": ["string", "null"]},
+                    },
+                    "required": ["title"],
+                }
+            },
+            "type": "object",
+            "properties": {
+                "lines": {"type": "integer"},
+                "ok": {"type": "boolean"},
+                "files": {"type": "array", "items": {"type": "string"}},
+                "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+                "summary": {"type": ["string", "null"]},
+                "raw": {"type": "string"},
+            },
+            "required": ["lines", "raw"],
+        });
+
+        let given = json!({
+            "lines": "258",
+            "ok": null,
+            "files": "[\"src/lib.rs\", \"src/main.rs\"]",
+            "steps": "[{\"title\": \"Check\", \"line\": null, \"note\": null}]",
+            "summary": null,
+            "raw": "{\"kept_as_string\": true}",
+            "unknown_null": null,
+        });
+
+        assert_eq!(
+            coerce_to_schema(&schema, given),
+            json!({
+                "lines": 258,
+                "files": ["src/lib.rs", "src/main.rs"],
+                "steps": [{"title": "Check", "note": null}],
+                "summary": null,
+                "raw": "{\"kept_as_string\": true}",
+                "unknown_null": null,
+            })
+        );
+
+        // Required nulls are never stripped, and top-level stringified objects are parsed and coerced.
+        let stringified =
+            json!("{\"lines\": null, \"ok\": \"true\", \"files\": null, \"raw\": \"hi\"}");
+        assert_eq!(
+            coerce_to_schema(&schema, stringified),
+            json!({
+                "lines": null,
+                "ok": true,
+                "raw": "hi",
+            })
         );
     }
 }

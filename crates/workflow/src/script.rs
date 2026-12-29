@@ -16,8 +16,8 @@ use starlark::{
 };
 
 use crate::{
-    Answers, Call, Error, Fault, Input, Job, Limits, Line, Next, Place, Position, Progress,
-    form::form,
+    Answers, Input, Limits, Next, Progress, ScriptCall, ScriptError, ScriptFault, ScriptJob,
+    ScriptLine, ScriptPosition, form::form,
 };
 
 /// Python as far as models write it out of habit. A script is one file and cannot load others.
@@ -42,7 +42,7 @@ static GLOBALS: LazyLock<Globals> = LazyLock::new(|| {
 ///
 /// The limits stop a script that does too much by mistake. One that is made for it can still use up
 /// the memory of the process or its stack, which ends the process.
-pub fn run(input: &Input) -> Result<Progress, Error> {
+pub fn run(input: &Input) -> Result<Progress, ScriptError> {
     let limits = input.limits;
     let script = AstModule::parse("workflow", input.script.clone(), &DIALECT)
         .map_err(|error| told(&error))?;
@@ -63,9 +63,9 @@ pub fn run(input: &Input) -> Result<Progress, Error> {
         Ok(()) => Next::End(run.output),
         Err(error) if waits(&error) => Next::Wait(run.waiting),
         Err(error) if steps > limits.steps => {
-            return Err(Error {
+            return Err(ScriptError {
                 position: error.span().map(position),
-                fault: Fault::TooManySteps(limits.steps),
+                fault: ScriptFault::TooManySteps(limits.steps),
             });
         }
         Err(error) => return Err(told(&error)),
@@ -100,9 +100,9 @@ struct Run {
     named: HashMap<String, (String, Option<String>)>,
     phase: Option<String>,
     phases: Vec<String>,
-    log: Vec<Line>,
+    log: Vec<ScriptLine>,
     output: String,
-    waiting: Vec<Call>,
+    waiting: Vec<ScriptCall>,
 }
 
 impl Run {
@@ -122,54 +122,50 @@ impl Run {
         self.phase = Some(phase);
     }
 
-    fn next_place(&mut self) -> Place {
+    fn next_place(&mut self) -> String {
         *self.place.last_mut().expect("the outermost level stays") += 1;
         let numbers: Vec<_> = self.place.iter().map(usize::to_string).collect();
-        Place(numbers.join("."))
+        numbers.join(".")
     }
 
     /// From here on, places are inside of this item.
     fn enter(&mut self, index: usize) -> Result<(), Stop> {
         self.items += 1;
         if self.items > self.limits.steps {
-            return Err(Fault::TooManySteps(self.limits.steps).into());
+            return Err(ScriptFault::TooManySteps(self.limits.steps).into());
         }
         self.place.extend([index + 1, 0]);
         Ok(())
     }
 
     /// The result of the next call, or why there is none. The call is noted if it has to wait.
-    fn ask(&mut self, job: Job, position: Option<Position>) -> Result<Json, Stop> {
+    fn ask(&mut self, job: ScriptJob, position: Option<ScriptPosition>) -> Result<Json, Stop> {
         let place = self.next_place();
         self.calls += 1;
         if self.calls > self.limits.agents {
-            return Err(Fault::TooManyAgents(self.limits.agents).into());
+            return Err(ScriptFault::TooManyAgents(self.limits.agents).into());
         }
         if let Some(name) = &job.name {
             let first = || (job.duty.clone(), job.entry.clone());
             let (duty, entry) = self.named.entry(name.clone()).or_insert_with(first);
             if (&*duty, &*entry) != (&job.duty, &job.entry) {
-                return Err(Fault::TwoWithOneName(name.clone()).into());
+                return Err(ScriptFault::TwoWithOneName(name.clone()).into());
             }
         }
         match self.answers.get(&place) {
-            Some(answer) if answer.job != job => Err(Fault::Changed.into()),
+            Some(answer) if answer.job != job => Err(ScriptFault::Changed.into()),
             Some(answer) => match &answer.result {
                 Ok(result) => Ok(result.clone()),
                 Err(why) => {
                     let why = why.clone();
-                    Err(Fault::Failed { place, why }.into())
+                    Err(ScriptFault::AgentFailed { place, why }.into())
                 }
             },
             None => {
-                form(&job.schema).map_err(Fault::Script)?;
+                form(&job.schema).map_err(ScriptFault::Wrong)?;
                 let phase = self.phase.clone();
-                self.waiting.push(Call {
-                    place,
-                    position,
-                    phase,
-                    job,
-                });
+                self.waiting
+                    .push(ScriptCall::new(place, phase, job).at(position));
                 Err(Stop::Waiting)
             }
         }
@@ -187,7 +183,7 @@ fn building_blocks(builder: &mut GlobalsBuilder) {
         let text = line(values);
         RUN.with_borrow_mut(|run| {
             let phase = run.phase.clone();
-            run.log.push(Line { phase, text });
+            run.log.push(ScriptLine { phase, text });
         });
         Ok(NoneType)
     }
@@ -217,7 +213,7 @@ fn building_blocks(builder: &mut GlobalsBuilder) {
                 .map(|(key, value)| Ok((key, value.to_json_value()?)))
                 .collect::<starlark::Result<_>>()?,
         };
-        let job = Job {
+        let job = ScriptJob {
             prompt,
             duty,
             schema,
@@ -228,7 +224,7 @@ fn building_blocks(builder: &mut GlobalsBuilder) {
         let result = RUN.with_borrow_mut(|run| run.ask(job, position));
         match (result, on_failure) {
             (Ok(result), _) => Ok(eval.heap().alloc(result)),
-            (Err(Stop::Fault(Fault::Failed { .. })), Some(instead)) => Ok(instead),
+            (Err(Stop::Fault(ScriptFault::AgentFailed { .. })), Some(instead)) => Ok(instead),
             (Err(stop), _) => Err(stop.into()),
         }
     }
@@ -291,7 +287,7 @@ enum Stop {
     #[error("waiting for an agent")]
     Waiting,
     #[error(transparent)]
-    Fault(#[from] Fault),
+    Fault(#[from] ScriptFault),
 }
 
 impl From<Stop> for starlark::Error {
@@ -311,8 +307,8 @@ fn waits(error: &starlark::Error) -> bool {
     matches!(stop(error), Some(Stop::Waiting))
 }
 
-fn told(error: &starlark::Error) -> Error {
-    Error {
+fn told(error: &starlark::Error) -> ScriptError {
+    ScriptError {
         position: error.span().map(position),
         fault: match stop(error) {
             Some(Stop::Fault(fault)) => fault.clone(),
@@ -323,15 +319,15 @@ fn told(error: &starlark::Error) -> Error {
                         " (in Starlark adjacent string literals do not concatenate; join them with `+`)",
                     );
                 }
-                Fault::Script(text)
+                ScriptFault::Wrong(text)
             }
         },
     }
 }
 
-fn position(span: &FileSpan) -> Position {
+fn position(span: &FileSpan) -> ScriptPosition {
     let begin = span.resolve_span().begin;
-    Position {
+    ScriptPosition {
         line: begin.line + 1,
         column: begin.column + 1,
     }

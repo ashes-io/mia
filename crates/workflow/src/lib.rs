@@ -24,13 +24,16 @@ mod apart;
 mod form;
 mod script;
 
-use std::{collections::HashMap, fmt};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use apart::{COMMAND, check_apart, run_apart, serve};
+pub use apart::{COMMAND, run_apart, serve};
 pub use form::check;
+pub use mia_domain::{
+    ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine, ScriptPosition, coerce_to_schema,
+};
 pub use script::run;
 
 /// A script and all that decides how far it comes.
@@ -42,8 +45,9 @@ pub struct Input {
     pub limits: Limits,
 }
 
-/// What the calls of a script have led to so far, by their places.
-pub type Answers = HashMap<Place, Answer>;
+/// What the calls of a script have led to so far, by their places (`3` for the third call, `3.2.1`
+/// for the first one of its second item).
+pub type Answers = HashMap<String, Answer>;
 
 /// How far a script comes with the results that there are.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -51,14 +55,8 @@ pub struct Progress {
     /// The names of all phases that have begun, in the order in which the script comes to them.
     pub phases: Vec<String>,
     /// All that it has logged since the start.
-    pub log: Vec<Line>,
+    pub log: Vec<ScriptLine>,
     pub next: Next,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Line {
-    pub phase: Option<String>,
-    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,58 +64,18 @@ pub enum Next {
     /// The script needs the results of these calls, and there is at least one. All of them can be
     /// worked on at the same time, except that an agent with a name does one thing after the other.
     /// A call is in here every time until its result is known.
-    Wait(Vec<Call>),
+    Wait(Vec<ScriptCall>),
     /// The script is through, and this is what it has printed.
     End(String),
-}
-
-/// One call of `agent`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Call {
-    pub place: Place,
-    pub position: Option<Position>,
-    pub phase: Option<String>,
-    pub job: Job,
-}
-
-/// What a script wants from an agent.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Job {
-    pub prompt: String,
-    pub duty: String,
-    /// The JSON Schema of the result.
-    pub schema: Map<String, Value>,
-    /// Calls with the same name are for the same agent. They have the same duty and entry.
-    pub name: Option<String>,
-    /// Which entry of the team is to do it, in the words that stand there.
-    pub entry: Option<String>,
 }
 
 /// How a call went.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     /// What was asked, to notice when the script asks for something else at the same place.
-    pub job: Job,
+    pub job: ScriptJob,
     /// The result, or why there is none.
     pub result: Result<Value, String>,
-}
-
-/// Which call of a script it is. This stays the same however often the script runs, and whichever
-/// results are there first: `3` is the third call, and `3.2.1` the first one for its second item.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Place(pub String);
-
-impl fmt::Display for Place {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// Where something is in the text of a script. Both numbers begin with 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Position {
-    pub line: usize,
-    pub column: usize,
 }
 
 /// How much a script may do before it is stopped.
@@ -139,38 +97,4 @@ impl Default for Limits {
             seconds: 10,
         }
     }
-}
-
-/// Why a script cannot go on.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, thiserror::Error)]
-#[error("{fault}")]
-pub struct Error {
-    pub position: Option<Position>,
-    pub fault: Fault,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-pub enum Fault {
-    /// The script is wrong. The interpreter says how, in English.
-    #[error("{0}")]
-    Script(String),
-    /// The script had nothing to go on with when the call at this place failed.
-    #[error("the agent has failed: {why}")]
-    Failed { place: Place, why: String },
-    /// The script depends on something that is not the same every time, such as which item of
-    /// `parallel` is through first.
-    #[error("this call asked for something else when its result was given")]
-    Changed,
-    #[error("\"{0}\" has another duty or entry in an earlier call")]
-    TwoWithOneName(String),
-    #[error("the script asks for more than {0} agents")]
-    TooManyAgents(usize),
-    #[error("the script has taken more than {0} steps")]
-    TooManySteps(u64),
-    #[error("the script has taken more than {0} seconds")]
-    TooLong(u64),
-    /// The program that ran the script has ended or answered nonsense. Mostly the script has used
-    /// up its memory or its stack. The system says how it ended, in English.
-    #[error("the program that runs the script has failed: {0}")]
-    Broken(String),
 }

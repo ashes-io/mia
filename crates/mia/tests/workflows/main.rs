@@ -3,13 +3,14 @@
 use std::path::Path;
 
 use mia_workflow::{
-    Answer, Error, Fault, Input, Limits, Next, Position, Progress, check_apart, run, run_apart,
+    Answer, Input, Limits, Next, Progress, ScriptError, ScriptFault, ScriptPosition, check, run,
+    run_apart,
 };
 use serde_json::{Value, json};
 
 const MIA: &str = env!("CARGO_BIN_EXE_mia");
 
-fn apart(script: &str) -> Result<Progress, Error> {
+fn apart(script: &str) -> Result<Progress, ScriptError> {
     let input = Input {
         script: script.to_owned(),
         ..Input::default()
@@ -18,11 +19,11 @@ fn apart(script: &str) -> Result<Progress, Error> {
 }
 
 #[track_caller]
-fn broken(result: Result<Progress, Error>) -> String {
+fn broken(result: Result<Progress, ScriptError>) -> String {
     match result {
-        Err(Error {
+        Err(ScriptError {
             position: None,
-            fault: Fault::Broken(reason),
+            fault: ScriptFault::Broken(reason),
         }) => reason,
         other => panic!("{other:?}"),
     }
@@ -71,16 +72,16 @@ print(parallel(args["files"], one))
     assert_eq!(steps, 2);
 }
 
-/// The words for a schema that eats up its program are for the agent as well.
+/// Pathologically deep schemas are refused in-process without overflowing the stack.
 #[test]
 fn what_is_wrong_with_a_result_comes_back() {
-    let check = |schema: Value| {
+    let validate = |schema: Value| {
         let schema = schema.as_object().unwrap();
-        check_apart(Path::new(MIA), schema, &json!("aaaa"))
+        check(schema, json!("aaaa"))
     };
-    assert_eq!(check(json!({"type": "string"})), Ok(()));
+    assert_eq!(validate(json!({"type": "string"})), Ok(json!("aaaa")));
     let words = "the result: value is not of type \"array\"";
-    assert_eq!(check(json!({"type": "array"})), Err(words.to_owned()));
+    assert_eq!(validate(json!({"type": "array"})), Err(words.to_owned()));
     let defs: serde_json::Map<_, _> = (0..30_000)
         .map(|n| {
             (
@@ -91,17 +92,17 @@ fn what_is_wrong_with_a_result_comes_back() {
         .chain([("d30000".to_owned(), json!({"type": "string"}))])
         .collect();
     let deep = json!({"$defs": defs, "$ref": "#/$defs/d0"});
-    let reason = check(deep).unwrap_err();
-    assert!(!reason.contains("core dumped"), "{reason}");
+    let reason = validate(deep).unwrap_err();
+    assert!(reason.contains("the schema"), "{reason}");
 }
 
 #[test]
 fn a_mistake_in_a_script_comes_back_with_its_place() {
-    let Err(Error { position, fault }) = apart("x = 1\ny = x.nothing\n") else {
+    let Err(ScriptError { position, fault }) = apart("x = 1\ny = x.nothing\n") else {
         panic!("it has a mistake");
     };
-    assert_eq!(position, Some(Position { line: 2, column: 5 }));
-    assert!(matches!(fault, Fault::Script(_)), "{fault}");
+    assert_eq!(position, Some(ScriptPosition { line: 2, column: 5 }));
+    assert!(matches!(fault, ScriptFault::Wrong(_)), "{fault}");
 }
 
 /// The limits of the interpreter do not see any of these.
@@ -130,7 +131,7 @@ fn a_script_that_takes_too_long_is_ended() {
         ..Input::default()
     };
     let error = run_apart(Path::new(MIA), &input).unwrap_err();
-    assert_eq!(error.fault, Fault::TooLong(1));
+    assert_eq!(error.fault, ScriptFault::TooLong(1));
 }
 
 #[test]
