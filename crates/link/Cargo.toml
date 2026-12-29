@@ -21,7 +21,6 @@ mia-models.workspace = true
 mia-terminal.workspace = true
 qoi.workspace = true
 ring.workspace = true
-rustix = { workspace = true, features = ["fs", "net", "process"] }
 rustls.workspace = true
 rustls-pki-types.workspace = true
 serde.workspace = true
@@ -31,6 +30,9 @@ thiserror.workspace = true
 tungstenite.workspace = true
 uuid.workspace = true
 webpki-roots.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs", "net", "process"] }
 
 [dev-dependencies]
 jiff.workspace = true

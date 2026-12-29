@@ -3,12 +3,13 @@
 
 mod browser;
 
+#[cfg(unix)]
+use std::os::unix::process::CommandExt as _;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
     fmt::Display,
     io,
-    os::unix::process::CommandExt as _,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -42,11 +43,14 @@ use mia_service::{Call, Desktop, Mia, Notice, Noticeboard, Request, Wish, Word};
 use mia_ui::{
     Assets, Away, Closeup, Earlier, Excerpt, Host, MainWindow, News, Page, TellReview, Warning,
 };
+#[cfg(unix)]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
 use self::browser::Linked;
-use crate::{complaint::Complaint, debug::Desk, login::Login, reach, remote, startup};
+#[cfg(unix)]
+use crate::startup;
+use crate::{complaint::Complaint, debug::Desk, login::Login, reach, remote};
 
 /// How many entries of a transcript are fetched with each step back.
 const PAGE: u32 = 100;
@@ -93,7 +97,13 @@ pub fn open(mia: Mia, call: Call) -> Result<(), Complaint> {
         if remote::load_target(&itself.data)?.is_some() {
             stop_local_service(&itself, &check_build);
         }
+        #[cfg(unix)]
         return Err(itself.command().exec().into());
+        #[cfg(windows)]
+        {
+            itself.command().spawn()?;
+            return Ok(());
+        }
     }
     Ok(())
 }
@@ -124,10 +134,13 @@ async fn show(
     restart: Rc<Cell<bool>>,
     cx: &mut AsyncApp,
 ) -> Result<Rc<Link>, Complaint> {
+    #[cfg(unix)]
     let environment = GraphicalEnvironment {
         activation_token: call.desktop.activation_token().map(Into::into),
         ..GraphicalEnvironment::detect()
     };
+    #[cfg(windows)]
+    let environment = GraphicalEnvironment::detect();
     let request = WindowingRequest::Windowed(environment);
     let reached = cx.update(|cx| cx.request_windowing(request)).await;
     reached.map_err(quoted(Complaint::ClosedDesktop))?;
@@ -860,6 +873,7 @@ impl Host for Behind {
 }
 
 /// Brings the window to the front with what the user's last press has given.
+#[cfg(unix)]
 fn come_to_front(window: &Entity<MainWindow>, desktop: &Desktop, is_new: bool, cx: &mut AsyncApp) {
     in_window(window, cx, |window, cx| {
         let display = cx.graphical_environment().and_then(|it| it.x11_display);
@@ -882,6 +896,13 @@ fn come_to_front(window: &Entity<MainWindow>, desktop: &Desktop, is_new: bool, c
     });
 }
 
+#[cfg(windows)]
+fn come_to_front(window: &Entity<MainWindow>, _desktop: &Desktop, is_new: bool, cx: &mut AsyncApp) {
+    if !is_new {
+        in_window(window, cx, |window, _| window.activate_window());
+    }
+}
+
 /// Does nothing if the user has closed the window in the meantime.
 fn in_window(
     window: &Entity<MainWindow>,
@@ -893,6 +914,7 @@ fn in_window(
 }
 
 /// The number that the window has on an X server.
+#[cfg(unix)]
 pub fn x11_window(window: &Window) -> Option<u32> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),

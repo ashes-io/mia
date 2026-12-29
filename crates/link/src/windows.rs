@@ -1,12 +1,8 @@
 use std::{
     collections::{BTreeMap, VecDeque},
-    fs::{self, Permissions},
+    fs,
     future::pending,
     io, mem,
-    os::unix::{
-        fs::PermissionsExt as _,
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Weak,
@@ -15,20 +11,41 @@ use std::{
     thread,
     time::Duration,
 };
+#[cfg(unix)]
+use std::{
+    fs::Permissions,
+    os::unix::{
+        fs::PermissionsExt as _,
+        net::{UnixListener, UnixStream},
+    },
+};
+#[cfg(windows)]
+use std::{
+    io::Read as _,
+    net::{TcpListener, TcpStream},
+};
 
 use jiff::Timestamp;
 use mia_browser::{Browser, Event, Events, PageId, Size, View};
 use mia_domain::{Command, Refused, Secret, Trouble, Workbench};
 use mia_engine::{Answer, Engine, Follower, News};
 use mia_terminal::{Relay, Terminal};
+#[cfg(windows)]
+use ring::rand::{SecureRandom as _, SystemRandom};
 use serde::Serialize;
 use serde_json::Value;
+#[cfg(windows)]
+use subtle::ConstantTimeEq as _;
 use tungstenite::protocol::Role;
 use uuid::Uuid;
 
+#[cfg(windows)]
+use crate::carrier::LocalTcp;
+#[cfg(unix)]
+use crate::carrier::of_this_user;
 use crate::{
     Build, End, Reply,
-    carrier::{Carrier, of_this_user},
+    carrier::Carrier,
     download::Download,
     edits::Edits,
     errands::{Errand, Errands, either},
@@ -107,6 +124,8 @@ type DoneCommands = Arc<Mutex<VecDeque<(Uuid, Result<(), Refused>)>>>;
 struct Shared {
     build: Build,
     socket: PathBuf,
+    #[cfg(windows)]
+    poke_port: u16,
     hear: Box<dyn Fn(Heard) + Send + Sync>,
     /// `None` until it is known. Nobody keeps the engine beyond the lock.
     shown: RwLock<Option<State>>,
@@ -148,6 +167,7 @@ impl Windows {
     /// away, so the caller has made sure that no other service uses the folder.
     ///
     /// `hear` is called on many threads and must not block.
+    #[cfg(unix)]
     pub fn admit(
         run: &Path,
         build: Build,
@@ -175,6 +195,46 @@ impl Windows {
         thread::Builder::new().name("windows".into()).spawn({
             let shared = shared.clone();
             move || shared.accept(&listener)
+        })?;
+        Ok(Self(shared))
+    }
+
+    #[cfg(windows)]
+    pub fn admit(
+        run: &Path,
+        build: Build,
+        hear: impl Fn(Heard) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        fs::create_dir_all(run)?;
+        let socket = socket(run);
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let poke_port = listener.local_addr()?.port();
+        let mut cookie = [0_u8; 32];
+        SystemRandom::new()
+            .fill(&mut cookie)
+            .map_err(|_| io::Error::other("cannot draw random cookie"))?;
+        let tmp = run.join(".window.sock.tmp");
+        fs::write(
+            &tmp,
+            format!("{poke_port} {}\n", crate::remote::hex_encode(&cookie)),
+        )?;
+        let _ = fs::remove_file(&socket);
+        fs::rename(&tmp, &socket)?;
+        let shared = Arc::new(Shared {
+            build,
+            socket,
+            poke_port,
+            hear: Box::new(hear),
+            shown: RwLock::default(),
+            callers: Mutex::default(),
+            left: Condvar::new(),
+            next: AtomicU64::new(1),
+            download: Download::default(),
+            done_commands: Arc::default(),
+        });
+        thread::Builder::new().name("windows".into()).spawn({
+            let shared = shared.clone();
+            move || shared.accept(&listener, cookie)
         })?;
         Ok(Self(shared))
     }
@@ -266,8 +326,16 @@ impl Shared {
         }
         // Wakes the thread that listens, which then sees that it is over. Whoever is hung up on
         // may start another service at once, so all this comes before.
-        let _ = UnixStream::connect(&self.socket);
-        let _ = fs::remove_file(&self.socket);
+        #[cfg(unix)]
+        {
+            let _ = UnixStream::connect(&self.socket);
+            let _ = fs::remove_file(&self.socket);
+        }
+        #[cfg(windows)]
+        {
+            let _ = fs::remove_file(&self.socket);
+            let _ = TcpStream::connect(("127.0.0.1", self.poke_port));
+        }
         {
             let callers = self.callers();
             let goodbye = callers.known.values().filter(|_| with_goodbye);
@@ -297,6 +365,7 @@ impl Shared {
         drop(shown);
     }
 
+    #[cfg(unix)]
     fn accept(self: Arc<Self>, listener: &UnixListener) {
         for stream in listener.incoming() {
             let served = stream.and_then(|stream| {
@@ -312,6 +381,59 @@ impl Shared {
                 Err(_) => thread::sleep(Duration::from_millis(100)),
             }
         }
+    }
+
+    #[cfg(windows)]
+    fn accept(self: Arc<Self>, listener: &TcpListener, cookie: [u8; 32]) {
+        for stream in listener.incoming() {
+            if self.callers().closed {
+                return;
+            }
+            match stream.and_then(|stream| self.let_in_local_tcp(stream, cookie)) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn let_in_local_tcp(
+        self: &Arc<Self>,
+        mut stream: TcpStream,
+        expected: [u8; 32],
+    ) -> io::Result<bool> {
+        let _ = stream.set_nodelay(true);
+        let carrier: Arc<dyn Carrier> = Arc::new(LocalTcp(stream.try_clone()?));
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut callers = self.callers();
+        if callers.closed {
+            return Ok(false);
+        }
+        callers.carriers.insert(id, carrier.clone());
+        drop(callers);
+        let shared = self.clone();
+        let thread = thread::Builder::new().name("caller".into());
+        let spawned = thread.spawn(move || {
+            let admitted = stream
+                .set_read_timeout(Some(crate::frames::MEETING))
+                .and_then(|()| {
+                    let mut given = [0_u8; 32];
+                    stream.read_exact(&mut given)?;
+                    Ok(bool::from(given.ct_eq(&expected)))
+                });
+            if matches!(admitted, Ok(true)) {
+                let _ = shared.serve(id, carrier);
+            } else {
+                carrier.hang_up();
+            }
+            shared.callers().carriers.remove(&id);
+            shared.left.notify_all();
+        });
+        if spawned.is_err() {
+            self.callers().carriers.remove(&id);
+        }
+        spawned.map(|_| true)
     }
 
     fn let_in(self: &Arc<Self>, carrier: Arc<dyn Carrier>) -> io::Result<bool> {

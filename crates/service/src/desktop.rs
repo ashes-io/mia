@@ -35,8 +35,14 @@ impl Desktop {
     }
 
     /// Whether a window can open there.
+    #[cfg(unix)]
     pub fn has_display(&self) -> bool {
         DISPLAYS.iter().any(|name| self.text(name).is_some())
+    }
+
+    #[cfg(windows)]
+    pub fn has_display(&self) -> bool {
+        true
     }
 
     /// Lets a window come to the front on Wayland.

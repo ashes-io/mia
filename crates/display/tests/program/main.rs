@@ -1,4 +1,5 @@
 //! The display as a program on it sees it, and what mia sees of the program.
+#![cfg(unix)]
 
 mod guest;
 

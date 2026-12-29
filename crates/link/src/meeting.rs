@@ -1,8 +1,11 @@
 //! How a window or another program finds the service, and how the two make sure of each other.
 
+#[cfg(unix)]
+use std::os::unix::{fs::MetadataExt as _, net::UnixStream};
+#[cfg(windows)]
+use std::{env, io::Write as _, net::TcpStream, time::UNIX_EPOCH};
 use std::{
     fs, io,
-    os::unix::{fs::MetadataExt as _, net::UnixStream},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -13,9 +16,13 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tungstenite::protocol::Role;
 
+#[cfg(windows)]
+use crate::carrier::LocalTcp;
+#[cfg(unix)]
+use crate::carrier::of_this_user;
 use crate::{
     Reply,
-    carrier::{Carrier, of_this_user},
+    carrier::Carrier,
     frames::{self, Frame, Frames, Voice},
     pages::SharedMemory,
     questions::Question,
@@ -29,11 +36,25 @@ pub struct Build(String);
 
 impl Build {
     /// Two files are two builds, even if they have the same version.
+    #[cfg(unix)]
     pub fn of_this_program() -> io::Result<Self> {
         // This is the right one even after an update has put another in its place.
         let file = fs::metadata("/proc/self/exe")?;
         let version = env!("CARGO_PKG_VERSION");
         let (size, seconds, nanoseconds) = (file.size(), file.mtime(), file.mtime_nsec());
+        Ok(Self(format!("{version} {size} {seconds}.{nanoseconds:09}")))
+    }
+
+    #[cfg(windows)]
+    pub fn of_this_program() -> io::Result<Self> {
+        let file = env::current_exe().and_then(fs::metadata)?;
+        let version = env!("CARGO_PKG_VERSION");
+        let size = file.len();
+        let (seconds, nanoseconds) = file
+            .modified()
+            .ok()
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+            .map_or((0, 0), |age| (age.as_secs(), age.subsec_nanos()));
         Ok(Self(format!("{version} {size} {seconds}.{nanoseconds:09}")))
     }
 
@@ -146,6 +167,7 @@ pub fn end(run: &Path, when: End) -> io::Result<()> {
     }
 }
 
+#[cfg(unix)]
 fn connect_here(run: &Path) -> io::Result<Option<Arc<dyn Carrier>>> {
     use io::ErrorKind::{ConnectionRefused, NotFound};
     match UnixStream::connect(socket(run)) {
@@ -153,6 +175,57 @@ fn connect_here(run: &Path) -> io::Result<Option<Arc<dyn Carrier>>> {
         Err(error) if matches!(error.kind(), ConnectionRefused | NotFound) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+#[cfg(windows)]
+fn connect_here(run: &Path) -> io::Result<Option<Arc<dyn Carrier>>> {
+    use io::ErrorKind::{
+        AddrNotAvailable, BrokenPipe, ConnectionRefused, ConnectionReset, NotFound, TimedOut,
+    };
+    let text = match fs::read_to_string(socket(run)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let Some((port, cookie)) = parse_local_socket(&text) else {
+        return Ok(None);
+    };
+    let mut stream = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(stream) => stream,
+        Err(error)
+            if matches!(
+                error.kind(),
+                ConnectionRefused | TimedOut | AddrNotAvailable
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    let _ = stream.set_nodelay(true);
+    stream.set_write_timeout(Some(frames::MEETING))?;
+    if let Err(error) = stream.write_all(&cookie) {
+        return match error.kind() {
+            BrokenPipe | ConnectionReset | TimedOut => Ok(None),
+            _ => Err(error),
+        };
+    }
+    Ok(Some(Arc::new(LocalTcp(stream))))
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn parse_local_socket(text: &str) -> Option<(u16, [u8; 32])> {
+    let mut parts = text.split_whitespace();
+    let port: u16 = parts.next()?.parse().ok()?;
+    let hex = parts.next()?;
+    if port == 0 || hex.len() != 64 || parts.next().is_some() {
+        return None;
+    }
+    let mut cookie = [0_u8; 32];
+    for (i, slot) in cookie.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some((port, cookie))
 }
 
 /// Says hello to whoever is at the other end.
@@ -245,5 +318,20 @@ impl Caller {
         say(&voice, purpose)?;
         frames.settle()?;
         Ok((voice, frames))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote::hex_encode;
+
+    #[test]
+    fn local_socket_record_round_trips_port_and_cookie() {
+        let cookie = [0x5a_u8; 32];
+        let text = format!("49152 {}\n", hex_encode(&cookie));
+        assert_eq!(parse_local_socket(&text), Some((49152, cookie)));
+        assert_eq!(parse_local_socket("0 ".to_owned().as_str()), None);
+        assert_eq!(parse_local_socket("49152 short"), None);
     }
 }

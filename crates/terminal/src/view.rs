@@ -11,6 +11,7 @@ use alacritty_terminal::{
         viewport_to_point,
     },
 };
+#[cfg(unix)]
 use rustix::termios::{Winsize, tcsetwinsize};
 
 use crate::{
@@ -86,6 +87,7 @@ impl Terminal {
     pub fn resize(&self, size: Size) {
         let size = size.at_least_one_character();
         match &self.shared.program {
+            #[cfg(unix)]
             Program::Here { pty, .. } if size != self.size() => {
                 let mut reader = lock(&self.shared.reader);
                 self.shared.resize(&mut reader, size);
@@ -99,6 +101,12 @@ impl Terminal {
                         ws_ypixel: size.lines.saturating_mul(size.cell_height),
                     },
                 );
+            }
+            #[cfg(windows)]
+            Program::Here { requests } if size != self.size() => {
+                let mut reader = lock(&self.shared.reader);
+                self.shared.resize(&mut reader, size);
+                requests.send(crate::pump::Request::Resize(size.window_size()));
             }
             Program::Here { .. } => {}
             // Others may look at it in another size, so asking again and again would never end.

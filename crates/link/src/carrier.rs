@@ -4,11 +4,12 @@
 use std::{
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
-    os::unix::net::UnixStream,
-    sync::Arc,
     time::Duration,
 };
+#[cfg(unix)]
+use std::{os::unix::net::UnixStream, sync::Arc};
 
+#[cfg(unix)]
 use rustix::{
     net::sockopt::socket_peercred,
     process::{Uid, geteuid},
@@ -38,6 +39,7 @@ pub trait Carrier: Send + Sync {
     }
 }
 
+#[cfg(unix)]
 impl Carrier for UnixStream {
     fn read(&self, into: &mut [u8]) -> io::Result<usize> {
         Read::read(&mut &*self, into)
@@ -84,6 +86,33 @@ impl Carrier for TcpStream {
     }
 }
 
+/// A loopback TCP connection on this machine that has proved possession of the user's cookie.
+#[cfg(any(windows, test))]
+pub struct LocalTcp(pub TcpStream);
+
+#[cfg(any(windows, test))]
+impl Carrier for LocalTcp {
+    fn read(&self, into: &mut [u8]) -> io::Result<usize> {
+        self.0.read(into)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn wait_at_most(&self, reading: Duration, writing: Option<Duration>) -> io::Result<()> {
+        self.0.wait_at_most(reading, writing)
+    }
+
+    fn hang_up(&self) {
+        self.0.hang_up();
+    }
+
+    fn is_here(&self) -> bool {
+        true
+    }
+}
+
 impl<C: Carrier + ?Sized> Carrier for Box<C> {
     fn read(&self, into: &mut [u8]) -> io::Result<usize> {
         (**self).read(into)
@@ -111,6 +140,7 @@ impl<C: Carrier + ?Sized> Carrier for Box<C> {
 }
 
 /// A connection on this machine. It fails if a process of another user is at the other end.
+#[cfg(unix)]
 pub fn of_this_user(stream: UnixStream) -> io::Result<Arc<dyn Carrier>> {
     match is_from(&stream, geteuid())? {
         true => Ok(Arc::new(stream)),
@@ -118,14 +148,28 @@ pub fn of_this_user(stream: UnixStream) -> io::Result<Arc<dyn Carrier>> {
     }
 }
 
+#[cfg(unix)]
 fn is_from(stream: &UnixStream, user: Uid) -> io::Result<bool> {
     Ok(socket_peercred(stream)?.uid == user)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use super::*;
 
+    #[test]
+    fn local_tcp_counts_as_here_while_plain_tcp_does_not() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        assert!(!Carrier::is_here(&client));
+        assert!(Carrier::is_here(&LocalTcp(server)));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn a_foreign_user_is_told_from_the_own_one() {
         let (stream, _other) = UnixStream::pair().unwrap();

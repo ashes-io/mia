@@ -1,9 +1,12 @@
 //! `codex app-server`, which speaks JSON-RPC: in lines over its standard input and output, or on a
 //! socket that it shares with others.
 
+#[cfg(windows)]
+use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     fs,
-    os::unix::net::UnixStream,
     path::Path,
     process::Command,
     time::{Duration, Instant},
@@ -65,6 +68,7 @@ impl Server {
     }
 
     /// Starts a server on this socket, where others can talk to it as well.
+    #[cfg(unix)]
     pub fn listen(
         mut command: Command,
         socket: &Path,
@@ -77,6 +81,43 @@ impl Server {
         let stream = loop {
             // Codex makes a link here, because the real path has to be short.
             if let Ok(stream) = fs::canonicalize(socket).and_then(UnixStream::connect) {
+                break stream;
+            }
+            if let Some(Said::End(crash)) = output.next_until(Instant::now() + MOMENT) {
+                return Err(OpenError::Crashed(crash.unwrap_or_default()));
+            }
+            if Instant::now() > end {
+                return Err(OpenError::TimedOut);
+            }
+        };
+        let (socket, messages) = socket::greet(stream)?;
+        let socket = Some(socket);
+        Self::greet(
+            Client { program, socket },
+            output.instead(messages),
+            version,
+        )
+    }
+
+    #[cfg(windows)]
+    pub fn listen(
+        mut command: Command,
+        socket: &Path,
+        version: &str,
+        leash: &Leash,
+    ) -> Result<Self, OpenError> {
+        let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
+        let ws = format!("ws://127.0.0.1:{port}");
+        if let Some(parent) = socket.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(socket, &ws)?;
+        command.args(["app-server", "--listen", &ws]);
+        let (program, output) = Program::start(command, leash)?;
+        let end = Instant::now() + PATIENCE;
+        let stream = loop {
+            if let Ok(stream) = TcpStream::connect(("127.0.0.1", port)) {
+                let _ = stream.set_nodelay(true);
                 break stream;
             }
             if let Some(Said::End(crash)) = output.next_until(Instant::now() + MOMENT) {
@@ -136,8 +177,14 @@ impl Server {
 }
 
 /// How Codex names a socket.
+#[cfg(unix)]
 pub fn address(socket: &Path) -> String {
     format!("unix://{}", socket.display())
+}
+
+#[cfg(windows)]
+pub fn address(socket: &Path) -> String {
+    fs::read_to_string(socket).unwrap_or_default()
 }
 
 pub fn request(method: &str, params: Value) -> Value {

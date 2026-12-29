@@ -1,24 +1,32 @@
 //! Starting the service, away from whoever wants it.
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
 use std::{
     env,
     fs::{self, File},
-    io::{self, IsTerminal as _},
-    mem,
-    os::unix::process::CommandExt as _,
+    io, mem,
     path::PathBuf,
     process::Stdio,
     thread,
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::{io::IsTerminal as _, os::unix::process::CommandExt as _};
 
 use mia_link::{Build, Called};
+#[cfg(unix)]
 use rustix::process::setsid;
 
 use crate::{Mia, desktop::forget_tokens, shell};
 
 /// How long the service may take until it listens. The login shell has its part of that.
 const PATIENCE: Duration = Duration::from_secs(40);
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 /// Starts the service if none runs, and returns when it can be reached.
 ///
@@ -30,6 +38,8 @@ pub fn start(mia: &Mia) -> io::Result<()> {
         .arg("start")
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit());
+    #[cfg(windows)]
+    launcher.creation_flags(CREATE_NO_WINDOW);
     let launched = launcher.output()?;
     match launched.status.success() {
         true => Ok(()),
@@ -38,6 +48,7 @@ pub fn start(mia: &Mia) -> io::Result<()> {
 }
 
 /// What `mia start` does for [`start`].
+#[cfg(unix)]
 pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
     // Neither the end of a terminal nor that of a window concerns the service.
     let _ = setsid();
@@ -56,6 +67,34 @@ pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
             .stderr(File::create(&words)?)
             .spawn()
     };
+    wait_for_service(mia, build, &words, spawn)
+}
+
+#[cfg(windows)]
+pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
+    mia_store::create_folder(&mia.run)?;
+    let words = log(mia);
+    let spawn = || {
+        let mut service = mia.command();
+        forget_tokens(&mut service);
+        service
+            .arg("serve")
+            .current_dir(env::home_dir().unwrap_or_else(|| r"C:\".into()))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(File::create(&words)?)
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .spawn()
+    };
+    wait_for_service(mia, build, &words, spawn)
+}
+
+fn wait_for_service(
+    mia: &Mia,
+    build: &Build,
+    words: &PathBuf,
+    spawn: impl Fn() -> io::Result<std::process::Child>,
+) -> io::Result<()> {
     let mut service = spawn()?;
     let mut tried_again = false;
     let end = Instant::now() + PATIENCE;
@@ -65,7 +104,7 @@ pub fn launch(mia: &Mia, build: &Build) -> io::Result<()> {
         }
         if let Some(status) = service.try_wait()? {
             if !status.success() {
-                return Err(io::Error::other(last_line(&fs::read(&words)?)));
+                return Err(io::Error::other(last_line(&fs::read(words)?)));
             }
             if !matches!(mia_link::call(&mia.run, build)?, Called::Nobody) {
                 return Ok(());
@@ -96,6 +135,7 @@ fn last_line(words: &[u8]) -> String {
 
 /// What `mia service` does: becomes the service in the environment that the user's login shell
 /// sets up. Returns only why that is not possible.
+#[cfg(unix)]
 pub fn become_service(mia: &Mia) -> io::Error {
     let mut service = mia.command();
     service.arg("serve");
@@ -106,4 +146,13 @@ pub fn become_service(mia: &Mia) -> io::Error {
     };
     forget_tokens(&mut service);
     service.exec()
+}
+
+#[cfg(windows)]
+pub fn become_service(mia: &Mia) -> io::Error {
+    let silent = shell::environment().err();
+    match crate::run(mia.clone(), silent) {
+        Ok(()) => std::process::exit(0),
+        Err(error) => error,
+    }
 }

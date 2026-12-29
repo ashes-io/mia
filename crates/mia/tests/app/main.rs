@@ -1,4 +1,5 @@
 //! The program as people start, close and quit it, on a desktop of its own.
+#![cfg(unix)]
 
 mod breaking;
 mod calling;

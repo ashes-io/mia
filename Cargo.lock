@@ -5341,6 +5341,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "uuid",
+ "windows-sys 0.59.0",
  "x11rb",
  "zbus 5.19.0",
 ]
@@ -5394,6 +5395,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
+ "tungstenite",
  "ureq",
  "uuid",
  "zip",
@@ -5597,6 +5599,7 @@ dependencies = [
  "alacritty_terminal",
  "async-channel",
  "base64 0.22.1",
+ "polling",
  "rustix",
  "serde",
  "serde_json",

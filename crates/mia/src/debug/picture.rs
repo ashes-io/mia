@@ -1,9 +1,15 @@
 //! What the window looks like, as the screen has it.
 
-use std::{error::Error, io::Cursor};
+#[cfg(unix)]
+use std::error::Error;
+#[cfg(any(unix, test))]
+use std::io::Cursor;
 
+#[cfg(any(unix, test))]
 use gpui_kit::{Bounds, Pixels};
+#[cfg(any(unix, test))]
 use image::{ImageFormat, RgbImage, imageops};
+#[cfg(unix)]
 use x11rb::{
     connection::Connection as _,
     protocol::xproto::{ConnectionExt as _, ImageFormat as Layout},
@@ -11,6 +17,7 @@ use x11rb::{
 
 /// Reads a window from the X server. Where nothing puts the windows of the screen together, what
 /// lies before it is in the picture too.
+#[cfg(unix)]
 pub fn take(display: &str, window: u32) -> Result<RgbImage, Box<dyn Error + Send + Sync>> {
     let (server, _) = x11rb::connect(Some(display))?;
     let size = server.get_geometry(window)?.reply()?;
@@ -33,6 +40,7 @@ pub fn take(display: &str, window: u32) -> Result<RgbImage, Box<dyn Error + Send
 
 /// Makes a file of a picture, or of a part of it, with one pixel for each of the window's. `None`
 /// if there is nothing of that part.
+#[cfg(any(unix, test))]
 pub fn cut(picture: &RgbImage, part: Option<Bounds<Pixels>>, density: f32) -> Option<Vec<u8>> {
     let (width, height) = picture.dimensions();
     let (mut left, mut top, mut right, mut bottom) = (0, 0, width, height);

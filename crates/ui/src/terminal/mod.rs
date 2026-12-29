@@ -342,7 +342,10 @@ impl TerminalPane {
                 self.drag = Some(Drag::Select { scrolling: None });
             }
             mia_terminal::MouseButton::Middle => {
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 self.paste_item(cx.read_from_primary(), cx);
+                #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+                self.paste_item(cx.read_from_clipboard(), cx);
             }
             mia_terminal::MouseButton::Right => {}
         }
@@ -428,9 +431,12 @@ impl TerminalPane {
                 }
             }
             Some(Drag::Select { .. }) => {
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 if let Some(text) = self.terminal.selected_text() {
                     cx.write_to_primary(ClipboardItem::new_string(text));
                 }
+                #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+                let _ = cx;
             }
             None => {}
         }
