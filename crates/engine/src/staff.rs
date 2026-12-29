@@ -12,7 +12,7 @@ use mia_domain::{
     AgentChoice, AgentId, AgentNow, AgentSettings, Appointment, Bot, Cancel, Cause, Duty,
     Installation, ItemId, Kind, Manner, Member, Mission, MissionId, Mode, NoReport, Party,
     PassedOver, PermissionMode, Portrait, Refusal, Selection, Session, SessionId, Space, Staff,
-    TeamRow, Who, WhyNot,
+    TeamRow, TemplateSettings, Who, WhyNot,
 };
 
 use crate::{
@@ -264,7 +264,7 @@ impl Core {
             .is_some_and(|r| !r.entries.is_empty());
         if !has_custom_team_row
             && matches!(preference, Preference::First)
-            && (place.template.is_some() || self.is_template_space(mission.space))
+            && (place.template.is_some() || !place.task_hint.trim().is_empty())
         {
             let tpl = self.resolve_template(
                 place.template.as_deref(),
@@ -273,7 +273,9 @@ impl Core {
                 1,
             );
             if let Some(choice) = tpl.agent {
-                row.entries.insert(0, Who::Agent(choice).into());
+                let target = Who::Agent(choice);
+                row.entries.retain(|entry| entry.who != target);
+                row.entries.insert(0, target.into());
             }
         }
         match preference {
@@ -351,6 +353,7 @@ impl Core {
                 bots: &bots.collect::<Vec<_>>(),
                 agents: &agents,
                 settings: &core.setting(AgentSettings::NAME),
+                templates: &core.setting(TemplateSettings::NAME),
             };
             let found = appoint(&staff, &bot, &row, judged.as_ref());
             let found = found.map_err(|passed_over| core.nobody(&row, &passed_over));
@@ -542,11 +545,6 @@ impl Core {
 
     /// Who can do a duty, the first one first.
     pub(crate) fn row(&self, mission: &Mission, bot: &Bot, duty: &Duty) -> TeamRow {
-        let team = mission.terms.team.as_ref();
-        let row = team.and_then(|team| team.row(duty));
-        if let Some(row) = row.filter(|row| !row.entries.is_empty()) {
-            return row.clone();
-        }
         let judges = duty.manner(&mission.terms.duties) == Manner::Judges;
         let agents = all_agents(&self.agents, &self.setting(AgentSettings::NAME));
         let agents = agents.iter().map(|agent| agent.profile());
@@ -555,8 +553,9 @@ impl Core {
             bots: &[],
             agents: &agents.collect::<Vec<_>>(),
             settings: &AgentSettings::default(),
+            templates: &self.setting(TemplateSettings::NAME),
         };
-        staff.usual_row(bot, duty.clone(), judges)
+        staff.duty_row(bot, duty.clone(), judges, mission.terms.team.as_ref())
     }
 
     /// Finds out whether these can work now, all at the same time, aborting waiting immediately if

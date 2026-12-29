@@ -277,8 +277,123 @@ impl Workbench {
         self.bots.iter().find(|bot| bot.id == id)
     }
 
+    /// Whether `bot` exists and has zero remaining sessions, items, automations, missions or
+    /// proposals anywhere in the workbench.
+    pub fn is_bot_orphaned(&self, bot: BotId) -> bool {
+        self.bot(bot).is_some()
+            && !self
+                .sessions
+                .iter()
+                .any(|session| session.bot() == Some(bot))
+            && !self.items.iter().any(|item| item.owner.bot == bot)
+            && !self
+                .automations
+                .iter()
+                .any(|automation| automation.space.bot == bot)
+            && !self.missions.iter().any(|mission| mission.space.bot == bot)
+            && !self
+                .proposals
+                .iter()
+                .any(|proposal| proposal.space.bot == bot)
+    }
+
     pub fn session(&self, id: SessionId) -> Option<&Session> {
         self.sessions.iter().find(|session| session.id == id)
+    }
+
+    /// All non-archived sessions working in or belonging to `project`, in workbench order.
+    pub fn project_sessions(&self, project: ProjectId) -> Vec<&Session> {
+        self.sessions
+            .iter()
+            .filter(|session| !session.archived && session.in_project(project))
+            .collect()
+    }
+
+    /// Archived sessions belonging to `project` that are neither in an ongoing mission nor holding
+    /// the landing of a mission.
+    pub fn archived_project_sessions(&self, project: ProjectId) -> Vec<&Session> {
+        self.sessions
+            .iter()
+            .filter(|session| {
+                session.archived
+                    && session.in_project(project)
+                    && self.mission_of(session.id).is_none_or(Mission::is_over)
+                    && self.landed_mission(session.id).is_none()
+            })
+            .collect()
+    }
+
+    /// Active sessions and unreplaced mission members currently working or needing the user in
+    /// `project`.
+    pub fn active_project_roles(&self, project: ProjectId, now: Timestamp) -> Vec<&Session> {
+        let mut roles: BTreeMap<SessionId, &Session> = BTreeMap::new();
+        for session in self.project_sessions(project) {
+            if self.landed_mission(session.id).is_none()
+                && (session.state.is_running() || session.state.needs_user(now))
+            {
+                roles.insert(session.id, session);
+            }
+        }
+        for mission in self
+            .missions
+            .iter()
+            .filter(|mission| mission.space.project == Some(project) && !mission.is_over())
+        {
+            for member in &mission.members {
+                let is_replaced = mission
+                    .members
+                    .iter()
+                    .any(|other| other.takes_over == Some(member.session));
+                if !is_replaced
+                    && let Some(session) = self.session(member.session).filter(|s| !s.archived)
+                {
+                    roles.insert(session.id, session);
+                }
+            }
+        }
+        roles.into_values().collect()
+    }
+
+    /// The latest session with changes or a worktree in `project`.
+    pub fn changes_session_in(&self, project: ProjectId) -> Option<&Session> {
+        if let Some(mission) = self
+            .missions
+            .iter()
+            .rfind(|mission| mission.space.project == Some(project) && mission.landing.is_some())
+            && let Some(landing) = mission.landing.and_then(|id| self.session(id))
+        {
+            return Some(landing);
+        }
+        self.sessions.iter().rfind(|session| {
+            !session.archived
+                && session.in_project(project)
+                && (session.worktree.is_some() || session.landing.is_some())
+        })
+    }
+
+    /// Open proposals belonging to `project` whose proposing session is not archived.
+    pub fn project_proposals(&self, project: ProjectId) -> impl Iterator<Item = &Proposal> {
+        self.proposals.iter().filter(move |proposal| {
+            let session = self.session(proposal.session);
+            session.is_none_or(|s| !s.archived)
+                && (proposal.space.project == Some(project)
+                    || session.is_some_and(|s| s.in_project(project)))
+        })
+    }
+
+    /// Whether `id` can be deleted without tearing away an active mission lead or a mission's
+    /// landing holder.
+    pub fn can_delete_session(&self, id: SessionId) -> bool {
+        let Some(session) = self.session(id) else {
+            return false;
+        };
+        self.mission_led_from(session).is_none() && self.landed_mission(id).is_none()
+    }
+
+    /// Whether the user may archive, unarchive or delete `id` outside an ongoing or landed
+    /// mission.
+    pub fn is_session_manageable(&self, id: SessionId) -> bool {
+        self.can_delete_session(id) && self.mission_of(id).is_none_or(Mission::is_over)
     }
 
     pub fn item(&self, id: ItemId) -> Option<&Item> {
@@ -1669,5 +1784,220 @@ mod tests {
             workbench.session_of(&workbench.items[0]).map(|s| s.id),
             Some(id(15))
         );
+    }
+
+    #[test]
+    fn project_sessions_archived_lists_roles_proposals_changes_and_manageability_follow_one_seam() {
+        use crate::{
+            Appointment, CommitId, Ending, Extent, Formation, Member, MissionLimits, Terms,
+            Worktree,
+        };
+
+        let proj: ProjectId = id(7);
+        let other_proj: ProjectId = id(8);
+        let in_proj = space_in(7, 1);
+        let in_other = space_in(8, 1);
+        let worktree = Worktree {
+            repository: "/work/shop/.git".into(),
+            path: "/work/shop/wt".into(),
+            folder: "/work/shop/wt".into(),
+            branch: "mia/wt".into(),
+            start: CommitId("abc".into()),
+            target: Some("main".into()),
+            left_out: 0,
+        };
+
+        let mut projectless_home = session(1, Role::Home(space(1)), SessionState::Working);
+        projectless_home.project = Some(proj);
+
+        let lead_home = session(2, Role::Home(in_proj), SessionState::Working);
+        let mut active_direct = session(3, Role::Direct, SessionState::Idle(None));
+        active_direct.project = Some(proj);
+        active_direct.worktree = Some(worktree.clone());
+
+        let mut archived_direct = session(
+            4,
+            Role::Direct,
+            SessionState::Stopped { interrupted: false },
+        );
+        archived_direct.project = Some(proj);
+        archived_direct.archived = true;
+        archived_direct.worktree = Some(worktree.clone());
+
+        let active_member = session(
+            5,
+            Role::Worker {
+                space: in_proj,
+                item: None,
+            },
+            SessionState::Stopped { interrupted: false },
+        );
+        let mut replaced_member = session(
+            6,
+            Role::Worker {
+                space: in_proj,
+                item: None,
+            },
+            SessionState::Stopped { interrupted: false },
+        );
+        replaced_member.archived = true;
+
+        let mut finished_archived_member = session(
+            7,
+            Role::Worker {
+                space: in_proj,
+                item: None,
+            },
+            SessionState::Stopped { interrupted: false },
+        );
+        finished_archived_member.archived = true;
+
+        let mut landed_holder = session(
+            8,
+            Role::Worker {
+                space: in_proj,
+                item: None,
+            },
+            SessionState::Idle(None),
+        );
+        landed_holder.landing = Some(Landing::new(Extent::default(), at(8)));
+
+        let other_home = session(9, Role::Home(in_other), SessionState::Working);
+
+        let terms = Terms {
+            goal: id(1),
+            formation: Formation::Orchestrator,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        };
+        let portrait = Portrait::for_new_bot(None, &[]);
+        let mut active_mission =
+            Mission::new(id(100), in_proj, terms.clone(), worktree.clone(), at(10));
+        active_mission.members = vec![
+            Member {
+                session: id(6),
+                duty: crate::Duty::Build,
+                portrait,
+                takes_over: None,
+                appointment: Appointment::default(),
+            },
+            Member {
+                session: id(5),
+                duty: crate::Duty::Build,
+                portrait,
+                takes_over: Some(id(6)),
+                appointment: Appointment::default(),
+            },
+        ];
+
+        let mut ended_mission = Mission::new(id(101), in_proj, terms.clone(), worktree, at(5));
+        ended_mission.members = vec![Member {
+            session: id(7),
+            duty: crate::Duty::Build,
+            portrait,
+            takes_over: None,
+            appointment: Appointment::default(),
+        }];
+        ended_mission.end(Ending::Reached, at(9));
+        ended_mission.landing = Some(id(8));
+
+        let active_proposal = Proposal {
+            id: id(200),
+            space: in_proj,
+            session: id(2),
+            terms: terms.clone(),
+            hurdle: None,
+            since: at(12),
+        };
+        let archived_proposal = Proposal {
+            id: id(201),
+            space: in_proj,
+            session: id(4),
+            terms: terms.clone(),
+            hurdle: None,
+            since: at(13),
+        };
+        let other_proposal = Proposal {
+            id: id(202),
+            space: in_other,
+            session: id(9),
+            terms,
+            hurdle: None,
+            since: at(14),
+        };
+
+        let mut workbench = Workbench {
+            bots: vec![bot(1)],
+            sessions: vec![
+                projectless_home,
+                lead_home,
+                active_direct,
+                archived_direct,
+                active_member,
+                replaced_member,
+                finished_archived_member,
+                landed_holder,
+                other_home,
+            ],
+            missions: vec![active_mission, ended_mission],
+            proposals: vec![active_proposal, archived_proposal, other_proposal],
+            ..Default::default()
+        };
+
+        let active_ids: Vec<_> = workbench
+            .project_sessions(proj)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(active_ids, vec![id(2), id(3), id(5), id(8)]);
+
+        let archived_ids: Vec<_> = workbench
+            .archived_project_sessions(proj)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(archived_ids, vec![id(4), id(7)]);
+
+        let role_ids: Vec<_> = workbench
+            .active_project_roles(proj, at(20))
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(role_ids, vec![id(2), id(5)]);
+
+        let proposal_ids: Vec<_> = workbench.project_proposals(proj).map(|p| p.id).collect();
+        assert_eq!(proposal_ids, vec![id(200)]);
+
+        assert_eq!(
+            workbench.changes_session_in(proj).map(|s| s.id),
+            Some(id(8))
+        );
+        let saved_landing = workbench.sessions[7].landing.take();
+        workbench.missions[1].landing = None;
+        assert_eq!(
+            workbench.changes_session_in(proj).map(|s| s.id),
+            Some(id(3))
+        );
+        workbench.sessions[7].landing = saved_landing;
+        workbench.missions[1].landing = Some(id(8));
+
+        // Manageability and deletion rules:
+        assert!(!workbench.is_session_manageable(id(2))); // leads active mission
+        assert!(!workbench.can_delete_session(id(2)));
+        assert!(workbench.is_session_manageable(id(3))); // ordinary direct session
+        assert!(workbench.can_delete_session(id(3)));
+        assert!(!workbench.is_session_manageable(id(5))); // member of active mission
+        assert!(workbench.can_delete_session(id(5))); // engine worker-deletion recovery contract
+        assert!(workbench.is_session_manageable(id(7))); // member of ended mission
+        assert!(workbench.can_delete_session(id(7)));
+        assert!(!workbench.is_session_manageable(id(8))); // holds mission landing
+        assert!(!workbench.can_delete_session(id(8)));
+        assert!(!workbench.is_session_manageable(id(999)));
+        assert!(!workbench.can_delete_session(id(999)));
+        assert_eq!(workbench.changes_session_in(other_proj), None);
     }
 }

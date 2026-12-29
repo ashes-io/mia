@@ -19,8 +19,9 @@ use gpui_kit::{
 };
 use mia_domain::{
     Duty, Formation, ItemId, Mission, MissionCommand, MissionId, MissionLimits, ScriptPosition,
-    Space, TeamRow, Who, Workbench, Workflow,
+    Space, Team, TeamRow, Who, Workbench, Workflow,
 };
+use uuid::Uuid;
 
 use super::mission::{Scene, draw_items};
 use crate::{
@@ -121,10 +122,10 @@ impl MissionPanel {
     ) -> Option<Div> {
         let l = cx.language();
         let bot = workbench.bot(mission.space.bot)?.clone();
-        let team = mission.terms.team.as_ref()?;
+        let team = mission.terms.team.as_ref();
         let named = team
-            .rows
-            .iter()
+            .into_iter()
+            .flat_map(|team| &team.rows)
             .flat_map(|row| &row.entries)
             .map(|entry| entry.who.clone())
             .chain([Who::Bot(bot.id)])
@@ -133,13 +134,17 @@ impl MissionPanel {
         let line_up = LineUp {
             bot: &bot,
             formation: mission.terms.formation,
-            team: Some(team),
+            team,
             own: &mission.terms.duties,
         };
         let (desk, id) = (self.desk.clone(), mission.id);
-        let current_team = team.clone();
+        let current_team = team.cloned();
         let set = move |row: TeamRow, _: &mut Window, cx: &mut App| {
-            let mut updated = current_team.clone();
+            let mut updated = current_team.clone().unwrap_or_else(|| Team {
+                id: Uuid::now_v7().into(),
+                name: String::new(),
+                rows: Vec::new(),
+            });
             updated.set_row(row);
             desk.update(cx, |desk, cx| {
                 desk.send(MissionCommand::SetTeam(id, updated), cx);

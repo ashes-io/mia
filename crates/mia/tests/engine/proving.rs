@@ -926,15 +926,6 @@ fn workflow_with_four_agents_in_chat_and_terminal() {
             },
         ],
     };
-    bench.does(Command::Set {
-        name: TeamSettings::NAME.into(),
-        value: serde_json::to_value(TeamSettings {
-            usual: Some(team.id),
-            teams: vec![team],
-            ..TeamSettings::default()
-        })
-        .unwrap(),
-    });
 
     let script = r#"
 def build_part(spec):
@@ -1046,7 +1037,8 @@ for checked in pipeline(["left.txt", "right.txt"], verify_file):
     }
 
     bench.tell_in(space, "Run the split pipeline");
-    let proposal = bench.sees(|it| !it.proposals.is_empty()).proposals[0].clone();
+    let mut proposal = bench.sees(|it| !it.proposals.is_empty()).proposals[0].clone();
+    proposal.terms.team = Some(team);
     bench.does(ProposalCommand::Begin {
         proposal: proposal.id,
         title: "Split pipeline".into(),

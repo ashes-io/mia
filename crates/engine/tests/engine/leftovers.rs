@@ -113,7 +113,6 @@ fn deleting_a_bot_while_a_members_worktree_is_held_keeps_unmerged_work_and_clear
             ..AgentSettings::default()
         }),
     });
-    let team_id = new_id();
     let slow_choice = AgentChoice {
         agent: slow_id,
         selection: Selection {
@@ -121,21 +120,11 @@ fn deleting_a_bot_while_a_members_worktree_is_held_keeps_unmerged_work_and_clear
             options: Default::default(),
         },
     };
+    let mut templates = TemplateSettings::default();
+    templates.set_agent("reviewer", Some(slow_choice));
     bench.does(Command::Set {
-        name: TeamSettings::NAME.into(),
-        value: json!(TeamSettings {
-            usual: Some(team_id),
-            teams: vec![Team {
-                id: team_id,
-                name: "Slow review".into(),
-                rows: vec![TeamRow {
-                    duty: Duty::Review,
-                    entries: vec![Who::Agent(slow_choice).into()],
-                    elsewhere: true,
-                }],
-            }],
-            ..TeamSettings::default()
-        }),
+        name: TemplateSettings::NAME.into(),
+        value: json!(templates),
     });
 
     // 1. A member whose worktree has a commit that is not on any other branch yet, and whose

@@ -6,8 +6,8 @@ use mia_bridge::{FormationName, NewMission, Responder, ToolResult};
 use mia_domain::{
     Act, Brief, Cancel, Formation, Gate, Hurdle, Item, ItemId, Kind, Leads, Mission, MissionId,
     MissionSettings, NeedsApproval, Part, Project, Proposal, ProposalCommand, Refused, Requirement,
-    Scope, ScriptError, Session, SessionId, Space, TeamSettings, Terms, TrustedFolder,
-    WishedMission, Words, Worktree,
+    Scope, ScriptError, Session, SessionId, Space, Terms, TrustedFolder, WishedMission, Words,
+    Worktree,
 };
 use mia_workflow::Answers;
 
@@ -261,16 +261,13 @@ impl Core {
         let named = new.formation.or(by_script).map(Into::into);
         let formation = formation(named, known.wish)?;
         let MissionSettings { limits, duties } = self.setting(MissionSettings::NAME);
-        let teams: TeamSettings = self.setting(TeamSettings::NAME);
-        let wished = known.wish.and_then(|wish| wish.team);
-        let wished = wished.and_then(|id| teams.teams.iter().find(|team| team.id == id));
         let needs = formation.arrangement().needs_approval;
         let terms = Terms {
             goal: goal.id,
             formation,
             limits,
             duties,
-            team: wished.or_else(|| teams.team(space.bot)).cloned(),
+            team: None,
             brief: (needs == Some(NeedsApproval::Brief)).then(|| brief(new)),
             script: (new.script.clone()).filter(|_| needs == Some(NeedsApproval::Script)),
             args: new.args.clone(),

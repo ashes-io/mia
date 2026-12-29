@@ -156,10 +156,7 @@ impl Settings {
             }
             Spot::NewTemplate => templates::open_new(desk, window, cx),
             Spot::Template(id) => {
-                let found = template_settings(desk, cx)
-                    .custom
-                    .into_iter()
-                    .find(|it| &it.id == id);
+                let found = template_settings(desk, cx).custom_template(id).cloned();
                 match found {
                     Some(tpl) => templates::open_custom(tpl, desk, window, cx),
                     None => templates::open(desk, window, cx),

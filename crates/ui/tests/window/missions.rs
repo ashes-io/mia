@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use gpui_kit::{Modifiers, Role, TestAppContext, test::TestWindowExt as _};
 use mia_domain::{
-    Act, Command, Dialog, Entry, Formation, Hurdle, MissionCommand, Named, Party, SessionId,
-    SessionState, Workbench,
+    Act, AgentChoice, AgentId, Command, Dialog, Duty, Entry, Formation, Hurdle, MissionCommand,
+    Named, Party, Selection, SessionId, SessionState, TemplateSettings, Workbench,
 };
 use mia_ui::Language;
 use serde_json::json;
@@ -843,6 +843,64 @@ async fn halted_mission_auto_opens_side_panel_and_standstill_card_offers_direct_
         }),
         "halted mission should auto-open Side panel with Limits control"
     );
+
+    // On a NoJudge standstill whose mission started with `terms.team == None`, clicking
+    // "Change team" reveals the Team section in MissionPanel and lets the user override duties.
+    let mut no_judge = swarm();
+    no_judge.missions[0].terms.team = None;
+    no_judge.missions[0].lack_judge(sample::ago(1));
+    let mut templates = TemplateSettings::default();
+    templates.set_agent(
+        "builder",
+        Some(AgentChoice {
+            agent: AgentId("codex".into()),
+            selection: Selection::default(),
+        }),
+    );
+    no_judge.settings.insert(
+        TemplateSettings::NAME.into(),
+        serde_json::to_value(templates).unwrap(),
+    );
+    user.show(Ok(no_judge));
+    user.click("Side panel");
+    assert!(user.see(|window| window.try_find("side")).is_none());
+
+    user.click("Change team");
+    assert!(
+        user.see(|window| {
+            window
+                .within("side")
+                .find_all_by_role(Role::Heading)
+                .iter()
+                .any(|it| it.label() == Some("Team"))
+        }),
+        "clicking Change team on Standstill must open MissionPanel with Team section"
+    );
+    assert!(
+        user.see(|window| {
+            window
+                .within("Build")
+                .find_all_by_role(Role::Button)
+                .iter()
+                .any(|it| {
+                    it.label()
+                        .is_some_and(|l| l.contains("Codex") || l.contains("GPT"))
+                })
+        }),
+        "MissionPanel Team section should preview template-configured Build agent"
+    );
+    user.click_in("Review", "Opus, high");
+    user.click_in("who", "Codex");
+    user.press("escape");
+    assert!(
+        user.asked().iter().any(|cmd| matches!(
+            cmd,
+            Command::Mission(MissionCommand::SetTeam(mission_id, team))
+                if *mission_id == id(COUPONS) && team.row(&Duty::Review).is_some()
+        )),
+        "expected per-mission SetTeam override from MissionPanel, got {:?}",
+        user.asked()
+    );
 }
 
 #[gpui_kit::test]
@@ -852,16 +910,17 @@ async fn swarm_workspace_switches_between_board_and_inline_tasks_with_active_tas
     let mut user = at_the_mission(sample::swarm_with_board(Language::EN, 1), cx).await;
     user.resize(1400., 900.);
 
-    // Auto-template missions (team: None) omit the legacy manual Team table from MissionPanel.
+    // Even when `terms.team` starts as `None`, MissionPanel renders the Team section so the user
+    // can inspect template-backed defaults and override per-mission duty assignments.
     assert!(
-        !user.see(|window| {
+        user.see(|window| {
             window
                 .within("side")
                 .find_all_by_role(Role::Heading)
                 .iter()
                 .any(|it| it.label() == Some("Team"))
         }),
-        "auto-template mission panel should hide manual Team assignment table"
+        "MissionPanel should display Team section even when terms.team starts as None"
     );
 
     // Close the side panel so only the Swarm workspace itself is on screen.

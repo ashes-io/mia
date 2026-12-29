@@ -85,21 +85,7 @@ pub fn open_custom(
         move |updated: &BotTemplate, cx: &mut App| {
             change_templates(
                 &desk,
-                |settings| {
-                    if let Some(existing) =
-                        settings.custom.iter_mut().find(|it| it.id == updated.id)
-                    {
-                        existing.clone_from(updated);
-                    }
-                    match &updated.agent {
-                        Some(choice) => {
-                            settings.agents.insert(updated.id.clone(), choice.clone());
-                        }
-                        None => {
-                            settings.agents.remove(&updated.id);
-                        }
-                    }
-                },
+                |settings| settings.upsert_custom(updated.clone()),
                 cx,
             );
         }
@@ -139,12 +125,10 @@ impl TemplatesPage {
         let p = cx.palette();
         let id = template.id.clone();
         let is_expanded = self.expanded.contains(&id);
-        let has_override =
-            settings.agents.contains_key(&id) || (!template.builtin && template.agent.is_some());
+        let has_override = settings.agent_for(&id).is_some();
 
         let desk_pick = self.desk.clone();
         let id_pick = id.clone();
-        let is_builtin = template.builtin;
         let picker = agent_choice_picker(
             format!("agent-{id}"),
             &self.desk,
@@ -152,22 +136,7 @@ impl TemplatesPage {
             move |chosen, _, cx| {
                 change_templates(
                     &desk_pick,
-                    |settings| {
-                        match &chosen {
-                            Some(choice) => {
-                                settings.agents.insert(id_pick.clone(), choice.clone());
-                            }
-                            None => {
-                                settings.reset_template(&id_pick);
-                            }
-                        }
-                        if !is_builtin
-                            && let Some(custom) =
-                                settings.custom.iter_mut().find(|it| it.id == id_pick)
-                        {
-                            custom.agent = chosen.clone();
-                        }
-                    },
+                    |settings| settings.set_agent(&id_pick, chosen),
                     cx,
                 );
             },
@@ -326,8 +295,7 @@ impl Render for TemplatesPage {
             .part::<MissionSettings>(MissionSettings::NAME)
             .duties;
         let all = effective_templates(&settings, l);
-        let has_any_override =
-            !settings.agents.is_empty() || settings.custom.iter().any(|it| it.agent.is_some());
+        let has_any_override = settings.has_overrides();
 
         let reset_all = {
             let desk = self.desk.clone();
@@ -426,16 +394,7 @@ impl NewTemplatePage {
             return;
         }
         let template = self.form.read(cx).template.clone();
-        change_templates(
-            &self.desk,
-            |settings| {
-                if let Some(choice) = &template.agent {
-                    settings.agents.insert(template.id.clone(), choice.clone());
-                }
-                settings.custom.push(template);
-            },
-            cx,
-        );
+        change_templates(&self.desk, |settings| settings.upsert_custom(template), cx);
         self.desk
             .update(cx, |desk, cx| desk.open_settings(Spot::Templates, cx));
     }
@@ -467,8 +426,7 @@ impl EditTemplatePage {
             change_templates(
                 &desk,
                 |settings| {
-                    settings.custom.retain(|it| it.id != id);
-                    settings.agents.remove(&id);
+                    settings.remove_custom(&id);
                 },
                 cx,
             );

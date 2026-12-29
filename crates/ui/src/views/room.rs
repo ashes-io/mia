@@ -2,7 +2,7 @@
 //! tasks, chooses the task's collaboration work mode, answers inline decisions, sees completed
 //! local merges, and unfolds background collaboration only when they want to spectate.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{
     base::{self, SelectableText, TextSelection},
@@ -186,7 +186,7 @@ impl RoomView {
     fn open_text_question(&self, cx: &App) -> Option<(SessionId, asking::Asked)> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        for session in project_sessions(self.project, workbench) {
+        for session in workbench.project_sessions(self.project) {
             if let Some(asked) = state.text_question(session.id, cx) {
                 return Some((session.id, asked));
             }
@@ -198,7 +198,7 @@ impl RoomView {
     fn first_open_question(&self, cx: &App) -> Option<asking::Asked> {
         let state = self.desk.read(cx);
         let workbench = state.workbench();
-        for session in project_sessions(self.project, workbench) {
+        for session in workbench.project_sessions(self.project) {
             if let Some(asked) = state.question(session.id, cx) {
                 return Some(asked);
             }
@@ -280,7 +280,8 @@ impl RoomView {
                 desk.send(MissionCommand::Stop(*mission), cx);
             }
             if active_missions.is_empty() {
-                let running_sessions: Vec<_> = project_sessions(self.project, &workbench)
+                let running_sessions: Vec<_> = workbench
+                    .project_sessions(self.project)
                     .into_iter()
                     .filter(|s| s.state.is_running())
                     .map(|s| s.id)
@@ -294,7 +295,8 @@ impl RoomView {
 
     /// Watches every session in `self.project` so closeups stay live.
     fn watch_project_sessions(&mut self, workbench: &Workbench, cx: &mut Context<Self>) {
-        let ids: HashSet<SessionId> = project_sessions(self.project, workbench)
+        let ids: HashSet<SessionId> = workbench
+            .project_sessions(self.project)
             .into_iter()
             .map(|s| s.id)
             .collect();
@@ -321,14 +323,7 @@ impl RoomView {
         cx: &mut Context<Self>,
     ) {
         let open_ids: HashSet<MissionId> = workbench
-            .proposals
-            .iter()
-            .filter(|p| {
-                workbench.session(p.session).is_none_or(|s| !s.archived)
-                    && (p.space.project == Some(self.project)
-                        || workbench.session(p.session).and_then(|s| s.project)
-                            == Some(self.project))
-            })
+            .project_proposals(self.project)
             .map(|p| p.id)
             .collect();
         self.proposals.retain(|id, _| open_ids.contains(id));
@@ -391,7 +386,7 @@ impl RoomView {
         l: Language,
         cx: &App,
     ) -> (Vec<FeedItem>, Vec<&'a Session>, Vec<SpectatorStep>) {
-        let sessions = project_sessions(self.project, workbench);
+        let sessions = workbench.project_sessions(self.project);
         let has_front = sessions.iter().any(|s| is_front_stage(s, workbench));
 
         let mut feed = Vec::new();
@@ -632,10 +627,9 @@ impl RoomView {
         // Inter-bot chain messages in this project.
         let party_in_project = |party: mia_domain::Party| match party {
             mia_domain::Party::Bot(sp) => sp.project == Some(self.project),
-            mia_domain::Party::Worker(sid) => workbench.session(sid).is_some_and(|s| {
-                s.project == Some(self.project)
-                    || s.space().and_then(|sp| sp.project) == Some(self.project)
-            }),
+            mia_domain::Party::Worker(sid) => workbench
+                .session(sid)
+                .is_some_and(|s| s.in_project(self.project)),
         };
         for conversation in workbench.conversations() {
             for said in &conversation.said {
@@ -1064,14 +1058,8 @@ impl RoomView {
         let l = cx.language();
         let mut cards: Vec<AnyElement> = Vec::new();
 
-        for proposal in &workbench.proposals {
-            let in_proj = workbench
-                .session(proposal.session)
-                .is_none_or(|s| !s.archived)
-                && (proposal.space.project == Some(self.project)
-                    || workbench.session(proposal.session).and_then(|s| s.project)
-                        == Some(self.project));
-            if in_proj && let Some(card) = self.proposals.get(&proposal.id) {
+        for proposal in workbench.project_proposals(self.project) {
+            if let Some(card) = self.proposals.get(&proposal.id) {
                 cards.push(card.clone().into_any_element());
             }
         }
@@ -1079,7 +1067,7 @@ impl RoomView {
         // Open inquiries or failed / cannot-start / unresponsive sessions in this project.
         let now = self.desk.read(cx).now();
         let mut is_first_inquiry = true;
-        for session in project_sessions(self.project, workbench) {
+        for session in workbench.project_sessions(self.project) {
             if workbench.landed_mission(session.id).is_some() {
                 continue;
             }
@@ -1134,7 +1122,7 @@ impl RoomView {
 
         // Unmerged or conflict landings in this project (completed Fate::Merged landings render as
         // clean feed notices above and never block the user here).
-        for session in project_sessions(self.project, workbench) {
+        for session in workbench.project_sessions(self.project) {
             let Some(landing_state) = &session.landing else {
                 continue;
             };
@@ -1166,7 +1154,8 @@ impl RoomView {
             .missions
             .iter()
             .any(|m| m.space.project == Some(self.project) && m.is_at_work())
-            || project_sessions(self.project, workbench)
+            || workbench
+                .project_sessions(self.project)
                 .into_iter()
                 .any(|s| s.state.is_running());
 
@@ -1400,83 +1389,6 @@ impl Render for RoomView {
     }
 }
 
-fn belongs_to_project(session: &Session, project: ProjectId) -> bool {
-    match session.role {
-        SessionRole::Home(space) => space.project == Some(project),
-        _ => {
-            session.project == Some(project)
-                || session.space().and_then(|sp| sp.project) == Some(project)
-        }
-    }
-}
-
-/// All non-archived sessions working in or belonging to `project`, in creation/workbench order.
-pub(crate) fn project_sessions(project: ProjectId, workbench: &Workbench) -> Vec<&Session> {
-    workbench
-        .sessions
-        .iter()
-        .filter(|s| !s.archived && belongs_to_project(s, project))
-        .collect()
-}
-
-/// Whether the user may archive, unarchive, or delete `session` outside of an active mission.
-pub(crate) fn can_manage_session(session: &Session, workbench: &Workbench) -> bool {
-    workbench
-        .mission_of(session.id)
-        .is_none_or(Mission::is_over)
-        && workbench.mission_led_from(session).is_none()
-        && workbench.landed_mission(session.id).is_none()
-}
-
-/// Archived sessions belonging to `project` that are not part of an ongoing or landed mission.
-pub(crate) fn archived_project_sessions(
-    project: ProjectId,
-    workbench: &Workbench,
-) -> Vec<&Session> {
-    workbench
-        .sessions
-        .iter()
-        .filter(|s| {
-            s.archived
-                && belongs_to_project(s, project)
-                && workbench.mission_of(s.id).is_none_or(Mission::is_over)
-                && workbench.landed_mission(s.id).is_none()
-        })
-        .collect()
-}
-
-/// Active auto-spawned bots and sessions currently working or asking in `project`.
-pub(crate) fn active_project_roles(
-    project: ProjectId,
-    workbench: &Workbench,
-    now: Timestamp,
-) -> Vec<&Session> {
-    let mut roles: BTreeMap<SessionId, &Session> = BTreeMap::new();
-    for session in project_sessions(project, workbench) {
-        if workbench.landed_mission(session.id).is_none()
-            && (session.state.is_running() || session.state.needs_user(now))
-        {
-            roles.insert(session.id, session);
-        }
-    }
-    for mission in workbench
-        .missions
-        .iter()
-        .filter(|m| m.space.project == Some(project) && !m.is_over())
-    {
-        for member in &mission.members {
-            let is_replaced = mission
-                .members
-                .iter()
-                .any(|other| other.takes_over == Some(member.session));
-            if !is_replaced && let Some(session) = workbench.session(member.session) {
-                roles.insert(session.id, session);
-            }
-        }
-    }
-    roles.into_values().collect()
-}
-
 /// Aggregate status `Sign` of a project for the sidebar and room header.
 pub(crate) fn project_sign(
     project: ProjectId,
@@ -1499,7 +1411,7 @@ pub(crate) fn project_sign(
             best = Some(c);
         }
     };
-    for session in project_sessions(project, workbench) {
+    for session in workbench.project_sessions(project) {
         consider(Sign::of(Presence::of(&session.state, now)));
         if session.is_undecided()
             || session
@@ -1517,14 +1429,8 @@ pub(crate) fn project_sign(
     {
         consider(Some(MissionStands::of(mission, workbench, l).sign));
     }
-    for proposal in &workbench.proposals {
-        if proposal.space.project == Some(project)
-            && workbench
-                .session(proposal.session)
-                .is_none_or(|s| !s.archived)
-        {
-            consider(Some(Sign::NeedsYou));
-        }
+    if workbench.project_proposals(project).next().is_some() {
+        consider(Some(Sign::NeedsYou));
     }
     for item in &workbench.items {
         if item.owner.project == Some(project) && matches!(item.state(), ItemState::NeedsYou(_)) {

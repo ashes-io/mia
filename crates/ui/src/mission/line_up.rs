@@ -92,11 +92,8 @@ impl LineUp<'_> {
         people: &People,
     ) -> (TeamRow, Result<Chosen, Vec<PassedOver>>) {
         let staff = people.staff();
-        let row = self.team.and_then(|team| team.row(duty)).cloned();
-        let row = row.unwrap_or_else(|| {
-            let judges = duty.manner(self.own) == Manner::Judges;
-            staff.usual_row(self.bot, duty.clone(), judges)
-        });
+        let judges = duty.manner(self.own) == Manner::Judges;
+        let row = staff.duty_row(self.bot, duty.clone(), judges, self.team);
         let chosen = staff.choose(self.bot, &row, judged);
         (row, chosen)
     }

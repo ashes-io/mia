@@ -85,7 +85,7 @@ impl Core {
     fn sessions_of(&self, project: ProjectId) -> Vec<Session> {
         let sessions = self.ledger.workbench().sessions.iter();
         sessions
-            .filter(|session| session.project == Some(project))
+            .filter(|session| session.in_project(project))
             .cloned()
             .collect()
     }

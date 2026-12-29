@@ -204,15 +204,6 @@ fn a_workflow_reviews_files_in_parallel_and_goes_on_after_a_restart() {
             },
         ],
     };
-    let teams = TeamSettings {
-        usual: Some(team.id),
-        teams: vec![team],
-        ..TeamSettings::default()
-    };
-    bench.does(Command::Set {
-        name: TeamSettings::NAME.into(),
-        value: serde_json::to_value(teams).unwrap(),
-    });
 
     let script = r#"
 def check(file):
@@ -290,7 +281,8 @@ for line in parallel(files, check):
     let space = Space::in_project(bot, project);
     bench.tell_in(space, "Review the decoder");
     let workbench = bench.sees(|it| !it.proposals.is_empty());
-    let proposal = workbench.proposals[0].clone();
+    let mut proposal = workbench.proposals[0].clone();
+    proposal.terms.team = Some(team);
     bench.does(ProposalCommand::Begin {
         proposal: proposal.id,
         title: "Decoder".into(),

@@ -5,7 +5,7 @@ use std::{path::Path, process::Command};
 use mia_domain::{
     Bot, BotCommand, BotId, Command as MiaCommand, Duty, Ending, Formation, Item, ItemState,
     MissionState, Mode, PermissionMode, Portrait, ProposalCommand, SessionCommand, SessionState,
-    Space, Team, TeamId, TeamRow, TeamSettings, Who, WishedMission, Words,
+    Space, Team, TeamRow, TemplateSettings, Who, WishedMission, Words,
 };
 use mock_api::Answer;
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ fn git(folder: &Path, arguments: &[&str]) -> String {
 }
 
 /// mia with a bot Ada in an empty repository.
-fn with_ada(subject: &'static Subject) -> (Whole, Space, TeamId) {
+fn with_ada(subject: &'static Subject) -> (Whole, Space, Team) {
     let mia = Whole::open(subject);
     git(&mia.folder, &["init", "-q", "-b", "main"]);
     git(&mia.folder, &["config", "user.name", "Lin"]);
@@ -62,22 +62,15 @@ fn with_ada(subject: &'static Subject) -> (Whole, Space, TeamId) {
             elsewhere: false,
         }],
     };
-    let team_id = team.id;
-    let teams = TeamSettings {
-        usual: Some(team.id),
-        teams: vec![team],
-        ..TeamSettings::default()
-    };
-    mia.does(MiaCommand::Set {
-        name: TeamSettings::NAME.into(),
-        value: serde_json::to_value(teams).unwrap(),
-    });
-    (mia, space, team_id)
+    (mia, space, team)
 }
 
 /// The user asks for a mission in this formation, and agrees to what the bot proposes.
-fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<TeamId>) {
-    let wish = WishedMission { formation, team };
+fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<Team>) {
+    let wish = WishedMission {
+        formation,
+        team: None,
+    };
     mia.does(SessionCommand::Say {
         session: mia.now().home(space).unwrap().id,
         words: Words {
@@ -87,7 +80,8 @@ fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<TeamId>)
         steer: false,
     });
     wait_until(|| mia.now().proposal_in(space).is_some());
-    let proposal = mia.now().proposals[0].clone();
+    let mut proposal = mia.now().proposals[0].clone();
+    proposal.terms.team = team;
     mia.does(ProposalCommand::Begin {
         proposal: proposal.id,
         title: "Decoder".into(),
@@ -97,7 +91,7 @@ fn begins(mia: &Whole, space: Space, formation: Formation, team: Option<TeamId>)
 }
 
 pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
-    let (mia, space, team_id) = with_ada(subject);
+    let (mia, space, team) = with_ada(subject);
     let says = |who: &str, answer| mia.mock.agent.push_for(format!("You are {who}"), answer);
     let calls = |who: &str, tool: &str, arguments: Value| says(who, mia.call(tool, arguments));
     let ends = |who: &str| says(who, Answer::new().text("That is all for now."));
@@ -128,7 +122,7 @@ pub fn a_goal_is_reached_with_a_member(subject: &'static Subject) {
     calls("Ada", "end_mission", json!({"reached": true}));
     ends("Ada");
 
-    begins(&mia, space, Formation::Swarm, Some(team_id));
+    begins(&mia, space, Formation::Swarm, Some(team));
     // What comes during a turn is read in it, and here the report is for the next one.
     wait_until(|| {
         let workbench = mia.now();
@@ -262,43 +256,19 @@ fn five_agents_reach_a_goal_together() {
     mia.does(BotCommand::Join { bot, project });
     let space = Space::in_project(bot, project);
 
-    let choice = |id: &str| {
-        Who::Agent(AgentChoice {
-            agent: AgentId(id.into()),
-            selection: Selection::default(),
-        })
-        .into()
+    let choice = |id: &str| AgentChoice {
+        agent: AgentId(id.into()),
+        selection: Selection::default(),
     };
-    let team = Team {
-        id: Uuid::new_v4().into(),
-        name: "All five".into(),
-        rows: vec![
-            TeamRow {
-                duty: Duty::Explore,
-                entries: vec![choice("antigravity")],
-                elsewhere: false,
-            },
-            TeamRow {
-                duty: Duty::Build,
-                entries: vec![choice("claude"), choice("codex"), choice("pi")],
-                elsewhere: false,
-            },
-            TeamRow {
-                duty: Duty::Review,
-                entries: vec![choice("antigravity")],
-                elsewhere: false,
-            },
-        ],
-    };
-    let team_id = team.id;
+    let mut templates = TemplateSettings::default();
+    templates.set_agent("researcher", Some(choice("antigravity")));
+    templates.set_agent("builder", Some(choice("claude")));
+    templates.set_agent("frontend-engineer", Some(choice("codex")));
+    templates.set_agent("systems-engineer", Some(choice("pi")));
+    templates.set_agent("reviewer", Some(choice("antigravity")));
     mia.does(MiaCommand::Set {
-        name: TeamSettings::NAME.into(),
-        value: serde_json::to_value(TeamSettings {
-            usual: Some(team_id),
-            teams: vec![team],
-            ..TeamSettings::default()
-        })
-        .unwrap(),
+        name: TemplateSettings::NAME.into(),
+        value: serde_json::to_value(templates).unwrap(),
     });
 
     let says = |who: &str, answer| mia.mock.agent.push_for(who, answer);
@@ -471,7 +441,7 @@ fn five_agents_reach_a_goal_together() {
     );
     ends("# You are Ada");
 
-    begins(&mia, space, Formation::Orchestrator, Some(team_id));
+    begins(&mia, space, Formation::Orchestrator, None);
     wait_until(|| {
         let wb = mia.now();
         let alpha_done = wb

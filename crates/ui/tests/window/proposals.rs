@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{Role, TestAppContext};
+use gpui_kit::{Role, TestAppContext, test::TestWindowExt as _};
 use jiff::SignedDuration;
 use mia_domain::*;
 use mia_ui::Language;
@@ -122,7 +122,6 @@ async fn a_mission_begins_as_the_user_has_changed_it(cx: &mut TestAppContext) {
         selection: Selection::default(),
     });
     assert_eq!(row.entries, [codex.into()]);
-    assert_eq!(user.kept(TeamSettings::NAME), None, "no team was changed");
 }
 
 #[gpui_kit::test]
@@ -352,11 +351,12 @@ async fn a_wish_goes_with_words_in_the_project_room(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn proposal_loads_and_saves_kept_workflows_and_saves_first_team(cx: &mut TestAppContext) {
+async fn proposal_loads_and_saves_kept_workflows_with_per_mission_team_override(
+    cx: &mut TestAppContext,
+) {
     let mut workbench = sample::proposed(Language::EN);
     workbench.proposals[0].terms.formation = Formation::Workflow;
     workbench.proposals[0].terms.script = Some("log(\"Initial draft\")".into());
-    workbench.settings.remove(TeamSettings::NAME);
     let project_id = workbench.projects[0].id;
 
     let space = Space::in_project(id(CELIA), project_id);
@@ -393,14 +393,11 @@ async fn proposal_loads_and_saves_kept_workflows_and_saves_first_team(cx: &mut T
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(1240., 2000.);
 
-    // Change a duty entry so terms.team is populated, then save it as the user's first Team.
+    // Change a duty entry for this mission alone; global "Save as a team" is retired.
     user.click_in("Build", "Opus, high");
     user.click_in("who", "Codex");
     user.press("escape");
-    user.click("Save as a team");
-    let kept_teams: TeamSettings =
-        serde_json::from_value(user.kept(TeamSettings::NAME).expect("team saved")).unwrap();
-    assert_eq!(kept_teams.teams.len(), 1);
+    assert!(!user.sees("Save as a team"));
 
     // Load a kept .star workflow into the ProposalCard script.
     user.click("Load kept…");
@@ -427,4 +424,68 @@ async fn proposal_loads_and_saves_kept_workflows_and_saves_first_team(cx: &mut T
         terms.script.as_deref(),
         Some("# Audit and fix routes\nlog(\"Auditing routes\")")
     );
+    assert!(
+        terms
+            .team
+            .as_ref()
+            .and_then(|t| t.row(&Duty::Build))
+            .is_some()
+    );
+}
+
+#[gpui_kit::test]
+async fn proposal_card_previews_template_preferred_agents_and_allows_per_mission_override(
+    cx: &mut TestAppContext,
+) {
+    let mut workbench = sample::proposed(Language::EN);
+    workbench.proposals[0].terms.formation = Formation::Swarm;
+    let mut templates = TemplateSettings::default();
+    templates.set_agent(
+        "builder",
+        Some(AgentChoice {
+            agent: AgentId("codex".into()),
+            selection: Selection::default(),
+        }),
+    );
+    templates.set_agent(
+        "reviewer",
+        Some(AgentChoice {
+            agent: AgentId("claude".into()),
+            selection: Selection {
+                model: Some("sonnet".into()),
+                ..Selection::default()
+            },
+        }),
+    );
+    workbench.settings.insert(
+        TemplateSettings::NAME.into(),
+        serde_json::to_value(templates).unwrap(),
+    );
+
+    let mut user = at_home(workbench, cx).await;
+    // Build previews Codex's default model and Review previews Claude's Sonnet instead of Celia's Opus.
+    assert!(
+        user.see(|window| {
+            window
+                .within("Build")
+                .find_all_by_role(Role::Button)
+                .iter()
+                .any(|it| {
+                    it.label()
+                        .is_some_and(|l| l.contains("GPT") || l.contains("Codex"))
+                })
+        }),
+        "expected Build row on ProposalCard to preview template-configured Codex"
+    );
+    assert!(
+        user.see(|window| {
+            window
+                .within("Review")
+                .find_all_by_role(Role::Button)
+                .iter()
+                .any(|it| it.label().is_some_and(|l| l.contains("Sonnet")))
+        }),
+        "expected Review row on ProposalCard to preview template-configured Sonnet"
+    );
+    assert!(!user.sees("Save as a team"));
 }

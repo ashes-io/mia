@@ -331,29 +331,35 @@ impl Bench {
         id
     }
 
-    /// From now on these agents do the duties of every mission.
+    /// From now on these agents do the duties of every mission through template preferences.
     pub fn has_team(&self, rows: &[(Duty, &[&str])]) {
-        let rows = rows.iter().map(|(duty, agents)| TeamRow {
-            duty: duty.clone(),
-            entries: agents
+        let mut templates = TemplateSettings::default();
+        for (duty, agents) in rows {
+            let builtins: Vec<&str> = BUILTIN_TEMPLATES
                 .iter()
-                .map(|it| Who::Agent(agent(it)).into())
-                .collect(),
-            elsewhere: true,
-        });
-        let team = Team {
-            id: Uuid::new_v4().into(),
-            name: "Every day".into(),
-            rows: rows.collect(),
-        };
-        let teams = TeamSettings {
-            usual: Some(team.id),
-            teams: vec![team],
-            ..TeamSettings::default()
-        };
+                .filter(|b| b.duty == *duty)
+                .map(|b| b.id)
+                .collect();
+            for (idx, name) in agents.iter().enumerate() {
+                let choice = agent(name);
+                if let Some(&id) = builtins.get(idx) {
+                    templates.set_agent(id, Some(choice));
+                } else {
+                    templates.upsert_custom(BotTemplate {
+                        id: format!("{}-{idx}", duty.name(&[])),
+                        position: format!("Specialist {idx}"),
+                        duty: duty.clone(),
+                        job: "Works on the project.".into(),
+                        identity: "You are thorough.".into(),
+                        agent: Some(choice),
+                        builtin: false,
+                    });
+                }
+            }
+        }
         self.does(Command::Set {
-            name: TeamSettings::NAME.into(),
-            value: serde_json::to_value(teams).unwrap(),
+            name: TemplateSettings::NAME.into(),
+            value: serde_json::to_value(templates).unwrap(),
         });
     }
 
