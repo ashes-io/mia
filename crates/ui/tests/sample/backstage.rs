@@ -12,7 +12,7 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, Task, WeakEntity};
 use mia_domain::*;
-use mia_models::{CallError, Draft, Helper, Keys, Model, Provider, sendable_key};
+use mia_models::{Draft, Helper};
 use mia_terminal::Terminal;
 use mia_ui::{Browser, Closeup, Earlier, Excerpt, Host, News, TellReview};
 
@@ -48,24 +48,8 @@ type Findings = (
 #[derive(Clone, Default)]
 pub struct Secrets {
     pub broken: Option<String>,
-    pub keys: HashMap<(ProviderId, String), String>,
     pub variables: HashMap<(AgentId, String), String>,
-    pub environment: HashMap<String, String>,
     pub needed_variables: HashMap<AgentId, Vec<String>>,
-}
-
-impl Keys for Secrets {
-    fn variable(&self, name: &str) -> Option<String> {
-        self.environment.get(name).cloned()
-    }
-
-    fn stored(&self, provider: &Provider, address: &str) -> Result<Option<Secret>, KeyringError> {
-        if let Some(reason) = &self.broken {
-            return Err(KeyringError(reason.clone()));
-        }
-        let found = self.keys.get(&(provider.id, address.to_owned())).cloned();
-        Ok(found.map(Secret::new))
-    }
 }
 
 pub type UploadedFile = (Option<SessionId>, String, Vec<u8>);
@@ -591,79 +575,6 @@ impl Host for Backstage {
         }
         secrets.variables.remove(&(agent.clone(), name.to_owned()));
         Task::ready(Ok(()))
-    }
-
-    fn store_key(
-        &self,
-        provider: &Provider,
-        key: Secret,
-        _: &mut App,
-    ) -> Task<Result<(), CallError>> {
-        let prepared =
-            sendable_key(&key).and_then(|key| Ok((key, provider.key_address()?.to_owned())));
-        let (key, address) = match prepared {
-            Ok(prepared) => prepared,
-            Err(error) => return Task::ready(Err(error)),
-        };
-        let mut secrets = self.secrets.borrow_mut();
-        if let Some(reason) = &secrets.broken {
-            return Task::ready(Err(CallError::Keyring(reason.clone())));
-        }
-        secrets.keys.retain(|(id, _), _| *id != provider.id);
-        secrets
-            .keys
-            .insert((provider.id, address), key.expose().to_owned());
-        Task::ready(Ok(()))
-    }
-
-    fn delete_key(&self, provider: &Provider, _: &mut App) -> Task<Result<(), CallError>> {
-        let mut secrets = self.secrets.borrow_mut();
-        if let Some(reason) = &secrets.broken {
-            return Task::ready(Err(CallError::Keyring(reason.clone())));
-        }
-        secrets.keys.retain(|(id, _), _| *id != provider.id);
-        Task::ready(Ok(()))
-    }
-
-    fn check_key(&self, provider: &Provider, _: &mut App) -> Task<Result<(), CallError>> {
-        let secrets = self.secrets.borrow().clone();
-        Task::ready(provider.check_key(&secrets))
-    }
-
-    fn list_models(
-        &self,
-        provider: &Provider,
-        cancel: Cancel,
-        cx: &mut App,
-    ) -> Task<Result<Vec<Model>, CallError>> {
-        let provider = provider.clone();
-        let secrets = self.secrets.borrow().clone();
-        cx.background_spawn(async move {
-            let (done, result) = async_channel::bounded(1);
-            std::thread::spawn(move || {
-                let _ = done.send_blocking(provider.list_models(&secrets, &cancel));
-            });
-            result.recv().await.unwrap_or(Err(CallError::Cancelled))
-        })
-    }
-
-    fn test_model(
-        &self,
-        provider: &Provider,
-        model: &Model,
-        options: &BTreeMap<String, OptionValue>,
-        cancel: Cancel,
-        cx: &mut App,
-    ) -> Task<Result<Duration, CallError>> {
-        let (provider, model, options) = (provider.clone(), model.clone(), options.clone());
-        let secrets = self.secrets.borrow().clone();
-        cx.background_spawn(async move {
-            let (done, result) = async_channel::bounded(1);
-            std::thread::spawn(move || {
-                let _ = done.send_blocking(provider.test(&model, &options, &secrets, &cancel));
-            });
-            result.recv().await.unwrap_or(Err(CallError::Cancelled))
-        })
     }
 
     fn runs(

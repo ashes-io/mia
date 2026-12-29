@@ -4,18 +4,17 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
 };
 
 use gpui_kit::{App, Task, WeakEntity};
 use jiff::{SignedDuration, Timestamp};
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, FolderListing,
-    Installation, KeptWorkflow, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId,
-    Profile, Refused, RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId,
-    SessionInstructions, Space, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, FolderListing,
+    Installation, KeptWorkflow, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, Refused,
+    RemoteChange, RemoteLine, RemoteStatus, Review, Run, Secret, SessionId, SessionInstructions,
+    Space, Written,
 };
-use mia_models::{CallError, Draft, Helper, Model, Provider};
+use mia_models::{Draft, Helper};
 
 use crate::{Browser, Closeup};
 
@@ -199,38 +198,6 @@ pub trait Host: 'static {
         name: &str,
         cx: &mut App,
     ) -> Task<Result<(), Refused>>;
-
-    /// Puts the key of a provider at its present address into the service's keyring.
-    fn store_key(
-        &self,
-        provider: &Provider,
-        key: Secret,
-        cx: &mut App,
-    ) -> Task<Result<(), CallError>>;
-
-    /// Removes whatever key was stored for a provider from the service's keyring.
-    fn delete_key(&self, provider: &Provider, cx: &mut App) -> Task<Result<(), CallError>>;
-
-    /// Whether there is a key where the provider's settings say, or none is needed.
-    fn check_key(&self, provider: &Provider, cx: &mut App) -> Task<Result<(), CallError>>;
-
-    /// Asks a provider for the models it offers.
-    fn list_models(
-        &self,
-        provider: &Provider,
-        cancel: Cancel,
-        cx: &mut App,
-    ) -> Task<Result<Vec<Model>, CallError>>;
-
-    /// Tries a model of a provider with one short call, and says how long the answer took.
-    fn test_model(
-        &self,
-        provider: &Provider,
-        model: &Model,
-        options: &BTreeMap<String, OptionValue>,
-        cancel: Cancel,
-        cx: &mut App,
-    ) -> Task<Result<Duration, CallError>>;
 
     /// What came of an automation: its last runs, up to `limit`, the newest first.
     fn runs(

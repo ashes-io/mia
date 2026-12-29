@@ -995,32 +995,6 @@ pub const SCENES: &[Scene] = &[
         acts: &[],
     },
     Scene {
-        name: "profile-project",
-        state: |l| working_in(1, l),
-        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
-        acts: &[],
-    },
-    Scene {
-        name: "profile-projects",
-        state: |l| {
-            let mut state = working_in(5, l);
-            let celia = &mut state.workbench.as_mut().unwrap().bots[0];
-            (celia.name, celia.position) = long_name(l);
-            state
-        },
-        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
-        acts: &[],
-    },
-    Scene {
-        name: "profile-leaving",
-        state: |l| working_in(1, l),
-        memory: || json!({ "page": { "Profile": Uuid::from_u128(CELIA) } }),
-        acts: &[|window, cx| {
-            let leave = cx.language().take_out_of("shop-web");
-            click("details", &leave, window, cx)
-        }],
-    },
-    Scene {
         name: "profile-automations",
         state: with_automations,
         memory: || json!({ "page": { "Profile": Uuid::from_u128(ROWAN) } }),

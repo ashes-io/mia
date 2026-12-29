@@ -12,13 +12,12 @@ use mia_browser::{
     DownloadError, Event::Died, Fetched, NoBrowser, PageId, Program, Refusal, Screen, Size,
 };
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, BotFile, Cancel, ChangedFile, Command, Event,
-    FolderListing, Installation, KeptWorkflow, Loss, ModelSpec, OptionValue, Picture, PictureId,
-    Profile, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Trouble,
-    Workbench, Written,
+    AgentId, AgentSettings, AutomationId, BotFile, ChangedFile, Command, Event, FolderListing,
+    Installation, KeptWorkflow, Loss, ModelSpec, Picture, PictureId, Profile, Refused, Review, Run,
+    Secret, SessionId, SessionInstructions, Space, Trouble, Workbench, Written,
 };
 use mia_engine::{Answer, Feed, Follower, News, Page, Position};
-use mia_models::{CallError, Draft, Helper, Model, Provider};
+use mia_models::{Draft, Helper};
 use mia_terminal::{Mirror, Terminal};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -551,46 +550,6 @@ impl Service {
             .ask(Ask::DeleteVariable { agent, name }, Refused::Unknown)
     }
 
-    /// Puts the key of a provider into the service's keyring.
-    pub fn store_key(&self, provider: Provider, key: Secret) -> Answer<Result<(), CallError>> {
-        self.0.give_secret(GiveSecret::ProviderKey(provider), key)
-    }
-
-    /// Removes whatever key was stored for a provider from the service's keyring.
-    pub fn delete_key(&self, provider: Provider) -> Answer<Result<(), CallError>> {
-        self.0.ask(Ask::DeleteKey(provider), Refused::Unknown)
-    }
-
-    /// Whether there is a key where the provider's settings say, or none is needed.
-    pub fn check_key(&self, provider: Provider) -> Answer<Result<(), CallError>> {
-        self.look(Ask::CheckKey(provider))
-    }
-
-    /// Asks a provider for the models it offers.
-    pub fn list_models(
-        &self,
-        provider: Provider,
-        cancel: Cancel,
-    ) -> Answer<Result<Vec<Model>, CallError>> {
-        self.0.call_provider(Ask::ListModels(provider), cancel)
-    }
-
-    /// Tries a model of a provider with one short call, and says how long the answer took.
-    pub fn test_model(
-        &self,
-        provider: Provider,
-        model: Model,
-        options: BTreeMap<String, OptionValue>,
-        cancel: Cancel,
-    ) -> Answer<Result<Duration, CallError>> {
-        let ask = Ask::TestModel {
-            provider,
-            model,
-            options,
-        };
-        self.0.call_provider(ask, cancel)
-    }
-
     /// Has a helper write a short text for the user.
     pub fn draft(&self, helper: Helper, material: String) -> Answer<Draft> {
         self.look(Ask::Draft { helper, material })
@@ -705,56 +664,6 @@ impl Line {
                         hearing,
                     },
                 );
-            }
-            Err(refused) => {
-                drop(talk);
-                hearing.refuse(Some(refused));
-            }
-        }
-        answer
-    }
-
-    /// Asks the service to call a provider, and tells it to stop if `cancel` is triggered.
-    fn call_provider<T: DeserializeOwned + Send + 'static>(
-        self: &Arc<Self>,
-        ask: Ask,
-        cancel: Cancel,
-    ) -> Answer<Result<T, CallError>> {
-        if cancel.is_canceled() {
-            return Ok(Err(CallError::Cancelled)).into();
-        }
-        let (sender, answer) = Answer::later();
-        let cancelled = sender.clone();
-        let mut hearing: Box<dyn Hearing> = Box::new(Once {
-            sender,
-            lost: Refused::OutOfReach,
-        });
-        let mut talk = lock(&self.talk);
-        talk.last += 1;
-        let number = talk.last;
-        let question = Question::from(ask);
-        match talk.send(number, &question) {
-            Ok(()) => {
-                talk.leave_unwanted();
-                talk.asked.insert(
-                    number,
-                    Asked {
-                        question: None,
-                        is_once: false,
-                        hearing,
-                    },
-                );
-                drop(talk);
-                let line = Arc::downgrade(self);
-                cancel.on_cancel(move || {
-                    if let Some(line) = line.upgrade() {
-                        let mut talk = lock(&line.talk);
-                        if talk.asked.remove(&number).is_some() {
-                            let _ = talk.send(number, &Question::Enough);
-                        }
-                    }
-                    let _ = cancelled.try_send(Ok(Err(CallError::Cancelled)));
-                });
             }
             Err(refused) => {
                 drop(talk);

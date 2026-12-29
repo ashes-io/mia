@@ -298,67 +298,69 @@ async fn what_goes_with_a_bot_is_said_before_it_is_deleted(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-async fn a_bot_can_be_paused_in_one_project(cx: &mut TestAppContext) {
-    let mut user = at_the_profile(cx).await;
+async fn a_bot_can_be_paused_in_one_project_from_its_panel(cx: &mut TestAppContext) {
     let mut workbench = sample::workbench(Language::EN);
-    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
-    user.show(Ok(workbench.clone()));
     let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench
+        .sessions
+        .retain(|session| session.bot() != Some(space.bot));
+    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
+    let mut user = User::of(workbench.clone(), cx).await;
+    user.open("Celia");
+
     let pause = |paused| Command::Bot(BotCommand::PauseIn { space, paused });
     user.click("Pause in shop-web");
     assert_eq!(user.asked(), [pause(true)]);
 
-    let mut bots = workbench.bots.iter_mut();
-    let celia = bots.find(|bot| bot.id == space.bot).unwrap();
+    let celia = workbench
+        .bots
+        .iter_mut()
+        .find(|bot| bot.id == space.bot)
+        .unwrap();
     celia.paused_in.insert(space.project);
     user.show(Ok(workbench));
-    assert!(user.sees("shop-web, Paused, 3 min"));
     user.click("Go on in shop-web");
     assert_eq!(user.asked(), [pause(true), pause(false)]);
 }
 
 #[gpui_kit::test]
-async fn what_goes_with_a_project_is_said_before_a_bot_leaves_it(cx: &mut TestAppContext) {
-    let mut user = at_the_profile(cx).await;
+async fn a_project_bots_profile_shows_its_project_identity_and_memory_without_project_switching(
+    cx: &mut TestAppContext,
+) {
     let mut workbench = sample::workbench(Language::EN);
+    let space = Space::in_project(id(sample::CELIA), id(1));
+    workbench
+        .sessions
+        .retain(|session| session.bot() != Some(space.bot));
     sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
-    user.show(Ok(workbench));
-    user.click("Take out of shop-web");
-    let goes = "This goes with it: 1 session with everything said there. What it has noted there \
-        stays, and so does work of its workers that has not been merged.";
-    let question = "Take Celia out of shop-web?";
-    assert_eq!(user.hears_about(question).as_deref(), Some(goes));
-    user.click("Keep it");
-    assert_eq!(user.asked(), []);
-    user.click("Take out of shop-web");
-    user.click("Take out");
-    let (bot, project) = (id(sample::CELIA), id(1));
-    assert_eq!(user.asked(), [BotCommand::Leave { bot, project }.into()]);
-}
 
-#[gpui_kit::test]
-async fn a_bot_remembers_for_each_project_apart(cx: &mut TestAppContext) {
-    let mut user = at_the_profile(cx).await;
-    assert!(!user.sees("No project"), "there is nothing to choose");
-    let mut workbench = sample::workbench(Language::EN);
-    sample::joins(&mut workbench, sample::CELIA, 1, SessionState::Working);
-    let there = Space::in_project(id(sample::CELIA), id(1));
-    let noted = [(BotFile::Memory, "- Prices are in cents.\n".to_owned())];
-    (user.backstage.files.borrow_mut()).insert(there, noted.into());
-    user.show(Ok(workbench.clone()));
-    let page = user.everything();
-    assert!(page.contains("The user likes short names."), "{page}");
+    let mut user = User::of(workbench, cx).await;
+    let files = [
+        (BotFile::Identity, "You lead shop-web.\n".to_owned()),
+        (BotFile::Memory, "- Prices are in cents.\n".to_owned()),
+    ];
+    user.backstage
+        .files
+        .borrow_mut()
+        .insert(space, files.into());
+    user.resize(1400., 2000.);
+    user.open("profile of celia");
 
-    user.click("No project");
-    user.choose("shop-web");
     let page = user.everything();
+    assert!(page.contains("You lead shop-web."), "{page}");
     assert!(page.contains("Prices are in cents."), "{page}");
-    assert!(!page.contains("The user likes short names."), "{page}");
+    assert!(user.sees("Memory  ·  shop-web"));
+    assert!(!user.sees("No project"));
+    assert!(!user.sees("Take out of shop-web"));
 
-    // What it has noted there is of no use once it has left.
-    user.show(Ok(sample::workbench(Language::EN)));
-    let page = user.everything();
-    assert!(page.contains("The user likes short names."), "{page}");
+    user.click("Change Memory");
+    user.press("ctrl-a");
+    user.type_in("- Taxes are rounded half-even.");
+    user.click("Save Memory");
+    assert_eq!(
+        user.backstage.files.borrow()[&space][&BotFile::Memory],
+        "- Taxes are rounded half-even."
+    );
 }
 
 #[gpui_kit::test]

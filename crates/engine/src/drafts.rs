@@ -54,7 +54,6 @@ impl Core {
             let _ = answer.try_send(Err(Refused::Quitting));
             return;
         }
-        let settings: mia_models::Settings = self.setting(mia_models::Settings::NAME);
         let id: InputId = new_id();
         let agents: AgentSettings = self.setting(AgentSettings::NAME);
         let writer = Writer {
@@ -67,7 +66,7 @@ impl Core {
         };
         let cancel = Cancel::new();
         self.drafts.open.insert(id, cancel.clone());
-        let (helpers, keys, now) = (self.drafts.helpers.clone(), self.keys(), self.now());
+        let (helpers, now) = (self.drafts.helpers.clone(), self.now());
         let language = self.language();
         let write = move || {
             let job = Job {
@@ -75,10 +74,8 @@ impl Core {
                 material: &material,
                 language,
             };
-            let agent = |choice: Option<&AgentChoice>, prompt: &str, cancel: &Cancel| {
-                writer.write(choice, prompt, cancel)
-            };
-            helpers.run(&job, &settings, &keys, &agent, &cancel, now)
+            let agent = |prompt: &str, cancel: &Cancel| writer.write(prompt, cancel);
+            helpers.run(&job, &agent, &cancel, now)
         };
         self.in_background(write, move |core, draft| {
             core.drafts.open.remove(&id);
@@ -208,21 +205,15 @@ struct Writer {
 }
 
 impl Writer {
-    /// `None` is the user's default agent, or else the first one that is installed.
-    fn write(
-        &self,
-        choice: Option<&AgentChoice>,
-        prompt: &str,
-        cancel: &Cancel,
-    ) -> Result<String, String> {
+    /// Uses the user's default agent, or else the first installed agent that supports Chat mode.
+    fn write(&self, prompt: &str, cancel: &Cancel) -> Result<String, String> {
         let as_usual = |agent| AgentChoice {
             agent,
             selection: Selection::default(),
         };
-        let candidates = match (choice, &self.settings.default) {
-            (Some(choice), _) => vec![choice.clone()],
-            (None, Some(agent)) => vec![as_usual(agent.clone())],
-            (None, None) => {
+        let candidates = match &self.settings.default {
+            Some(agent) => vec![as_usual(agent.clone())],
+            None => {
                 let agents = self.agents.iter().map(|agent| agent.profile());
                 let writers = agents.filter(|profile| profile.chat.is_some());
                 writers.map(|profile| as_usual(profile.id)).collect()

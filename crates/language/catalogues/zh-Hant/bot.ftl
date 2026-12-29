@@ -55,17 +55,9 @@ what-is-it-called = 輸入名稱
 position = 職位
 example-of-a-position = 職位，例如：工程師
 
-# The projects it works in, on its profile.
-where-it-works = 各專案的對話、事項、worker與記憶相互獨立。
 no-project = 不分專案
 pause-in = 在{ $project }中暫停
 go-on-in = 在{ $project }中繼續
-pause-outside-projects = 暫停專案以外的工作
-go-on-outside-projects = 繼續專案以外的工作
-take-out-of = 移出{ $project }
-take-it-out = 移出
-take-out-of-question = 將{ $bot }移出{ $project }？
-leaving-goes-with = 將一併刪除：{ $things }。該專案中的筆記會保留，worker尚未合併的改動也會保留。
 
 what-for-in-a-sentence = 用一句話描述職責
 what-an-identity-is = 定義身份、工作方式與禁止事項，bot會最先讀取。

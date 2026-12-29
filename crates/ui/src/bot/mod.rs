@@ -12,7 +12,7 @@ pub use self::{
     files::{Files, show_instructions},
     paper::Paper,
     setup::{Setup, look_again, model_part, models_or_note, obstacle_note, setup_lines, way_lines},
-    spaces::{pause_in, spaces},
+    spaces::pause_in,
     templates::{
         BUILTIN_IDS, builtin_position, change_templates, effective_templates, template_settings,
         template_settings_in,

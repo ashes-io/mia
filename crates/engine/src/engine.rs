@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     ffi::OsString,
     io,
     path::PathBuf,
@@ -12,12 +12,12 @@ use mia_agents::{Agent, Overheard};
 use mia_bridge::Bridge;
 use mia_browser::Browser;
 use mia_domain::{
-    AgentId, AgentSettings, AutomationId, Cancel, ChangedFile, Command, Event, FolderListing,
-    Installation, KeptWorkflow, Live, Loss, ModelSpec, Obstacle, OptionValue, Picture, PictureId,
-    Profile, Refused, Review, Run, Secret, SessionId, SessionInstructions, Space, Workbench,
+    AgentId, AgentSettings, AutomationId, ChangedFile, Command, Event, FolderListing, Installation,
+    KeptWorkflow, Live, Loss, ModelSpec, Obstacle, Picture, PictureId, Profile, Refused, Review,
+    Run, Secret, SessionId, SessionInstructions, Space, Workbench,
 };
 use mia_keyring::Keyring;
-use mia_models::{CallError, Draft, Helper, Model, Provider};
+use mia_models::{Draft, Helper};
 use mia_store::{Error, Position, SpaceFolder, Store};
 use mia_terminal::Terminal;
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,7 @@ pub struct World {
     pub browser: Arc<Browser>,
     /// What the user's own programs get to see, usually all that mia itself does.
     pub environment: Vec<(OsString, OsString)>,
-    /// Where secrets of agents and providers are kept.
+    /// Where secret environment variables of agents are kept.
     pub keyring: Arc<dyn Keyring>,
     /// Whether to keep what mia and the programs of the sessions say to each other, for
     /// [`Engine::overheard`].
@@ -416,41 +416,6 @@ impl Engine {
     /// Removes the value of a secret environment variable for an agent from the keyring.
     pub fn delete_variable(&self, agent: AgentId, name: String) -> Answer<()> {
         self.ask_for(move |core, answer| core.delete_variable(agent, name, answer))
-    }
-
-    /// Puts the key of a provider at its present address into the keyring.
-    pub fn store_key(&self, provider: Provider, key: Secret) -> Answer<Result<(), CallError>> {
-        self.ask_for(move |core, answer| core.store_key(provider, key, answer))
-    }
-
-    /// Removes whatever key was stored for a provider from the keyring.
-    pub fn delete_key(&self, provider: Provider) -> Answer<Result<(), CallError>> {
-        self.ask_for(move |core, answer| core.delete_key(provider, answer))
-    }
-
-    /// Whether there is a key where the provider's settings say, or none is needed.
-    pub fn check_key(&self, provider: Provider) -> Answer<Result<(), CallError>> {
-        self.ask_for(move |core, answer| core.check_key(provider, answer))
-    }
-
-    /// Asks a provider for the models it offers.
-    pub fn list_models(
-        &self,
-        provider: Provider,
-        cancel: Cancel,
-    ) -> Answer<Result<Vec<Model>, CallError>> {
-        self.ask_for(move |core, answer| core.list_models(provider, cancel, answer))
-    }
-
-    /// Tries a model of a provider with one short call, and says how long the answer took.
-    pub fn test_model(
-        &self,
-        provider: Provider,
-        model: Model,
-        options: BTreeMap<String, OptionValue>,
-        cancel: Cancel,
-    ) -> Answer<Result<Duration, CallError>> {
-        self.ask_for(move |core, answer| core.test_model(provider, model, options, cancel, answer))
     }
 
     /// Has a helper write a short text for the user, such as a commit message for a diff, in the

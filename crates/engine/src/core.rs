@@ -327,7 +327,7 @@ impl Core {
             _ => {}
         }
         let is_for_the_browser = name == BrowserSettings::NAME;
-        let is_for_helpers = name == mia_models::Settings::NAME || name == AgentSettings::NAME;
+        let is_for_helpers = name == AgentSettings::NAME;
         let is_for_templates = name == TemplateSettings::NAME;
         self.ledger.set(name, value);
         if is_for_the_browser {
