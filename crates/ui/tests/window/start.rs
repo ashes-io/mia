@@ -358,9 +358,18 @@ async fn clicking_a_trusted_project_or_its_new_session_button_opens_start_presel
     user.open("Review pull request 214");
     assert!(!user.sees("What is to be done"));
 
-    // Normal click on a trusted project opens Start preselected to that project (never Room).
+    // Normal click on a trusted project opens Start preselected to that project (never Room)
+    // and marks that project row selected in the side column.
     user.click_in("column", "stream-kit");
     assert!(user.sees("What is to be done"));
+    assert_eq!(
+        user.see(|w| w.within("column").find_by_label("stream-kit").selected()),
+        Some(true)
+    );
+    assert_eq!(
+        user.see(|w| w.within("column").find_by_label("shop-web").selected()),
+        Some(false)
+    );
 
     // Opening Direct session… from Start inherits that preselected project.
     user.click("Direct session…");

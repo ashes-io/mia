@@ -63,7 +63,6 @@ pub struct MissionView {
     swarm_tab: SwarmTab,
     team_open: bool,
     has_room: bool,
-    auto_opened_halt: bool,
 }
 
 /// Somebody at work.
@@ -107,7 +106,6 @@ impl MissionView {
             swarm_tab: SwarmTab::Board,
             team_open: false,
             has_room: true,
-            auto_opened_halt: false,
         }
     }
 
@@ -553,35 +551,6 @@ impl Render for MissionView {
             people: People::of(&self.desk, &runs, cx),
             everybody,
         };
-        let is_halted = mission.standstill().is_some()
-            || matches!(mission.state(), mia_domain::MissionState::Stopped(_));
-        if is_halted {
-            if !self.auto_opened_halt {
-                self.auto_opened_halt = true;
-                let should_open = {
-                    let state = self.desk.read(cx);
-                    state.shown()
-                        == Some(crate::window::pane::Content::Mission {
-                            mission: self.mission,
-                        })
-                        && state.side().is_none()
-                        && !state.is_side_covering()
-                };
-                if should_open {
-                    let panel = match mission.terms.formation {
-                        Formation::Teamwork => crate::window::desk::Panel::Brief,
-                        Formation::Workflow => crate::window::desk::Panel::Script,
-                        _ => crate::window::desk::Panel::Items,
-                    };
-                    let desk = self.desk.clone();
-                    window.defer(cx, move |_, cx| {
-                        desk.update(cx, |desk, cx| desk.open_side(panel, cx));
-                    });
-                }
-            }
-        } else {
-            self.auto_opened_halt = false;
-        }
         let halt = entries::mission(&self.desk, self.mission, Shown::InPlace, cx);
         let halt = halt.map(|card| div().flex_none().px(pt(16.)).pb(pt(12.)).child(card));
         let members = self.members(&scene, cx);

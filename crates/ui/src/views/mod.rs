@@ -15,12 +15,12 @@ pub mod messages;
 mod mission;
 mod mission_panel;
 pub mod new_item;
-pub mod new_session;
+mod new_session;
 pub mod overview;
 mod page;
 mod profile;
 mod projects;
-pub(crate) mod room;
+mod room;
 mod session;
 pub mod settings;
 mod start;
@@ -33,7 +33,7 @@ pub use room::RoomView;
 pub use session::SessionView;
 
 use gpui_kit::{component::StyledExt as _, prelude::*, *};
-use mia_domain::{Session, SessionId};
+use mia_domain::SessionId;
 
 use crate::{
     ActivePalette as _, Measures as _, form_name, pt,
@@ -110,21 +110,6 @@ pub fn panel(panel: Panel, desk: &Entity<Desk>, window: &mut Window, cx: &mut Ap
         Panel::Changes => changes::open(desk, window, cx),
         Panel::Files => files::open(desk, window, cx),
         Panel::Browser => browser::open(desk, window, cx),
-    }
-}
-
-/// The panel that holds something the user should see now, if there is one. The side panel
-/// opens itself for it.
-pub fn panel_that_matters(session: &Session, desk: &Desk, cx: &App) -> Option<Panel> {
-    let web = desk.web().read(cx);
-    if items::matters(desk.workbench(), session) {
-        Some(Panel::Items)
-    } else if session.is_undecided() {
-        Some(Panel::Changes)
-    } else if !web.pages(session.id).is_empty() {
-        Some(Panel::Browser)
-    } else {
-        None
     }
 }
 

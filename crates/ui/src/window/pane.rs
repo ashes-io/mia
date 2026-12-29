@@ -30,9 +30,12 @@ use super::{
 };
 use crate::{
     ActiveLanguage as _, ActivePalette as _, Called, Icon, Language, Measures as _, PLAIN, Sign,
-    Surfaces as _, TextSize as _, button, choice, height, icon_button, mission::MissionStands,
-    portrait, pt, setup::read_checked_out_branch, sign, small_button, spoken, text_field,
-    views::room::project_sign,
+    Surfaces as _, TextSize as _, button, choice, height, icon_button,
+    mission::MissionStands,
+    portrait, pt,
+    room::{project_sign, role_portrait},
+    setup::read_checked_out_branch,
+    sign, small_button, spoken, text_field,
 };
 
 /// From this width on, in points, there is room for the choice between Chat and Terminal.
@@ -585,16 +588,7 @@ fn standing(
         let active = workbench.active_project_roles(project, now);
         let portraits: Vec<_> = active
             .iter()
-            .filter_map(|s| {
-                s.portrait
-                    .or_else(|| {
-                        workbench
-                            .mission_of(s.id)
-                            .and_then(|m| m.member(s.id))
-                            .map(|m| m.portrait)
-                    })
-                    .or_else(|| s.bot().and_then(|b| workbench.bot(b)).map(|b| b.portrait))
-            })
+            .filter_map(|s| role_portrait(s, workbench))
             .take(4)
             .map(|pic| portrait(pic, pt(18.)))
             .collect();

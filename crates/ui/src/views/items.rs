@@ -7,8 +7,7 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use mia_domain::{
-    Decision, Item, ItemCommand, ItemId, ItemState, Role as SessionRole, Session, SessionCommand,
-    SessionId, Workbench,
+    Decision, Item, ItemCommand, ItemId, ItemState, SessionCommand, SessionId, Workbench,
 };
 
 use super::{bot_items::BotItems, mission_panel::MissionPanel};
@@ -35,16 +34,6 @@ pub fn open(desk: &Entity<Desk>, _: &mut Window, cx: &mut App) -> AnyView {
         }
     })
     .into()
-}
-
-/// Whether the user should have this beside the session: with the Home of a bot all that the bot
-/// has to do, and with a worker the item that waits for them.
-pub fn matters(workbench: &Workbench, session: &Session) -> bool {
-    if matches!(session.role, SessionRole::Home(_)) {
-        return true;
-    }
-    let item = session.item().and_then(|item| workbench.item(item));
-    item.is_some_and(|item| matches!(item.state(), ItemState::NeedsYou(_)))
 }
 
 struct Items {
