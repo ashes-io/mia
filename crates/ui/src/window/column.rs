@@ -1,12 +1,24 @@
 //! The side column: mia's name, the search, the places, the projects with their active missions
 //! and auto-spawned roles, what has been used today, and the user.
 
-use gpui_kit::{base, component::StyledExt as _, prelude::*, *};
+use std::collections::HashSet;
+
+use gpui_kit::{
+    base,
+    component::{
+        StyledExt as _,
+        menu::{ContextMenuExt as _, PopupMenuItem},
+    },
+    prelude::*,
+    *,
+};
 use jiff::{Timestamp, tz::TimeZone};
-use mia_domain::{Item, Mission, Presence, Project, Session, TileColor, Workbench};
+use mia_domain::{
+    Item, Mission, Presence, Project, ProjectId, Role as SessionRole, Session, TileColor, Workbench,
+};
 
 use super::{
-    desk::{Desk, Page},
+    desk::{Desk, Page, confirm_delete_session},
     entries,
     frame::{debugged, moves_window, remote_badge, shortcut_icon_button},
     keys::Shortcut,
@@ -23,7 +35,7 @@ use crate::{
     portrait, pt, radius, sign, spoken, user_picture,
     views::{
         overview,
-        room::{project_sessions, project_sign},
+        room::{archived_project_sessions, can_manage_session, project_sessions, project_sign},
         settings,
     },
 };
@@ -34,6 +46,7 @@ const STAYS: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 pub struct Column {
     desk: Entity<Desk>,
     scroll: ScrollHandle,
+    expanded_archived: HashSet<ProjectId>,
 }
 
 /// A row that stands for something with a pane.
@@ -47,6 +60,7 @@ struct Entry {
     /// At the right, unless it is the picture.
     sign: Option<Sign>,
     is_open: bool,
+    muted: bool,
     /// How far it is set in.
     inset: Rems,
 }
@@ -59,6 +73,7 @@ impl Column {
         Self {
             desk: desk.clone(),
             scroll: ScrollHandle::new(),
+            expanded_archived: HashSet::new(),
         }
     }
 
@@ -238,6 +253,7 @@ impl Column {
             time: Some(time),
             sign: Some(stands.sign),
             is_open,
+            muted: false,
             inset: pt(21.),
         };
         let everybody = Everybody::of(mission, workbench);
@@ -263,6 +279,7 @@ impl Column {
                     time: None,
                     sign: Sign::of(presence),
                     is_open: current == Some(one.session.id),
+                    muted: false,
                     inset: pt(38.),
                 }
             });
@@ -270,7 +287,7 @@ impl Column {
         div()
             .v_flex()
             .flex_none()
-            .children(rows.map(|row| self.entry(row, cx)))
+            .children(rows.map(|row| self.entry(row, cx).into_any_element()))
     }
 
     fn session(&self, session: &Session, inset: Rems, cx: &App) -> AnyElement {
@@ -299,21 +316,47 @@ impl Column {
             .flatten();
         let time = l.elapsed(now.duration_since(session.since));
         let how = l.progress(session, now);
+        let id = session.id;
+        let archived = session.archived;
+        let can_manage = can_manage_session(session, workbench);
         let row = Entry {
-            content: session.id.into(),
+            content: id.into(),
             picture,
             spoken: format!("{called}, {how}, {time}"),
             name: called,
             time: Some(time),
             sign: sign_on_right,
             is_open,
+            muted: archived,
             inset,
         };
-        self.entry(row, cx)
+        let row = self.entry(row, cx);
+        if !can_manage {
+            return row.into_any_element();
+        }
+        let desk = self.desk.clone();
+        row.id(ElementId::Name(format!("session-row-{id}").into()))
+            .context_menu(crate::live_menu(move |menu, l, _, _| {
+                let desk_archive = desk.clone();
+                let desk_delete = desk.clone();
+                let label = match archived {
+                    true => l.unarchive_session(),
+                    false => l.archive_session(),
+                };
+                menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    desk_archive.update(cx, |desk, cx| desk.archive_session(id, !archived, cx));
+                }))
+                .item(
+                    PopupMenuItem::new(l.delete_session()).on_click(move |_, window, cx| {
+                        confirm_delete_session(&desk_delete, id, window, cx);
+                    }),
+                )
+            }))
+            .into_any_element()
     }
 
     /// 27 high, set in below what it belongs to.
-    fn entry(&self, entry: Entry, cx: &App) -> AnyElement {
+    fn entry(&self, entry: Entry, cx: &App) -> Div {
         let content = entry.content;
         let p = cx.palette();
         let time = |time| {
@@ -353,19 +396,70 @@ impl Column {
             )
             .children(entry.time.map(time))
             .children(entry.sign.map(|it| sign(it, pt(14.), cx)));
+        let row = match (entry.is_open, entry.muted) {
+            (true, _) => raised(row, true, cx),
+            (false, true) => Styled::rounded(row, radius::CONTROL)
+                .text_color(p.faint)
+                .hover(|row| row.bg(p.ground_hover)),
+            (false, false) => raised(row, false, cx),
+        };
+        div().flex_none().w_full().pl(entry.inset).child(row)
+    }
+
+    fn archived_disclosure(
+        &self,
+        project: ProjectId,
+        count: usize,
+        is_expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = cx.palette();
+        let label: SharedString = cx.language().archived_sessions(count).into();
+        let caret = match is_expanded {
+            true => Icon::Down.regular(),
+            false => Icon::Forward.regular(),
+        };
+        let row = base::Button::new(ElementId::Name(format!("archived-{project}").into()))
+            .accessibility_label(label.clone())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.expanded_archived.remove(&project) {
+                    this.expanded_archived.insert(project);
+                }
+                cx.notify();
+            }))
+            .keyboard_ring(cx)
+            .w_full()
+            .h(height::ROW)
+            .px(pt(9.))
+            .gap(pt(9.))
+            .rounded(radius::CONTROL)
+            .second()
+            .text_color(p.faint)
+            .hover(|row| row.bg(p.ground_hover))
+            .child(
+                div()
+                    .flex_none()
+                    .w(pt(18.))
+                    .flex()
+                    .justify_center()
+                    .child(caret.size(pt(13.))),
+            )
+            .child(div().flex_1().min_w_0().truncate().text_left().child(label));
         div()
             .flex_none()
             .w_full()
-            .pl(entry.inset)
-            .child(raised(row, entry.is_open, cx))
+            .pl(pt(21.))
+            .child(row)
             .into_any_element()
     }
 
-    fn projects(&self, cx: &App) -> Vec<AnyElement> {
-        let state = self.desk.read(cx);
-        let workbench = state.workbench();
-        let now = state.now();
-        let shown = state.shown().filter(|_| state.page().is_none());
+    fn projects(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let workbench = self.desk.read(cx).workbench().clone();
+        let now = self.desk.read(cx).now();
+        let shown = {
+            let state = self.desk.read(cx);
+            state.shown().filter(|_| state.page().is_none())
+        };
         let mut rows = Vec::new();
         for project in &workbench.projects {
             rows.push(self.project(project, cx));
@@ -384,29 +478,46 @@ impl Column {
             let in_mission = |sid| {
                 workbench.mission_of(sid).is_some() || workbench.landed_mission(sid).is_some()
             };
-            let sessions: Vec<_> = project_sessions(project.id, workbench)
-                .into_iter()
-                .filter(|s| {
-                    !in_mission(s.id)
-                        && should_show_below_project(s, room_open, state, workbench, now)
-                })
-                .collect();
+            let sessions: Vec<_> = {
+                let state = self.desk.read(cx);
+                project_sessions(project.id, &workbench)
+                    .into_iter()
+                    .filter(|s| {
+                        !in_mission(s.id)
+                            && should_show_below_project(
+                                s, project.id, room_open, state, &workbench, now,
+                            )
+                    })
+                    .collect()
+            };
             for mission in active_missions {
                 rows.push(self.mission(mission, cx).into_any_element());
             }
             for session in sessions {
                 rows.push(self.session(session, pt(21.), cx));
             }
+            let archived = archived_project_sessions(project.id, &workbench);
+            if !archived.is_empty() {
+                let is_expanded = self.expanded_archived.contains(&project.id);
+                rows.push(self.archived_disclosure(project.id, archived.len(), is_expanded, cx));
+                if is_expanded {
+                    for session in archived {
+                        rows.push(self.session(session, pt(29.), cx));
+                    }
+                }
+            }
         }
         // Any projectless sessions remain reachable if open or active.
         for session in &workbench.sessions {
             let has_no_project =
                 session.project.is_none() && session.space().and_then(|s| s.project).is_none();
+            let is_current = self.desk.read(cx).is_current(session.id);
             if has_no_project
-                && (state.is_current(session.id)
-                    || session.state.is_running()
-                    || session.state.needs_user(now)
-                    || session.state.waits_until(now).is_some())
+                && (is_current
+                    || (!session.archived
+                        && (session.state.is_running()
+                            || session.state.needs_user(now)
+                            || session.state.waits_until(now).is_some())))
             {
                 rows.push(self.session(session, pt(8.), cx));
             }
@@ -416,18 +527,22 @@ impl Column {
 
     fn project(&self, project: &Project, cx: &App) -> AnyElement {
         let l = cx.language();
+        let p = cx.palette();
         let state = self.desk.read(cx);
         let workbench = state.workbench();
         let now = state.now();
         let room_content = Content::Room {
             project: project.id,
         };
-        let is_open = state.page().is_none() && state.shown() == Some(room_content);
+        let on_start =
+            state.page() == Some(Page::Start) || (state.page().is_none() && state.shows_start());
+        let is_open = (state.page().is_none() && state.shown() == Some(room_content))
+            || (on_start && state.selected_start_project() == Some(project.id));
         let stands = project_sign(project.id, workbench, now, l);
         let name: SharedString = project.name.clone().into();
         let desk = self.desk.clone();
         let id = project.id;
-        let row = base::Button::new(ElementId::Uuid(id.into()))
+        let main = base::Button::new(ElementId::Uuid(id.into()))
             .accessibility_label(name.clone())
             .aria_selected(is_open)
             .on_click(move |event, _, cx| {
@@ -435,26 +550,84 @@ impl Column {
                 desk.update(cx, |desk, cx| desk.pick_project(id, beside, cx));
             })
             .keyboard_ring(cx)
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .pl(pt(8.))
+            .pr(pt(4.))
+            .gap(pt(10.))
+            .rounded(radius::CONTROL)
+            .list()
+            .child(Icon::Projects.when_on(is_open).flex_none())
+            .child(div().flex_1().min_w_0().truncate().text_left().child(name));
+        let main = match project.trusted {
+            true => main.on_drag(Held::Content(room_content), self.ghost(room_content)),
+            false => main,
+        };
+        let new_session = project.trusted.then(|| {
+            let desk = self.desk.clone();
+            let label: SharedString = l.new_session_in(&project.name).into();
+            icon_button(
+                ElementId::Name(format!("new-session-{id}").into()),
+                Icon::NewSession,
+                label.clone(),
+            )
+            .accessibility_label(label)
+            .flex_none()
+            .on_click(move |_, _, cx| {
+                desk.update(cx, |desk, cx| desk.start_in(id, cx));
+            })
+        });
+        let row = div()
+            .id(ElementId::Name(format!("project-row-{id}").into()))
+            .h_flex()
             .flex_none()
             .w_full()
             .h(pt(30.))
-            .px(pt(8.))
-            .gap(pt(10.))
-            .list()
-            .child(Icon::Projects.when_on(is_open).flex_none())
-            .child(div().flex_1().min_w_0().truncate().text_left().child(name))
-            .children(stands.map(|it| sign(it, pt(14.), cx)));
-        let row = raised(row, is_open, cx);
-        match project.trusted {
-            true => row
-                .on_drag(Held::Content(room_content), self.ghost(room_content))
-                .into_any_element(),
-            false => row.into_any_element(),
+            .pr(match project.trusted || stands.is_some() {
+                true => pt(4.),
+                false => pt(0.),
+            })
+            .gap(pt(2.))
+            .map(|row| match is_open {
+                true => row.card(cx).text_color(p.ink).font_weight(STRONG),
+                false => Styled::rounded(row, radius::CONTROL)
+                    .text_color(p.soft)
+                    .hover(|row| row.bg(p.ground_hover)),
+            })
+            .child(main)
+            .children(new_session)
+            .children(stands.map(|it| {
+                div()
+                    .flex_none()
+                    .pr(pt(4.))
+                    .flex()
+                    .items_center()
+                    .child(sign(it, pt(14.), cx))
+            }));
+        if !project.trusted {
+            return row.into_any_element();
         }
+        let desk = self.desk.clone();
+        row.context_menu(crate::live_menu(move |menu, l, _, _| {
+            let desk_new = desk.clone();
+            let desk_room = desk.clone();
+            menu.item(
+                PopupMenuItem::new(l.new_session()).on_click(move |_, _, cx| {
+                    desk_new.update(cx, |desk, cx| desk.start_in(id, cx));
+                }),
+            )
+            .item(
+                PopupMenuItem::new(l.open_project_room()).on_click(move |_, _, cx| {
+                    desk_room.update(cx, |desk, cx| desk.open(room_content, cx));
+                }),
+            )
+        }))
+        .into_any_element()
     }
 
     /// The projects list, which alone in the column can be scrolled.
-    fn lists(&self, cx: &App) -> impl IntoElement + use<> {
+    fn lists(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let l = cx.language();
         let add_project = {
             let desk = self.desk.clone();
@@ -572,15 +745,22 @@ impl Column {
 
 fn should_show_below_project(
     session: &Session,
+    project: ProjectId,
     room_open: bool,
     desk: &Desk,
     workbench: &Workbench,
     now: Timestamp,
 ) -> bool {
+    if matches!(session.role, SessionRole::Home(sp) if sp.project.is_none()) {
+        return false;
+    }
     if desk.is_current(session.id)
         || session.state.is_running()
         || session.state.needs_user(now)
         || session.state.waits_until(now).is_some()
+        || matches!(session.role, SessionRole::Direct)
+        || (matches!(session.role, SessionRole::Home(sp) if sp.project == Some(project))
+            && !session.waits_for_first_word())
     {
         return true;
     }

@@ -10,7 +10,7 @@ use std::{
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EntityId, EventEmitter, Pixels, Point, SharedString,
-    Subscription, Task, component::ThemeMode,
+    Subscription, Task, Window, component::ThemeMode,
 };
 use jiff::Timestamp;
 use mia_domain::{
@@ -286,6 +286,8 @@ pub struct Desk {
     awaited: Option<SessionId>,
     /// The project to preselect the next time the start page is shown.
     start_project: Option<ProjectId>,
+    /// The project currently selected on the start page.
+    selected_start_project: Option<ProjectId>,
     unsent_to_bot: HashMap<BotId, Words>,
     searching_settings: bool,
     memory: Memory,
@@ -318,6 +320,38 @@ pub struct Desk {
     proposal: Option<SessionId>,
     /// A step into the first (1) or last (-1) change that opened `Changes`.
     pending_step: Option<(SessionId, isize)>,
+}
+
+/// Asks once before permanently deleting a session, naming it and what will be lost.
+pub fn confirm_delete_session(
+    desk: &Entity<Desk>,
+    session: SessionId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let workbench = desk.read(cx).workbench().clone();
+    let Some(found) = workbench.session(session).cloned() else {
+        return;
+    };
+    let has_worktree = found.is_undecided() || found.worktree.is_some();
+    let desk = desk.clone();
+    views::settings::ask_once(
+        move |l| {
+            let name = Called::session(&found, &workbench, l).spoken();
+            let loss = match has_worktree {
+                true => l.delete_session_with_worktree_loss(),
+                false => l.delete_session_loss(),
+            };
+            (l.delete_session_question(&name), loss, l.delete_for_good())
+        },
+        move |_, cx| {
+            desk.update(cx, |desk, cx| {
+                desk.send(SessionCommand::Delete(session), cx)
+            });
+        },
+        window,
+        cx,
+    );
 }
 
 /// The place and size the window had when it was last open.
@@ -393,6 +427,7 @@ impl Desk {
             chain: None,
             awaited: None,
             start_project: None,
+            selected_start_project: None,
             unsent_to_bot: HashMap::new(),
             searching_settings: false,
             host,
@@ -428,6 +463,12 @@ impl Desk {
             (self.browser_program).update(cx, BrowserProgram::look_again);
         }
         self.workbench = workbench;
+        if self
+            .selected_start_project
+            .is_some_and(|project| self.workbench.project(project).is_none())
+        {
+            self.selected_start_project = None;
+        }
         if let Some(session) = self.awaited
             && self.workbench.session(session).is_some()
         {
@@ -630,6 +671,7 @@ impl Desk {
     /// Opens the start page with `project` selected.
     pub fn start_in(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         self.start_project = Some(project);
+        self.selected_start_project = Some(project);
         self.go(Page::Start, cx);
     }
 
@@ -640,6 +682,22 @@ impl Desk {
     /// Takes the project requested for the start page once.
     pub fn take_start_project(&mut self) -> Option<ProjectId> {
         self.start_project.take()
+    }
+
+    /// The project currently selected on the start page.
+    pub fn selected_start_project(&self) -> Option<ProjectId> {
+        self.selected_start_project
+    }
+
+    pub fn set_selected_start_project(
+        &mut self,
+        project: Option<ProjectId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_start_project != project {
+            self.selected_start_project = project;
+            cx.notify();
+        }
     }
 
     // A closer look at some sessions
@@ -857,8 +915,8 @@ impl Desk {
         homes.max_by_key(|(order, _)| *order).map(|(_, home)| home)
     }
 
-    /// Goes to the unified Room of a trusted project (with `beside` in a split pane), or to the
-    /// Projects page if the project has not been trusted yet.
+    /// Begins a task in a trusted project on the start page (or opens its unified Room beside the
+    /// active pane when `beside` is true), or goes to the Projects page if it is not trusted yet.
     pub fn pick_project(&mut self, project: ProjectId, beside: bool, cx: &mut Context<Self>) {
         let is_trusted = self
             .workbench
@@ -867,10 +925,9 @@ impl Desk {
         if !is_trusted {
             return self.go(Page::Projects, cx);
         }
-        let room = Content::Room { project };
         match beside {
-            true => self.open_beside(room, cx),
-            false => self.open(room, cx),
+            true => self.open_beside(Content::Room { project }, cx),
+            false => self.start_in(project, cx),
         }
     }
 
@@ -1232,6 +1289,26 @@ impl Desk {
         }
     }
 
+    /// Archives or unarchives a session, closing any pane showing it when archived.
+    pub fn archive_session(&mut self, session: SessionId, archived: bool, cx: &mut Context<Self>) {
+        let ordered = self.order(SessionCommand::Archive { session, archived }, cx);
+        if !archived {
+            return ordered.detach();
+        }
+        cx.spawn(async move |desk, cx| {
+            if ordered.await {
+                desk.update(cx, |desk, cx| {
+                    desk.memory
+                        .panes
+                        .retain(|content| content.session() != Some(session));
+                    desk.changed(cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     // The side panel
 
     /// The latest session with changes or a worktree in `project`.
@@ -1246,7 +1323,9 @@ impl Desk {
             return Some(landing);
         }
         self.workbench.sessions.iter().rfind(|s| {
-            (s.project == Some(project) || s.space().and_then(|sp| sp.project) == Some(project))
+            !s.archived
+                && (s.project == Some(project)
+                    || s.space().and_then(|sp| sp.project) == Some(project))
                 && (s.worktree.is_some() || s.landing.is_some())
         })
     }

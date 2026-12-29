@@ -8,6 +8,7 @@ use gpui_kit::{
         ActiveTheme as _, Selectable as _, StyledExt as _, WindowExt as _,
         button::Button,
         input::{Escape, InputState},
+        menu::{DropdownMenu as _, PopupMenuItem},
         tooltip::Tooltip,
     },
     prelude::*,
@@ -21,7 +22,7 @@ use mia_domain::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    desk::{Desk, Page, Panel, Spot},
+    desk::{Desk, Page, Panel, Spot, confirm_delete_session},
     entries,
     frame::{column_button, window_buttons},
     panes::{Edge, PaneId, Panes, Target},
@@ -275,6 +276,38 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
         })
     };
     let steer = steer.and_then(|mission| pause(desk, mission, l));
+    let session_actions = session
+        .filter(|session| {
+            content == Some(session.id.into())
+                && crate::views::room::can_manage_session(session, workbench)
+        })
+        .map(|session| {
+            let (desk, id, archived) = (desk.clone(), session.id, session.archived);
+            icon_button("session-actions", Icon::More, l.session_actions())
+                .dropdown_menu_with_anchor(
+                    Anchor::TopRight,
+                    crate::live_menu(move |menu, l, _, _| {
+                        let desk_archive = desk.clone();
+                        let desk_delete = desk.clone();
+                        let label = match archived {
+                            true => l.unarchive_session(),
+                            false => l.archive_session(),
+                        };
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                            desk_archive.update(cx, |desk, cx| {
+                                desk.archive_session(id, !archived, cx);
+                            });
+                        }))
+                        .item(
+                            PopupMenuItem::new(l.delete_session()).on_click(
+                                move |_, window, cx| {
+                                    confirm_delete_session(&desk_delete, id, window, cx);
+                                },
+                            ),
+                        )
+                    }),
+                )
+        });
     let has_panels = !state.offered_panels().is_empty();
     let buttons = div().h_flex().flex_none().gap(pt(2.));
     let buttons = if panes.is_alone() {
@@ -284,6 +317,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             .children(stop_member)
             .children(project_room())
             .children(steer)
+            .children(session_actions)
             .children(side)
             .child(divide)
     } else if is_active || is_pointed || content.is_none() {
@@ -319,6 +353,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
             .children(stop_member)
             .children(project_room())
             .children(steer)
+            .children(session_actions)
             .children(side)
             .child(divide)
             .child(fill)
@@ -701,7 +736,7 @@ pub fn chooser(
     let mut sessions: Vec<_> = workbench
         .sessions
         .iter()
-        .filter(|session| state.panes().pane_of(&session.id.into()).is_none())
+        .filter(|session| !session.archived && state.panes().pane_of(&session.id.into()).is_none())
         .collect();
     sessions.sort_by_key(|session| {
         let needs_user = session.state.needs_user(now);

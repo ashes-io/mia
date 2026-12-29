@@ -71,7 +71,8 @@ fn grip(user: &mut User, name: &str) -> Point<Pixels> {
 #[gpui_kit::test]
 async fn a_click_replaces_what_is_there_and_ctrl_puts_it_beside(cx: &mut TestAppContext) {
     let mut user = User::of(english(), cx).await;
-    user.click_in("column", "shop-web");
+    let shop = user.place_in("column", "shop-web");
+    user.click_at_holding(Modifiers::control(), shop);
     assert_eq!(panes(&mut user), ["shop-web"]);
     user.click(REVIEW_214);
     assert_eq!(panes(&mut user), ["Review pull request 214"]);

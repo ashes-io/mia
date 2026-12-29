@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{Role as AriaRole, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{Modifiers, Role as AriaRole, TestAppContext, test::TestWindowExt as _};
 use mia_domain::*;
 use mia_ui::Language;
 
@@ -38,6 +38,11 @@ fn column_buttons(user: &mut User) -> Vec<String> {
             .filter_map(|it| it.label().map(str::to_owned))
             .collect()
     })
+}
+
+fn open_room(user: &mut User, project: &str) {
+    let place = user.place_in("column", project);
+    user.click_at_holding(Modifiers::control(), place);
 }
 
 #[gpui_kit::test]
@@ -82,8 +87,8 @@ async fn clicking_a_trusted_project_opens_its_room_and_lists_active_auto_generat
         "{rows:#?}"
     );
 
-    // Clicking the trusted project opens its unified Project Room.
-    user.click_in("column", "shop-web");
+    // Ctrl+clicking (or choosing Open project room) opens its unified Project Room.
+    open_room(&mut user, "shop-web");
     assert_eq!(open_panes(&mut user), ["shop-web"]);
     assert!(user.sees("feat/room"));
     assert!(user.sees("2 roles collaborating"));
@@ -126,7 +131,7 @@ async fn project_room_dispatches_tasks_with_work_mode_and_completes_template_and
 
     let mut user = User::of(workbench, cx).await;
     user.resize(1400., 960.);
-    user.click_in("column", "shop-web");
+    open_room(&mut user, "shop-web");
 
     // Typing @ offers built-in templates, custom templates, and active auto-generated roles.
     user.click("Message");
@@ -199,7 +204,7 @@ async fn background_collaboration_stays_folded_by_default_and_unfolds_spectator_
 
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(1400., 960.);
-    user.click_in("column", "shop-web");
+    open_room(&mut user, "shop-web");
 
     // Main feed shows user task, lead summary, and folded background collaboration bar.
     assert!(user.sees("You: Add coupon codes to the checkout"));
@@ -293,7 +298,7 @@ async fn completed_bot_merges_show_as_notices_while_conflict_landings_and_approv
 
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(1400., 1100.);
-    user.click_in("column", "shop-web");
+    open_room(&mut user, "shop-web");
 
     // Merged work renders as a clean notice with commit SHA, while the conflict landing and live
     // tool approval render inline above the input bar.
@@ -394,7 +399,7 @@ async fn spectator_omits_landed_mission_holders_speaks_step_summaries_and_surfac
 
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(1400., 1000.);
-    user.click_in("column", "shop-web");
+    open_room(&mut user, "shop-web");
 
     // Merged notice from the synthetic landing holder still renders in the feed.
     assert!(user.everything().contains("Merged into main (c0ffee1)"));
@@ -455,7 +460,7 @@ async fn room_feed_follows_new_messages_at_the_bottom_and_holds_still_when_scrol
 
     let mut user = User::with(Ok(Arc::new(workbench)), backstage, cx).await;
     user.resize(960., 540.);
-    user.click_in("column", "shop-web");
+    open_room(&mut user, "shop-web");
 
     // Opening a long room starts at the bottom.
     assert!(
@@ -495,5 +500,298 @@ async fn room_feed_follows_new_messages_at_the_bottom_and_holds_still_when_scrol
     assert!(
         !user.sees("Milestone update 26: background save completed."),
         "scrolled-up reader should not be jumped to the bottom"
+    );
+}
+
+#[gpui_kit::test]
+async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and_unarchiving_restores_it(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::MouseButton;
+
+    let mut workbench = Workbench {
+        projects: sample::workbench(Language::EN).projects,
+        bots: sample::workbench(Language::EN).bots,
+        ..Workbench::default()
+    };
+    let parser = sample::session(
+        920,
+        Role::Direct,
+        "Try out the new parser",
+        SessionState::Idle(Some(Outcome::Completed)),
+        180,
+    );
+    let parser_id = parser.id;
+    let lead_space = Space::in_project(id(sample::CELIA), id(1));
+    let mut lead_home = sample::session(
+        921,
+        Role::Home(lead_space),
+        "",
+        SessionState::Idle(Some(Outcome::Completed)),
+        25,
+    );
+    lead_home.project = Some(id(1));
+    let lead_home_id = lead_home.id;
+    workbench.sessions = vec![parser, lead_home];
+
+    let mut user = User::of(workbench.clone(), cx).await;
+    user.resize(1400., 960.);
+
+    // Idle Direct and project Home sessions stay visible beneath their project even when the
+    // project's Room is not open, and no Archived disclosure appears while none are archived.
+    let rows = column_buttons(&mut user);
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("Try out the new parser, Finished its turn")),
+        "{rows:#?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("Celia (Engineer), Finished its turn")),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.starts_with("Archived (")),
+        "{rows:#?}"
+    );
+
+    // Open the session in a pane: when Archive is refused, the pane stays open.
+    user.click_in("column", "Try out the new parser, Finished its turn, 3 h");
+    assert_eq!(open_panes(&mut user), ["Try out the new parser"]);
+    user.backstage.refuses.replace(Some(Refused::AtWork));
+    user.click_in("header", "Session actions");
+    user.choose("Archive session");
+    assert_eq!(open_panes(&mut user), ["Try out the new parser"]);
+    user.click_in("refusal", "Close");
+    user.backstage.refuses.replace(None);
+
+    // When Archive succeeds, it closes its open pane immediately, returning the single empty pane to Start.
+    user.click_in("header", "Session actions");
+    user.choose("Archive session");
+    let archive: Command = SessionCommand::Archive {
+        session: parser_id,
+        archived: true,
+    }
+    .into();
+    assert_eq!(user.asked(), [archive.clone(), archive]);
+    assert!(user.sees("What is to be done"));
+
+    workbench.sessions[0].archived = true;
+    user.show(Ok(workbench.clone()));
+
+    // Collapsed Archived (1) row replaces it in the sidebar, and palette search omits it.
+    let rows = column_buttons(&mut user);
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.starts_with("Try out the new parser, Finished its turn")),
+        "{rows:#?}"
+    );
+    assert!(rows.contains(&"Archived (1)".to_owned()), "{rows:#?}");
+    user.press("ctrl-k");
+    user.type_in("Try out the new parser");
+    let options = user.names(AriaRole::ListBoxOption);
+    assert!(
+        !options.iter().any(|opt| opt.contains("Items and sessions")),
+        "{options:#?}"
+    );
+    user.press("escape escape");
+    assert!(!user.sees("↑↓ choose  ·  Enter open  ·  Escape close"));
+
+    // Expanding Archived (1) reveals the archived session; clicking it shows the archived banner.
+    user.click_in("column", "Archived (1)");
+    assert!(
+        column_buttons(&mut user)
+            .iter()
+            .any(|row| row.starts_with("Try out the new parser, Finished its turn"))
+    );
+    user.click_in("column", "Try out the new parser, Finished its turn, 3 h");
+    assert_eq!(open_panes(&mut user), ["Try out the new parser"]);
+    assert!(user.sees("This session is archived."));
+    assert!(user.sees("Unarchive session"));
+
+    // Right-clicking an active project session in the sidebar also archives it.
+    let lead_row = user.place_in("column", "Celia (Engineer), Finished its turn, 25 min");
+    user.click_at(MouseButton::Right, lead_row);
+    user.choose("Archive session");
+    assert_eq!(
+        user.asked().last(),
+        Some(
+            &SessionCommand::Archive {
+                session: lead_home_id,
+                archived: true,
+            }
+            .into()
+        )
+    );
+
+    // Unarchiving from the banner sends Archive { archived: false } and restores it when applied.
+    user.click("Unarchive session");
+    assert_eq!(
+        user.asked().last(),
+        Some(
+            &SessionCommand::Archive {
+                session: parser_id,
+                archived: false,
+            }
+            .into()
+        )
+    );
+    workbench.sessions[0].archived = false;
+    user.show(Ok(workbench.clone()));
+    assert!(!user.sees("This session is archived."));
+    let rows = column_buttons(&mut user);
+    assert!(
+        !rows.iter().any(|row| row.starts_with("Archived (")),
+        "{rows:#?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("Try out the new parser, Finished its turn")),
+        "{rows:#?}"
+    );
+
+    // A Home session leading an active Orchestrator mission cannot be archived/deleted from the header,
+    // while an archived member of a finished mission still appears under Archived (1).
+    let goal = sample::item(500, "Ship parser", sample::CELIA);
+    let mission_worktree = Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: "/data/worktrees/shop-web/ship-parser".into(),
+        folder: "/data/worktrees/shop-web/ship-parser".into(),
+        branch: "mia/ship-parser".into(),
+        start: CommitId("0123abc".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    };
+    let active_mission = Mission::new(
+        id(600),
+        lead_space,
+        Terms {
+            goal: goal.id,
+            formation: Formation::Orchestrator,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        },
+        mission_worktree,
+        sample::ago(5),
+    );
+    let mut finished_member = sample::session(
+        922,
+        Role::Worker {
+            space: lead_space,
+            item: Some(goal.id),
+        },
+        "Bolt",
+        SessionState::Idle(Some(Outcome::Completed)),
+        15,
+    );
+    finished_member.project = Some(id(1));
+    finished_member.archived = true;
+    let finished_member_id = finished_member.id;
+    let mut finished_mission = active_mission.clone();
+    finished_mission.id = id(601);
+    finished_mission.members.push(Member {
+        session: finished_member_id,
+        portrait: Portrait::for_new_bot(None, &[]),
+        duty: Duty::Audit,
+        takes_over: None,
+        appointment: Default::default(),
+    });
+    finished_mission.end(Ending::Reached, sample::ago(2));
+    workbench.items.push(goal);
+    workbench.sessions.push(finished_member);
+    workbench.missions = vec![active_mission, finished_mission];
+    user.show(Ok(workbench));
+
+    user.click_in("column", "Celia (Engineer), Finished its turn, 25 min");
+    assert!(!user.sees("Session actions"));
+    assert!(column_buttons(&mut user).contains(&"Archived (1)".to_owned()));
+}
+
+#[gpui_kit::test]
+async fn deleting_a_project_session_asks_once_naming_the_session_and_what_will_be_lost(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::MouseButton;
+
+    let mut workbench = Workbench {
+        projects: sample::workbench(Language::EN).projects,
+        ..Workbench::default()
+    };
+    let parser = sample::session(
+        930,
+        Role::Direct,
+        "Try out the new parser",
+        SessionState::Idle(Some(Outcome::Completed)),
+        180,
+    );
+    let parser_id = parser.id;
+
+    let mut worktree_session = sample::session(
+        931,
+        Role::Direct,
+        "Draft checkout refactor",
+        SessionState::Idle(Some(Outcome::Completed)),
+        10,
+    );
+    worktree_session.archived = true;
+    worktree_session.worktree = Some(Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: "/data/worktrees/shop-web/checkout-refactor".into(),
+        folder: "/data/worktrees/shop-web/checkout-refactor".into(),
+        branch: "mia/checkout-refactor".into(),
+        start: CommitId("0199abc".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    });
+    let worktree_id = worktree_session.id;
+    workbench.sessions = vec![parser, worktree_session];
+
+    let mut user = User::of(workbench, cx).await;
+    user.resize(1400., 960.);
+
+    // Right-clicking a session in the sidebar and choosing Delete session opens ask_once naming
+    // the session and its transcript loss; Keep it cancels cleanly.
+    let parser_row = user.place_in("column", "Try out the new parser, Finished its turn, 3 h");
+    user.click_at(MouseButton::Right, parser_row);
+    user.choose("Delete session");
+    assert_eq!(
+        user.hears_about("Delete Try out the new parser?")
+            .as_deref(),
+        Some("Its transcript will be deleted for good.")
+    );
+    user.click("Keep it");
+    assert_eq!(user.asked(), []);
+
+    // Deleting from the pane header Session actions menu dispatches SessionCommand::Delete on confirm.
+    user.click_in("column", "Try out the new parser, Finished its turn, 3 h");
+    user.click_in("header", "Session actions");
+    user.choose("Delete session");
+    assert!(user.sees("Delete Try out the new parser?"));
+    user.click("Delete for good");
+    assert_eq!(user.asked(), [SessionCommand::Delete(parser_id).into()]);
+
+    // Deleting an archived session with a worktree from the archived banner warns about both its
+    // transcript and unmerged worktree changes.
+    user.click_in("column", "Archived (1)");
+    user.click_in(
+        "column",
+        "Draft checkout refactor, Finished its turn, 10 min",
+    );
+    assert!(user.sees("This session is archived."));
+    user.click("Delete session");
+    assert_eq!(
+        user.hears_about("Delete Draft checkout refactor?")
+            .as_deref(),
+        Some("Its transcript and any unmerged worktree changes will be deleted for good.")
+    );
+    user.click("Delete for good");
+    assert_eq!(
+        user.asked().last(),
+        Some(&SessionCommand::Delete(worktree_id).into())
     );
 }

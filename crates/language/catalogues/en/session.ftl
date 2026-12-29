@@ -64,4 +64,13 @@ has-to-be-a-number = Has to be a number
 has-to-be-between = Has to be between { NUMBER($least) } and { NUMBER($most) }
 goes-up-in-steps = Goes up from { NUMBER($least) } in steps of { NUMBER($step) }
 
+session-actions = Session actions
+archive-session = Archive session
+unarchive-session = Unarchive session
+session-is-archived = This session is archived.
+delete-session = Delete session
+delete-session-question = Delete { $name }?
+delete-session-loss = Its transcript will be deleted for good.
+delete-session-with-worktree-loss = Its transcript and any unmerged worktree changes will be deleted for good.
+
 # Tabs.

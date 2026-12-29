@@ -333,16 +333,20 @@ impl Core {
                 .spaces_in(project)
                 .filter_map(|space| workbench.home(space))
                 .find(|home| {
-                    home.template
-                        .as_deref()
-                        .is_some_and(|id| is_same_name(id, &tpl.id))
+                    !home.archived
+                        && home
+                            .template
+                            .as_deref()
+                            .is_some_and(|id| is_same_name(id, &tpl.id))
                 })
                 .map(|home| home.id);
             by_template.or_else(|| {
                 (tpl.id == "tech-lead")
                     .then(|| {
-                        let first_space = workbench.spaces_in(project).next()?;
-                        workbench.home(first_space).map(|home| home.id)
+                        workbench
+                            .spaces_in(project)
+                            .find_map(|space| workbench.home(space))
+                            .map(|home| home.id)
                     })
                     .flatten()
             })
@@ -448,7 +452,7 @@ impl Core {
             workbench
                 .sessions
                 .iter()
-                .filter(|s| s.project == Some(project) && !s.title.trim().is_empty())
+                .filter(|s| !s.archived && s.project == Some(project) && !s.title.trim().is_empty())
                 .filter(|s| has_mention_prefix(after_at, s.title.trim()))
                 .max_by_key(|s| s.title.trim().len())
                 .map(|s| s.id)

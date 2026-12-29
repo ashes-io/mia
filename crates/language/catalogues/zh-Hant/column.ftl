@@ -10,4 +10,7 @@ all-pause = 全部暫停
 all-go-on = 全部繼續
 side-column-width = 左側邊欄的寬度
 side-panel-width = 側邊欄的寬度
+new-session-in = 在{ $project }新建工作階段
+open-project-room = 開啟專案群聊
+archived-sessions = 已封存（{ NUMBER($count) }）
 

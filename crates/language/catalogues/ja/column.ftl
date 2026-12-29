@@ -10,3 +10,6 @@ all-pause = すべて一時停止
 all-go-on = すべて再開
 side-column-width = サイドバーの幅
 side-panel-width = サイドパネルの幅
+new-session-in = { $project }で新しいセッション
+open-project-room = プロジェクトルームを開く
+archived-sessions = アーカイブ済み（{ NUMBER($count) }）

@@ -541,6 +541,7 @@ fn entries(query: &str, desk: &Entity<Desk>, cx: &App) -> (Vec<(Group, Vec<Entry
             workbench
                 .sessions
                 .iter()
+                .filter(|session| !session.archived)
                 .map(|session| l.session_entry(session, workbench)),
         )
         .chain(

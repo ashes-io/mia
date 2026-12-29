@@ -59,8 +59,8 @@ fn an_agent_gets_to_work_and_is_allowed_something() {
     tools.clicks(r#"button "Add project""#);
     tools.clicks(r#"button "Trust it""#);
     tools.clicks(r#"button "work""#);
-    tools.waits_for(r#"textbox "Message"#);
-    tools.fills(r#"textbox "Message"#, "做一个文件");
+    tools.waits_for(r#"textbox "What is to be done"#);
+    tools.fills(r#"textbox "What is to be done"#, "做一个文件");
     tools.does("browser_press", json!({"page": "mia", "key": "Enter"}));
 
     let allow = r#"button "Allow this once""#;

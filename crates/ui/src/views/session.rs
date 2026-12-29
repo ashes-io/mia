@@ -12,16 +12,17 @@ use mia_terminal::Terminal;
 
 use crate::{
     ActiveLanguage as _, ActivePalette as _, ActiveZoom as _, Closeup, TerminalPane,
-    TerminalPaneEvent, TerminalTheme,
+    TerminalPaneEvent, TerminalTheme, TextSize as _,
     album::{Album, Thing, in_words},
     composer::queue,
     conversation::Conversation,
     link::open_link,
-    pt, service_files,
+    pt, radius, service_files,
     setup::Setup,
+    small_button, spoken,
     standing::standing,
     terminal::{CONTEXT as TERMINAL_CONTEXT, FindText, PasteClipboard, PendingInput},
-    window::desk::{Desk, Finds},
+    window::desk::{Desk, Finds, confirm_delete_session},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -313,10 +314,52 @@ impl Render for SessionView {
         };
         let queue = queue.map(|it| div().border_t_1().border_color(line).child(it));
         let setup = (session.mode == Mode::Terminal).then(|| self.setup.clone());
+        let archived_banner = session.archived.then(|| {
+            let l = cx.language();
+            let p = cx.palette();
+            let id = session.id;
+            let desk_unarchive = self.desk.clone();
+            let desk_delete = self.desk.clone();
+            div()
+                .id("archived-session-banner")
+                .h_flex()
+                .flex_none()
+                .flex_wrap()
+                .justify_between()
+                .gap(pt(8.))
+                .mx(pt(12.))
+                .mt(pt(4.))
+                .px(pt(12.))
+                .py(pt(6.))
+                .rounded(radius::CARD)
+                .bg(p.quiet)
+                .child(spoken(l.session_is_archived()).second().text_color(p.soft))
+                .child(
+                    div()
+                        .h_flex()
+                        .flex_none()
+                        .gap(pt(6.))
+                        .child(
+                            small_button("unarchive-session", l.unarchive_session()).on_click(
+                                move |_, _, cx| {
+                                    desk_unarchive.update(cx, |desk, cx| {
+                                        desk.archive_session(id, false, cx);
+                                    });
+                                },
+                            ),
+                        )
+                        .child(small_button("delete-session", l.delete_session()).on_click(
+                            move |_, window, cx| {
+                                confirm_delete_session(&desk_delete, id, window, cx);
+                            },
+                        )),
+                )
+        });
         div()
             .v_flex()
             .size_full()
             .track_focus(&self.focus)
+            .children(archived_banner)
             .child(div().flex_1().min_h_0().child(content))
             .children(queue)
             .children(setup)

@@ -55,7 +55,11 @@ impl Core {
             }
             BotCommand::Leave { bot, project } => {
                 let space = Space::in_project(bot, project);
-                self.require_space(space)?;
+                let occupied = self.ledger.workbench().has_space(space)
+                    || !self.occupied_spaces(|it| it == space).is_empty();
+                if !occupied || self.ledger.workbench().bot(bot).is_none() {
+                    return Err(Refused::Gone);
+                }
                 self.clear(space);
                 Ok(())
             }
@@ -179,11 +183,40 @@ impl Core {
 
     fn delete_bot(&mut self, bot: BotId) -> Result<(), Refused> {
         self.ledger.workbench().bot(bot).ok_or(Refused::Gone)?;
-        for space in self.spaces_of(bot) {
+        self.clear(Space::without_project(bot));
+        for space in self.occupied_spaces(|space| space.bot == bot && space.project.is_some()) {
             self.clear(space);
         }
         self.ledger.delete_bot(bot);
         Ok(())
+    }
+
+    /// Every space matching `which` that still holds a session, open item, automation, mission or
+    /// proposal, even after its Home was archived or deleted.
+    pub(crate) fn occupied_spaces(&self, which: impl Fn(Space) -> bool) -> Vec<Space> {
+        let workbench = self.ledger.workbench();
+        let mut seen = std::collections::HashSet::new();
+        let mut spaces = Vec::new();
+        let all = workbench
+            .sessions
+            .iter()
+            .filter_map(Session::space)
+            .chain(
+                workbench
+                    .items
+                    .iter()
+                    .filter(|item| !item.is_closed())
+                    .map(|item| item.owner),
+            )
+            .chain(workbench.automations.iter().map(|it| it.space))
+            .chain(workbench.missions.iter().map(|it| it.space))
+            .chain(workbench.proposals.iter().map(|it| it.space));
+        for space in all {
+            if which(space) && seen.insert(space) {
+                spaces.push(space);
+            }
+        }
+        spaces
     }
 
     /// Forgets all that there is in a space, and with its Home the space itself. The files of the
@@ -308,7 +341,9 @@ impl Core {
         let interrupted = SessionState::Stopped { interrupted: true };
         let workers = workers_in(self.ledger.workbench(), space);
         let workers: Vec<_> = workers
-            .filter(|worker| worker.has_open_job() && worker.state == interrupted)
+            .filter(|worker| {
+                !worker.archived && worker.has_open_job() && worker.state == interrupted
+            })
             .map(|worker| worker.id)
             .collect();
         for worker in workers {

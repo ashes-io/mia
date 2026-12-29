@@ -329,7 +329,8 @@ async fn it_stands_below_its_bot_with_everybody_while_the_user_is_at_it(cx: &mut
 
     // Active missions and their members stay listed under their project even when the project Room
     // is opened.
-    user.click_in("column", "shop-web");
+    let shop = user.place_in("column", "shop-web");
+    user.click_at_holding(Modifiers::control(), shop);
     assert!(panes(&mut user).contains(&"shop-web".into()));
     assert_eq!(of_mission(&mut user), members);
     user.click_in("column", row);

@@ -12,5 +12,8 @@ all-pause = Let everybody pause
 all-go-on = Let everybody go on
 side-column-width = Width of the side column
 side-panel-width = Width of the side panel
+new-session-in = New session in { $project }
+open-project-room = Open project room
+archived-sessions = Archived ({ NUMBER($count) })
 
 # The one line that says what a bot is at.

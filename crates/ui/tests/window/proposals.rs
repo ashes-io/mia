@@ -323,7 +323,9 @@ async fn a_mission_that_has_begun_shows_with_what(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_wish_goes_with_words_in_the_project_room(cx: &mut TestAppContext) {
     let mut user = proposed(Formation::Swarm, cx).await;
-    user.click_in("column", "shop-web");
+    let shop = user.place_in("column", "shop-web");
+    user.click_at(gpui_kit::MouseButton::Right, shop);
+    user.choose("Open project room");
     user.click("How it works: Auto");
     user.click("Swarm");
     user.click("Message");

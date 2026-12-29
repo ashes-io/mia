@@ -353,3 +353,28 @@ fn nothing_is_proposed_for_what_is_closed_or_while_a_mission_goes_on() {
         "{refused}"
     );
 }
+
+#[test]
+fn archiving_or_deleting_the_proposing_session_forgets_its_open_proposal() {
+    let bench = Bench::new();
+    let asked = bench.wished(Some(SWARM));
+    asked.proposes().unwrap();
+    let home_id = bench.home_in(asked.space);
+    assert_eq!(bench.now().proposals.len(), 1);
+
+    bench.does(SessionCommand::Archive {
+        session: home_id,
+        archived: true,
+    });
+    asked.home.leaves();
+    assert!(bench.now().proposals.is_empty());
+
+    let bench = Bench::new();
+    let second = bench.wished(Some(SWARM));
+    second.proposes().unwrap();
+    let second_home = bench.home_in(second.space);
+    assert_eq!(bench.now().proposals.len(), 1);
+    bench.does(SessionCommand::Delete(second_home));
+    second.home.leaves();
+    assert!(bench.now().proposals.is_empty());
+}

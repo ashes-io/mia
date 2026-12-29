@@ -337,9 +337,11 @@ impl Parts {
     fn new(workbench: Arc<Workbench>, host: Rc<dyn Host>, cx: &mut Context<MainWindow>) -> Self {
         let desk = cx.new(|cx| Desk::new(workbench, host, cx));
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
+        let column = cx.new(|cx| Column::new(&desk, cx));
+        cx.observe(&column, |_, _, cx| cx.notify()).detach();
         let focus = std::array::from_fn(|_| cx.focus_handle());
         Self {
-            column: cx.new(|cx| Column::new(&desk, cx)),
+            column,
             stage: cx.new(|cx| Stage::new(&desk, cx)),
             side: cx.new(|cx| Side::new(&desk, cx)),
             page: None,
