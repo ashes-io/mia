@@ -593,7 +593,10 @@ mod tests {
         fs::create_dir_all(edge_path.parent().unwrap()).unwrap();
         fs::write(&edge_path, b"mz").unwrap();
         assert_eq!(
-            find_installed_windows(std::slice::from_ref(&path_dir), &[program_files.clone()]),
+            find_installed_windows(
+                std::slice::from_ref(&path_dir),
+                std::slice::from_ref(&program_files),
+            ),
             Some(edge_path)
         );
 
@@ -647,7 +650,7 @@ mod tests {
                 id: 1,
                 result: Ok(val),
             }) => assert_eq!(val["product"], "Chrome/135.0"),
-            other => panic!("unexpected message"),
+            _other => panic!("unexpected message"),
         }
         drop(writer);
         assert!(reader.next().is_none());
