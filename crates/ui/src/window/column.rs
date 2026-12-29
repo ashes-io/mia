@@ -35,7 +35,7 @@ use crate::{
     portrait, pt, radius, sign, spoken, user_picture,
     views::{
         overview,
-        room::{archived_project_sessions, project_sessions, project_sign},
+        room::{archived_project_sessions, can_manage_session, project_sessions, project_sign},
         settings,
     },
 };
@@ -318,8 +318,7 @@ impl Column {
         let how = l.progress(session, now);
         let id = session.id;
         let archived = session.archived;
-        let can_manage = workbench.mission_of(id).is_none_or(Mission::is_over)
-            && workbench.landed_mission(id).is_none();
+        let can_manage = can_manage_session(session, workbench);
         let row = Entry {
             content: id.into(),
             picture,

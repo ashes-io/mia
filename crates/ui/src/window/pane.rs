@@ -279,10 +279,7 @@ pub fn header(desk: &Entity<Desk>, pane: PaneId, seat: Seat, cx: &App) -> Div {
     let session_actions = session
         .filter(|session| {
             content == Some(session.id.into())
-                && workbench
-                    .mission_of(session.id)
-                    .is_none_or(Mission::is_over)
-                && workbench.landed_mission(session.id).is_none()
+                && crate::views::room::can_manage_session(session, workbench)
         })
         .map(|session| {
             let (desk, id, archived) = (desk.clone(), session.id, session.archived);

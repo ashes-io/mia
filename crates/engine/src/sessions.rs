@@ -113,11 +113,20 @@ impl Core {
             }
             Archive { session, archived } => self.archive(session, archived),
             Delete(session) => {
-                let (role, archived, from_template) = {
-                    let known = self.known(session)?;
-                    (known.role, known.archived, known.template.is_some())
+                let (role, archived, from_template, leads_mission) = {
+                    let workbench = self.ledger.workbench();
+                    let known = workbench.session(session).ok_or(Refused::Gone)?;
+                    (
+                        known.role,
+                        known.archived,
+                        known.template.is_some(),
+                        workbench.mission_led_from(known).is_some(),
+                    )
                 };
                 self.require_free(session)?;
+                if leads_mission {
+                    return Err(Refused::InMission);
+                }
                 self.delete_session(session);
                 match role {
                     // A manually joined bot stays in its space, where it can begin anew.
@@ -321,6 +330,7 @@ impl Core {
         if archived {
             self.drop_runs(id);
             self.give_up(id, NoReport::StoppedByUser, "The user archived it.");
+            self.forget_proposals(|proposal| proposal.session == id);
             self.end_program(id, false);
         }
         self.existing(id)?.archived = archived;
@@ -330,6 +340,7 @@ impl Core {
     pub fn delete_session(&mut self, id: SessionId) {
         self.drop_runs(id);
         self.give_up(id, NoReport::StoppedByUser, "The user deleted it.");
+        self.forget_proposals(|proposal| proposal.session == id);
         self.lose_work(id);
         let session = self.ledger.workbench().session(id);
         let worktree = session.and_then(|session| self.trusted_worktree(session));

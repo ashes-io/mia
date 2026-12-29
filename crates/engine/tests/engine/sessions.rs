@@ -462,8 +462,13 @@ fn archiving_an_active_mission_member_is_refused_until_the_mission_ends() {
         }),
         Err(Refused::InMission)
     );
+    assert_eq!(
+        bench.tries(SessionCommand::Delete(lead_home)),
+        Err(Refused::InMission)
+    );
     assert!(!bench.now().session(member_id).unwrap().archived);
     assert!(!bench.now().session(lead_home).unwrap().archived);
+    assert!(bench.now().session(lead_home).is_some());
 
     bench.does(MissionCommand::Cancel(mission_id));
     bench.sees_mission_as(MissionState::Over(Ending::Canceled));

@@ -446,10 +446,10 @@ fn a_mission_is_seen_and_steered_through_mia_mcp() {
     let mut tools = Tools::on(&desktop, &["mcp"]);
     tools.wait_for_window(&desktop);
 
-    // Open the project's unified Room through the window via `mia mcp` browser tools, and start
-    // lead bot Ada in the project.
+    // Select the project on the Start page through the window via `mia mcp` browser tools, and
+    // start lead bot Ada in the project.
     tools.clicks(r#"button "bundle""#);
-    tools.waits_for(r#"textbox "Message""#);
+    tools.waits_for(r#"textbox "What is to be done""#);
 
     let ada = Uuid::new_v4();
     let ada_bot = Bot {

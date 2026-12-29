@@ -1291,13 +1291,22 @@ impl Desk {
 
     /// Archives or unarchives a session, closing any pane showing it when archived.
     pub fn archive_session(&mut self, session: SessionId, archived: bool, cx: &mut Context<Self>) {
-        self.send(SessionCommand::Archive { session, archived }, cx);
-        if archived {
-            self.memory
-                .panes
-                .retain(|content| content.session() != Some(session));
-            self.changed(cx);
+        let ordered = self.order(SessionCommand::Archive { session, archived }, cx);
+        if !archived {
+            return ordered.detach();
         }
+        cx.spawn(async move |desk, cx| {
+            if ordered.await {
+                desk.update(cx, |desk, cx| {
+                    desk.memory
+                        .panes
+                        .retain(|content| content.session() != Some(session));
+                    desk.changed(cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     // The side panel

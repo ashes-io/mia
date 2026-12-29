@@ -555,20 +555,25 @@ async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and
         "{rows:#?}"
     );
 
-    // Open the session in a pane and archive it from the pane header Session actions menu.
+    // Open the session in a pane: when Archive is refused, the pane stays open.
     user.click_in("column", "Try out the new parser, Finished its turn, 3 h");
     assert_eq!(open_panes(&mut user), ["Try out the new parser"]);
+    user.backstage.refuses.replace(Some(Refused::AtWork));
     user.click_in("header", "Session actions");
     user.choose("Archive session");
-    assert_eq!(
-        user.asked(),
-        [SessionCommand::Archive {
-            session: parser_id,
-            archived: true,
-        }
-        .into()]
-    );
-    // Archiving closes its open pane immediately, returning the single empty pane to Start.
+    assert_eq!(open_panes(&mut user), ["Try out the new parser"]);
+    user.click_in("refusal", "Close");
+    user.backstage.refuses.replace(None);
+
+    // When Archive succeeds, it closes its open pane immediately, returning the single empty pane to Start.
+    user.click_in("header", "Session actions");
+    user.choose("Archive session");
+    let archive: Command = SessionCommand::Archive {
+        session: parser_id,
+        archived: true,
+    }
+    .into();
+    assert_eq!(user.asked(), [archive.clone(), archive]);
     assert!(user.sees("What is to be done"));
 
     workbench.sessions[0].archived = true;
@@ -633,7 +638,7 @@ async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and
         )
     );
     workbench.sessions[0].archived = false;
-    user.show(Ok(workbench));
+    user.show(Ok(workbench.clone()));
     assert!(!user.sees("This session is archived."));
     let rows = column_buttons(&mut user);
     assert!(
@@ -645,6 +650,66 @@ async fn archiving_a_project_session_hides_it_under_archived_closes_its_pane_and
             .any(|row| row.starts_with("Try out the new parser, Finished its turn")),
         "{rows:#?}"
     );
+
+    // A Home session leading an active Orchestrator mission cannot be archived/deleted from the header,
+    // while an archived member of a finished mission still appears under Archived (1).
+    let goal = sample::item(500, "Ship parser", sample::CELIA);
+    let mission_worktree = Worktree {
+        repository: "/work/shop-web/.git".into(),
+        path: "/data/worktrees/shop-web/ship-parser".into(),
+        folder: "/data/worktrees/shop-web/ship-parser".into(),
+        branch: "mia/ship-parser".into(),
+        start: CommitId("0123abc".into()),
+        target: Some("main".into()),
+        left_out: 0,
+    };
+    let active_mission = Mission::new(
+        id(600),
+        lead_space,
+        Terms {
+            goal: goal.id,
+            formation: Formation::Orchestrator,
+            limits: MissionLimits::default(),
+            duties: Vec::new(),
+            team: None,
+            brief: None,
+            script: None,
+            args: Default::default(),
+        },
+        mission_worktree,
+        sample::ago(5),
+    );
+    let mut finished_member = sample::session(
+        922,
+        Role::Worker {
+            space: lead_space,
+            item: Some(goal.id),
+        },
+        "Bolt",
+        SessionState::Idle(Some(Outcome::Completed)),
+        15,
+    );
+    finished_member.project = Some(id(1));
+    finished_member.archived = true;
+    let finished_member_id = finished_member.id;
+    let mut finished_mission = active_mission.clone();
+    finished_mission.id = id(601);
+    finished_mission.members.push(Member {
+        session: finished_member_id,
+        portrait: Portrait::for_new_bot(None, &[]),
+        duty: Duty::Audit,
+        takes_over: None,
+        appointment: Default::default(),
+    });
+    finished_mission.end(Ending::Reached, sample::ago(2));
+    workbench.items.push(goal);
+    workbench.sessions.push(finished_member);
+    workbench.missions = vec![active_mission, finished_mission];
+    user.show(Ok(workbench));
+
+    user.click_in("column", "Celia (Engineer), Finished its turn, 25 min");
+    assert!(!user.sees("Session actions"));
+    assert!(column_buttons(&mut user).contains(&"Archived (1)".to_owned()));
 }
 
 #[gpui_kit::test]

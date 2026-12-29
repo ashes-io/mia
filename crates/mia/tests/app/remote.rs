@@ -113,9 +113,9 @@ fn a_window_on_another_desktop_pairs_works_reconnects_and_is_turned_away() {
     tools.clicks(r#"button "Add project""#);
     tools.clicks(r#"button "Trust it""#);
     tools.clicks(r#"button "studio-work""#);
-    tools.waits_for(r#"textbox "Message"#);
+    tools.waits_for(r#"textbox "What is to be done"#);
     client_desk.open_another();
-    tools.fills(r#"textbox "Message"#, "做一个文件");
+    tools.fills(r#"textbox "What is to be done"#, "做一个文件");
     tools.does("browser_press", json!({"page": "mia", "key": "Enter"}));
 
     let allow = r#"button "Allow this once""#;
@@ -626,8 +626,11 @@ fn verify_from_another_container() {
         tools.clicks(r#"button "Add project""#);
         tools.clicks(r#"button "Trust it""#);
         tools.clicks(r#"button "tmp""#);
-        tools.waits_for(r#"textbox "Message"#);
-        tools.fills(r#"textbox "Message"#, "Begin across narrow bridge");
+        tools.waits_for(r#"textbox "What is to be done"#);
+        tools.fills(
+            r#"textbox "What is to be done"#,
+            "Begin across narrow bridge",
+        );
         tools.does("browser_press", json!({"page": "mia", "key": "Enter"}));
 
         let allow = r#"button "Allow this once""#;

@@ -519,7 +519,11 @@ impl Workbench {
                 let requests = session.page_requests.open().iter();
                 requests.map(move |request| Need::Page { session, request })
             });
-        let proposals = self.proposals.iter().map(Need::Proposal);
+        let proposals = self
+            .proposals
+            .iter()
+            .filter(|proposal| self.session(proposal.session).is_none_or(|s| !s.archived))
+            .map(Need::Proposal);
         let needs = chains.chain(missions).chain(proposals).chain(unconfirmed);
         let needs = needs.chain(cut_off).chain(pages);
         needs.filter(|need| need.is_in(scope, self)).collect()

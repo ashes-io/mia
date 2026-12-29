@@ -324,8 +324,10 @@ impl RoomView {
             .proposals
             .iter()
             .filter(|p| {
-                p.space.project == Some(self.project)
-                    || workbench.session(p.session).and_then(|s| s.project) == Some(self.project)
+                workbench.session(p.session).is_none_or(|s| !s.archived)
+                    && (p.space.project == Some(self.project)
+                        || workbench.session(p.session).and_then(|s| s.project)
+                            == Some(self.project))
             })
             .map(|p| p.id)
             .collect();
@@ -1063,9 +1065,12 @@ impl RoomView {
         let mut cards: Vec<AnyElement> = Vec::new();
 
         for proposal in &workbench.proposals {
-            let in_proj = proposal.space.project == Some(self.project)
-                || workbench.session(proposal.session).and_then(|s| s.project)
-                    == Some(self.project);
+            let in_proj = workbench
+                .session(proposal.session)
+                .is_none_or(|s| !s.archived)
+                && (proposal.space.project == Some(self.project)
+                    || workbench.session(proposal.session).and_then(|s| s.project)
+                        == Some(self.project));
             if in_proj && let Some(card) = self.proposals.get(&proposal.id) {
                 cards.push(card.clone().into_any_element());
             }
@@ -1414,7 +1419,16 @@ pub(crate) fn project_sessions(project: ProjectId, workbench: &Workbench) -> Vec
         .collect()
 }
 
-/// Archived sessions belonging to `project` that are not part of an active or landed mission.
+/// Whether the user may archive, unarchive, or delete `session` outside of an active mission.
+pub(crate) fn can_manage_session(session: &Session, workbench: &Workbench) -> bool {
+    workbench
+        .mission_of(session.id)
+        .is_none_or(Mission::is_over)
+        && workbench.mission_led_from(session).is_none()
+        && workbench.landed_mission(session.id).is_none()
+}
+
+/// Archived sessions belonging to `project` that are not part of an ongoing or landed mission.
 pub(crate) fn archived_project_sessions(
     project: ProjectId,
     workbench: &Workbench,
@@ -1425,7 +1439,7 @@ pub(crate) fn archived_project_sessions(
         .filter(|s| {
             s.archived
                 && belongs_to_project(s, project)
-                && workbench.mission_of(s.id).is_none()
+                && workbench.mission_of(s.id).is_none_or(Mission::is_over)
                 && workbench.landed_mission(s.id).is_none()
         })
         .collect()
@@ -1504,7 +1518,11 @@ pub(crate) fn project_sign(
         consider(Some(MissionStands::of(mission, workbench, l).sign));
     }
     for proposal in &workbench.proposals {
-        if proposal.space.project == Some(project) {
+        if proposal.space.project == Some(project)
+            && workbench
+                .session(proposal.session)
+                .is_none_or(|s| !s.archived)
+        {
             consider(Some(Sign::NeedsYou));
         }
     }
