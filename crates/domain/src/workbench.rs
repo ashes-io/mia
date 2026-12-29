@@ -300,7 +300,7 @@ impl Workbench {
     pub fn home(&self, space: Space) -> Option<&Session> {
         self.sessions
             .iter()
-            .find(|session| session.role == Role::Home(space))
+            .find(|session| !session.archived && session.role == Role::Home(space))
     }
 
     /// All spaces of a bot: the one without a project first, then those in projects in the order
@@ -313,9 +313,10 @@ impl Workbench {
     }
 
     fn with_home(&self) -> impl Iterator<Item = Space> {
+        let mut seen = HashSet::new();
         let roles = self.sessions.iter().map(|session| session.role);
-        roles.filter_map(|role| match role {
-            Role::Home(space) => Some(space),
+        roles.filter_map(move |role| match role {
+            Role::Home(space) if seen.insert(space) => Some(space),
             _ => None,
         })
     }
@@ -342,7 +343,8 @@ impl Workbench {
     }
 
     pub fn has_space(&self, space: Space) -> bool {
-        self.bot(space.bot).is_some() && (space.project.is_none() || self.home(space).is_some())
+        self.bot(space.bot).is_some()
+            && (space.project.is_none() || self.with_home().any(|it| it == space))
     }
 
     /// Whether nothing runs there, because the user has paused the bot, there or everywhere.
@@ -363,9 +365,9 @@ impl Workbench {
     pub fn session_of(&self, item: &Item) -> Option<&Session> {
         let running = self
             .workers(item.id)
-            .rfind(|worker| worker.state.is_running());
+            .rfind(|worker| !worker.archived && worker.state.is_running());
         running
-            .or_else(|| self.workers(item.id).next_back())
+            .or_else(|| self.workers(item.id).rfind(|worker| !worker.archived))
             .or_else(|| self.home(item.owner))
     }
 
@@ -392,14 +394,19 @@ impl Workbench {
             .items
             .iter()
             .any(|item| item.owner == space && matches!(item.state(), ItemState::NeedsYou(_)));
-        let mut own = self.sessions.iter().filter(|it| it.space() == Some(space));
+        let mut own = self
+            .sessions
+            .iter()
+            .filter(|it| !it.archived && it.space() == Some(space));
         let asks = asks || own.any(Session::is_undecided);
         let mut automations = self.automations.iter().filter(|it| it.space == space);
         let fails = automations.any(|automation| automation.complaint().is_some());
         let sessions = self
             .sessions
             .iter()
-            .filter(|session| session.space() == Some(space) && !self.is_failed_run(session))
+            .filter(|session| {
+                !session.archived && session.space() == Some(space) && !self.is_failed_run(session)
+            })
             .map(|session| Presence::of(&session.state, now));
         let needs_user = asks || !self.other_needs(Scope::Space(space)).is_empty();
         sessions
@@ -458,7 +465,9 @@ impl Workbench {
     pub fn under_way(&self, now: Timestamp) -> UnderWay<'_> {
         let those = |which: &dyn Fn(&Session) -> bool| -> Vec<_> {
             let sessions = self.sessions.iter();
-            sessions.filter(|session| which(session)).collect()
+            sessions
+                .filter(|session| !session.archived && which(session))
+                .collect()
         };
         let automations = self.automations.iter();
         UnderWay {
@@ -497,16 +506,19 @@ impl Workbench {
         });
         let unconfirmed = unconfirmed.into_iter();
         let unconfirmed = unconfirmed.map(|(to, messages)| Need::Unconfirmed { to, messages });
-        let cut_off = self
-            .sessions
-            .iter()
-            .filter(|session| self.is_cut_off(session) && scope.has(session.space()));
+        let cut_off = self.sessions.iter().filter(|session| {
+            !session.archived && self.is_cut_off(session) && scope.has(session.space())
+        });
         let cut_off: Vec<_> = cut_off.collect();
         let cut_off = (!cut_off.is_empty()).then_some(Need::CutOff(cut_off));
-        let pages = self.sessions.iter().flat_map(|session| {
-            let requests = session.page_requests.open().iter();
-            requests.map(move |request| Need::Page { session, request })
-        });
+        let pages = self
+            .sessions
+            .iter()
+            .filter(|session| !session.archived)
+            .flat_map(|session| {
+                let requests = session.page_requests.open().iter();
+                requests.map(move |request| Need::Page { session, request })
+            });
         let proposals = self.proposals.iter().map(Need::Proposal);
         let needs = chains.chain(missions).chain(proposals).chain(unconfirmed);
         let needs = needs.chain(cut_off).chain(pages);
@@ -516,6 +528,9 @@ impl Workbench {
     /// Whether a worker, or a bot that leads a mission, waits for the user to let it go on. What
     /// belongs to a paused bot goes on with it.
     fn is_cut_off(&self, session: &Session) -> bool {
+        if session.archived {
+            return false;
+        }
         let leads = |space| self.mission_led_in(space).is_some_and(Mission::is_at_work);
         let is_cut_off = match session.role {
             Role::Home(space) if leads(space) => {
@@ -549,7 +564,7 @@ impl Workbench {
         };
         let waits = |session: &Session| session.state.waits_until(now).is_some();
         let mut workers = HashMap::<ItemId, Vec<&Session>>::new();
-        for session in &self.sessions {
+        for session in self.sessions.iter().filter(|session| !session.archived) {
             if let Some(item) = session.item() {
                 workers.entry(item).or_default().push(session);
             }
@@ -594,11 +609,9 @@ impl Workbench {
             });
         }
 
-        for session in self
-            .sessions
-            .iter()
-            .filter(|session| scope.has(session.space()) && !self.is_cut_off(session))
-        {
+        for session in self.sessions.iter().filter(|session| {
+            !session.archived && scope.has(session.space()) && !self.is_cut_off(session)
+        }) {
             let is_home = matches!(session.role, Role::Home(_));
             let is_at_bot = is_home && !matches!(scope, Scope::Everyone);
             let has_its_place = listed.contains(&session.id) || is_at_bot;
@@ -1540,5 +1553,117 @@ mod tests {
         assert_eq!(limited("pi", 60), None);
         assert_eq!(limited("codex", 60), Some(at(90)));
         assert_eq!(limited("claude", 10), None);
+    }
+
+    #[test]
+    fn archived_sessions_are_hidden_from_active_views_while_preserving_history_and_spaces() {
+        let today = "2026-05-02".parse().unwrap();
+        let usage = Usage {
+            input: 40,
+            cached: 0,
+            output: 10,
+        };
+        let pic = PictureId::from(Uuid::from_u128(99));
+        let in_project = space_in(7, 1);
+
+        let mut archived_home = session(10, Role::Home(in_project), asking());
+        archived_home.archived = true;
+        archived_home.portrait = Some(Portrait::Own {
+            picture: pic,
+            tones: crate::Character::Animal(crate::Animal::Owl),
+        });
+        archived_home.spent.add(today, &usage);
+        archived_home.page_requests.ask(
+            Wish::Page {
+                page: PageId(1),
+                reason: None,
+            },
+            at(10),
+        );
+
+        let mut archived_worker =
+            worker(11, 1, Some(1), SessionState::Stopped { interrupted: true });
+        archived_worker.role = Role::Worker {
+            space: in_project,
+            item: Some(id(1)),
+        };
+        archived_worker.archived = true;
+        archived_worker.spent.add(today, &usage);
+
+        let mut archived_undecided = landed(12, 1, LandingState::Undecided);
+        archived_undecided.role = Role::Worker {
+            space: in_project,
+            item: Some(id(1)),
+        };
+        archived_undecided.archived = true;
+
+        let mut archived_direct = session(13, Role::Direct, SessionState::Working);
+        archived_direct.archived = true;
+
+        let mut archived_waiting = session(14, Role::Direct, limited());
+        archived_waiting.archived = true;
+
+        let mut item_in_project = item(1, 1);
+        item_in_project.owner = in_project;
+
+        let mut workbench = Workbench {
+            bots: vec![bot(1)],
+            items: vec![item_in_project],
+            sessions: vec![
+                archived_home,
+                archived_worker,
+                archived_undecided,
+                archived_direct,
+                archived_waiting,
+            ],
+            ..Default::default()
+        };
+
+        assert_eq!(workbench.home(in_project), None);
+        assert!(workbench.session(id(10)).is_some());
+        assert_eq!(workbench.used(today), vec![(AgentId("pi".into()), 100)]);
+        assert!(workbench.pictures().any(|p| p == pic));
+        assert_eq!(
+            workbench.spaces_in(id(7)).collect::<Vec<_>>(),
+            vec![in_project]
+        );
+        assert_eq!(
+            workbench.spaces_of(id(1)).collect::<Vec<_>>(),
+            vec![space(1), in_project]
+        );
+        assert!(workbench.has_space(in_project));
+        assert!(workbench.under_way(at(50)).is_nothing());
+        assert_eq!(workbench.presence_in(in_project, at(50)), Presence::Idle);
+        assert_eq!(
+            workbench.presence(&workbench.bots[0], at(50)),
+            Presence::Idle
+        );
+        assert_eq!(workbench.session_of(&workbench.items[0]), None);
+
+        let overview = workbench.overview(None, at(50));
+        assert!(overview.needs_you.is_empty(), "{:?}", overview.needs_you);
+        assert!(overview.waiting.is_empty(), "{:?}", overview.waiting);
+        assert!(overview.quiet.is_empty(), "{:?}", overview.quiet);
+        assert_eq!(listed(&workbench, None).in_progress, vec![(1, vec![])]);
+
+        // Adding a fresh active Home in the same space makes `home` return it without duplicating spaces.
+        workbench.sessions.push(session(
+            15,
+            Role::Home(in_project),
+            SessionState::Idle(None),
+        ));
+        assert_eq!(workbench.home(in_project).map(|s| s.id), Some(id(15)));
+        assert_eq!(
+            workbench.spaces_in(id(7)).collect::<Vec<_>>(),
+            vec![in_project]
+        );
+        assert_eq!(
+            workbench.spaces_of(id(1)).collect::<Vec<_>>(),
+            vec![space(1), in_project]
+        );
+        assert_eq!(
+            workbench.session_of(&workbench.items[0]).map(|s| s.id),
+            Some(id(15))
+        );
     }
 }

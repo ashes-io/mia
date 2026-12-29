@@ -39,7 +39,10 @@ impl Workbench {
         let needs = overview.needs_you.into_iter().flat_map(|need| {
             let sessions = match &need {
                 Need::Decision { item, .. } => {
-                    let asker = item.asker.and_then(|asker| self.session(asker));
+                    let asker = item
+                        .asker
+                        .and_then(|asker| self.session(asker))
+                        .filter(|session| !session.archived);
                     asker
                         .or_else(|| self.session_of(item))
                         .into_iter()
@@ -48,7 +51,11 @@ impl Workbench {
                 Need::Changes { worker, .. } => vec![*worker],
                 Need::Session(session) | Need::Page { session, .. } => vec![*session],
                 Need::Mission { mission, .. } => self.home(mission.space).into_iter().collect(),
-                Need::Proposal(proposal) => self.session(proposal.session).into_iter().collect(),
+                Need::Proposal(proposal) => self
+                    .session(proposal.session)
+                    .filter(|session| !session.archived)
+                    .into_iter()
+                    .collect(),
                 Need::CutOff(workers) => {
                     let one = |worker| Active::NeedsYou {
                         session: worker,
@@ -98,7 +105,7 @@ impl Workbench {
         let mut seen = HashSet::new();
         needs
             .chain(others)
-            .filter(|active| seen.insert(active.session().id))
+            .filter(|active| !active.session().archived && seen.insert(active.session().id))
             .collect()
     }
 }
@@ -375,5 +382,35 @@ mod tests {
             ..Workbench::default()
         };
         assert_eq!(listed(&workbench), <[Vec<u128>; 3]>::default());
+    }
+
+    #[test]
+    fn archived_sessions_are_excluded_from_active_but_kept_in_tally() {
+        let day = Date::constant(2026, 12, 23);
+        let usage = crate::Usage {
+            input: 500,
+            output: 100,
+            ..crate::Usage::default()
+        };
+        let mut archived_worker = worker(21, Some(2), SessionState::Working);
+        archived_worker.archived = true;
+        archived_worker.spent.add(day, &usage);
+
+        let mut archived_direct = session(22, Role::Direct, SessionState::Working);
+        archived_direct.archived = true;
+
+        let mut asked = item(2);
+        asked.ask(question(), at(30)).unwrap();
+        asked.asker = Some(id::<SessionId>(21));
+
+        let workbench = Workbench {
+            sessions: vec![home(20, IDLE), archived_worker, archived_direct],
+            items: vec![asked],
+            ..Workbench::default()
+        };
+
+        // Archived worker is excluded; the item's question falls back to the active Home.
+        assert_eq!(listed(&workbench), [vec![20], vec![], vec![]]);
+        assert_eq!(workbench.tally(id(BOT), day).tokens, 600);
     }
 }

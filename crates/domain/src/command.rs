@@ -115,8 +115,13 @@ pub enum SessionCommand {
         selection: Selection,
         permission: PermissionMode,
     },
-    /// Ends the program, and forgets the session with its transcript. In place of a Home the bot
-    /// gets an empty one.
+    /// Hides a session from active views without deleting its transcript, or brings it back.
+    Archive {
+        session: SessionId,
+        archived: bool,
+    },
+    /// Ends the program, and forgets the session with its transcript. In place of an unarchived
+    /// manual Home the bot gets an empty one.
     Delete(SessionId),
 }
 

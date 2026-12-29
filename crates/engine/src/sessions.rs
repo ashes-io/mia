@@ -111,13 +111,17 @@ impl Core {
                 self.apply_settings(session);
                 Ok(())
             }
+            Archive { session, archived } => self.archive(session, archived),
             Delete(session) => {
-                let role = self.known(session)?.role;
+                let (role, archived, from_template) = {
+                    let known = self.known(session)?;
+                    (known.role, known.archived, known.template.is_some())
+                };
                 self.require_free(session)?;
                 self.delete_session(session);
                 match role {
-                    // A bot stays in its space, where it can begin anew.
-                    Role::Home(space) => self.home(space).map(drop),
+                    // A manually joined bot stays in its space, where it can begin anew.
+                    Role::Home(space) if !archived && !from_template => self.home(space).map(drop),
                     _ => Ok(()),
                 }
             }
@@ -155,6 +159,9 @@ impl Core {
             self.escalated_landings.insert(id);
         }
         let prompt = self.add_prompt(id, words, None)?;
+        if self.known(id)?.archived {
+            self.existing(id)?.archived = false;
+        }
         if steer {
             self.steer(id, prompt);
         }
@@ -220,13 +227,19 @@ impl Core {
     /// Starts the program of a session, or again if it is just ending.
     pub fn resume(&mut self, id: SessionId) -> Result<(), Refused> {
         self.require_active_bot(id)?;
-        if let Some(program) = self.programs.get(&id) {
-            if program.is_ending() {
+        if let Some(is_ending) = self.programs.get(&id).map(Program::is_ending) {
+            if self.known(id)?.archived {
+                self.existing(id)?.archived = false;
+            }
+            if is_ending {
                 self.end_program(id, true);
             }
             return Ok(());
         }
         self.require_free(id)?;
+        if self.known(id)?.archived {
+            self.existing(id)?.archived = false;
+        }
         let session = self.known(id)?;
         let (was_cut_off, has_conversation, queue_is_empty) = (
             session.state == SessionState::Stopped { interrupted: true },
@@ -285,6 +298,32 @@ impl Core {
         }
         self.existing(id)?.mode = mode;
         self.end_program(id, true);
+        Ok(())
+    }
+
+    fn archive(&mut self, id: SessionId, archived: bool) -> Result<(), Refused> {
+        let (already, in_mission) = {
+            let workbench = self.ledger.workbench();
+            let known = workbench.session(id).ok_or(Refused::Gone)?;
+            let in_mission = workbench
+                .mission_of(id)
+                .is_some_and(|mission| !mission.is_over())
+                || workbench.mission_led_from(known).is_some();
+            (known.archived, in_mission)
+        };
+        self.require_free(id)?;
+        if in_mission {
+            return Err(Refused::InMission);
+        }
+        if already == archived {
+            return Ok(());
+        }
+        if archived {
+            self.drop_runs(id);
+            self.give_up(id, NoReport::StoppedByUser, "The user archived it.");
+            self.end_program(id, false);
+        }
+        self.existing(id)?.archived = archived;
         Ok(())
     }
 
@@ -372,9 +411,10 @@ impl Core {
         let sessions = workbench.sessions.iter();
         let next = sessions
             .filter(|session| {
-                session
-                    .space()
-                    .is_none_or(|space| !workbench.is_paused(space))
+                !session.archived
+                    && session
+                        .space()
+                        .is_none_or(|space| !workbench.is_paused(space))
             })
             .filter_map(|session| self.next(session, &mail));
         let (at_once, mut waiting): (Vec<_>, Vec<_>) = next.partition(|it| it.since.is_none());

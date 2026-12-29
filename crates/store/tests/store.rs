@@ -142,6 +142,7 @@ fn session(n: u128, state: SessionState) -> Session {
         portrait: Some(Portrait::for_new_bot(None, &[])),
         position: Some("Engineer".into()),
         template: Some("builder".into()),
+        archived: true,
     }
 }
 

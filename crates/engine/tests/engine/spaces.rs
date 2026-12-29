@@ -431,3 +431,170 @@ fn a_bot_comes_only_to_projects_that_exist() {
     bench.joins(bot, project);
     assert_eq!(bench.sessions_in(space), 1);
 }
+
+#[test]
+fn deleting_a_template_or_archived_home_does_not_respawn_a_replacement() {
+    let bench = Bench::new();
+    let project = bench.repository("decoder");
+
+    // 1. Template-generated Home is deleted completely without respawning a zombie Home.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "Inspect decoder".into(),
+    });
+    let lead = bench.stage.enter();
+    lead.begins();
+    let tpl_home = bench.now().sessions[0].id;
+    assert_eq!(
+        bench.now().session(tpl_home).unwrap().template.as_deref(),
+        Some("tech-lead")
+    );
+    bench.does(SessionCommand::Delete(tpl_home));
+    lead.leaves();
+    let wb = bench.now();
+    assert!(wb.session(tpl_home).is_none());
+    assert!(
+        wb.sessions.iter().all(|s| s.project != Some(project)),
+        "expected no zombie Home after deleting template Home, found: {:?}",
+        wb.sessions
+    );
+
+    // 2. Archived manual `BotCommand::Join` Home is also deleted completely without respawning.
+    let ada = bench.bot("Ada");
+    let ada_space = bench.joins(ada, project);
+    let manual_home = bench.now().home(ada_space).unwrap().id;
+    assert!(bench.now().session(manual_home).unwrap().template.is_none());
+    bench.does(SessionCommand::Archive {
+        session: manual_home,
+        archived: true,
+    });
+    bench.does(SessionCommand::Delete(manual_home));
+    let wb = bench.now();
+    assert!(wb.session(manual_home).is_none());
+    assert_eq!(wb.home(ada_space), None);
+    assert_eq!(wb.contents_of(&[ada_space]).sessions, 0);
+}
+
+#[test]
+fn removing_a_project_or_bot_cleans_up_archived_and_homeless_space_sessions_and_stops_direct_ones()
+{
+    let bench = Bench::new();
+    let decoder = bench.repository("decoder");
+    let encoder = bench.repository("encoder");
+
+    // 1. Project `decoder`:
+    //    - template coordinator spawns a worker + open item, worker is archived, template Home is
+    //      deleted (so the space has no `Role::Home` left);
+    //    - manual bot `Ada` joins and its Home is archived;
+    //    - a `Role::Direct` session runs in `decoder`.
+    bench.does(ProjectCommand::Say {
+        project: decoder,
+        words: "Audit decoder".into(),
+    });
+    let lead = bench.stage.enter();
+    lead.begins();
+    let lead_home = bench.now().sessions[0].id;
+    let lead_space = bench.now().session(lead_home).unwrap().space().unwrap();
+    lead.calls(
+        "create_item",
+        json!({"title": "Audit", "done_means": "Checked."}),
+    )
+    .unwrap();
+    starts(&lead, "decoder", "Check decoder bounds");
+    let worker_actor = bench.stage.enter();
+    worker_actor.begins();
+    let worker_id = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.is_worker() && s.project == Some(decoder))
+        .unwrap()
+        .id;
+
+    bench.does(SessionCommand::Archive {
+        session: worker_id,
+        archived: true,
+    });
+    worker_actor.leaves();
+    bench.does(SessionCommand::Delete(lead_home));
+    lead.leaves();
+
+    let ada = bench.bot("Ada");
+    let ada_decoder = bench.joins(ada, decoder);
+    let ada_home = bench.now().home(ada_decoder).unwrap().id;
+    bench.does(SessionCommand::Archive {
+        session: ada_home,
+        archived: true,
+    });
+
+    let direct_new = bench.new_session(decoder);
+    let direct_id = direct_new.id;
+    bench.does(SessionCommand::Start(direct_new));
+    let direct_actor = bench.stage.enter();
+    bench.sees_state(direct_id, &SessionState::Idle(None));
+
+    bench.does(ProjectCommand::Remove(decoder));
+    direct_actor.leaves();
+
+    let wb = bench.sees(|wb| {
+        wb.project(decoder).is_none()
+            && wb
+                .session(direct_id)
+                .is_some_and(|s| s.state == SessionState::Stopped { interrupted: false })
+    });
+    assert!(
+        wb.session(worker_id).is_none(),
+        "homeless archived worker in removed project must be deleted"
+    );
+    assert!(
+        wb.session(ada_home).is_none(),
+        "archived manual Home in removed project must be deleted"
+    );
+    let audit_item = wb.items.iter().find(|it| it.owner == lead_space).unwrap();
+    assert_eq!(audit_item.state(), &ItemState::Canceled);
+
+    // `Role::Direct` stays stopped and reports `Obstacle::NoProject` on resume.
+    bench.does(SessionCommand::Resume(direct_id));
+    bench.sees_state(direct_id, &SessionState::CannotStart(Obstacle::NoProject));
+
+    // 2. `BotCommand::Delete` also cleans up archived sessions in a space whose template Home was deleted.
+    bench.does(ProjectCommand::Say {
+        project: encoder,
+        words: "Build encoder".into(),
+    });
+    let enc_lead = bench.stage.enter();
+    enc_lead.begins();
+    let enc_home = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.project == Some(encoder) && matches!(s.role, Role::Home(_)))
+        .unwrap()
+        .id;
+    let enc_bot = bench.now().session(enc_home).unwrap().bot().unwrap();
+    starts(&enc_lead, "encoder", "Encode frames");
+    let enc_worker = bench.stage.enter();
+    enc_worker.begins();
+    let enc_worker_id = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.is_worker() && s.project == Some(encoder))
+        .unwrap()
+        .id;
+    bench.does(SessionCommand::Archive {
+        session: enc_worker_id,
+        archived: true,
+    });
+    enc_worker.leaves();
+    bench.does(SessionCommand::Delete(enc_home));
+    enc_lead.leaves();
+
+    bench.does(BotCommand::Delete(enc_bot));
+    let wb = bench.now();
+    assert!(wb.bot(enc_bot).is_none());
+    assert!(
+        wb.session(enc_worker_id).is_none(),
+        "homeless archived worker of deleted bot must be deleted"
+    );
+}

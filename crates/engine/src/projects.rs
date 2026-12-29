@@ -40,9 +40,11 @@ impl Core {
                 Ok(())
             }
             ProjectCommand::Remove(project) => {
-                let workbench = self.ledger.workbench();
-                workbench.project(project).ok_or(Refused::Gone)?;
-                for space in workbench.spaces_in(project).collect::<Vec<_>>() {
+                self.ledger
+                    .workbench()
+                    .project(project)
+                    .ok_or(Refused::Gone)?;
+                for space in self.occupied_spaces(|space| space.project == Some(project)) {
                     self.clear(space);
                 }
                 self.ledger.delete_project(project);
@@ -104,7 +106,8 @@ impl Core {
     /// Starts what only waited for the user's trust.
     fn retry_sessions_of(&mut self, project: ProjectId) {
         for session in self.sessions_of(project) {
-            if session.state == SessionState::CannotStart(Obstacle::NotTrusted) {
+            if !session.archived && session.state == SessionState::CannotStart(Obstacle::NotTrusted)
+            {
                 self.start_program(session.id, None);
             }
         }

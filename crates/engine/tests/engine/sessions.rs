@@ -323,6 +323,161 @@ fn a_program_that_dies_leaves_its_input_unconfirmed_and_is_told_to_go_on_when_re
     assert!(agent.is_left_alone());
 }
 
+#[test]
+fn archiving_a_running_session_stops_it_hides_it_from_views_and_persists_across_restart() {
+    let bench = Bench::new();
+    let bot = bench.bot("Ada");
+    let project = bench.repository("decoder");
+    let bot_space = bench.joins(bot, project);
+    let home_actor = bench.busy_in(bot_space);
+    let home = bench.now().home(bot_space).unwrap().id;
+    home_actor.says("Working on it.");
+    bench.say(home, "Queued follow-up");
+
+    bench.does(SessionCommand::Archive {
+        session: home,
+        archived: true,
+    });
+    // Archiving an already archived session is idempotent.
+    bench.does(SessionCommand::Archive {
+        session: home,
+        archived: true,
+    });
+    home_actor.leaves();
+
+    let stopped = bench.sees(|wb| {
+        wb.session(home)
+            .is_some_and(|s| s.archived && !s.state.has_program())
+    });
+    let now = Timestamp::now();
+    assert_eq!(stopped.home(bot_space), None);
+    assert!(stopped.overview(None, now).in_progress.is_empty());
+    assert!(stopped.overview(None, now).quiet.is_empty());
+    assert!(stopped.active(now).is_empty());
+    assert!(stopped.under_way(now).is_nothing());
+    assert_eq!(stopped.presence_in(bot_space, now), Presence::Idle);
+    assert!(!bench.transcript(home).is_empty());
+
+    // Archived sessions never auto-start for queued prompts or mail.
+    a_while();
+    assert!(bench.stage.is_empty());
+
+    // Archived state survives store reload.
+    let bench = bench.restart();
+    let reloaded = bench.now();
+    let reloaded_session = reloaded
+        .session(home)
+        .expect("archived session remains readable");
+    assert!(reloaded_session.archived);
+    assert_eq!(reloaded.home(bot_space), None);
+    assert!(reloaded.active(Timestamp::now()).is_empty());
+    assert!(reloaded.under_way(Timestamp::now()).is_nothing());
+    assert_eq!(
+        reloaded.presence_in(bot_space, Timestamp::now()),
+        Presence::Idle
+    );
+    assert!(!bench.transcript(home).is_empty());
+    a_while();
+    assert!(bench.stage.is_empty());
+}
+
+#[test]
+fn unarchiving_and_explicit_say_or_resume_restore_an_archived_session() {
+    let bench = Bench::new();
+    let (session, agent) = bench.session();
+    agent.tell(Update::NativeId("conversation-archive".into()));
+    bench.say(session, "First turn");
+    agent.does();
+
+    bench.does(SessionCommand::Archive {
+        session,
+        archived: true,
+    });
+    agent.leaves();
+    bench.sees(|wb| {
+        wb.session(session)
+            .is_some_and(|s| s.archived && !s.state.has_program())
+    });
+
+    // Explicit unarchive clears the flag.
+    bench.does(SessionCommand::Archive {
+        session,
+        archived: false,
+    });
+    assert!(!bench.now().session(session).unwrap().archived);
+
+    // Explicit `Say` on an archived session clears `archived` and runs the prompt.
+    bench.does(SessionCommand::Archive {
+        session,
+        archived: true,
+    });
+    assert!(bench.now().session(session).unwrap().archived);
+    bench.say(session, "Continue after archive");
+    let agent = bench.stage.enter();
+    assert_eq!(agent.setup.resume.as_deref(), Some("conversation-archive"));
+    assert_eq!(agent.does(), "Continue after archive");
+    assert!(!bench.now().session(session).unwrap().archived);
+
+    // Explicit `Resume` on an archived session clears `archived` and starts the program.
+    bench.does(SessionCommand::Archive {
+        session,
+        archived: true,
+    });
+    agent.leaves();
+    bench.sees(|wb| {
+        wb.session(session)
+            .is_some_and(|s| s.archived && !s.state.has_program())
+    });
+    bench.does(SessionCommand::Resume(session));
+    let resumed = bench.stage.enter();
+    assert_eq!(
+        resumed.setup.resume.as_deref(),
+        Some("conversation-archive")
+    );
+    assert!(!bench.now().session(session).unwrap().archived);
+}
+
+#[test]
+fn archiving_an_active_mission_member_is_refused_until_the_mission_ends() {
+    let bench = Bench::new();
+    let led = bench.led();
+    led.plans("Codec", &[], &["codec.rs"]);
+    led.adds("Codec", "build", Some(2)).unwrap();
+    let (member, _) = bench.next_member();
+    let member_id = bench.worker("Codec");
+    let mission_id = bench.mission().id;
+    let lead_home = bench.now().home(bench.mission().space).unwrap().id;
+
+    assert_eq!(
+        bench.tries(SessionCommand::Archive {
+            session: member_id,
+            archived: true,
+        }),
+        Err(Refused::InMission)
+    );
+    assert_eq!(
+        bench.tries(SessionCommand::Archive {
+            session: lead_home,
+            archived: true,
+        }),
+        Err(Refused::InMission)
+    );
+    assert!(!bench.now().session(member_id).unwrap().archived);
+    assert!(!bench.now().session(lead_home).unwrap().archived);
+
+    bench.does(MissionCommand::Cancel(mission_id));
+    bench.sees_mission_as(MissionState::Over(Ending::Canceled));
+    member.leaves();
+    bench.sees_verdict(member_id);
+    eventually(|| {
+        bench.tries(SessionCommand::Archive {
+            session: member_id,
+            archived: true,
+        }) == Ok(())
+    });
+    assert!(bench.now().session(member_id).unwrap().archived);
+}
+
 /// The id of a prompt that is in the queue.
 #[track_caller]
 fn queued(bench: &Bench, session: SessionId, text: &str) -> InputId {

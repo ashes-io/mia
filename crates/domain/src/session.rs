@@ -59,6 +59,9 @@ pub struct Session {
     /// Template identifier from which this session's specialist was generated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Whether the user has hidden this session from active views without deleting its transcript.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 /// The tokens an agent has used on the last day on which it used any, without what came from a
@@ -114,6 +117,7 @@ impl Session {
             portrait: None,
             position: None,
             template: None,
+            archived: false,
         }
     }
 
@@ -611,5 +615,37 @@ mod tests {
         assert!(!state.needs_user(at(4)));
         assert_eq!(state.waits_until(at(5)), None);
         assert!(state.needs_user(at(5)));
+    }
+
+    #[test]
+    fn archived_defaults_to_false_and_round_trips_only_when_true() {
+        let agent = AgentChoice {
+            agent: AgentId("pi".into()),
+            selection: Default::default(),
+        };
+        let mut session = Session::new(
+            Uuid::from_u128(1).into(),
+            Role::Direct,
+            agent,
+            Timestamp::UNIX_EPOCH,
+        );
+        assert!(!session.archived);
+
+        let unarchived_json = serde_json::to_string(&session).unwrap();
+        assert!(
+            !unarchived_json.contains("\"archived\""),
+            "{unarchived_json}"
+        );
+        let from_legacy: Session = serde_json::from_str(&unarchived_json).unwrap();
+        assert!(!from_legacy.archived);
+
+        session.archived = true;
+        let archived_json = serde_json::to_string(&session).unwrap();
+        assert!(
+            archived_json.contains("\"archived\":true"),
+            "{archived_json}"
+        );
+        let restored: Session = serde_json::from_str(&archived_json).unwrap();
+        assert!(restored.archived);
     }
 }

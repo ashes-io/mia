@@ -1007,3 +1007,103 @@ agent("Prepare semver release package.", duty="audit")
         member_actor.leaves();
     }
 }
+
+#[test]
+fn archiving_a_project_coordinator_or_specialist_spawns_fresh_sessions_and_ignores_archived_mentions()
+ {
+    let bench = Bench::new();
+    set_window_language(&bench, "zh-Hans");
+    let project = bench.repository("decoder");
+
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "搭好架构骨架".into(),
+    });
+    let first_lead = bench.stage.enter();
+    assert_eq!(first_lead.does(), "搭好架构骨架");
+    let first_lead_id = bench.now().sessions[0].id;
+    let first_lead_name = bench.now().session(first_lead_id).unwrap().title.clone();
+
+    // Spawn a `security-auditor` specialist via `@`-mention, then archive both.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "@安全审计员 检查密钥处理".into(),
+    });
+    let first_auditor = bench.stage.enter();
+    assert_eq!(first_auditor.does(), "@安全审计员 检查密钥处理");
+    let first_auditor_id = bench
+        .now()
+        .sessions
+        .iter()
+        .find(|s| s.template.as_deref() == Some("security-auditor"))
+        .unwrap()
+        .id;
+    let first_auditor_name = bench.now().session(first_auditor_id).unwrap().title.clone();
+
+    for id in [first_lead_id, first_auditor_id] {
+        bench.does(SessionCommand::Archive {
+            session: id,
+            archived: true,
+        });
+    }
+    first_lead.leaves();
+    first_auditor.leaves();
+    bench.sees(|wb| {
+        [first_lead_id, first_auditor_id].iter().all(|id| {
+            wb.session(*id)
+                .is_some_and(|s| s.archived && !s.state.has_program())
+        })
+    });
+
+    // Next `ProjectCommand::Say` spawns a fresh unarchived `tech-lead` coordinator while keeping
+    // the archived coordinator readable by ID with its transcript intact.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "继续推进第二阶段".into(),
+    });
+    let second_lead = bench.stage.enter();
+    assert_eq!(second_lead.does(), "继续推进第二阶段");
+
+    let wb = bench.now();
+    let old_lead = wb
+        .session(first_lead_id)
+        .expect("archived coordinator still readable by id");
+    assert!(old_lead.archived);
+    assert!(!bench.transcript(first_lead_id).is_empty());
+
+    let active_leads: Vec<_> = wb
+        .sessions
+        .iter()
+        .filter(|s| !s.archived && s.template.as_deref() == Some("tech-lead"))
+        .collect();
+    assert_eq!(active_leads.len(), 1);
+    let second_lead_id = active_leads[0].id;
+    assert_ne!(second_lead_id, first_lead_id);
+    assert_ne!(active_leads[0].title, first_lead_name);
+
+    // Mentioning the archived specialist's name does NOT match or wake the archived session; it
+    // falls through to the active coordinator.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: format!("@{first_auditor_name} 还在吗").into(),
+    });
+    assert_eq!(second_lead.does(), format!("@{first_auditor_name} 还在吗"));
+    assert!(bench.now().session(first_auditor_id).unwrap().archived);
+
+    // Mentioning `@安全审计员` again spawns a fresh unarchived specialist session.
+    bench.does(ProjectCommand::Say {
+        project,
+        words: "@安全审计员 复查新代码".into(),
+    });
+    let second_auditor = bench.stage.enter();
+    assert_eq!(second_auditor.does(), "@安全审计员 复查新代码");
+    let wb = bench.now();
+    assert!(wb.session(first_auditor_id).unwrap().archived);
+    let active_auditors: Vec<_> = wb
+        .sessions
+        .iter()
+        .filter(|s| !s.archived && s.template.as_deref() == Some("security-auditor"))
+        .collect();
+    assert_eq!(active_auditors.len(), 1);
+    assert_ne!(active_auditors[0].id, first_auditor_id);
+}

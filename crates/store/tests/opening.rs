@@ -82,6 +82,7 @@ fn a_database_in_the_first_format_still_opens() {
     );
     let space = Space::without_project(state.bots[0].id);
     assert_eq!(state.sessions[0].space(), Some(space));
+    assert!(!state.sessions[0].archived);
     assert_eq!(state.items[0].owner, space);
     assert_eq!(state.messages[0].from, Party::Bot(space));
     let failed = Outcome::Failed {
