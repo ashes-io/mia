@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 async-channel.workspace = true
 dirs.workspace = true
-gpui-fast-linux.workspace = true
 # With what tells a test what is in a window. It changes nothing in what the window does.
 gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true
@@ -28,10 +27,16 @@ mia-store.workspace = true
 mia-ui.workspace = true
 mia-workflow.workspace = true
 raw-window-handle.workspace = true
-rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+gpui-fast-linux.workspace = true
+rustix = { workspace = true, features = ["process"] }
 x11rb.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59.0", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [dev-dependencies]
 base64.workspace = true
@@ -40,7 +45,13 @@ mia-terminal.workspace = true
 mock-api.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
 zbus.workspace = true
 
-[lints]
-workspace = true
+# As in mia-display: only the Win32 AttachConsole call is marked unsafe.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"

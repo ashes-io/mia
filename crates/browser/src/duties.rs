@@ -1,5 +1,8 @@
 //! What mia does when the browser or its display reports something.
 
+#[cfg(windows)]
+use std::sync::Arc;
+#[cfg(unix)]
 use std::{
     sync::Arc,
     thread,
@@ -154,6 +157,7 @@ impl Run {
     /// The window that shows a page. The browser has numbers of its own for windows. To learn
     /// which one it means, mia tells it to make the window smaller, and sees which one asks the
     /// display for that.
+    #[cfg(unix)]
     fn find_window(&self, link: &Link) -> Result<WindowId, Refusal> {
         let mut windows = lock(&self.windows);
         let started = Instant::now();
@@ -182,6 +186,20 @@ impl Run {
         resize("fullscreen")?;
         windows.insert(number, window);
         Ok(window)
+    }
+
+    #[cfg(windows)]
+    fn find_window(&self, link: &Link) -> Result<WindowId, Refusal> {
+        let mut windows = lock(&self.windows);
+        if let Ok(answer) = self.call(link, "Browser.getWindowForTarget", json!({}))
+            && let Some(number) = answer["windowId"].as_i64()
+        {
+            return Ok(*windows
+                .entry(number)
+                .or_insert_with(|| self.display.add_window()));
+        }
+        let _ = ANSWER;
+        Ok(self.display.add_window())
     }
 
     /// Turns on the reports of a page or frame, does more to it, and lets it run.

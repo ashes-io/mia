@@ -1,9 +1,10 @@
 //! How somebody who works on mia looks into one that runs. They get the tools that agents have
 //! for the browser, and with these mia's own window is a page like any other.
 
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     fs, io,
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process,
     sync::{Arc, LazyLock, Mutex, PoisonError},
@@ -11,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
 use rustix::net::sockopt::socket_peercred;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -20,7 +22,7 @@ use crate::{
     PageCall, PageNumber, Responder, ToolResult,
     listener::Listener,
     mcp, tools,
-    wire::{Lines, Sender},
+    wire::{Lines, Sender, Stream},
 };
 
 /// What is asked of a mia that is debugged.
@@ -272,11 +274,19 @@ impl DebugQuestion {
     }
 }
 
+#[cfg(windows)]
+#[derive(Serialize, Deserialize)]
+struct DebugHello {
+    secret: String,
+    pid: u32,
+}
+
 impl Debugging {
     /// Listens in `folder`, which is created if needed and closed to other users. `data` is what
     /// tells this mia apart from others.
     ///
     /// `mia` is called on many threads and must not block.
+    #[cfg(unix)]
     pub fn open(
         folder: &Path,
         data: &Path,
@@ -291,12 +301,38 @@ impl Debugging {
         })
     }
 
+    /// Listens in `folder`, recording an ephemeral loopback port and secret in `debug.sock`.
+    #[cfg(windows)]
+    pub fn open(
+        folder: &Path,
+        data: &Path,
+        mia: impl Fn(DebugQuestion, Responder<ToolResult>) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let data = data.display().to_string();
+        let secret = uuid::Uuid::new_v4().simple().to_string();
+        let expected = secret.clone();
+        let listener = Listener::open_with_secret(folder, SOCKET, &secret, move |stream| {
+            answer(&stream, &data, &expected, &mia);
+        })?;
+        Ok(Self {
+            _listener: listener,
+        })
+    }
+
     /// Whether the mia that runs in `folder` lets others look into it.
+    #[cfg(unix)]
     pub fn is_open(folder: &Path) -> bool {
         UnixStream::connect(folder.join(SOCKET)).is_ok()
     }
+
+    /// Whether the mia that runs in `folder` lets others look into it.
+    #[cfg(windows)]
+    pub fn is_open(folder: &Path) -> bool {
+        crate::listener::is_open(&folder.join(SOCKET))
+    }
 }
 
+#[cfg(unix)]
 fn answer(
     stream: &UnixStream,
     data: &str,
@@ -324,7 +360,49 @@ fn answer(
     Some(())
 }
 
+#[cfg(windows)]
+fn answer(
+    stream: &Stream,
+    data: &str,
+    expected_secret: &str,
+    mia: impl Fn(DebugQuestion, Responder<ToolResult>),
+) -> Option<()> {
+    stream.set_read_timeout(Some(LIMIT)).ok()?;
+    stream.set_write_timeout(Some(LIMIT)).ok()?;
+    let sender = Sender::new(stream.try_clone().ok()?);
+    let mut lines = Lines::new(stream.try_clone().ok()?);
+    let hello: DebugHello = lines.receive()?;
+    if !same_secret(&hello.secret, expected_secret) {
+        return None;
+    }
+    let greeting: Greeting = if hello.pid == process::id() {
+        Err("Mia lets no program look into it that it has started itself".into())
+    } else {
+        Ok(data.into())
+    };
+    sender.send(&greeting);
+    greeting.ok()?;
+    let question = lines.receive()?;
+    stream.set_read_timeout(None).ok()?;
+    let answer = Responder::new(move |result: Option<ToolResult>| {
+        sender.send(&result.unwrap_or_else(|| ToolResult::error("Mia could not do this")))
+    });
+    mia(question, answer);
+    while lines.next().is_some() {}
+    Some(())
+}
+
+#[cfg(windows)]
+fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
 /// Whether the program at the other end descends from this one. `None` if nobody can say.
+#[cfg(unix)]
 fn is_mine(stream: &UnixStream) -> Option<bool> {
     let mut id = socket_peercred(stream).ok()?.pid.as_raw_nonzero().get();
     while id > 1 {
@@ -441,7 +519,7 @@ fn ask(folders: &[PathBuf], question: &DebugQuestion) -> Result<ToolResult, Stri
 
 /// A mia that can be debugged, as another program sees it.
 struct Mia {
-    stream: UnixStream,
+    stream: Stream,
     lines: Lines,
     /// The folder with its data.
     data: String,
@@ -450,10 +528,37 @@ struct Mia {
 impl Mia {
     /// The one that listens in this folder, if there is one, or why it does not serve this
     /// program.
+    #[cfg(unix)]
     fn reach(folder: &Path) -> Option<Result<Self, String>> {
         let stream = UnixStream::connect(folder.join(SOCKET)).ok()?;
         stream.set_read_timeout(Some(LIMIT)).ok()?;
         stream.set_write_timeout(Some(LIMIT)).ok()?;
+        let mut lines = Lines::new(stream.try_clone().ok()?);
+        let greeting: Greeting = lines.receive()?;
+        Some(greeting.map(|data| Self {
+            stream,
+            lines,
+            data,
+        }))
+    }
+
+    /// The one that listens in this folder, if there is one, or why it does not serve this
+    /// program.
+    #[cfg(windows)]
+    fn reach(folder: &Path) -> Option<Result<Self, String>> {
+        const CONNECT: Duration = Duration::from_millis(200);
+        let recorded = fs::read_to_string(folder.join(SOCKET)).ok()?;
+        let mut parts = recorded.split_whitespace();
+        let address: std::net::SocketAddr = parts.next()?.parse().ok()?;
+        let secret = parts.next()?.to_owned();
+        let stream = std::net::TcpStream::connect_timeout(&address, CONNECT).ok()?;
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(LIMIT)).ok()?;
+        stream.set_write_timeout(Some(LIMIT)).ok()?;
+        Sender::new(stream.try_clone().ok()?).send(&DebugHello {
+            secret,
+            pid: process::id(),
+        });
         let mut lines = Lines::new(stream.try_clone().ok()?);
         let greeting: Greeting = lines.receive()?;
         Some(greeting.map(|data| Self {

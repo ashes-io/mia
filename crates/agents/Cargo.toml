@@ -14,13 +14,15 @@ mia-bridge.workspace = true
 mia-domain.workspace = true
 mia-terminal.workspace = true
 percent-encoding.workspace = true
-rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 shlex.workspace = true
 thiserror.workspace = true
 ureq.workspace = true
 uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
 
 [dev-dependencies]
 tempfile.workspace = true

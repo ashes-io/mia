@@ -1,5 +1,6 @@
 //! Every agent mia can run, through the interface they share. The CLIs are the real ones, their
 //! models are played by the mock API, and mia's tools come from the real program.
+#![cfg(unix)]
 //!
 //! A new adapter gets a module here. It describes its CLI as a [`Subject`](bench::Subject) and
 //! has [`every_scenario!`] and [`every_scenario_on_a_terminal!`] run against it; what only it can

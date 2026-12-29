@@ -15,6 +15,7 @@ use std::{
 };
 
 use mia_display::{Display, WindowId};
+#[cfg(unix)]
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     process::{Pid, PidfdFlags, pidfd_open},
@@ -153,7 +154,7 @@ impl Run {
             self.keep_cookies();
             self.post(&None, "Browser.close", json!({}));
         }
-        if !ends_within(&child, END) {
+        if !ends_within(&mut child, END) {
             let _ = child.kill();
         }
         let _ = child.wait();
@@ -314,13 +315,28 @@ impl Drop for Place {
     }
 }
 
-fn ends_within(child: &Child, limit: Duration) -> bool {
+#[cfg(unix)]
+fn ends_within(child: &mut Child, limit: Duration) -> bool {
     let limit = Timespec::try_from(limit).ok();
     let process = pidfd_open(Pid::from_child(child), PidfdFlags::empty());
     process.is_ok_and(|process| {
         let mut ended = [PollFd::new(&process, PollFlags::IN)];
         poll(&mut ended, limit.as_ref()).is_ok_and(|ready| ready > 0)
     })
+}
+
+#[cfg(windows)]
+fn ends_within(child: &mut Child, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    loop {
+        if child.try_wait().is_ok_and(|status| status.is_some()) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> JoinHandle<()> {

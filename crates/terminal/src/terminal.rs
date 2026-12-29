@@ -1,6 +1,7 @@
+#[cfg(unix)]
+use std::fs::File;
 use std::{
     collections::HashMap,
-    fs::File,
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
@@ -174,7 +175,11 @@ pub(crate) struct Shared {
 /// Where the program of a terminal runs.
 pub(crate) enum Program {
     /// Here, where a thread serves it. The PTY tells it how large the terminal is.
+    #[cfg(unix)]
     Here { requests: Requests, pty: File },
+    /// Here, where a thread serves it on a ConPTY.
+    #[cfg(windows)]
+    Here { requests: Requests },
     /// In another process, which hears what the user does.
     Elsewhere {
         act: Box<dyn Fn(Act) + Send + Sync>,
@@ -266,6 +271,7 @@ impl Terminal {
             return Err(io::ErrorKind::NotADirectory.into());
         }
         let size = size.at_least_one_character();
+        #[cfg(unix)]
         let options = tty::Options {
             shell: Some(tty::Shell::new(
                 command.program.clone(),
@@ -275,13 +281,32 @@ impl Terminal {
             env: command.env.clone(),
             ..Default::default()
         };
+        #[cfg(windows)]
+        let options = {
+            let program =
+                if command.program.contains([' ', '\t']) && !command.program.starts_with('"') {
+                    format!("\"{}\"", command.program)
+                } else {
+                    command.program.clone()
+                };
+            tty::Options {
+                shell: Some(tty::Shell::new(program, command.args.clone())),
+                working_directory: command.directory.clone(),
+                env: command.env.clone(),
+                escape_args: true,
+                ..Default::default()
+            }
+        };
         let pty = tty::new(&options, size.window_size(), 0)?;
 
         let (requests, requested) = Requests::new()?;
+        #[cfg(unix)]
         let program = Program::Here {
             requests,
             pty: pty.file().try_clone()?,
         };
+        #[cfg(windows)]
+        let program = Program::Here { requests };
         let shared = Arc::new(Shared::new(program, size, palette));
         Pump::start(pty, shared.clone(), requested)?;
         Ok(Self { shared })

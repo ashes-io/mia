@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{fs, os::unix::fs::symlink};
+use std::fs;
 
 use common::{User, paths, read, write};
 use mia_domain::{Commit, Loss, Worktree};
@@ -150,8 +150,11 @@ fn a_worktree_whose_folder_is_gone_can_be_removed() {
     git.remove(&worktree, &Loss::default()).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn links_out_of_the_worktree_lose_nothing() {
+    use std::os::unix::fs::symlink;
+
     let user = User::new();
     let git = user.mia();
     let worktree = user.worktree();

@@ -11,11 +11,14 @@
 use std::{
     fs::{self, File},
     io, mem,
-    os::{fd::AsRawFd as _, unix::fs::FileExt as _},
     path::PathBuf,
-    process,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
+};
+#[cfg(unix)]
+use std::{
+    os::{fd::AsRawFd as _, unix::fs::FileExt as _},
+    process,
 };
 
 use async_channel::Receiver;
@@ -25,8 +28,10 @@ use mia_browser::{
 };
 use mia_domain::any_path;
 use mia_engine::{Feed, Follower};
+#[cfg(unix)]
 use rustix::fs::{MemfdFlags, memfd_create};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use uuid::Uuid;
 
 use crate::{
@@ -92,13 +97,15 @@ const PIECES: usize = 2;
 pub struct SharedMemory {
     pieces: [String; PIECES],
     /// Stands at the beginning of each. If it does, they are the ones that are meant.
-    sign: Uuid,
+    sign: uuid::Uuid,
 }
 
 /// Where the first picture begins, behind the sign.
+#[cfg(unix)]
 const START: u64 = size_of::<Uuid>() as u64;
 
 impl SharedMemory {
+    #[cfg(unix)]
     fn make() -> io::Result<(Self, [File; PIECES])> {
         let sign = Uuid::new_v4();
         let piece = || {
@@ -114,7 +121,13 @@ impl SharedMemory {
         Ok((Self { pieces, sign }, made))
     }
 
+    #[cfg(windows)]
+    fn make() -> io::Result<(Self, [File; PIECES])> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// `None` if it is not to be found here.
+    #[cfg(unix)]
     fn open(&self) -> Option<[File; PIECES]> {
         let open = |name: &String| {
             let piece = File::options().read(true).write(true).open(name).ok()?;
@@ -124,6 +137,11 @@ impl SharedMemory {
         };
         let [one, other] = &self.pieces;
         Some([open(one)?, open(other)?])
+    }
+
+    #[cfg(windows)]
+    fn open(&self) -> Option<[File; PIECES]> {
+        None
     }
 }
 
@@ -232,10 +250,13 @@ impl Easel {
         let mut put = |picture: &Picture| {
             let (at, width, height) = (end, picture.width, picture.height);
             let (length, compressed) = match piece {
+                #[cfg(unix)]
                 Some(piece) => {
                     piece.write_all_at(&picture.pixels, START + at)?;
                     (picture.pixels.len() as u64, false)
                 }
+                #[cfg(windows)]
+                Some(_piece) => return Err(io::ErrorKind::Unsupported.into()),
                 None => match qoi::encode_to_vec(&picture.pixels, width, height) {
                     Ok(encoded) => {
                         let len = encoded.len() as u64;
@@ -456,11 +477,14 @@ impl Pictures<'_> {
         let (width, height) = (place.width, place.height);
         let raw_length = width as usize * height as usize * 4;
         let pixels = match self {
+            #[cfg(unix)]
             Self::Shared(memory) => {
                 let mut pixels = vec![0; raw_length];
                 memory.read_exact_at(&mut pixels, START + place.at)?;
                 pixels
             }
+            #[cfg(windows)]
+            Self::Shared(_memory) => return Err(io::ErrorKind::Unsupported.into()),
             Self::Following(all) => {
                 let begun = all.get(place.at as usize..);
                 let slice = begun
@@ -495,7 +519,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

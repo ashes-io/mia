@@ -1,9 +1,10 @@
 //! Operating remote access from a terminal, and keeping the paired target on a client computer.
 
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write as _},
-    os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
 };
 
@@ -38,12 +39,11 @@ pub fn save_target(data: &Path, target: &StoredTarget) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(target)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let tmp = data.join(".device.json.tmp");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&tmp)?;
     file.write_all(&bytes)?;
     file.sync_all()?;
     drop(file);
@@ -301,6 +301,7 @@ fn print_status(status: &RemoteStatus) {
 pub fn default_device_name() -> String {
     std::fs::read_to_string("/etc/hostname")
         .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Mia".into())

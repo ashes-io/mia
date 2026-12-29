@@ -1,17 +1,22 @@
 //! mia: the commands by which people, desktops, agents and mia itself start it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod complaint;
 mod debug;
 mod login;
 mod remote;
+#[cfg(unix)]
 mod startup;
 mod window;
 
+#[cfg(unix)]
+use std::os::unix::{fs::MetadataExt as _, process::CommandExt as _};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
 use std::{
     env,
     ffi::{OsStr, OsString},
     fs, io, iter, mem,
-    os::unix::{fs::MetadataExt as _, process::CommandExt as _},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
     thread,
@@ -23,7 +28,11 @@ use mia_bridge::Debugging;
 use mia_language::Language;
 use mia_link::{Build, Called, Caller, End};
 use mia_service::{Call, Desktop, Mia, Reaction, Wish};
+#[cfg(unix)]
 use rustix::process::{Signal, getuid, set_parent_process_death_signal};
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Which mia is meant, and how it is to run.
 #[derive(Default)]
@@ -55,6 +64,7 @@ impl Options {
     }
 
     /// The mia with this data. Without any it is the user's usual one.
+    #[cfg(unix)]
     fn mia(&self) -> Result<Mia, Complaint> {
         // Not every client passes the variable on to its MCP servers.
         let usual = || Some(PathBuf::from(format!("/run/user/{}", getuid().as_raw())));
@@ -87,11 +97,74 @@ impl Options {
             is_debugged: self.debug,
         })
     }
+
+    #[cfg(windows)]
+    fn mia(&self) -> Result<Mia, Complaint> {
+        let base = || dirs::data_local_dir().or_else(dirs::data_dir);
+        let (data, run) = match &self.data {
+            None => {
+                let nowhere = || Complaint::other(Language::of_system().no_home_folder());
+                let data = base().ok_or_else(nowhere)?.join("mia");
+                let run = data.join("run");
+                (data, run)
+            }
+            Some(data) => {
+                mia_store::create_folder(data)?;
+                let data = fs::canonicalize(data)?;
+                let run = match base() {
+                    Some(local) => local.join("mia").join("run").join(hash_path(&data)),
+                    None => data.join("run"),
+                };
+                (data, run)
+            }
+        };
+        Ok(Mia {
+            program: env::current_exe()?,
+            data,
+            run,
+            is_apart: self.data.is_some(),
+            is_debugged: self.debug,
+        })
+    }
 }
+
+#[cfg(any(windows, test))]
+fn hash_path(path: &Path) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in path.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+#[cfg(windows)]
+fn attach_console_if_needed() {
+    use windows_sys::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    #[expect(
+        unsafe_code,
+        reason = "Win32 console attachment for CLI commands in GUI binary"
+    )]
+    // SAFETY: `GetStdHandle` and `AttachConsole` take integer constants only and only attach to an
+    // existing parent console when neither stdout nor stderr was redirected by a pipe.
+    unsafe {
+        let out = GetStdHandle(STD_OUTPUT_HANDLE);
+        let err = GetStdHandle(STD_ERROR_HANDLE);
+        if out.is_null() && err.is_null() {
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn attach_console_if_needed() {}
 
 fn main() -> ExitCode {
     let mut arguments: Vec<OsString> = env::args_os().skip(1).collect();
     let Some(options) = Options::take(&mut arguments) else {
+        attach_console_if_needed();
         eprintln!("{}", Language::of_system().usage());
         return ExitCode::FAILURE;
     };
@@ -103,13 +176,28 @@ fn main() -> ExitCode {
     let mia = || options.mia();
     match words[..] {
         [] => told(mia().and_then(|mia| call(&mia, Wish::Show { folder: None }))),
-        ["quit"] => told(mia().and_then(|mia| call(&mia, Wish::Quit))),
+        ["quit"] => {
+            attach_console_if_needed();
+            told(mia().and_then(|mia| call(&mia, Wish::Quit)))
+        }
         // Whatever is at work is cut off.
-        ["quit", "--now"] => told(mia().and_then(|mia| Ok(mia_link::end(&mia.run, End::Now)?))),
+        ["quit", "--now"] => {
+            attach_console_if_needed();
+            told(mia().and_then(|mia| Ok(mia_link::end(&mia.run, End::Now)?)))
+        }
         ["service"] => told(mia().and_then(|mia| Err(mia_service::become_service(&mia).into()))),
-        ["devices", ..] => explained(mia().and_then(|mia| remote::devices(&mia, &words[1..]))),
-        ["connect", ..] => explained(mia().and_then(|mia| remote::connect(&mia, &words[1..]))),
-        ["disconnect"] => explained(mia().and_then(|mia| remote::disconnect(&mia))),
+        ["devices", ..] => {
+            attach_console_if_needed();
+            explained(mia().and_then(|mia| remote::devices(&mia, &words[1..])))
+        }
+        ["connect", ..] => {
+            attach_console_if_needed();
+            explained(mia().and_then(|mia| remote::connect(&mia, &words[1..])))
+        }
+        ["disconnect"] => {
+            attach_console_if_needed();
+            explained(mia().and_then(|mia| remote::disconnect(&mia)))
+        }
         ["mcp"] => mcp(options),
         ["hook", event] if !event.starts_with('-') => mia_bridge::hook(event, false),
         ["hook", "--wait", event] => mia_bridge::hook(event, true),
@@ -129,10 +217,12 @@ fn main() -> ExitCode {
             window::open(mia, call)
         })),
         ["--version"] => {
+            attach_console_if_needed();
             println!("mia {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         ["--help"] => {
+            attach_console_if_needed();
             println!("{}", Language::of_system().usage());
             ExitCode::SUCCESS
         }
@@ -141,6 +231,7 @@ fn main() -> ExitCode {
             told(folder.and_then(|folder| call(&mia()?, Wish::Show { folder })))
         }
         _ => {
+            attach_console_if_needed();
             eprintln!("{}", Language::of_system().usage());
             ExitCode::FAILURE
         }
@@ -148,6 +239,7 @@ fn main() -> ExitCode {
 }
 
 /// The system asks it to end when mia has ended, even if mia was killed.
+#[cfg(unix)]
 fn keep(program: &OsStr, arguments: &[OsString]) -> ExitCode {
     let error = match set_parent_process_death_signal(Some(Signal::TERM)) {
         Ok(()) => Command::new(program).args(arguments).exec(),
@@ -155,6 +247,24 @@ fn keep(program: &OsStr, arguments: &[OsString]) -> ExitCode {
     };
     eprintln!("{}: {error}", program.display());
     ExitCode::FAILURE
+}
+
+#[cfg(windows)]
+fn keep(program: &OsStr, arguments: &[OsString]) -> ExitCode {
+    let status = Command::new(program)
+        .args(arguments)
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    match status {
+        Ok(status) => status
+            .code()
+            .and_then(|code| u8::try_from(code).ok())
+            .map_or(ExitCode::FAILURE, ExitCode::from),
+        Err(error) => {
+            eprintln!("{}: {error}", program.display());
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn folder(path: &Path) -> Result<PathBuf, Complaint> {
@@ -232,6 +342,7 @@ fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
             Reaction::Done => Ok(()),
             Reaction::Remote(Ok(_)) => Ok(()),
             Reaction::Remote(Err(reason)) => Err(Complaint::Other(reason)),
+            #[cfg(unix)]
             Reaction::OpenWindow(wish) => {
                 let call = Call { wish, ..call };
                 let mut window = mia.command();
@@ -239,6 +350,11 @@ fn call(mia: &Mia, wish: Wish) -> Result<(), Complaint> {
                 mia_service::forget_tokens(&mut window);
                 let call = serde_json::to_string(&call)?;
                 Err(window.arg("window").arg(call).exec().into())
+            }
+            #[cfg(windows)]
+            Reaction::OpenWindow(wish) => {
+                let call = Call { wish, ..call };
+                window::open(mia.clone(), call)
             }
         };
     }
@@ -289,5 +405,19 @@ fn told(outcome: Result<(), Complaint>) -> ExitCode {
             complaint.tell();
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_data_paths_hash_deterministically() {
+        let a = hash_path(Path::new(r"C:\Users\Alice\mia-a"));
+        let b = hash_path(Path::new(r"C:\Users\Alice\mia-b"));
+        assert_eq!(a.len(), 16);
+        assert_eq!(a, hash_path(Path::new(r"C:\Users\Alice\mia-a")));
+        assert_ne!(a, b);
     }
 }

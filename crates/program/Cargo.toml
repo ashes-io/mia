@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 mia-domain.workspace = true
+
+[target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }
 
 [lints]

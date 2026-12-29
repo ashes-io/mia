@@ -1,8 +1,4 @@
-use std::{
-    fs,
-    os::unix::fs::{PermissionsExt as _, symlink},
-    thread,
-};
+use std::{fs, thread};
 
 use mia_domain::{BotFile, BotId, Space};
 use mia_store::{BotFileError, Change, SpaceFolder, Store};
@@ -192,8 +188,11 @@ fn a_reader_never_sees_half_a_file() {
     assert_eq!(files.count(), 2, "only MEMORY.md and memory/ are left");
 }
 
+#[cfg(unix)]
 #[test]
 fn links_and_permissions_chosen_by_the_user_survive_a_write() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
     let (data, folder) = folder();
     let elsewhere = data.path().join("notes.md");
     fs::write(&elsewhere, "old").unwrap();
@@ -220,8 +219,11 @@ fn a_deleted_bot_leaves_its_folder() {
     assert_eq!(folder.read(&BotFile::Memory).unwrap().unwrap(), "kept");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_mia_keeps_is_for_the_user_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let data = tempfile::tempdir().unwrap();
     let data = data.path().join("mia");
     let (store, _) = Store::open(&data).unwrap();

@@ -10,6 +10,7 @@ mod pump;
 mod reader;
 mod relay;
 mod screen;
+#[cfg(unix)]
 mod session;
 mod status;
 mod terminal;

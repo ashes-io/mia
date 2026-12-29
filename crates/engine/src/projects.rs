@@ -1,8 +1,9 @@
 //! The folders the user has added.
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
 };
 
@@ -117,7 +118,9 @@ impl Core {
         let from_env = self
             .environment
             .iter()
-            .rfind(|(k, _)| k.to_str() == Some("HOME"))
+            .rfind(|(k, _)| {
+                k.to_str() == Some("HOME") || cfg!(windows) && k.to_str() == Some("USERPROFILE")
+            })
             .map(|(_, v)| PathBuf::from(v));
         from_env.or_else(std::env::home_dir)
     }
@@ -140,9 +143,10 @@ impl Core {
     }
 
     pub fn list_folder(&mut self, path: Option<PathBuf>, answer: Sender<FolderListing>) {
+        let root = if cfg!(windows) { r"C:\" } else { "/" };
         let target = match path {
             Some(given) if !given.as_os_str().is_empty() => self.expand_home(&given),
-            _ => self.home_folder().unwrap_or_else(|| PathBuf::from("/")),
+            _ => self.home_folder().unwrap_or_else(|| PathBuf::from(root)),
         };
         self.in_background(
             move || read_folder(&target),
@@ -169,7 +173,10 @@ fn read_folder(target: &Path) -> Result<FolderListing, Refused> {
             continue;
         };
         let is_dir = meta.is_dir();
+        #[cfg(unix)]
         let is_executable = meta.is_file() && (meta.permissions().mode() & 0o111 != 0);
+        #[cfg(windows)]
+        let is_executable = meta.is_file() && is_windows_executable(&entry_path);
         if !is_dir && !is_executable {
             continue;
         }
@@ -193,4 +200,29 @@ fn read_folder(target: &Path) -> Result<FolderListing, Refused> {
         parent,
         entries,
     })
+}
+
+#[cfg(any(windows, test))]
+fn is_windows_executable(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    ["exe", "cmd", "bat", "ps1", "com"]
+        .iter()
+        .any(|known| ext.eq_ignore_ascii_case(known))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_executable_extensions_are_recognized_case_insensitively() {
+        for name in ["claude.CMD", "codex.exe", "run.Bat", "tool.PS1", "app.com"] {
+            assert!(is_windows_executable(Path::new(name)), "{name}");
+        }
+        for name in ["Cargo.toml", "README.md", "script.sh", "noext"] {
+            assert!(!is_windows_executable(Path::new(name)), "{name}");
+        }
+    }
 }

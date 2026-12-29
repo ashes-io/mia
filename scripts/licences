@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 suitable=' 0BSD Apache-2.0 BSD-2-Clause BSD-3-Clause BSL-1.0 CC0-1.0 CDLA-Permissive-2.0 ISC MIT
     MIT-0 MPL-2.0 OFL-1.1 Unicode-3.0 Unlicense Zlib bzip2-1.0.6 '
-target=x86_64-unknown-linux-gnu
+target=${1:-$(rustc -vV | tr -d '\r' | sed -n 's/^host: //p')}
 
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
@@ -37,12 +37,13 @@ note() { # <who> <file>
 }
 
 cargo tree --offline --locked --package mia --edges normal,no-proc-macro --target "$target" \
-    --prefix none --format '{p}' | awk '{ print $1 " " substr($2, 2) }' | sort -u > "$work/used"
+    --prefix none --format '{p}' | tr -d '\r' | awk '{ print $1 " " substr($2, 2) }' | sort -u > "$work/used"
 cargo metadata --offline --locked --format-version 1 --filter-platform "$target" |
-    jq -r '.packages[] | select(.source != null or (.manifest_path | contains("/vendor/")))
-        | [.name + " " + .version, .license // "", (.manifest_path | rtrimstr("/Cargo.toml")),
+    jq -r '.packages[] | (.manifest_path | gsub("\\\\"; "/")) as $manifest
+        | select(.source != null or ($manifest | contains("/vendor/")))
+        | [.name + " " + .version, .license // "", ($manifest | rtrimstr("/Cargo.toml")),
            .license_file // "", .repository // "", (.authors | join(", "))]
-        | join("\u001f")' | sort > "$work/crates"
+        | join("\u001f")' | tr -d '\r' | sort > "$work/crates"
 
 failed=0
 while IFS=$'\x1f' read -r crate licence folder file repository authors; do
@@ -64,8 +65,12 @@ done < "$work/crates"
 ((failed == 0))
 
 # These are inside a crate, but others have written them. The crate knows who.
-CARGO_TARGET_DIR=/target/test cargo run --quiet --offline --locked --package mia-ui \
-    --example syntaxes -- "$work/syntaxes"
+syntaxes_target=${CARGO_TARGET_DIR:-target}
+if [[ $syntaxes_target == /target ]]; then syntaxes_target=/target/test; fi
+syntaxes_out=$work/syntaxes
+if command -v cygpath > /dev/null 2>&1; then syntaxes_out=$(cygpath -m "$syntaxes_out"); fi
+CARGO_TARGET_DIR=$syntaxes_target cargo run --quiet --offline --locked --package mia-ui \
+    --example syntaxes -- "$syntaxes_out"
 for text in "$work"/syntaxes/*/*; do
     licence=$(basename "$(dirname "$text")")
     case $licence in

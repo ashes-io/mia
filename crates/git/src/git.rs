@@ -1,6 +1,10 @@
+#[cfg(unix)]
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     os::unix::ffi::{OsStrExt as _, OsStringExt as _},
+};
+use std::{
+    ffi::OsString,
     path::{Path, PathBuf},
 };
 
@@ -101,7 +105,11 @@ impl Git {
     ) -> Self {
         let environment = environment.into_iter().filter(|(name, _)| {
             let among = |names: &[&str]| names.iter().any(|&other| other == name);
-            if name.as_bytes().starts_with(b"GIT_") {
+            #[cfg(unix)]
+            let is_git = name.as_bytes().starts_with(b"GIT_");
+            #[cfg(windows)]
+            let is_git = name.as_encoded_bytes().starts_with(b"GIT_");
+            if is_git {
                 among(&KEPT)
             } else {
                 !among(&DROPPED)
@@ -266,8 +274,14 @@ pub(crate) fn reference(branch: &str) -> String {
     format!("refs/heads/{branch}")
 }
 
+#[cfg(unix)]
 pub(crate) fn path_from(bytes: &[u8]) -> PathBuf {
     OsString::from_vec(bytes.into()).into()
+}
+
+#[cfg(windows)]
+pub(crate) fn path_from(bytes: &[u8]) -> PathBuf {
+    String::from_utf8_lossy(bytes).into_owned().into()
 }
 
 pub(crate) fn commit_id(output: &[u8]) -> CommitId {
@@ -275,8 +289,18 @@ pub(crate) fn commit_id(output: &[u8]) -> CommitId {
 }
 
 /// Output that is one line, without the end of that line.
+#[cfg(unix)]
 pub(crate) fn line(output: &[u8]) -> &[u8] {
     output.strip_suffix(b"\n").unwrap_or(output)
+}
+
+/// Output that is one line, without the end of that line.
+#[cfg(windows)]
+pub(crate) fn line(output: &[u8]) -> &[u8] {
+    output
+        .strip_suffix(b"\r\n")
+        .or_else(|| output.strip_suffix(b"\n"))
+        .unwrap_or(output)
 }
 
 fn branch_name(reference: &[u8]) -> String {
@@ -285,9 +309,36 @@ fn branch_name(reference: &[u8]) -> String {
 }
 
 /// Joins paths as git's `-z` options expect them.
+#[cfg(unix)]
 pub(crate) fn separated(paths: &[PathBuf]) -> Vec<u8> {
     let paths = paths.iter().map(|path| path.as_os_str());
     paths
         .flat_map(|path: &OsStr| [path.as_bytes(), b"\0"].concat())
         .collect()
+}
+
+/// Joins paths as git's `-z` options expect them.
+#[cfg(windows)]
+pub(crate) fn separated(paths: &[PathBuf]) -> Vec<u8> {
+    paths
+        .iter()
+        .flat_map(|path| [path.to_string_lossy().as_bytes(), b"\0"].concat())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_and_null_separated_paths_keep_their_names() {
+        assert_eq!(line(b"abc\n"), b"abc");
+        #[cfg(windows)]
+        assert_eq!(line(b"abc\r\n"), b"abc");
+        assert_eq!(path_from(b"src/main.rs"), PathBuf::from("src/main.rs"));
+        assert_eq!(
+            separated(&[PathBuf::from("a"), PathBuf::from("src/解码.rs")]),
+            "a\0src/解码.rs\0".as_bytes()
+        );
+    }
 }

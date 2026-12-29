@@ -1,9 +1,12 @@
 use std::{
     fmt::Display,
-    fs::{self, DirBuilder},
-    io,
-    os::unix::{ffi::OsStrExt as _, fs::DirBuilderExt as _},
+    fs, io,
     path::{Path, PathBuf},
+};
+#[cfg(unix)]
+use std::{
+    fs::DirBuilder,
+    os::unix::{ffi::OsStrExt as _, fs::DirBuilderExt as _},
 };
 
 use mia_domain::{CommitId, TrustedFolder, Worktree};
@@ -46,7 +49,10 @@ impl Git {
         } = self.repository(project.path())?;
         let start = commit.ok_or(Error::NoCommits)?;
 
+        #[cfg(unix)]
         DirBuilder::new().recursive(true).mode(0o700).create(root)?;
+        #[cfg(windows)]
+        fs::create_dir_all(root)?;
         let group = group(project, root)?;
         let (path, branch) = self.unused_name(&repository, &group, id, job)?;
         // It can be a repository without files, which has no status.
@@ -182,7 +188,15 @@ impl Git {
         folder: &Path,
     ) -> Result<bool, Error> {
         let call = self.call(Place::Repository(repository), "cat-file");
+        #[cfg(unix)]
         let name = [commit.0.as_bytes(), b":", folder.as_os_str().as_bytes()].concat();
+        #[cfg(windows)]
+        let name = [
+            commit.0.as_bytes(),
+            b":",
+            folder.to_string_lossy().replace('\\', "/").as_bytes(),
+        ]
+        .concat();
         let kind = call
             .arg("--batch-check=%(objecttype)")
             .input(name)

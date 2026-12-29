@@ -1,6 +1,8 @@
 //! Folders, and the trust without which nothing runs in them.
 
-use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt as _};
+use std::fs;
+#[cfg(unix)]
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _};
 
 use mia_domain::*;
 
@@ -19,12 +21,15 @@ fn a_folder_is_added_once_and_not_trusted() {
     };
     assert_eq!((&*project.name, project.trusted), ("work", false));
 
-    let odd = path.join(OsStr::from_bytes(b"caf\xe9"));
-    fs::create_dir(&odd).unwrap();
-    assert_eq!(
-        bench.tries(ProjectCommand::Add(odd)),
-        Err(Refused::NameNotText)
-    );
+    #[cfg(unix)]
+    {
+        let odd = path.join(OsStr::from_bytes(b"caf\xe9"));
+        fs::create_dir(&odd).unwrap();
+        assert_eq!(
+            bench.tries(ProjectCommand::Add(odd)),
+            Err(Refused::NameNotText)
+        );
+    }
     let nowhere = bench.tries(ProjectCommand::Add(path.join("nowhere")));
     assert_eq!(nowhere, Err(Refused::NotAFolder));
 }

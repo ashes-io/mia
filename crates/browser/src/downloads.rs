@@ -169,11 +169,10 @@ fn put_away(file: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
 /// The name without anything that could make it lead to another folder or hide it.
 fn safe(name: &str) -> String {
     let plain = |char: char| {
-        if char == '/' || char.is_control() {
-            '_'
-        } else {
-            char
-        }
+        let forbidden = char == '/'
+            || char.is_control()
+            || cfg!(windows) && matches!(char, '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*');
+        if forbidden { '_' } else { char }
     };
     let name: String = name.chars().map(plain).take(120).collect();
     let name = name.trim_matches([' ', '.']);

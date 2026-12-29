@@ -1,5 +1,6 @@
 //! Exhaustive search for a secret's text across everything a window, `mia mcp`, the database and
 //! the log can see.
+#![cfg(unix)]
 
 #[expect(dead_code, reason = "the tests of the engine need more of it")]
 #[path = "../../engine/tests/engine/agent.rs"]

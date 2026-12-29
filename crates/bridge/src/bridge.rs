@@ -1,7 +1,6 @@
 use std::{
     collections::HashMap,
     io,
-    os::unix::net::UnixStream,
     path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
@@ -16,7 +15,7 @@ use crate::{
     listener::Listener,
     mcp,
     tools::{self, InMission, Offers},
-    wire::{Hello, Lines, Purpose, SOCKET, Sender, TOKEN, Welcome},
+    wire::{Hello, Lines, Purpose, SOCKET, Sender, Stream, TOKEN, Welcome},
 };
 
 /// How long a program may take to say who it is, and to take what it is sent.
@@ -143,7 +142,7 @@ impl Shared {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn serve(&self, stream: UnixStream) -> Option<()> {
+    fn serve(&self, stream: Stream) -> Option<()> {
         stream.set_read_timeout(Some(LIMIT)).ok()?;
         stream.set_write_timeout(Some(LIMIT)).ok()?;
         let mut lines = Lines::new(stream.try_clone().ok()?);

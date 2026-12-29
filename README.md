@@ -4,7 +4,7 @@
 
 A desktop workbench in which lasting bots put your coding agents to work, and which shows you what needs your decision.
 
-0.0.5 is an early release, to try out.
+0.0.6 is an early release, to try out.
 
 English · [简体中文](README.zh-CN.md)
 
@@ -32,8 +32,8 @@ Mia is for people who already work with a coding agent in a terminal and want mo
 
 ## What you need
 
-- Linux on x86-64 with Wayland or X11, and glibc 2.35 or newer; tried on Debian 12, Ubuntu 22.04 and 24.04, Fedora 45 and Arch
-- a graphics driver for Vulkan or OpenGL, which most desktops have; on Debian, Ubuntu and Fedora the one for Vulkan is in the package `mesa-vulkan-drivers`
+- Linux on x86-64 with Wayland or X11, and glibc 2.35 or newer (tried on Debian 12, Ubuntu 22.04 and 24.04, Fedora 45 and Arch), or Windows 10 or 11 on x86-64
+- a graphics driver for Vulkan or OpenGL on Linux (on Debian, Ubuntu and Fedora the one for Vulkan is in the package `mesa-vulkan-drivers`), or Direct3D 11 on Windows
 - git 2.38 or newer; the one of Ubuntu 22.04 is older
 - at least one agent, installed and signed in:
 
@@ -68,6 +68,8 @@ sudo pacman -U mia-*-x86_64.pkg.tar.zst      # Arch
 ```
 
 To remove Mia again, run `sh ~/.local/share/mia/uninstall.sh`, or remove the package `mia`. Your data stays in `~/.local/share/mia`.
+
+On Windows, download `mia-*-windows-x86_64.zip` from the releases, unpack it and run `mia.exe`. Your data stays in `%LOCALAPPDATA%\mia`.
 
 ## Begin
 

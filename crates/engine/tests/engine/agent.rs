@@ -1,9 +1,12 @@
 //! An agent whose part is played by the test.
 
+#[cfg(windows)]
+use std::net::TcpStream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     io::{self, BufRead as _, BufReader, Write as _},
     mem,
-    os::unix::net::UnixStream,
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -376,7 +379,13 @@ impl Actor {
     #[track_caller]
     pub fn is_answered(&self, tool: &str, arguments: Value) -> Value {
         let [(_, socket), (_, token)] = &self.setup.mia.access;
+        #[cfg(unix)]
         let mut stream = UnixStream::connect(socket).unwrap();
+        #[cfg(windows)]
+        let mut stream = {
+            let addr = std::fs::read_to_string(socket).unwrap();
+            TcpStream::connect(addr.trim()).unwrap()
+        };
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
         let hello = json!({"token": token, "purpose": "Mcp"});
         let params = json!({"name": tool, "arguments": arguments});

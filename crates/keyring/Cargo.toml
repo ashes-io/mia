@@ -9,12 +9,23 @@ publish.workspace = true
 
 [dependencies]
 mia-domain.workspace = true
-oo7.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+oo7.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59.0", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 
 [dev-dependencies]
 tempfile.workspace = true
 uuid.workspace = true
 
-[lints]
-workspace = true
+# As in mia-display: only the Win32 Credential Manager FFI calls are marked unsafe.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"

@@ -271,6 +271,7 @@ fn files_are_uploaded_from_the_sessions_folder_once_the_user_agrees() {
     let folder = folder();
     let notes = folder.join("笔记.txt");
     fs::write(&notes, "hello upload").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/passwd", folder.join("link.txt")).unwrap();
     let rules = Rules {
         folder: folder.clone(),

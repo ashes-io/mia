@@ -1,6 +1,11 @@
+#[cfg(any(windows, test))]
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
 use std::{
     env,
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -8,6 +13,9 @@ use std::{
 use mia_domain::{Profile, Version};
 
 use crate::Setup;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The user's installation of an agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,8 +51,14 @@ impl Cli {
         path: Option<&Path>,
         environment: Vec<(String, String)>,
     ) -> Result<Self, CliError> {
+        #[cfg(unix)]
         let program = match path {
             Some(path) => is_program(path).then(|| path.to_owned()),
+            None => look_up(&agent.program),
+        };
+        #[cfg(windows)]
+        let program = match path {
+            Some(path) => resolve_program(path),
             None => look_up(&agent.program),
         };
         let missing = || {
@@ -76,6 +90,7 @@ impl Cli {
     }
 
     /// The program for a session. It ends with mia, even if that is killed.
+    #[cfg(unix)]
     pub(crate) fn session_command(&self, setup: &Setup) -> Command {
         let mut command = Command::new(&setup.mia.program);
         command.arg("keep").arg(&self.program);
@@ -84,23 +99,86 @@ impl Cli {
         command
     }
 
+    #[cfg(windows)]
+    pub(crate) fn session_command(&self, setup: &Setup) -> Command {
+        let mut command = self.prepare(Command::new(&self.program), setup.folder.path());
+        command.envs(setup.mia.access.clone());
+        command
+    }
+
     fn prepare(&self, mut command: Command, folder: &Path) -> Command {
         command
             .current_dir(folder)
             .envs(self.environment.iter().cloned());
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW);
         command
     }
 }
 
+#[cfg(unix)]
 fn look_up(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|folder| folder.join(name))
         .find(|path| is_program(path))
 }
 
+#[cfg(unix)]
 fn is_program(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(windows)]
+fn look_up(name: &str) -> Option<PathBuf> {
+    let pathext = env::var_os("PATHEXT").unwrap_or_default();
+    env::split_paths(&env::var_os("PATH")?)
+        .find_map(|folder| resolve_windows_program(&folder.join(name), &pathext))
+}
+
+#[cfg(windows)]
+fn resolve_program(path: &Path) -> Option<PathBuf> {
+    let pathext = env::var_os("PATHEXT").unwrap_or_default();
+    resolve_windows_program(path, &pathext)
+}
+
+#[cfg(any(windows, test))]
+fn resolve_windows_program(candidate: &Path, pathext: &OsStr) -> Option<PathBuf> {
+    let raw = pathext.to_string_lossy();
+    let raw = if raw.trim().is_empty() {
+        ".COM;.EXE;.BAT;.CMD"
+    } else {
+        raw.as_ref()
+    };
+    let exts: Vec<String> = raw
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| {
+            if ext.starts_with('.') {
+                ext.to_ascii_lowercase()
+            } else {
+                format!(".{}", ext.to_ascii_lowercase())
+            }
+        })
+        .collect();
+
+    if let Some(ext) = candidate.extension().and_then(OsStr::to_str) {
+        let dotted = format!(".{}", ext.to_ascii_lowercase());
+        if exts.contains(&dotted) && candidate.is_file() {
+            return Some(candidate.to_owned());
+        }
+    }
+    let base = candidate.as_os_str();
+    for ext in &exts {
+        let mut with_ext = base.to_os_string();
+        with_ext.push(ext);
+        let path = PathBuf::from(with_ext);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
 }
 
 fn check_version(
@@ -121,12 +199,14 @@ fn check_version(
 }
 
 fn ask_version(program: &Path, environment: &[(String, String)]) -> Result<Version, String> {
-    let output = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("--version")
         .envs(environment.iter().cloned())
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let output = command.output().map_err(|error| error.to_string())?;
     let said = |stream: &[u8]| String::from_utf8_lossy(stream).trim().to_owned();
     if !output.status.success() {
         return Err(format!("{} {}", output.status, said(&output.stderr)));
@@ -144,4 +224,37 @@ fn parse_version(text: &str) -> Option<Version> {
         part.split(['-', '+']).next()?.parse().ok()
     };
     Some(Version(next()?, next()?, next()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn windows_program_lookup_resolves_pathext_and_rejects_non_executables() {
+        let dir = tempfile::tempdir().unwrap();
+        let pathext = OsStr::new(".EXE;.CMD;.BAT");
+        let claude_cmd = dir.path().join("claude.cmd");
+        let opencode_exe = dir.path().join("opencode.exe");
+        let readme = dir.path().join("Cargo.toml");
+        fs::write(&claude_cmd, b"@echo off\r\n").unwrap();
+        fs::write(&opencode_exe, b"mz").unwrap();
+        fs::write(&readme, b"[package]\n").unwrap();
+
+        assert_eq!(
+            resolve_windows_program(&dir.path().join("claude"), pathext),
+            Some(claude_cmd.clone())
+        );
+        assert_eq!(
+            resolve_windows_program(&claude_cmd, pathext),
+            Some(claude_cmd)
+        );
+        assert_eq!(
+            resolve_windows_program(&dir.path().join("opencode"), pathext),
+            Some(opencode_exe)
+        );
+        assert_eq!(resolve_windows_program(&readme, pathext), None);
+    }
 }

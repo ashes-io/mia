@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'packaging/**'
+      - 'scripts/licences'
+      - 'scripts/package*'
+      - 'scripts/prepare-vendor'
+      - 'crates/**'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container:
+      image: public.ecr.aws/docker/library/rust:1.100.1-slim-trixie
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential clang cmake pkg-config git ca-certificates curl patch \
+            libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev \
+            librsvg2-bin desktop-file-utils appstream dpkg-dev \
+            makepkg pacman-package-manager libarchive-tools zstd jq
+          rm -rf /var/lib/apt/lists/*
+          pacman --database --check
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare vendor and fetch dependencies
+        run: |
+          ./scripts/prepare-vendor
+          cargo fetch --locked
+
+      - name: Build Linux and Arch Linux packages
+        run: ./scripts/package
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            out/mia-*-linux-x86_64.tar.gz
+            out/mia_*_amd64.deb
+            out/mia-*-*-x86_64.pkg.tar.zst
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.1
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          targets: x86_64-pc-windows-msvc
+
+      - name: Prepare vendor and fetch dependencies
+        shell: bash
+        run: |
+          ./scripts/prepare-vendor
+          cargo fetch --locked
+
+      - name: Run Windows unit and integration tests
+        shell: bash
+        run: |
+          cargo test --locked --no-fail-fast \
+            -p mia-domain -p mia-store -p mia-program -p mia-workflow \
+            -p mia-keyring -p mia-bridge -p mia-link -p mia-language -p mia-models
+          cargo test --locked --no-fail-fast -p mia-agents -p mia-browser --lib
+          cargo test --locked --no-fail-fast -p mia --bin mia
+
+      - name: Build Windows package
+        shell: bash
+        run: ./scripts/package-windows
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: out/mia-*-windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist
+
+      - name: Download Windows packages
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-packages
+          path: dist
+
+      - name: Verify packages, generate SHA256SUMS, and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
+            exit 1
+          fi
+          for file in \
+            "mia-${version}-linux-x86_64.tar.gz" \
+            "mia_${version}_amd64.deb" \
+            "mia-${version}-1-x86_64.pkg.tar.zst" \
+            "mia-${version}-windows-x86_64.zip"
+          do
+            if [[ ! -s "dist/$file" ]]; then
+              echo "Missing or empty asset: dist/$file" >&2
+              exit 1
+            fi
+          done
+          (cd dist && sha256sum mia* | sort -k2 > SHA256SUMS && sha256sum --check SHA256SUMS)
+          cat dist/SHA256SUMS
+          commit=$(git rev-parse --short=8 HEAD)
+          notes=$(mktemp)
+          sed "s/@VERSION@/$version/g; s/@COMMIT@/$commit/g" packaging/release-notes.md > "$notes"
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "Mia ${version}" \
+            --notes-file "$notes"

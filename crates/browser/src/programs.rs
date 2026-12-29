@@ -22,7 +22,9 @@ use crate::{NoBrowser, Program, Source, events::lock, run::spawn};
 const INDEX: &str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
 
 /// What Google calls this kind of machine.
-const PLATFORM: &str = if cfg!(target_arch = "aarch64") {
+const PLATFORM: &str = if cfg!(windows) {
+    "win64"
+} else if cfg!(target_arch = "aarch64") {
     "linux-arm64"
 } else {
     "linux64"
@@ -203,11 +205,16 @@ impl std::fmt::Display for Version {
 
 /// The downloaded copy of this version.
 fn copy(folder: &Path, version: Version) -> Program {
+    let binary = if cfg!(windows) {
+        "chrome.exe"
+    } else {
+        "chrome"
+    };
     let version = version.to_string();
     Program {
         path: folder
             .join(&version)
-            .join(format!("chrome-{PLATFORM}/chrome")),
+            .join(format!("chrome-{PLATFORM}/{binary}")),
         source: Source::Downloaded { version },
     }
 }

@@ -11,7 +11,7 @@ fn main() -> std::io::Result<()> {
         fs::create_dir_all(&of)?;
         // `syntaxes/01_Packages/Rust/LICENSE.txt` is that of Rust.
         let place = licence.rel_path.parent().unwrap_or(&licence.rel_path);
-        let name = place.to_string_lossy().replace('/', " ");
+        let name = place.to_string_lossy().replace(['/', '\\'], " ");
         fs::write(of.join(name), &licence.text)?;
     }
     Ok(())

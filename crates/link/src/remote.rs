@@ -3,10 +3,9 @@
 
 use std::{
     collections::{BTreeMap, VecDeque},
-    fs::{self, OpenOptions, Permissions},
+    fs::{self, OpenOptions},
     io::{self, Read, Write},
     net::{IpAddr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs as _},
-    os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -14,6 +13,11 @@ use std::{
     },
     thread,
     time::{Duration, Instant},
+};
+#[cfg(unix)]
+use std::{
+    fs::Permissions,
+    os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
 };
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -73,6 +77,7 @@ impl Certificate {
         let cert_path = folder.join("certificate.der");
         let key_path = folder.join("certificate.key");
         if cert_path.is_file() && key_path.is_file() {
+            #[cfg(unix)]
             fs::set_permissions(&key_path, Permissions::from_mode(0o600))?;
             let der = fs::read(&cert_path)?;
             let key_pkcs8 = fs::read(&key_path)?;
@@ -1683,14 +1688,15 @@ pub(crate) fn hex_encode(bytes: &[u8]) -> String {
 
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&tmp)?;
     file.write_all(bytes)?;
     file.sync_all()?;
+    drop(file);
+    #[cfg(unix)]
     fs::set_permissions(&tmp, Permissions::from_mode(0o600))?;
     fs::rename(&tmp, path)
 }
@@ -1712,6 +1718,7 @@ fn sanitize_name(name: &str) -> String {
 fn default_service_name() -> String {
     fs::read_to_string("/etc/hostname")
         .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
         .map(|s| sanitize_name(&s))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Mia".into())

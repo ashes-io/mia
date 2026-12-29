@@ -2,25 +2,30 @@
 
 use std::{
     cell::{Cell, RefCell},
-    error::Error,
     rc::Rc,
-    thread,
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::{error::Error, thread};
 
+#[cfg(unix)]
+use gpui_kit::AppContext as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, MouseButton, Pixels, Point, Role,
-    Window, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, App, AsyncApp, Bounds, MouseButton, Pixels, Point, Role, Window, point, px,
+    size, test::TestWindowExt as _,
 };
 use mia_bridge::{
     Button, DebugCall, DebugQuestion, PageCall, Spot, Surface, ToolResult, Until, WindowCall,
 };
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+use super::picture;
 use super::{
     elements::{self, Element, Numbers},
-    hands, picture,
+    hands,
 };
+#[cfg(unix)]
 use crate::window::x11_window;
 
 /// How long the window has to come to rest after something was done in it.
@@ -346,6 +351,7 @@ impl Desk {
         elements.iter().map(Element::line).collect()
     }
 
+    #[cfg(unix)]
     async fn picture(
         &self,
         element: Option<u32>,
@@ -384,6 +390,18 @@ impl Desk {
             Ok(None) => Err("nothing of it is visible".into()),
             Err(error) => Err(format!("no picture could be taken: {error}")),
         }
+    }
+
+    #[cfg(windows)]
+    async fn picture(
+        &self,
+        element: Option<u32>,
+        cx: &mut AsyncApp,
+    ) -> Result<ToolResult, Refusal> {
+        self.comes_to_rest(REST, cx).await?;
+        self.is_drawn(cx).await?;
+        let _ = element;
+        Err("pictures can only be taken on X11".into())
     }
 
     /// Waits until the screen has what the window shows now. A window that is not seen draws

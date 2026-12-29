@@ -1,8 +1,11 @@
 //! Programs that mia talks to in lines over their standard input and output.
 
+#[cfg(unix)]
+use std::os::unix::process::CommandExt as _;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
 use std::{
     io::{self, BufRead as _, BufReader, Read, Write as _},
-    os::unix::process::CommandExt as _,
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
@@ -14,6 +17,7 @@ use std::{
 };
 
 use mia_domain::Crash;
+#[cfg(unix)]
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
 };
@@ -22,7 +26,11 @@ use serde::Serialize;
 use crate::{Leash, Speaker, Tap, reporter::Reporter};
 
 /// How long a program may take to end once it is asked to.
+#[cfg(unix)]
 const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// How long a program may take to get ready. If it ends meanwhile, that is noticed at once, so this
 /// is only for one that hangs. One that is slow because the computer is busy is not helped by
@@ -46,6 +54,8 @@ pub struct Program {
 struct Shared {
     /// Taken out when the program is buried. Until then its process id is its own.
     child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    pid: u32,
     buried: Condvar,
     /// mia asked it to end.
     dismissed: AtomicBool,
@@ -65,6 +75,7 @@ pub enum Said {
 
 impl Program {
     /// Runs the command until it ends by itself, is dropped or canceled.
+    #[cfg(unix)]
     pub fn start(mut command: Command, leash: &Leash) -> io::Result<(Self, Output)> {
         command
             .stdin(Stdio::piped())
@@ -135,6 +146,65 @@ impl Program {
         Ok((Self { shared, input, tap }, output))
     }
 
+    /// Runs the command on Windows until it ends by itself, is dropped or canceled.
+    #[cfg(windows)]
+    pub fn start(mut command: Command, leash: &Leash) -> io::Result<(Self, Output)> {
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW);
+        let mut child = command.spawn()?;
+        let pid = child.id();
+        let mut stdin = child.stdin.take().expect("it is piped");
+        let output = child.stdout.take().expect("it is piped");
+        let errors = child.stderr.take().expect("it is piped");
+        let shared = Arc::new(Shared {
+            child: Mutex::new(Some(child)),
+            pid,
+            buried: Condvar::new(),
+            dismissed: AtomicBool::new(false),
+        });
+
+        let (input, messages) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || messages.iter().try_for_each(|line| stdin.write_all(&line)));
+        let words = thread::spawn(move || last_words(errors));
+        let (sender, lines) = mpsc::sync_channel(PENDING);
+        thread::spawn({
+            let shared = shared.clone();
+            move || {
+                for line in BufReader::new(output).split(b'\n').map_while(Result::ok) {
+                    let line = String::from_utf8_lossy(&line)
+                        .trim_end_matches('\r')
+                        .to_owned();
+                    if sender.send(Said::Line(line)).is_err() {
+                        break;
+                    }
+                }
+                let status = shared.bury();
+                kill_tree(shared.pid);
+                let words = words.join().unwrap_or_default();
+                let crash = (!shared.dismissed.load(Ordering::Acquire)).then(|| Crash {
+                    code: status.and_then(|status| status.code()),
+                    words,
+                });
+                let _ = sender.send(Said::End(crash));
+            }
+        });
+        let program = Arc::downgrade(&shared);
+        leash.cancel.on_cancel(move || {
+            if let Some(program) = program.upgrade() {
+                program.end();
+            }
+        });
+        let tap = leash.tap.clone();
+        let output = Output {
+            said: lines,
+            tap: tap.clone(),
+        };
+        Ok((Self { shared, input, tap }, output))
+    }
+
     /// Writes one line of JSON.
     pub fn send(&self, message: &impl Serialize) {
         self.send_secret(message, message);
@@ -161,6 +231,7 @@ impl Program {
 }
 
 impl Shared {
+    #[cfg(unix)]
     fn end(self: &Arc<Self>) {
         if self.dismissed.swap(true, Ordering::AcqRel) {
             return;
@@ -177,6 +248,15 @@ impl Shared {
         });
     }
 
+    #[cfg(windows)]
+    fn end(self: &Arc<Self>) {
+        if self.dismissed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let pid = self.pid;
+        thread::spawn(move || kill_tree(pid));
+    }
+
     /// Takes note of how the program ended, after which its process id can be used again.
     fn bury(&self) -> Option<ExitStatus> {
         let status = lock(&self.child).take()?.wait().ok();
@@ -191,10 +271,22 @@ impl Drop for Program {
     }
 }
 
+#[cfg(unix)]
 fn signal(child: &Option<Child>, signal: Signal) {
     if let Some(child) = child {
         let _ = kill_process(Pid::from_child(child), signal);
     }
+}
+
+#[cfg(windows)]
+fn kill_tree(pid: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/F", "/T", "/PID", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
 }
 
 impl Output {
@@ -283,7 +375,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

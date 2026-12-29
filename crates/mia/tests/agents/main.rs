@@ -1,5 +1,6 @@
 //! What running agents can do through `mia mcp` and `mia hook`. Those are the real program;
 //! the engine that answers them is played by the tests.
+#![cfg(unix)]
 
 mod clients;
 #[path = "../codex/mod.rs"]

@@ -4,6 +4,7 @@
 //! pictures. It is told that each of its windows fills the whole screen, so a browser shows
 //! nothing but the page. Nothing of the user's real desktop can be reached from here.
 
+#[cfg(unix)]
 mod desk;
 mod display;
 mod screen;
