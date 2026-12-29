@@ -22,7 +22,9 @@ use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Cli, Connection, Leash, OpenError, Setup, Updates, View, program::PATIENCE,
+    Agent, Cli, Connection, Leash, OpenError, Setup, Updates, View,
+    catalog::{self, CatalogEntry},
+    program::PATIENCE,
     reporter::Reporter,
 };
 use conversation::{Conversation, Opened};
@@ -379,85 +381,54 @@ pub(crate) fn load_catalog(client: &Client) -> Result<Catalog, OpenError> {
 }
 
 fn describe_models(catalog: Catalog) -> Vec<ModelSpec> {
-    let mut name_counts: HashMap<&str, usize> = HashMap::new();
-    for model in &catalog.models {
-        *name_counts.entry(&model.name).or_default() += 1;
-    }
-    let default_id = catalog.default_model.clone();
+    let default_id = catalog.default_model;
     let configured_variant = catalog.default_variant;
-    let mut specs: Vec<ModelSpec> = catalog
-        .models
-        .iter()
-        .map(|model| {
-            let full_id = format!("{}/{}", model.provider_id, model.id);
-            let name = if name_counts.get(model.name.as_str()).copied().unwrap_or(0) > 1
-                && !model.provider_name.is_empty()
-            {
-                format!("{} ({})", model.name, model.provider_name)
-            } else {
-                model.name.clone()
-            };
-            let mut levels: Vec<(usize, String)> = model
-                .variants
-                .iter()
-                .map(|variant| to_mia_level(variant))
-                .filter_map(|level| {
-                    let rank = LEVELS.iter().position(|known| *known == level)?;
-                    Some((rank, level))
-                })
-                .collect();
-            levels.sort_by_key(|(rank, _)| *rank);
-            levels.dedup_by(|a, b| a.1 == b.1);
-            let choices: Vec<Choice> = levels
-                .into_iter()
-                .map(|(_, value)| Choice {
-                    label: value.clone(),
-                    value,
-                })
-                .collect();
-            let model_default = if default_id.as_deref() == Some(full_id.as_str())
-                && configured_variant.is_some()
-            {
+    let entries = catalog.models.into_iter().map(|model| {
+        let full_id = format!("{}/{}", model.provider_id, model.id);
+        let mut levels: Vec<(usize, String)> = model
+            .variants
+            .iter()
+            .map(|variant| to_mia_level(variant))
+            .filter_map(|level| {
+                let rank = LEVELS.iter().position(|known| *known == level)?;
+                Some((rank, level))
+            })
+            .collect();
+        levels.sort_by_key(|(rank, _)| *rank);
+        levels.dedup_by(|a, b| a.1 == b.1);
+        let choices: Vec<Choice> = levels
+            .into_iter()
+            .map(|(_, value)| Choice {
+                label: value.clone(),
+                value,
+            })
+            .collect();
+        let model_default =
+            if default_id.as_deref() == Some(full_id.as_str()) && configured_variant.is_some() {
                 configured_variant.clone()
             } else {
                 model.default_variant.as_deref().map(to_mia_level)
             };
-            let default = model_default
-                .filter(|level| choices.iter().any(|choice| choice.value == *level))
-                .map(OptionValue::Text);
-            let effort = (choices.len() > 1).then(|| OptionSpec {
-                id: EFFORT.into(),
-                label: "Effort".into(),
-                kind: OptionKind::Choice(choices),
-                default,
-                sets_effort: true,
-            });
-            ModelSpec {
-                id: full_id,
-                name,
-                context_window: model.context.filter(|&n| n > 0),
-                output_limit: model.output.filter(|&n| n > 0),
-                options: Some(effort.into_iter().collect()),
-            }
-        })
-        .collect();
-
-    if let Some(default) = default_id {
-        match specs.iter().position(|spec| spec.id == default) {
-            Some(index) => specs[..=index].rotate_right(1),
-            None => specs.insert(
-                0,
-                ModelSpec {
-                    name: default.clone(),
-                    id: default,
-                    context_window: None,
-                    output_limit: None,
-                    options: None,
-                },
-            ),
-        }
-    }
-    specs
+        let default = model_default
+            .filter(|level| choices.iter().any(|choice| choice.value == *level))
+            .map(OptionValue::Text);
+        let effort = OptionSpec {
+            id: EFFORT.into(),
+            label: "Effort".into(),
+            kind: OptionKind::Choice(choices),
+            default,
+            sets_effort: true,
+        };
+        let spec = ModelSpec {
+            id: full_id,
+            name: model.name,
+            context_window: model.context,
+            output_limit: model.output,
+            options: Some(vec![effort]),
+        };
+        CatalogEntry::with_qualifier(spec, model.provider_name)
+    });
+    catalog::normalize_models(entries, default_id.as_deref(), &[])
 }
 
 pub(crate) fn to_mia_level(variant: &str) -> String {

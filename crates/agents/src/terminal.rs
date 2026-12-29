@@ -152,6 +152,10 @@ impl Pane {
         self.reporter.tell(update);
     }
 
+    pub fn set_requested_model(&self, model: Option<&str>) {
+        self.reporter.set_requested_model(model);
+    }
+
     /// Gives the agent something once it rests. The user's words are typed for them, as long as
     /// they have nothing half-typed there.
     pub fn send(&self, input: Input) {

@@ -75,6 +75,7 @@ impl Chat {
         reporter: Reporter,
     ) -> Result<Self, OpenError> {
         let (program, output, _) = start(command, leash)?;
+        reporter.set_requested_model(settings.selection.model.as_deref());
         reporter.tell(Update::Signal(Signal::Ready));
         let chat = Self {
             program: Arc::new(program),
@@ -90,7 +91,6 @@ impl Chat {
             model: String::new(),
             tokens: Tokens::default(),
             steps: Steps::default(),
-            windows: HashMap::new(),
             limit_ends: None,
             outcome: Outcome::Completed,
         };
@@ -160,6 +160,8 @@ impl Connection for Chat {
     fn change(&self, settings: Settings) {
         let mut current = lock(&self.settings);
         if settings.selection.model != current.selection.model {
+            self.reporter
+                .set_requested_model(settings.selection.model.as_deref());
             self.request(json!({"subtype": "set_model", "model": settings.selection.model}));
         }
         let (old, new) = (&current.selection.options, &settings.selection.options);
@@ -192,8 +194,6 @@ struct Reader {
     model: String,
     tokens: Tokens,
     steps: Steps,
-    /// The context windows of the models used so far.
-    windows: HashMap<String, u64>,
     /// Known while the user's subscription is used up.
     limit_ends: Option<Timestamp>,
     /// How the last turn ended.
@@ -260,6 +260,9 @@ impl Reader {
         match system {
             System::Init { session_id, model } => {
                 self.init_model = model;
+                if !self.init_model.is_empty() {
+                    self.reporter.set_requested_model(Some(&self.init_model));
+                }
                 self.tell(Update::NativeId(session_id));
             }
             System::SessionStateChanged { state } => match state {
@@ -285,6 +288,7 @@ impl Reader {
             System::CompactBoundary => self.tell(Update::Entry(Entry::Notice(Notice::Compacted))),
             System::ModelRefusalFallback { content } => {
                 self.init_model.clear();
+                self.reporter.clear_requested_model_after_fallback();
                 self.remark(content);
             }
             System::ModelRefusalNoFallback { content }
@@ -299,6 +303,7 @@ impl Reader {
     fn stream(&mut self, event: StreamEvent) {
         match event {
             StreamEvent::MessageStart { message } => {
+                self.reporter.set_reply_model(Some(&message.model));
                 self.model = if self.init_model.is_empty() {
                     message.model
                 } else {
@@ -332,7 +337,7 @@ impl Reader {
         self.tell(Update::Context(Context {
             model: self.model.clone(),
             used: read + output_tokens,
-            window: self.windows.get(&self.model).copied(),
+            window: None,
         }));
     }
 
@@ -407,24 +412,18 @@ impl Reader {
     fn end(&mut self, result: TurnResult) {
         self.steps.end_turn();
         lock(&self.requests).clear();
-        let windows = result.model_usage.iter();
-        self.windows
-            .extend(windows.map(|(model, usage)| (model.clone(), usage.context_window)));
-        if !self.model.is_empty()
-            && !self.windows.contains_key(&self.model)
-            && let Some(usage) = result
-                .model_usage_since_last_result
-                .as_ref()
-                .filter(|models| models.len() == 1)
-                .and_then(|models| models.values().next())
-                .or_else(|| {
-                    (result.model_usage.len() == 1)
-                        .then(|| result.model_usage.values().next())
-                        .flatten()
-                })
-        {
-            self.windows
-                .insert(self.model.clone(), usage.context_window);
+        self.reporter.remember_windows(
+            result
+                .model_usage
+                .iter()
+                .map(|(model, usage)| (model.as_str(), usage.context_window)),
+        );
+        if let Some(turn_usage) = &result.model_usage_since_last_result {
+            self.reporter.remember_turn_windows(
+                turn_usage
+                    .iter()
+                    .map(|(model, usage)| (model.as_str(), usage.context_window)),
+            );
         }
         if !self.model.is_empty() {
             self.context();

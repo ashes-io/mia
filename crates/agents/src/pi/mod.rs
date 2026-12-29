@@ -19,7 +19,9 @@ use mia_domain::{
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View, reporter::Reporter,
+    Agent, Cli, Connection, OpenError, Settings, Setup, Updates, View,
+    catalog::{self, CatalogEntry},
+    reporter::Reporter,
 };
 
 pub struct Pi;
@@ -75,7 +77,14 @@ impl Agent for Pi {
             .args(extension(folder, IN_CHAT)?)
             .env(OPTIONS, json!({"permission": "ask"}).to_string());
         let models = chat::models(command)?;
-        Ok(models.into_iter().map(model).collect())
+        let entries = models.into_iter().map(|raw| {
+            let qualifier = split(&raw.id).map(|(provider, _)| provider.to_owned());
+            CatalogEntry {
+                spec: model(raw),
+                qualifier,
+            }
+        });
+        Ok(catalog::normalize_models(entries, None, &[]))
     }
 
     fn open(
@@ -87,7 +96,11 @@ impl Agent for Pi {
     ) -> Result<Box<dyn Connection>, OpenError> {
         let id = self.profile().id;
         let resume = setup.resume.as_deref();
-        let reporter = |mode| Reporter::new(&id, mode, resume, updates);
+        let reporter = |mode| -> Result<Reporter, OpenError> {
+            let reporter = Reporter::new(&id, mode, resume, updates)?;
+            reporter.set_requested_model(setup.settings.selection.model.as_deref());
+            Ok(reporter)
+        };
         let mut options = json!({
             "permission": permission_mode(setup.settings.permission),
             "server": {
@@ -209,20 +222,19 @@ fn model(model: wire::Model) -> ModelSpec {
         label: level.clone(),
         value: level,
     };
-    // A model that cannot think has a single level.
-    let thinking = (model.levels.len() > 1).then(|| OptionSpec {
+    let thinking = OptionSpec {
         id: THINKING.into(),
         label: "Thinking".into(),
         kind: OptionKind::Choice(model.levels.into_iter().map(level).collect()),
         default: None,
         sets_effort: true,
-    });
+    };
     ModelSpec {
         id: model.id,
         name: model.name,
         context_window: model.context_window,
         output_limit: model.max_tokens,
-        options: Some(thinking.into_iter().collect()),
+        options: Some(vec![thinking]),
     }
 }
 

@@ -188,6 +188,19 @@ impl Conversation {
             terminal,
         } = opened;
         let is_terminal = terminal.is_some();
+        reporter.remember_windows(
+            defaults
+                .windows
+                .iter()
+                .map(|(model, &window)| (model.as_str(), window)),
+        );
+        let initial_model = setup
+            .settings
+            .selection
+            .model
+            .as_deref()
+            .or(defaults.model.as_deref());
+        reporter.set_requested_model(initial_model);
         let defaults = Arc::new(defaults);
         let client = Arc::new(client);
         let shared = Arc::new(Shared {
@@ -672,6 +685,12 @@ impl Session {
     }
 
     fn change(&mut self, settings: Settings) -> Vec<Action> {
+        let requested = settings
+            .selection
+            .model
+            .as_deref()
+            .or(self.defaults.model.as_deref());
+        self.reporter.set_requested_model(requested);
         self.settings = settings.clone();
         vec![Action::ConfigureSession {
             session: self.session.clone(),
@@ -1109,15 +1128,19 @@ impl Session {
                 self.turn.used.cached += cached;
                 self.turn.used.output += output;
                 let model = if self.model.is_empty() {
-                    self.defaults.model.clone().unwrap_or_default()
+                    self.settings
+                        .selection
+                        .model
+                        .clone()
+                        .or_else(|| self.defaults.model.clone())
+                        .unwrap_or_default()
                 } else {
                     self.model.clone()
                 };
-                let window = self.defaults.windows.get(&model).copied();
                 self.tell(Update::Context(Context {
                     model,
                     used: total,
-                    window,
+                    window: None,
                 }));
             }
             Event::RetryScheduled { session_id, reason } if self.is_shown(&session_id) => {

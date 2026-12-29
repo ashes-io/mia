@@ -8,7 +8,7 @@ use mia_domain::{
     Signal, Subject, ToolCall, ToolEnd, ToolKind, Update, Usage,
 };
 
-use crate::{OpenError, Updates};
+use crate::{OpenError, Updates, catalog::ContextWindows};
 
 /// Passes on what an adapter has to say, and puts it into the form that all agents share. An
 /// adapter tells what its agent said, as far as the agent said it; whatever follows from that is
@@ -37,6 +37,7 @@ struct State {
     conversation: Option<Conversation>,
     updates: Updates,
     live: Live,
+    windows: ContextWindows,
     /// The last one passed on.
     signal: Option<Signal>,
     /// What applies while the agent neither works nor asks. At first it gets ready then.
@@ -62,6 +63,7 @@ impl Reporter {
             conversation,
             updates,
             live: Live::default(),
+            windows: ContextWindows::default(),
             signal: None,
             idle: Signal::Starting,
             busy: false,
@@ -119,6 +121,39 @@ impl Reporter {
             state.tell(Update::Entry(Entry::Notice(Notice::Crashed(crash))));
         }
         state.tell(Update::Signal(Signal::Exited));
+    }
+
+    /// Records the model configured or requested for the session before any proxy rewrites it.
+    pub fn set_requested_model(&self, model: Option<&str>) {
+        self.state().windows.set_requested(model);
+    }
+
+    /// Clears the requested model after the agent fell back to a different one.
+    pub fn clear_requested_model_after_fallback(&self) {
+        self.state().windows.clear_requested_after_fallback();
+    }
+
+    /// Records the model name reported on the present reply stream.
+    pub fn set_reply_model(&self, model: Option<&str>) {
+        self.state().windows.set_reply(model);
+    }
+
+    /// Records known context windows by model ID from a catalog or cumulative session usage.
+    pub fn remember_windows<I, S>(&self, windows: I)
+    where
+        I: IntoIterator<Item = (S, u64)>,
+        S: AsRef<str>,
+    {
+        self.state().windows.remember(windows);
+    }
+
+    /// Records context windows reported for the present turn.
+    pub fn remember_turn_windows<I, S>(&self, windows: I)
+    where
+        I: IntoIterator<Item = (S, u64)>,
+        S: AsRef<str>,
+    {
+        self.state().windows.remember_turn(windows);
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -206,7 +241,16 @@ impl State {
                     self.pass_on(Update::Steps(steps));
                 }
             }
-            Update::Context(context) => {
+            Update::Context(mut context) => {
+                match context.window.filter(|&w| w > 0) {
+                    Some(window) => {
+                        context.window = Some(window);
+                        self.windows.remember([(context.model.as_str(), window)]);
+                    }
+                    None => {
+                        context.window = self.windows.resolve(&context.model);
+                    }
+                }
                 if self.live.context.as_ref() != Some(&context) {
                     self.pass_on(Update::Context(context));
                 }
@@ -284,6 +328,7 @@ impl State {
         }
         self.withdraw_inquiries();
         self.busy = false;
+        self.windows.end_turn();
         self.pass_on(Update::Entry(Entry::Ended { outcome, usage }));
     }
 
@@ -791,5 +836,139 @@ mod tests {
 
         first.tell(Update::Signal(Signal::Exited));
         assert!(reporter("free", name).is_ok());
+    }
+
+    #[test]
+    fn context_window_resolves_through_exact_requested_and_single_entry_fallbacks() {
+        let (reporter, heard) = new();
+        reporter.remember_windows([
+            ("anthropic/claude-sonnet-4-6", 180_000),
+            ("openai/gpt-5", 200_000),
+        ]);
+
+        // Exact model ID match.
+        reporter.tell(Update::Context(mia_domain::Context {
+            model: "openai/gpt-5".into(),
+            used: 120,
+            window: None,
+        }));
+        assert_eq!(
+            heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "openai/gpt-5".into(),
+                used: 120,
+                window: Some(200_000),
+            })]
+        );
+
+        // Requested model fallback when a gateway rewrites the active model ID.
+        reporter.set_requested_model(Some("anthropic/claude-sonnet-4-6"));
+        reporter.tell(Update::Context(mia_domain::Context {
+            model: "custom/backend-sonnet".into(),
+            used: 150,
+            window: None,
+        }));
+        assert_eq!(
+            heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "custom/backend-sonnet".into(),
+                used: 150,
+                window: Some(180_000),
+            })]
+        );
+
+        // Multi-model catalog with an unlisted requested model resolves via reply alias when known,
+        // and does not guess ambiguously once the turn ends.
+        reporter.set_requested_model(Some("custom/unlisted"));
+        reporter.tell(Update::Context(mia_domain::Context {
+            model: "custom/rewritten".into(),
+            used: 160,
+            window: None,
+        }));
+        assert_eq!(
+            heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "custom/rewritten".into(),
+                used: 160,
+                window: None,
+            })]
+        );
+        reporter.set_reply_model(Some("openai/gpt-5"));
+        reporter.tell(Update::Context(mia_domain::Context {
+            model: "custom/unlisted".into(),
+            used: 160,
+            window: None,
+        }));
+        assert_eq!(
+            heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "custom/unlisted".into(),
+                used: 160,
+                window: Some(200_000),
+            })]
+        );
+        reporter.tell(ended(Outcome::Completed));
+        heard.take();
+        reporter.tell(Update::Context(mia_domain::Context {
+            model: "custom/unlisted".into(),
+            used: 170,
+            window: None,
+        }));
+        assert_eq!(
+            heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "custom/unlisted".into(),
+                used: 170,
+                window: None,
+            })]
+        );
+
+        // Single-entry catalog fallback, and refusal fallback protection until turn usage arrives.
+        let (single, single_heard) = new();
+        single.remember_windows([("custom/gateway", 256_000)]);
+        single.set_requested_model(Some("custom/gateway"));
+        single.tell(Update::Context(mia_domain::Context {
+            model: "backend/v3".into(),
+            used: 90,
+            window: None,
+        }));
+        assert_eq!(
+            single_heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "backend/v3".into(),
+                used: 90,
+                window: Some(256_000),
+            })]
+        );
+
+        single.clear_requested_model_after_fallback();
+        single.tell(Update::Context(mia_domain::Context {
+            model: "fallback-model".into(),
+            used: 110,
+            window: None,
+        }));
+        assert_eq!(
+            single_heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "fallback-model".into(),
+                used: 110,
+                window: None,
+            })]
+        );
+
+        single.remember_turn_windows([("proxy-fallback", 128_000)]);
+        single.tell(Update::Context(mia_domain::Context {
+            model: "fallback-model".into(),
+            used: 110,
+            window: None,
+        }));
+        assert_eq!(
+            single_heard.take(),
+            [Update::Context(mia_domain::Context {
+                model: "fallback-model".into(),
+                used: 110,
+                window: Some(128_000),
+            })]
+        );
     }
 }

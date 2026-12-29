@@ -352,6 +352,109 @@ fn context_keeps_the_sessions_model_and_window_when_a_server_answers_under_anoth
             window: Some(200_000),
         }
     );
+
+    // When a gateway also keys multi-turn modelUsage under the rewritten reply model name,
+    // the session model still resolves its context window.
+    conn.send(Input::new(
+        Uuid::new_v4().into(),
+        "Third".into(),
+        Author::User,
+    ));
+    let _ = peer.recv();
+    peer.say(json!({
+        "type": "system",
+        "subtype": "init",
+        "session_id": "00000000-0000-0000-0000-000000000001",
+        "model": "custom-pro",
+    }));
+    peer.say(json!({
+        "type": "system",
+        "subtype": "session_state_changed",
+        "state": "running",
+    }));
+    peer.say(json!({
+        "type": "stream_event",
+        "parent_tool_use_id": null,
+        "event": {
+            "type": "message_start",
+            "message": {
+                "model": "backend-pro",
+                "content": [],
+                "usage": {
+                    "input_tokens": 300,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 1,
+                },
+            },
+        },
+    }));
+    peer.say(json!({
+        "type": "stream_event",
+        "parent_tool_use_id": null,
+        "event": {
+            "type": "message_delta",
+            "usage": {"output_tokens": 50},
+        },
+    }));
+    peer.say(json!({
+        "type": "result",
+        "is_error": false,
+        "usage": {
+            "input_tokens": 300,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 50,
+        },
+        "modelUsage": {
+            "custom-flash:1017": {
+                "inputTokens": 120,
+                "outputTokens": 25,
+                "cacheReadInputTokens": 30,
+                "cacheCreationInputTokens": 0,
+                "contextWindow": 1_000_000,
+            },
+            "fallback-model": {
+                "inputTokens": 200,
+                "outputTokens": 40,
+                "cacheReadInputTokens": 0,
+                "cacheCreationInputTokens": 0,
+                "contextWindow": 200_000,
+            },
+            "backend-pro": {
+                "inputTokens": 300,
+                "outputTokens": 50,
+                "cacheReadInputTokens": 0,
+                "cacheCreationInputTokens": 0,
+                "contextWindow": 500_000,
+            }
+        },
+    }));
+    peer.say(json!({
+        "type": "system",
+        "subtype": "session_state_changed",
+        "state": "idle",
+    }));
+
+    let seen = until(&updates, |u| {
+        *u == Update::Signal(Signal::Ended(Outcome::Completed))
+    });
+    let third_context = seen
+        .iter()
+        .rev()
+        .find_map(|u| match u {
+            Update::Context(ctx) => Some(ctx.clone()),
+            _ => None,
+        })
+        .expect("context reported");
+    assert_eq!(
+        third_context,
+        Context {
+            model: "custom-pro".into(),
+            used: 350,
+            window: Some(500_000),
+        }
+    );
 }
 
 #[test]
@@ -395,7 +498,7 @@ fn models_leave_out_the_default_entry_and_tell_shared_names_apart() {
                         {
                             "value": "custom-flash:1017",
                             "displayName": "custom-flash:1017",
-                            "supportedEffortLevels": ["low", "high"],
+                            "supportedEffortLevels": ["medium"],
                         }
                     ]
                 }
@@ -419,4 +522,6 @@ fn models_leave_out_the_default_entry_and_tell_shared_names_apart() {
             ("custom-flash:1017", "custom-flash:1017"),
         ]
     );
+    assert_eq!(specs[0].options.as_ref().map(Vec::len), Some(1));
+    assert_eq!(specs[3].options.as_ref().map(Vec::len), Some(0));
 }

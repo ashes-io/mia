@@ -95,21 +95,20 @@ impl Options {
         }
     }
 
-    /// All models, the present one first. They have no options yet.
+    /// All known models, the present one first when it is among them. They have no options yet.
     pub fn models(&self) -> Vec<ModelSpec> {
         let current = self.model();
         let values = self.model_option().map(ConfigOption::values);
-        let mut models: Vec<_> = values
-            .unwrap_or_default()
-            .into_iter()
-            .map(|offered| ModelSpec {
+        let entries = values.unwrap_or_default().into_iter().map(|offered| {
+            crate::catalog::CatalogEntry::new(ModelSpec {
                 id: offered.value.clone(),
                 name: offered.name.clone(),
                 context_window: None,
                 output_limit: None,
                 options: None,
             })
-            .collect();
+        });
+        let mut models = crate::catalog::normalize_models(entries, None, &[]);
         models.sort_by_key(|model| model.id != current);
         models
     }
@@ -121,6 +120,7 @@ impl Options {
         options
             .filter(|option| ![model, hidden].contains(&Some(&*option.id)))
             .map(ConfigOption::spec)
+            .filter(crate::catalog::keeps_option)
             .collect()
     }
 
