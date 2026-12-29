@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 jsonschema.workspace = true
+mia-domain.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 # A number in what a script asks for has to be the same after it was written down and read.

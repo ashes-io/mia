@@ -139,6 +139,6 @@ pub use words::Words;
 pub use workbench::{Matter, Need, Overview, UnderWay, Work, Workbench};
 pub use workflow::{
     CallState, KeptWorkflow, ScriptCall, ScriptError, ScriptFault, ScriptJob, ScriptLine,
-    ScriptPosition, Workflow,
+    ScriptPosition, Workflow, coerce_to_schema,
 };
 pub use worktree::{CommitId, Worktree};

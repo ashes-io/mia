@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, path::PathBuf, sync::LazyLock};
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use mia_domain::{
     Answer, Cron, Decision, EventKind, Formation, MessageId, Requirement, Role, Schedule,
+    coerce_to_schema,
 };
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
@@ -151,11 +152,13 @@ pub enum Call {
     /// Say how one of your items is going. If only the user can move it on, use `ask_user`.
     UpdateItem(#[schemars(with = "ItemUpdateArguments")] ItemUpdate),
 
-    /// Begin a mission: several agents, each with a duty, work at one goal, you lead them, and the
-    /// user decides once, at the end, on all that has come of it. For a goal in this project with
-    /// parts that belong into one change. It costs several times as much as one worker, so give a
-    /// single job to a worker. If the user has chosen a formation or has a text to approve, they
-    /// see it first and may change it or want something else; you hear from them.
+    /// Begin a mission: several agents, each with a duty, work at one goal on a branch of its own,
+    /// you lead them, and once the goal is reached mia merges all that was joined locally into the
+    /// target branch, asking the user only if conflicts or local checkout obstacles stand in the
+    /// way. For a goal in this project with parts that belong into one change. It costs several
+    /// times as much as one worker, so give a single job to a worker. If the user has chosen a
+    /// formation or has a text to approve, they see it first and may change it or want something
+    /// else; you hear from them.
     BeginMission(NewMission),
 
     /// Add a milestone to the mission that you lead: a part of the goal that is built, joined and
@@ -204,8 +207,10 @@ pub enum Call {
         text: String,
     },
 
-    /// End the mission that you lead. Members who are still at work are stopped, and the user
-    /// decides what becomes of all that was joined.
+    /// End the mission that you lead. Members who are still at work are stopped. When the goal is
+    /// reached, mia merges all that was joined locally into the target branch, asking the user only
+    /// if conflicts or local checkout obstacles stand in the way, or if the mission ends early with
+    /// unmerged work.
     EndMission {
         /// Whether the goal is reached. If so, no item of the mission may be open.
         reached: bool,
@@ -865,17 +870,8 @@ pub fn read<T: DeserializeOwned>(
     } else {
         arguments
     };
-    if let (Some(map), Some(schema)) = (
-        arguments.as_object_mut(),
-        definition.and_then(|tool| tool.get("inputSchema")),
-    ) {
-        let props = schema.get("properties").and_then(Value::as_object);
-        let required = schema.get("required").and_then(Value::as_array);
-        let is_required =
-            |key: &str| required.is_some_and(|req| req.iter().any(|r| r.as_str() == Some(key)));
-        map.retain(|key, value| {
-            !value.is_null() || !props.is_some_and(|p| p.contains_key(key)) || is_required(key)
-        });
+    if let Some(schema) = definition.and_then(|tool| tool.get("inputSchema")) {
+        arguments = coerce_to_schema(schema, arguments);
     }
     let blank = arguments.as_object().and_then(|arguments| {
         let is_blank = |value: &Value| value.as_str().is_some_and(|text| text.trim().is_empty());
@@ -898,4 +894,86 @@ pub fn read<T: DeserializeOwned>(
             expected.unwrap_or(&Value::Null)
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn mission_tool_descriptions_reflect_automatic_local_merges_and_conflict_escalation() {
+        let defs = definitions(&["begin_mission", "end_mission"]);
+        assert_eq!(defs.len(), 2);
+        let begin = defs[0]["description"].as_str().unwrap();
+        let end = defs[1]["description"].as_str().unwrap();
+
+        for text in [begin, end] {
+            assert!(
+                !text.contains("user decides once, at the end")
+                    && !text.contains("user decides what becomes"),
+                "stale user-only landing text remained: {text}"
+            );
+            assert!(
+                text.contains("target branch") && text.contains("conflicts"),
+                "missing automatic local merge / conflict escalation semantics: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_coerces_nested_optional_nulls_and_stringified_structured_arguments() {
+        let automation = parse(
+            "set_automation",
+            json!({
+                "name": "Nightly",
+                "instructions": "Run checks.",
+                "cron": null,
+                "at": null,
+                "github": {
+                    "project": "mia",
+                    "events": "[\"issue_opened\"]",
+                    "number": null,
+                    "label": null,
+                },
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            automation,
+            Call::SetAutomation(NewAutomation {
+                name: "Nightly".into(),
+                instructions: "Run checks.".into(),
+                wake: NewWake::On {
+                    project: "mia".into(),
+                    events: BTreeSet::from([EventKind::IssueOpened]),
+                    label: None,
+                    number: None,
+                },
+            })
+        );
+
+        let part = parse(
+            "add_part",
+            json!({
+                "title": "Codec",
+                "done_means": "Tests pass.",
+                "owns": "[\"crates/workflow/src/lib.rs\"]",
+                "after": null,
+                "judges": null,
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            part,
+            Call::AddPart(NewPart {
+                title: "Codec".into(),
+                done_means: "Tests pass.".into(),
+                owns: vec![PathBuf::from("crates/workflow/src/lib.rs")],
+                after: Vec::new(),
+                judges: Vec::new(),
+            })
+        );
+    }
 }

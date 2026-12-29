@@ -7,12 +7,10 @@ use mia_bridge::{Report, Responder, ToolResult};
 use mia_domain::{
     Act, BotId, CallState, Cause, Delivery, Duty, Ending, Gate, Item, ItemId, Kind, Manner,
     MessageId, Mission, MissionId, MissionSettings, NoReport, Part, Party, Role, ScriptCall,
-    ScriptError, ScriptFault, ScriptJob, ScriptLine, ScriptPosition, Session, SessionId, Space,
-    TeamSettings, Terms, Verdict, Workflow,
+    ScriptError, ScriptFault, ScriptJob, Session, SessionId, Space, TeamSettings, Terms, Verdict,
+    Workflow,
 };
-use mia_workflow::{
-    Answer, Answers, Call, Error, Fault, Input, Job, Next, Place, Progress, check_apart, run_apart,
-};
+use mia_workflow::{Answer, Answers, Input, Next, Progress, check, run_apart};
 use serde_json::Value;
 
 use crate::{
@@ -74,14 +72,10 @@ impl Core {
             return;
         };
         workflow.phases = progress.phases;
-        let log = progress.log.into_iter().map(|line| ScriptLine {
-            phase: line.phase,
-            text: line.text,
-        });
-        workflow.log = log.collect();
+        workflow.log = progress.log;
         match progress.next {
             Next::Wait(calls) => {
-                for call in calls.into_iter().map(script_call) {
+                for call in calls {
                     if workflow.calls.iter().all(|it| it.place != call.place) {
                         workflow.calls.push(call);
                     }
@@ -385,54 +379,26 @@ impl Core {
             let told = self.report(member, report);
             return self.answer_call(member, told, answer);
         };
-        let (program, result, raw_string) = (
-            self.program.clone(),
-            outcome(&report),
-            report
-                .result
-                .as_ref()
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        );
-        let check = move || {
-            let value = result?;
-            match check_apart(&program, &schema, &value) {
-                Ok(()) => Ok(None),
-                Err(why) => {
-                    if let Some(raw) = raw_string
-                        && let Ok(parsed) = serde_json::from_str::<Value>(&raw)
-                        && !parsed.is_string()
-                        && check_apart(&program, &schema, &parsed).is_ok()
-                    {
-                        return Ok(Some(parsed));
-                    }
-                    Err(why)
-                }
+        let checked = outcome(&report).and_then(|value| check(&schema, value));
+        let told = match checked {
+            Ok(coerced) => {
+                report.result = Some(coerced);
+                self.report(member, report)
+            }
+            Err(why) if self.call_of(member).is_some_and(ScriptCall::miss) => Err(format!(
+                "The script cannot use this:\n\n{why}\n\nCall `report` again, with a \
+                 `result` in the form that the job asks for."
+            )),
+            Err(why) => {
+                let failure = Report {
+                    succeeded: false,
+                    text: format!("{}\n\nThe script cannot use this: {why}", report.text),
+                    result: None,
+                };
+                self.report(member, failure)
             }
         };
-        self.in_background(check, move |core, checked| {
-            let told = match checked {
-                Ok(coerced) => {
-                    if let Some(parsed) = coerced {
-                        report.result = Some(parsed);
-                    }
-                    core.report(member, report)
-                }
-                Err(why) if core.call_of(member).is_some_and(ScriptCall::miss) => Err(format!(
-                    "The script cannot use this:\n\n{why}\n\nCall `report` again, with a \
-                     `result` in the form that the job asks for."
-                )),
-                Err(why) => {
-                    let failure = Report {
-                        succeeded: false,
-                        text: format!("{}\n\nThe script cannot use this: {why}", report.text),
-                        result: None,
-                    };
-                    core.report(member, failure)
-                }
-            };
-            core.answer_call(member, told, answer);
-        });
+        self.answer_call(member, told, answer);
     }
 
     /// The job of a member is over. If it has that from a script, the script goes on with what has
@@ -497,11 +463,11 @@ pub fn run(program: &Path, terms: &Terms, answers: Answers) -> Result<Progress, 
         answers,
         ..Input::default()
     };
-    let progress = run_apart(program, &input).map_err(script_error)?;
+    let progress = run_apart(program, &input)?;
     if let Next::Wait(calls) = &progress.next {
         for call in calls {
             check_who(terms, &call.job).map_err(|fault| ScriptError {
-                position: call.position.map(script_position),
+                position: call.position,
                 fault,
             })?;
         }
@@ -509,7 +475,7 @@ pub fn run(program: &Path, terms: &Terms, answers: Answers) -> Result<Progress, 
     Ok(progress)
 }
 
-fn check_who(terms: &Terms, job: &Job) -> Result<(), ScriptFault> {
+fn check_who(terms: &Terms, job: &ScriptJob) -> Result<(), ScriptFault> {
     let duty = find_duty(terms, &job.duty);
     let duty = duty.ok_or_else(|| ScriptFault::NoSuchDuty(job.duty.clone()))?;
     let Some(words) = &job.entry else {
@@ -564,58 +530,15 @@ fn task(job: &ScriptJob) -> String {
 }
 
 /// What the script gets for a call, if that is over.
-fn answer(call: &ScriptCall) -> Option<(Place, Answer)> {
+fn answer(call: &ScriptCall) -> Option<(String, Answer)> {
     let CallState::Over(result) = &call.state else {
         return None;
     };
-    let job = call.job.clone();
-    let answer = Answer {
-        job: Job {
-            prompt: job.prompt,
-            duty: job.duty,
-            schema: job.schema,
-            name: job.name,
-            entry: job.entry,
+    Some((
+        call.place.clone(),
+        Answer {
+            job: call.job.clone(),
+            result: result.clone(),
         },
-        result: result.clone(),
-    };
-    Some((Place(call.place.clone()), answer))
-}
-
-fn script_call(call: Call) -> ScriptCall {
-    let job = ScriptJob {
-        prompt: call.job.prompt,
-        duty: call.job.duty,
-        schema: call.job.schema,
-        name: call.job.name,
-        entry: call.job.entry,
-    };
-    ScriptCall::new(call.place.0, call.phase, job).at(call.position.map(script_position))
-}
-
-fn script_position(position: mia_workflow::Position) -> ScriptPosition {
-    ScriptPosition {
-        line: position.line,
-        column: position.column,
-    }
-}
-
-fn script_error(error: Error) -> ScriptError {
-    let fault = match error.fault {
-        Fault::Script(why) => ScriptFault::Wrong(why),
-        Fault::Failed { place, why } => ScriptFault::AgentFailed {
-            place: place.0,
-            why,
-        },
-        Fault::Changed => ScriptFault::Changed,
-        Fault::TwoWithOneName(name) => ScriptFault::TwoWithOneName(name),
-        Fault::TooManyAgents(most) => ScriptFault::TooManyAgents(most),
-        Fault::TooManySteps(most) => ScriptFault::TooManySteps(most),
-        Fault::TooLong(seconds) => ScriptFault::TooLong(seconds),
-        Fault::Broken(why) => ScriptFault::Broken(why),
-    };
-    ScriptError {
-        position: error.position.map(script_position),
-        fault,
-    }
+    ))
 }

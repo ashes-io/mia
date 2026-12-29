@@ -740,3 +740,45 @@ print(info["lines"] + 1)
     let told = home.begins();
     assert!(told.contains("259"), "{told}");
 }
+
+#[test]
+fn optional_nulls_and_typed_strings_in_workflow_reports_are_coerced_in_process() {
+    let bench = Bench::new();
+    let script = r#"
+info = agent(
+    "Inspect module.",
+    duty="explore",
+    schema={
+        "type": "object",
+        "properties": {
+            "lines": {"type": "integer"},
+            "warning": {"type": "string"},
+            "note": {"type": ["string", "null"]},
+        },
+        "required": ["lines"],
+    },
+)
+print(info["lines"] + 1, "warning" in info, info["note"])
+"#;
+    let home = bench.led_by(script);
+    let (member, _) = bench.next_job();
+    member
+        .calls(
+            "report",
+            json!({
+                "succeeded": true,
+                "text": "Inspected module.",
+                "result": {
+                    "lines": "41",
+                    "warning": null,
+                    "note": null,
+                },
+            }),
+        )
+        .unwrap();
+    member.ends(Outcome::Completed);
+    member.leaves();
+
+    let told = home.begins();
+    assert!(told.contains("42 False None"), "{told}");
+}

@@ -1,14 +1,15 @@
 //! Scripts, what agents answer, and what comes of it. No agent is there.
 
 use mia_workflow::{
-    Answer, Answers, Call, Error, Fault, Input, Job, Limits, Next, Position, Progress, check, run,
+    Answer, Answers, Input, Limits, Next, Progress, ScriptCall, ScriptError, ScriptFault,
+    ScriptJob, ScriptPosition, check, run,
 };
 use serde_json::{Value, json};
 
-type Result<T = ()> = std::result::Result<T, Error>;
+type Result<T = ()> = std::result::Result<T, ScriptError>;
 
 /// Which of the calls that wait are answered next.
-type Order = fn(&[Call]) -> Vec<Call>;
+type Order = fn(&[ScriptCall]) -> Vec<ScriptCall>;
 
 const REVIEW: &str = r#"
 def review(file):
@@ -27,7 +28,7 @@ agent("Sum it up.", duty="explore")
 "#;
 
 /// What the agents of these tests say.
-fn agents(job: &Job) -> std::result::Result<Value, String> {
+fn agents(job: &ScriptJob) -> std::result::Result<Value, String> {
     Ok(match job.prompt.as_str() {
         "List the files." => json!(["a", "b", "c"]),
         "Review a." => json!(["one", "two"]),
@@ -47,19 +48,19 @@ fn go(script: &str, answers: &Answers) -> Result<Progress> {
 }
 
 /// Plays a script to its end. Gives how it ended, and all that was asked by the way.
-fn play(script: &str, order: Order) -> Result<(Progress, Vec<(String, Job)>)> {
+fn play(script: &str, order: Order) -> Result<(Progress, Vec<(String, ScriptJob)>)> {
     let mut answers = Answers::new();
     let mut asked = Vec::new();
     loop {
         let progress = go(script, &answers)?;
         let Next::Wait(calls) = &progress.next else {
-            asked.sort_by(|(one, _): &(String, Job), (other, _)| one.cmp(other));
+            asked.sort_by(|(one, _): &(String, ScriptJob), (other, _)| one.cmp(other));
             return Ok((progress, asked));
         };
         assert!(calls.iter().all(|call| !answers.contains_key(&call.place)));
         for call in order(calls) {
             let result = agents(&call.job);
-            asked.push((call.place.to_string(), call.job.clone()));
+            asked.push((call.place.clone(), call.job.clone()));
             answers.insert(
                 call.place,
                 Answer {
@@ -71,7 +72,7 @@ fn play(script: &str, order: Order) -> Result<(Progress, Vec<(String, Job)>)> {
     }
 }
 
-fn all(calls: &[Call]) -> Vec<Call> {
+fn all(calls: &[ScriptCall]) -> Vec<ScriptCall> {
     calls.to_vec()
 }
 
@@ -79,7 +80,7 @@ fn waits_for(progress: &Progress) -> Vec<(String, &str)> {
     match &progress.next {
         Next::Wait(calls) => calls
             .iter()
-            .map(|call| (call.place.to_string(), call.job.prompt.as_str()))
+            .map(|call| (call.place.clone(), call.job.prompt.as_str()))
             .collect(),
         Next::End(_) => Vec::new(),
     }
@@ -92,11 +93,11 @@ fn output(script: &str) -> Result<String> {
     }
 }
 
-fn fault(script: &str) -> (Option<(usize, usize)>, Fault) {
+fn fault(script: &str) -> (Option<(usize, usize)>, ScriptFault) {
     let error = play(script, all).expect_err(script);
     let position = error
         .position
-        .map(|Position { line, column }| (line, column));
+        .map(|ScriptPosition { line, column }| (line, column));
     (position, error.fault)
 }
 
@@ -150,7 +151,7 @@ fn a_call_says_what_is_to_be_done_by_whom_and_where_the_script_says_so() -> Resu
         panic!("{} calls", calls.len());
     };
     let schema = json!({"type": "object", "minimum": 0.5});
-    let job = Job {
+    let job = ScriptJob {
         prompt: "Look.".to_owned(),
         duty: "review".to_owned(),
         schema: schema.as_object().cloned().expect("it is one"),
@@ -159,7 +160,7 @@ fn a_call_says_what_is_to_be_done_by_whom_and_where_the_script_says_so() -> Resu
     };
     assert_eq!(call.job, job);
     assert_eq!(call.phase.as_deref(), Some("Look"));
-    assert_eq!(call.position, Some(Position { line: 2, column: 5 }));
+    assert_eq!(call.position, Some(ScriptPosition { line: 2, column: 5 }));
 
     let progress = go("agent('Look.', duty='review')", &Answers::new())?;
     let Next::Wait(calls) = progress.next else {
@@ -233,10 +234,10 @@ print(parallel(["Fail.", "Work."], ask))
     let script = script.replace(", on_failure=None", "");
     let (position, failed) = fault(&script);
     assert_eq!(position, Some((3, 12)));
-    let Fault::Failed { place, why } = failed else {
+    let ScriptFault::AgentFailed { place, why } = failed else {
         panic!("{failed}");
     };
-    assert_eq!((&*place.to_string(), &*why), ("1.1.1", "no tokens left"));
+    assert_eq!((&*place, &*why), ("1.1.1", "no tokens left"));
     Ok(())
 }
 
@@ -252,8 +253,8 @@ parallel(["a", "b"], one)
     // The second item is through first, and so the only one that is done.
     let error = play(script, |calls| calls[calls.len() - 1..].to_vec());
     let error = error.expect_err("its second call depends on who is first");
-    assert_eq!(error.fault, Fault::Changed);
-    assert_eq!(error.position, Some(Position { line: 5, column: 5 }));
+    assert_eq!(error.fault, ScriptFault::Changed);
+    assert_eq!(error.position, Some(ScriptPosition { line: 5, column: 5 }));
     Ok(())
 }
 
@@ -265,7 +266,7 @@ agent("Look again.", duty="review", name="Eva")
 print("fine")
 "#;
     assert_eq!(output(script)?, "fine\n");
-    let two = Fault::TwoWithOneName("Eva".to_owned());
+    let two = ScriptFault::TwoWithOneName("Eva".to_owned());
     let other = script.replace("again.\", duty=\"review\"", "again.\", duty=\"build\"");
     assert_eq!(fault(&other), (Some((3, 1)), two.clone()));
     let other = script.replace("again.\", ", "again.\", entry=\"hard parts\", ");
@@ -316,7 +317,7 @@ fn a_script_that_is_wrong_says_where() {
         let (position, fault) = fault(script);
         assert_eq!(position, Some(place), "{script}\n{fault}");
         assert!(
-            matches!(&fault, Fault::Script(says) if says.contains(words)),
+            matches!(&fault, ScriptFault::Wrong(says) if says.contains(words)),
             "{script}\n{fault}"
         );
     }
@@ -333,7 +334,7 @@ def one(item):
 parallel([1, 2], one)
 "#;
     let error = go(script, &Answers::new()).expect_err("the second item is wrong");
-    assert_eq!(error.position, Some(Position { line: 4, column: 9 }));
+    assert_eq!(error.position, Some(ScriptPosition { line: 4, column: 9 }));
 }
 
 #[test]
@@ -353,7 +354,7 @@ fn what_never_ends_or_asks_for_too_much_is_stopped() {
     let ten = "parallel(range(10), lambda n: agent(str(n), duty='build'))";
     assert!(stopped(ten).is_ok());
     let more = ten.replace("10", "10000");
-    assert_eq!(stopped(&more), Err(Fault::TooManyAgents(10)));
+    assert_eq!(stopped(&more), Err(ScriptFault::TooManyAgents(10)));
 
     for endless in [
         "for a in range(1000000000):\n    pass\n",
@@ -363,7 +364,7 @@ fn what_never_ends_or_asks_for_too_much_is_stopped() {
     ] {
         assert_eq!(
             stopped(endless),
-            Err(Fault::TooManySteps(100_000)),
+            Err(ScriptFault::TooManySteps(100_000)),
             "{endless}"
         );
     }
@@ -376,11 +377,23 @@ fn an_agent_is_told_what_is_wrong_with_the_form_of_its_result() {
         "properties": {
             "files": {"type": "array", "items": {"type": "string"}},
             "sure": {"type": "boolean"},
+            "note": {"type": ["string", "null"]},
         },
         "required": ["files"],
     });
-    let says = |result| check(schema.as_object().unwrap(), &result);
-    assert_eq!(says(json!({"files": ["a"], "sure": true})), Ok(()));
+    let says = |result| check(schema.as_object().unwrap(), result);
+    assert_eq!(
+        says(json!({"files": ["a"], "sure": true})),
+        Ok(json!({"files": ["a"], "sure": true}))
+    );
+    // Optional non-nullable nulls are stripped and stringified JSON is coerced in-process, while
+    // nullable optional nulls remain intact.
+    assert_eq!(
+        says(json!(
+            "{\"files\": [\"a\"], \"sure\": null, \"note\": null}"
+        )),
+        Ok(json!({"files": ["a"], "note": null}))
+    );
     let wrong = [
         (json!("a"), "the result: value is not of type \"object\""),
         (
@@ -393,6 +406,28 @@ fn an_agent_is_told_what_is_wrong_with_the_form_of_its_result() {
     for (result, words) in wrong {
         assert_eq!(says(result), Err(words.to_owned()));
     }
+
+    // Legitimate recursive schemas still validate cleanly in-process.
+    let tree = json!({
+        "$defs": {
+            "node": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "children": {"type": "array", "items": {"$ref": "#/$defs/node"}},
+                },
+                "required": ["name"],
+            }
+        },
+        "$ref": "#/$defs/node",
+    });
+    assert_eq!(
+        check(
+            tree.as_object().unwrap(),
+            json!({"name": "root", "children": [{"name": "leaf", "children": null}]})
+        ),
+        Ok(json!({"name": "root", "children": [{"name": "leaf"}]}))
+    );
 }
 
 /// Starlark would like all numbers to keep all their digits, in every crate of mia. Then a fraction is no

@@ -5638,6 +5638,7 @@ name = "mia-workflow"
 version = "0.0.5"
 dependencies = [
  "jsonschema",
+ "mia-domain",
  "rustix",
  "serde",
  "serde_json",
