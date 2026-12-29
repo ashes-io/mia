@@ -62,6 +62,7 @@
 mod acp;
 mod agent;
 mod antigravity;
+mod catalog;
 mod claude;
 mod cli;
 mod codex;

@@ -151,6 +151,13 @@ impl Chat {
         if let Some(mode) = quirks.mode(state.settings.permission) {
             state.options.set(MODE, mode);
         }
+        let initial_model = setup
+            .settings
+            .selection
+            .model
+            .clone()
+            .or_else(|| Some(state.options.model()).filter(|it| !it.is_empty()));
+        reporter.set_requested_model(initial_model.as_deref());
         let shared = Arc::new(Shared {
             program: Arc::downgrade(&program),
             reporter: reporter.clone(),
@@ -280,6 +287,12 @@ impl Shared {
 
     fn change(&self, settings: Settings) {
         let mut state = self.state();
+        let requested = settings
+            .selection
+            .model
+            .clone()
+            .or_else(|| Some(state.options.model()).filter(|it| !it.is_empty()));
+        self.reporter.set_requested_model(requested.as_deref());
         let old = mem::replace(&mut state.settings, settings.clone());
         if old.permission != settings.permission
             && let Some(mode) = self.quirks.mode(settings.permission)
@@ -420,7 +433,7 @@ impl Shared {
             SessionUpdate::UsageUpdate { used, size } => self.tell(Update::Context(Context {
                 model: state.options.model(),
                 used,
-                window: Some(size),
+                window: (size > 0).then_some(size),
             })),
             SessionUpdate::ConfigOptionUpdate { config_options } => {
                 state.options.update(&config_options);

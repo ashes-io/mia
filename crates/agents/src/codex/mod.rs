@@ -17,7 +17,9 @@ use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::{
-    Agent, Cli, Connection, Leash, OpenError, Settings, Setup, Updates, View, program::PATIENCE,
+    Agent, Cli, Connection, Leash, OpenError, Settings, Setup, Updates, View,
+    catalog::{self, CatalogEntry},
+    program::PATIENCE,
     reporter::Reporter,
 };
 use conversation::Conversation;
@@ -72,25 +74,10 @@ impl Agent for Codex {
         let config = config(&mut server, folder)?;
         let models = models(&mut server)?;
         let default = default_model(&config, &models);
-        let mut models: Vec<_> = models
+        let entries = models
             .into_iter()
-            .map(|model| describe(model, &config))
-            .collect();
-        match models.iter().position(|model| model.id == default) {
-            Some(index) => models[..=index].rotate_right(1),
-            // The user has set up a model that Codex knows nothing about.
-            None => models.insert(
-                0,
-                ModelSpec {
-                    name: default.clone(),
-                    id: default,
-                    context_window: None,
-                    output_limit: None,
-                    options: None,
-                },
-            ),
-        }
-        Ok(models)
+            .map(|model| CatalogEntry::new(describe(model, &config)));
+        Ok(catalog::normalize_models(entries, Some(&default), &[]))
     }
 
     fn open(
@@ -334,15 +321,11 @@ fn describe(model: wire::Model, config: &wire::Config) -> ModelSpec {
         option(EFFORT, "Effort", efforts.collect(), effort),
         option(SERVICE_TIER, "Service tier", tiers.collect(), tier),
     ];
-    let has_choices = |option: &OptionSpec| match &option.kind {
-        OptionKind::Choice(choices) => !choices.is_empty(),
-        _ => true,
-    };
     ModelSpec {
         id: model.model,
         name: model.display_name,
         context_window: None,
         output_limit: None,
-        options: Some(options.into_iter().filter(has_choices).collect()),
+        options: Some(options.into()),
     }
 }

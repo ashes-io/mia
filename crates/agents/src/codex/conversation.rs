@@ -132,6 +132,12 @@ impl Conversation {
             output,
             news,
         } = server;
+        let initial_model = if thread.model.is_empty() {
+            &thread.defaults.model
+        } else {
+            &thread.model
+        };
+        reporter.set_requested_model(Some(initial_model));
         let conversation = Self {
             client: Arc::new(client),
             shared: Arc::new(Shared {
@@ -315,6 +321,12 @@ impl Connection for Conversation {
     }
 
     fn change(&self, settings: Settings) {
+        let requested = settings
+            .selection
+            .model
+            .as_deref()
+            .unwrap_or(&self.defaults.model);
+        self.shared.reporter.set_requested_model(Some(requested));
         let params = super::settings(&self.thread(), &self.defaults, &settings);
         self.client.send(&request("thread/settings/update", params));
     }

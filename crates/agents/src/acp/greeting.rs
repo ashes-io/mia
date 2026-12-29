@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::{MODE, Quirks, options::Options, wire::*};
 use crate::{
     Leash, Mia, OpenError,
+    catalog::{self, CatalogEntry},
     program::{Output, PATIENCE, Program, Said},
 };
 
@@ -146,6 +147,7 @@ pub fn models(
     let new = json!({"cwd": folder, "mcpServers": []});
     let session = greeting.request("session/new", new)??;
     let mut options = Options::new(&session["configOptions"]);
+    let default = options.model();
     let hidden = quirks.mode(PermissionMode::Ask).map(|_| MODE);
     let mut models = options.models();
     for model in &mut models {
@@ -173,6 +175,11 @@ pub fn models(
             options: Some(specs),
         });
     }
+    let models = catalog::normalize_models(
+        models.into_iter().map(CatalogEntry::new),
+        Some(&default),
+        &[],
+    );
     let mut left = session["sessionId"].as_str().map(str::to_owned);
     if agent.session_capabilities.delete.is_some() {
         let deletion = json!({"sessionId": left});

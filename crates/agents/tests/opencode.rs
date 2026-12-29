@@ -989,3 +989,99 @@ fn layered_config_documents_set_the_default_model_effort_and_user_mcp_tools() {
         "{finished:#?}"
     );
 }
+
+#[test]
+fn gateway_defaults_same_provider_collisions_and_rewritten_step_models_keep_their_window() {
+    let bench = Bench::new();
+    {
+        let mut st = bench.peer.state.lock().unwrap();
+        st.catalog_models = json!([
+            {
+                "providerID": "custom",
+                "providerName": "Custom",
+                "id": "flash-a",
+                "name": "Flash",
+                "limit": {"context": 500_000, "output": 64_000},
+                "variants": ["medium"],
+            },
+            {
+                "providerID": "custom",
+                "providerName": "Custom",
+                "id": "flash-b",
+                "name": "Flash",
+                "limit": {"context": 250_000, "output": 32_000},
+                "variants": ["low", "high"],
+            }
+        ]);
+        st.config = json!({
+            "data": {
+                "model": "custom/unlisted-default",
+            }
+        });
+    }
+
+    let specs = bench.agent.models(&bench.cli, bench.folder.path()).unwrap();
+    let summary: Vec<(&str, &str, Option<usize>)> = specs
+        .iter()
+        .map(|s| {
+            (
+                s.id.as_str(),
+                s.name.as_str(),
+                s.options.as_ref().map(Vec::len),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("custom/unlisted-default", "custom/unlisted-default", None),
+            ("custom/flash-a", "Flash (custom/flash-a)", Some(0)),
+            ("custom/flash-b", "Flash (custom/flash-b)", Some(1)),
+        ]
+    );
+
+    fs::create_dir_all(bench.folder.path().join("private")).unwrap();
+    let mut setup = bench.setup();
+    setup.settings.selection = Selection {
+        model: Some("custom/flash-a".into()),
+        options: Default::default(),
+    };
+    let (_conn, updates) = bench.open_chat(setup);
+    until(&updates, |u| *u == Update::Signal(Signal::Ready));
+
+    let sid = bench.session_id.clone();
+    bench.peer.sse(json!({
+        "type": "session.execution.started",
+        "data": {"sessionID": sid}
+    }));
+    bench.peer.sse(json!({
+        "type": "session.step.started",
+        "data": {
+            "sessionID": sid,
+            "model": {"providerID": "custom", "id": "backend-flash-2026"},
+        }
+    }));
+    bench.peer.sse(json!({
+        "type": "session.step.ended",
+        "data": {
+            "sessionID": sid,
+            "tokens": {"input": 300, "output": 50, "cache": {"read": 0, "write": 0}}
+        }
+    }));
+    bench.peer.sse(json!({
+        "type": "session.execution.succeeded",
+        "data": {"sessionID": sid}
+    }));
+
+    let finished = until(&updates, |u| {
+        *u == Update::Signal(Signal::Ended(Outcome::Completed))
+    });
+    assert!(
+        finished.contains(&Update::Context(mia_domain::Context {
+            model: "custom/backend-flash-2026".into(),
+            used: 350,
+            window: Some(500_000),
+        })),
+        "{finished:#?}"
+    );
+}

@@ -162,6 +162,8 @@ impl Connection for OnTerminal {
     fn answer(&self, _: &InquiryId, _: Response) {}
 
     fn change(&self, settings: Settings) {
+        self.pane
+            .set_requested_model(settings.selection.model.as_deref());
         let mut current = lock(&self.settings);
         let mut orders = lock(&self.orders);
         let before = orders.waiting.len();

@@ -154,6 +154,8 @@ impl Connection for Chat {
     }
 
     fn change(&self, settings: Settings) {
+        self.reporter
+            .set_requested_model(settings.selection.model.as_deref());
         let mut current = lock(&self.settings);
         let mut outbox = lock(&self.outbox);
         for order in changes(&current, &settings) {

@@ -995,6 +995,72 @@ fn every_model_is_listed_with_its_own_options() {
     assert_eq!(models.collect::<Vec<_>>(), expected);
 }
 
+#[test]
+fn unlisted_active_model_shared_names_and_single_choice_options_are_normalized() {
+    let bench = Bench::new();
+    let folder = bench.folder.path();
+    let config_for = |active: &str, levels: &[&str]| {
+        let offered = |v: &str, n: &str| json!({"value": v, "name": n});
+        json!({
+            "configOptions": [
+                {
+                    "id": "llm",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": active,
+                    "options": [
+                        offered("alpha", "Shared"),
+                        offered("beta", "Shared"),
+                    ],
+                },
+                {
+                    "id": "thinking",
+                    "name": "Thinking",
+                    "category": "thought_level",
+                    "type": "select",
+                    "currentValue": levels[0],
+                    "options": levels.iter().map(|l| offered(l, l)).collect::<Vec<_>>(),
+                }
+            ]
+        })
+    };
+    let models = thread::scope(|scope| {
+        let asking = scope.spawn(|| bench.agent.models(&bench.cli, folder));
+        let mut peer = Peer::start(folder);
+        let capabilities = json!({"sessionCapabilities": {"delete": {}}});
+        peer.is_opened(capabilities, config_for("gateway-default", &["none"]));
+        let first = peer.hears("session/set_config_option");
+        assert_eq!(first["params"]["value"], "alpha");
+        peer.answers(&first, config_for("alpha", &["none"]));
+        let second = peer.hears("session/set_config_option");
+        assert_eq!(second["params"]["value"], "beta");
+        peer.answers(&second, config_for("beta", &["low", "high"]));
+        let deletion = peer.hears("session/delete");
+        peer.answers(&deletion, json!({}));
+        asking.join().unwrap().unwrap()
+    });
+
+    let summary: Vec<(&str, &str, Option<usize>)> = models
+        .iter()
+        .map(|m| {
+            (
+                m.id.as_str(),
+                m.name.as_str(),
+                m.options.as_ref().map(Vec::len),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("gateway-default", "gateway-default", None),
+            ("alpha", "Shared (alpha)", Some(0)),
+            ("beta", "Shared (beta)", Some(1)),
+        ]
+    );
+}
+
 fn selection(model: Option<&str>, options: &[(&str, OptionValue)]) -> Settings {
     let options = options
         .iter()
